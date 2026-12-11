@@ -28,14 +28,7 @@ let {
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
   scheduleStyles?: boolean;
-  /** The Kit homepage declares the matching face in its component styles. */
   homeFont?: boolean;
-  /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
-    src/leaf-critical-css.ts), supplied by each leaf's server load through
-    Shell. Load data is the channel on purpose: the bytes reach both the
-    SSR document and a client-side navigation, but never the client bundle,
-    where the 18 kB literal would count against the Kit perf budget on
-    every hydrated page (ci/check-kit-perf.mjs). */
   leafCss?: string;
 } = $props();
 

@@ -20,13 +20,10 @@ export function stripHydrationMarkers(html) {
 export function normalizeSection(html) {
   return (
     stripHydrationMarkers(html)
-      // Boolean-attribute serialization differs per framework (bare, ="",
-      // ="true"); the contract is presence, pinned separately.
       .replace(/=(?:""|"true")(?=[\s>])/g, "")
       // `>` escaping is serializer-owned (Hono emits &gt;, Svelte a bare >);
       // the security-relevant escapes (&amp;, &lt;, quotes) are pinned exactly.
       .replace(/&gt;/g, ">")
-      // Inter-tag whitespace is a serializer choice, not a contract.
       .replace(/>\s+</g, "><")
       .trim()
   );

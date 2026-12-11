@@ -625,16 +625,14 @@ describe("bootstrap orchestration over an injected client", () => {
     "detects whether postgres.js forced shutdown (forced: %s)",
     async (forced) => {
       const bootstrap = await bootstrapModule();
-      const ready = Buffer.from("5a0000000549", "hex"); // ReadyForQuery, idle
+      const ready = Buffer.from("5a0000000549", "hex");
       const startup = Buffer.concat([Buffer.from("520000000800000000", "hex"), ready]);
-      // A single boolean column with has_memberships=false is enough for this
-      // wire fixture. The full attribute contract is exercised above.
       const result = Buffer.concat([
-        Buffer.from("54000000280001", "hex"), // RowDescription, one column
+        Buffer.from("54000000280001", "hex"),
         Buffer.from("has_memberships\0"),
-        Buffer.from("000000000000000000100001ffffffff0000", "hex"), // bool OID 16, text
-        Buffer.from("440000000b00010000000166", "hex"), // DataRow, false
-        Buffer.from("430000000d53454c454354203100", "hex"), // CommandComplete, SELECT 1
+        Buffer.from("000000000000000000100001ffffffff0000", "hex"),
+        Buffer.from("440000000b00010000000166", "hex"),
+        Buffer.from("430000000d53454c454354203100", "hex"),
         ready,
       ]);
       const socket = Object.assign(new EventEmitter(), {

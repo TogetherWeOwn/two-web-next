@@ -11,7 +11,6 @@ let {
   statusHtml: string;
 } = $props();
 
-// Reuse the editor's progressive enhancements without a hydration payload.
 const editorScripts =
   '<script type="module" src="/islands/admin-event-text-limits.js"></' +
   "script>" +

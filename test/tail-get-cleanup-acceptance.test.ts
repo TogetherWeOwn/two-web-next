@@ -50,8 +50,6 @@ const timestamp = Date.parse("2026-10-01T00:00:00Z");
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
 const uptime = "https://next.togetherweown.com/up";
 const upEnv = { OPS_ALERT_WEBHOOK_URL: secret, UPTIME_URL: uptime };
-// Baked into every cleanup failure: if a cleanup error (or anything it
-// names) ever reaches a receipt or a page, these markers surface it.
 const cleanupSecret = `cleanup failed for ${secret} body=never-send`;
 
 type CancelMode = "resolve" | "throw" | "reject" | "pending" | "none";
@@ -114,8 +112,6 @@ function fixture(
     const mode: CancelMode = probe.cancel ?? "resolve";
     let body: { cancel: () => Promise<void> } | null = null;
     if (mode !== "none") {
-      // Plain function on purpose (see header): no test-framework
-      // promise tracking may handle this rejection for production.
       const cancel = (): Promise<void> => {
         record.cancelCalls += 1;
         if (mode === "throw") throw new Error(cleanupSecret);
@@ -178,7 +174,7 @@ function fixture(
     event,
     advance: (ms: number) => {
       now += ms;
-      event.scheduledTime += ms; // The next cron slot is later by the same step.
+      event.scheduledTime += ms;
     },
   };
 }
@@ -216,10 +212,6 @@ const flushMicrotasks = async (rounds = 20) => {
   for (let i = 0; i < rounds; i += 1) await new Promise((r) => setImmediate(r));
 };
 
-// The injected sleep resolves immediately, so a healthy scheduled run
-// settles on microtasks alone. A run still pending after this flush is
-// stalled on cleanup, not merely slow — fail fast instead of hanging
-// until the test timeout.
 async function runScheduled(fx: Fx): Promise<void> {
   const run = fx.worker.scheduled(fx.event as never, upEnv);
   const state = tracked(run);
@@ -230,7 +222,6 @@ async function runScheduled(fx: Fx): Promise<void> {
   await run;
 }
 
-// Three failing one-minute runs: health red for 121 s, past the >2 min gate.
 async function runDownPastGate(fx: Fx) {
   await runScheduled(fx);
   fx.advance(60_000);
@@ -276,12 +267,11 @@ describe("acceptance: GET cleanup is inert — positive controls (pass before an
   it("a genuine /up failure with resolving cleanup retries at 10 s and pages once past the health window", async () => {
     const fx = fixture([{ status: 503 }]);
     await runDownPastGate(fx);
-    expect(getsFor(fx, "/up")).toHaveLength(6); // Two attempts per run, three runs.
+    expect(getsFor(fx, "/up")).toHaveLength(6);
     expect(fx.sleeps).toEqual([10_000, 10_000, 10_000]);
     expect(pageContents(fx)).toEqual([
       { event: "uptime.down", status: 503, down_seconds: 121, timestamp: expect.any(String) },
     ]);
-    // Still red inside the cooldown: no second page.
     fx.advance(60_000);
     await runScheduled(fx);
     expect(pagePosts(fx)).toHaveLength(1);
@@ -315,7 +305,6 @@ describe("acceptance: healthy /up verdict survives bad cleanup", () => {
         await runScheduled(fx);
         expect(getsFor(fx, "/up")).toHaveLength(1);
         expect(getsFor(fx, "/up")[0]?.cancelCalls).toBe(1);
-        // Synthetics behind the /up probe still ran in the same run.
         expect(getPaths(fx)).toEqual(["/up", "/", "/events", "/join", "/login"]);
         expect(fx.sleeps).toEqual([]);
         expect(pagePosts(fx)).toHaveLength(0);
@@ -332,7 +321,7 @@ describe("acceptance: healthy /up verdict survives bad cleanup", () => {
   it("healthy /up with rejecting cancel never invents an outage across the whole health window", async () => {
     const fx = fixture([{ ...healthyUp, cancel: "reject" }]);
     await runDownPastGate(fx);
-    expect(getsFor(fx, "/up")).toHaveLength(3); // Exactly one probe per run: no retry was ever earned.
+    expect(getsFor(fx, "/up")).toHaveLength(3);
     expect(fx.sleeps).toEqual([]);
     expect(pagePosts(fx)).toHaveLength(0);
     expect(fx.sinkLines).toEqual([]);

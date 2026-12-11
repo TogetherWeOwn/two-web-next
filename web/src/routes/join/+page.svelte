@@ -23,8 +23,6 @@ const {
   notice,
 } = $derived(data);
 const { HOME_JOIN_RESULT_COPY, JOIN_INTRO } = $derived(data.joinCopy);
-// The island binder is a plain script tag, not hydration: with csr=false the
-// no-JS contract (links, presence or fallback copy in the raw fetch body) holds.
 const island = '<script src="/islands/join-widget.js" defer></' + "script>";
 </script>
 
@@ -125,9 +123,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
               No voice channels open {widgetStale ? "as of the last update." : "right now."}
             </p>
           {/if}
-          <!-- Public page: aggregate presence only (count + channels). The load
-            projects the snapshot before returning, so member names never reach
-            __data.json on this logged-out, indexed page (privacy policy v2). -->
         </section>
         {#if widgetUrl}
           <div class="strap">

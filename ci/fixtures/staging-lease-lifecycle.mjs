@@ -56,7 +56,6 @@ function fixture({ nowMs = expiry, readError, writeError, deleteError } = {}) {
       lease = null;
       if (deleteError) throw deleteError;
     },
-    // Stub only the parsed identity and times that the lifecycle consumes.
     parseLease({ sha, allocationId, ownerId, issuedAt, expiresAt }) {
       return {
         sha,

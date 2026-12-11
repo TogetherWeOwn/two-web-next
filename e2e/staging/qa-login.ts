@@ -17,8 +17,6 @@ const stagingOrigin = requireStagingOrigin(STAGING_APP_URL);
 // fixture. Playwright only ever sees the storage state written below.
 async function login(identity: "qa-member" | "qa-moderator", path: string): Promise<void> {
   const token = process.env.QA_AUTH_TOKEN;
-  // The token arrives only as the staging Environment secret. A missing or
-  // refused credential is a blocker, never a reason to substitute another.
   if (!token) throw new Error("Missing QA_AUTH_TOKEN staging Environment secret");
   const state = await qaLogin({ origin: stagingOrigin, identity, token, header: QA_HEADER });
   mkdirSync(dirname(path), { recursive: true });

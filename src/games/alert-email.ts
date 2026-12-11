@@ -74,7 +74,6 @@ export function alertEmailStore(db: Db) {
         );
         return row ? (row.confirmedAt ? "confirmed" : "pending") : "off";
       } catch (error) {
-        // A pre-1055 schema supports game lists but cannot hold a registration.
         const failure = error as { code?: string; cause?: { code?: string } } | undefined;
         if (failure?.code === "42P01" || failure?.cause?.code === "42P01") return "unavailable";
         throw new Error("Price alert email store failed");
@@ -101,7 +100,6 @@ export function alertEmailStore(db: Db) {
             })
             .returning({ id: emails.id, expiresAt: emails.expiresAt });
           if (!row) return null;
-          // Existing dormant email selections were made without a confirmed address.
           await clearEmailAlerts(tx, memberId);
           return row;
         }),

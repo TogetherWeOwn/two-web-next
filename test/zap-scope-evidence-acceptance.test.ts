@@ -7,9 +7,6 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
 
-// Acceptance-owned: exercise the public summarizer and CLI, not implementation text.
-// Substring matching, URI coercion, trusting partial instance lists, or widening the
-// committed exception must fail these tests. All reports are synthetic and offline.
 const origin = "https://scan.example.invalid";
 const edge = `${origin}/cdn-cgi/challenge-platform/scripts/jsd/main.js`;
 const worker = `${origin}/events`;
@@ -36,8 +33,6 @@ const site = (alerts: object[]) => ({
 const report = (alerts: object[]) => ({ site: [site(alerts)] });
 type Summary = ReturnType<typeof summarize>;
 
-// Malformed evidence may be rejected outright or retained conservatively. If an
-// alert is retained, it cannot silently lose known Worker hits or unseen residuals.
 function expectBlocked(result: Summary, minimumCount = 1) {
   expect(result.failures.length).toBeGreaterThan(0);
   if (result.alerts.length > 0) {

@@ -49,12 +49,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
-/**
- * A body stream that delivers its first half, signals that consumption has
- * paused, and only delivers the rest once `gate` resolves. Settlement reads
- * this stream through clone().text(), so the pause is exactly the buffering
- * window between any pre-await generation comparison and the cache write.
- */
 function gatedBody(
   text: string,
   onPause: () => void,
@@ -164,19 +158,14 @@ describe("Kit calendar settlement during body buffering", () => {
 
     const inflight = dispatchEventsRequest(request(), env, resolve, { now: 1000 });
     await paused.promise;
-    // Retirement lands strictly inside clone().text(): any comparison made
-    // before buffering has already passed, so only a comparison repeated
-    // immediately before insertion can stop the stale write.
     retireAnonEventCaches();
     gate.resolve();
 
     const first = await inflight;
     expect(first.status).toBe(200);
     expect(first.headers.get("cache-control")).toBe("public, max-age=60");
-    // The original caller may receive its original response...
     expect(await first.text()).toBe(oldHtml);
 
-    // ...but the next guest must resolve fresh content, not the retired body.
     const second = await dispatchEventsRequest(request(), env, resolve, { now: 2000 });
     expect(renders).toBe(2);
     expect(second.headers.get("cache-control")).toBe("public, max-age=60");
@@ -407,8 +396,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       try {
         const inflight = guestGet("/events");
         await gate.pausedAtBuffering;
-        // The moderator edit commits and retires strictly inside the
-        // settlement clone().text() window of the in-flight render.
         const edited = await rename(row.eventKey, "New buffered night");
         expect(edited.status).toBe(200);
         gate.release();
@@ -416,10 +403,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const overtaken = await inflight;
         expect(overtaken.status).toBe(200);
         expect(overtaken.headers.get("cache-control")).toBe("public, max-age=60");
-        // The original caller may receive its original response...
         expect(await overtaken.text()).toContain("Old buffered night");
 
-        // ...but the next guest must resolve the renamed event fresh.
         const fresh = await guestGet("/events");
         expect(fresh.headers.get("cache-control")).toBe("public, max-age=60");
         const html = await fresh.text();
@@ -446,8 +431,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         gate.restore();
       }
 
-      // A write that bypasses the store leaves a settled entry stale, proving
-      // the second fetch is a normal shared-cache hit with remaining TTL.
       await fixture.client`update events set title = 'Smuggled calm' where id = ${row.id}`;
       const hit = await guestGet("/events");
       expect(hit.headers.get("cache-control")).toMatch(/^public, max-age=(59|60)$/);

@@ -68,7 +68,6 @@ const shell = (path: string) => resolve(root, path);
 
 const SIGNALS = ["joins", "voice", "games"] as const;
 
-// Synthetic probe identities: no real member data, never a live lookup.
 const PROBE_PREFIX = "zxq-hotzone-absence";
 
 describe("hot-zone route list + signal vocabulary (no DB)", () => {
@@ -159,8 +158,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-zone grids (agent-testdb)", () =
   });
 
   const seedJoins = async () => {
-    // Eight September attempts in one hour + one January attempt: the two
-    // season windows must render differently, proving the window filters.
     await db.insert(joinAttempts).values(
       Array.from({ length: 8 }, (_, n) => ({
         outcome: "added",

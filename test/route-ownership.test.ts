@@ -136,7 +136,6 @@ describe("route ownership", () => {
   });
 
   it("decodes percent escapes like Kit before matching, so encoded aliases cannot bypass a rollback", () => {
-    // %70 is "p": /events/%70ast decodes to /events/past.
     const manifest = [
       { method: "GET", path: "/events/:key", enabled: true },
       { method: "GET", path: "/events/past", enabled: false },
@@ -150,7 +149,6 @@ describe("route ownership", () => {
   });
 
   it("decodes before the reserved guard, so encoded /api cannot be shadowed", () => {
-    // %61 is "a": /%61pi decodes to /api.
     const manifest = [{ method: "GET", path: "/:group/agent-events", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/api/agent-events" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/%61pi/agent-events" }, manifest)).toBe(
@@ -162,12 +160,10 @@ describe("route ownership", () => {
     const manifest = [{ method: "GET", path: "/events/:key", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/events/%ZZ" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/events/%" }, manifest)).toBe("hono");
-    // %25 is a literal "%": Kit leaves it untouched to avoid double-decoding.
     expect(resolveRouteOwner({ method: "GET", path: "/events/%25" }, manifest)).toBe("kit");
   });
 
   it("treats an encoded data suffix like the literal page suffix", () => {
-    // %5F is "_": %5F%5Fdata.json decodes to __data.json.
     const enabled = [{ method: "GET", path: "/events/past", enabled: true }];
     const disabled = [{ method: "GET", path: "/events/past", enabled: false }];
     expect(

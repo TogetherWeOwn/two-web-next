@@ -1,7 +1,3 @@
-// TOG-11750: scroll-region and header-scope parity for the admin tables.
-// The featured list already renders inside a labelled keyboard-focusable
-// scroll region; events, the RSVP roster and join attempts must match it, and
-// every join-attempts header cell must carry scope="col" like the rest.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
@@ -77,10 +73,8 @@ const attemptsHtml = () =>
     }),
   );
 
-// Every real header cell carries scope="col"; <thead> must not trip the check.
 const bareHeader = (html: string) => html.match(/<th\b(?![^>]*scope="col")/g);
 
-// Local rows only: these tests never open a database or public/staging endpoint.
 describe("admin table scroll-region and header-scope parity", () => {
   it("keeps the events table in a named keyboard-focusable scroll region", () => {
     const html = eventsHtml();

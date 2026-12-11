@@ -291,8 +291,6 @@ export function readTailDocKeys(text) {
         "Tail config rows need name, kind, environments, default and failure behaviour",
       );
     }
-    // Uppercase Env-style keys and lowercase service/script aliases share one
-    // table so a misspelled alias cannot hide behind the app inventory.
     const match = /^`([A-Za-z][A-Za-z0-9_-]*)`$/.exec(cells[0]);
     if (!match) throw new Error(`Invalid tail config row name: ${cells[0]} (docs/config.md)`);
     if (keys.has(match[1]))

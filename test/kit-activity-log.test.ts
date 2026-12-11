@@ -332,8 +332,6 @@ describe("Kit activity-log manifest: Hono-owned until the enablement review", ()
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*resource:\s*"activity_log"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*action:\s*"list"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*route:\s*"admin\.activity-log\.index"/);
-    // Off by default: flipping enabled flips ownership, and the parity
-    // ledger fails any enabled route with no executed journey covering it.
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*enabled:\s*false/);
   });
 });
@@ -367,8 +365,6 @@ describe("Kit activity-log binding: thin, shared reads, outage mapped", () => {
     expect(helper).toContain("ACTIVITY_LOG_PAGE_SIZE");
     expect(helper).toContain("dbFor");
     expect(helper).not.toMatch(/select\(|from\(|sql`/);
-    // The header comment names the never-selected column; the pin is that no
-    // code path reads it off a row.
     expect(helper).not.toMatch(/\.properties/);
   });
 

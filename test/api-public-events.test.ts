@@ -43,10 +43,6 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 import { validatePublicSchema } from "./helpers/public-api-schema";
 import { UNKNOWN_PATHS } from "./helpers/public-unknown-paths";
 
-// Deferred-reader gate for the overtaken-read pin below: the mocked
-// collection read resolves its rows first (so the in-flight request has
-// already seen pre-retirement bytes), then pauses on the test's promise
-// before returning to the route. Null unless a test arms it.
 const gates = vi.hoisted(() => ({
   collection: null as null | { used: boolean; arrived: () => void; gate: Promise<void> },
 }));
@@ -70,8 +66,6 @@ vi.mock("../src/events/reads", async (importOriginal) => {
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// All-digit 26-char keys, same shape as the paging pins in
-// test/events.test.ts, so no secret scanner trips.
 const key = (n: number) => String(n).padStart(26, "0");
 
 const MAX_BYTES = 32 * 1024;
@@ -114,8 +108,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
       },
       {
         begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );
@@ -193,9 +185,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     ).split(";")[0]!;
   };
 
-  // Agent ingress identity for the denials-retire-nothing pin (one grant per
-  // suite; events reset per test, grants persist because the fixture reset
-  // keeps grant tables).
   const CALLER = "public-cache-agent-under-test";
   const agentCfg: IngressConfig = {
     ...AGENT_DEFAULT_CONFIG,
@@ -273,7 +262,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
         endsAt: new Date("2099-11-04T22:00:00Z"),
       })
       .returning();
-    // Attributable seeds: the going count only counts named rows.
     await db
       .insert(users)
       .values([
@@ -297,7 +285,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     const body = (await res.json()) as PublicApiEventCollectionDto;
     expect(body.page).toBe(1);
     expect(body.meta.total).toBe(2);
-    // Drafts and cancelled rows never reach AI consumers.
     expect(body.data.map((row) => row.event_key)).toEqual([key(44), key(41)]);
     const counted = body.data.find((row) => row.event_key === key(41))!;
     expect(counted.going_count).toBe(2);
@@ -364,8 +351,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     expect(body.data).toHaveLength(10);
     const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     const trimmed = body.data.filter((row) => row.description!.endsWith("…"));
-    // The cap forces at least one trim, and no row — trimmed or intact —
-    // may carry a split surrogate pair.
     expect(trimmed.length).toBeGreaterThan(0);
     for (const row of body.data) {
       expect(loneSurrogate.test(row.description!), row.event_key).toBe(false);
@@ -419,9 +404,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("pairs the attributable going_count with seat occupancy when a nameless row holds a seat", async () => {
-    // A client computing capacity minus going_count would see a free seat
-    // the write path will not grant, so occupancy ships beside the count on
-    // both the collection and the single route.
     const [ev] = await db
       .insert(events)
       .values({
@@ -515,10 +497,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     eventStore.mockClear();
     const cached = await get("/api/public/events", { headers: { "if-none-match": etag! } });
     expect(cached.status).toBe(304);
-    // Remaining TTL, rounded down, on a real clock: any elapsed millisecond
-    // makes a back-to-back hit answer 59, a same-instant hit answers 60. Same
-    // tolerance as the anonymous-card retire pins; exact values stay pinned
-    // under a fake clock.
     expect(cached.headers.get("cache-control")).toMatch(/^public, max-age=(59|60)$/);
     expect(eventStore).not.toHaveBeenCalled();
   });
@@ -529,12 +507,10 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     const anon = await get("/api/public/events");
     const anonBody = await anon.text();
     const mod = await get("/api/public/events", { headers: { cookie: await moderatorCookie() } });
-    // A moderator session buys no extra rows: the representation is identical.
     expect(await mod.text()).toBe(anonBody);
     expect(
       (JSON.parse(anonBody) as PublicApiEventCollectionDto).data.map((r) => r.event_key),
     ).toEqual([key(51)]);
-    // A fresh published row stays hidden until the cache entry is retired.
     await seed(53);
     expect(await (await get("/api/public/events")).text()).toBe(anonBody);
     expect(
@@ -562,7 +538,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     expect(
       readApiPublicCache("GET /api/public/events?probe=ttl", t0 + API_PUBLIC_CACHE_TTL_MS),
     ).toBeNull();
-    // Expiry retires the entry: a second read at the same instant still misses.
     expect(
       readApiPublicCache("GET /api/public/events?probe=ttl", t0 + API_PUBLIC_CACHE_TTL_MS),
     ).toBeNull();
@@ -603,9 +578,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
       const etag1 = first.headers.get("etag");
       expect(etag1).not.toBeNull();
       await first.text();
-      // Change the fixture while the entry is still fresh.
       await seed(72);
-      // Past TTL the next read is fresh, so the stale ETag must not 304.
       nowSpy.mockReturnValue(t0 + API_PUBLIC_CACHE_TTL_MS);
       eventStore.mockClear();
       const stale = await get("/api/public/events", {
@@ -618,7 +591,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
       const freshBody = await stale.text();
       expect(freshBody).toContain(key(72));
       expect(eventStore).toHaveBeenCalled();
-      // Unchanged data may 304, but only after that fresh read warmed the cache.
       eventStore.mockClear();
       const revalidated = await get("/api/public/events", {
         headers: { "if-none-match": etag2! },
@@ -631,9 +603,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("rounds remaining max-age down at fractional offsets, never past expiry", async () => {
-    // A hit half a second before expiry must answer max-age=0: rounding up
-    // would keep the body fresh past the original deadline. Whole-second
-    // offsets still answer 1 (pinned by the acceptance suite).
     await seed(203);
     const t0 = Date.now();
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
@@ -676,7 +645,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
       expect(overtaken.status).toBe(200);
       expect(await overtaken.text()).toContain("Old title");
       expect(overtaken.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-      // The refused settle left nothing shared: the next fetch re-reads.
       expect(await (await get("/api/public/events")).text()).toContain("Smuggled title");
     } finally {
       releaseGate();
@@ -685,9 +653,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("retires collection and detail on a committed full-form updateEvent", async () => {
-    // The acceptance moderator-update test drives the JSON PATCH route
-    // (patchEvent); this pins the same retire on the live admin full-form
-    // edit path (updateEvent), which carries its own retire line.
     await seed(205, { title: "Old title", location: "Voice" });
     expect(await (await get("/api/public/events")).text()).toContain("Old title");
     expect((await get(`/api/public/events/${key(205)}`)).status).toBe(200);
@@ -722,10 +687,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("keeps entries on agent denials after re-warming past the committed create", async () => {
-    // Distinguishing shape: the committed create retires (cache empty), so
-    // the test re-warms with the smuggled bytes and smuggles again before
-    // the denials. A denial that retired would serve the second smuggle
-    // below; denials that retire nothing keep serving the first.
     await seed(206, { title: "Old title", location: "Voice" });
     expect(await (await get("/api/public/events")).text()).toContain("Old title");
     await smuggleTitle(key(206), "Smuggled one");
@@ -779,11 +740,9 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     );
     expect(wrongCaller.status).toBe(401);
 
-    // None of the denials retired: the re-warmed bytes stay served.
     expect(await (await get("/api/public/events")).text()).toContain("Smuggled one");
   });
 
-  // Conditional controls inherit the existing disposable-database gate.
   describe("conditional reads", () => {
     const junkEtag = (etag: string) => {
       const flipped = etag.replace(
@@ -794,12 +753,10 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     };
     const weakForm = (etag: string) => `W/${etag.replace(/^W\//, "")}`;
 
-    // Resolve the shared env's ADMIN_DB getter after the fixture is ready.
     const dbEnv = () =>
       ({ ...env, DATABASE_URL: process.env.DATABASE_URL as string }) as unknown as Env &
         EnvWithThrottle;
 
-    // A throttle store whose bucket for `ip` is already spent.
     const spentThrottleEnv = (ip: string) => {
       const at = Date.now();
       const spent: { bucket: string; at: number }[] = Array.from({ length: 60 }, () => ({
@@ -884,7 +841,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
 
     it("refuses before 304 on event reads when the shared budget is spent", async () => {
       await seed(53);
-      // Warm each endpoint independently and keep its own validator.
       const paths = ["/api/public/events", `/api/public/events/${key(53)}`];
       const etags = new Map<string, string>();
       for (const path of paths) {
@@ -895,7 +851,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
         etags.set(path, etag as string);
         await first.text();
       }
-      // Control: each validator really is a 304 before the budget is spent.
       for (const path of paths) {
         const warm = await dbGet(path, { headers: { "if-none-match": etags.get(path) as string } });
         expect(warm.status, `${path} warm 304`).toBe(304);

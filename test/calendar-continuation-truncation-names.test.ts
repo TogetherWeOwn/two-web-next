@@ -95,7 +95,6 @@ for (const twin of TWINS) {
       expect(truncated).toBe("Multi-day gatherin…");
       for (const link of links) {
         expect(link.text).toBe(`Continues ${truncated} 6 seats left`);
-        // Axe label-content-name-mismatch: the visible words must appear in the name.
         expect(link.name).toContain(link.text);
         expect(link.name).toContain(gatheringTitle);
         expect(link.name).toContain(calendarDayLongLabel(link.day));
@@ -130,8 +129,6 @@ for (const twin of TWINS) {
       expect(start).toBeDefined();
       const truncated = gridTitle(gatheringTitle);
       expect(start!.text).toBe(`23:30 UTC ${truncated} 6 seats left`);
-      // Axe label-content-name-mismatch: the visible words must appear in the name,
-      // including the truncated ellipsis form.
       expect(start!.name).toContain(start!.text);
       expect(start!.name).toContain(gatheringTitle);
       expect(start!.name).toContain(cardDayLabel(START_DAY_START, START_DAY_ZONE));

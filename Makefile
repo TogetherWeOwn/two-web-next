@@ -1,5 +1,3 @@
-# Task names match every repo built from this blueprint (fmt, lint, typecheck, test, check,
-# check-changed, staged), so CI and AGENTS.md commands do not depend on the language.
 SHELL := bash
 .DEFAULT_GOAL := check
 TEST_ARGS ?=
@@ -26,6 +24,7 @@ fmt-check:
 
 lint:
 	npm run lint
+	node ci/check-script-paths.mjs
 
 typecheck:
 	npm run typecheck && npm run e2e:typecheck && npm --prefix web run check

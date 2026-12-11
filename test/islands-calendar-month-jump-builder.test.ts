@@ -1,9 +1,3 @@
-// Month-jump builder-owned proof (review findings).
-//
-// Same shipped-binder fixture as the Test Author handoff, but owned by the
-// Builder: pins the rewire after a fragment swap and the input-focused
-// failure restore that the handoff suite leaves unpinned. Does not edit the
-// handoff file.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL, URLSearchParams as NodeURLSearchParams } from "node:url";
@@ -158,8 +152,6 @@ function browser(entry = ENTRY) {
   const canonical = node("link", { rel: "canonical", href: ORIGIN + entry });
   const og = node("meta", { property: "og:url", content: ORIGIN + entry });
 
-  // Month controls mirror the SSR contract pinned in
-  // calendar-month-jump-acceptance.test.ts: This month anchor + GET form.
   const thisMonth = (month: string, past: string) =>
     node("a", {
       "data-testid": THIS_MONTH_TESTID,
@@ -315,7 +307,6 @@ function browser(entry = ENTRY) {
     },
     { filename: "public/islands/events-calendar.js" },
   );
-  // The binder attached its click listener during evaluation; capture it.
   click = root.listeners.get("click")?.[0] as (event: any) => void;
 
   function page(month: string, opts: { view?: string; past?: string; searchValue?: string } = {}) {
@@ -325,7 +316,6 @@ function browser(entry = ENTRY) {
     const sources = ["head", "actions", "miss", "content"].map((name) => {
       const zone = node("div", { "data-cal-zone": name });
       if (name === "content") {
-        // This month is clock-derived, so every response page names the same one.
         zone.replaceChildren(
           thisMonth("2026-11", past),
           jumpForm(month, past),
@@ -341,8 +331,6 @@ function browser(entry = ENTRY) {
     pages.set(key, {
       querySelector(selector: string) {
         if (selector === '[data-island="events-calendar"]') {
-          // Zones only answer their own selector; any other selector (for example
-          // the card sign-in links the island validates) matches nothing, as in a DOM.
           return {
             dataset: { view, month, past },
             querySelectorAll: (selector: string) => (selector === "[data-cal-zone]" ? sources : []),

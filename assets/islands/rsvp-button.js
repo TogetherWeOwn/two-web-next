@@ -142,8 +142,6 @@
     }
     return "/join/discord?next=" + encodeURIComponent(next);
   }
-  // Only the shared recovery landing may replace the guest sign-in link.
-  // Rebuild its query so response data cannot become an executable href.
   function safeRecoveryUrl(raw) {
     var prefix = "/auth/recover?next=";
     if (typeof raw !== "string" || raw.indexOf(prefix) !== 0) return null;
@@ -196,10 +194,7 @@
             ? document.location
             : null;
       if (loc && isSameEventPath(loc.pathname)) return base + attendeesSuffix(loc.search || "");
-    } catch {
-      // fall through to the validated returnTo below, then the bare event
-    }
-    // Validated SSR returnTo fallback (the sign-in next param): same event only.
+    } catch {}
     try {
       var rawLogin = root.getAttribute("data-login-url");
       if (typeof rawLogin === "string") {
@@ -220,17 +215,13 @@
           }
         }
       }
-    } catch {
-      // fall through to the bare event
-    }
+    } catch {}
     return base;
   }
   var url = "/events/" + encodeURIComponent(eventKey) + "/rsvp";
 
   var controls = root.querySelector("[data-rsvp-form]") || root;
   var inflight = null;
-  // Outcome focus belongs to the activation that started the write; the member's
-  // outside focus or press ends it, and moving back into the widget does not revive it.
   var focusOwned = false;
 
   function releaseFocusOnOutsideInteraction(ev) {
@@ -287,12 +278,7 @@
     return el;
   }
 
-  // SSR paints the full notice before the waitlist button; keep that DOM
-  // order when the island paints (or re-paints) it, so Tab from the focused
-  // notice reaches the button instead of leaving the widget.
   function placeBefore(el, anchor) {
-    // Already in place: re-inserting would move the node and drop focus
-    // from it (a capacity refresh can land right after a 409 focused it).
     if (anchor && el.nextSibling === anchor) return;
     if (anchor && anchor.parentNode && anchor.parentNode.insertBefore)
       anchor.parentNode.insertBefore(el, anchor);
@@ -385,8 +371,6 @@
 
   function paintConfirmed() {
     removeSoft();
-    // Claim path: a going PUT from the waitlist position swaps the position
-    // line for the confirmation and removes the claim/leave controls.
     var claimed = root.querySelector('[data-testid="' + TESTID.waitlistPosition + '"]');
     if (claimed) {
       [TESTID.waitlistClaim, TESTID.waitlistLeave].forEach(function (t) {
@@ -395,7 +379,6 @@
         else if (n && n.remove) n.remove();
       });
     }
-    // Confirmation supersedes full for the viewer; drop it alongside the source CTAs.
     var full = root.querySelector('[data-testid="' + TESTID.full + '"]');
     if (full && full.parentNode) full.parentNode.removeChild(full);
     else if (full && full.remove) full.remove();
@@ -417,7 +400,6 @@
         if (single) sources.push(single);
       }
     });
-    // De-dupe (claimed may equal a sources entry).
     var seen = [];
     sources = sources.filter(function (n) {
       if (seen.indexOf(n) !== -1) return false;
@@ -460,9 +442,6 @@
   }
 
   function paintWaitlisted(position) {
-    // Join path: a waitlisted PUT swaps the join CTA(s) for the position
-    // line; confirmed/withdraw leftovers from a re-answer are dropped too.
-    // A settled place in line supersedes the full-event join invitation.
     removeSoft();
     [TESTID.going, TESTID.waitlistJoin, TESTID.confirmed, TESTID.withdraw, TESTID.full].forEach(
       function (t) {
@@ -523,8 +502,6 @@
     root.querySelectorAll("[data-action]").forEach(function (control) {
       control.disabled = true;
     });
-    // Recovery respects relinquished ownership: an outside focus/press during
-    // the pending write leaves the member where they moved.
     var el = notice(TESTID.unknown, "alert", COPY.unknown, false, focusOwned);
     el.appendChild(document.createTextNode(" "));
     var link = document.createElement("a");
@@ -539,8 +516,6 @@
   function reconcileCapacity(detail) {
     if (detail.eventKey !== eventKey || root.getAttribute("data-outcome-unknown") === "true")
       return;
-    // Seat-accurate verdict: occupancy counts every going row like the write
-    // path; absent on older snapshots, where the attributable count stands in.
     var occupancy = detail.goingOccupancy === undefined ? detail.goingCount : detail.goingOccupancy;
     if (
       !Number.isSafeInteger(detail.goingCount) ||
@@ -550,8 +525,6 @@
       (detail.capacity !== null && (!Number.isSafeInteger(detail.capacity) || detail.capacity < 1))
     )
       return;
-    // Accepted reads may settle during a later write. Keep only the latest
-    // snapshot, without changing the controls or requested intent mid-flight.
     if (root.getAttribute("aria-busy") === "true") {
       pendingCapacity = {
         eventKey: eventKey,
@@ -593,9 +566,6 @@
       });
     }
     var message = root.querySelector('[data-testid="' + TESTID.full + '"]');
-    // The soft branch deliberately omits the full notice at SSR (a soft
-    // answer holds no seat); a capacity refresh must not paint what SSR
-    // omits. The change control above still tracks capacity either way.
     var soft = root.querySelector(
       '[data-testid="' + TESTID.maybe + '"],[data-testid="' + TESTID.notGoing + '"]',
     );
@@ -615,9 +585,6 @@
   });
 
   function paintWithdrawn() {
-    // The soft line anchors the join-CTA replacement exactly like the
-    // confirmed/position lines; the soft change control (a going- or
-    // waitlist-testidd button) goes with the other source controls.
     var conf = root.querySelector(
       '[data-testid="' +
         TESTID.confirmed +
@@ -642,15 +609,8 @@
       var n = root.querySelector('[data-testid="' + t + '"]');
       if (n && n.parentNode) n.parentNode.removeChild(n);
     });
-    // FIFO promotion can keep a withdrawn seat occupied. Preserve the last
-    // known capacity until the badge's owned aggregate refresh settles.
-    // Neither a withdrawal nor a refresh may reopen a paused event.
     if (root.getAttribute("data-paused") === "true") {
       if (conf && conf.parentNode) conf.parentNode.removeChild(conf);
-      // No control may reopen a paused event, so the paused status is the
-      // only deliberate landing spot: make it programmatically focusable at
-      // settle time (SSR keeps it out of the tab order on browse) and move
-      // focus there when this write still owns it, never leaving BODY.
       var paused = root.querySelector('[data-testid="' + TESTID.paused + '"]');
       if (paused) {
         if (!paused.getAttribute("tabindex")) paused.setAttribute("tabindex", "-1");
@@ -696,9 +656,7 @@
           bubbles: true,
         }),
       );
-    } catch {
-      /* a missing CustomEvent is a missing badge listener, never a failed write */
-    }
+    } catch {}
   }
 
   function retryAfterSeconds(res) {
@@ -741,13 +699,9 @@
     focusOwned = true;
     var watchdog = setTimeout(function () {
       if (inflight !== controller) return;
-      // Revoke write ownership before rendering recovery so late headers/body
-      // and buffered capacity snapshots cannot guess or replace its outcome.
       inflight = null;
       unknownOutcome(button);
     }, FEEDBACK_DEADLINE_MS);
-    // A waitlisted member clicking the claim control: if the locked server
-    // keeps them waitlisted, a rival took the freed seat first.
     var claimingFromWaitlist =
       action === "going" && !!root.querySelector('[data-testid="' + TESTID.waitlistPosition + '"]');
     var isWithdraw = action === "withdraw";
@@ -786,7 +740,6 @@
                   if (!d || (d.status !== "going" && d.status !== "waitlisted"))
                     return unknownOutcome(button);
                   setBusy(false, button);
-                  // The FIFO service may settle a going request as waitlisted.
                   if (d.status === "waitlisted") {
                     root.setAttribute("data-full", "true");
                     paintWaitlisted(d.waitlist_position);
@@ -795,11 +748,8 @@
                   }
                   broadcast(viewerState(d.status));
                   if (claimingFromWaitlist && d.status === "waitlisted") {
-                    // Lost the race: the place in line is unchanged, so say so
-                    // politely (role=status, no focus move) instead of "Saved."
                     var note = notice(TESTID.waitlistSeatTaken, "status", "", false, false);
                     note.setAttribute("aria-live", "polite");
-                    // Expose the empty region before a later task changes its content.
                     setTimeout(function () {
                       if (
                         root.querySelector('[data-testid="' + TESTID.waitlistSeatTaken + '"]') ===
@@ -842,8 +792,6 @@
                 safeRecoveryUrl(data && data.recovery),
               );
             };
-            // Keep the same feedback deadline and ownership while reading the
-            // refusal. Missing/unreadable bodies retain the guest join link.
             try {
               if (typeof res.json === "function")
                 return res.json().then(showExpired, function () {
@@ -870,10 +818,6 @@
             return;
           }
           if (res.status === 403) {
-            // Stale page (ended/paused/cancelled while open): reload into the
-            // fresh SSR so the clock-ended hole stays shut. No native confirm.
-            // A non-member 403 ({error:"forbidden"}) is not stale — show the
-            // failure alert instead of reload-looping the same SSR controls.
             var reloadClosed = function () {
               if (controller && inflight !== controller) return;
               setBusy(false, button);
@@ -913,15 +857,10 @@
             return;
           }
           if (res.status === 409) {
-            // 409 carries the authoritative cap ({capacity} in JSON); DOM
-            // data-capacity is the fallback when the body is unreadable.
             var paintFull = function (capNum) {
               if (controller && inflight !== controller) return;
               setBusy(false, button);
               var position = root.querySelector('[data-testid="' + TESTID.waitlistPosition + '"]');
-              // A soft answer holds no seat, so a raced fill flips its change
-              // control without painting the full notice SSR omits — the same
-              // rule as the capacity refresh.
               var soft = root.querySelector(
                 '[data-testid="' + TESTID.maybe + '"],[data-testid="' + TESTID.notGoing + '"]',
               );
@@ -958,8 +897,6 @@
                 );
               if (position) focusTestid([TESTID.waitlistPosition]);
               else if (soft) {
-                // No notice exists to take focus; the flipped change control
-                // announces the fill itself when focused.
                 var changed = root.querySelector('[data-testid="' + TESTID.waitlistJoin + '"]');
                 if (focusOwned && changed && changed.focus) changed.focus();
               } else if (focusOwned && old && old.focus) old.focus();
@@ -988,8 +925,6 @@
           }
           controller.refused = res.status >= 400 && res.status < 500;
           setBusy(false, button);
-          // Failure keeps the control enabled; the alert announces without
-          // taking focus, and focus returns to the control it started on.
           notice(
             TESTID.failed,
             "alert",
@@ -1006,16 +941,12 @@
         },
       )
       .finally(function () {
-        // Keep ownership through body parsing; header arrival is not completion.
         clearTimeout(watchdog);
         if (inflight === controller) {
           inflight = null;
           focusOwned = false;
           var snapshot = pendingCapacity;
           pendingCapacity = null;
-          // Only a refused write can reuse the earlier accepted allocation.
-          // Success owns a newer refresh; unknown/closed/full outcomes must not
-          // be reopened by a pre-settlement snapshot.
           if (controller.refused && snapshot) reconcileCapacity(snapshot);
         }
       });

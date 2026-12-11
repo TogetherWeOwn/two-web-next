@@ -7,9 +7,6 @@ import registry from "./deps-audit-registry.cjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const knownSeverities = new Set(["info", "low", "moderate", "high", "critical"]);
-// Every lockfile root audited by the gate. "." is the repository root,
-// "web" is the Kit workspace at web/. Keys in the printed result and the
-// optional allowlist `lockfile` scope use exactly these labels.
 const lockfileLabels = [".", "web"];
 // A single attempt can catch a registry-edge stall that a fresh attempt sails
 // through (npm normally answers in seconds), so retry the *execution* of
@@ -217,8 +214,6 @@ export class RegistryTransportExhausted extends Error {
   }
 }
 
-// fd 3 is a journal of synchronous preload snapshots. Parse every entry so a
-// malformed/truncated journal stays blocking; the last snapshot survives kills.
 function readBoundary(audit) {
   try {
     const lines = (audit.output?.[3] ?? "").trim().split("\n");

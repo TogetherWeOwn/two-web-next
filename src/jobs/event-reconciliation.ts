@@ -60,8 +60,6 @@ export async function reconcileEventSync(
       ? { failed: RECORDED }
       : retry;
   } catch {
-    // A failed write or validation leaves the claim pending. The disposition
-    // preserves it and reports only a fixed reason at the carrier cap.
     return retry;
   } finally {
     clearTimeout(timer);

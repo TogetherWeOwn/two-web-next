@@ -29,8 +29,6 @@ export function cacheSocketAdmissionRefusals(
     }
 
     const live = await getLive(ref);
-    // Cache only a completed negative lookup. Worker I/O stays in the request
-    // that started it, even when concurrent upgrades miss the same entry.
     if (live === null && !refusals.has(ref)) {
       if (refusals.size === MAX_ADMISSION_REFUSALS) {
         const oldest = refusals.keys().next().value;
@@ -42,9 +40,6 @@ export function cacheSocketAdmissionRefusals(
   };
 }
 
-/** Bound the lifetime from an exact session lookup. validUntil is a
- * conservative Worker-local epoch deadline for expiry alarms, not a DB stamp
- * or a substitute for a fresh row read. Throws if the read is indeterminate. */
 export async function readTimedSocketSession(
   ref: string,
   getLive: SessionStore["getLive"],
@@ -68,7 +63,6 @@ export async function readTimedSocketSession(
   return validUntil > wallNow ? { userId: live.userId, member: live.member, validUntil } : null;
 }
 
-/** A missing session may get the public feed; a present but invalid one may not. */
 export async function resolveLiveSocketSession(
   cookie: string,
   secret: string | undefined,
@@ -102,8 +96,6 @@ export async function resolveLiveSocketSession(
     const cookies = await parseSigned(session, secret, SESSION_COOKIE);
     const token = cookies[SESSION_COOKIE];
     if (!isValidSessionToken(token)) return { kind: "refused", status: 401 };
-    // Internal lookup key only. Neither the bearer nor any identity or role
-    // proof belongs in the result or a hibernating socket attachment.
     const ref = await hashToken(token);
     const live = await readTimedSocketSession(ref, getLive, now, elapsedNow);
     if (!live) return { kind: "refused", status: 401 };

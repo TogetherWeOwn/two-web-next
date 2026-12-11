@@ -3,27 +3,6 @@
 // route-inventory: GET /leaderboards/members
 // route-inventory: GET /e/:key
 // route-inventory: GET /events/:file{.+\.ics}
-// Acceptance: a signed-in viewer who lacks access gets the branded 403,
-// never bare text. Three browser-facing gates must negotiate the same way:
-// the member gate (profiles + member leaderboard), the admin guard for
-// signed-in non-moderators, and a non-moderator draft event read.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Browser Accept -> 403 branded page: "You do not have access to this"
-//   heading plus the error-invite and error-home recovery actions.
-// - Accept: application/json -> 403 with exactly
-//   { error: "forbidden", message: <non-empty string> }.
-// - Every refusal: cache-control carrying exactly the no-store and private
-//   tokens (either order: the member-read boundary rewrites the header on
-//   buffered reads), no member or draft data in the body, and zero new
-//   member-data access-log rows.
-// - Unchanged controls: guests still bounce to sign-in, members and
-//   moderators still get 200, a session/DB outage still fails closed 503,
-//   and feed/ICS refusals stay plain-text "Forbidden".
-//
-// Hermetic layers reuse the existing memory session/profile doubles; the
-// draft-detail layer needs a disposable test DB (skipped without
-// DATABASE_URL, like test/events.test.ts).
 
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -73,7 +52,6 @@ const OUTSIDER: Row = {
   moderator: false,
 };
 
-/** Mint a fresh bearer cookie (sessions rotate, so one cookie per request). */
 async function cookieFor(store: SessionStore, row: Row): Promise<string> {
   const token = newSessionToken();
   await store.create({
@@ -123,7 +101,6 @@ async function expectJson403(res: Response, label: string): Promise<string> {
   expect(res.headers.get("location"), label).toBeNull();
   const text = await res.text();
   const parsed = JSON.parse(text) as Record<string, unknown>;
-  // Additive request_id: present with requestLog context, absent without.
   expect(Object.keys(parsed).sort(), label).toEqual(
     "request_id" in parsed ? ["error", "message", "request_id"] : ["error", "message"],
   );
@@ -133,8 +110,6 @@ async function expectJson403(res: Response, label: string): Promise<string> {
   if ("request_id" in parsed) expect(typeof parsed.request_id, label).toBe("string");
   return text;
 }
-
-// --- Member gate: profiles (memory doubles, same seams as profiles.test.ts) ---
 
 const seedMembers = (): MemberView[] => [
   {
@@ -226,11 +201,9 @@ describe("branded 403 acceptance: member gate on profile routes", () => {
     expect(outage.status).toBe(503);
     expect(await outage.text()).not.toContain("Alice private bio marker");
     expect(failing.log).toHaveLength(0);
-    expect(log).toHaveLength(1); // only the member 200 above is audited
+    expect(log).toHaveLength(1);
   });
 });
-
-// --- Member gate: leaderboard on the full app ---
 
 describe("branded 403 acceptance: member gate on the member leaderboard", () => {
   async function leaderboardAs(row: Row | null, accept: string) {
@@ -265,8 +238,6 @@ describe("branded 403 acceptance: member gate on the member leaderboard", () => 
     expect(await res.text()).not.toContain("Member leaderboard");
   });
 });
-
-// --- Admin guard: signed-in non-moderator (memory store, no DB) ---
 
 describe("branded 403 acceptance: admin guard", () => {
   afterEach(() => {
@@ -347,8 +318,6 @@ describe("branded 403 acceptance: admin guard", () => {
     expect(outage.status).toBe(503);
   });
 });
-
-// --- Draft event detail + feed control (disposable test DB) ---
 
 const DRAFT_KEY = "01K0000000000000000000D403";
 const DRAFT_TITLE = "Draft title that must stay hidden";

@@ -1,14 +1,3 @@
-// Pins the exact zero-duration boundary of the agent update check.
-//
-// A minute-aligned stored window read back with `ends_at` set to its own
-// start wall resolves to equal effective instants. That is a zero-length
-// interval and must answer 422 with no write, version bump, success audit
-// or write-back, so loosening the dispatch comparison from `<=` to `<`
-// fails here. The sibling acceptance suite only reaches negative durations
-// because its stored start carries sub-minute precision.
-//
-// Live only against the disposable test database fixture (throwaway
-// schema); skipped without DATABASE_URL.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAuditRows } from "./helpers/audit-rows";
@@ -34,7 +23,6 @@ const BASE_FIELDS = {
   capacity: 4,
 };
 
-// Minute-aligned BST window: wall 20:00 -> 22:00.
 const ALIGNED_START = "2099-07-01T19:00:00.000Z";
 const ALIGNED_END = "2099-07-01T21:00:00.000Z";
 

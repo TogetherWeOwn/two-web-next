@@ -83,9 +83,6 @@ function serverErrors(data: Record<string, unknown>): Record<string, string> {
   throw new Error("Expected featured validation to fail");
 }
 
-// SSR fixtures prove wiring: no native truncation gate, native POST intact,
-// valid boundary values render whole, over-limit drafts are preserved with
-// the server's existing errors and accessible associations.
 describe("featured native length (SSR fixtures)", () => {
   it.each(["new", "edit"] as const)(
     "omits maxlength on %s headline and image description",
@@ -136,7 +133,6 @@ describe("featured native length (SSR fixtures)", () => {
           const value = text(pattern, 255);
           const html = form(mode, { ...base, [input]: value });
           expect(inputTag(html, input)).toContain(`value="${value}"`);
-          // The authoritative server still admits the same value.
           expect(parseFeaturedForm({ ...base, [input]: value })[output]).toBe(value);
         }
       });
@@ -208,7 +204,6 @@ describe.skipIf(process.env.FEATURED_NATIVE_BROWSER_TESTS !== "true")(
       mode = currentMode;
       await page.goto("https://next.example.test/admin/featured/new");
       await page.locator('input[name="title"]').waitFor();
-      // Only capture fixture submission, without fetching or mutating anything.
       await page.evaluate(`(() => {
       window.submissions = [];
       document.querySelector('form').addEventListener('submit', (event) => {
@@ -235,7 +230,6 @@ describe.skipIf(process.env.FEATURED_NATIVE_BROWSER_TESTS !== "true")(
                 await locator.focus();
                 await locator.press("Control+V");
               }
-              // No premature browser truncation: the complete valid value stays.
               expect(await locator.inputValue()).toBe(value);
               await page.locator('[data-testid="save-featured"]').click();
               const submissions =
@@ -243,7 +237,6 @@ describe.skipIf(process.env.FEATURED_NATIVE_BROWSER_TESTS !== "true")(
               expect(submissions).toHaveLength(1);
               expect(submissions[0]![input]).toBe(value);
               expect(parseFeaturedForm(submissions[0]!)[output]).toBe(value);
-              // One code point over: still fully visible, server keeps its error.
               await locator.focus();
               await locator.press("End");
               if (method === "typing") await locator.pressSequentially("x");

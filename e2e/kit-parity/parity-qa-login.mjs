@@ -1,15 +1,3 @@
-// Bounded 429 retry for Kit parity QA logins.
-//
-// POST /auth/qa/:identity shares the `qa-login` throttle (10/min per runner
-// IP, src/throttle.ts) across the whole browser-smoke job: the e2e suite holds
-// exactly 10 logins and parity's shared login lands in the same window (the
-// renewal session is DB-minted), so a 429 here names the budget, not the
-// verdict. Retry 429s only,
-// honoring Retry-After into a fresh window, bounded like the staging login
-// retry (e2e/qa-request.mjs) and the local sweep login
-// (e2e/local-fixture-sweep.mjs). Pure helper: the transport is injected, safe
-// to unit-test with node:test alongside e2e/qa-login-retry.test.mjs.
-
 import {
   parseRetryAfterSeconds,
   qaLoginThrottleError,

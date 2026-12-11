@@ -37,7 +37,6 @@ export function assertRollbackVersionId(versionId) {
   return versionId;
 }
 
-// The card's rollout ladder: canary, half, full.
 export const GRADUAL_STEPS = [5, 50, 100];
 
 const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -78,8 +77,6 @@ function assertDeployments(value) {
   return value;
 }
 
-// `deployments list --json` prints oldest first; the live deployment is the
-// newest by created_on, never by array position.
 export function latestDeployment(deployments) {
   const list = assertDeployments(deployments);
   let newest = list[0];
@@ -147,8 +144,6 @@ const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 // workers.dev is enabled, which this gate does not judge).
 const SCRIPT_NAME_PATTERN = /^[a-z0-9_][a-z0-9_-]{0,254}$/;
 
-// Static gate identifiers, validated before any soak or fetch so a
-// misconfiguration fails in seconds instead of after the retry delays.
 export function assertErrorRateIdentifiers({ accountId, scriptName, versionId }) {
   if (typeof accountId !== "string" || !ACCOUNT_ID_PATTERN.test(accountId)) {
     throw new Error("account id must be a 32-character lowercase hex Cloudflare account id");
@@ -162,9 +157,6 @@ export function assertErrorRateIdentifiers({ accountId, scriptName, versionId })
 const WINDOW_START_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-// Strict on purpose: Date.parse alone reads a timezone-less timestamp in
-// the runner's local timezone (judging the wrong interval) and rolls
-// impossible calendar dates over (Feb 31 becomes Mar 3).
 export function parseWindowStartIso(windowStartIso) {
   const match =
     typeof windowStartIso === "string" ? WINDOW_START_PATTERN.exec(windowStartIso) : null;

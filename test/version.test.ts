@@ -1,6 +1,4 @@
 // route-inventory: GET /version
-// The live deploy commit and upload time, read from the version_metadata
-// binding. Local fixtures only; no deployed Worker is contacted.
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { versionBody } from "../src/version";

@@ -4,8 +4,6 @@
 // route-inventory: PATCH /admin/ops-overrides
 // route-inventory: DELETE /admin/ops-overrides
 // route-inventory: OPTIONS /admin/ops-overrides
-// Test Author owned: return corrections instead of editing these on the build card.
-// These mounted-Worker proofs supplement, never replace, the original panel suite.
 import { setTimeout as realDelay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -78,8 +76,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-// Admission hashes the real bearer with native crypto. Let the real event loop
-// reach fetch before advancing the fake upstream deadline; never fake authentication.
 async function waitForFetchEntry(entered: Promise<void>) {
   const timeout = new AbortController();
   try {
@@ -94,9 +90,6 @@ async function waitForFetchEntry(entered: Promise<void>) {
   }
 }
 
-// Breaks caught: wrong upstream resource/verb/credential; redirect/retry;
-// parsing before bounded consumption; indefinite fetch/body; unchecked schema;
-// session admission; raw upstream HTML/errors; accidentally writable dashboard.
 describe("operator override mounted transport contract", () => {
   beforeEach(() => {
     for (const method of ["log", "warn", "info", "error"] as const)
@@ -246,7 +239,6 @@ describe("operator override mounted transport contract", () => {
               cancel,
               pull(controller) {
                 pulls++;
-                // Finite even for a broken consumer, so this proof cannot hang the suite.
                 if (pulls > 512) {
                   controller.close();
                   return;

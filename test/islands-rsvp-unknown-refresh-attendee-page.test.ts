@@ -173,12 +173,8 @@ const event: PublicEvent = {
 };
 
 type BrowserOptions = {
-  // The URL the member is on when they RSVP.
   pageUrl?: string;
-  // The SSR returnTo for this render. Defaults to pageUrl so every
-  // legitimate channel agrees, as it does in production.
   returnTo?: string;
-  // Mutate the island root's mount data before the binder runs.
   tamperMount?: (root: Node) => void;
 };
 
@@ -286,9 +282,6 @@ function browser(options: BrowserOptions = {}) {
 
 type Harness = ReturnType<typeof browser>;
 
-// The recovery link must be a same-origin path for this event. Accept the
-// shipped percent-encoded key ("/e/raid%2Fone") or a literal slash, but
-// never another event, another origin, or a protocol-relative href.
 function expectRefreshDestination(b: Harness, attendees: string | null) {
   const link = b.get(RSVP_REFRESH_TESTID);
   expect(link, "unknown-outcome recovery must offer a refresh link").not.toBeNull();
@@ -310,7 +303,6 @@ function expectUnknownLocked(b: Harness) {
   expect(b.root.getAttribute("aria-busy")).toBeNull();
   expect(b.get("rsvp-confirmed")).toBeNull();
   expect(b.root.querySelectorAll("[data-action]").every((n) => n.disabled)).toBe(true);
-  // Locked controls must not replay the uncertain write, however prodded.
   b.root.querySelectorAll("[data-action]").forEach((n) => {
     n.click();
     n.listeners.get("click")?.({ preventDefault() {} });
@@ -321,10 +313,6 @@ function expectUnknownLocked(b: Harness) {
   expect(b.reloads()).toBe(0);
 }
 
-// Plant an untrusted destination in every URL-shaped piece of mount data
-// the island root carries (plus the names a fix might add for this), so a
-// binder that echoes mount data into the recovery href is caught whatever
-// attribute it chose. The event identity itself is left intact.
 function tamperUrlMountData(evil: string) {
   return (root: Node) => {
     for (const key of [...root.attributes.keys()]) {
@@ -370,8 +358,6 @@ describe("unknown-outcome refresh keeps the attendee page", () => {
     b.runTimers(8000);
     expectUnknownLocked(b);
     expectRefreshDestination(b, "2");
-    // A completion that arrives after the deadline must not revive the
-    // write, repaint a confirmation, or change the recovery destination.
     b.requests[0]!.resolve(
       new Response(JSON.stringify({ data: { status: "going", synced_to_discord_at: null } }), {
         status: 201,

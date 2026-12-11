@@ -38,7 +38,6 @@ const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 const BOUND = 512;
 
-/** A safe same-app path of exactly `n` characters: "/" + (n-1) letters. */
 const pathOfLen = (n: number) => `/${"a".repeat(n - 1)}`;
 const AT_BOUND = pathOfLen(BOUND);
 const JUST_OVER = pathOfLen(BOUND + 1);
@@ -86,7 +85,6 @@ const signedPair = async (name: string, value: string) =>
 const signedJarValue = async (name: string, value: string) =>
   (await signedPair(name, value)).slice(name.length + 1);
 
-// Direct module fixture, same shape as test/return-journey.test.ts.
 function journey() {
   const fixture = new Hono<{ Bindings: Env }>();
   fixture.get("/remember", async (c) => {
@@ -175,8 +173,6 @@ describe("rememberLoginNext write-time bound (explicit ?next=)", () => {
 });
 
 describe("bounceToLogin write-time bound (gate-recorded intended)", () => {
-  // bounceToLogin records pathname+search verbatim; the fixture path is
-  // "/bounce?x=…" so the recorded length is 10 + the filler length.
   const bouncePathOfTotalLen = (total: number) => `/bounce?x=${"a".repeat(total - 10)}`;
 
   it.each([
@@ -291,7 +287,6 @@ describe("readReturnJourney check-time bound (Kit-visible return state)", () => 
   });
 });
 
-// Full-app route layer: same hermetic harness as test/login-return.test.ts.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const head = strings[0] ?? "";

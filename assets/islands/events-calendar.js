@@ -29,9 +29,6 @@
   var live = LIVE_TESTIDS.map(function (t) {
     return root.querySelector('[data-testid="' + t + '"]');
   });
-  // Failed-read recovery host (optional: pages and harnesses without it keep
-  // the pre-recovery behavior). Testids mirror EVENTS_READ_*_TESTID in
-  // src/islands/contracts-calendar.ts.
   var retry = root.querySelector('[data-testid="events-read-retry"]');
   var clearRead = root.querySelector('[data-testid="events-read-clear"]');
   var readStatus = root.querySelector('[data-testid="events-read-status"]');
@@ -48,7 +45,6 @@
   )
     return;
 
-  // Keep the server-rendered tab stop only when the grid can scroll.
   function syncGridTabStop() {
     var scroll = root.querySelector('[data-testid="events-calendar-scroll"]');
     if (!scroll) return;
@@ -106,20 +102,13 @@
   var activeIsSearch = false;
   var debounceTimer = null;
   var inputRevision = 0;
-  // The last failed GET intent (page address plus any card hash), retried
-  // explicitly and dropped by any newer action. A 429 Retry-After cools the
-  // retry down, at most 60 seconds (mirrors EVENTS_READ_RETRY_AFTER_CAP_MS).
   var RETRY_AFTER_CAP_MS = 60000;
   var failedIntent = null;
   var cooldownTimer = null;
-  // The deadline needs both timer globals; harnesses with a partial fake
-  // clock (setTimeout only) get the pre-deadline behavior.
   var canTimeout = typeof setTimeout !== "undefined" && typeof clearTimeout !== "undefined";
   // Back changes the address before its fetch commits. Replacing that request
   // must not lose the obligation to reconcile the address with the rendered page.
   var renderedAddress = pageAddress(new URL(window.location.href));
-  // The SSR select is the effective scope, not the raw (possibly unknown) URL.
-  // Keep it separate from unsent edits to the persistent form.
   var renderedGame = gameField ? gameField.value : "";
 
   function pageAddress(url) {
@@ -145,7 +134,6 @@
     "December",
   ];
 
-  // Mirrors calendarMonthLabel in src/islands/contracts-calendar.ts.
   function monthLabel(month) {
     var match = /^(\d{1,4})-(\d{1,2})$/.exec(month || "");
     if (!match) return null;
@@ -155,11 +143,6 @@
     return MONTH_NAMES[index - 1] + " " + year;
   }
 
-  // One line the kept last-good zones can stand beside: what the address
-  // would have shown, never the generic failure copy. The past drawer and the
-  // upcoming-list page are part of the destination: without them a failed
-  // pager turn or past toggle would read as "Couldn't load X. Showing X."
-  // Mirrors resolveGameFilter: only a known option can name a game scope.
   function effectiveGame(raw) {
     var want = (raw || "").trim().toLowerCase();
     var option =
@@ -187,8 +170,6 @@
           : "results for “" + q + "”";
     if (gameField) base += game ? " for “" + game + "”" : " across all games";
     if (params.get("past") === "1") base += " with past events";
-    // Page 1 is the bare address (calendarUrl omits it), so only later list
-    // pages need naming; the grid is month-scoped and never carries a page.
     var page = params.get("page");
     if (view !== "calendar" && page !== null && /^\d+$/.test(page) && Number(page) > 1) {
       base = "page " + Number(page) + " of " + base;
@@ -281,7 +262,6 @@
     }
   }
 
-  // URLs change across month steps; the control's test ID or label is stable.
   function replacementControl(control) {
     if (root.contains(control) && !control.closest("[hidden]")) return control;
     var attr = control.hasAttribute("data-testid") ? "data-testid" : "aria-label";
@@ -298,7 +278,6 @@
     );
   }
 
-  // Call only after revealing content so a surviving control can take focus.
   function restoreFocus(opts) {
     var target = opts.focus && root.querySelector(opts.focus);
     if (!target && opts.control)
@@ -306,15 +285,8 @@
     if (target) target.focus();
   }
 
-  // opts.control: the focused keyboard-activated anchor to restore if replaced.
-  // opts.focus: a selector to focus after the swap (grid day jumps land on the card).
-  // opts.skeleton: member-started actions show it; a settled search does not.
-  // opts.syncInput: explicit navigation rewrites the box unless newer typing began.
-  // opts.search: newer input invalidates this request before its debounce fires.
   async function load(url, push, opts) {
     opts = opts || {};
-    // A newer action drops the failed intent before its own read resolves;
-    // a newer failure below replaces it with its own destination.
     hideRecovery();
     var inputAtStart = input.value;
     var inputRevisionAtStart = inputRevision;
@@ -323,7 +295,6 @@
     var focusAtStart = document.activeElement;
     if (active) active.abort();
     var controller = new AbortController();
-    // Back/forward reads must not be skipped by the fragment-only popstate rule.
     controller.fromHistory = !push;
     active = controller;
     var focusMoved = false;
@@ -351,16 +322,11 @@
     }
     activeIsSearch = !!opts.search;
     setLoading(!!opts.skeleton);
-    // The owned deadline covers the whole read: headers plus body. On expiry
-    // this request no longer owns the zones: release active first so its late
-    // abort/completion stays silent, then restore the last good view.
     var response;
     var deadlineTimer = null;
     // 429 backoff belongs to this read only: a missing or hostile
     // Retry-After leaves the explicit retry immediate.
     var retryAfterMs = null;
-    // HTTP, transport, fragment and deadline failures share the same retained
-    // page/revision boundary. Back/forward still reconciles through SSR.
     function failRead(cooldownMs) {
       var id = response?.headers?.get?.("x-request-id");
       feedback.textContent = root.dataset.loadError + (id ? " Reference: " + id : "");
@@ -369,7 +335,6 @@
         window.location.assign(window.location.href);
       } else {
         showRecovery(url, cooldownMs, inputRevisionAtStart, gameRevisionAtStart);
-        // A success-only target (for example a retried card) cannot claim focus on failure.
         if (opts.control && focusAtStart && ownsFocus()) restoreFocus(opts);
       }
     }
@@ -447,9 +412,7 @@
       Array.from(next.querySelectorAll('a[data-testid="signin"]')).forEach(function (source) {
         authHref(source, "/join/discord");
       });
-      // Snapshot ownership before replacement detaches the focused control.
       var restoreAfterSwap = (opts.focus || opts.control) && ownsFocus();
-      // Admit every expected name exactly once before touching the live zones.
       var byName = new Map();
       sources.forEach(function (source) {
         var name = source.getAttribute("data-cal-zone");
@@ -463,7 +426,6 @@
         byName.delete(name);
         return { target: target, source: source };
       });
-      // Import failures must also leave every last-good zone intact.
       swaps.forEach(function (swap) {
         swap.children = Array.from(swap.source.childNodes).map(function (node) {
           return document.importNode(node, true);
@@ -476,11 +438,7 @@
       authSwaps.forEach(function (swap) {
         if (swap.target) swap.target.setAttribute("href", swap.href);
       });
-      // A swap replaces the month-jump form with a fresh node: rewire it so
-      // the next submit re-enters the fragment flow. A no-op when the zones
-      // carry no form (e.g. the list view) or the node is already wired.
       wireJumpForm();
-      // Odd reads fence their generation. Unknown reads disarm recovery without forgetting the fence.
       var read = +next.dataset.discordRead;
       var newerRead = read > Math.abs(discordRead);
       var discordRecovered = newerRead && discordRead % 2 === 1 && read % 2 === 0;
@@ -497,7 +455,6 @@
             (i === 1 && discordRecovered ? " Discord events are available again." : "");
       });
       var sourceGame = page.querySelector('select[name="game"]');
-      // The admitted page owns this scope even when newer drafts keep the select.
       renderedGame = sourceGame ? sourceGame.value : "";
       if (
         opts.syncInput &&
@@ -507,8 +464,6 @@
         var sourceInput = page.querySelector('[data-testid="events-search"]');
         if (sourceInput) input.value = sourceInput.getAttribute("value") || "";
       }
-      // The persistent select owns its intent independently of text edits,
-      // including changing away and back while a history read is in flight.
       if (
         opts.syncInput &&
         gameField &&
@@ -523,20 +478,11 @@
       if (ogUrl) ogUrl.content = canonical.href;
       if (push) window.history.pushState(null, "", url.pathname + url.search + url.hash);
       renderedAddress = pageAddress(url);
-      // A navigation that commits while the box is still over the limit keeps naming it.
       feedback.textContent = overLimit() ? searchTooLong : "";
-      // A card or month control cannot take focus while content is hidden.
       setLoading(false);
       if (restoreAfterSwap) restoreFocus(opts);
     } catch (error) {
       if (active !== controller || error.name === "AbortError") return;
-      // The bounded reader did its job: the destination page itself is past
-      // the HTML cap (a dense month), so no fragment swap or retry of this
-      // read can ever succeed. A member-started navigation (a real anchor or
-      // the month-jump GET form) falls back to the full document it would
-      // have loaded without this island; `url` here was already admitted as
-      // same-origin /events. A settled search or newer draft keeps the
-      // last-good view; failRead still reconciles a changed history address.
       if (
         opts.skeleton &&
         inputRevision === inputRevisionAtStart &&
@@ -564,12 +510,6 @@
     }
   }
 
-  // The URL for a settled search: the raw input value (blank means no search),
-  // the drawer stays as it was, the game facet rides along, and the search
-  // forces the list view — so view/month params are dropped, matching the
-  // server's calendarUrl(). The facet reads the live select (like the input
-  // reads its live value), falling back to the address bar where the form
-  // has no select yet.
   function searchUrl(value) {
     var url = new URL("/events", window.location.origin);
     if (value.trim() !== "") url.searchParams.set("q", value);
@@ -584,7 +524,6 @@
     return url;
   }
 
-  // The server counts code points; over-limit input is named here, never fetched.
   function overLimit() {
     return Array.from(input.value).length > searchMaxLength;
   }
@@ -618,7 +557,6 @@
     cancelDebounce();
     var control = event.detail === 0 && document.activeElement === link ? link : null;
 
-    // Grid day jump: re-render as the list, then move focus onto the card.
     if (link.hasAttribute("data-cal-jump")) {
       var hash = link.hash;
       var url = calendarHref(link.href);
@@ -640,14 +578,11 @@
   // reschedules that same timer, so it cannot double-submit).
   var composing = false;
 
-  // Text or game intent revokes an ordinary search before its response commits.
-  // Explicit navigation stays alive, preserving each field's independent edits.
   function cancelSearch() {
     if (active && activeIsSearch) {
       active.abort();
       active = null;
       activeIsSearch = false;
-      // Revoked owners cannot release loading inherited from navigation in finally.
       setLoading(false);
     }
   }
@@ -655,8 +590,6 @@
   function scheduleSearch() {
     inputRevision += 1;
     cancelDebounce();
-    // Typing supersedes a failed intent at once, not when the next fetch
-    // starts; composition schedules nothing but still drops the recovery.
     hideRecovery();
     cancelSearch();
     if (composing) return;
@@ -700,9 +633,6 @@
   // restores the committed box without fetching. Plain buttons, so without
   // this file they stay hidden and inert.
   if (hasRecovery) {
-    // Hiding the activated recovery button would drop keyboard focus to body
-    // (a hidden element cannot keep it). Park it on the stable heading first;
-    // pointer activation never focuses the button and stays where it was.
     function parkFocus(control) {
       if (document.activeElement !== control) return;
       var target = root.querySelector(HEADING_SELECTOR) || input;
@@ -722,9 +652,6 @@
       if (!failedIntent) return;
       input.value = new URL(renderedAddress, window.location.origin).searchParams.get("q") || "";
       if (gameField) gameField.value = renderedGame;
-      // The safe return reaches the same steady state as a successful load:
-      // the generic failure line clears instead of prompting a retry of an
-      // intent the member just abandoned.
       feedback.textContent = overLimit() ? searchTooLong : "";
       parkFocus(clearRead);
       hideRecovery();

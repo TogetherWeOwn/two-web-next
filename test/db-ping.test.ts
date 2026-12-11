@@ -16,10 +16,7 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// In-process requests only: production host/config, but no live database or network.
 const removed = ["/db-ping", "/health", "/healthz"];
-// One Ray ID gives every response the same x-request-id, so the full header
-// comparison still proves removed paths match unknown ones.
 const RAY = "0123456789abcdef-LHR";
 
 afterEach(() => {
@@ -58,8 +55,6 @@ describe.each(["https://togetherweown.com", "https://next.togetherweown.com"])(
         if (state === "available") bindings.ADMIN_DB = db as unknown as Db;
         const reads = () =>
           [dbRead, urlRead, transaction, query].map((mock) => mock.mock.calls.length);
-        // The generic 404 caches its optional lookup per isolate (TOG-12551).
-        // Expire it before every probe so each path is compared on a cold fill.
         vi.useFakeTimers({ toFake: ["Date"] });
         const clearReads = () => {
           for (const mock of [dbRead, urlRead, transaction, query]) mock.mockClear();
@@ -109,7 +104,6 @@ describe.each(["https://togetherweown.com", "https://next.togetherweown.com"])(
               expect(dbRead).not.toHaveBeenCalled();
               expect(urlRead).not.toHaveBeenCalled();
             } else {
-              // Binding failure is swallowed by the generic 404's optional lookup.
               expect(urlRead).toHaveBeenCalled();
               expect(dbRead).not.toHaveBeenCalled();
               expect(transaction).not.toHaveBeenCalled();

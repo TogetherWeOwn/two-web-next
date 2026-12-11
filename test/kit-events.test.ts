@@ -162,8 +162,6 @@ describe("Kit events list response parity", () => {
     await dispatchEventsRequest(withCookie(), env, resolve, { sessionFor, now: 1000 });
     await dispatchEventsRequest(withCookie(), env, resolve, { sessionFor, now: 2000 });
 
-    // Any Cookie header already excludes the shared cache, so the store read
-    // can never change the decision: cookie-bearing views must not pay for it.
     expect(renders).toBe(2);
     expect(sessionFor).not.toHaveBeenCalled();
   });
@@ -268,8 +266,6 @@ describe("Kit events list response parity", () => {
       ),
       {
         begin: async (run: (tx: never) => Promise<unknown>) => run(sql as never),
-        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );
@@ -580,23 +576,17 @@ describe("Kit events list endpoint binding", () => {
     // ignores the helper's status:503 Error property and renders a 500.
     expect(source).toContain('error(503, "Events temporarily unavailable")');
     expect(source).toMatch(/catch\s*\{[\s\S]*?error\(503,\s*"Events temporarily unavailable"\)/);
-    // Island fragments keep their pending flash: only the full-render island
-    // expression preserves the banner the fragment cannot display.
     expect(source).toContain('request.headers.get("x-two-island") === "events-calendar"');
-    // The browser ignores a __Host- cookie delete without path and secure.
     expect(source).toContain("cookies.delete(JOIN_RESULT_COOKIE");
     expect(source).toContain('path: "/"');
     expect(source).toContain("secure: true");
     expect(source).toContain("httpOnly: true");
     expect(source).toContain('sameSite: "lax"');
-    // Helper wiring: the endpoint renders through the tested load and screen.
     expect(source).toContain("loadEventsPage");
     expect(source).toContain("renderEventsHtml");
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("kitEventsSessionFor(env)");
     expect(source).toContain("kitEventsJourneyFor(env)");
-    // Rendering can fail after the helper collected public success headers.
-    // The catch must fail closed rather than reapply that success policy.
     expect(source).toMatch(/catch\s*\{[\s\S]*?"cache-control":\s*"private, no-store"/);
     expect(source).toMatch(/catch\s*\{[\s\S]*?vary:\s*"Cookie, X-Two-Island"/);
   });

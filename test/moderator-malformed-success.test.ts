@@ -23,13 +23,11 @@ beforeEach(() => {
       diagnostics.push({ level, args });
     });
   }
-  // A forgotten stub must reject, never fall through to the network.
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected role lookup")));
 });
 
 afterEach(() => {
   try {
-    // format also renders Error messages/causes, unlike JSON.stringify(Error).
     const output = diagnostics.map(({ level, args }) => `${level}: ${format(...args)}`).join("\n");
     expect(output).not.toContain(BOT_TOKEN);
     expect(output).not.toContain(PAYLOAD);
@@ -47,7 +45,6 @@ function stubResponse(response: Response) {
 
 function expectLookup(fetch: ReturnType<typeof vi.fn>) {
   expect(fetch).toHaveBeenCalledTimes(1);
-  // The bounded-lookup helper (TOG-11463) arms every call with an abort signal.
   expect(fetch).toHaveBeenCalledWith(memberUrl, {
     headers: { authorization: `Bot ${BOT_TOKEN}` },
     signal: expect.any(AbortSignal),
@@ -73,8 +70,6 @@ const malformedEnvelopes: [string, unknown][] = [
 describe("moderator recompute contains malformed successful Discord responses", () => {
   it.each(malformedEnvelopes)("settles false for HTTP-200 %s", async (_name, body) => {
     const fetch = stubResponse(Response.json(body));
-    // In particular, a null body degrades to empty roles at the shape guard:
-    // no throw, no transport line, still denied.
     await expect(recomputeModerator(opts)).resolves.toBe(false);
     expectLookup(fetch);
     expect(diagnostics).toEqual([]);
@@ -93,9 +88,6 @@ describe("moderator recompute contains malformed successful Discord responses", 
   });
 
   it("settles false when JSON body reading rejects with token-bearing errors", async () => {
-    // The bounded lookup (TOG-11463) consumes the body stream itself, so the
-    // injection point is a body that errors after a valid prefix — the token-
-    // bearing error must stay contained and read exactly like non-JSON.
     const payload = new TextEncoder().encode(JSON.stringify({ roles: [ROLE_ID] }));
     const response = new Response(
       new ReadableStream<Uint8Array>({
@@ -125,9 +117,6 @@ describe("moderator recompute contains malformed successful Discord responses", 
     vi.stubGlobal("fetch", fetch);
     await expect(recomputeModerator(opts)).resolves.toBe(false);
     expectLookup(fetch);
-    // Transport degrade warns once, guild scope only: the token-bearing
-    // message and cause stay out of the line (the afterEach leak check pins
-    // that across every level, not just this warn).
     expect(diagnostics).toEqual([
       {
         level: "warn",

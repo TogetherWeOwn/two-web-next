@@ -35,8 +35,6 @@ try {
   } catch {
     throw new Error("Semgrep selftest returned invalid JSON");
   }
-  // Semgrep prefixes the rule id with the config path (ci/ts-no-eval for
-  // --config ci/semgrep-rules.yml), so match on the suffix, not the bare id.
   if (
     !report.results?.some(
       (finding) => finding.check_id === "ts-no-eval" || finding.check_id?.endsWith(".ts-no-eval"),

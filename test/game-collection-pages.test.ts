@@ -10,7 +10,6 @@ const on = {
 
 describe("gameGenreLinks", () => {
   it("links only allowlisted genres the game's catalog row has", () => {
-    // The Game Data API shows Pinball, but the catalog row (what /games?genre= filters) lacks it.
     expect(
       gameGenreLinks(on, ["Adventure", "Pinball", "Unlisted"], ["Adventure", "Unlisted"]),
     ).toEqual([

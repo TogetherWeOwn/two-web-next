@@ -157,8 +157,6 @@ const DESTRUCTIVE_PATTERNS = [
 ];
 
 const ROLLBACK_SAFE_NOTE = /^--\s*rollback-safe:\s*\S.{9,}$/m;
-// Individual checked-in migrations are under 4 KiB. Leave room for growth
-// while capping the decoded response bytes passed to the statement scan.
 const MAX_MIGRATION_SQL_BYTES = 64 * 1024;
 
 function stripSqlComments(sql) {
@@ -167,8 +165,6 @@ function stripSqlComments(sql) {
     .replace(/--[^\n]*/g, " ");
 }
 
-// Destructive statements in one migration, or none when it carries a
-// `-- rollback-safe: <reason>` note (reason of at least 10 characters).
 export function destructiveStatements(sql) {
   if (ROLLBACK_SAFE_NOTE.test(String(sql))) return [];
   return stripSqlComments(sql)
@@ -212,7 +208,6 @@ async function migrationSqlAt({ repository, ref, tag, token, fetchImpl }) {
   } catch {
     throw new Error(`${lookupFailure}: invalid raw SQL body`);
   } finally {
-    // Cancel unread bytes without letting cleanup delay or mask a refusal.
     void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
@@ -237,8 +232,6 @@ function validatedJournalTags(entries, side) {
   });
 }
 
-// Migrations the target adds since the rollback target's commit, and the
-// ones among them that would break the rollback target.
 export async function rollbackCompatibility({
   repository,
   targetSha,
@@ -253,7 +246,6 @@ export async function rollbackCompatibility({
     token,
     fetchImpl,
   });
-  // Shared tags disappear from the difference, so validate both journals first.
   const added = pendingMigrationTags(
     validatedJournalTags(target, "Target"),
     validatedJournalTags(live, "Live"),
@@ -266,7 +258,6 @@ export async function rollbackCompatibility({
   return { added, unsafe };
 }
 
-// Match the readiness probe's limit for the small /up metadata envelope.
 const LIVE_REVISION_BYTES = 16 * 1024;
 
 // /up names the serving version and its commit. The preflight trusts the
@@ -278,11 +269,9 @@ export async function readLiveRevision({ origin, fetchImpl = fetch }) {
     headers: { "cache-control": "no-cache" },
     signal,
   });
-  // A deferred migration can return 503 with valid serving revision metadata.
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing /up response body");
   const cancel = () => {
-    // Close pending reads without waiting for the source's cleanup.
     void reader.cancel().catch(() => undefined);
   };
   const deadline = addAbortListener(signal, cancel);
@@ -366,9 +355,6 @@ export async function checkRollbackTarget({
   return { versionId, commit: revision.commit, added };
 }
 
-// A red staging rollback drill holds promotion until a drill is green again.
-// No completed drill yet passes, so the first promotion after the drill
-// lands is not blocked by its absence.
 export async function assertRollbackDrillGreen({ repository, token, fetchImpl = fetch }) {
   const query = new URLSearchParams({ branch: "main", status: "completed", per_page: "20" });
   const response = await fetchImpl(
@@ -405,8 +391,6 @@ export async function assertRollbackDrillGreen({ repository, token, fetchImpl = 
   return latest.id;
 }
 
-// Active deploy and qualification runs reported by the standalone lane check.
-// The scheduled and manual drill uses the deploy-staging concurrency group.
 export const STAGING_LANE_WORKFLOWS = ["deploy.yml", "e2e-staging.yml"];
 
 export async function stagingBusyRuns({ repository, token, fetchImpl = fetch }) {

@@ -10,8 +10,6 @@ type Env = {
 
 const statusHeader = "x-two-about-cache";
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-// Kit uses these fields to distinguish routing and privacy variants. Eligible
-// viewers get the same unencoded document from the fixed-header fill.
 const knownVary = new Set(
   "accept-encoding cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz".split(
     " ",
@@ -61,7 +59,6 @@ export default {
       return outgoing(await env.ORIGIN.fetch(request), request);
     }
 
-    // A new edge version retires every old key, including fills still in flight.
     const key = new Request(`${env.APP_URL}/about?__two_edge=${version}`);
     let cache: Cache | undefined;
     try {

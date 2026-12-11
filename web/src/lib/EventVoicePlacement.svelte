@@ -10,9 +10,7 @@ let {
 }: {
   enabled?: boolean;
   eventKey: string;
-  /** The caller has admitted the public socket for this document. */
   publicLive?: boolean;
-  /** A trusted audience projection. */
   view?: VoiceView;
 } = $props();
 

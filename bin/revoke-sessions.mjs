@@ -99,7 +99,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
   let target;
   try {
-    // Node reads the live process environment at connect time, not the `env` argument.
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0")
       throw new OperatorCliError("E_TLS_OVERRIDE");
     target = validateRevokeEnvironment(env, parsed.target);
@@ -116,9 +115,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     const result = await revokeMemberSessions(sql, parsed.discordId, {
       dryRun: parsed.mode === "dry-run",
     });
-    // Counts only: never row contents, never the connection string. counts
-    // keeps one key per table; passes and stampsPerPass report the
-    // revocation-chase forensics next to it.
     const { passes, stampsPerPass, ...counts } = result;
     process.stdout.write(
       `${JSON.stringify({ ok: true, mode: parsed.mode, counts, passes, stampsPerPass })}\n`,

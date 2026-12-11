@@ -1,7 +1,3 @@
-// TOG-11224: the /events index rejoins the public sitemap at priority 0.8
-// (parity matrix §1: home 1.0, join 0.9, events.index 0.8, leaves 0.7,
-// published /e/{key} 0.6). The past archive stays out of the crawl set
-// (TOG-7072) and per-event rows are unchanged.
 import { describe, expect, it } from "vitest";
 import { buildSitemapUrls, renderSitemap } from "../src/seo";
 

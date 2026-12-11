@@ -8,8 +8,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
   };
   const legacy = schema(legacySchema);
   const next = schema(nextSchema);
-  // A fixed cutoff is required; independently evaluating now() would compare
-  // different retention windows across the two snapshots and importer run.
   if (
     !cutoff ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(cutoff) ||
@@ -63,8 +61,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
       [
         field("username", "COALESCE(NULLIF(l.display_name, ''), l.username)"),
         field("avatar"),
-        // Import policy (docs/import-users-profiles.md): non-null historical
-        // join evidence imports as member, null as false.
         field("member", "(l.discord_joined_at IS NOT NULL)", "n.member"),
         ...times(),
       ],
@@ -112,10 +108,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
         field("created_by", userId("created_by", "u")),
         timestamp("discord_sync_failed_at"),
         field("discord_sync_failure_code"),
-        // The importer refuses a batch containing agent attribution (grant ID,
-        // proof marker or nonzero version), and Next's human events carry none.
-        // Compare the legacy predicate to a literal so an attributed event is
-        // a named-key mismatch, never silently excluded or a MATCH.
         field(
           "agent_attribution",
           "(l.agent_grant_id IS NOT NULL OR l.proof_marker IS NOT NULL OR l.agent_version IS DISTINCT FROM 0)::text",
@@ -166,7 +158,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
         timestamp("ends_at"),
         field("created_by", userId("created_by", "u")),
         timestamp("created_at"),
-        // The importer falls back to the row's own created_at, never import time.
         field("updated_at", "COALESCE(l.updated_at, l.created_at) AT TIME ZONE 'UTC'"),
       ],
       `${legacy}."featured_contents" l LEFT JOIN ${legacy}."users" u ON u.id = l.created_by`,
@@ -193,7 +184,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
       field("subject_user_ids", "l.subject_user_ids::jsonb", "n.subject_user_ids"),
     ]),
     table("activity_log", id(), [
-      // The importer keeps a NULL log_name NULL (migration 1011 permits it).
       field("log_name"),
       ...["description", "subject_type", "subject_id", "causer_type", "causer_id", "event"].map(
         (name) => field(name, `l.${name}::text`, `n.${name}::text`),
@@ -209,8 +199,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
       timestamp("expires_at"),
       timestamp("created_at"),
       timestamp("updated_at"),
-      // Grants import disabled unless --enable-grants admits an untouched one,
-      // so the conservative expectation is a stamped disabled_at.
       field("disabled", "TRUE", "n.disabled_at IS NOT NULL"),
     ]),
     table("agent_event_audits", id(), [
@@ -238,8 +226,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
         timestamp("updated_at"),
       ],
       {
-        // Same window as the importer: NULL and non-finite created_at cannot place a
-        // key inside the retention window, so they are counted expired, not imported.
         legacy: {
           from: `${legacy}."agent_event_idempotency_keys" l`,
           where: `(l.created_at IS NOT NULL AND isfinite(l.created_at) AND (l.created_at AT TIME ZONE 'UTC') >= ${cutoffSql})`,

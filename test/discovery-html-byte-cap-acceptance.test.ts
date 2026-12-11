@@ -44,7 +44,7 @@ import type { DiscordEventsSource } from "../src/events/discord-transients";
 
 const ORIGIN = "https://cap.example.test";
 const LOAD_ERROR = "Read failed; your last view is unchanged.";
-const CAP_CEILING = 4_194_304; // 4 MiB: a finite cap must land at or under this.
+const CAP_CEILING = 4_194_304;
 const CHUNK = 65_536;
 const encoder = new TextEncoder();
 const bytesOf = (s: string) => encoder.encode(s).byteLength;
@@ -62,9 +62,6 @@ const binders: Record<Island, string> = {
 type Island = "events-calendar" | "past-events";
 const ISLANDS: Island[] = ["events-calendar", "past-events"];
 
-// ---------------------------------------------------------------------------
-// Fake DOM node shared by both island harnesses (mirrors sibling suites).
-// ---------------------------------------------------------------------------
 class FNode {
   tag: string;
   childNodes: unknown[] = [];
@@ -176,9 +173,7 @@ function streamOf(chunks: Uint8Array[], hangAtEnd: boolean) {
     close() {
       try {
         controller.close();
-      } catch {
-        // Already closed; this fixture close is best-effort.
-      }
+      } catch {}
     },
   };
 }
@@ -245,9 +240,6 @@ function bufferedResponse(html: string): FakeResponse {
   };
 }
 
-// ---------------------------------------------------------------------------
-// One harness per island behind a shared adapter shape.
-// ---------------------------------------------------------------------------
 type ParseCall = { bytes: number; html: string | null; pageIndex: number };
 type Req = {
   url: string;
@@ -604,7 +596,6 @@ async function expectCommitted(b: Harness) {
   expect(b.parseCalls).toHaveLength(1);
 }
 
-// Behavioral cap discovery: largest accepted byte length per island.
 async function probe(island: Island, totalBytes: number): Promise<"commit" | "reject"> {
   const b = browserFor(island);
   b.navigate();
@@ -702,7 +693,7 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
     over.navigate();
     over.respond(0, streamedResponse(encoder.encode(htmlFor(0, cap + 1))).response);
     await expectRejectedClean(over, before, canonicalBefore);
-    expect(over.requests).toHaveLength(1); // no automatic retry
+    expect(over.requests).toHaveLength(1);
   });
 
   it("CAP-03 rejects a body over the ceiling without touching zones, history or canonical", async () => {
@@ -718,7 +709,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
 
   it("CAP-04 counts UTF-8 bytes, not characters, at the boundary", async () => {
     const cap = await discoverCap(island);
-    // Byte length exactly at the cap, rich in 2-byte characters, odd chunking.
     const head = `${markerFor(0)}${"é".repeat(1000)}`;
     const exactBytes = head + "x".repeat(cap - bytesOf(head));
     expect(bytesOf(exactBytes)).toBe(cap);
@@ -727,7 +717,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
     under.respond(0, streamedResponse(encoder.encode(exactBytes), { chunkSize: 8191 }).response);
     await expectCommitted(under);
 
-    // Character length at or under the cap, byte length over it: must reject.
     const m = Math.floor((cap - bytesOf(markerFor(0))) / 2) + 1;
     const wide = markerFor(0) + "é".repeat(m);
     expect(wide.length).toBeLessThanOrEqual(cap);
@@ -764,8 +753,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
       hangAtEnd: true,
     });
     b.respond(0, response);
-    // No clock advance: overflow must settle from the bytes alone, long
-    // before the owned 10s read deadline could fire.
     const settledPromptly = await until(() => b.rejected(), 60);
     const pulled = stats.pulledBytes;
     const cancelled = stats.cancelled;
@@ -820,12 +807,10 @@ describe("shared cap and real fixture fit", () => {
     expect(calendarCap).toBe(pastCap);
 
     const measured = await measureLargestRealPages();
-    // The fixtures must be the real island pages, not error documents.
     expect(measured.eventsHtml).toContain('data-island="events-calendar"');
     expect(measured.pastHtml).toContain('data-island="past-events"');
     expect(calendarCap).toBeGreaterThanOrEqual(bytesOf(measured.eventsHtml));
     expect(pastCap).toBeGreaterThanOrEqual(bytesOf(measured.pastHtml));
-    // And behaviorally: a body the size of the largest measured page commits.
     const largest = Math.max(bytesOf(measured.eventsHtml), bytesOf(measured.pastHtml));
     for (const island of ISLANDS) {
       expect(await probe(island, largest)).toBe("commit");

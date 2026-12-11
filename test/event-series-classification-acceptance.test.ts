@@ -19,8 +19,6 @@ import {
   type NonSensitiveRead,
 } from "../src/member-reads";
 
-// Independently specified admission shape. Do not import the classifier's
-// allowlist or derive this expectation from the reader's generated statement.
 const SERIES_SELECT = `select "id", case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $1 then "event_key" end, case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $2 then "title" end, "starts_at", "ends_at", case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $3 then "timezone" end, case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $4 then "location" end, case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $5 then "game" end, "rsvp_open", case when ( octet_length("events"."event_key") + octet_length("events"."title") + octet_length("events"."timezone") + coalesce(octet_length("events"."location"), 0) + coalesce(octet_length("events"."game"), 0) + coalesce(octet_length("events"."organizer_name"), 0) ) <= $6 then "organizer_name" end, "recurrence_index", ( octet_length("event_key") + octet_length("title") + octet_length("timezone") + coalesce(octet_length("location"), 0) + coalesce(octet_length("game"), 0) + coalesce(octet_length("organizer_name"), 0) ) <= $7 from "events" where ("events"."status" in ($8, $9) and isfinite("events"."starts_at") and ("events"."id" = $10 or "events"."parent_event_id" = $11)) order by "events"."recurrence_index" asc, "events"."id" asc limit $12`;
 const WHERE =
   ' where ("events"."status" in ($8, $9) and isfinite("events"."starts_at") and ("events"."id" = $10 or "events"."parent_event_id" = $11))';
@@ -30,8 +28,6 @@ const computedFields: SelectedField[] = [
   { path: ["title"], field: sql`case when true then ${events.title} end` },
 ];
 
-// Each variant keeps computed-field metadata, so it cannot pass through the
-// normal event-column path. A broad computed-events allowance must fail here.
 const nearMisses: Array<[string, string]> = [
   [
     "different public projection",
@@ -274,7 +270,6 @@ describe("exact public series SELECT classification", () => {
   });
 
   it.each(nearMisses)("refuses %s", (_name, statement) => {
-    // A stale replacement must not silently test the allowed statement.
     expect(statement).not.toBe(SERIES_SELECT);
     expect(() => validateNonSensitiveRead("events", statement, computedFields)).toThrow(
       MemberReadRefused,

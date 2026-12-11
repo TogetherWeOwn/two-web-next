@@ -11,26 +11,12 @@ import { createEraseClient } from "../bin/erase-member.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";
 
-// Acceptance contract: the operator erase-member CLI must bound its own SQL
-// waits with finite server-enforced statement and lock budgets, like
-// revoke-sessions does, on both dry-run and apply. The erasure transaction
-// deletes users, profiles, rsvps, web_sessions and join_attempts in one
-// transaction: a held lock on any of them must fail the whole run bounded
-// instead of waiting without limit while already-deleted member rows stay
-// locked. A timeout is exit 1 with the redacted message and every partial
-// change rolled back. These tests drive the real CLI process against a
-// per-invocation disposable database because the CLI pins search_path=public,
-// so schema-scoped fixtures cannot reach it.
-
 const repoRoot = fileURLToPath(new URL("..", import.meta.url).href);
 const script = fileURLToPath(new URL("../bin/erase-member.mjs", import.meta.url).href);
 const MEMBER_A = "100000000000000201";
 const MEMBER_B = "100000000000000202";
 const EVENT_KEY = "01J000000000000000000000E1";
 const ambientUrl = process.env.DATABASE_URL;
-// The CLI must finish (or fail) well inside this wall-clock deadline even
-// when every statement it issues is stuck behind a lock. The runner kills
-// the process at the deadline so an unbounded wait fails as timedOut.
 const CLI_DEADLINE_MS = 20_000;
 
 type CliResult = {
@@ -102,16 +88,10 @@ describe("erase-member bounded waits: client budget and docs", () => {
       return {};
     };
     createEraseClient(capture, "postgres://agent_test@agent-testdb:5432/two_web_next");
-    // Server-enforced budgets travel as session settings on this CLI's own
-    // single connection, so they cover the dry-run counts (no transaction)
-    // and every apply statement alike, and cannot become a client-side race
-    // that abandons a still-running statement.
     const statement = findTimeoutMs(options, "statement_timeout");
     const lock = findTimeoutMs(options, "lock_timeout");
     expect(statement, "statement_timeout must be set and finite").toBeDefined();
     expect(lock, "lock_timeout must be set and finite").toBeDefined();
-    // Wide enough for a remote round trip, small enough that an erasure
-    // against a locked row fails in seconds, not minutes.
     for (const budget of [statement!, lock!]) {
       expect(budget).toBeGreaterThanOrEqual(1_000);
       expect(budget).toBeLessThanOrEqual(15_000);
@@ -119,9 +99,6 @@ describe("erase-member bounded waits: client budget and docs", () => {
   });
 
   it("never uses SKIP LOCKED in the erasure path", () => {
-    // Skip-locked semantics would leave locked member rows behind while
-    // reporting success: a locked target must wait or fail the whole
-    // operation, never be silently left unerased.
     for (const path of ["../src/member-erasure.ts", "../bin/erase-member.mjs"]) {
       const source = readFileSync(fileURLToPath(new URL(path, import.meta.url).href), "utf8");
       expect(source).not.toMatch(/skip\s+locked/i);
@@ -138,8 +115,6 @@ describe("erase-member bounded waits: client budget and docs", () => {
     const section = doc.slice(start, doc.indexOf("\n## ", start + 1));
     expect(section).toMatch(/statement_timeout/);
     expect(section).toMatch(/lock_timeout/);
-    // A timed-out run erased nothing: the operator must be told all six
-    // tables stay unchanged and to verify with a dry-run.
     expect(section).toMatch(/unchanged|erases? nothing|rolls? back/i);
     expect(section).toMatch(/dry-run/);
     expect(section).toMatch(/re-?run|retry/i);
@@ -147,9 +122,6 @@ describe("erase-member bounded waits: client budget and docs", () => {
   });
 });
 
-// Per-invocation disposable database, following the established digits-only
-// guard pattern: validated ambient target first, create only a proven-absent
-// owned name, drop only the exact database this run created.
 const DB_NAME = `two_web_next_tog${Date.now()}${Math.floor(Math.abs(process.pid)) % 1_000_000}${String(randomInt(0, 1_000_000)).padStart(6, "0")}`;
 
 function derivedUrl(raw: string, name: string): string {
@@ -190,8 +162,6 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
   };
 
   const seedMember = async (id: string, username: string) => {
-    // Bind expiry as ISO text: the driver's Date serializer is version-sensitive,
-    // and text casts to timestamptz without touching it.
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
     await client`insert into users (id, username, member) values (${id}, ${username}, true)`;
     await client`insert into profiles (user_id, bio, games, timezone)
@@ -207,7 +177,7 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
 
   beforeAll(async () => {
     expect(DB_NAME).toMatch(/^two_web_next_tog[0-9]+$/);
-    testDatabaseUrl(ambientUrl!); // Refuse before any connection or DDL.
+    testDatabaseUrl(ambientUrl!);
     admin = postgres(ambientUrl!, { max: 1, connect_timeout: 5, password, onnotice: () => {} });
     const [existing] = await admin<{ n: number }[]>`
         select count(*)::int as n from pg_database where datname = ${DB_NAME}`;
@@ -220,8 +190,6 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
       password,
       onnotice: () => {},
     });
-    // Canonical schema in public: the CLI pins search_path=public, so the
-    // disposable database needs the real migrations, not a fixture schema.
     const migrations = readMigrationFiles({
       migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url).href),
     });
@@ -301,15 +269,10 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
   };
 
   const expectFailure = (result: CliResult) => {
-    // Bounded server-side failure: the CLI ends itself, nonzero, instead
-    // of waiting on the lock forever.
     expect(result.timedOut).toBe(false);
     expect(result.elapsedMs).toBeLessThan(CLI_DEADLINE_MS);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("operation failed; changes rolled back");
-    // The lock-timeout rollback maps to its distinct retry message, not the
-    // generic failure text: both share the prefix above, so pin the 55P03
-    // marker and the retry instruction explicitly.
     expect(result.stderr).toContain("55P03");
     expect(result.stderr).toContain("Retry once the lock clears");
     expect(result.stdout).not.toContain('"mode"');
@@ -379,8 +342,6 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
     });
     expect(await countsFor(MEMBER_B)).toEqual(seeded);
 
-    // Budgets are this CLI session's own settings, never database- or
-    // role-level policy a later unrelated session would inherit.
     expect(await freshSessionSettings()).toEqual(before);
   }, 60_000);
 
@@ -393,7 +354,6 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
       result = await running;
     });
     expectFailure(result!);
-    // All-or-nothing: the first delete timed out, so nothing was removed.
     const seeded = {
       users: 1,
       profiles: 1,
@@ -435,8 +395,6 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
       await tx`select id from users where id = ${MEMBER_A} for update`;
       running = startCli([`--discord-id=${MEMBER_A}`, "--apply"], cliEnv());
       await waitForLockWaiters(client, DB_NAME, 1);
-      // Re-observe the waiter still queued before releasing, so the release
-      // (not CLI startup) is what unblocks it; no fixed sleep.
       await waitForLockWaiters(client, DB_NAME, 1);
     });
     const result = await running!;

@@ -42,7 +42,6 @@ function sourceFiles(dir) {
   return out;
 }
 
-/** Cookie names signed anywhere under src/, resolved from their constants. */
 export function signedCookieNames(root = repo) {
   const files = sourceFiles(join(root, "src")).map((path) => ({
     path: relative(root, path).split(sep).join("/"),

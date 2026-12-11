@@ -6,8 +6,6 @@
 // route-inventory: GET /join.md
 // route-inventory: GET /events.md
 // route-inventory: GET /e/:file{.+\.md}
-// A2 AI-friendly machine formats: /llms.txt + curated .md alternates.
-// Static suites are DB-free; collection/detail suites need agent-testdb.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -32,8 +30,6 @@ import {
 } from "../src/ai-friendly/md";
 import { requestApp } from "./helpers/fetch-app";
 
-// Production apex (the only host that indexes): plain responses carry no
-// X-Robots-Tag here, while STAGING_URL proves the staging noindex posture.
 const APP_URL = "https://togetherweown.com";
 const STAGING_URL = "https://staging.example.test";
 
@@ -126,7 +122,7 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\nVersion 14\n");
+    expect(body).toContain("\nVersion 15\n");
     expect(body).toContain('writing to TWO Gaming LLC at the address under "Who we are"');
     expect(body).toContain("We never ask Discord for your email address");
     expect(body).toContain(`${APP_URL}/privacy`);
@@ -171,7 +167,6 @@ describe("md builders (pure, DB-free)", () => {
   });
 
   it("event detail exposes the complete scheduled range with endpoint offsets", () => {
-    // Overnight: the end date differs from the start; both carry their own offset.
     const body = mdEvent(
       APP_URL,
       mdRow({
@@ -196,7 +191,6 @@ describe("md builders (pure, DB-free)", () => {
         timezone: "America/New_York",
       }),
     );
-    // Same wall clock, different offsets: the range is unambiguous only with both.
     expect(body).toContain("- Starts:");
     expect(body).toContain("- Ends:");
     expect(body).toContain("01:30 GMT-04:00");
@@ -218,14 +212,11 @@ describe("md builders (pure, DB-free)", () => {
   });
 
   it("signals full from seat occupancy, not the attributable count", () => {
-    // A nameless seat fills the event while the roster reads one of two:
-    // the full signal must follow occupancy, like the write path does.
     const full = mdEvent(APP_URL, mdRow({ goingCount: 1, goingOccupancy: 2, capacity: 2 }));
     expect(full).toContain("- Lineup: 1 going of 2 (full)");
     const room = mdEvent(APP_URL, mdRow({ goingCount: 1, goingOccupancy: 1, capacity: 2 }));
     expect(room).toContain("- Lineup: 1 going of 2");
     expect(room).not.toContain("(full)");
-    // Unknown occupancy (feed rows carry no counts) never claims full.
     const unknown = mdEvent(APP_URL, mdRow({ goingCount: 1, goingOccupancy: null, capacity: 1 }));
     expect(unknown).toContain("- Lineup: 1 going of 1");
     expect(unknown).not.toContain("(full)");
@@ -319,7 +310,6 @@ describe("md builders (pure, DB-free)", () => {
     expect(mdText("---")).toBe("\\---");
     expect(mdText("<!-- hi -->")).toBe("\\<!-- hi -->");
     expect(mdText("<div>hi</div>")).toBe("\\<div>hi\\</div>");
-    // Existing contract still holds.
     expect(mdText("# hi")).toBe("\\# hi");
     expect(mdText("> quote")).toBe("\\> quote");
     expect(mdText("- item")).toBe("\\- item");
@@ -357,7 +347,10 @@ describe("static .md routes (DB-free)", () => {
     ["/about.md", ["Voice-first", "18+ · Mostly evenings"]],
     ["/faq.md", ["How do I join?", "Prospect", "A close-knit gaming clan for adults 18+"]],
     ["/rules.md", ["18+ only", "1 September 2026"]],
-    ["/privacy.md", ["Version 14", "email address", "our network status page"]],
+    [
+      "/privacy.md",
+      ["Version 15", "email address", "our network status page", "## Discord bot: music"],
+    ],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],
   ] as Array<[string, string[]]>)("%s serves markdown with parity copy", async (path, phrases) => {
@@ -373,7 +366,6 @@ describe("static .md routes (DB-free)", () => {
   });
 
   it("answers 503 Markdown, never HTML, when the database is down", async () => {
-    // baseEnv carries no DB binding, so the event machine formats degrade here.
     for (const path of ["/events.md", "/e/01J0000000000000000000ABCD.md"]) {
       const res = await req(path);
       expect(res.status).toBe(503);
@@ -553,9 +545,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event .md routes (agent-testdb)", ()
   ])(
     "detail .md reads full from seat occupancy when a nameless row holds a seat (%s)",
     async (_shape, namelessId, namedId, insertNamelessUser) => {
-      // Route-level pin for the dual-count rule: one named + one nameless
-      // going row at capacity 2. Nulling the route's goingOccupancy would
-      // drop the (full) signal here while the builder unit pins still pass.
       await ins("01J0000000000000000000MDF1", "published", { capacity: 2 });
       const [row] = await db.select().from(events);
       await db.insert(users).values({ id: namedId, username: "named-friend" });

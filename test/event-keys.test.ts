@@ -1,12 +1,6 @@
-// canonicalEventKey: direct unit pin of the helper's contract. ULIDs are
-// stored uppercase, so a key in any other letter case canonicalizes to the
-// uppercase form; seed/demo keys, garbage, empty and encoded/padded inputs
-// return null and keep their current path. Route-level 301 behavior is pinned
-// separately in test/events-key-canonical.test.ts.
 import { describe, expect, it } from "vitest";
 import { canonicalEventKey } from "../src/events/keys";
 
-// Allowlisted synthetic fixture ULID only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 describe("canonicalEventKey", () => {

@@ -40,8 +40,6 @@ const cookieFor = (session: string) =>
 const MEMBER_SESSION = cookieFor("fixture-member-session");
 const MODERATOR_SESSION = cookieFor("fixture-moderator-session");
 
-// 9 guest POSTs + 1 cross-origin control + 1 guest GET + member login +
-// 9 member POSTs + moderator login + 1 moderator GET.
 const EXPECTED_SENDS = 23;
 const EXPECTED_CHECKS = 40;
 
@@ -98,7 +96,6 @@ function makeCancel(mode: DisposalMode): CancelDouble {
   }
 }
 
-/** The expected wall: all three legs at their expected statuses. */
 function greenSpec(path: string, init: Init): Spec {
   const method = init.method ?? "GET";
   const origin = init.headers?.origin ?? init.headers?.Origin;
@@ -138,7 +135,6 @@ function realResponse(spec: Spec, cancel: CancelDouble | null) {
   const headers = new Headers();
   if (spec.location != null) headers.set("location", spec.location);
   for (const cookie of spec.cookies ?? []) headers.append("set-cookie", cookie);
-  // A 204 carries no body in a real fetch, so its disposal is a no-op there.
   if (!cancel || spec.status === 204) return new Response(null, { status: spec.status, headers });
   const stream = new ReadableStream({ start() {} });
   Object.defineProperty(stream, "cancel", { value: cancel.cancel });
@@ -191,8 +187,6 @@ type Settled<T> =
   | { state: "rejected"; error: Error }
   | { state: "pending" };
 
-// Classifies the outcome within a deadline so a stalled probe is a fast,
-// specific assertion failure ("pending"), not an opaque test timeout.
 async function settleValue<T>(promise: Promise<T>, ms = 750): Promise<Settled<T>> {
   return Promise.race([
     promise.then(
@@ -231,7 +225,6 @@ function hasControl(text: string): boolean {
 
 const FORBIDDEN = [TOKEN, SECRET, MARKER, "fixture-member-session", "fixture-moderator-session"];
 
-/** The report the CLI prints: bounded per string, control-free, no secrets. */
 function expectBoundedReport(result: unknown) {
   const json = JSON.stringify(result);
   for (const forbidden of FORBIDDEN) expect(json).not.toContain(forbidden);
@@ -272,13 +265,9 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
         legs: { guest: "303 recovery", member: "403 forbidden", moderator: "200 dashboard" },
       });
       expectBoundedReport(result);
-      // Later checks all ran: every leg, both logins, all nine paths twice.
       expect(calls).toHaveLength(EXPECTED_SENDS);
-      // Disposal attempted exactly once per response; dropping it is not inertness.
       expect(disposals).toHaveLength(EXPECTED_SENDS);
       for (const disposal of disposals) expect(disposal.calls()).toBe(1);
-      // Request contract: manual redirects, per-request abort budget,
-      // empty admin write bodies, token only on the two QA logins.
       for (const { init } of calls) {
         expect(init.redirect).toBe("manual");
         expect(init.signal).toBeInstanceOf(AbortSignal);
@@ -325,7 +314,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
         expect(result.failed).toBe(0);
         expect(result.passed).toBe(EXPECTED_CHECKS);
         expectBoundedReport(result);
-        // A stalled or failed disposal must not halt later checks.
         expect(calls).toHaveLength(EXPECTED_SENDS);
         expect(disposals).toHaveLength(EXPECTED_SENDS);
         for (const disposal of disposals) expect(disposal.calls()).toBe(1);
@@ -343,8 +331,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
     const cancelFor = (): CancelDouble => {
       if (!first) return makeCancel("resolves");
       first = false;
-      // Plain function, not vi.fn (see makeCancel): only the probe's own
-      // handler can keep this late rejection from going unhandled.
       return {
         cancel: (): Promise<never> => {
           lateCalls += 1;
@@ -392,7 +378,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
       tracker.stop();
       for (const spy of spies) spy.mockRestore();
     }
-    // The verdict was already reached while disposal was still pending.
     expect(settledBeforeRejection).toBe(true);
     expect(failure).toBeUndefined();
     expect(result).toMatchObject({ failed: 0, passed: EXPECTED_CHECKS });
@@ -409,7 +394,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
         dispose: "rejects",
         route: (path, init, fallback) => {
           const cookie = init.headers?.Cookie ?? "";
-          // A member POST that succeeds instead of 403ing: the wall is down.
           if (path === "/admin/events" && init.method === "POST" && cookie.includes("member"))
             return { status: 200 };
           return fallback;
@@ -436,7 +420,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
       dispose: "never-settles",
       route: (path, init, fallback) => {
         const cookie = init.headers?.Cookie ?? init.headers?.cookie ?? "";
-        // A guest POST answered 200 with no bounce: the wall is down.
         if (path === "/admin/events" && init.method === "POST" && !cookie) return { status: 200 };
         return fallback;
       },
@@ -491,8 +474,6 @@ describe("admin auth-wall probe disposal is inert to the verdict", () => {
     const result = await runProbe({ token: TOKEN, fetch: send });
     expect(result.failed).toBe(0);
     expect(result.passed).toBe(EXPECTED_CHECKS);
-    // Every body-bearing response was cancelled once; the two 204 logins
-    // have no body to cancel in a real fetch.
     expect(disposals.reduce((total, disposal) => total + disposal.calls(), 0)).toBe(
       EXPECTED_SENDS - 2,
     );
@@ -530,7 +511,6 @@ describe("admin auth-wall probe diagnostics are bounded and redacted", () => {
       },
     });
     const result = await runProbe({ token: TOKEN, fetch: send });
-    // The comparison stays exact: this is still a genuine failure.
     expect(result.failed).toBeGreaterThan(0);
     expect(labelsOf(result)).toContain("guest POST /admin/events recovery target");
     expectBoundedReport(result);
@@ -577,7 +557,6 @@ describe("admin auth-wall probe diagnostics are bounded and redacted", () => {
     const result = await runProbe({ token: TOKEN, fetch: send });
     expect(result.failed).toBeGreaterThan(0);
     expectBoundedReport(result);
-    // Ten retained failures must not multiply an unbounded string either.
     expect(JSON.stringify(result).length).toBeLessThanOrEqual(4096);
   });
 

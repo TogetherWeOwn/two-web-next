@@ -23,8 +23,6 @@ import {
 import { dispatchWriteBack } from "./writeback";
 
 export async function eventValues(row: EventRow): Promise<Record<string, unknown>> {
-  // A validation refusal can retain a corrupt stored zone or instant. Keep the
-  // bad zone visible for correction, but never format it or invent wall times.
   const knownTimezone = isKnownTimezone(row.timezone);
   return {
     [SAVE_BASELINE_FIELD]: await eventSaveBaseline(row),
@@ -32,7 +30,6 @@ export async function eventValues(row: EventRow): Promise<Record<string, unknown
     game: row.game ?? "",
     description: row.description ?? "",
     accessibility_notes: row.accessibilityNotes ?? "",
-    // Wall text in the row's zone — what the moderator typed is what they see.
     starts_at:
       knownTimezone && Number.isFinite(row.startsAt.getTime())
         ? utcToWall(row.startsAt, row.timezone)
@@ -63,8 +60,6 @@ export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: strin
   if (baseline !== (await eventSaveBaseline(existing))) {
     return refusedEventSave(c, existing, values, 409);
   }
-  // Hidden carriers: an untouched fold/gap wall time keeps the stored
-  // instant. A nonfinite stored date has no hint; parse its replacement.
   const carriers = {
     startsAtUtc: Number.isFinite(existing.startsAt.getTime())
       ? existing.startsAt.toISOString()
@@ -102,10 +97,6 @@ export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: strin
   }
 }
 
-// The reparse of a refused draft lacks the saved fold choices and seconds.
-// Keep an ordering error only if the latest possible end (including the
-// rest of its minute) is at or before the earliest possible start.
-// Syntax and gap errors still apply.
 function orderingDefinitelyInvalid(
   startWall: unknown,
   endWall: unknown,
@@ -117,7 +108,6 @@ function orderingDefinitelyInvalid(
     const end = wallToUtc(endWall, timezone, "later").getTime();
     return end + 59_999 <= start;
   } catch {
-    // Keep diagnostics for an unresolvable wall time.
     return true;
   }
 }

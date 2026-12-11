@@ -8,14 +8,8 @@ import { expect, localOrigin, qaLogin, test } from "./fixtures";
 // (src/pages.tsx), featured-preview/new-featured/save-featured/delete-featured
 // on the admin form (src/admin/pages.tsx).
 
-// Highest position the form accepts is 2147483647 (src/admin/validation.ts).
-// A slot this far down sorts after every real card, so a run that dies before
-// cleanup still never displaces real content. Same staging pattern.
 const LAST_POSITION = "2147483000";
 
-// The window bounds are UTC wall text, `YYYY-MM-DD HH:mm`. The start sits an
-// hour in the past so clock skew between the runner and the Worker cannot
-// hide the slot; the end is a day out so the run never races the cutoff.
 function utcWall(offsetMs: number): string {
   return new Date(Date.now() + offsetMs).toISOString().slice(0, 16).replace("T", " ");
 }
@@ -33,8 +27,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
   const body = "Created by the local CI browser suite; deleted before the run ends.";
   let id: string | undefined;
   let deleted = false;
-  // A clean jar: the moderator session must never leak into the public view,
-  // and the guest view must never rotate the moderator bearer.
   const guestContext = await browser.newContext({
     baseURL: localOrigin,
     ignoreHTTPSErrors: true,
@@ -42,8 +34,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
   try {
     const guest = await guestContext.newPage();
 
-    // 1. Create: published, visible now, no image (no FEATURED_IMAGE_HOSTS
-    // dependency), last in order.
     await page.goto("/admin/featured");
     await page.getByTestId("new-featured").click();
     await page.getByLabel("Headline", { exact: true }).fill(title);
@@ -65,7 +55,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
       title,
     );
 
-    // 2. A guest sees the slot in the homepage featured section.
     await guest.goto("/");
     await expect(guest.getByTestId("featured-content")).toBeVisible();
     await expect(guest.getByRole("heading", { name: "From the community team" })).toBeVisible();
@@ -76,7 +65,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
     await expect(shown).toHaveCount(1);
     await expect(shown).toContainText(body);
 
-    // 3. Rename; the guest sees the new headline and not the old one.
     await page.getByLabel("Headline", { exact: true }).fill(renamed);
     await page.getByTestId("save-featured").click();
     await expect(page.getByRole("heading", { name: `Edit ${renamed}`, exact: true })).toBeVisible();
@@ -87,9 +75,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
     ).toBeVisible();
     await expect(guest.getByRole("heading", { level: 3, name: title, exact: true })).toHaveCount(0);
 
-    // 4. Delete through the UI; the homepage drops it and the edit page 404s.
-    // The 404 is the firm proof: a homepage read that degrades to no section
-    // would also pass the absence check.
     await page.getByTestId("delete-featured").click();
     await expect(page).toHaveURL(/\/admin\/featured$/);
     deleted = true;
@@ -103,8 +88,6 @@ test("moderator creates, renames and deletes a featured slot shown on the homepa
   } finally {
     try {
       if (id !== undefined && !deleted) {
-        // Same-origin guard requires the explicit Origin; 303 = deleted,
-        // 404 = already gone. Never expose more than id + status.
         const status = await page.request
           .post(`/admin/featured/${id}/delete`, {
             headers: { Origin: localOrigin },

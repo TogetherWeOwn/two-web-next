@@ -126,7 +126,6 @@ function expectCodePointForm(html: string, formKind: "GET" | "native POST 422") 
   expect(html).toContain(`name="${PROFILE_OPENED_AT_FIELD}"`);
   expect(html).toContain('type="submit" data-testid="profile-save"');
   if (formKind === "native POST 422") {
-    // A reset would restore the rejected draft, not the saved profile.
     const cancelControls = html.match(/<[^>]*\bdata-testid="profile-cancel"[^>]*>/g);
     expect(cancelControls).toEqual([
       `<a class="btn profile-secondary" href="/members/${ID}" data-testid="profile-cancel">`,
@@ -309,8 +308,6 @@ describe("real island binder: oversized synthetic lists", () => {
       getAttribute: () => ID,
       querySelector: (selector: string) => (selector === "form" ? form : null),
       querySelectorAll: () => [],
-      // document.querySelector hands every selector this root, including the
-      // new-member call to action, so the binder attaches its click listener here.
       addEventListener: vi.fn(),
     };
     const sandbox = createContext({
@@ -319,8 +316,6 @@ describe("real island binder: oversized synthetic lists", () => {
       submit: () => listeners.get("submit")!({ preventDefault }),
       membershipBudget: lines.length * 2,
     });
-    // Count potential linear-array membership work in the binder's own realm.
-    // Stop old quadratic code early; the assertion is deterministic, not a timer.
     runInContext(
       `
       var scanned = 0;
@@ -349,7 +344,6 @@ describe("real island binder: oversized synthetic lists", () => {
     expect(insertBefore).toHaveBeenCalledOnce();
     const alert = insertBefore.mock.calls[0]![0] as Element;
     expect(alert.setAttribute).toHaveBeenCalledWith("role", "alert");
-    // Field errors render as summary links; read the link text.
     expect(
       alert.children[0]!.children.map(
         (child) => child.children[0]?.textContent || child.textContent,
@@ -393,8 +387,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       opts: { leaderboardOptOut?: boolean; holdFirstWrite?: boolean } = {},
     ) {
       const fixture = await setup(opts.leaderboardOptOut ?? false);
-      // Optionally keep the first write's response in flight until the test
-      // releases it, so edits made during the pending save race its ack.
       let releaseFirstWrite = () => {};
       let firstWriteGate: Promise<void> | null = opts.holdFirstWrite
         ? new Promise<void>((resolve) => {
@@ -458,7 +450,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             { ...env, APP_URL: base },
           );
           let body = await response.text();
-          // Model time already spent editing, without sleeping or changing the trap.
           if (response.headers.get("content-type")?.includes("text/html")) {
             body = body.replace(
               new RegExp(`(name="${PROFILE_OPENED_AT_FIELD}" value=")[^"]+`),
@@ -485,7 +476,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      // A genuine synthetic cookie survives native redirects; extra Cookie headers do not.
       const separator = fixture.cookie.indexOf("=");
       await context.addCookies([
         {
@@ -497,7 +487,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           sameSite: "Lax",
         },
       ]);
-      // Contain all page traffic to its ephemeral fixture, including redirects.
       await context.route("**/*", (route) =>
         new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
       );
@@ -508,7 +497,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
 
     async function enter(page: Page, name: string, value: string) {
       await page.locator(`[name="${name}"]`).focus();
-      // Real user-edit input respects native maxlength, unlike assigning .value.
       await page.keyboard.insertText(value);
       expect(await page.locator(`[name="${name}"]`).inputValue()).toBe(value);
     }
@@ -573,9 +561,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       });
     });
 
-    // Native proof for the pending-save opt-out race: real form semantics
-    // (same-name hidden fallback + checkbox, checked/defaultChecked,
-    // document.activeElement, native reset) against the shipped island.
     async function optOutState(page: Page) {
       const box = page.locator("#profile-leaderboard-opt-out");
       const named = await page.locator('[name="leaderboard_opt_out"]').evaluateAll((els) =>
@@ -615,8 +600,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       expect(before.defaultChecked).toBe(initial);
       await enter(page, "bio", "Saved bio");
       await page.getByTestId("profile-save").click();
-      // Flip the switch by keyboard while the older save is still pending,
-      // then move focus to Bio before its acknowledgement arrives.
       await page.locator("#profile-leaderboard-opt-out").focus();
       await page.keyboard.press("Space");
       expect((await optOutState(page)).checked).toBe(!initial);
@@ -709,7 +692,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
               const posted = new URLSearchParams(writes[0]!.body);
               expect(posted.get("_method")).toBe("PATCH");
               expect(posted.get("bio")).toBe(bio);
-              // Native form serialization normalizes textarea LF to CRLF.
               expect(posted.get("games_text")).toBe(games_text.replaceAll("\n", "\r\n"));
             }
             expect(save).toHaveBeenCalledExactlyOnceWith(ID, {

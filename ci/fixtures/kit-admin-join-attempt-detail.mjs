@@ -16,8 +16,6 @@ const profileHeader = "x-fixture-join-attempt-admin";
 
 export async function startJoinAttemptDetailFixture({ worker, scratch, start }) {
   const entry = join(scratch, "kit-admin-join-attempt-detail.mjs");
-  // An unscoped loopback URL selects the preview manifest, which already
-  // owns this GET. Use the real cutover host gate, with transport on loopback.
   await writeFile(
     entry,
     `import { withEnv } from "cloudflare:workers";
@@ -87,7 +85,6 @@ export async function assertJoinAttemptDetailParity({
       values (${legacyId}, ${outcome}, ${source}, ${requestId}, ${subjectId}, ${createdAt})
       returning id
     `;
-    // Reserve a canonical ID without inserting a row at that ID.
     const [{ id: missingId }] =
       await sql`select nextval(pg_get_serial_sequence('join_attempts', 'id')) as id`;
     const detailPath = `${listPath}/${id}`;
@@ -190,7 +187,6 @@ export async function assertJoinAttemptDetailParity({
       const missing = await read(missingPath, 404, afterDetail, "Join attempt not found");
       const afterMissing = renewedModerator(missing.headers);
       assert.notEqual(afterMissing, afterDetail, `${target.name} renews the bearer on 404`);
-      // Reuse the replacement on the missing ID to prove admission without a second audit row.
       await read(missingPath, 404, afterMissing, "Join attempt not found");
       for (const path of [detailPath, missingPath]) {
         const denied = await read(path, 403, member, "You do not have access to this");

@@ -59,7 +59,6 @@ const KIT_EVENTS_DOWN = "kit events session store unavailable";
 const AUTH_STATUS_ROUTE = "/auth/status";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-/** An admitting budget store: GET /auth/status passes the shared read guard (which warns when no store is bound) so only the session-store legs under test write a line. */
 const admittingThrottleSql = Object.assign(
   async (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const statement = strings.join("?");
@@ -88,11 +87,9 @@ const isolated = () => {
   return { store, env: { ...baseEnv, SESSION_STORE: store } as Env };
 };
 
-/** Every console channel and every field: the full stream a request can write. */
 const streamClean = (logs: DiagnosticRecord[], request: string, messages: string[] = []) =>
   expectDiagnosticStreamClean(logs, [TOK, SECRET_MARK], { request, messages });
 
-/** The records written under one message, marker-free so a failing diff cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -101,14 +98,12 @@ const recordsFor = (logs: DiagnosticRecord[], message: string) =>
       args: withheld(record.args, [TOK, SECRET_MARK]) as unknown[],
     }));
 
-/** Nothing a member, an operator or a log tail can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic token on a readable surface").toBe(false);
   expect(text.includes(SECRET_MARK), "synthetic secret on a readable surface").toBe(false);
 };
 
-/** Pure-function legs write no http.request line: scan the stream directly for leaks. */
 const scanClean = (logs: DiagnosticRecord[]) => {
   const scan = scanDiagnosticStream(logs, [TOK, SECRET_MARK]);
   expect(scan.incomplete, "every diagnostic value inspected to the end").toEqual([]);
@@ -123,7 +118,6 @@ class KitEventsAcquisitionFailed extends Error {}
 const outageOf = (ErrorClass: new (message: string, options?: { cause?: unknown }) => Error) =>
   new ErrorClass(`store down ${TOK}`, { cause: new Error(`nested ${SECRET_MARK}`) });
 
-/** Env whose session-store acquisition rejects: exercises the null-store paths. */
 function throwingStoreEnv(
   ErrorClass: new (message: string, options?: { cause?: unknown }) => Error,
 ): Env {
@@ -148,7 +142,6 @@ const signedCookie = async (name: string, value: string, secret: string = SESSIO
     })
   ).split(";")[0]!;
 
-/** A live memory-store session plus its signed cookie, without the QA seam. */
 async function liveSession(store: SessionStore) {
   const token = newSessionToken();
   const tokenHash = await hashToken(token);

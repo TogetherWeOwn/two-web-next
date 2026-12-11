@@ -10,7 +10,6 @@ export type ProfileAttrs = {
   bio: string | null;
   games: string[];
   timezone: string | null;
-  /** Present only when the request names it; absent preserves the stored choice. */
   leaderboardOptOut?: boolean;
 };
 export type ProfileInput = Record<string, unknown>;
@@ -27,8 +26,6 @@ export function isIanaTimeZone(tz: string): boolean {
 const OPT_OUT_TRUTHY = new Set(["1", "true", "on", "yes"]);
 const OPT_OUT_FALSY = new Set(["0", "false", "off", "no", ""]);
 
-// Best-effort read of the leaderboard switch for re-rendering a failed save:
-// a boolean for anything recognizable, undefined for absent or garbage.
 export function normalizeLeaderboardOptOut(value: unknown): boolean | undefined {
   if (value === undefined || value === null) return undefined;
   const values = Array.isArray(value) ? value : [value];
@@ -91,7 +88,6 @@ export function validateProfile(
         errors.games ??= "Each game must be text.";
         continue;
       }
-      // Check raw input: trim() would hide forbidden VT/FF/BOM at the edges.
       if (containsControlCharacters(g)) errors.games ??= "Remove control or invisible characters.";
       const t = g.trim();
       if (exceedsCodePointLimit(t, 80))
@@ -109,9 +105,6 @@ export function validateProfile(
     else errors.timezone = "Choose a valid IANA timezone, e.g. Europe/London.";
   }
 
-  // The leaderboard switch is optional: an absent key preserves the stored
-  // choice, so clients that predate the switch can never silently opt a
-  // member back in. Present values must be recognizable booleans.
   const optRaw = input.leaderboard_opt_out;
   let leaderboardOptOut: boolean | undefined;
   if (optRaw !== undefined && optRaw !== null) {

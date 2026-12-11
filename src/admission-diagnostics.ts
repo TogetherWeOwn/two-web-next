@@ -14,13 +14,11 @@ export function admissionExceptionClass(err: unknown): string {
     if (err instanceof AggregateError) return "AggregateError";
     if (err instanceof Error) return "Error";
   } catch {
-    // A rejected proxy can throw during prototype inspection; do not inspect it again.
     return "unknown";
   }
   return "unknown";
 }
 
-/** Only the two existing throw-to-allow admissions use these warning codes. */
 export function warnAdmissionStoreFailure(
   c: Context,
   throttle: "join" | "profile-write",
@@ -29,7 +27,6 @@ export function warnAdmissionStoreFailure(
   warnAdmissionStoreFailureFor(c.get("requestId"), throttle, err);
 }
 
-/** Fetch form: the caller passes the request ID it already holds. */
 export function warnAdmissionStoreFailureFor(
   rawRequestId: unknown,
   throttle: "join" | "profile-write",

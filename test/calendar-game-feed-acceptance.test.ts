@@ -1,7 +1,4 @@
 // route-inventory: GET /events.ics
-// Acceptance-owned: route -> real read -> emitted SQL -> injected driver -> ICS.
-// Catches lost/LIKE game predicates, post-LIMIT filtering, unsafe scope labels,
-// all-games fallbacks and validators that are not bound to the response bytes.
 import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -36,8 +33,6 @@ function fixture(rows = [calendarRow({ game: "Helldivers 2" })]) {
     if (!sql.includes('from "events"')) throw new Error("Unexpected non-event read");
     const where = sql.split(/\bwhere\b/i)[1] ?? "";
     let result = rows.filter((row) => params.includes(row.status) && row.endsAt >= NOW);
-    // This transport models the existing normalized exact SQL predicate, NOT
-    // the incoming URL. If the route drops game, the driver returns all games.
     const match = /lower\(trim\("events"\."game"\)\)\s*=\s*\$(\d+)/i.exec(where);
     if (match) {
       const game = params[Number(match[1]) - 1];

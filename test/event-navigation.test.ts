@@ -1,4 +1,3 @@
-// Event-page navigation: local SQL/SSR fixtures plus isolated agent-testdb eligibility tests.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -84,8 +83,6 @@ function pageFixture(
           : [],
       };
     }
-    // Neighbor reads carry the same not-ended bound as related ones, so route
-    // them on their starts_at comparisons before the ends_at branch below.
     if (sql.includes('"starts_at" <') || sql.includes('"starts_at" >')) {
       const neighbor = sql.includes('"starts_at" desc') ? previous : next;
       return { rows: neighbor ? [linkValues(neighbor)] : [] };
@@ -160,8 +157,6 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
       expect(q.params).toContain("published");
       expect(q.sql).not.toContain("rsvps");
       expect(q.sql).toContain('isfinite("events"."starts_at")');
-      // Navigation and related rails share the visibility scope: published and
-      // not yet ended, so drafts and ended-only neighbours never leak.
       expect(q.sql).toContain('"events"."ends_at" >=');
       expect(q.params).toContain(NOW.toISOString());
     }
@@ -205,7 +200,7 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     expect(html).toContain(`href="/join?next=%2Fe%2F${key(2)}" data-testid="event-related-join"`);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("vary")).toBe("Cookie");
-    expect(f.queries).toHaveLength(6); // Event + two going aggregates + 3 navigation reads.
+    expect(f.queries).toHaveLength(6);
   });
 
   it.each(["added", "already_member"])(
@@ -294,7 +289,6 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toContain('data-testid="event-venue">Voice');
       expect(html).toContain(`rel="canonical" href="https://next.example.test/e/${key(2)}"`);
-      // Drafts open only for moderators, so their preview offers no share action.
       if (status === "draft") {
         expect(html).toContain('data-testid="event-share-draft-note"');
         expect(html).not.toContain("data-copy-link=");
@@ -311,15 +305,13 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
       }
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(response.headers.get("vary")).toBe("Cookie");
-      expect(f.queries).toHaveLength(9); // Event/count, viewer answer/position, attendees, two going aggregates and three navigation reads.
+      expect(f.queries).toHaveLength(9);
       const viewerAnswers = f.queries.filter((q) =>
         q.sql.includes('select "user_id", "status", "synced_to_discord_at"'),
       );
       expect(viewerAnswers).toHaveLength(1);
       expect(viewerAnswers[0]!.params).toContain("100000000000000001");
       expect(f.queries.filter((q) => q.sql.includes("row_number() over"))).toHaveLength(1);
-      // Exactly one roster-shaped read (joins users, no group-by); the
-      // attributable going-count aggregate joins too and is pinned separately.
       expect(
         f.queries.filter(
           (q) => q.sql.includes('inner join "users"') && !q.sql.includes("group by"),
@@ -366,15 +358,12 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     const mod = await draft.request({ headers: { cookie: await cookie(draft.env, true) } });
     expect(mod.status).toBe(200);
     expect(mod.headers.get("cache-control")).toBe("private, no-store");
-    expect(draft.queries.slice(6)).toHaveLength(6); // Navigation, attendees, viewer answer and position.
+    expect(draft.queries.slice(6)).toHaveLength(6);
     const cancelled = pageFixture(row(2, { status: "cancelled" }));
     const gone = await cancelled.request();
     expect(gone.status).toBe(410);
     const goneHtml = await gone.text();
     expect(goneHtml).not.toContain('data-testid="event-pagination"');
-    // The gone page adds exactly one bounded related lookup for the
-    // alternatives list (Kit-mirrored siblings + ICS); neighbor navigation
-    // reads still never run here.
     expect(cancelled.queries).toHaveLength(4);
     for (const q of cancelled.queries) {
       expect(q.sql).not.toMatch(/"starts_at" [<>]/);
@@ -389,10 +378,6 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
 
   it("renders each cancelled alternative's own time and zone, never a null location", async () => {
     const cancelledEvent = row(2, { status: "cancelled" });
-    // Distinct instants and zones from the cancelled event, so a card that
-    // rendered the cancelled event's own fmt(e.startsAt, e.timezone) fails
-    // here; one venue sibling and one location-less sibling pin both sides
-    // of the location conditional.
     const venueSibling = row(3, {
       startsAt: new Date("2030-02-01T19:00:00Z"),
       timezone: "America/New_York",
@@ -410,8 +395,6 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     expect(section).toContain(fmt(venueSibling.startsAt, venueSibling.timezone));
     expect(section).toContain(fmt(rovingSibling.startsAt, rovingSibling.timezone));
     expect(section).toContain(" · The lobby");
-    // Neither card may repeat the cancelled event's own instant, and the
-    // location-less card must omit the venue, not print a literal null.
     expect(section).not.toContain(fmt(cancelledEvent.startsAt, cancelledEvent.timezone));
     expect(section).not.toContain("null");
   });
@@ -433,9 +416,6 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
 describe.skipIf(!process.env.DATABASE_URL)(
   "event navigation eligibility (isolated test database)",
   () => {
-    // Neighbor reads take an explicit clock: the default `now` is the real
-    // time, so every case below pins NOW — otherwise the suite starts failing
-    // once the wall clock passes the fixture window (2030-01-10T22:00Z).
     let fixture: MemberDataFixture;
     beforeAll(async () => {
       fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
@@ -478,7 +458,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         row(9, { startsAt: new Date("2020-01-01"), endsAt: new Date("2020-01-02") }),
         row(1, { startsAt: new Date("2040-01-01"), endsAt: new Date("2040-01-02") }),
       ]);
-      // The 2020 row is published but ended, so it never leaks into navigation.
       expect(await getEventNeighbors(fixture.db, current!, NOW)).toMatchObject({
         previous: null,
         next: { id: 1 },
@@ -523,8 +502,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         row(7, { startsAt: new Date("2029-08-01"), status: "past" }),
         row(1, { startsAt: new Date("2040-01-01"), endsAt: new Date("2040-01-02") }),
       ]);
-      // Drafts are the moderator-only rows: invisible to members, and never
-      // navigation destinations even when the current page is itself a draft.
       expect(await getEventNeighbors(fixture.db, current!, NOW)).toMatchObject({
         previous: null,
         next: { id: 1 },

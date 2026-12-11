@@ -1,5 +1,3 @@
-// Regression: validate stored source fields before truncating the copy title,
-// and refuse unrepresentable dates/zones without crashing the HTML editor.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
@@ -116,7 +114,6 @@ describe.skipIf(!process.env.DATABASE_URL)("duplicate invalid source regressions
         );
 
   const save = async (key: string, values: Record<string, string> = {}) => {
-    // Edit saves carry the token of the stored row the form displayed.
     const [current] = await fixture.db.select().from(events).where(eq(events.eventKey, key));
     const saved_baseline = await eventSaveBaseline(current!);
     return adminApp({ sessionStore: store, db: fixture.db }).request(
@@ -396,7 +393,6 @@ describe.skipIf(!process.env.DATABASE_URL)("duplicate invalid source regressions
           ...("timezone" in bad ? { timezone: bad.timezone } : {}),
         });
         if ("dateColumn" in bad) {
-          // Raw SQL represents PostgreSQL infinities, which JavaScript Date cannot.
           await fixture.client`update events set ${fixture.client(bad.dateColumn)} = ${bad.instant}::timestamptz where id = ${source.id}`;
         }
         const before = await fixture.client`select to_jsonb(events) as row from events order by id`;
@@ -414,7 +410,6 @@ describe.skipIf(!process.env.DATABASE_URL)("duplicate invalid source regressions
           expect(html).toContain('data-event-draft=""');
           if ("timezone" in bad) {
             expect(html).toContain('value="Not/AZone"');
-            // Never reinterpret the saved instants in a default zone on refusal.
             expect(html).toMatch(/name="starts_at"[^>]*value=""/);
             expect(html).toMatch(/name="ends_at"[^>]*value=""/);
           }

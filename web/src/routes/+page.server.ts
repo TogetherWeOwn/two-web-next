@@ -27,8 +27,6 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
   const session = homeSessionFor(locals);
   if (!locals.homePanels) throw new Error("Home panels were not prepared");
   const { counts, countsSnapshot, homeUpcoming, featured } = locals.homePanels;
-  // This per-viewer read stays inside the declared member-read boundary and
-  // outside the shared guest cache.
   const eventKeys = homeUpcoming.items.flatMap((event) =>
     event.source === "canonical" ? [event.eventKey] : [],
   );
@@ -58,7 +56,6 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     appUrl: env.APP_URL,
     counts,
     countsSnapshot,
-    // Preserve the existing page data shape while the voice island is dormant.
     ...(!sessionUnavailable && env.DISCORD_LIVE_SOCKET_ENABLED === "true"
       ? { publicVoiceEnabled: true }
       : {}),
@@ -73,7 +70,6 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     eventsUnavailable: homeUpcoming.unavailable,
     featured,
     imageHosts: env.FEATURED_IMAGE_HOSTS,
-    // SSR-only copy stays on the server, not in an unused shared client chunk.
     homeCopy: { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO },
   };
 };

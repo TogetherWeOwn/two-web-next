@@ -1,4 +1,3 @@
-// Post-save regressions kept separate from the independent acceptance contract.
 import { mkdirSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -125,8 +124,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         });
         if (request.method() === "PATCH") {
           writes.push(response.status);
-          // Validation ran with Intl available; lose it before the accepted-save
-          // display update, without changing the editor's existing validation.
           if (noIntl && response.status === 200) await page.evaluate("globalThis.Intl = undefined");
         }
         let body = await response.text();

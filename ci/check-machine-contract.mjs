@@ -86,17 +86,9 @@ const typeShapeText = (schema) => {
   return `${shape.types.join("|") || "?"}${shape.nullable ? "|null" : ""}`;
 };
 
-/** Every canonical field is advertised with the OpenAPI property type, nullability, enum and runtime constraints. */
 const SAFE_INT_MIN = Number.MIN_SAFE_INTEGER;
 const SAFE_INT_MAX = Number.MAX_SAFE_INTEGER;
 
-// Bounds, lengths, patterns and formats that can false-reject a real
-// payload when the advertised schema is stricter than OpenAPI. Fixture
-// safeParse alone cannot catch these: a title.max(25) mutant keeps a
-// 20-char fixture green while the SDK rejects a real 33-char title, so
-// the advertised tools/list schema must carry no constraint absent from
-// or stricter than the OpenAPI property. additionalProperties and
-// descriptions are ignored: they never false-reject exact-key payloads.
 const LOWER_BOUNDS = ["minimum", "minLength", "minItems", "minProperties", "minContains"];
 const UPPER_BOUNDS = ["maximum", "maxLength", "maxItems", "maxProperties", "maxContains"];
 const EXCLUSIVE_LOWER = ["exclusiveMinimum"];
@@ -143,7 +135,6 @@ const constraintCarriers = (schema) => {
   return out;
 };
 
-// Loosest possible values: equivalent to the constraint being absent.
 const isLoosest = (key, value) => {
   if (key === "minimum") return value === SAFE_INT_MIN;
   if (key === "maximum") return value === SAFE_INT_MAX;
@@ -154,9 +145,6 @@ const isLoosest = (key, value) => {
 };
 
 const pinConstraints = (label, field, advertised, openapi) => {
-  // OpenAPI properties in this repo never use anyOf/oneOf: the top-level
-  // constraints are the whole reference. A looser advertised schema passes;
-  // only absent-from-OpenAPI or stricter fails.
   const reference = pickConstraints(openapi);
   for (const carrier of constraintCarriers(advertised)) {
     for (const [key, value] of Object.entries(carrier)) {
@@ -220,9 +208,6 @@ const resolveRef = (doc, schema) => {
   return node;
 };
 
-// Serializer-shaped payloads exercising every type branch the fixtures
-// miss: non-null game/location/capacity, live community counts and a
-// ranks-bearing snapshot including a null rank count.
 const REALISTIC_EVENT = {
   event_key: "00000000000000000000000001",
   title: "Friday Night Bracket",

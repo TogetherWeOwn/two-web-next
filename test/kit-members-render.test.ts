@@ -224,7 +224,6 @@ describe("Kit member board render", () => {
     expect(html).toContain("Sign out");
     expect(html).not.toContain("Welcome, guest");
     expect(html).not.toContain("Sign in with Discord");
-    // The viewer's own row is marked from the server-side isViewer flag.
     expect(html).toContain('aria-current="true"');
   });
 
@@ -236,7 +235,6 @@ describe("Kit member board render", () => {
     expect(nav![1]).toContain(
       '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
     );
-    // Events is a sibling section here, never the current page.
     expect(nav![1]).toContain('<a href="/events">Events</a>');
   });
 });

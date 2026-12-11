@@ -32,9 +32,7 @@ export async function readUpJson(response) {
       const { done, value } = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       bytes += value.byteLength;
-      // Fetch exposes decoded bytes, including for chunked or compressed responses.
       if (bytes > MAX_UP_BYTES) {
-        // Refuse immediately even if the transport stalls while cancelling.
         void reader.cancel().catch(() => undefined);
         throw new RangeError("/up response too large");
       }
@@ -46,8 +44,6 @@ export async function readUpJson(response) {
 }
 
 export async function readRevision(origin, { fetchImpl = fetch, timeoutMs = 10_000 } = {}) {
-  // Manual redirects: never follow an unexpected host. The bounded signal also
-  // covers the body read.
   const response = await fetchImpl(new URL("/up", origin), {
     redirect: "manual",
     headers: { "cache-control": "no-cache" },
@@ -94,11 +90,6 @@ function summarize(line) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 
-// Entry guard compares canonical real paths so a symlinked invocation runs
-// the CLI instead of exiting 0 silently (string comparison of argv[1] against
-// import.meta.url misses symlinks because the module URL is already resolved).
-// Library imports keep argv[1] pointed elsewhere, so the guard stays silent
-// for them as before.
 function isMainEntry() {
   if (!process.argv[1]) return false;
   try {
@@ -150,11 +141,6 @@ function verifyNextAction(code) {
   return "live /up is unreadable; check origin reachability";
 }
 
-// Test hook for CLI tests: REVISION_CHECK_ATTEMPTS (1-6) and
-// REVISION_CHECK_DELAY_MS (0-10000) override verify retries. Unset or invalid
-// values fall back to production defaults (6 attempts, 10s delay). Human and
-// JSON verify arms share this so offline fixtures stay fast without changing
-// deploy behavior.
 export function revisionRetryConfig(env = process.env) {
   const parse = (value) => (/^\d+$/.test(value ?? "") ? Number(value) : Number.NaN);
   const attempts = parse(env.REVISION_CHECK_ATTEMPTS);

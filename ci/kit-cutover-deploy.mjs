@@ -48,7 +48,6 @@ export function selection(env) {
   );
   assert.ok(env.PROVISION_SECRETS !== "true" || reissue, "Secret updates require version reissue");
   if (reissue) {
-    // Reissue the live Auth-on packet unchanged: auth-refresh, or catalog once catalog is live.
     assert.ok(refreshModes.includes(mode), "Version reissue requires Auth refresh or catalog");
     assertRollbackVersionId(reissue, "reissue_version");
   }
@@ -214,7 +213,6 @@ export function verifyAuthVersion(
   }
 }
 
-// Catalog takes precedence: a catalog reissue serves the full pinned ledger.
 export const ledgerMode = (pin) =>
   pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
 
@@ -644,7 +642,6 @@ async function sourcePolicyVersion() {
 }
 
 export function verifyReviewRetentionEpoch(source) {
-  // Keep the approved epoch in the trusted workflow checkout, independent of the candidate.
   assert.ok(
     /^export const V12_EFFECTIVE_AT = new Date\("2026-12-02T10:21:42Z"\);$/m.test(source),
     "candidate lacks the verified Version 12 retention epoch",

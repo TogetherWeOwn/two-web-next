@@ -372,10 +372,6 @@ describe("session-recovery receipt schema (reject incomplete receipts)", () => {
   });
 });
 
-// A directory the validator can stat but not list must report the evidence as
-// unreadable, not leak a raw EACCES. The validator runs in a child: CI's check
-// job runs as root in a container, where CAP_DAC_OVERRIDE ignores mode bits,
-// so the child drops to an unprivileged uid there to make the chmod fault real.
 const UNPRIVILEGED = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 
 function validateInChild(root: string, dir: string): any {
@@ -396,7 +392,6 @@ describe("session-recovery evidence filesystem faults", () => {
     const root = mkdtempSync(join(tmpdir(), "recovery-stat-fault-"));
     const dir = join(root, "loop");
     try {
-      // ELOOP faults statSync even when CI runs as root.
       symlinkSync("loop", dir, "dir");
       expect(() => statSync(dir)).toThrow(expect.objectContaining({ code: "ELOOP" }));
       const missing = expectMachineReadableError(
@@ -422,8 +417,6 @@ describe("session-recovery evidence filesystem faults", () => {
 
   it("rejects a traversal-only evidence directory holding a valid PASS receipt as unreadable", async () => {
     const schema = await loadAuthEvidenceSchema();
-    // World-readable root holding copies of the exact validator bytes, so an
-    // unprivileged child can import them.
     const root = mkdtempSync(join(tmpdir(), "recovery-fault-"));
     chmodSync(root, 0o755);
     for (const file of ["require-session-recovery-evidence.mjs", "auth-evidence-schema.mjs"])

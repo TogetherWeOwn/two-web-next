@@ -98,7 +98,7 @@ function link(html: string, testid: string): string {
 function expectDetailBudget(total: number, currentId: number) {
   expect(queries).toHaveLength(total);
   const aggregates = queries.filter((q) => /\bfrom "rsvps"/.test(q.sql));
-  expect(aggregates).toHaveLength(2); // Existing detail counts, never preview counts.
+  expect(aggregates).toHaveLength(2);
   for (const query of aggregates) {
     expect(query.sql).toMatch(/\bcount\(/i);
     expect(query.params.filter((p) => typeof p === "number")).toEqual([currentId]);
@@ -156,7 +156,7 @@ describe("discovery reads carry row-local preview data", () => {
     expect(result.series?.previous?.id).toBe(10);
     expect(result.series?.next?.id).toBe(30);
     expect(result.related.map((row) => row.id)).toEqual([25, 15, 30]);
-    expect(queries).toHaveLength(4); // Two neighbors, one related, one series.
+    expect(queries).toHaveLength(4);
     for (const query of queries) {
       expect(query.sql).not.toMatch(/rsvps|\bcount\(|\bjoin\b/i);
       expect(query.sql.split(/\bfrom\b/i)[0]).not.toMatch(/description|join_instructions|join_url/);

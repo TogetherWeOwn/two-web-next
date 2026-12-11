@@ -21,7 +21,6 @@ export function groupedBoundReads(url: string) {
           ),
         ]);
         expect(mapped[0]?.[0]).toBe(1);
-        // One transaction, still bounded at 5 s.
         expect(plain[0]).toEqual({ tx: mapped[0]?.[1], bound: "5s" });
       } finally {
         await client.end({ timeout: 1 });

@@ -1,12 +1,5 @@
-/**
- * going-count island contract: badge testids, broadcast event, collection
- * aggregate refresh. Part of the island contract family; re-exported from
- * `./contracts` so existing import paths keep working.
- */
-
 import { MOUNT_ATTR } from "./contracts-shared";
 
-/** Collection JSON. Carries `going_count` per row (EventResource contract). */
 export const EVENTS_JSON_URL = "/events.json";
 
 /* --------------------------------------------------------------- going-count
@@ -26,36 +19,22 @@ export const SPOTS_LEFT_TESTID = "event-spots-left";
  * never a reservation. Distinct from {@link SPOTS_LEFT_TESTID}, which stays
  * the Full-only marker shared with the detail lineup. */
 export const SCHEDULE_AVAILABILITY_TESTID = "event-schedule-availability";
-/** "Happening now" badge on calendar cards, month-grid entries and the detail
- * hero: a server-rendered snapshot of the clock, shown beside (never instead
- * of) the availability line. */
 export const EVENT_ONGOING_TESTID = "event-ongoing";
-/** Static retained-responses line on the cancelled (410) detail twins. Never an
- * island mount: a closed event takes no RSVPs, so there is nothing to refresh,
- * and the going-count binder harness treats its absence as trivially safe. */
 export const EXISTING_RESPONSES_TESTID = "event-existing-responses";
-/** Stale-qualification note the binder renders inside the badge on refresh
- * failure (`role="status"`, "could not refresh" copy with last-saved
- * context). Mirrors the attendees-live stale/retry precedent. */
 export const GOING_COUNT_STALE_TESTID = "event-going-count-stale";
 /** Explicit aggregate-only retry button inside the stale note (`Try again`,
  * keyboard-reachable native button; re-issues the same keyed GET, never an
  * RSVP write). */
 export const GOING_COUNT_RETRY_TESTID = "event-going-count-retry";
-/** DOM CustomEvent replacing the Livewire `going-count-updated` broadcast. */
 export const GOING_UPDATED_EVENT = "going-count-updated";
 
 export type GoingViewerState = "going" | "waitlisted" | "none" | "other";
 
 export interface GoingCountState {
   going: number;
-  /** Seat occupancy for the spots-left line; defaults to `going` when absent
-   * (older fixtures). Counts every going row like the write path, so spots
-   * never offer a seat a nameless row already holds. Aggregate only. */
   occupancy?: number;
   capacity: number | null;
   showSpotsLeft: boolean;
-  /** Kit open-seat pages reveal this badge after their first inline write. */
   refreshSeat?: boolean;
   signedUp?: boolean;
   announcement: GoingViewerState | null;
@@ -74,7 +53,6 @@ export function goingAnnouncementText(a: GoingViewerState | null): string {
   }
 }
 
-/** "N of M going" with a cap, "N going" without — never invents a number. */
 export function listedSignUpCountText(count: number): string {
   return `${count} listed sign-up${count === 1 ? "" : "s"}`;
 }
@@ -83,10 +61,6 @@ export function goingCountText(going: number, capacity: number | null): string {
   return capacity !== null ? `${going} of ${capacity} going` : `${going} going`;
 }
 
-/** Cancelled schedule rows keep their retained answers visible as history,
- * never as attendance, places, or an invitation: "N existing responses"
- * ("1 existing response" in the singular).
- * Capacity is meaningless after cancellation, so it is never shown here. */
 export function existingResponsesText(responses: number): string {
   return `${responses} existing ${responses === 1 ? "response" : "responses"}`;
 }
@@ -96,16 +70,6 @@ export function spotsLeftText(going: number, capacity: number): string {
   return left <= 0 ? "Full" : `${left} of ${capacity} spots left`;
 }
 
-/**
- * Server-rendered badge HTML (the event page renders this; the binder only
- * patches the [data-count]/[data-spots]/[data-announcement] nodes in place).
- * `role="status"`: updates announce politely, never as an alert. The
- * announcement node is always rendered (empty before any write) so the
- * binder has a stable target; an empty node announces nothing, so page
- * load stays quiet — same observable behavior the legacy test pins.
- * The spots-left line sits inside the mount so the binder reaches it with
- * one querySelector and patches only its own island.
- */
 export function renderGoingCount(eventKey: string, s: GoingCountState): string {
   const announcement = s.signedUp ? "" : goingAnnouncementText(s.announcement);
   const safeKey = eventKey.replace(/"/g, "&quot;");
@@ -128,8 +92,6 @@ export function renderGoingCount(eventKey: string, s: GoingCountState): string {
   );
 }
 
-/* -------------------------------------------------------- going-count fetch */
-
 /** Owned overall read deadline for one aggregate refresh: headers plus
  * response-body completion, at most 5 seconds. On expiry the binder aborts
  * the owned fetch and keeps the last good numbers, qualified as stale via
@@ -143,7 +105,6 @@ export interface GoingRefreshRequest {
   eventKey: string;
 }
 
-/** One request per answered event, filtered before collection pagination. */
 export function goingRefreshRequest(eventKey: string): GoingRefreshRequest {
   return {
     method: "GET",
@@ -155,25 +116,20 @@ export function goingRefreshRequest(eventKey: string): GoingRefreshRequest {
 export interface EventJsonRow {
   event_key: string;
   going_count: number;
-  /** Seat occupancy for spots/full; absent on older snapshots. */
   going_occupancy?: number;
 }
 
-/** Pick this island's aggregate out of the collection; null when absent. */
 export function applyGoingRefresh(rows: EventJsonRow[], eventKey: string): number | null {
   const row = rows.find((r) => r.event_key === eventKey);
   return row ? row.going_count : null;
 }
 
-/** Pick the seat-occupancy aggregate out of the collection, falling back to
- * the attributable count on older snapshots; null when absent. */
 export function applyGoingOccupancyRefresh(rows: EventJsonRow[], eventKey: string): number | null {
   const row = rows.find((r) => r.event_key === eventKey);
   if (!row) return null;
   return row.going_occupancy ?? row.going_count;
 }
 
-/** Listener-side skip: another card's answer fires no request here. */
 export function shouldRefreshGoing(detailKey: string, islandKey: string): boolean {
   return detailKey === islandKey;
 }

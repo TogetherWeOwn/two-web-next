@@ -52,8 +52,6 @@ function noFetch() {
   );
 }
 
-// Stub executionCtx so a kill cannot come from the harness crashing in the
-// route's `finally` (route.ts): the verdict must come from the assertion.
 const executionCtx = {
   waitUntil: () => {},
   passThroughOnException: () => {},

@@ -10,9 +10,7 @@ import { orderedDeploymentTime } from "./staging-forward.mjs";
 import { observeStaging, validateStagingIdentityPair } from "./staging-provenance.mjs";
 
 const GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql";
-// The query returns one account and at most one aggregate row.
 const MAX_ANALYTICS_RESPONSE_BYTES = 64 * 1024;
-// Allow for a page of deployment history, or one version record, with JSON metadata.
 const ALLOCATION_PROVIDER_RESPONSE_BYTES = 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
@@ -156,8 +154,6 @@ async function observeServing(base, fetchImpl, now) {
   }
 }
 
-// Single attempt on ordinary staging routing. The caller supplies the transport
-// and retains the returned record. This helper has no file or workflow writes.
 export async function captureStagingSoakReceipt(
   evidence,
   { accountId, token, fetchImpl, now = Date.now } = {},
@@ -210,7 +206,6 @@ async function versionTaggedCounts(base, sampledAt, { accountId, token, fetchImp
     }
     counts = parseErrorRateResponse(payload, versionId);
   } catch {
-    // Origin bodies and transport exceptions may contain sensitive detail.
     throw new Error("Version-tagged staging analytics could not be verified");
   }
   return { observedAt, workerVersion: versionId, ...counts };
@@ -220,7 +215,6 @@ async function readBoundedProviderJson(response, signal, maxBytes) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing provider response body");
   const cancel = () => {
-    // Source cleanup can stall or fail after the read has already been refused.
     void reader.cancel().catch(() => undefined);
   };
   const deadline = addAbortListener(signal, cancel);

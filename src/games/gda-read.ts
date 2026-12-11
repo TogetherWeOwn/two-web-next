@@ -17,12 +17,10 @@ import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./pric
 // prices, falling back per field and per offer to the catalog. Each page logs one
 // `gda_read` record of labels only. Community counts and other stores stay TWO web's.
 
-export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
-/** GDA serves a priced quote for up to 72 hours after its last check. */
+export const GDA_READ_TIMEOUT_MS = 800;
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
 
-// Every page in this isolate uses the same configured GDA customer quota.
 const readCooldown = { until: 0 };
 
 export function gdaReadClient(env: Parameters<typeof gdaClient>[0]) {
@@ -44,7 +42,6 @@ export type GdaDealsRoute = "/deals" | "/deals.md";
 const currencyFormat = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
 
-/** A UTC day the page can format, or null so the catalog's date stays. */
 const releaseDay = (game: GdaGame) => {
   const release = game.display?.metadata?.first_release_date;
   if (typeof release !== "number") return null;
@@ -52,7 +49,6 @@ const releaseDay = (game: GdaGame) => {
   return /^[1-9][0-9]{3}-/.test(day) ? day : null;
 };
 
-/** GDA's fields where it has them; an empty, missing or unusable field keeps the local value. */
 function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Game> {
   const meta = remote.display?.metadata;
   const genres = meta?.genres?.map((genre) => genre.trim()).filter(Boolean);
@@ -66,7 +62,6 @@ function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Gam
   };
 }
 
-/** The label to log and the offer to serve; null drops an ended sale from /deals. */
 function quote<D extends Deal>(
   deal: D,
   remote: GdaSteamPrices,
@@ -75,12 +70,10 @@ function quote<D extends Deal>(
 ): [string, Served<D, Deal> | null] {
   const parity = compareSteamPrice(deal, remote, region)[0] ?? "match";
   const entry = remote.prices[0];
-  // A free game GDA has no price for, an unpriced region or another currency keeps the local offer.
   if (entry?.status !== "priced" || entry.price.currency !== deal.currency) return [parity, deal];
   const { exponent, initialMinor, finalMinor } = entry.price;
   const format = currencyFormat(deal.currency);
   if (exponent !== format.resolvedOptions().maximumFractionDigits) return ["exponent", deal];
-  // Only a quote checked inside the catalog offer's window, and not in the future, replaces it.
   const checked = Date.parse(entry.checkedAt ?? "");
   const until = Date.parse(deal.validUntil);
   const now = Date.now();
@@ -91,11 +84,9 @@ function quote<D extends Deal>(
   if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
   const amount = finalMinor / 10 ** exponent;
   const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
-  // The catalog's low-price claims describe its own amount, so a new amount drops them.
   const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
   const observedAt = new Date(checked).toISOString();
   const validUntil = new Date(expires).toISOString();
-  // Show the struck price only when this quote lists a regular price above a non-free current one.
   const percentOff =
     finalMinor > 0
       ? Math.min(99, Math.round(((initialMinor - finalMinor) * 100) / initialMinor))
@@ -125,7 +116,6 @@ async function readDeals<D extends Deal>(
   deals: readonly D[],
   salesOnly = false,
 ) {
-  // The catalog query returns at most 100 offers, which fits in one batch per region.
   const idsByRegion = new Map<GdaRegion, Set<string>>();
   const offers = deals.map((deal) => {
     const appId = dealSteamId(deal);
@@ -158,7 +148,6 @@ async function readDeals<D extends Deal>(
     const [label, offer] = remote
       ? quote(deal, remote, lookup.region, salesOnly)
       : [batch.ok ? "not_found" : batch.reason, deal];
-    // Reusing the input offer means the lookup supplied no usable update.
     if (offer === deal) usedFallback = true;
     tally[label] = (tally[label] ?? 0) + 1;
     if (offer !== null) served.push(offer);
@@ -217,7 +206,6 @@ async function readGamePriceBlock(
   const history = await client.steamUsHistory(appId, deadline - performance.now());
   if (!history.ok || performance.now() >= deadline) return null;
   const newest = history.data[0];
-  // The step chart reaches the current quote only if both reads agree on its latest change.
   if (
     newest?.status !== entry.status ||
     Date.parse(newest.observedAt) !== changedAt ||

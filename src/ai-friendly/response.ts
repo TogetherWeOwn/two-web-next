@@ -2,8 +2,6 @@ import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import { robotsTagFor } from "../http/robots";
 import { MARKDOWN_MIME } from "./md";
 
-// Static and event Markdown share a strong byte validator. A 304 retains
-// the cache policy, robots tag and validator and carries no media type.
 export async function markdownOk(
   request: Request,
   appUrl: string,

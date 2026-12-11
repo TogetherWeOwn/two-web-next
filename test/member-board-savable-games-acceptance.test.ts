@@ -69,7 +69,6 @@ const OUTAGE_COPY = [
 type Actor = { userId: string; username: string; member: boolean };
 const MEMBER: Actor = { userId: VIEWER_ID, username: VIEWER_NAME, member: true };
 
-/** Savable inputs the old grammar refuses, each with its normalized game. */
 const SAVABLE: Array<[string, string]> = [
   ["D&D", "d&d"],
   ["Catan: Cities", "catan: cities"],
@@ -79,20 +78,10 @@ const SAVABLE: Array<[string, string]> = [
   ["Mick's Game", "mick's game"],
 ];
 
-/** Control-bearing inputs the widened grammar must still refuse. C0 + DEL
- * only: every candidate predicate (event-form and profile) refuses these,
- * while tab/LF/CR and wider invisible sets differ between predicates and are
- * deliberately not pinned here. */
 const CONTROLS = ["chess\u0000", "ch\u0001ess", "ch\u0007ess", "ch\u001bess", "ch\u007fess"];
 
 type RankingRow = { user_id: string; username: string; count: number };
 
-/**
- * Recording database double: every statement is captured with its bound
- * params, the ranking aggregate answers the configured rows, and everything
- * else answers empty. A refused filter must record zero statements; an
- * admitted filter must bind the normalized game to the ranking read.
- */
 function boardHarness(
   rows: RankingRow[] = [
     { user_id: VIEWER_ID, username: VIEWER_NAME, count: 3 },
@@ -223,7 +212,6 @@ describe("savable parser: admits the event-form charset", () => {
       ok: true,
       game: "catan: cities",
     });
-    // Blank handling is unchanged: still every game. `all` selects the game named All.
     expect(parseActivityParam(null)).toEqual({ ok: true, game: null });
     expect(parseActivityParam("")).toEqual({ ok: true, game: null });
     expect(parseActivityParam("   ")).toEqual({ ok: true, game: null });
@@ -241,7 +229,6 @@ describe("savable parser: admits the event-form charset", () => {
     expect(parseActivityParam("Apex / Legends")).toEqual({ ok: true, game: "apex / legends" });
     expect(parseActivityParam("v1.2")).toEqual({ ok: true, game: "v1.2" });
     expect(parseActivityParam("Mick's Game")).toEqual({ ok: true, game: "mick's game" });
-    // Already admitted under the old grammar: still admitted, unchanged.
     expect(parseActivityParam("X-Wing")).toEqual({ ok: true, game: "x-wing" });
     expect(parseActivityParam("co_op night")).toEqual({ ok: true, game: "co_op night" });
   });
@@ -489,7 +476,6 @@ describe("savable games: Hono and Kit enforce identically through the shared par
   it("every matrix row agrees across parser, Hono status and Kit outcome", async () => {
     for (const { input, game, admitted } of MATRIX) {
       const label = `activity=${JSON.stringify(input)}`;
-      // The shared parser is the oracle.
       expect(parseActivityParam(input), `${label} parser`).toEqual(
         admitted ? { ok: true, game } : expect.objectContaining({ ok: false }),
       );
@@ -501,8 +487,6 @@ describe("savable games: Hono and Kit enforce identically through the shared par
           : `/leaderboards/members?activity=${encodeURIComponent(input)}`;
       const res = await request(path);
       expect(res.status, `${label} Hono`).toBe(admitted ? 200 : 400);
-      // Kit agrees: admitted resolves with the normalized game, refused
-      // rejects 400 before any read.
       const dbForFn = vi.fn(async () => ({}) as never);
       const loadRankingFn = vi.fn(async () => []);
       const outcome = await loadMembersBoardData({

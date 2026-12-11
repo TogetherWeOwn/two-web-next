@@ -40,8 +40,6 @@ describe("recurrence occurrence count validation", () => {
     expect(fieldsOf({ ...weekly, recurrence_count })).toEqual(rangeError);
   });
 
-  // Number() rounds each of these to an integer in range before isInteger sees
-  // it; the literal still names a fraction, so it is refused.
   it.each([
     "3.0000000000000001",
     "52.0000000000000001",
@@ -70,7 +68,6 @@ describe("recurrence occurrence count validation", () => {
     });
   });
 
-  // Retain Number()'s existing lexical forms, not a new digits-only grammar.
   it.each([
     ["3", 3],
     [" 3\t", 3],

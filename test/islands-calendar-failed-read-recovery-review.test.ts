@@ -1,17 +1,3 @@
-// Builder-owned review pins for failed calendar read recovery.
-//
-// Paperclip Review (round 1) on the recovery change proved four gaps against
-// the shipped binder that the acceptance suite does not cover: pager/past
-// failures read tautologically, Try again/Dismiss drop keyboard focus to
-// body, Dismiss leaves the generic failure line up, and a day-jump retry
-// loses its card hash. This file pins all four against the minified bytes.
-//
-// The Test Author's acceptance file
-// (test/islands-calendar-failed-read-recovery.test.ts) is deliberately
-// untouched: the Builder contract forbids editing it, so the pins live here
-// in an identical shipped-binder harness plus three review-driven fixture
-// upgrades: real search-limit dataset values, browser blur-on-hide for the
-// recovery buttons, and mountable event cards for jump focus.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -123,7 +109,6 @@ type Click = {
   preventDefault: () => void;
 };
 
-// Drain the VM promise chain without advancing the fake clock.
 const settle = async (turns = 5) => {
   for (let i = 0; i < turns; i++) {
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -185,9 +170,6 @@ function browser(entry = "/events") {
     };
   };
   [retry, clear, heading, input].forEach(noteFocus);
-  // The browser blurs a focused element when it hides: focus falls to body.
-  // Without this the fixture would let a hidden recovery button keep focus,
-  // hiding the focus loss the review proved.
   for (const control of [retry, clear]) {
     let isHidden = true;
     Object.defineProperty(control, "hidden", {
@@ -284,9 +266,7 @@ function browser(entry = "/events") {
             location.href = ORIGIN + path;
           },
         },
-        addEventListener(_type: string, _listener: () => void) {
-          // No history walk in these pins; the island only registers here.
-        },
+        addEventListener(_type: string, _listener: () => void) {},
       },
       DOMParser: class {
         parseFromString(html: string) {
@@ -411,7 +391,6 @@ function browser(entry = "/events") {
       }
       fireClick(node, keyboard ? 0 : undefined);
     },
-    // The retry response carries the list page holding the jumped-to card.
     mountCard(key: string) {
       const card = new Node("article");
       card.setAttribute("id", `event-${key}`);
@@ -573,7 +552,6 @@ describe("failed day-jump retry completes the jump", () => {
     await b.fail(0);
     expectRecoveryShown(b);
     expect(b.status.textContent).toContain("October 2026");
-    // The kept grid has no card: focus returns to the jump link itself.
     expect(b.active()).toBe(origin);
     b.activate(b.retry, true);
     await settle();

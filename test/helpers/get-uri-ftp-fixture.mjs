@@ -1,7 +1,3 @@
-// Child-process harness: drives get-uri's real "ftp:" loader against a loopback
-// FTP server. Run as `node get-uri-ftp-fixture.mjs <lhci|browser-helper> <mdtm|list-fallback>`
-// from the repository root. No external network is used; every socket and server
-// is closed before exit, and a hard timer bounds the whole run.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -17,7 +13,6 @@ const guard = setTimeout(() => {
   process.exit(3);
 }, 15000);
 
-// Resolve get-uri only through declared dependency edges, like the pin test.
 const root = createRequire(`${process.cwd()}/package.json`);
 const lhci = createRequire(root.resolve("@lhci/cli/package.json"));
 let req;
@@ -34,7 +29,6 @@ if (chain === "lhci") {
 for (const name of ["proxy-agent", "pac-proxy-agent"]) {
   req = createRequire(join(dirname(dirname(req.resolve(name))), "package.json"));
 }
-// get-uri 8 exports its entry point but not package.json.
 req = createRequire(join(dirname(dirname(req.resolve("get-uri"))), "package.json"));
 assert.equal(req("./package.json").version, expected);
 const mod = await import(
@@ -108,7 +102,7 @@ const server = net.createServer((control) => {
           break;
         case "MDTM":
           if (scenario === "mdtm") reply(`213 ${mdtmDate}`);
-          else reply("500 MDTM not understood"); // deliberately not 550
+          else reply("500 MDTM not understood");
           break;
         case "EPSV":
           openData()
@@ -163,7 +157,6 @@ try {
   const chunks = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   assert.equal(Buffer.concat(chunks).toString("utf8"), body);
-  // client.close() runs after the download resolves: the server must see EOF.
   await controlClosedPromise;
 
   assert.ok(log.indexOf("USER") >= 0 && log.indexOf("PASS") > log.indexOf("USER"), "access");

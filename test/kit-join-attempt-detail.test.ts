@@ -157,7 +157,6 @@ describe("Kit join-attempt detail load: the shared read, nothing new", () => {
     expect(load()).toContain("dbFor");
     expect(load()).toContain('error(503, "Admin temporarily unavailable")');
     expect(load()).toContain('error(404, "Join attempt not found")');
-    // One shared keyed read: no second query, no hand-rolled SQL.
     expect(load()).not.toMatch(/select\(|from\(|sql`|ilike|like\(/);
   });
 
@@ -166,9 +165,6 @@ describe("Kit join-attempt detail load: the shared read, nothing new", () => {
   });
 
   it("performs no audit of its own: the hook boundary owns subjects and the access-log row", () => {
-    // Guard decisions, cookie writes and audit sinks all live elsewhere —
-    // the layout guard admits moderators, the member-read boundary classifies
-    // and audits. A second guard or sink here could double-log or leak.
     expect(load()).not.toMatch(
       /decideKitAdminGuard|recordAccess|accessSink|cookies\.set|setSignedCookie|SESSION_STORE/,
     );

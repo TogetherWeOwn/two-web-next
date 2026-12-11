@@ -177,7 +177,7 @@ describe("middleware: foreign Host refused before routing", () => {
     }
     for (const good of ["next.example.test", "NEXT.EXAMPLE.TEST", "next.example.test:8443"]) {
       const res = await app.request(`${base.APP_URL}/up`, { headers: { host: good } }, base);
-      expect(res.status).toBe(503); // admitted; no DB configured in this host fixture
+      expect(res.status).toBe(503);
     }
   });
 

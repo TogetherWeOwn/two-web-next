@@ -16,12 +16,6 @@ import {
 } from "../src/sessions";
 import type { JoinRouteDeps } from "../src/join/route";
 
-// TOG-12284 (session-fixation parity; red proof recorded on TOG-12273): a fresh
-// login revokes the presented pre-login/pre-join session — and any other live
-// session for the same user — so only the newest session survives. Liveness is
-// probed via /auth/status (non-rotating); probing via / would rotate the token
-// and false-pass.
-
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const SESSION_COOKIE = "__Host-two_session";
 
@@ -55,7 +49,6 @@ function isolated() {
   return { store, env: { ...env, SESSION_STORE: store } as Env };
 }
 
-/** Mint a pre-login session row and return its bearer cookie jar (session + status probe). */
 async function mintPreLogin(store: SessionStore, userId = "42") {
   const token = newSessionToken();
   const tokenHash = await hashToken(token);
@@ -100,8 +93,6 @@ async function discordLogin(e: Env, presentedCookie: string) {
   return app.request(`/auth/discord/callback?code=abc&state=${state}`, { headers: { cookie } }, e);
 }
 
-// In-memory Sql double for the join journey's two statements (same contract as
-// test/join.test.ts: only the throttle/attempt queries the callback emits).
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -180,7 +171,6 @@ describe("pre-login session revocation on fresh login", () => {
     ).toEqual({
       authenticated: false,
     });
-    // The fresh session itself is live.
     expect(await store.get(await hashToken(bearerOf(login)))).not.toBeNull();
   });
 
@@ -215,9 +205,6 @@ describe("pre-login session revocation on fresh login", () => {
   });
 
   it("a presented session from another user is revoked too (shared terminal)", async () => {
-    // The presented token belongs to user 43, the fresh login to user 42: the
-    // same-user sweep cannot reach it, so only the explicit presented-token
-    // revoke kills it.
     const { store, env: e } = isolated();
     mockDiscord();
     const pre = await mintPreLogin(store, "43");

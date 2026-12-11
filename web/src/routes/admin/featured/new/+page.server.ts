@@ -18,7 +18,6 @@ import type { PageServerLoad } from "./$types";
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, setHeaders }) => {
-  // Layout and page loads can run concurrently; authorize before anything else.
   await parent();
   setHeaders({ "cache-control": "private, no-store" });
   return {};

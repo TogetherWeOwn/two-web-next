@@ -22,7 +22,6 @@ export interface HtmlOutcomeRendererObject<TModel> {
   render(model: TModel): HtmlOutcomeBody;
 }
 
-/** Object with a render method, or a bare render function — both injectable. */
 export type HtmlOutcomeRenderer<TModel> =
   | HtmlOutcomeRendererObject<TModel>
   | ((model: TModel) => HtmlOutcomeBody);

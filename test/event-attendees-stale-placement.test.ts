@@ -1,9 +1,3 @@
-// Builder-owned pin: a failed roster refresh must surface its stale/retry
-// signal where the roster lives — inside the existing section when one is
-// rendered, otherwise slotted before the discovery content inside <main> —
-// and never after the site footer. Regression for the #1059 review nits:
-// the first-RSVP case renders no section, so a body-level fallback would
-// land the note below the footer, outside the main landmark.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -57,7 +51,6 @@ class Node {
 }
 
 function fixture(options: { section: boolean; discovery: boolean }) {
-  // Mirrors EventDetailShell order: <main> content first, site footer after.
   const body = new Node("body");
   const main = body.appendChild(new Node("main"));
   const mount = main.appendChild(new Node('[data-island="rsvp-button"]'));
@@ -100,8 +93,6 @@ function fixture(options: { section: boolean; discovery: boolean }) {
     discovery,
     section,
     query,
-    // Drive the broadcast through both failed reads (initial + the one
-    // bounded retry) so showStale runs.
     failRefresh: async () => {
       listeners.get("going-count-updated")!({ detail: { eventKey: key } });
       await failRead(0);

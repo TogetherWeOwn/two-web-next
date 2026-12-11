@@ -159,8 +159,6 @@ async function readStatus(client) {
   try {
     return await client.unsafe(ROLE_STATUS_QUERY);
   } catch {
-    // Never surface driver errors: they can contain URLs, credentials, SQL
-    // or row data.
     throw new Error("Bootstrap status check failed; database details withheld.");
   }
 }
@@ -182,8 +180,6 @@ export async function bootstrapRole(client) {
   try {
     await client.unsafe(CREATE_ROLE_DDL);
   } catch (error) {
-    // Concurrent create lost the race: the role now exists; re-read and
-    // resolve to whatever is actually there instead of failing.
     if (error?.code === "42710") {
       const raced = await readStatus(client);
       const racedVerdict = classifyRole(raced?.[0] ?? null);
@@ -215,8 +211,6 @@ export function safeBootstrapError(error) {
   return "Bootstrap failed; database details withheld. Stop and investigate with the authorized database operator; do not substitute credentials.";
 }
 
-// Client options are factored out so the acceptance contract pins the TLS,
-// single-connection and timeout wiring without opening a connection.
 export function buildClientOptions(url) {
   return {
     port: 5432,
@@ -264,8 +258,6 @@ export async function runBootstrap(env = process.env, { createClient = postgres 
     if (closeFailed && !evidence)
       console.warn("Bootstrap connection close failed; database details withheld.");
   }
-  // Only reached after a verified create or no-op. A close failure leaves
-  // that database outcome intact while making the CLI run fail distinctly.
   console.log(JSON.stringify(closeFailed ? { ...evidence, closeFailed } : evidence));
   if (closeFailed) {
     throw new BootstrapCloseError("Bootstrap verified the role before connection close failed.");
@@ -274,7 +266,6 @@ export async function runBootstrap(env = process.env, { createClient = postgres 
 }
 
 function selftest() {
-  // DB-free: endpoint pin, DDL fence, role classification, timeout bounds.
   validateStagingUrl(
     `postgres://role-stub.${PLANETSCALE_STAGING_BRANCH_ID}:stub@${PLANETSCALE_STAGING_HOST}/db?sslmode=require`,
   );
@@ -348,8 +339,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
       selftest();
     } catch (error) {
-      // Selftest diagnostics are hardcoded literals with no secrets; print
-      // them verbatim instead of masking them as database failures.
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 1;
     }

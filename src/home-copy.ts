@@ -29,15 +29,10 @@ export type HomeNotice = keyof typeof HOME_NOTICES;
 
 /** The `?n=` value Hono accepts: exactly one of the six keys, else no notice. */
 export function parseHomeNotice(value: string | null): HomeNotice | null {
-  // Own-key check, not a module-level key Set: the same accept/reject answers
-  // (prototype names still rejected) with no module state for bundlers to
-  // retain in graphs that only need the copy tables below.
   if (!value || !Object.hasOwn(HOME_NOTICES, value)) return null;
   return value as HomeNotice;
 }
 
-// A failure notice carries its own explanation: a stale success flash from an
-// older journey must never override the current failure.
 const FLASH_SUPPRESSED_NOTICES: ReadonlySet<string> = new Set([
   "join_failed",
   "signin_failed",
@@ -45,7 +40,6 @@ const FLASH_SUPPRESSED_NOTICES: ReadonlySet<string> = new Set([
   "signin_unavailable",
 ]);
 
-/** The flashed join confirmation a notice slot may show, if any survives. */
 export function resolveHomeFlash(
   notice: HomeNotice | null,
   flash: JoinResult | null,
@@ -64,10 +58,6 @@ export const HOME_JOIN_RESULT_COPY = {
   reinvite: "Rejoin with the Discord invite",
 } as const;
 
-// The /join intro sentence (lead paragraph plus share description), moved here
-// from src/screens/join.tsx so the Kit join route can render the same bytes:
-// the .tsx screen would bundle the JSX runtime into the Kit worker, while this
-// plain-TS module stays import-safe. Both renderers read this one literal.
 export const JOIN_INTRO = "Approve once with Discord and we will add you to the server.";
 
 // The ladder names its ranks even when the bot views are dark: ranks stack,
@@ -91,8 +81,6 @@ export const FALLBACK_RANKS: Rank[] = [
 // (unknown renders the guest header with the invite-link hero), ?n= accepts
 // exactly the six keys, and a failure notice drops a stale success flash.
 export type HomePageStateInput = {
-  // Undefined (bridge locals absent) renders as guest, matching the load's
-  // previous inline `=== "authenticated"` / `=== "unknown"` checks.
   status: KitSessionStatus | undefined;
   noticeRaw: string | null;
   flash: JoinResult | null;
@@ -104,7 +92,6 @@ export type HomePageState = {
   joinResult: JoinResult | null;
 };
 
-/** Session, notice and flash decisions for GET /, framework-free. */
 export function resolveHomePageState(input: HomePageStateInput): HomePageState {
   const sessionUnavailable = input.status === "unknown";
   const notice = parseHomeNotice(input.noticeRaw);
@@ -185,7 +172,6 @@ export function homeSessionFor(locals: HomeResponsePolicyLocals): KitSession | n
   return locals.status === "authenticated" ? (locals.session ?? null) : null;
 }
 
-/** Session mapping, flash decisions, one-shot consumption and cache policy. */
 export function applyHomeResponsePolicy(input: HomeResponsePolicyInput): HomeResponsePolicyOutput {
   const session = homeSessionFor(input.locals);
   const flash = input.locals.joinResult ?? null;

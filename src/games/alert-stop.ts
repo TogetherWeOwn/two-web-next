@@ -14,7 +14,6 @@ const PURPOSE = new TextEncoder().encode("two price-alert stop v1");
 const MIN_SECRET_CHARS = 32;
 const IV_BYTES = 12;
 const snowflake = /^[0-9]{1,20}$/;
-// IV, 1-20 ID digits and the 16-byte tag (29-48 bytes), in unpadded base64url.
 const tokenShape = /^[A-Za-z0-9_-]{39,64}$/;
 export const ALERT_STOP_PATH = "/alerts/stop";
 
@@ -71,12 +70,10 @@ export async function sealAlertStop(key: CryptoKey, memberId: string) {
   return encode(token);
 }
 
-/** The member ID a token seals, or null for any token this key did not make. */
 export async function openAlertStop(key: CryptoKey, token: string): Promise<string | null> {
   if (!tokenShape.test(token)) return null;
   try {
     const bytes = decode(token);
-    // atob ignores the unused low bits of the last character; only the canonical spelling opens.
     if (encode(bytes) !== token) return null;
     const opened = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: bytes.subarray(0, IV_BYTES), additionalData: PURPOSE },
@@ -90,7 +87,6 @@ export async function openAlertStop(key: CryptoKey, token: string): Promise<stri
   }
 }
 
-/** The stop page URL on the site origin for a member's DM. */
 export async function alertStopUrl(key: CryptoKey, appUrl: string, memberId: string) {
   const url = new URL(ALERT_STOP_PATH, new URL(appUrl).origin);
   url.searchParams.set("t", await sealAlertStop(key, memberId));
@@ -114,7 +110,6 @@ export async function stopPriceAlerts(db: Db, memberId: string) {
       : await clear(db);
     return rows.length;
   } catch {
-    // Driver errors carry the bound member ID.
     throw new Error("Price alert stop failed");
   }
 }

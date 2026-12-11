@@ -106,7 +106,6 @@ async function releaseWaitlistOffer(
   );
   if (isolation?.level !== "read committed")
     throw new Error("Waitlist offers require a READ COMMITTED transaction");
-  // Same order as claim; release does not need any other RSVP or offer rows.
   const [event] = await tx
     .select({ id: events.id })
     .from(events)
@@ -126,7 +125,6 @@ async function releaseWaitlistOffer(
   if (offer.state === target.state) return { ok: true as const, offer, replay: true };
   if (offer.state !== "held") return { ok: false as const, reason: "not_held" };
 
-  // Release only the hold; event eligibility and allocation belong to the caller.
   const [clock] = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
   const now = sql`${clock!.now}::timestamptz`;
   const declining = target.state === "declined";

@@ -37,9 +37,7 @@ export type ScheduleAvailabilityState =
   | "transient";
 export interface ScheduleAvailability {
   state: ScheduleAvailabilityState;
-  /** Concise visible copy, shared by the card line and the grid suffix. */
   text: string;
-  /** True while the night is under way at the render instant. */
   ongoing: boolean;
 }
 export function rowAvailability(
@@ -64,7 +62,6 @@ export function rowAvailability(
   return seatAvailability(e, ongoing);
 }
 
-/** Shared seat verdict for published schedule rows and the smaller home projection. */
 export function seatAvailability(
   e: { rsvpOpen?: boolean; capacity: number | null; goingOccupancy?: number; goingCount: number },
   ongoing = false,

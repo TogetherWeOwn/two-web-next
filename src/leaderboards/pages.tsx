@@ -1,7 +1,3 @@
-// Member leaderboard HTML.
-//
-// Rank + display name + going count only: no timestamps, no per-member detail.
-// Server-rendered, no script. Rows never link to profiles from here.
 import type { FC } from "hono/jsx";
 import type { Session } from "../env";
 import { utcPeriodShortcuts } from "../hotzones/season";
@@ -26,7 +22,6 @@ export const MemberLeaderboardPage: FC<{
   session: Session;
   query: BoardQuery;
   rows: BoardRow[];
-  /** False when no database is configured: the empty board is not "nobody ranked". */
   available: boolean;
 }> = ({ appUrl, session, query, rows, available }) => {
   const path = boardPath(query);
@@ -160,8 +155,6 @@ export const MemberLeaderboardPage: FC<{
 // any other member response; no ranking read and no log writes happen.
 export const MemberBoardFilterErrorPage: FC<{
   session: Session;
-  /** The refused filter, e.g. "Unknown season". Static parse messages only;
-   * most carry no closing period, so the lead supplies one. */
   problem: string;
 }> = ({ session, problem }) => (
   <Layout title="Board filters — Together We Own" robots="noindex, nofollow" theme="schedule">

@@ -1,9 +1,4 @@
 // route-inventory: GET /api/public/events
-// Test Author owned: clamped pages share one real cache entry, cannot evict
-// page 1 by raw-page alias flooding, and replay without another event read.
-// OpenAPI supplies the page ceiling; no test-only numeric ceiling is invented.
-// Real routes, cache, serialization and validators; only external read/admission
-// edges are stubbed. No database, network, sleeps, or implementation changes.
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,7 +59,6 @@ const row = (n: number): PublicApiEvent => ({
   goingOccupancy: 0,
 });
 
-// Hand-specified public bytes, independent of production serializers.
 const dto = (n: number) => ({
   event_key: String(n).padStart(26, "0"),
   title: `Night ${n}`,
@@ -85,8 +79,6 @@ const dto = (n: number) => ({
 });
 
 function fixture(total = 1) {
-  // Model the existing read boundary: count, clamp to last page, then rows.
-  // The route must normalize its own keys; the fake never touches the cache.
   list.mockImplementation(async (_db, { limit, offset }) => {
     const page = Math.min(
       Math.max(1, Math.floor(offset / limit) + 1),

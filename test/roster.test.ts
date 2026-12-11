@@ -39,8 +39,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the roster upsert. Understands exactly the
-// statement upsertRosterUser emits; anything else is a test bug, surfaced loudly.
 function fakeRoster() {
   const rows = new Map<
     string,
@@ -61,7 +59,6 @@ function fakeRoster() {
   return { sql, rows, statements };
 }
 
-/** Fresh memory session store + env carrying the roster seam, per test. */
 function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const roster = fakeRoster();
@@ -143,8 +140,6 @@ describe("sign-in writes the roster", () => {
       member: true,
     });
 
-    // Moderator ownership: the flag lands in the session row from the role
-    // recompute, while the roster row carries no such field.
     const signed = decodeURIComponent(
       res.headers
         .getSetCookie()
@@ -236,8 +231,6 @@ describe("staging QA seam writes the roster", () => {
   });
 });
 
-// Live against agent-testdb in a throwaway schema. Skipped when DATABASE_URL is
-// unset (CI has no test-DB access). Never point this at anything but agent-testdb.
 describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () => {
   const schemaName = `n6_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   let sql: postgres.Sql;

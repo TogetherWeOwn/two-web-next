@@ -1,6 +1,3 @@
-// Acceptance-owned: builder seam only; no query changes or external I/O.
-// Catches NaN/expanded-year wire output, collection-wide data loss, unsafe
-// diagnostics, broad exception swallowing, and accidental identity/clock repair.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IcsSequenceRangeError, eventIcs, eventsIcsCollection } from "../src/events/feeds";
 import {
@@ -35,7 +32,6 @@ function captureLogs(): unknown[][] {
   return calls;
 }
 
-// Permit structured counters or prose without pinning a logger name/schema.
 function loggedCounts(calls: unknown[][]): number[] {
   const found: number[] = [];
   const visit = (value: unknown, key = "") => {
@@ -69,7 +65,6 @@ describe("ICS refuses non-wire timestamps at the builder seam", () => {
     ({ field, instant }) => {
       const event = calendarRow({ [field]: new Date(instant) });
       expect(() => eventIcs(event, APP_URL)).toThrow();
-      // Refusal must not silently repair the row or subscriber revision.
       expect(Object.is(event[field].getTime(), new Date(instant).getTime())).toBe(true);
       expect(event.eventKey).toBe(KEY);
       expect(event.icsSequence).toBe(1782907200n);

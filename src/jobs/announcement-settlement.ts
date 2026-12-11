@@ -2,7 +2,6 @@ import { diagnosticCode } from "../bot/diagnostic-code";
 import { safeRequestId } from "../request-log";
 import { validAnnouncementAttempt, validAnnouncementKey } from "./reconciliation";
 
-/** A recovery carrier has only the original identity, fencing attempt and diagnostics. */
 export type AnnouncementSettlement = {
   kind: "announcement-settlement";
   idempotencyKey: string;
@@ -13,7 +12,6 @@ export type AnnouncementSettlement = {
   requestId?: string;
 };
 
-/** Only the opted-in consumer parses settlement carriers. */
 export function toAnnouncementSettlement(value: unknown): AnnouncementSettlement | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const { kind, idempotencyKey, sendAttempts, lastCode, lastStatus, jobId, requestId } =

@@ -31,7 +31,6 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.post("/spike-run", async (c) => {
   const cs = c.env.TEST_DB_CONNECTION_STRING ?? c.env.DB?.connectionString;
-  // Reject before opening a connection or executing any SQL. Do not print URLs.
   if (!cs || !isTestDatabase(cs))
     return c.json({ ok: false, error: "test_database_required" }, 400);
   if (new URL(c.req.url).search)
@@ -67,7 +66,6 @@ app.post("/spike-run", async (c) => {
   try {
     const [server] = await admin`SELECT version() AS version`;
     if (!server) throw new Error("missing_server_version");
-    // Never drop a pre-existing schema. Cleanup owns only this invocation's UUID.
     await admin.unsafe(`CREATE SCHEMA ${schema}`);
     created = true;
     await admin.unsafe(`CREATE TABLE ${schema}.spike_events (
@@ -91,7 +89,6 @@ app.post("/spike-run", async (c) => {
       (event_key, status, capacity, starts_at, ends_at)
       VALUES ('evt-cap1', 'published', 1, now(), now() + interval '1 hour')`);
 
-    // (a) Establish holder first; a bounded SQL timeout proves actual contention.
     const a = open();
     const b = open();
     const ra = await a.reserve();
@@ -120,7 +117,6 @@ app.post("/spike-run", async (c) => {
           [event.id],
         );
         await ra`COMMIT`;
-        // Retry under the same event lock and execute the capacity decision.
         await rb`BEGIN`;
         const [capacity] = await rb.unsafe(
           `SELECT capacity FROM ${schema}.spike_events
@@ -147,7 +143,6 @@ app.post("/spike-run", async (c) => {
           detail: `blocked_55P03=${blocked} second_seat_refused=${refused} going=${count.n}`,
         });
 
-        // (b) Transaction-scoped single-flight. No session-lock pooler claim.
         await ra`BEGIN`;
         const [key] = await ra`SELECT pg_backend_pid() AS id`;
         if (!key) throw new Error("missing_lock_key");
@@ -178,7 +173,6 @@ app.post("/spike-run", async (c) => {
       }
     }
 
-    // (c) Native containment and planner index use, not a forced index plan.
     await admin.unsafe(`INSERT INTO ${schema}.spike_access_logs
       (viewer_discord_id, resource, action, subject_user_ids, subject_count, route, occurred_at)
       SELECT 'snowflake-' || (g % 50), 'member', 'view',

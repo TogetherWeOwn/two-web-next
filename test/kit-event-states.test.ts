@@ -30,7 +30,6 @@ const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// A cancelled row with an upcoming same-game sibling for alternatives.
 function cancelledRow(): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
@@ -89,9 +88,6 @@ const SUGGESTIONS: SuggestedEvent[] = [
   },
 ];
 
-// Hermetic store: in-memory fakes behind the same seams the future Kit load
-// will bind to the real reads. No session, cookie or viewer flows through
-// any seam — the presentations are viewer-independent by construction.
 function fakeStore(
   over: Partial<{
     event: PublicEvent | null;
@@ -167,7 +163,6 @@ describe("event-state canonical redirect", () => {
     const dbForFn = vi.fn(store.dbForFn);
     const { outcome, seen } = await resolve(KEY.toLowerCase(), { ...store, dbForFn }, "?tab=about");
     expect(outcome).toEqual({ kind: "redirect", location: `/e/${KEY}?tab=about` });
-    // Canonicalization precedes every read: no database handle is opened.
     expect(dbForFn).not.toHaveBeenCalled();
     expect(seen).toHaveLength(1);
   });
@@ -311,8 +306,6 @@ function honoFixture(queryError?: Error) {
     if (queryError && sql.includes('"event_key" =')) throw queryError;
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, 3]] } : { rows: [] };
-    // Only the fixture key resolves: any other key is an unknown row, and
-    // every other read (suggestions, neighbors) finds nothing.
     if (sql.includes('"event_key" =')) {
       if (!Array.isArray(params) || !params.includes(KEY)) return { rows: [] };
       return {
@@ -369,8 +362,6 @@ describe("served Hono /e/:key contract under port", () => {
     expect(member.status).toBe(410);
     const guestHtml = await guest.text();
     const memberHtml = await member.text();
-    // The cancelled page renders before any session read: the member answer
-    // is byte-identical to the guest answer.
     expect(memberHtml).toBe(guestHtml);
     expect(guest.headers.get("cache-control")).toBe("private, no-store");
     expect(guest.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -541,7 +532,6 @@ describe("Kit cancelled presentation", () => {
   });
 
   it("keeps the served Hono hero core and the upcoming recovery link", async () => {
-    // Kit puts recovery links below the cancellation record and facts.
     const source = honoFixture();
     const honoHtml = await (await source.request()).text();
     const { store } = fakeStore();
@@ -628,8 +618,6 @@ describe("Kit event seat action palette", () => {
   };
 
   it("keeps the control line and focus ring at 3:1 on every seat surface", () => {
-    // Themed pages resolve --color-border through --color-lobby-line unless a
-    // theme overrides --theme-border; no Kit stylesheet sets that override.
     expect(theme).toContain("--color-border:var(--theme-border,var(--color-lobby-line))");
     expect(theme).not.toMatch(/--theme-border:/);
     for (const surface of ["color-g1", "color-g2", "color-g3"]) {
@@ -658,7 +646,6 @@ describe("Kit event seat action palette", () => {
     const focus = `${selector}:focus-visible { outline: var(--focus-width) solid`;
     const focusAt = style.indexOf(`${focus} var(--color-focus-ring);`);
     expect(focusAt).toBeGreaterThan(-1);
-    // The forced-colors focus colour must follow the base focus rule to win.
     const forcedAt = style.lastIndexOf("@media (forced-colors: active)");
     expect(forcedAt).toBeGreaterThan(focusAt);
     const forced = style.slice(forcedAt, style.indexOf("\n  }", forcedAt));

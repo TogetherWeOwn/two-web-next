@@ -31,7 +31,7 @@ describe("Ember shell", () => {
     expect(html).toMatch(/href="\/events"\s+aria-current="page"/);
     expect(html).toContain('href="/leaderboards/members"');
     expect(html).toContain('href="/auth/discord?next=%2Fevents"');
-    expect(html.match(/href="\/join"/g)).toHaveLength(2); // Bar and sheet, one visible at a time.
+    expect(html.match(/href="\/join"/g)).toHaveLength(2);
     expect(html).toContain('href="/about"');
     expect(html).not.toContain("Welcome, guest");
   });

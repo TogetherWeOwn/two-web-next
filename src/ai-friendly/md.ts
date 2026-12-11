@@ -35,10 +35,8 @@ import {
 
 export const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 
-/** Static leaves mirror the HTML leaf TTL. */
 export const STATIC_MD_CACHE = "public, max-age=3600";
 
-/** Event machine formats mirror the feed TTL. */
 export const FEED_MD_CACHE = "public, max-age=300";
 
 export interface MdEvent {
@@ -51,28 +49,15 @@ export interface MdEvent {
   timezone: string;
   location: string | null;
   capacity: number | null;
-  /** Null on collection rows (feed scope carries no counts — same as RSS). */
   goingCount: number | null;
-  /** Seat occupancy for the full signal; null where the count is unknown
-   * (collection rows) or the rollup is unavailable. */
   goingOccupancy: number | null;
-  /** Published or past: drafts/cancelled never reach the detail builder. */
   status: "published" | "past";
-  /** Optional accessibility notes; the detail section renders only when set
-   * (trimmed, non-blank). Collection rows omit it. */
   accessibilityNotes?: string | null;
-  /** Public host + joining details, when the row carries them (same column
-   * names as the public event row so the route mapper's spread carries them).
-   * Optional for older row fixtures; builders treat absent/blank as "render
-   * nothing extra". */
   organizer_name?: string | null;
   join_url?: string | null;
   join_instructions?: string | null;
 }
 
-/** Lineup line with an occupancy-based full signal. The attributable count
- * can read a free seat a nameless row already holds, so `full` comes from
- * occupancy — the same aggregate the write path enforces. */
 function lineupLine(e: Pick<MdEvent, "goingCount" | "goingOccupancy" | "capacity">): string | null {
   if (e.goingCount === null) return null;
   const seats = e.capacity !== null ? ` of ${e.capacity}` : "";
@@ -112,7 +97,6 @@ export function mdText(value: string): string {
 
 const mdInlineText = (value: string): string => mdText(value.replace(/\r\n|\r|\n/g, " "));
 
-/** Blank = null, missing, empty, or whitespace-only: those render no line. */
 const nonBlank = (value: string | null | undefined): string | null => {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -316,9 +300,6 @@ export function mdEvent(appUrl: string, e: MdEvent): string {
   const lineup = lineupLine(e);
   const accessibilityNotes = e.accessibilityNotes?.trim();
   const host = hostLine(e);
-  // The HTML detail gates "How to join" to published/draft rows; past events
-  // show no joining section, so neither does their Markdown alternate. The
-  // Host line is ungated on both sides.
   const join = e.status === "past" ? null : joinLine(e);
   return [
     `# ${mdInlineText(e.title)}`,

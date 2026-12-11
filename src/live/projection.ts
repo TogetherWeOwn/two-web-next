@@ -16,8 +16,6 @@ type Viewer =
   | { kind: "public" }
   | { kind: "member"; userId: string; validUntil: number };
 
-// Resolve this proof on the server for the current viewer/page. Socket messages
-// may pick topics, but never supply proof, page scope, or a viewer identity.
 type PageProof = {
   guildId: string;
   pageId: string;
@@ -33,7 +31,6 @@ type Projection = {
   state: LiveState;
   guildId: string;
   pageId: string;
-  // Local lease on a healthy synchronized source, not a producer timestamp.
   sourceUntil: number;
   viewer: Viewer;
   page: PageProof;
@@ -88,7 +85,6 @@ function projectedValue(
   { state, viewer, guildId, pageId, sourceUntil, page, now }: Projection,
   topic: LiveTopic,
 ) {
-  // Calendar needs its own row admission and display policy, not voice-widget proof.
   if (
     topic === "events" ||
     viewer.kind === "unknown" ||
@@ -123,7 +119,6 @@ function projectedValue(
       )
         return false;
       const bits = permissions(channel);
-      // Omit explicitly restricted rooms even if @everyone can see and join them.
       const publicBits = VIEW_CHANNEL | CONNECT;
       if (
         !(bits & VIEW_CHANNEL) ||
@@ -153,7 +148,6 @@ function projectedValue(
     count++;
   }
   if (!member) return { count: count >= COUNT_FLOOR ? count : null };
-  // Do not name occupants without current site-profile consent/identity proof.
   return {
     rooms: rooms.map(({ id, name, kind }) => ({
       channelId: id,
@@ -170,7 +164,6 @@ function projectedValue(
   };
 }
 
-/** A deterministic JSON value (not a stream frame). Null means unavailable, never empty. */
 export function encodeLiveProjection(input: Projection, topic: LiveTopic): string | null {
   const value = projectedValue(input, topic);
   if (value === null) return null;

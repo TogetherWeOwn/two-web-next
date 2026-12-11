@@ -79,7 +79,7 @@ test.beforeAll(async () => {
   const sink4 = await startSink("127.0.0.1");
   if (!sink4) throw new Error("IPv4 loopback sink could not listen");
   v4 = sink4;
-  v6 = await startSink("::1"); // null without IPv6 loopback; see lookalikes()
+  v6 = await startSink("::1");
 });
 
 test.afterAll(async () => {
@@ -101,8 +101,6 @@ const openPage = (page: Page) => page.goto(`${origin}/__e2e/neg/page`);
 function lookalikes() {
   const v6Port = v6?.port ?? v4.port;
   return [
-    // Actual origin with one component changed. Wrong scheme on the real port
-    // is observed independently: its failure must be the proxy error.
     "http://localhost:8787/__e2e/neg/page",
     "https://127.0.0.1:8787/__e2e/neg/page",
     "https://[::1]:8787/__e2e/neg/page",
@@ -110,7 +108,6 @@ function lookalikes() {
     "https://localhost:8788/__e2e/neg/page",
     "https://localhost.invalid:8787/__e2e/neg/page",
     "https://exact-origin.invalid/neg",
-    // Wrong-port aliases that reach the live sinks if the policy leaks.
     `http://127.0.0.1:${v4.port}/neg`,
     `https://127.0.0.1:${v4.port}/neg`,
     `http://localhost:${v4.port}/neg`,
@@ -163,7 +160,6 @@ test("controls: sinks live, proxy dead, exact origin loads", async ({ page }) =>
   });
   expect(await probe(9, "127.0.0.1")).toBe("ECONNREFUSED");
   const before = sinkConnections();
-  // The configured origin is genuinely bypassed, not merely failing everywhere.
   const response = await openPage(page);
   expect(response?.ok()).toBe(true);
   expect(response?.headers()["content-security-policy"]).toContain("default-src *");
@@ -262,7 +258,6 @@ test("an executing same-origin worker cannot fetch a look-alike origin", async (
       }),
     url,
   );
-  // "started" proves the worker script executed; the fetch ran inside it.
   expect(messages).toEqual([
     { phase: "started" },
     { phase: "result", ok: false, name: "TypeError" },

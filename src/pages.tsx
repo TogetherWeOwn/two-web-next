@@ -1,6 +1,3 @@
-// Re-export barrel: shell primitives live in ./page-shell, screens live in
-// ./screens/*. The export list below is exactly the previous export list of
-// this file, so all importers keep working untouched.
 export {
   JoinResultBanner,
   Layout,

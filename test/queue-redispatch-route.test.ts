@@ -103,7 +103,6 @@ function request(
   },
 ) {
   const app = new Hono().route("/admin", adminApp(store));
-  // Exercise this injected admin router, not the mounted app or a built Kit Worker.
   return fetchApp(
     new Request(`${origin}${path}`, {
       method: "POST",
@@ -123,8 +122,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     mocks.factory.mockImplementation(() =>
       Object.assign(mocks.audit, { json: (x: unknown) => x, end: mocks.end }),
     );
-    // A store failure allows (a missed count beats a 500); the seam only
-    // records that the envelope consulted the bucket.
     throttleStore.mockImplementation(async () => null);
   });
   afterEach(() => {
@@ -435,7 +432,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
         loadCandidate: async () => replayCandidate,
         dispatch,
       });
-      // A bounced write goes back to the page, never into a re-submit.
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toMatch(/^\/auth\/recover\?next=/);
     }
@@ -565,7 +561,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
     expect(dispatch).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
-    // The null throttle store also warns (fail-open allow); filter to this leg.
     const legWarns = warn.mock.calls.filter(
       ([msg]) => msg === "Queue redispatch candidate load failed.",
     );
@@ -596,7 +591,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     });
     expect(dispatch).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    // The refusal carries the preview advice, so it carries a receipt.
     expect(mocks.audit).toHaveBeenCalledTimes(1);
     expect(attemptProperties().outcome).toEqual({ before: null, after: "refused" });
     expect(mocks.end).toHaveBeenCalledExactlyOnceWith({ timeout: 1 });
@@ -637,13 +631,10 @@ describe("staging one-row guarded re-dispatch admission", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
-    // The receipt is written before the message is queued, so the 503 keeps
-    // the attempt receipt and a retry writes its own.
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(mocks.audit).toHaveBeenCalledTimes(1);
     expect(attemptProperties().outcome).toEqual({ before: null, after: "attempted" });
     expect(mocks.end).toHaveBeenCalledExactlyOnceWith({ timeout: 1 });
-    // The null throttle store also warns (fail-open allow); filter to this leg.
     const legWarns = warn.mock.calls.filter(([msg]) => msg === "Queue redispatch dispatch failed.");
     expect(legWarns).toHaveLength(1);
     expect(legWarns[0]).toEqual([
@@ -674,8 +665,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
       ...replayCandidate.preview,
     });
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(replayCandidate.eventKey, expect.any(String));
-    // The deduped report reuses this attempt's receipt: advice never answers
-    // without a trail written earlier in the same request.
     expect(mocks.audit).toHaveBeenCalledTimes(1);
     expect(mocks.end).toHaveBeenCalledExactlyOnceWith({ timeout: 1 });
   });
@@ -730,7 +719,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     expect(mocks.audit.mock.calls[0]![0]).toBeInstanceOf(Array);
     expect(attemptProperties().outcome).toEqual({ before: null, after: "attempted" });
     expect(mocks.end).toHaveBeenCalledExactlyOnceWith({ timeout: 1 });
-    // The receipt is written before the dispatch is attempted.
     expect(mocks.audit.mock.invocationCallOrder[0]!).toBeLessThan(
       dispatch.mock.invocationCallOrder[0]!,
     );
@@ -748,8 +736,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     );
     expect(res.status).toBe(200);
     expect(dispatch).toHaveBeenCalledTimes(1);
-    // One receipt per attempt; the outcome is never stamped afterwards because
-    // the audit trail refuses UPDATEs. The response carries the final state.
     expect(mocks.audit).toHaveBeenCalledTimes(1);
     expect(attemptProperties().outcome).toEqual({ before: null, after: "attempted" });
   });
@@ -773,7 +759,6 @@ describe("staging one-row guarded re-dispatch admission", () => {
     expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
     expect(dispatch).not.toHaveBeenCalled();
     expect(mocks.end).toHaveBeenCalledTimes(1);
-    // The null throttle store also warns (fail-open allow); filter to this leg.
     const legWarns = warn.mock.calls.filter(
       ([msg]) => msg === "Queue redispatch audit failed; refusing the dispatch.",
     );

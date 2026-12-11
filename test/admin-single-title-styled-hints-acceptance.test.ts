@@ -151,8 +151,6 @@ beforeAll(async () => {
   renderEdit = mod.renderEdit;
 }, 60_000);
 
-// --- Shared fixtures ---------------------------------------------------------
-
 const OUTCOMES = [...JOIN_OUTCOMES];
 const LIST_QUERY = parseJoinAttemptsQuery({});
 const ACTIVITY_QUERY = parseActivityLogQuery({});
@@ -319,8 +317,6 @@ function seriesInfoInner(html: string): string {
 
 const titleCount = (html: string): number => html.match(/<title[\s>]/g)?.length ?? 0;
 
-// --- Duplicate tab-title declarations (fail first) ---------------------------
-
 describe("E8 Kit tab titles: AdminShell owns the single declaration", () => {
   it("the join-attempts list page declares no <title> of its own", () => {
     const page = read("web/src/routes/admin/join-attempts/+page.svelte");
@@ -341,8 +337,6 @@ describe("E8 Kit tab titles: AdminShell owns the single declaration", () => {
   });
 });
 
-// --- Tab text unchanged (controls) -------------------------------------------
-
 describe("E8 tab text: unchanged through the dedupe", () => {
   it("AdminShell renders the shared tab-title shape", () => {
     expect(read("web/src/lib/AdminShell.svelte")).toContain("<title>{title} — TWO admin</title>");
@@ -360,8 +354,6 @@ describe("E8 tab text: unchanged through the dedupe", () => {
     );
   });
 });
-
-// --- Served single titles (controls) -----------------------------------------
 
 describe("E8 Hono response HTML: exactly one <title> per join-attempts page", () => {
   it("GET /admin/join-attempts serves one title with unchanged text", async () => {
@@ -394,8 +386,6 @@ describe("E8 Kit served heads: exactly one <title> per join-attempts page", () =
     expect(head).toContain("<title>Join attempt 7 — TWO admin</title>");
   });
 });
-
-// --- Stylesheet rules (fail first) -------------------------------------------
 
 describe("E8 stylesheet: bare hints and fieldset/legend in source and built output", () => {
   const sources = {

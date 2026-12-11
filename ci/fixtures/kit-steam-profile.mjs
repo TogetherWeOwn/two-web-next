@@ -205,8 +205,6 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         });
         assert.equal(limited.status(), 429, "changing consent keeps the per-member sync limit");
         await limited.dispose();
-        // The profile form's sync uses the branded refusal, not the programmatic one.
-        // A fresh member hit keeps the limit spent however long the steps above took.
         await sql`insert into web_throttle_hits (bucket) values (${`steam-sync-member:${owner}`})`;
         const branded = await context.request.post(steam + "/auth/steam/sync?from=profile", {
           headers: { origin: steam, accept: "application/json" },
@@ -220,7 +218,6 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         const envelope = await branded.json();
         assert.equal(envelope.code, "rate_limited");
         assert.equal(envelope.retry_after, Number(refusal["retry-after"]));
-        // The Kit hook adds the per-request reference; the endpoint adds no other ID.
         assert.match(refusal["x-request-id"] ?? "", /\S/);
         assert.equal(envelope.request_id, refusal["x-request-id"]);
         assert.deepEqual(Object.keys(envelope).sort(), [

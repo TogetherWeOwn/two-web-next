@@ -213,8 +213,6 @@ const inspect = (connect) =>
 
 const readRelationGrants = (connect, names) =>
   readAs(connect, executor, "postgres", async (tx) => {
-    // GRANT can materialize a NULL relation ACL as explicit owner defaults.
-    // Compare both representations as the same grants.
     const rows = await tx`select n.nspname || '.' || c.relname as name,
       array(select item::text from unnest(coalesce(c.relacl, acldefault(
         case when c.relkind = 'S' then 's'::"char" else 'r'::"char" end,
@@ -427,7 +425,6 @@ async function assertExecutorLockRefused(restore, connect, operation) {
         );
         assert.ok(statements.includes("select pg_try_advisory_xact_lock($1) as acquired"));
         assert.doesNotMatch(statements.join("\n"), /\bpg_auth_members\b|^(?:grant|revoke)\b/im);
-        // Check cleanup before withClient performs its fallback close.
         assert.equal(closed, true, "The executor must await connection shutdown");
         await assert.rejects(client`select 1`, { code: "CONNECTION_ENDED" });
       });
@@ -616,8 +613,6 @@ async function rehearseRepairedServing(restore, fresh, directory, t) {
       await tx`set local role ${tx(grantor)}`;
       await tx`grant pg_read_all_data, pg_write_all_data to ${tx(app)} granted by current_user`;
     });
-    // The migrator needs SET on the original grantors for the inverse.
-    // The repair executor's temporary membership in the migrator was revoked.
     await sql`grant ${sql(executor)} to ${sql(migrator)} with inherit false, set true`;
     await sql`grant ${sql(grantor)} to ${sql(migrator)} with inherit false, set true`;
   });
@@ -754,7 +749,6 @@ async function rehearseRepairedServing(restore, fresh, directory, t) {
   assert.equal(originalGrants.length, originalObjects.length);
   const roles = () => withClient(restore.admin(), roleCatalog);
   const baselineRoles = await roles();
-  // Keep the row count and hashes intact while changing the restored history.
   await withClient(restore.admin(), async (owner) => {
     const last = base.rows.at(-1);
     const changedTimestamp = String(BigInt(last.created_at) + 1n);
@@ -1101,8 +1095,6 @@ test("PostgreSQL 18 branch replay preserves repair and Bot scope with alternate 
         with admin true, inherit false, set false granted by fixture_bootstrap`);
       await grantAdmin(sql, provisioner, customer);
     });
-    // The re-authorized provisioner assigns the random passwords that the
-    // fresh connections will present to the SCRAM listener.
     const webPasswords = Object.fromEntries(webRoles.map((role) => [role, newPassword()]));
     await withClient(connect(provisioner), async (sql) => {
       for (const role of webRoles) await setPassword(sql, role, webPasswords[role]);
@@ -1157,7 +1149,6 @@ test("PostgreSQL 18 branch replay preserves repair and Bot scope with alternate 
 
     phase = "forward, exact undo and revoke";
     const provisionedRoles = await readRestore();
-    // The repair snapshot excludes this unrelated customer membership.
     assert.deepEqual(
       provisionedRoles.edges.filter(
         ([role, member]) => role === "pg_monitor" && member === customer,
@@ -1188,8 +1179,6 @@ test("PostgreSQL 18 branch replay preserves repair and Bot scope with alternate 
 
     phase = "forward and revoke while retaining repaired state";
     await runAuthority(connect, "provision");
-    // The second provision creates a new pg_auth_members OID, which the
-    // unchanged repair includes in its digest. Pin this attempt separately.
     const reprovisioned = await inspect(connect);
     assert.notEqual(reprovisioned.digest, before);
     const retained = await withClient(connect(executor), expectedForward);
@@ -1209,7 +1198,6 @@ test("PostgreSQL 18 branch replay preserves repair and Bot scope with alternate 
     phase = "isolation and inverse on the repaired restore";
     await rehearseRepairedServing(restore, fresh, directory, t);
   } catch (error) {
-    // PostgreSQL errors can include the failed statement, including ALTER ROLE.
     if (error.code === "ERR_ASSERTION") throw error;
     throw new Error(`${phase} failed${error.code ? ` (SQLSTATE ${error.code})` : ""}`);
   }

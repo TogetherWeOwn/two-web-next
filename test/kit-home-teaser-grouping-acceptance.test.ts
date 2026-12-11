@@ -177,7 +177,6 @@ const GROUP_LABELS: Record<TeaserGroupKey, string> = {
   later: "Later",
 };
 
-/** The group block for `key`, cut at the next group block or "See all events". */
 function groupSlice(html: string, key: TeaserGroupKey): string {
   const start = html.indexOf(`data-testid="${GROUP_TESTIDS[key]}"`);
   if (start === -1) throw new Error(`missing group block for ${key}`);
@@ -205,7 +204,6 @@ function teaserCardCount(html: string): number {
   return (html.slice(listAt, seeAll).match(/<li class="card(?:\s[^"]*)?"/g) ?? []).length;
 }
 
-/** The one card linking `eventKey` inside the group for `key`. */
 function groupTeaserRow(html: string, key: TeaserGroupKey, eventKey: string): string {
   const slice = groupSlice(html, key);
   const hit = [...slice.matchAll(/<li class="card(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/li>/g)].find(

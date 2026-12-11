@@ -87,9 +87,6 @@ function read(p: string): string {
 }
 
 beforeAll(async () => {
-  // The stubbed Worker env is one mutable object: the bundle captures its
-  // identity at import time, so every case mutates it in place instead of
-  // replacing it.
   (globalThis as Record<string, unknown>)[ENV_KEY] = {};
   scratch = mkdtempSync(join(tmpdir(), "kit-home-guest-cache-"));
   const outfile = join(scratch, "kit-home-load-bundle.mjs");
@@ -167,8 +164,6 @@ afterEach(() => {
 });
 
 const NOW = new Date("2030-07-04T18:00:00Z");
-// Synthetic 16-hex cf-ray (matches the request-log RAY_ID shape, low entropy
-// so secret scanners stay quiet) plus a hostile header the reader must drop.
 const CF_RAY = "0123456789abcdef";
 const MALFORMED_RAY = "not-a-ray!!";
 
@@ -219,8 +214,6 @@ function eventRow(id: number): typeof events.$inferSelect {
 
 type FeaturedBounds = { startsAt?: string | null; endsAt?: string | null };
 
-// Positional projection: id, title, body, url, imageUrl, imageAlt, startsAt,
-// endsAt. Null bounds stay visible at every instant.
 function featuredRow(id: number, title = `Featured slot ${id}`, bounds: FeaturedBounds = {}) {
   return [
     id,
@@ -290,19 +283,9 @@ function fixture(
     if (down) throw new Error("database unavailable");
     if (sql.includes('from "featured_contents"')) {
       featuredQueries += 1;
-      // The visible read selects the six display columns with the window in
-      // SQL; the published-base read selects all eight and filters per
-      // request. Distinguish the legs by the SELECT list — both queries
-      // mention the bounds elsewhere — and emulate the SQL-side window ONLY
-      // for the direct leg. The base leg returns the raw published base so
-      // production's per-request currentlyVisible is what excludes rows.
       const projection = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const sixColumn = !projection.includes('"starts_at"');
       if (!sixColumn) return { rows: featuredRows };
-      // The SQL-side filter cannot run against a pg-proxy fake, so the direct
-      // leg removes scheduled/expired rows here (start inclusive, end
-      // exclusive, like currentlyVisible). ISO instants compare
-      // lexicographically, so string bounds work.
       const nowIso = new Date().toISOString();
       const inWindow = featuredRows.filter((row) => {
         const startsAt = row[6] as string | null;
@@ -424,13 +407,11 @@ describe("Kit home guest cache: same-isolate memory", () => {
     expect(second.eventsUnavailable).toBe(false);
     expect(second.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
     expect(second.featured).toEqual(first.featured);
-    // Memory preserves value types: the cached teaser still carries Dates.
     const firstStart = first.upcomingEvents[0]!.startsAt;
     const secondStart = second.upcomingEvents[0]!.startsAt;
     expect(firstStart).toBeInstanceOf(Date);
     expect(secondStart).toBeInstanceOf(Date);
     expect(secondStart.getTime()).toBe(firstStart.getTime());
-    // No new reads on the hit.
     expect(f.counts()).toEqual(afterFirst);
   });
 
@@ -441,7 +422,6 @@ describe("Kit home guest cache: same-isolate memory", () => {
     expect(first.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
     const afterFirst = f.counts();
 
-    // Rows change without a retire: the cached load keeps serving Old.
     f.setEvents([eventRow(2)]);
     f.setFeatured([featuredRow(2, "Featured slot 2")]);
     const stale = await load(loadArgs().args);
@@ -449,7 +429,6 @@ describe("Kit home guest cache: same-isolate memory", () => {
     expect(stale.featured.map((row) => row.title)).toEqual(["Featured slot 1"]);
     expect(f.counts()).toEqual(afterFirst);
 
-    // The shared retire converges the Kit load: the next read re-queries.
     await retireHomeGuestCache();
     const fresh = await load(loadArgs().args);
     expect(fresh.upcomingEvents.map((row) => row.title)).toEqual(["Game night 2"]);
@@ -462,7 +441,6 @@ describe("Kit home guest cache: same-isolate memory", () => {
   it("settles an in-flight read into memory but drops it when a retire lands first", async () => {
     const f = fixture();
     f.use();
-    // Phase one, no retire: the gated Old read settles into memory.
     f.hold();
     const pending = load(loadArgs().args);
     await waitForEntered(f, "upcoming read");
@@ -477,8 +455,6 @@ describe("Kit home guest cache: same-isolate memory", () => {
     expect(hit.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
     expect(f.counts()).toEqual(afterSettled);
 
-    // Phase two, retire while in flight: the pre-write value never settles,
-    // so the next load re-queries instead of serving retired rows.
     resetHomeGuestCache();
     const beforeSecond = f.counts();
     f.hold();
@@ -530,8 +506,6 @@ describe("Kit home guest cache: never-store rules", () => {
     expect(down.upcomingEvents).toEqual([]);
     expect(down.featured).toEqual([]);
 
-    // Same injected database object, so the same cache key: a stored outage
-    // would hide this recovery behind the TTL.
     f.setDown(false);
     const up = await load(loadArgs().args);
     expect(up.eventsUnavailable).toBe(false);
@@ -540,7 +514,6 @@ describe("Kit home guest cache: never-store rules", () => {
     const afterUp = f.counts();
     expect(afterUp.eventQueries).toBeGreaterThan(0);
 
-    // Healthy reads do store: the immediate repeat is a memory hit.
     const hit = await load(loadArgs().args);
     expect(hit.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
     expect(f.counts()).toEqual(afterUp);
@@ -557,7 +530,6 @@ describe("Kit home guest cache: never-store rules", () => {
     f.setFeatured([featuredRow(9, "Late slot")]);
     const seen = await load(loadArgs().args);
     expect(seen.featured.map((row) => row.title)).toEqual(["Late slot"]);
-    // The healthy upcoming entry still hits: only the featured leg re-reads.
     expect(f.counts().eventQueries).toBe(afterEmpty.eventQueries);
     expect(f.counts().featuredQueries).toBeGreaterThan(afterEmpty.featuredQueries);
 
@@ -610,8 +582,6 @@ describe("Kit home guest cache: correlation and DTOs", () => {
       expect(fields.exception).toBe("ReadFailure");
     }
 
-    // An outage is never stored, so the hostile ray also reaches the reader —
-    // and both legs drop it instead of logging raw caller text.
     await load(loadArgs({ cfRay: MALFORMED_RAY }).args);
     expect(warn).toHaveBeenCalledTimes(4);
     expect(warn.mock.calls[2]?.[0]).toBe("Home featured unavailable; serving the fallback.");
@@ -641,10 +611,6 @@ describe("Kit home guest cache: correlation and DTOs", () => {
     f.use();
 
     const data = await load(loadArgs().args);
-    // Window filtering matches the direct visible read exactly, key for key:
-    // the cached path projects the published base back to VisibleFeatured,
-    // so the pin is exact equality plus the six-key shape — neither
-    // renderer may drift the rendered contract.
     const directFeatured = await listVisibleFeatured(f.db);
     expect(data.featured).toEqual(directFeatured);
     for (const row of data.featured) {
@@ -686,7 +652,6 @@ describe("Kit home guest cache: correlation and DTOs", () => {
       "upcomingEvents",
     ]);
 
-    // Degraded but non-empty stays served, exactly like the direct read.
     resetHomeGuestCache();
     f.setDiscordFailed(true);
     const degraded = await load(loadArgs().args);
@@ -713,7 +678,6 @@ describe("Kit home guest cache: TTL", () => {
     expect(first.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
     const afterFirst = f.counts();
 
-    // An intervening hit never extends the entry: still a hit at TTL-1ms.
     vi.setSystemTime(new Date(NOW.getTime() + cacheTtlMs - 1));
     const hit = await load(loadArgs().args);
     expect(hit.nowMs).toBe(NOW.getTime() + cacheTtlMs - 1);
@@ -721,7 +685,6 @@ describe("Kit home guest cache: TTL", () => {
     expect(hit.featured.map((row) => row.title)).toEqual(["Featured slot 1"]);
     expect(f.counts()).toEqual(afterFirst);
 
-    // Exactly at TTL the entry lapses and the load re-reads.
     vi.setSystemTime(new Date(NOW.getTime() + cacheTtlMs));
     const fresh = await load(loadArgs().args);
     expect(fresh.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
@@ -759,8 +722,6 @@ describe("Kit home guest cache: shared sourcing, no duplicate retire path", () =
 
   it("adds no Kit-side duplicate retire path", () => {
     const server = read(ROUTE) + read(join(root, "src/kit-home-panels.ts"));
-    // Retirement stays the shared module's job (called by the committed
-    // featured/event mutations below): the load only reads through it.
     expect(server).not.toContain("retireHomeGuestCache");
     expect(server).not.toContain("__resetHomeGuestCacheForTests");
     expect(server).not.toContain("new Map(");
@@ -768,9 +729,6 @@ describe("Kit home guest cache: shared sourcing, no duplicate retire path", () =
   });
 
   it("keeps the existing shared retire callers converging the Kit load", () => {
-    // Every committed featured/event mutation retires through the one shared
-    // function — the same export the behavioral retire tests above drive —
-    // so no caller migration and no second retire path can drift the Kit load.
     for (const rel of RETIRE_CALLERS) {
       const source = read(join(root, rel));
       expect(source).toContain("retireHomeGuestCache");

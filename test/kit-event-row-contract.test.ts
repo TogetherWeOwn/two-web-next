@@ -1,5 +1,4 @@
 // route-inventory: GET /events/past
-// Preserve the existing server-rendered row while its presentation changes.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {

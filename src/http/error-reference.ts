@@ -14,10 +14,8 @@ async function jsonErrorWithReference(response: Response, id: string): Promise<s
     const { text } = await readCappedBody(response.clone(), MAX_JSON_ERROR_BYTES);
     const body = jsonObject(JSON.parse(text));
     if (!body) return undefined;
-    // The session-status probe uses one fixed Boolean field even during an outage.
     if (body.authenticated === false && Object.keys(body).length === 1) return undefined;
     const error = jsonObject(body.error);
-    // Preserve the public API's nested error envelope and JSON-RPC's data slot.
     const target =
       body.jsonrpc === "2.0" && error
         ? jsonObject(error.data ?? (error.data = {}))
@@ -29,12 +27,10 @@ async function jsonErrorWithReference(response: Response, id: string): Promise<s
     else target.request_id = id;
     return JSON.stringify(body);
   } catch {
-    // Malformed or unreadable bodies still retain the header reference.
     return undefined;
   }
 }
 
-/** Apply per-request references after cache lookup and response selection. */
 export async function withErrorReference(
   request: Request,
   response: Response,
@@ -76,7 +72,6 @@ export async function withErrorReference(
     element.onEndTag((tag) => {
       if (found) return;
       found = true;
-      // `id` is a validated Ray ID or a generated ULID.
       tag.before(
         `<p class="support-reference">Reference: <code data-testid="error-support-reference">${id}</code></p>`,
         { html: true },

@@ -25,7 +25,6 @@ if (phase !== "before" && phase !== "after")
 
 const LINES = "Bring a game.\n<b>Doors</b> at 7.\n\nEveryone welcome.";
 const FILLER = "Bring a game and meet the community. ".repeat(23);
-// Keys end in "BRK00NN" so they cannot match the archive page-turn sweep pattern.
 const KEYS = {
   long: "01K0000000000000000BRK0001",
   short: "01K0000000000000000BRK0002",
@@ -34,7 +33,6 @@ const KEYS = {
 const LONG_TITLE = "Authored breaks long event";
 const SHORT_TITLE = "Authored breaks short event";
 const PAST_TITLE = "Authored breaks archive event";
-// Bypass cookies keep the anonymous isolate caches from serving or storing fixture HTML.
 const BYPASS = "e2e-parity-bypass=1; e2e-archive-bypass=1";
 const viewports = [
   { width: 1280, height: 800 },
@@ -79,7 +77,6 @@ test.afterAll(async () => {
 for (const target of parityTargets()) {
   for (const viewport of viewports) {
     const size = `${viewport.width}x${viewport.height}`;
-    // A fresh browser context per test: no shared cookies, storage or cache.
     const open = async (browser: import("@playwright/test").Browser) => {
       const context = await browser.newContext({
         baseURL: target.origin,
@@ -89,7 +86,6 @@ for (const target of parityTargets()) {
         viewport,
         extraHTTPHeaders: { cookie: BYPASS },
       });
-      // Only the two parity loopbacks may be reached.
       await context.route("**/*", (route) => {
         const url = new URL(route.request().url());
         return url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN
@@ -111,7 +107,6 @@ for (const target of parityTargets()) {
         expect(response?.status()).toBe(200);
         await expect(page.getByText(LONG_TITLE).first()).toBeVisible();
         await expect(page.getByText(SHORT_TITLE).first()).toBeVisible();
-        // Literal, escaped markup: shown as text, never parsed into an element.
         await expect(page.getByText("<b>Doors</b>").first()).toBeVisible();
         await expect(page.locator("b", { hasText: "Doors" })).toHaveCount(0);
         if (phase === "after") {

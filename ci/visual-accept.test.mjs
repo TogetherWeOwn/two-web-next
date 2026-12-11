@@ -56,9 +56,6 @@ function listFilesRecursive(dir) {
   return out;
 }
 
-// Runs the CLI with cwd set to a scratch workspace so the relative
-// e2e/visual/__screenshots__ destination stays inside scratch. Returns the
-// spawn result plus the scratch destination directory path.
 function runAccept(workspace, artifactDir) {
   const result = spawnSync(process.execPath, [SCRIPT.pathname, artifactDir], {
     encoding: "utf8",
@@ -72,7 +69,6 @@ function runAccept(workspace, artifactDir) {
 test("duplicate actual baselines for one destination are refused before any write", () => {
   const workspace = scratchRoot("visual-accept-collision-");
   const artifact = join(workspace, "artifact");
-  // Two admitted candidates in different subtrees flatten to the same name.
   writeBytes(join(artifact, "test-results-visual", "a", "home-actual.png"), "candidate-a-bytes");
   writeBytes(join(artifact, "test-results-visual", "b", "home-actual.png"), "candidate-b-bytes");
   // A pre-existing baseline that must survive the refusal byte-for-byte.
@@ -119,8 +115,6 @@ test("a reviewed actual supersedes a stale committed copy of the same destinatio
 test("a changed page next to a full committed screenshots dir is accepted", () => {
   const workspace = scratchRoot("visual-accept-real-layout-");
   const artifact = join(workspace, "artifact");
-  // Real e2e-failure artifact layout: every committed baseline is present
-  // under e2e/visual/__screenshots__/, plus the reviewed actual rendering.
   writeBytes(join(artifact, "e2e", "visual", "__screenshots__", "home-desktop.png"), "committed");
   writeBytes(join(artifact, "e2e", "visual", "__screenshots__", "about.png"), "committed-about");
   writeBytes(
@@ -588,8 +582,6 @@ function boundaryFixture(t, suite) {
   return { root, workspace, artifact, outside, dest: join(workspace, suite.snapshots) };
 }
 
-// Never follow links while observing the fixture. Include directories and file
-// mtimes so a failed preflight cannot hide mkdir or identical-byte rewrites.
 function boundaryTree(root) {
   const rows = [];
   function walk(path, relative) {

@@ -2,7 +2,6 @@
 let { state }: { state: "upcoming" | "live" | "mine" | "past" } = $props();
 </script>
 
-<!-- The containing row must also express the state in text. -->
 <svg class:live={state === "live"} class:mine={state === "mine"} class="state-glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
   {#if state === "past"}
     <circle cx="8" cy="8" r="8" fill="currentColor" />

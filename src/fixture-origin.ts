@@ -1,4 +1,3 @@
-// Shared fail-closed eligibility for generated, loopback-only fixture Workers.
 export function fixtureOrigin(appUrl: string | undefined): string | undefined {
   try {
     const app = new URL(appUrl ?? "");

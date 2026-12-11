@@ -43,8 +43,6 @@ type KitFixture = {
   renderPage: (rules: RuleRows, stamp: string | undefined) => Promise<RenderedRules>;
 };
 
-// Change only fixture wording/order, retaining whatever explicit identity the
-// shared content carries. This deliberately does not prescribe tuple/object IDs.
 export function changedRuleRows(reverse = false): RuleRows {
   const replacements = new Map<string, string>([
     [RULE_COPY[1][0], LONG_RULE_LABEL],

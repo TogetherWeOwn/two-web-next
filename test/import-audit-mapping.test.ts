@@ -24,8 +24,6 @@ const TABLES = [
 ] as const;
 const now = new Date("2026-09-30T00:00:00Z");
 
-// ---- expected schema, derived from the checked-in legacy fixture ----------
-
 const fixtureSql = readFileSync(new URL("./fixtures/legacy/audit.sql", import.meta.url), "utf8");
 
 function fixtureColumnTypes(table: string): Map<string, string> {
@@ -40,12 +38,6 @@ function fixtureColumnTypes(table: string): Map<string, string> {
   }
   return columns;
 }
-
-// ---- projected source rows for the fixture INSERTs -------------------------
-// Shape mirrors the generated SELECT: timestamp columns come back as UTC text
-// with full microseconds, bigint ids/references and JSON as text, the rest in
-// their native driver types. import_unused/import_expired are the SELECT's
-// computed flags.
 
 type Row = Record<string, unknown>;
 
@@ -276,7 +268,6 @@ async function runImport(overrides: RunOverrides = {}) {
     });
     return { result, source, dest, inserts };
   } catch (error) {
-    // Refusal tests still need the recorded statements/inserts up to the abort.
     throw Object.assign(error as Error, { harness: { source, dest, inserts } });
   }
 }
@@ -286,8 +277,6 @@ const selectsFor = (calls: Call[], table: string) =>
 
 describe("audit import legacy mapping (no database)", () => {
   it("maps every checked-in fixture column verbatim into the Next insert, in order", async () => {
-    // The importer covers exactly the fixture's audit tables: legacy.users is
-    // an FK helper and legacy.events only the grant-ownership projection.
     const fixtureTables = [...fixtureSql.matchAll(/CREATE TABLE legacy\.([a-z_]+)/g)].map(
       (m) => m[1],
     );
@@ -300,7 +289,7 @@ describe("audit import legacy mapping (no database)", () => {
     for (const table of TABLES) {
       const columns = [...fixtureColumnTypes(table).keys()];
       const tableInserts = inserts.filter((i) => i.table === table);
-      const expectedRows = table === "agent_event_idempotency_keys" ? 1 : 2; // old replay key is expired
+      const expectedRows = table === "agent_event_idempotency_keys" ? 1 : 2;
       expect(tableInserts.length, table).toBe(expectedRows);
       expect(result.tables[table]).toMatchObject({ read: 2, inserted: expectedRows, updated: 0 });
       for (const [index, insert] of tableInserts.entries()) {
@@ -343,8 +332,6 @@ describe("audit import legacy mapping (no database)", () => {
 
       const [select] = selectsFor(source.calls, table);
       const head = select!.sql.split(" FROM ")[0]!;
-      // Columns are projected in fixture order with lossless text casts:
-      // timestamps via AT TIME ZONE 'UTC', JSON and bigints as ::text.
       let cursor = -1;
       for (const column of types.keys()) {
         const at = head.indexOf(`"${column}"`, cursor + 1);
@@ -360,8 +347,6 @@ describe("audit import legacy mapping (no database)", () => {
         expect(head, `${table}.${column}`).toContain(`"${column}"::text AS "${column}"`);
       }
 
-      // The insert re-enters through text casts so the driver cannot truncate
-      // microseconds or double-encode JSON at the write boundary.
       const insert = inserts.find((i) => i.table === table)!;
       for (const [position, column] of insert.columns.entries()) {
         const cast = json.includes(column)
@@ -397,10 +382,7 @@ describe("audit import legacy mapping (no database)", () => {
     }
     const inserts = failure?.harness?.inserts ?? [];
     expect(failure?.message).toBe("invalid_grant_digest");
-    // Tables before grants were attempted, so the harness did run.
     expect(inserts.map((i) => i.table)).toContain("activity_log");
-    // The bad grant is invalid_grant_digest and the run aborts: no grant, audit
-    // or replay-key insert was attempted (a real run would roll back the rest).
     expect(inserts.map((i) => i.table)).not.toContain("agent_event_grants");
     expect(inserts.map((i) => i.table)).not.toContain("agent_event_audits");
     expect(inserts.map((i) => i.table)).not.toContain("agent_event_idempotency_keys");
@@ -446,7 +428,6 @@ describe("audit import legacy mapping (no database)", () => {
       "(created_at IS NULL OR NOT isfinite(created_at) OR created_at < $1::timestamp) AS import_expired",
     );
     expect(replaySelect!.params[0]).toBe("2026-07-02T00:00:00.000Z");
-    // Replay rows also de-duplicate on the (grant_id, key) natural key.
     const probe = dest.calls.find(
       (c) => c.sql.includes("agent_event_idempotency_keys") && c.sql.includes("grant_id = $2"),
     );
@@ -459,13 +440,13 @@ describe("audit import legacy mapping (no database)", () => {
     expect(select!.sql).toContain("(false) AS import_unused");
     const grants = inserts.filter((i) => i.table === "agent_event_grants");
     const disabledAt = (insert: Insert) => insert.params[insert.columns.indexOf("disabled_at")];
-    expect(disabledAt(grants[0]!)).toBe("2026-09-30T00:00:00.000Z"); // enabled legacy grant -> disabled at import now
-    expect(disabledAt(grants[1]!)).toBe("2026-09-02 00:00:00.456789+00"); // already disabled -> untouched
+    expect(disabledAt(grants[0]!)).toBe("2026-09-30T00:00:00.000Z");
+    expect(disabledAt(grants[1]!)).toBe("2026-09-02 00:00:00.456789+00");
   });
 
   it("with --enable-grants, only a proven-unused grant stays enabled; unknown ownership stays disabled", async () => {
     const unusedRows = fixtureRows();
-    unusedRows.agent_event_grants[0]!.import_unused = true; // what the admission SELECT returns for an untouched grant
+    unusedRows.agent_event_grants[0]!.import_unused = true;
     const proven = await runImport({
       rows: unusedRows,
       enableGrants: true,
@@ -485,8 +466,6 @@ describe("audit import legacy mapping (no database)", () => {
     const firstGrant = proven.inserts.find((i) => i.table === "agent_event_grants")!;
     expect(firstGrant.params[firstGrant.columns.indexOf("disabled_at")]).toBeNull();
 
-    // Ownership contract missing -> admission collapses to false and the same
-    // grant imports disabled even though activation was requested.
     const unknown = await runImport({ enableGrants: true, ownershipAvailable: false });
     const [unknownSelect] = selectsFor(unknown.source.calls, "agent_event_grants");
     expect(unknownSelect!.sql).toContain("(false) AS import_unused");

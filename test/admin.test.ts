@@ -100,7 +100,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-/** Mint a bearer cookie for a session row seeded directly in the store. */
 async function cookieFor(
   store: SessionStore,
   row: { userId: string; username: string; moderator: boolean },
@@ -124,7 +123,6 @@ async function cookieFor(
   return serialized.split(";")[0]!;
 }
 
-/** The hidden stale-save carrier the guarded edit GET renders. */
 function baselineFrom(html: string): string {
   const tag = html.match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
   const token = tag?.match(/\bvalue="([0-9a-f]{64})"/)?.[1];
@@ -186,7 +184,6 @@ describe("admin guard pins (memory store, no DB)", () => {
   it("403s a forged-origin POST even for a moderator", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
-    // Same-origin is an outer-app concern, not part of panel authorization.
     const mounted = new Hono<{ Bindings: Env }>()
       .use("*", sameOrigin)
       .route("/admin", adminApp(store));
@@ -204,9 +201,7 @@ describe("admin guard pins (memory store, no DB)", () => {
 
   it("503s without a session store instead of deciding open or closed", async () => {
     const res = await adminApp().request("/events", {}, env);
-    expect(res.status).toBe(302); // no cookie at all → guest redirect, no decision needed
-    // Well-formed bearer (two_ + 43 base64url) with nowhere to resolve → fail closed.
-    // Malformed bearers are guests (302) with zero store reads.
+    expect(res.status).toBe(302);
     const forged = await serializeSigned(
       "__Host-two_session",
       `two_${"A".repeat(43)}`,
@@ -223,7 +218,6 @@ describe("admin guard pins (memory store, no DB)", () => {
       { headers: { cookie: forged.split(";")[0]! } },
       env,
     );
-    // A bearer with nowhere to resolve → fail closed.
     expect(denied.status).toBe(503);
   });
 });
@@ -232,7 +226,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
   registerWaitlistAcceptance();
   registerCreateContentPersistenceAcceptance();
   registerWaitlistOfferLifecycle();
-  // Roster acceptance keeps its own scoped fixture under the pre-existing DB gate.
   describe("refused event edit explains the missing roster (isolated test DB)", () => {
     let fixture: MemberDataFixture;
     let cookie: string;
@@ -241,10 +234,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     const store = createMemorySessionStore();
     const SESSION_SECRET = "roster-refused-test-secret-at-least-32-bytes";
 
-    // An authenticated GET rotates the session and the predecessor bearer
-    // dies seconds later, so no case may inherit a cookie an earlier case
-    // already spent on a GET: mint a fresh moderator session per case and
-    // retain any rotated bearer a response hands back within the case.
     const mintCookie = async () => {
       const token = newSessionToken();
       await store.create({
@@ -332,7 +321,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       retainCookie(
         await app.request(new URL(path, APP_URL + EDIT_PATH).href, { headers: { cookie } }, env),
       );
-    // Every edit POST carries the token the guarded GET currently renders.
     const currentToken = async () => {
       const res = await get(EDIT_PATH);
       expect(res.status).toBe(200);
@@ -379,8 +367,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     it("a locked-update refusal (capacity below going) shows the notice, leaks no roster, writes nothing", async () => {
       const eventsBefore = await fixture.db.select().from(events);
       const rsvpsBefore = await fixture.db.select().from(rsvps);
-      // Two members are going; capacity 1 parses fine but the locked
-      // update refuses it, exercising the second 422 re-render.
       const res = await post(EDIT_PATH, {
         ...FORM,
         saved_baseline: await currentToken(),
@@ -404,8 +390,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       expect(linked.pathname).toBe(EDIT_PATH);
       expect(linked.href).toBe(APP_URL + EDIT_PATH);
       expect(linked.hash).toBe("");
-      // Follow the actual admitted destination, never manufacture a GET by
-      // silently dropping a fragment from a same-document recovery link.
       const reload = await get(linked.href);
       expect(reload.status).toBe(200);
       const html = await reload.text();
@@ -428,15 +412,12 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     });
   });
 
-  // Sibling groups own their fixtures and hooks; CRUD cleanup and fake timers
-  // must not wrap the unpublish cache/transaction proofs.
   describe("CRUD and access logging", () => {
     let fixture: MemberDataFixture;
     let db: Db;
     const store = createMemorySessionStore(() => Date.now());
     const modId = "100000000000000111";
     let cookie = "";
-    // Sessions resolve through the memory store; admin tables through an isolated schema.
     const liveEnv = () => ({ ...env, ADMIN_DB: db }) as Env;
     beforeAll(async () => {
       fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
@@ -455,7 +436,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       if (rotated) cookie = rotated;
       return res;
     };
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = retain(await app().request(path, { headers: { cookie } }, liveEnv()));
       expect(res.status).toBe(200);
@@ -643,11 +623,9 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       expect(final?.status).toBe("cancelled");
 
       const audits = await db.select().from(activityLog);
-      // create + update + publish + cancel.
       expect(audits).toHaveLength(4);
       expect(audits.map((a) => a.subjectType)).toEqual(["Event", "Event", "Event", "Event"]);
       expect(audits.map((a) => a.causerId)).toEqual([modId, modId, modId, modId]);
-      // Republish of a cancelled event is refused (cancelled is terminal).
       const republish = await app().request(
         `/events/${key}/publish`,
         { method: "POST", headers: { cookie, origin: APP_URL } },
@@ -695,7 +673,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       const [stillDraft] = await db.select().from(events).where(eq(events.eventKey, key));
       expect(stillDraft?.status).toBe("draft");
       expect(dispatchWriteBack).not.toHaveBeenCalled();
-      // Adding a location unblocks publishing.
       const fix = await app().request(
         `/events/${key}`,
         form({
@@ -718,7 +695,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
           )
         ).status,
       ).toBe(303);
-      // Blanking the published location is refused with the same field error.
       vi.clearAllMocks();
       const blank = await app().request(
         `/events/${key}`,
@@ -864,10 +840,8 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       const list = await app().request("/events", { headers: { cookie } }, liveEnv());
       expect(list.status).toBe(200);
       const logs = await db.select().from(memberDataAccessLogs);
-      // Event metadata is explicitly non-sensitive; event IDs are not member keys.
       expect(logs).toHaveLength(0);
 
-      // The same read as a non-moderator 403s and logs nothing new.
       const plebCookie = await cookieFor(store, {
         userId: "pleb-live",
         username: "pleb",
@@ -896,7 +870,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         capacity: "8",
       };
 
-      // An independent moderator: own session, own rotating bearer.
       async function moderator(userId: string) {
         let own = await cookieFor(store, { userId, username: userId, moderator: true });
         const keep = (res: Response): Response => {
@@ -1038,7 +1011,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
           const stale = await second.post(EVENT_PATH, losing);
           expect(stale.status).toBe(409);
           const html = await stale.text();
-          // Exact submitted text and the original token survive the refusal.
           expect(html).toContain("Second moderator title");
           expect(html).toContain("Second notes");
           expect(html).toContain("Second host");
@@ -1057,7 +1029,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         expect(finalRow.title).toBe("Second moderator title");
         expect(finalRow.organizer_name).toBe("Second host");
         expect(await auditCount()).toBe(audits + 1);
-        // Unrelated identity, state and recurrence fields never moved.
         for (const key of [
           "id",
           "eventKey",
@@ -1228,7 +1199,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         const tokenB = await second.token(path);
         expect(tokenB).toBe(tokenA);
 
-        // The first moderator withdraws the slot by leaving Published unchecked.
         const withdrawn = featuredForm({ saved_baseline: tokenA, title: "Withdrawn slot" });
         delete (withdrawn as Record<string, string>).is_published;
         expect((await first.post(path, withdrawn)).status).toBe(303);
@@ -1265,7 +1235,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         const editor = await moderator("100000000000000212");
         const stale = await moderator("100000000000000213");
         const original = await stale.token(path);
-        // Unpublish through the dedicated route, then restore identical content.
         const unpublish = await editor.post(`/featured/${slot.id}/unpublish`, {});
         expect(unpublish.status).toBe(303);
         const withdrawn = await featuredRow(slot.id);
@@ -1310,9 +1279,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
   describe("admin featured unpublish: moderator POST sets only isPublished=false (agent-testdb)", () => {
     const env = featuredEnv;
     const cookieFor = featuredCookieFor;
-    // The incident shape: a published row whose stored image host was once
-    // allowed but is not on today's allowlist, so the full edit form 422s on
-    // image_url and the slot cannot be pulled through the edit POST at all.
     type SeedSlot = {
       title: string;
       body: string | null;
@@ -1350,8 +1316,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
           headers: {
             cookie: init.cookie ?? modCookie,
             origin: env.APP_URL,
-            // JSON negotiation pins guard refusals as 401/403, like the
-            // sibling body-cap suite; a browser Accept gets the login 303.
             accept: "application/json",
             "content-type": "application/x-www-form-urlencoded",
           },
@@ -1383,8 +1347,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     const audits = () => fixture.db.select().from(activityLog);
 
     it("unpublishes a published row whose stored image host fails today's full-form validation", async () => {
-      // Premise: the stored host is NOT approved today, so a resubmit of the
-      // whole row through parseFeaturedForm would 422 on image_url.
       expect(isFeaturedImageUrl(STALE_SLOT.imageUrl!, env.FEATURED_IMAGE_HOSTS)).toBe(false);
       const seeded = await seed();
 
@@ -1394,8 +1356,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       expect(res.headers.get("location")).toBe("/admin/featured");
       const [after] = await rows();
       expect(after).toBeDefined();
-      // Only isPublished moved: every other stored value is byte-identical,
-      // including the stale image host the edit form would have refused.
       expect(after).toMatchObject({ ...STALE_SLOT, isPublished: false, id: seeded.id });
       expect(after!.imageUrl).toBe(STALE_SLOT.imageUrl);
     });
@@ -1414,8 +1374,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         causerId: MODERATOR.userId,
       });
       expect(logged[0]!.description).toContain(STALE_SLOT.title);
-      // Same dirty() shape as the update audit: the only changed key is
-      // isPublished true -> false; no other stored field is claimed changed.
       expect(logged[0]!.properties).toEqual({
         isPublished: { before: true, after: false },
       });
@@ -1428,8 +1386,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
 
       expect((await unpublish(seeded.id)).status).toBe(303);
 
-      // The committed unpublish retires the homepage guest cache like the
-      // sibling writes; the visible read no longer serves the slot.
       expect(await listVisibleFeatured(fixture.db, new Date())).toEqual([]);
     });
 
@@ -1456,8 +1412,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     it.each(["not-an-id", "007", "0", "-1", "2147483648"])(
       "non-canonical id %s 404s and audits nothing",
       async (raw) => {
-        // Seed a real published row: a non-canonical spelling must never be
-        // coerced onto it (007 must not unpublish row 7, 0/-1 must not widen).
         const seeded = await seed();
         const res = await unpublish(raw);
         expect(res.status, raw).toBe(404);
@@ -1580,7 +1534,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     };
 
     beforeAll(async () => {
-      // The enclosing admin integration gate owns database admission.
       fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     });
     beforeEach(async () => {
@@ -1662,7 +1615,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       const survivor = await seed({ legacyId: null, title: "Still published", position: 18 });
       expect((await readFeatured()).map((row) => row.id)).toEqual([removed.id, survivor.id]);
       expect((await readFeatured()).map((row) => row.id)).toEqual([removed.id, survivor.id]);
-      expect(opens).toBe(1); // The premise is a real cache hit, not a direct SQL read.
+      expect(opens).toBe(1);
 
       const gate = holdNextTransaction();
       const pending = unpublish(removed.id);
@@ -1674,14 +1627,14 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
           }),
         ]);
         expect((await readFeatured()).map((row) => row.id)).toEqual([removed.id, survivor.id]);
-        expect(opens).toBe(1); // Moving retirement inside the transaction breaks this.
+        expect(opens).toBe(1);
       } finally {
         gate.release.resolve(true);
         await pending;
       }
       expect((await pending).status).toBe(303);
       expect((await readFeatured()).map((row) => row.id)).toEqual([survivor.id]);
-      expect(opens).toBe(2); // Deleting retirement serves the withdrawn cached slot.
+      expect(opens).toBe(2);
     });
 
     it("a rolled-back write preserves the stored row, audit log and warm guest entry", async () => {

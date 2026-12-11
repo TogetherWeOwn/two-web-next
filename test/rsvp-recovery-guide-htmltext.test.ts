@@ -1,6 +1,3 @@
-// Helper regression: visible-text extraction behind the RSVP recovery FAQ
-// acceptance. Script/style bodies must never leak into the asserted text,
-// including whitespace-bearing and mixed-case closing tags.
 import { describe, expect, it } from "vitest";
 import { htmlText } from "./helpers/rsvp-recovery-guide";
 

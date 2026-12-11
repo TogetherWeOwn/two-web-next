@@ -153,8 +153,6 @@ export function renderAccountFixture() {
           plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
             const source = readFileSync(args.path, "utf8");
             const { js } = compile(source, { generate: "server", dev: false, filename: args.path });
-            // Compiled output keeps the component's relative imports (../../..),
-            // so resolve them from the component's own directory, not web/src.
             return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
           });
         },
@@ -186,13 +184,10 @@ function stripHydrationMarkers(html) {
 function normalize(html) {
   return (
     stripHydrationMarkers(html)
-      // Boolean-attribute serialization differs per framework (bare, ="",
-      // ="true"); the contract is presence, pinned separately by expectArchive.
       .replace(/=(?:""|"true")(?=[\s>])/g, "")
       // `>` escaping is serializer-owned (Hono emits &gt;, Svelte a bare >);
       // the security-relevant escapes (&amp;, &lt;, quotes) are pinned exactly.
       .replace(/&gt;/g, ">")
-      // Inter-tag whitespace is a serializer choice, not a contract.
       .replace(/>\s+</g, "><")
       .trim()
   );
@@ -219,7 +214,6 @@ function expectShell(document) {
   const scripts = [...document.matchAll(/<script\b[^>]*>/gi)].map((match) => match[0]);
   check("one document head is assembled", count(/<head(?:\s|>)/gi) === 1);
   check("one semantic main is rendered", count(/<main(?:\s|>)/gi) === 1);
-  // No hydration bundle or inline bootstrap on this CSR-disabled route.
   const expected = [
     '<script src="/islands/copy-link.js" defer>',
     '<script src="/islands/past-events.js" defer>',
@@ -321,13 +315,6 @@ async function browserShellFixtures(document) {
       underline === "underline",
       `got ${underline}`,
     );
-    // Canvas guard: the Kit canvas must stay dark. public/styles.css sets an
-    // unlayered body{background:var(--paper)} cream rule (#f4efe6), so a
-    // layered Kit body rule loses to it in both stylesheet orders and the
-    // canvas shows cream on overscroll bounce, pinch zoom-out and mobile bar
-    // tinting. The unlayered `html` rule paints the canvas regardless, and
-    // `html body` outranks the bare `body` selector whichever sheet loads
-    // first.
     const canvas = await page.evaluate(() => ({
       root: getComputedStyle(document.documentElement).backgroundColor,
       body: getComputedStyle(document.body).backgroundColor,
@@ -459,10 +446,6 @@ async function unitParity() {
       console.log(`--- Hono ${path} ---`);
       expectArchive(honoHtml, { keys, pager });
 
-      // Same rows through the Kit page: the load function only reorders the
-      // same reads (normalizePastPage + listPast). listPast maps the raw
-      // going_count column onto PublicEvent.goingCount; the synthetic Kit
-      // rows must carry the mapped shape, not the raw column.
       const kitRows = keys.map((key) => {
         const row = rows.find((r) => r.eventKey === key);
         return {

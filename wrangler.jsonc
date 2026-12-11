@@ -126,7 +126,7 @@
         "DISCORD_INVITE_URL": "https://discord.gg/4GwEDNRTtx",
         "GAMES_COLLECTIONS_ENABLED": "true"
       },
-      // Keep production trace collection off while privacy policy v11 is live.
+      // The apex is HTTP-only after the Jobs handoff.
       "observability": {
         "enabled": true,
         "redact_query_string": true,
@@ -136,7 +136,7 @@
           "invocation_logs": true,
           "persist": true
         },
-        "traces": { "enabled": false }
+        "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
       }
     }
   }

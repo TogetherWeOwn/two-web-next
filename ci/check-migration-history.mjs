@@ -165,7 +165,6 @@ export function checkMigrations(root, base, target = base) {
   validateLock(readRegular(root, lockFile), current, lockFile);
   const previous = validatedBaseline(root, base);
   const targetFiles = target === base ? previous : validatedBaseline(root, target);
-  // Both the target and candidate must preserve inherited history.
   for (const [path, hash] of Object.entries(previous)) {
     if (!(path in targetFiles) || targetFiles[path] !== hash)
       throw new Error(`target changed inherited migration: ${path}`);
@@ -202,16 +201,12 @@ export function resolveBaseline(root, env = process.env) {
     const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
     if (env.GITHUB_EVENT_NAME === "pull_request") base = event.pull_request?.base?.sha;
     else if (env.GITHUB_EVENT_NAME === "push") base = event.before;
-    // A queue commit is unmerged: baseline it against the exact parent the
-    // queue will merge onto, same role as the PR base SHA above.
     else if (env.GITHUB_EVENT_NAME === "merge_group") base = event.merge_group?.base_sha;
-    // Dispatch and scheduled runs have no event base: use the main tip.
     else if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" && env.GITHUB_EVENT_NAME !== "schedule")
       throw new Error("unsupported CI event for historical baseline");
     if (base !== "origin/main" && !/^[0-9a-f]{40}$/.test(base ?? ""))
       throw new Error("missing/invalid CI base SHA");
     if (base === "origin/main") {
-      // Fetch the actual branch name rather than relying on the remote default HEAD.
       git(root, ["fetch", "--no-tags", "origin", "main"]);
       base = "FETCH_HEAD";
     } else {

@@ -37,7 +37,6 @@ function frozenEvent(
   );
   if (!snapshot) throw new Error("Expected a frozen synthetic Echo");
 
-  // Additive internal fields must stay private even if the snapshot type grows.
   return { title, snapshot: { ...snapshot, absence: { userId: owner.id, missed: 17 } } };
 }
 

@@ -1,5 +1,3 @@
-// Month-grid links expose complete event names.
-// DB-free: real SSR shells rendered directly.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EventsCalendarPage } from "../src/events/pages";
@@ -109,7 +107,6 @@ function gridLinks(html: string): GridLink[] {
   const re = /<a([^>]*?)data-cal-jump([^>]*?)>([\s\S]*?)<\/a>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
-    // Rejoin around the marker the pattern consumes so presence checks see it.
     const attrs = `${m[1] ?? ""}data-cal-jump${m[2] ?? ""}`;
     const href = /href="([^"]*)"/.exec(attrs)?.[1] ?? "";
     links.push({ href, attrs, visible: (m[3] ?? "").trim() });
@@ -121,9 +118,6 @@ const ariaOf = (attrs: string): string | null => /aria-label="([^"]*)"/.exec(att
 
 // WCAG 2.5.3: speech-input users say the visible words, so the name must start with them.
 function expectNameLeadsWithVisible(name: string, link: GridLink): void {
-  // Strip nested markup (the availability suffix node): speech users say the
-  // visible words, not the tags. A manual scan, not a tag-matching regex:
-  // rendered titles are escaped, so the only literal brackets are real tags.
   let words = "";
   let rest = link.visible;
   for (;;) {
@@ -159,7 +153,6 @@ describe("month grid accessible names", () => {
       title: `${prefix} beta Rivendell`,
       startsAt: new Date("2030-01-15T20:00:00Z"),
     });
-    // Prove the collision is real in visible text: same clock, same truncation.
     expect(wallTimeHm(a.startsAt, ZONE)).toBe(wallTimeHm(b.startsAt, ZONE));
     expect(gridTitle(a.title)).toBe(gridTitle(b.title));
 
@@ -167,7 +160,6 @@ describe("month grid accessible names", () => {
     const links = gridLinks(html);
     expect(links).toHaveLength(2);
     const names = links.map((l) => ariaOf(l.attrs));
-    // A removed full-name attribute/text alternative must fail: names required.
     expect(names[0]).not.toBeNull();
     expect(names[1]).not.toBeNull();
     expect(names[0]).not.toBe(names[1]);
@@ -176,19 +168,14 @@ describe("month grid accessible names", () => {
       [b, links[1]!],
     ] as const) {
       const name = ariaOf(link.attrs)!;
-      // Complete title, not the truncated visible label.
       expect(name).toContain(e.title);
       expect(name.length).toBeGreaterThan(link.visible.length);
       expectNameLeadsWithVisible(name, link);
-      // Useful day context follows the title.
       expect(name).toContain(wallTimeHm(e.startsAt, ZONE));
       expect(name).toContain(cardDayLabel(e.startsAt, ZONE));
-      // The host zone identifies the compact clock without changing truncation,
-      // plus the uncapped availability suffix.
       expect(link.visible).toBe(
         `${wallTimeHm(e.startsAt, ZONE)} ${ZONE} ${gridTitle(e.title)} <span data-testid="event-schedule-availability">No seat limit</span>`,
       );
-      // Link target / jump behavior unchanged.
       expect(link.href).toBe(calendarJumpUrl(false, rowKey(e)));
       expect(link.attrs).toContain("data-cal-jump");
     }
@@ -214,7 +201,6 @@ describe("month grid accessible names", () => {
       startsAt: new Date("2030-01-15T20:00:00Z"),
     });
     const html = await renderGrid([uni, evil, d]);
-    // No title is interpreted as markup: raw tags never appear, escaped form does.
     expect(html).not.toContain("<script>alert");
     expect(html).toContain("&lt;script&gt;");
     const links = gridLinks(html);
@@ -226,7 +212,6 @@ describe("month grid accessible names", () => {
     const evilLink = byHref.get(calendarJumpUrl(false, rowKey(evil)))!;
     const evilName = ariaOf(evilLink.attrs)!;
     expectNameLeadsWithVisible(evilName, evilLink);
-    // Escaped punctuation survives as text (decoded form keeps every character).
     expect(evilName).toContain("&quot;");
     expect(evilName).not.toContain("<script>");
     expect(evilName).toContain("quoted");
@@ -256,7 +241,6 @@ describe("month grid accessible names", () => {
       startsAt: febStart,
     });
     const janHtml = await renderGrid([jan]);
-    // The binder patches server HTML verbatim (not executed here), so each month page must carry the names.
     const febState: CalendarState = {
       view: "calendar",
       month: "2030-02",
@@ -293,8 +277,6 @@ describe("month grid accessible names", () => {
       expect(links[0]!.href).toBe(calendarJumpUrl(false, rowKey(e)));
       expect(links[0]!.attrs).toContain("data-cal-jump");
     }
-    // No-JS behavior and geometry: real anchors into the list, one table grid,
-    // day cells keep their dates.
     expect(janHtml).toContain('data-testid="events-calendar-grid"');
     expect(janHtml).toContain(`data-date="${wallDateIso(jan.startsAt, ZONE)}"`);
     expect(febHtml).toContain(`data-date="${wallDateIso(feb.startsAt, ZONE)}"`);
@@ -308,8 +290,6 @@ describe("month grid accessible names", () => {
       title: "NY raid night",
       timezone: "America/New_York",
       startsAt: new Date("2030-01-15T01:00:00Z"),
-      // One NY wall day: multi-day intervals intentionally occupy every
-      // touched day, so the zone-naming assertion needs a same-day end.
       endsAt: new Date("2030-01-15T02:00:00Z"),
     });
     const html = await renderGrid([ny]);

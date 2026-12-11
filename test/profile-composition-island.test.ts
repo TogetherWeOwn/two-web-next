@@ -209,8 +209,6 @@ const GAMES_CASES: BatteryCase[] = [
   },
 ];
 
-// --- Test-local statement of the pinned counting rules and text format ---
-
 const parseGames = (value: string) => {
   const names: string[] = [];
   const overlong: number[] = [];
@@ -288,8 +286,6 @@ describe("battery self-check and server parity (controls: green before the Build
     }
   });
 });
-
-// --- Minimal DOM for the shipped binder (same surface as the lifecycle suites) ---
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -416,7 +412,6 @@ function fixture() {
   const form = Object.assign(node(root, "form", "profile-form"), {
     elements: {} as Record<string, Element>,
   });
-  // Post-Builder SSR order per field: hint, count, then the label.
   const field = (
     key: "bio" | "games_text" | "timezone",
     tag: "textarea" | "input",
@@ -498,8 +493,6 @@ function fixture() {
     Intl,
   });
 
-  // Real input bubbles from the control to the form; dispatch both so the
-  // test holds whatever level the binder listens on.
   const type = (key: "bio" | "games_text" | "timezone", value: string) => {
     form.elements[key]!.value = value;
     form.elements[key]!.dispatch("input");
@@ -507,8 +500,6 @@ function fixture() {
   };
   const cancel = async () => {
     form.dispatch("reset");
-    // User-initiated reset drains microtasks before restoring native defaults.
-    // Do not use flush(): its setImmediate would also let task timers run.
     await Promise.resolve();
     for (const key of ["bio", "games_text", "timezone"])
       form.elements[key]!.value = form.elements[key]!.defaultValue;

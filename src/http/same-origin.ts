@@ -35,7 +35,6 @@ export function isSameOriginAllowed(input: {
     /* Invalid configuration fails closed, never trusts the request host. */
   }
 
-  // Explicit Origin takes precedence; Fetch Metadata is relative to the request host.
   return (
     expected !== undefined &&
     (input.origin !== undefined

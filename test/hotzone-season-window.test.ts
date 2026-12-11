@@ -1,20 +1,3 @@
-// Acceptance (test files only): every admitted `?season=` maps to its literal
-// UTC start-inclusive / end-exclusive window, including years 0000..0099.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Today src/hotzones/season.ts:12-54 builds windows with `Date.UTC(year, …)`,
-// which shifts years 0000..0099 to 1900..1999 (Date.UTC's two-digit-year
-// mapping). The grammar (YYYY, YYYY-MM, YYYY-QN, all/absent, invalid -> null)
-// stays unchanged; only the window arithmetic becomes literal.
-//
-// How this fails before the Builder lands: every 0000..0099 case fails —
-// "0000" starts at 1900-01-01 instead of 0000-01-01, "0099" starts at
-// 1999-01-01, "0099-Q4" ends at 2000-01-01 instead of 0100-01-01 — while the
-// 2026 controls and the invalid-grammar controls stay green. Representation
-// mutants (Date.UTC restored for any early year) fail these tests. Pure
-// date tests only: no DB, no network, no rendering.
 import { describe, expect, it } from "vitest";
 import { inSeasonWindow, parseSeasonParam } from "../src/hotzones/season";
 
@@ -97,7 +80,6 @@ describe("hot-zone season windows (years 0000..0099 stay literal)", () => {
   });
 
   it("keeps year/quarter boundaries exact at both ends of the early range", () => {
-    // 0000-Q4 ends where 0001 begins; 0099-Q4 ends where 0100 begins.
     const q4 = parseSeasonParam("0000-Q4");
     const next = parseSeasonParam("0001");
     if (q4?.kind !== "window" || next?.kind !== "window") throw new Error("expected windows");

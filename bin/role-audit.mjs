@@ -56,7 +56,6 @@ function sourceOptions(args, side) {
   return { file: files.length ? value : undefined, ids: ids.length ? value : undefined };
 }
 
-/** Parse a file as a JSON string array, else newline/comma separated text. */
 export function parseIdFile(raw) {
   const trimmed = raw.trim();
   if (trimmed === "") return [];
@@ -99,8 +98,6 @@ function loadSide({ file, ids }, side) {
     return normalized;
   } catch (err) {
     if (err instanceof InvalidRoleAuditInputError) {
-      // Validation exceptions can quote rejected IDs. Publish only a literal
-      // side-specific refusal, never the exception text or the rejected value.
       throw new ProbeInputError(`${side}_INPUT_INVALID`);
     }
     throw err;
@@ -133,7 +130,6 @@ export async function main(
   let discord;
   let app;
   try {
-    // Refuse ambiguous sources on either side before opening any input file.
     const discordSource = sourceOptions(args, "discord");
     const appSource = sourceOptions(args, "app");
     discord = loadSide(discordSource, "DISCORD");

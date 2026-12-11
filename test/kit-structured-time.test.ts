@@ -61,7 +61,6 @@ export const render = (props) => r(C, { props }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-// Saturday 7 November 2026, 19:30 UTC (GMT in London).
 const START = "2026-11-07T19:30:00.000Z";
 const base: RowTimeInput = { state: "upcoming", startsAt: START, zone: "Europe/London" };
 const lines = (i: RowTimeInput) => {

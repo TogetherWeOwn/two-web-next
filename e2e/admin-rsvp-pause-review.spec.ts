@@ -1,6 +1,3 @@
-// Offline acceptance, automatically discovered by the existing browser journey
-// config. All documents/POST results are intercepted synthetic fixtures. This
-// does not exercise a live database or substitute for server admission tests.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -124,8 +121,6 @@ async function nativeReview(page: Page, surface: Surface, title = SAVED_TARGET) 
   const form = page.locator(`form[action="${pauseActionFor(surface)}"]`);
   await expect(form).toHaveCount(1);
   const review = page.locator("details").filter({ has: form });
-  // Immediate assertion failures, not selector timeouts, prove the baseline
-  // lacks a native review while the positive controls prove rendering works.
   expect(await review.count(), "pause form must be inside its native review").toBe(1);
   const summary = review.locator(":scope > summary");
   await expect(summary).toHaveCount(1);

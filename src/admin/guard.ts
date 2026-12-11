@@ -68,13 +68,9 @@ export async function sessionStoreFor(c: { env: Env }): Promise<SessionStore | n
   const url = databaseUrl(c.env);
   if (!url) return null;
   const sql = postgres(url, databaseOptions) as unknown as Sql;
-  // Same per-request statement bound as the site builder above: a stuck
-  // admin session lookup cancels into databaseUnavailable instead of
-  // wedging the panel.
   return createPostgresSessionStore(withPerRequestStatementBound(sql));
 }
 
-/** No store at all (unit tests without the seam): sessions cannot resolve. */
 export function memoryStoreForTests(): SessionStore {
   return createMemorySessionStore();
 }
@@ -97,11 +93,7 @@ export type AccessDecl = MemberRead;
  */
 export type AdminOverrides = { sessionStore?: SessionStore; db?: import("../db/index").Db };
 
-export function adminGuard(
-  overrides?: AdminOverrides | SessionStore,
-  // A detached endpoint supplies its matched handler as next() and its route template for alerts.
-  detachedReadRoute?: string,
-) {
+export function adminGuard(overrides?: AdminOverrides | SessionStore, detachedReadRoute?: string) {
   return async (
     c: Context<{ Bindings: Env; Variables: { adminActor: Actor; access: AccessDecl } }>,
     next: Next,
@@ -114,7 +106,6 @@ export function adminGuard(
     // bearers are guests too, with zero store reads.
     if (!isValidSessionToken(token)) return bounceToLogin(c);
 
-    // A bare SessionStore keeps working as the single override (guard pins).
     const isStore = (o: unknown): o is SessionStore =>
       typeof o === "object" && o !== null && "get" in o && "create" in o;
     const sessionOverride = isStore(overrides) ? overrides : overrides?.sessionStore;
@@ -127,8 +118,6 @@ export function adminGuard(
     // A bearer with no live row (expired/revoked/rotated) is an expired
     // guest, not a forbidden member: writes recover, reads re-authenticate.
     let expiredGuest = false;
-    // Moderator pages run the tab-sync probe, so an expiry mid-edit raises
-    // two:session-expired and the form island can keep the draft reachable.
     let attachStatus: (() => void) | null = null;
     let rotatedSession: {
       store: SessionStore;
@@ -140,25 +129,16 @@ export function adminGuard(
       if (!resolved) throw new Error("admin needs a session store; refusing to decide without one");
       const tokenHash = await hashToken(token);
       const storedRow = await resolved.get(tokenHash);
-      // Mid-session role recheck before the moderator decision (see the
-      // header): refreshed bits, a signed-in non-moderator, or — when the
-      // row stopped being live during the refresh — an expired guest.
       const row = storedRow
         ? await refreshSessionRoles(resolved, tokenHash, storedRow, roleRecheckConfigFor(c.env))
         : null;
-      // Signed in, not a moderator: 403, not a login loop (TOG-54).
       if (row?.moderator) {
         actor = { id: row.userId, username: row.username };
         actorRow = row;
       } else if (!row) expiredGuest = true;
       if (actor && actorRow && c.req.method === "GET") {
-        // get() also admits short predecessor grace; only a current bearer
-        // has a status key and can rotate. Grace reads never mint or refresh.
         const statusKey = await resolved.statusHash(tokenHash);
         if (statusKey) {
-          // Re-stamp while the row is live, before rendering/audit can cross
-          // its expiry. Every authenticated page view mints a fresh bearer,
-          // mirroring the site's readSession.
           const replacement = newSessionToken();
           const replacementHash = await hashToken(replacement);
           const rotated = await resolved.rotate(tokenHash, {
@@ -183,7 +163,6 @@ export function adminGuard(
             else actor = null;
           } else {
             attachStatus = await prepareAuthStatus(c, resolved, replacementHash, statusKey);
-            // Sign before the dashboard deadline; the post-handler read gates attachment.
             const sessionCookie = await generateSignedCookie(
               SESSION_COOKIE,
               replacement,
@@ -213,8 +192,6 @@ export function adminGuard(
     c.set("adminActor", actor);
 
     if (c.req.method === "GET" || c.req.method === "HEAD") {
-      // Every admin read is observed, including a query added to an existing
-      // non-sensitive screen. Route metadata never supplies the subject keys.
       await memberReadBoundary(
         c,
         () => {

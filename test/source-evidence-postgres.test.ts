@@ -61,7 +61,6 @@ describe.skipIf(!process.env.DATABASE_URL)("evidence-only source reads on dispos
       rowCount: 1,
     });
     expect(typeof selects[0]!.readAt).toBe("string");
-    // The public advice shape still strips identity; evidence never carries it.
     expect(JSON.stringify(selects)).not.toContain("private transport diagnostics");
   });
 

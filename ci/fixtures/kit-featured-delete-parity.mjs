@@ -63,7 +63,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     assert.equal(attr(deleteForm, "method"), "post");
     const cookie = renewedModerator(editor.headers);
 
-    // The direct Kit deletion retires any homepage cache left by earlier fixtures.
     for (const [target, id, native] of [
       [kit, directRow.id, false],
       [kit, nativeRow.id, true],
@@ -200,7 +199,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     }
   } finally {
     try {
-      // Receipts are append-only. The hosted job discards the disposable database.
       await sql`delete from featured_contents where created_by = ${moderatorId}`;
       await sql`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;

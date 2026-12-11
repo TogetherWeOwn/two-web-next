@@ -92,7 +92,6 @@ export async function startLoopbackWorker(
       if (deferHttpReadiness) {
         worker.waitForReadiness = () => (worker.readiness ??= startHttpReadiness());
       } else {
-        // A paired launch may still be binding. Start HTTP alongside it.
         worker.readiness = startHttpReadiness();
       }
       worker.reportPhase = reportPhase;
@@ -136,9 +135,7 @@ async function waitForHttpReady(worker, deadline, signal) {
       lastStatus = `HTTP ${response.status}`;
       await response.body?.cancel();
       if (response.ok && !exited() && !signal?.aborted && Date.now() < deadline) return;
-    } catch {
-      // The bound listener is not serving the readiness request yet.
-    }
+    } catch {}
     const remaining = deadline - Date.now();
     if (remaining > 0) await delay(Math.min(250, remaining), undefined, { signal });
   }

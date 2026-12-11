@@ -14,7 +14,6 @@ import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
-// Rendered as a literal so the planner sees the bound, not a bind parameter.
 const CATALOG_OFFER_LIMIT = sql.raw("100");
 
 export async function catalogDb(env: Env): Promise<Db> {
@@ -30,6 +29,11 @@ type CatalogGameOptions = {
   rankScope?: "global" | "community";
   enqueueHydration?: boolean;
 };
+
+function igdbGameUrl(value: unknown): string | undefined {
+  const { data: slug } = igdbSlug.safeParse(value);
+  return slug ? `https://www.igdb.com/games/${slug}` : undefined;
+}
 
 export async function loadCatalogGame(
   db: Db,
@@ -78,7 +82,6 @@ export async function loadCatalogGame(
   });
   if (!game) return null;
   if (enqueueHydration && game.stale) {
-    // Recheck eligibility in the write so revocation and refresh can race safely.
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
@@ -95,12 +98,12 @@ export async function loadCatalogGame(
       ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + 1`),
     );
   }
-  const { data: providerSlug } = igdbSlug.safeParse(game.details?.igdbSlug);
+  const igdbUrl = igdbGameUrl(game.details?.igdbSlug);
   const steamAppId = game.steam_app_id == null ? null : Number(game.steam_app_id);
   return {
     igdbId: game.igdb_id,
     name: game.name,
-    ...(providerSlug ? { igdbUrl: `https://www.igdb.com/games/${providerSlug}` } : {}),
+    ...(igdbUrl ? { igdbUrl } : {}),
     summary: game.summary && breakSqlVerbs(game.summary),
     coverUrl: cachedIgdbCover(game.cover_url),
     platforms: game.platforms,
@@ -125,14 +128,9 @@ type RelatedGame = { slug: string; name: string };
 
 export const CATALOG_RELATED_SIZE = 6;
 
-// Published games that share the most genres, then a per-page hash order so
-// ties spread links across the catalog instead of favouring the alphabet.
 const relatedCandidate = sql`other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id`;
 const sharedGenres = sql`cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))`;
-// INTERSECT counts a shared NULL, while the GIN-backed overlap operator ignores it.
 const hasNullGenre = sql`EXISTS (SELECT 1 FROM unnest(game.genres) AS genre(value) WHERE value IS NULL)`;
-// The fill runs only when matches contains fewer than six rows. It then
-// contains every positive match, or none when NULLs require exact scoring.
 export const relatedGames = sql`(
   WITH matches AS MATERIALIZED (
     SELECT other.igdb_id, other.slug, other.name, ${sharedGenres} AS score, md5(game.slug || '/' || other.slug) AS tie
@@ -176,7 +174,6 @@ type Offer = CardOffer & {
 
 function offerLink(offer: CardOffer) {
   const href = affiliateProductUrl(offer.product_url, offer, offer.affiliate_url);
-  // Any configured affiliate method is disclosed and routed as sponsored.
   const sponsored = offer.storeKey === HUMBLE_STORE_KEY || offer.linkMethod !== "none";
   return href ? { href, sponsored } : null;
 }
@@ -190,7 +187,6 @@ const currentOffer = sql`d.observed_at <= now() AND d.valid_until > now()
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
     OR s.link_method = 'network_template')`;
 
-// An offer from game_deals d and store_affiliate_configs s that the site may show now.
 export const liveOffer = sql`${liveStore} AND ${currentOffer}`;
 
 const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
@@ -221,8 +217,6 @@ function offerQuery(
 }
 
 function hubOfferQuery(filter: ReturnType<typeof sql>) {
-  // An offer past a store's first 100 already has 100 offers ahead of it in
-  // the interleave. Apply the same eligibility and ordering before both limits.
   return sql`
     SELECT offer.*
     FROM store_affiliate_configs s
@@ -238,8 +232,6 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
     LIMIT ${CATALOG_OFFER_LIMIT}`;
 }
 
-// Apply currency after the detail page's cap so the card can only advertise
-// an offer its destination can show.
 export function gameCardOffers(gameId: ReturnType<typeof sql>) {
   return sql`(SELECT json_agg(offer)
     FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, undefined, cardOfferFields)}) offer WHERE currency = 'USD')`;
@@ -287,7 +279,6 @@ function renderOffer(offer: Offer) {
   ];
 }
 
-/** Store landing pages under /deals?store=<slug>; only stores the launch seed enables. */
 export const DEAL_STORES = {
   humble: { key: HUMBLE_STORE_KEY, name: "Humble Bundle" },
   steam: { key: "steam", name: "Steam" },
@@ -323,7 +314,6 @@ export async function loadCatalogStoreDeals(db: Db) {
     stores.map(([, { key }]) => sql`(${key}::text)`),
     sql`, `,
   );
-  // Give each store the same ordered candidate limit as its public page.
   const rows = await db.execute<Offer>(sql`
     SELECT offer.* FROM (VALUES ${keys}) AS stores(key)
     CROSS JOIN LATERAL (${storeDealsQuery(sql`stores.key`)}) offer
@@ -341,7 +331,6 @@ export async function loadSponsoredDeal(db: Db, id: string) {
   return link?.sponsored ? { href: link.href, slug: offer.slug, store: offer.storeKey } : null;
 }
 
-/** `regularPrice` and `percentOff` are set only when a Game Data API quote shows a sale. */
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number] & {
   regularPrice?: string | null;
   percentOff?: number | null;
@@ -354,6 +343,34 @@ export async function publishedGameTitle(db: Db, slug: string): Promise<string |
     sql`SELECT name FROM games WHERE slug = ${slug} AND ${publishedGames}`,
   );
   return game?.name ?? null;
+}
+
+export async function readCatalogGameFacts(db: Db, slug: string) {
+  const [game] = await db.execute<{
+    name: string;
+    summary: string | null;
+    platforms: string[];
+    genres: string[];
+    release_date: string | null;
+    developers: GameDetails["developers"] | null;
+    publishers: GameDetails["publishers"] | null;
+    igdb_slug: unknown;
+  }>(sql`
+    SELECT name, summary, platforms, genres, release_date::text,
+      details->'developers' AS developers, details->'publishers' AS publishers,
+      details->'igdbSlug' AS igdb_slug
+    FROM games WHERE slug = ${slug} AND ${publishedGames}`);
+  if (!game?.name) return null;
+  return {
+    name: game.name,
+    summary: game.summary && breakSqlVerbs(game.summary),
+    platforms: game.platforms,
+    genres: game.genres,
+    releaseDate: game.release_date,
+    developers: game.developers ?? [],
+    publishers: game.publishers ?? [],
+    igdbUrl: igdbGameUrl(game.igdb_slug),
+  };
 }
 
 export async function countCatalogGames(db: Db) {

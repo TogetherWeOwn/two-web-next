@@ -161,7 +161,6 @@ describe("admin table query state (no DB)", () => {
       roster_order: "desc",
     });
     expect(url.hash).toBe("#rsvp-roster");
-    // Page 1 stays bare; later pages keep every filter and the roster anchor.
     const paged = new URL(rosterUrl("event", { ...roster, page: 2 }, { page: 3 }), env.APP_URL);
     expect(Object.fromEntries(paged.searchParams)).toEqual({
       roster_q: injection,
@@ -186,7 +185,6 @@ describe("admin table query state (no DB)", () => {
   it("bounds the roster read with a filtered count plus a LIMIT/OFFSET page", async () => {
     const statements: string[] = [];
     const db = drizzle.mock() as unknown as Db;
-    // Real builders and SQL text; only returned rows are fixtures.
     const session = (
       db as unknown as {
         session: {
@@ -309,7 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         const html = await request(`/featured?published=${published}&q=NIGHT`);
         expect(featuredIds(html).sort()).toEqual(expected.map((r) => r.id).sort());
-        expect(await logs()).toEqual([]); // Featured IDs are resources, not member keys.
+        expect(await logs()).toEqual([]);
         expect(html).toContain(`value="${published}" selected`);
         expect(html).toContain('name="q" type="search" value="NIGHT"');
       },
@@ -349,7 +347,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await fixture.db.select().from(users)).toEqual([]);
       const empty = await request("/featured?q=absent");
       expect(empty).toContain('colspan="5" data-testid="featured-empty"');
-      expect(await logs()).toEqual([]); // All featured projections are classified non-sensitive.
+      expect(await logs()).toEqual([]);
     });
 
     it("NUL in featured, roster and join filters reads as absent, not a 500", async () => {
@@ -487,7 +485,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             `/events/01K00000000000000000000011?roster_sort=${sort}&roster_order=${order}`,
           );
           const names = expected.map((r) => r.username ?? "Unknown member");
-          // Table cell positions, not form values/encoded query strings.
           const positions = names.map((name) =>
             html.indexOf(`<td>${name.replaceAll("&", "&amp;").replaceAll("'", "&#39;")}</td>`),
           );
@@ -514,7 +511,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           eventId: event!.id,
           userId: String(base + BigInt(i)),
           status: i % 2 === 0 ? "going" : "maybe",
-          // Pairs share an instant so the userId tie-break decides within them.
           updatedAt: new Date(at + Math.floor(i / 2) * 60_000),
         })),
       );
@@ -543,8 +539,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(first.rows).toHaveLength(100);
       expect(second.rows).toHaveLength(100);
       expect(third.rows).toHaveLength(50);
-      // Deterministic newest-first order with the userId tie-break, stable
-      // across the page seams.
       const base = 100000000000020000n;
       const expected = Array.from({ length: 250 }, (_, i) => ({
         tick: Math.floor(i / 2),
@@ -575,7 +569,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const prev = new URL(link(three, "prev")!, env.APP_URL);
       expect(prev.searchParams.get("roster_page")).toBe("2");
       expect(prev.hash).toBe("#rsvp-roster");
-      // One audit row per rendered page; the count query logs no subjects.
       expect((await logs()).map((r) => r.subjectUserIds.length)).toEqual([100, 100, 50]);
       expect((await logs()).every((r) => r.route === "admin.events.edit")).toBe(true);
     });
@@ -681,7 +674,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(html).toContain(
         '<form method="get" action="/admin/events/01K00000000000000000000011#rsvp-roster" class="filters">',
       );
-      expect(html.match(/data-event-editor/g)).toHaveLength(1); // Only Save bypasses the dirty guard.
+      expect(html.match(/data-event-editor/g)).toHaveLength(1);
     });
 
     it.each(["invalid", "1"])(
@@ -690,7 +683,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await seedRoster();
         const clean = await request("/events/01K00000000000000000000011");
         expect(clean).not.toContain("data-event-draft");
-        // The token the guarded edit page just rendered; a refused save leaves the row alone.
         const tag = clean.match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
         const saved_baseline = tag?.match(/\bvalue="([0-9a-f]{64})"/)?.[1];
         expect(saved_baseline, "edit page carries a saved_baseline token").toBeDefined();
@@ -725,7 +717,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         )!;
         expect(persisted.title).toBe("roster");
         expect(persisted.capacity).toBeNull();
-        // Run the actual island with the error page's dirty marker and returned fields.
         const b = eventEditorBrowser({
           draft: html.includes('data-event-draft=""'),
           initial: fields,
@@ -855,7 +846,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         page: "1",
       });
       const access = await logs();
-      expect(access).toHaveLength(2); // One real row per request, not per member.
+      expect(access).toHaveLength(2);
       expect(access[0]!.subjectUserIds).toEqual(
         ordered
           .slice(0, JOIN_ATTEMPT_PAGE_SIZE + 1)
@@ -870,7 +861,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
       expect(access[0]!.subjectCount).toBe(JOIN_ATTEMPT_PAGE_SIZE + 1);
       expect(access[0]!.subjectUserIds).toContain(ordered[JOIN_ATTEMPT_PAGE_SIZE]!.discordId);
-      expect(first).not.toContain(ordered[JOIN_ATTEMPT_PAGE_SIZE]!.discordId); // Retrieved but not rendered.
+      expect(first).not.toContain(ordered[JOIN_ATTEMPT_PAGE_SIZE]!.discordId);
       expect(access.every((r) => r.route === "admin.join-attempts.index")).toBe(true);
       expect(await fixture.db.select().from(joinAttempts)).toHaveLength(JOIN_ATTEMPT_PAGE_SIZE + 5);
     });

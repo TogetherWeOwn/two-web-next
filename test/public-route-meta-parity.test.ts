@@ -3,13 +3,6 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /members/:user
 // route-inventory: GET /profile
-//
-// Cutover parity net: every public route emits its declared head contract —
-// <title>, meta description, OG/Twitter tags and canonical URL — from local
-// fixtures only (pg-proxy + memory sessions, no network, no staging/prod DB).
-// The 404 is the deliberate exception: error shells carry no share tags, so
-// the test pins their absence (an error URL must never present as a
-// shareable duplicate) alongside the noindex.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -24,7 +17,6 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-// Allowlisted synthetic fixture ULID only (see .gitleaks.toml).
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const ALICE = "100000000000000001";
 const BOB = "100000000000000002";
@@ -92,7 +84,6 @@ function publicHarness() {
     if (sql.includes('from "featured_contents"')) return { rows: [] };
     if (sql.startsWith('insert into "member_data_access_logs"')) return { rows: [] };
     if (sql.includes('from "events"')) {
-      // Neighbor/related selects narrow by id; the fixture has no siblings.
       if (sql.includes("<>")) return { rows: [] };
       if (sql.includes('"event_key" =')) {
         const list = params as unknown[];
@@ -109,8 +100,6 @@ function publicHarness() {
     }
     throw new Error(`Unexpected public-route-meta fixture query: ${sql}`);
   });
-  // pg-proxy has no transactions; the home/featured reads run them, so keep
-  // those reads local the same way the sitemap-meta harness does.
   Object.assign(db, {
     transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db as unknown as Db),
   });
@@ -189,9 +178,6 @@ async function memberCookie(
   ).split(";")[0]!;
 }
 
-// The full indexable head contract: one title, one description, one
-// self-pointing canonical mirrored by og:url, the OG/Twitter set, and no
-// robots tag (indexable pages) or exactly the declared one (noindexed pages).
 function expectHead(
   html: string,
   expected: { canonical: string; title: string; description: string; robots?: string },

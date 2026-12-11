@@ -24,7 +24,6 @@ export const test = base.extend<{ networkIsolation: void; cachePreservingNetwork
         expect(proxy).toBeUndefined();
         expect(httpCredentials).toBeUndefined();
         expect(clientCertificates).toBeUndefined();
-        // A listening proxy could forward traffic; a timeout is not proof of refusal.
         const proxyRefused = await new Promise<boolean>((resolve) => {
           const socket = connect({ host: "127.0.0.1", port: 9 });
           socket.setTimeout(1000);

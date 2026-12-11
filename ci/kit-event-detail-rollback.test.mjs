@@ -54,7 +54,6 @@ async function fixture(t) {
       child: {
         kill(signal) {
           signals.push([name, signal]);
-          // Acknowledging SIGTERM leaves the child alive until its close event.
           void setImmediate().then(() => {
             phasesAtClose.push([name, phases(name).at(-1)]);
             worker.stopped = true;

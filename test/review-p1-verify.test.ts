@@ -101,8 +101,6 @@ describe.skipIf(!hasDb)("P1-2: every accepted jobId keeps its row (real SQL)", (
   });
 });
 
-// Offline fixture: no DATABASE_URL, no driver, no network. This is the P1
-// refusal coverage that `check:offline` exercises.
 describe("P1-3: exhausted throws ack, nonterminal throws retry", () => {
   it("attempt-6 throw: failed() + ack, no retry, lock freed", async () => {
     const bot = {
@@ -175,27 +173,13 @@ describe("P1-3: exhausted throws ack, nonterminal throws retry", () => {
 
 describe.skipIf(!hasDb)("P1-1: wedged ledger SQL cannot stall ack (isolated connection)", () => {
   it("terminal path completes while the real ledger UPDATE is row-lock-blocked", async () => {
-    // Real row-lock contention on a temporary table: the blocker transaction
-    // holds a FOR UPDATE lock on the ledger row; the real pgQueueLedger
-    // UPDATE then waits on it. The worker isolates ledger I/O on its own
-    // connection (the handleQueue wiring below), so the wedged statement
-    // holds only the ledger client while the handler, unique lock and ack
-    // proceed. Ack must land before the lock is released.
     const mk = () => postgres(URL, { max: 1 });
     const blocker = mk();
     const mainSql = mk();
     const ledgerSql = mk();
-    // Run-owned scratch table: created in this proof, dropped at the end, so
-    // the caller's tables are never touched (TOG-9895 review: the suite must
-    // not write caller-visible tables at all). The name is unique per run.
     const scratch = `scratch_iso_${crypto.randomUUID().replaceAll("-", "")}`;
     try {
       const one = crypto.randomUUID();
-      // Row-lock contention: the blocker transaction holds FOR UPDATE on the
-      // scratch row; the ledger client's UPDATE then waits on it. The worker
-      // isolates ledger I/O on its own connection, so the wedged statement
-      // holds only the ledger client while the handler, unique lock and ack
-      // proceed. Ack must land before the lock is released.
       await mainSql.unsafe(`create table "${scratch}" (id int primary key, v int)`);
       await mainSql.unsafe(`insert into "${scratch}" values (1, 0)`);
       await blocker`begin`;
@@ -239,16 +223,6 @@ describe.skipIf(!hasDb)(
   "P1-1b: the producer-side ledger no longer shares a pool with the consumer lock",
   () => {
     it("a wedged reserved() cannot hold lock.release hostage (separate clients)", async () => {
-      // Supersedes the old shared-pool regression guard. Two changes made the
-      // old assertion obsolete: (a) the worker isolates ledger I/O on its own
-      // connection (handleQueue), and (b) lock cleanup is bounded best-effort
-      // (releaseLock, 2s) — so even a wedged `reserved` no longer stalls the
-      // terminal ack path. This proof pins the new posture: with the ledger
-      // wedged on a real row lock, the consumer still acks promptly while the
-      // release goes through its own client.
-      //
-      // Run-owned scratch table: created in this proof, dropped at the end, so
-      // the caller's tables are never touched. The name is unique per run.
       const mainSql = postgres(URL, { max: 1 });
       const blocker = postgres(URL, { max: 1 });
       const scratch = `scratch_iso2_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -271,10 +245,6 @@ describe.skipIf(!hasDb)(
         };
         const lock: UniqueLock = {
           acquire: async () => leaseToken,
-          // Own client: the row lock is held by `blocker`, not by this
-          // session — but `blocker` holds FOR UPDATE on the same row, so this
-          // UPDATE also waits. The point stands: the bounded ledger (2s)
-          // expires first and ack lands before the 8s race ends.
           release: async () => {
             await releaseSql.unsafe(`update "${scratch}" set v = v + 1 where id = 1`);
             released = true;
@@ -295,18 +265,11 @@ describe.skipIf(!hasDb)(
           done.then(() => "done"),
           new Promise((r) => setTimeout(() => r("timeout"), 8000)),
         ]);
-        // Bounded ledger (2s) and bounded lock cleanup (2s) both expire while
-        // the row lock is held, so the handler runs and the terminal ack lands
-        // promptly — the wedged statements hold only their own clients.
-        // `released` stays false until the blocker rolls back (both UPDATEs
-        // wait on the same row lock); clearing it must never gate the ack.
         expect(winner).toBe("done");
         expect(m.acked).toBe(true);
         expect(released).toBe(false);
         await blocker`rollback`;
         await done;
-        // `done` already settled via the 2s bounded path, so it cannot wait for
-        // the orphaned release UPDATE: poll until the unblocked statement lands.
         const deadline = Date.now() + 5000;
         while (!released && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
         expect(released).toBe(true);

@@ -47,7 +47,6 @@ const eventFor = (path: string, routeId: string): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: routeId } };
 };
 
-// The override tracks the shipped declaration; only the manifest slice differs.
 const manifestFor = (path: string) => {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === path);
   if (!shipped) throw new Error(`shipped GET ${path} manifest entry missing`);

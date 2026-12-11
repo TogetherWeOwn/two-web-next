@@ -40,7 +40,7 @@ import { runInternalActionDrill } from "../src/probes/internal-action-drill";
 // Discord or external network is ever contacted.
 
 const FIXED_NOW = () => new Date("2026-10-01T00:00:00.000Z");
-const OVERLONG = "k".repeat(65); // one past the 64-character key cap
+const OVERLONG = "k".repeat(65);
 const AT_CAP = "k".repeat(64);
 
 const ROLE_OK: RoleAssignResult = { ok: true, requestId: "r1", outcome: "assigned" };
@@ -63,10 +63,6 @@ const VALID_DRILL = {
   roleKey: VALID_SMOKE.roleKey,
   channelKey: VALID_SMOKE.channelKey,
 };
-
-// ---------------------------------------------------------------------------
-// Orchestration preflight: runBotSmoke
-// ---------------------------------------------------------------------------
 
 function countingSmokeClient() {
   const calls: string[] = [];
@@ -171,10 +167,6 @@ describe("runBotSmoke valid modes (controls)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Orchestration preflight: runInternalActionDrill
-// ---------------------------------------------------------------------------
-
 function countingDrillBot() {
   const calls: string[] = [];
   const announcementKeys: string[] = [];
@@ -232,13 +224,7 @@ describe("runInternalActionDrill preflights every input before dispatch or handl
   });
 });
 
-// ---------------------------------------------------------------------------
-// CLI argument strictness (subprocess, synthetic configuration only)
-// ---------------------------------------------------------------------------
-
 const SECRET = "fixture-only-secret-value";
-// A closed loopback port: if a parser still lets a run through, its first
-// fetch is refused instantly on loopback. Nothing leaves this machine.
 const CLOSED_LOOPBACK_BOT = "http://127.0.0.1:1";
 const BASE_ENV: Record<string, string> = {
   BOT_ENDPOINT_URL: CLOSED_LOOPBACK_BOT,
@@ -273,8 +259,6 @@ function runCli(
   }
 }
 
-// A parser refusal is exit 2 with bounded usage, before any check runs or
-// any fetch is attempted: no check report, no failure summary, no secret.
 function expectUsageRefusal(r: { code: number; out: string }): void {
   expect(r.code).toBe(2);
   expect(r.out).toMatch(/usage/i);

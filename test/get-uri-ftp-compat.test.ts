@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 const fixture = fileURLToPath(new URL("./helpers/get-uri-ftp-fixture.mjs", import.meta.url).href);
 const root = fileURLToPath(new URL("..", import.meta.url).href);
 
-// Exercise both actual consumers, including the metadata fallback and download.
 describe("get-uri FTP compatibility with the basic-ftp override", () => {
   for (const chain of ["lhci", "browser-helper"]) {
     for (const scenario of ["mdtm", "list-fallback"]) {

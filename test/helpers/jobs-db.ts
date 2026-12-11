@@ -1,9 +1,8 @@
 import postgres from "postgres";
 import { createMemberDataFixture, testDatabaseUrl } from "./member-data-db";
 
-/** Canonical, schema-owned migrations with an unmodified raw-SQL job pool. */
 export async function createJobsFixture(raw: string, opts: { max?: number } = {}) {
-  const url = testDatabaseUrl(raw); // Refuse before any driver construction.
+  const url = testDatabaseUrl(raw);
   const fixture = await createMemberDataFixture(url.href);
   let client: postgres.Sql | undefined;
   try {

@@ -58,7 +58,6 @@ export function registerProfileParticipationBrowserCases() {
         const request = route.request();
         const url = new URL(request.url());
         if (url.origin !== ORIGIN) {
-          // Fonts and CDN images are not part of the navigation contract.
           if (request.resourceType() === "fetch" || request.resourceType() === "xhr")
             external.push(url.pathname);
           await route.abort();
@@ -73,7 +72,6 @@ export function registerProfileParticipationBrowserCases() {
           return;
         }
         if (url.pathname === "/events") {
-          // Terminal navigation witness only, not a substitute Events renderer.
           await route.fulfill({
             contentType: "text/html",
             body: "<main><h1>Events destination fixture</h1></main>",
@@ -94,7 +92,6 @@ export function registerProfileParticipationBrowserCases() {
           writes.push({ method: request.method(), status: response.status });
         let body = await response.text();
         if (response.headers.get("content-type")?.includes("text/html")) {
-          // Model five seconds of editing, without sleeping or changing the trap.
           body = body.replace(
             /(name="formOpenedAt" value=")[^"]+/,
             `$1${FIXED_NOW.getTime() - 5000}`,

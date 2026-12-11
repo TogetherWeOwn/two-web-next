@@ -36,8 +36,6 @@ async function isolatedPage(browser: Browser, target: (typeof targets)[number], 
   return context;
 }
 
-// Resize the rendered response rather than reloading: callback state and the
-// confirmation are both single-use. The artifact names name the actual renderer.
 async function captureJoin(page: Page, state: string) {
   for (const { name, size } of PARITY_VIEWPORTS) {
     await page.setViewportSize(size);

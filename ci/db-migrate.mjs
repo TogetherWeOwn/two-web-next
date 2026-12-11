@@ -49,10 +49,6 @@ const refuse = (message) => {
 };
 
 export function migrationConfig(env, { testDatabase = false } = {}) {
-  // Single admission source: the contract owner is assertMigrationAdmission
-  // (ci/migration-admission.mjs). Re-throw as MigrationError so CLI masking
-  // in safeMigrationError keeps the specific operator-facing message.
-  // Gate before URL parsing, driver construction, or any database work.
   try {
     assertMigrationAdmission(env);
   } catch (error) {
@@ -202,7 +198,6 @@ function pendingAfterPrefix(applied, migrations) {
   return migrations.slice(applied.length);
 }
 
-// The readiness installer calls this under the web migration and ledger locks.
 export async function assertMigrationPrefix(client, tag) {
   const migrations = journal();
   const rows = await client`select hash, created_at from drizzle.__drizzle_migrations

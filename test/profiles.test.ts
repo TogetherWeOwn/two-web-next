@@ -112,7 +112,6 @@ function harness(
     store,
     accessLog: async (e) => {
       if (opts.logDown) throw new Error("log down");
-      // Same attribution rule as the real recorder: viewer is never a subject, empty writes nothing.
       const subjects = [...new Set(e.subjectUserIds.filter((s) => s !== e.viewerUserId))];
       if (subjects.length === 0) return false;
       log.push({ ...e, subjectUserIds: subjects });
@@ -204,7 +203,6 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(html).not.toContain("<b>x</b>");
     expect(html).toContain('name="robots" content="noindex, nofollow"');
-    // Not the owner: no edit form.
     expect(html).not.toContain("Edit your profile");
   });
 
@@ -224,7 +222,6 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
         env,
       )
     ).text();
-    // The only difference is the header shortcut; the member data is identical.
     const adminLink =
       '<a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>';
     expect(asMember).not.toContain("/admin");
@@ -792,7 +789,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     const html = await again.text();
     expect(html).toContain("bob writes");
     expect(html).toContain("Quake");
-    // A second save is an update, not a duplicate row.
     await app.request(
       `/members/${BOB.userId}`,
       {

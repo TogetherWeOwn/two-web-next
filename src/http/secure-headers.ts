@@ -31,16 +31,12 @@ function carriesCredentialUrl(path: string, search: string): boolean {
   let decoded = path;
   try {
     decoded = decodeURIComponent(path);
-  } catch {
-    // A malformed escape still gets the raw-path check below.
-  }
+  } catch {}
   for (const candidate of [path, decoded])
     if (CREDENTIAL_URL_PATHS.has(candidate.replace(/\/+$/, "").toLowerCase())) return true;
   const params = new URLSearchParams(search);
   for (const key of params.keys())
     if (CREDENTIAL_QUERY_KEYS.has(key) || key.startsWith("openid.")) return true;
-  // A return destination (`/auth/recover?next=/profile?steam_notice=…`) can
-  // nest a credential URL one level down.
   const next = params.get("next");
   if (next?.includes("?")) return carriesCredentialUrl("/", next.slice(next.indexOf("?")));
   return false;
@@ -54,7 +50,6 @@ export function referrerPolicyFor(path: string, search = ""): string {
     : SECURITY_HEADERS["Referrer-Policy"]!;
 }
 
-// Only the homepage and content leaves inline the critical CSS bundle.
 const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([
   "/",
   "/about",

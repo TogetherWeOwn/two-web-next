@@ -209,7 +209,6 @@ describe("faq shared content source", () => {
     expect(hrefs.filter((href) => href.startsWith("/games") || href.startsWith("/deals"))).toEqual(
       [],
     );
-    // A gated route written into the answer text would be crawlable too.
     const answers = FAQS.flatMap((group) => group.items).map(([, answer]) => answer);
     expect(answers.filter((answer) => /\/(?:games|deals)\b/.test(answer))).toEqual([]);
   });
@@ -289,7 +288,6 @@ describe("Kit /faq parity with Hono", () => {
     expect(html.match(/<div class="card">/g)).toHaveLength(QUESTION_COUNT);
     expect(html).toContain('data-testid="faq-join"');
     expect(html).toContain('href="/join"');
-    // Community-information nav: exactly the FAQ link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/faq" aria-current="page">FAQ</a>');
     expect(html).not.toContain('href="/about" aria-current');
@@ -338,9 +336,6 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toContain('rel="stylesheet"');
     expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
     expect(html).toContain('<body class="base-theme content-theme">');
-    // The content shell must not lean on the stripped layout stylesheet:
-    // no Tailwind utilities in the served class attributes (the leaf block
-    // owns every styled element). Re-adding one stays green nowhere else.
     expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
   });
 
@@ -351,19 +346,10 @@ describe("Kit /faq parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
-    // Comments describe the no-session/no-database contract in prose, so the
-    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
-    // The load takes only setHeaders: a second destructured property
-    // (cookies, locals, request, parent) would be a session/cookie read even
-    // under a name the token list above does not know.
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // The stamp is the only config-driven behavior besides the canonical:
-    // dropping FAQ_LAST_REVIEWED (or APP_URL) must fail this pin rather than
-    // silently hide the date.
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });
