@@ -110,7 +110,6 @@ function bucketOfStart(groups: TeaserGroup[], startsAt: Date): TeaserGroupKey {
   return hit.key;
 }
 
-/** Sealed rows prove the helper buckets from startsAt/timezone alone. */
 function sealedRow(startsAt: Date, timezone: string, title: string): TeaserInputRow {
   const target: TeaserInputRow = { startsAt, timezone, title };
   return new Proxy(target, {
@@ -210,7 +209,6 @@ describe("teaser grouping helper acceptance", () => {
   });
 
   it("follows the wall calendar across DST transitions, not hour counts", () => {
-    // Spring forward (US Eastern 2030-03-10): 23 hours apart, adjacent days.
     const springNow = new Date("2030-03-09T17:00:00Z");
     const springRow = new Date("2030-03-10T16:00:00Z");
     expect(zoneOffsetMinutes(springNow, "America/New_York")).toBe(-300);
@@ -221,7 +219,6 @@ describe("teaser grouping helper acceptance", () => {
       springNow,
     );
     expect(bucketOf(spring, "spring")).toBe("this-week");
-    // Fall back (US Eastern 2030-11-03): 24 hours apart, the same wall day.
     const fallNow = new Date("2030-11-03T04:30:00Z");
     const fallRow = new Date("2030-11-04T04:30:00Z");
     expect(zoneOffsetMinutes(fallNow, "America/New_York")).toBe(-240);

@@ -1,17 +1,3 @@
-// Cleanup-rejection pin: supplementary proof that response-body cleanup
-// rejection cannot surface as an unhandled rejection.
-//
-// Why plain functions: `vi.fn(async () => { throw ... })` records settled
-// results by attaching its own `.then` to the returned promise, so the
-// rejection is always handled and an `unhandledRejection` assertion can
-// never fail. A rejecting `cancel()` built from a plain function with
-// separately recorded calls leaves the rejection unhandled unless
-// `cleanupResponse` (tail/worker.ts) attaches its own noop handler. Removing
-// that handler makes the ordinary and scheduled cleanup tests fail. Removing
-// `withDeliveryDeadline`'s explicit noop handler alone does not: its
-// `Promise.race` already attaches a rejection handler to the work promise.
-// The acceptance-owned file is intentionally untouched; this implementation-
-// owned file pins C3/D5 with mutant-killing proof.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeliveryMute, createTailWorker } from "../tail/worker";
 

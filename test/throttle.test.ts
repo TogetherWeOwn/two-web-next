@@ -1,5 +1,3 @@
-// N5 (TOG-9897): human-route throttles + the every-POST-throttled audit
-// (ports TOG-8709: a new mutating route that ships without a throttle fails CI).
 import { describe, expect, it } from "vitest";
 import rawApp from "../src/index";
 import app from "./app";
@@ -10,8 +8,6 @@ import { Hono } from "hono";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-// Mutating routes that are deliberately not on the shared middleware, each with
-// the reason its own limiter stands in. Adding an entry needs a reviewer's nod.
 const EXEMPT: Record<string, string> = {
   "POST /csp-reports":
     "database-free funnel sink; flood control in the handler (204 during a DB outage)",
@@ -88,8 +84,6 @@ function fakeStore() {
   (
     sql as unknown as { begin: (run: (tx: unknown) => Promise<unknown>) => Promise<unknown> }
   ).begin = (run) => run(sql);
-  // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before the
-  // advisory lock (as in test/join.test.ts); the double passes it through.
   (sql as unknown as { unsafe: (q: string) => Promise<unknown> }).unsafe = async () => [];
   return { sql, hits };
 }
@@ -155,7 +149,6 @@ describe("budgets on the legacy paths", () => {
   it("logout: 30 then 429; qa login: 10 then 429", async () => {
     const { sql } = fakeStore();
     const e = {
-      // Enable the QA environment gate in-process; no staging HTTP/DB.
       APP_URL: "https://next.togetherweown.com",
       QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
       SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
@@ -164,9 +157,6 @@ describe("budgets on the legacy paths", () => {
     const json = { method: "POST", headers: { origin: e.APP_URL, accept: "application/json" } };
     for (let i = 0; i < 30; i++) expect((await app.request("/logout", json, e)).status).toBe(303);
     expect((await app.request("/logout", json, e)).status).toBe(429);
-    // Only gated QA logins spend the shared qa-login bucket (S4): the pin
-    // uses a valid identity + token, and an unauthenticated probe stays a 404
-    // even once the bucket is exhausted.
     const qa = {
       method: "POST",
       headers: {

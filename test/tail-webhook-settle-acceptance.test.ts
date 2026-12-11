@@ -25,9 +25,7 @@ import { DeliveryMute, createTailWorker } from "../tail/worker";
 
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
-// One webhook attempt must settle well within 30 s of fake time (budget 5 s).
 const ATTEMPT_BOUND_MS = 30_000;
-// A scheduled synthetic run also waits out the 10 s probe retry delay.
 const SCHEDULED_BOUND_MS = 45_000;
 
 const requestAlert = {
@@ -65,9 +63,6 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-// Track settlement without awaiting a promise that a defective
-// implementation would leave pending forever: failures must fail fast
-// (on the tracked assertion), not hang on the test timeout.
 function tracked(promise: Promise<unknown>) {
   const state = { settled: false };
   void promise.then(
@@ -81,14 +76,6 @@ function tracked(promise: Promise<unknown>) {
   return state;
 }
 
-// Drive a run to settlement within a fake-time bound. Real async work
-// (alert parsing uses subtle crypto, whose threadpool time varies with
-// host load) must first reach the attempt — signalled by a pending fake
-// timer (a settlement deadline, or the injected retry sleep) — before
-// the fake-time budget starts counting; counting it during parsing
-// would make the bound flaky on a loaded runner. Then advance the fake
-// clock in chunks, interleaved with real progress, until the caller
-// settles or the bound is spent.
 async function driveUntilSettled(state: { settled: boolean }, budgetMs: number): Promise<void> {
   for (let i = 0; i < 2000 && !state.settled && vi.getTimerCount() === 0; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -109,10 +96,6 @@ async function driveUntilSettled(state: { settled: boolean }, budgetMs: number):
 
 type CancelMode = "resolve" | "reject" | "never";
 
-// A minimal Response stand-in exposing exactly what delivery reads
-// (ok/status/headers/body.cancel), with cancel's behavior under test
-// control. The rejection deliberately names the secret: it must never
-// reach a payload, a receipt, or an unhandled rejection.
 function fakeResponse(status: number, cancelMode: CancelMode) {
   const cancel = vi.fn(async () => {
     if (cancelMode === "never") return new Promise<void>(() => {});
@@ -134,8 +117,6 @@ function makeWorker(send: ReturnType<typeof vi.fn>) {
     sink,
     mute: new DeliveryMute(() => t0),
     now: () => t0,
-    // Route every implementation wait through the fake timer queue so
-    // advancing fake time controls each deadline mechanism equally.
     sleep: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   const receipts = () => sink.mock.calls.map(([line]) => JSON.parse(line as string));
@@ -207,8 +188,6 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
     expect(receipts()).toMatchObject([
       { event: "error.alert", delivery: "ops.alert.delivery_failed" },
     ]);
-    // The timed-out attempt freed the pending reservation: the same
-    // fingerprint pages again, and this time succeeds.
     const second = worker.tail([alertTrace()], env);
     const secondState = tracked(second);
     await driveUntilSettled(secondState, ATTEMPT_BOUND_MS);
@@ -221,7 +200,6 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
   it("a late send settlement after the deadline cannot flip the verdict, mute the fingerprint, or leak an unhandled rejection", async () => {
     const { unhandled, stop } = watchUnhandled();
     try {
-      // Late resolution with a 2xx: the attempt already counted as failed.
       const lateOk = deferred<Response>();
       let okCall = 0;
       const sendOk = vi.fn(async () => {
@@ -241,11 +219,9 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
       await driveUntilSettled(retryState, ATTEMPT_BOUND_MS);
       expect(retryState.settled).toBe(true);
       await retry;
-      // The late 2xx did not mute: a fresh attempt was made and delivered.
       expect(first.posts()).toHaveLength(2);
       expect(first.receipts()[1]).toMatchObject({ delivery: "ops.alert.delivered" });
 
-      // Late rejection naming the secret: swallowed and never logged.
       const lateErr = deferred<Response>();
       const sendErr = vi.fn(async () => lateErr.promise);
       const second = makeWorker(sendErr);
@@ -276,17 +252,15 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
       await driveUntilSettled(firstState, ATTEMPT_BOUND_MS);
       expect(firstState.settled).toBe(true);
       await first;
-      expect(cancel).toHaveBeenCalled(); // Cleanup is attempted…
-      expect(receipts()).toMatchObject([
-        { event: "error.alert", delivery: "ops.alert.delivered" }, // …but cannot override the 2xx.
-      ]);
+      expect(cancel).toHaveBeenCalled();
+      expect(receipts()).toMatchObject([{ event: "error.alert", delivery: "ops.alert.delivered" }]);
       expect(JSON.stringify(sink.mock.calls)).not.toMatch(/test-only-token|never-send/);
       const second = worker.tail([alertTrace()], env);
       const secondState = tracked(second);
       await driveUntilSettled(secondState, ATTEMPT_BOUND_MS);
       expect(secondState.settled).toBe(true);
       await second;
-      expect(posts()).toHaveLength(1); // Delivered means muted.
+      expect(posts()).toHaveLength(1);
       for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r));
       expect(unhandled).toEqual([]);
     } finally {
@@ -324,7 +298,7 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
       expect(state.settled).toBe(true);
       await run;
     }
-    expect(posts()).toHaveLength(2); // 3xx is never ok: retried, never muted.
+    expect(posts()).toHaveLength(2);
     expect(receipts()).toHaveLength(2);
     expect(receipts().every((r) => r.delivery === "ops.alert.delivery_failed")).toBe(true);
   });
@@ -346,9 +320,6 @@ describe("acceptance: ordinary Tail webhook attempts settle independently of cle
 });
 
 describe("acceptance: scheduled webhook attempts settle independently of cleanup", () => {
-  // /up and the page probes are healthy except /events, which fails
-  // persistently, so every boundary run attempts exactly one
-  // synthetic.down webhook POST through the scheduled delivery path.
   function scheduledSend(onPost: () => Promise<Response>) {
     return vi.fn(async (...args: [string, RequestInit?]) => {
       const [target, init] = args;
@@ -392,7 +363,7 @@ describe("acceptance: scheduled webhook attempts settle independently of cleanup
     const second = await runScheduled(worker);
     expect(second.state.settled).toBe(true);
     await second.run;
-    expect(posts()).toHaveLength(2); // Reservation freed: paged again, now delivered.
+    expect(posts()).toHaveLength(2);
     expect(receipts()[1]).toMatchObject({
       event: "synthetic.down",
       delivery: "ops.alert.delivered",
