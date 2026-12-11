@@ -389,6 +389,7 @@ describe("lock-timeout rollback carries a distinct retry message", () => {
     let combined = "";
     for (const relative of [
       "../bin/operator-db-core.mjs",
+      "../bin/operator-cli-errors.mjs",
       "../bin/erase-member.mjs",
       "../bin/revoke-sessions.mjs",
       "../src/member-erasure.ts",
