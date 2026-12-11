@@ -7,7 +7,6 @@ import {
 } from "../src/bot/actions";
 import { encodeCanonicalJson, signInternalAction } from "../src/bot/signer";
 
-// Local fixtures only: no bot client, environment credentials, network or database.
 const KEY_ID = "unicode-fixture";
 const SECRET = "fixture-only-unicode-signing-key-do-not-use";
 const TIMESTAMP = 1787173135;
