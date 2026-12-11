@@ -155,7 +155,6 @@ it.each([
   "passes through %s %s with status %i (%s)",
   async (method, path, status, responseFixture, port) => {
     const fixture = await worker.getWorker("enabled");
-    // Alternate ports give each GET representation its own cache key on the eligible hostname.
     const response = await fixture.fetch(`https://${hostname}:${port}${path}`, {
       method,
       redirect: "manual",

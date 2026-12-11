@@ -33,7 +33,6 @@ const alertLine = JSON.stringify({
   exception: "password=never-send",
 });
 
-// One ordinary 200 fetch trace carrying an already-present error.alert.
 const alertTrace = () => ({
   scriptName: "two-web-next",
   outcome: "ok",
@@ -62,9 +61,6 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-// Track settlement without awaiting a promise that a defective
-// implementation would leave pending forever: the assertions below must
-// fail fast, not hang on the test timeout.
 function tracked(promise: Promise<unknown>) {
   const state = { settled: false };
   void promise.then(
@@ -78,8 +74,6 @@ function tracked(promise: Promise<unknown>) {
   return state;
 }
 
-// Let real Response body streams make progress without advancing the fake
-// deadlines. Stop once the caller settles or the hang check is exhausted.
 async function flushAsync(state: { settled: boolean }): Promise<void> {
   for (let i = 0; i < 500 && !state.settled; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -96,8 +90,6 @@ function makeWorker(now: () => number, send: ReturnType<typeof vi.fn>) {
     tracker: new AggregateTracker(now),
     health: new HealthTracker(now),
     now,
-    // Route any implementation wait through the (fake) timer queue so
-    // advancing fake time controls every deadline mechanism equally.
     sleep: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
   });
   const contents = () =>
@@ -122,7 +114,6 @@ beforeEach(() => {
   // Fake only the deadline clocks; leave setImmediate/queueMicrotask real
   // so Response body streams can still make progress.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-  // Keep the real fingerprint hash without queueing work in Node's thread pool.
   vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => {
     const bytes = ArrayBuffer.isView(data)
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
@@ -204,8 +195,6 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
 
-    // Spend part of the five-second budget waiting for headers. The stalled
-    // body must still expire on the deadline measured from the request start.
     await vi.advanceTimersByTimeAsync(2_000);
     headers.resolve(stalledBody as unknown as Response);
     await vi.advanceTimersByTimeAsync(2_999);
@@ -221,13 +210,11 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
   });
 
   it("a stalled health call takes the local fallback, and the fallback still pages after two minutes red", async () => {
-    // Scheduled slots at :01 and :03 keep the synthetic probes out of
-    // this test; only the /up health path runs.
     let now = t0 + 60_000;
     const send = vi.fn(async (...args: [string, RequestInit?]) => {
       const [, init] = args;
       if (init?.method === "POST") return new Response(null, { status: 200 });
-      return new Response(null, { status: 503 }); // /up is red.
+      return new Response(null, { status: 503 });
     });
     const { worker, sink } = makeWorker(() => now, send);
     const env = aggregatorEnv(() => new Promise<Response>(() => {}));
@@ -239,14 +226,12 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     await flushAsync(firstState);
     expect(firstState.settled).toBe(true);
     await first;
-    expect(sink.mock.calls).toHaveLength(0); // First red run: no page yet.
+    expect(sink.mock.calls).toHaveLength(0);
 
-    now += 121_000; // Red for over two minutes in the local fallback.
+    now += 121_000;
     const secondEvent = { cron: "* * * * *", scheduledTime: now, noRetry() {} };
     const second = worker.scheduled(secondEvent as never, env);
     const secondState = tracked(second);
-    // The observe deadline and the two-attempt acknowledgement deadline
-    // both have to expire inside this run.
     await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS + ACK_TOTAL_MS + 15_000);
     await flushAsync(secondState);
     expect(secondState.settled).toBe(true);
@@ -298,16 +283,12 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     await flushAsync(state);
     expect(state.settled).toBe(true);
     await run;
-    // The spike reached the webhook exactly once, the acknowledgement
-    // was attempted exactly twice (initial + one retry), and the caller
-    // still resolved with its delivery receipt.
     expect(contents()).toHaveLength(1);
     expect(contents()[0]).toMatchObject({ event: "error.spike" });
     expect(ackCalls).toHaveLength(2);
     expect(sink.mock.calls.map(([line]) => JSON.parse(line as string))).toMatchObject([
       { event: "error.spike", delivery: "ops.alert.delivered" },
     ]);
-    // Late acknowledgement resolutions change nothing that already settled.
     for (const pending of ackCalls) pending.resolve(new Response("{}", { status: 200 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(contents()).toHaveLength(1);
@@ -321,8 +302,6 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      // Late resolution: the aggregator finally answers with a spike
-      // after the caller already fell back and paged the fingerprint.
       const send = vi.fn(async () => new Response(null, { status: 200 }));
       const { worker, contents } = makeWorker(() => t0, send);
       const late = deferred<Response>();
@@ -351,7 +330,6 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
       expect(contents()).toHaveLength(1);
       expect(contents()[0]).toMatchObject({ event: "error.alert" });
 
-      // Late rejection: same shape, on a fresh worker.
       const send2 = vi.fn(async () => new Response(null, { status: 200 }));
       const second = makeWorker(() => t0, send2);
       const lateRejection = deferred<Response>();
@@ -365,7 +343,6 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
       expect(second.contents()).toHaveLength(1);
       lateRejection.reject(new Error("late aggregator failure"));
       await vi.advanceTimersByTimeAsync(0);
-      // Give any unhandled rejection a chance to surface.
       await vi.advanceTimersByTimeAsync(1_000);
       expect(second.contents()).toHaveLength(1);
       expect(unhandled).toEqual([]);

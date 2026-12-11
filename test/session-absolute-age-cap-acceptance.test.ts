@@ -67,7 +67,6 @@ const SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 const LOGIN_AT = Date.parse("2026-10-19T10:00:00.000Z");
 const TTL_MS = SESSION_TTL_SECONDS * 1000;
-/** The absolute cap this suite pins: lineage start + 24h reads dead. */
 const EXPECTED_ABSOLUTE_CAP_SECONDS = 24 * 3600;
 const CAP_MS = EXPECTED_ABSOLUTE_CAP_SECONDS * 1000;
 /** Postgres assertions use real clocks, so they stand off the boundary. */
@@ -305,7 +304,6 @@ describe("memory store absolute age (manual clock, no timers)", () => {
     const idleExpired = await hashToken(newSessionToken());
     await store.create({ ...MEMBER, tokenHash: idleExpired, expiresAt: new Date(now - 1) });
     now = LOGIN_AT + CAP_MS + 1;
-    // One idle-expired row plus one absolutely-aged row with a future expiry.
     expect(await store.sweepExpired(new Date(now))).toBe(2);
     expect(await store.get(young)).toEqual(MEMBER);
     expect(await store.sweepExpired(new Date(now))).toBe(0);

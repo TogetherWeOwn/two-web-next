@@ -163,8 +163,6 @@ function envFor(
   } as unknown as Env & { SESSION_STORE: SessionStore } & Partial<EnvWithThrottle>;
 }
 
-// Plain bindings for profilesApp requests: the session store arrives via deps,
-// like the matrix-layer harness in test/profiles.test.ts.
 const profileEnv: Env = {
   APP_URL,
   DISCORD_CLIENT_ID: "client-id",
@@ -239,7 +237,6 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       envFor(store),
     );
 
-    // Passing condition: the new route exists and answers like POST /logout.
     expect(
       res.status,
       "RED fails here on the pre-change head: unknown route answers 404, not 303",
@@ -249,15 +246,10 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
     expect(cleared(res, STATUS_COOKIE), "status cookie must clear with Max-Age=0").toBe(true);
     expect(res.headers.get("cache-control")).toContain("no-store");
 
-    // Both actor sessions die (presented + sibling); the other member stays live.
     expect(await store.get(current.hash), "presented actor session must revoke").toBeNull();
     expect(await store.get(sibling.hash), "sibling actor session must revoke").toBeNull();
     expect(await store.get(other.hash), "other member session must stay live").not.toBeNull();
 
-    // Hash-only revocation scoped to the actor: the user id plus a hash, never
-    // a raw bearer. The builder may revoke the presented row first and then
-    // sweep, or sweep with a non-matching except-hash; either way the sweep
-    // runs for the actor and no call carries a raw token.
     expect(sweep, "must revoke through SessionStore.revokeUserSessions").toHaveBeenCalled();
     expect(sweep.mock.calls[0]?.[0]).toBe(ACTOR.userId);
     for (const call of sweep.mock.calls) {
@@ -268,14 +260,12 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       }
     }
 
-    // No session identifier in the response: bearer, hash, or user id.
     const body = await res.text();
     expect(
       leaked(body, [current.token, sibling.token, current.hash, sibling.hash, ACTOR.userId]),
       "response must not echo session identifiers",
     ).toEqual([]);
 
-    // The browser lands signed-out: both old actor cookies replay to guest.
     for (const cookie of [current.cookie, sibling.cookie]) {
       const replay = await app.request("/", { headers: { cookie } }, envFor(store));
       expect(await replay.text()).toContain("Sign in with Discord");
@@ -299,7 +289,6 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       envFor(store),
     );
 
-    // Already true pre-change; the builder must keep it true.
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/");
     expect(await store.get(current.hash)).toBeNull();
@@ -359,8 +348,6 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       envFor(store),
     );
 
-    // Passing condition: dead bearers clear and land signed-out without error.
-    // The user cannot be resolved from a dead bearer, so the live sibling stays.
     expect(
       res.status,
       "RED fails here on the pre-change head: expired POST answers 404, not 303",
@@ -391,7 +378,6 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       envFor(store),
     );
 
-    // Passing condition: like POST /logout, a failed revocation fails closed.
     expect(
       res.status,
       "RED fails here on the pre-change head: failing revoke answers 404, not 503",
@@ -419,9 +405,6 @@ describe("sign out everywhere admission matches POST /logout", () => {
     const sweep = vi.spyOn(store, "revokeUserSessions");
     const revoke = vi.spyOn(store, "revoke");
 
-    // The app-wide same-origin guard already 403s unknown routes, so the 403
-    // half passes pre-change on its own. The valid-origin control below is the
-    // RED half: it proves the route exists and revokes, failing 404 pre-change.
     const refused = await app.request(
       EVERYWHERE_PATH,
       {
@@ -566,8 +549,6 @@ describe("sign out everywhere admission matches POST /logout", () => {
       envFor(store),
     );
 
-    // Pre-change this is the frozen 404; post-change it must stay a non-mutating
-    // refusal (404 or 405), never a revocation. Either status passes.
     expect([404, 405]).toContain(res.status);
     expect(sweep).not.toHaveBeenCalled();
     expect(await store.get(current.hash)).not.toBeNull();
@@ -585,9 +566,6 @@ describe("sign out everywhere renders on both twins", () => {
         moderator: false,
       })
     ).cookie;
-    // Profile rendering needs a member store, so seed the ACTOR and OTHER
-    // rows in memory and render through profilesApp, following the
-    // matrix-layer harness in test/profiles.test.ts.
     const members: MemberView[] = [
       {
         id: ACTOR.userId,
@@ -624,8 +602,6 @@ describe("sign out everywhere renders on both twins", () => {
         `<form method="post" action="${EVERYWHERE_PATH}" data-testid="${EVERYWHERE_TESTID}">`,
       );
       expect(html, `${path} everywhere button copy`).toContain(EVERYWHERE_COPY);
-      // Adjacent in the header: the everywhere form sits beside sign-out, not in
-      // the edit panel or stats. Order-insensitive, same header block.
       const header = html.slice(0, html.indexOf("</header>"));
       expect(header, `${path} header must hold both forms`).toContain(SINGLETON_FORM);
       expect(header, `${path} header must hold the everywhere form`).toContain(EVERYWHERE_TESTID);
@@ -704,8 +680,6 @@ describe.skipIf(!databaseUrl)("sign out everywhere against disposable Postgres",
       envFor(store),
     );
 
-    // Passing condition mirrors the memory RED: 303, both cookies clear, actor
-    // rows dead by the database clock, other-member row live.
     expect(
       res.status,
       "RED fails here on the pre-change head: disposable-DB POST answers 404, not 303",

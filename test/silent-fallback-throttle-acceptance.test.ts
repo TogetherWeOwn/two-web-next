@@ -53,7 +53,6 @@ function memorySql(opts: { count: number; wait?: number }): Sql {
   return tag as unknown as Sql;
 }
 
-/** First verdict transaction hits a held advisory lock (55P03); the prune then succeeds. */
 function busyThenHealthySql(): Sql {
   let begins = 0;
   const tag = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {

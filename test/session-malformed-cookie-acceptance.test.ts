@@ -53,8 +53,6 @@ const baseEnv: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "",
 };
 
-// Signed correctly; only the bearer shape is wrong. Valid minted shape is
-// `two_` + 43 base64url chars (47 total).
 const MALFORMED: ReadonlyArray<readonly [string, string]> = [
   ["oversized, 204 chars", `two_${"A".repeat(200)}`],
   ["over a 64-char bound, 65 chars", `two_${"A".repeat(61)}`],
@@ -70,7 +68,6 @@ const READ_METHODS = ["get", "statusHash", "isActive", "rotate", "replace"] as c
 
 type SpyCall = { method: string; args: unknown[] };
 
-/** Memory store wrapped so every session decision call is recorded. */
 function spyStore() {
   const inner = createMemorySessionStore();
   const calls: SpyCall[] = [];
@@ -111,7 +108,6 @@ async function seedLive(
   const tokenHash = await hashToken(token);
   await inner.create({
     tokenHash,
-    // Snowflake-shaped: gated handlers validate the actor id format.
     userId: row.userId ?? "100000000000000042",
     username: row.username ?? "Rick",
     avatar: null,
