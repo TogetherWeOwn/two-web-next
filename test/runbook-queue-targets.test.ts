@@ -26,7 +26,6 @@ const queueNames = (config: {
   queues?: { producers?: { queue: string }[]; consumers?: { queue: string }[] };
 }) => (config.queues?.consumers ?? []).map((entry) => entry.queue);
 
-// Checked-in expectations, derived from configs (not hardcoded names).
 const stagingQueues = queueNames(jobs);
 const stagingOwner = jobs.name as string;
 const stagingTail = jobs.tail_consumers?.[0]?.service as string;
@@ -36,7 +35,6 @@ const jobsProduction = jobs.env?.production;
 const productionQueues = queueNames(jobsProduction ?? {});
 const productionOwner = jobsProduction?.name as string;
 const productionTail = jobsProduction?.tail_consumers?.[0]?.service as string;
-// Readiness still reads the web Worker's /up: the jobs Worker has no fetch handler.
 const productionOrigin = webProduction?.vars?.APP_URL as string;
 
 const environments = [
@@ -69,10 +67,6 @@ function documentedShell(marker: string): string {
 }
 
 function withSelectionProbe(script: string): string {
-  // Emit the fence's selected values from inside the executed subshell, just
-  // before it closes. QUEUES is already asserted via recorded npx commands;
-  // UP_URL and OWNER never reach a command (readback comment only), so without
-  // this probe a cross-environment swap of those two assignments stays green.
   const probe = `  printf 'RUNBOOK_SELECTION\\t%s\\t%s\\t%s\\n' "\${QUEUES[*]}" "\${UP_URL:-}" "\${OWNER:-}"\n)`;
   expect(script.endsWith("\n)")).toBe(true);
   return script.replace(/\n\)$/, `\n${probe}`);
@@ -131,7 +125,6 @@ function inlineCode(text: string): string[] {
 
 describe("runbook queue incident targets by environment", () => {
   it("derives the staging/production matrix from checked-in configs", () => {
-    // Pin the exact checked-in split so a config move fails here first.
     expect(stagingQueues).toEqual(["two-sync-event", "two-internal-action"]);
     expect(stagingOwner).toBe("two-web-jobs");
     expect(stagingTail).toBe("two-web-next-alerts");
@@ -143,8 +136,6 @@ describe("runbook queue incident targets by environment", () => {
     expect(productionOwner).toBe("two-web-jobs-production");
     expect(productionTail).toBe("two-web-next-alerts-production");
     expect(productionOrigin).toBe("https://togetherweown.com");
-    // The production jobs split is declared: jobs env.production owns both
-    // consumers and both crons; the web env.production only produces.
     expect(jobsProduction?.name).toBe("two-web-jobs-production");
     expect(queueNames(webProduction ?? {})).toEqual([]);
     expect(webProduction?.triggers?.crons).toEqual([]);
@@ -190,9 +181,6 @@ describe("runbook queue incident targets by environment", () => {
     expect(queueSection).toMatch(/queues info/);
     expect(queueSection).toMatch(/consumer list/);
     expect(queueSection).toMatch(/deployments status/);
-    // The handoff is recorded, but live readback still decides: a Version
-    // promotion leaves triggers unchanged, so drift back to the web Worker
-    // must be detected and reconciled, never assumed away.
     expect(queueSection).toMatch(/promotions leave triggers as configured/i);
     expect(queueSection).toMatch(/production-jobs-handoff\.md#production-handoff-record/);
     expect(queueSection).toMatch(/web Worker as the live consumer owner, stop\s+and reconcile/);
@@ -205,12 +193,10 @@ describe("runbook queue incident targets by environment", () => {
     expect(queueSection).toMatch(/Gated containment and resume/);
     expect(queueSection).toMatch(/no silent default/i);
     expect(queueSection).toMatch(/ENVIRONMENT.*required.*no default/i);
-    // Fail closed on an unknown/mismatched target before mutation.
     expect(queueSection).toContain(': "${ENVIRONMENT:?set ENVIRONMENT to staging or production}"');
     expect(queueSection).toMatch(/unknown ENVIRONMENT=.*refusing to mutate/);
     expect(queueSection).toMatch(/exit 1/);
     expect(queueSection).toMatch(/On any mismatch, stop/);
-    // No silent-default shell patterns in the documented selection.
     expect(queueSection).not.toMatch(/ENVIRONMENT:-[^?]/);
     expect(queueSection).not.toMatch(/ENVIRONMENT:=/);
     expect(queueSection).not.toMatch(/ENVIRONMENT-\}/);
@@ -247,7 +233,6 @@ describe("runbook queue incident targets by environment", () => {
       const result = runDocumentedShell(script, undefined);
       expect(result.stderr).toBe("");
       expect(result.status).toBe(0);
-      // Queue names can contain the owner, so presence alone cannot pin --name.
       expect(result.commands).toEqual([
         ...queues.map((queue) => ["npx", "--no-install", "wrangler", "queues", "info", queue]),
         ...queues.map((queue) => [
@@ -278,7 +263,6 @@ describe("runbook queue incident targets by environment", () => {
     expect(queueSection).toContain(productionOrigin);
     expect(queueSection).toMatch(/owned[ -]pause/i);
     expect(queueSection).toMatch(/existing.*transport/i);
-    // Falling ledger depth is not proof of successful bot delivery.
     expect(queueSection).toMatch(/falling ledger depth is not proof/i);
     expect(queueSection).toMatch(/not proof of successful bot delivery/i);
     expect(queueSection).toMatch(/transport.*ledger.*separate|ledger.*transport.*separate/i);
@@ -295,7 +279,6 @@ describe("runbook queue incident targets by environment", () => {
     expect(queueSection).toMatch(/credentials/);
     expect(queueSection).toMatch(/migration/);
     expect(queueSection).toMatch(/ownership changes/);
-    // Preserve all no-purge/no-delete and existing explicit holds.
     expect(queueSection).toMatch(/do not purge/i);
     expect(queueSection).toMatch(/delete\/recreate\s+queues/);
     expect(queueSection).toMatch(/remove\s+consumers/);

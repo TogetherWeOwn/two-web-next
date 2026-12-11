@@ -295,7 +295,6 @@ describe("staging seed: fail-closed offline CLI", () => {
     }
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      // Unreachable synthetic host: preview succeeds because no driver is constructed.
       await main([], remoteEnv);
       expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
         mode: "dry-run",
@@ -546,7 +545,7 @@ describe.skipIf(!url)("staging seed against isolated test Postgres", () => {
   it("rolls back a mid-transaction failure and accepts only the two reserved QA display names", async () => {
     await fixture.client`INSERT INTO users (id, username) VALUES (${SEED_USERS[0].id}, 'QA Member'), (${SEED_USERS[1].id}, 'QA Moderator')`;
     const broken = buildSeed(day);
-    broken.events[49].title = null; // A late NOT NULL failure proves earlier writes are rolled back.
+    broken.events[49].title = null;
     await expect(applySeed(fixture.client, broken)).rejects.toThrow();
     expect(await counts()).toEqual({ users: 2, events: 0, rsvps: 0, featured: 0 });
     await applySeed(fixture.client, buildSeed(day));

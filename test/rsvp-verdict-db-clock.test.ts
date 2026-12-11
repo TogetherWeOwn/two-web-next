@@ -27,8 +27,6 @@ const FUTURE_END = new Date("2099-01-01T22:00:00Z");
 const FUTURE_PRE_END = new Date("2099-01-01T21:00:00Z");
 const FUTURE_POST_END = new Date(FUTURE_END.getTime() + 3600_000);
 const SEEDED_STAMP = new Date("2020-01-01T00:00:00.000Z");
-// Stored stamps are millisecond Dates read back through the driver; the
-// database-clock window is widened a little so truncation cannot flake.
 const STAMP_SLACK_MS = 2_000;
 
 describe.skipIf(!process.env.DATABASE_URL)(
@@ -70,8 +68,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(stamp.getTime()).toBeLessThanOrEqual(afterMs + STAMP_SLACK_MS);
     };
 
-    // One published event between the given instants, seeded by direct
-    // insert so ended/future arrangements bypass the write gates.
     async function seed(startsAt: Date, endsAt: Date, capacity: number | null = 10) {
       const [ev] = await db
         .insert(events)
@@ -116,23 +112,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses when the worker clock is behind the database clock and the database clock is past the end", async () => {
-      // The event ended in 2020 by the database (wall) clock; only the
-      // injected worker clock, frozen an hour before that end, still
-      // sees it as open.
       const ev = await seed(PAST_START, PAST_END);
 
       const result = await writeRsvp(db, ev.eventKey, "behind-worker", "going", () => PAST_PRE_END);
 
       expect(result).toEqual({ ok: false, reason: "closed", why: "past" });
       expect(await rows(ev.id)).toHaveLength(0);
-      // A refusal spends no write budget.
       expect(await hitsFor("behind-worker")).toBe(0);
     });
 
     it("accepts when the worker clock is ahead of the database clock and the database clock is before the end", async () => {
-      // The event ends in 2099 by the database (wall) clock; only the
-      // injected worker clock, frozen an hour past that end, already
-      // sees it as over.
       const ev = await seed(FUTURE_START, FUTURE_END);
 
       const result = await writeRsvp(
@@ -151,9 +140,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("stamps a fresh row's created and updated stamps from the one database clock", async () => {
-      // Both clocks agree the 2099 event is open, so the write lands
-      // either way; only the stamps can betray a worker-clock source,
-      // because the injected clock is decades from the database clock.
       const ev = await seed(FUTURE_START, FUTURE_END);
 
       const beforeMs = await dbNowMs();
@@ -170,17 +156,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const [row] = await rows(ev.id);
       expectStampInDbWindow(row!.createdAt, beforeMs, afterMs);
       expectStampInDbWindow(row!.updatedAt, beforeMs, afterMs);
-      // Sibling stamps from a single clock read sit together, not
-      // decades apart.
       expect(Math.abs(row!.updatedAt.getTime() - row!.createdAt.getTime())).toBeLessThanOrEqual(
         5_000,
       );
     });
 
     it("stamps a waitlist promotion from the database clock, never the worker clock", async () => {
-      // A single-seat 2099 event: both clocks are before its end, so the
-      // withdrawal promotes the head either way; only the promoted
-      // row's updated stamp can betray a worker-clock source.
       const ev = await seed(FUTURE_START, FUTURE_END, 1);
       await db.insert(rsvps).values({ eventId: ev.id, userId: "holder", status: "going" });
       await db.insert(rsvps).values({ eventId: ev.id, userId: "head", status: "waitlisted" });
@@ -193,8 +174,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(result.limited).toBe(false);
       const after = await rows(ev.id);
       expect(after.map((r) => [r.userId, r.status])).toEqual([["head", "going"]]);
-      // Promotion rewrites the updated stamp from the database clock and
-      // leaves the original creation stamp untouched.
       expect(after[0]!.createdAt).toEqual(SEEDED_STAMP);
       expectStampInDbWindow(after[0]!.updatedAt, beforeMs, afterMs);
     });

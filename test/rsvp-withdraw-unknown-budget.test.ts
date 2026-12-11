@@ -36,9 +36,6 @@ function chainable(value: unknown): Chain {
 }
 
 function serializeExecuteArg(arg: unknown): string {
-  // Benign serializer fallback (not an alert/log-line parse): this renders an
-  // arbitrary driver arg for throttle-table matching, so "" on unreadable
-  // shapes is intentional and stays outside parseJsonLines.
   try {
     const v = arg as Record<string, unknown>;
     const parts: string[] = [];
@@ -81,8 +78,6 @@ function fakeUnknownEventDb() {
       if (text.includes("web_throttle_hits") && text.includes("insert")) {
         throttleInserts += 1;
       }
-      // The budget-count select (only reached on the buggy path): report an
-      // empty window so the burst is never `limited` and every call inserts.
       if (text.includes("web_throttle_hits") && text.includes("count")) {
         return [{ n: 0, wait: 1 }];
       }
@@ -116,9 +111,6 @@ describe("withdrawRsvp unknown-event budget", () => {
       expect(result.limited, `unknown withdraw #${i + 1}`).toBe(false);
     }
     expect(stats().throttleInserts).toBe(0);
-    // Only the member advisory lock may run before the early return; the
-    // prune/count/insert sequence must never execute. The count check guards
-    // against a serialization blind spot in the text match above.
     expect(stats().executes).toBe(3);
   });
 });

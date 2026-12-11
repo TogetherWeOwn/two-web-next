@@ -152,9 +152,7 @@ function manualStream(cancelImpl?: (reason: unknown) => unknown): ManualStream {
   const safe = (fn: () => void) => () => {
     try {
       fn();
-    } catch {
-      // The reader may already have cancelled/closed the stream; cleanup is best-effort.
-    }
+    } catch {}
   };
   return {
     stream,
@@ -214,8 +212,6 @@ function startRun(opts: RunOpts) {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-// --- Positive/refusal controls: pass at the base, pin preserved behaviour. ---
 
 describe("controls preserved through the streamed read path", () => {
   it("passes a valid in-budget streamed response and preserves the request shape", async () => {
@@ -321,8 +317,6 @@ describe("controls preserved through the streamed read path", () => {
   });
 });
 
-// --- The exported bounds. ---
-
 describe("exported transport bounds", () => {
   it("exports a finite documented total deadline and byte ceiling", () => {
     expect(TIMEOUT_DEFAULT, "RUM_TRANSPORT_TIMEOUT_MS must be exported").toBeTypeOf("number");
@@ -355,8 +349,6 @@ describe("exported transport bounds", () => {
     expect(docs).toMatch(/not evaluated/i);
   });
 });
-
-// --- The deadline contract. ---
 
 describe("transport deadline", () => {
   it("times out when headers never arrive, aborts the fetch, and reports budgets unevaluated", async () => {
@@ -582,15 +574,12 @@ describe("transport deadline", () => {
   });
 });
 
-// --- The byte-ceiling contract. ---
-
 describe("response byte ceiling", () => {
   it("accepts a valid payload of exactly the ceiling, split into small chunks across multibyte boundaries", async () => {
     const text = paddedValidText(4_096);
     const bytes = encoder.encode(text);
     const fetchImpl = async () => {
       const body = manualStream();
-      // 7-byte chunks split the 2-byte pad characters at arbitrary offsets.
       for (let i = 0; i < bytes.length; i += 7) body.enqueue(bytes.slice(i, i + 7));
       body.close();
       return jsonResponse(body);
@@ -620,8 +609,6 @@ describe("response byte ceiling", () => {
 
   it("refuses overflow promptly without waiting for EOF and cancels the body", async () => {
     const body = manualStream();
-    // A complete valid (in-budget) document, then overflow bytes, then no EOF:
-    // waiting for EOF hangs, parsing the prefix misreports a pass.
     body.enqueue(encoder.encode(validText()));
     body.enqueue(encoder.encode(" ".repeat(8_192)));
     const fetchImpl = async () => jsonResponse(body);
@@ -639,9 +626,6 @@ describe("response byte ceiling", () => {
 
   it("counts UTF-8 bytes, not string code units, against the ceiling", async () => {
     const text = paddedValidText(4_096);
-    // text.length (code units) < byte length because the pad is mostly 2-byte
-    // characters. A code-unit counter accepts at cap = text.length; a byte
-    // counter must refuse.
     expect(text.length).toBeLessThan(encoder.encode(text).length);
     const fetchImpl = async () => jsonResponse(text);
     const { promise } = startRun({ fetchImpl, maxResponseBytes: text.length });
