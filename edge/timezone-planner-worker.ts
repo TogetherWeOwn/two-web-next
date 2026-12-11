@@ -9,7 +9,9 @@ export default {
         const response = await env.PLANNER.fetch(request);
         if (response.status < 500 && response.status !== 404) return response;
         await response.body?.cancel();
-      } catch {}
+      } catch {
+        // A rollback can restore an app version that predates the entrypoint.
+      }
     }
     const origin = await env.ORIGIN.fetch(request);
     const response = new Response(origin.body, origin);

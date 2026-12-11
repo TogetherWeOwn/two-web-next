@@ -124,6 +124,9 @@ describe("dbFor connection wiring", () => {
 
 describe("admin session store wiring", () => {
   it("bounds the mirror client's statements like the site builder", async () => {
+    // sessionStoreFor mirrors storeForEnv's construction, including the
+    // per-request statement bound: every statement runs in a short
+    // transaction starting with SET LOCAL statement_timeout.
     const client = Object.assign(async () => [], { unsafe: rawUnsafe, reserve: rawReserve });
     makeSql.mockReturnValueOnce(client);
     const store = await sessionStoreFor({

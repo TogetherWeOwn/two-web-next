@@ -9,6 +9,7 @@ import { newRequestId, requestLog, safeRequestId } from "../src/request-log";
 import { selectRequestId } from "../src/http/request-log";
 import { fetchApp } from "./helpers/fetch-app";
 
+// Lets one test make the real app's outer post-processing throw.
 const post = vi.hoisted(() => ({ fail: false }));
 vi.mock("../src/headers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/headers")>();
@@ -322,6 +323,7 @@ describe("structured request logs (local fixtures only)", () => {
       ["GET", "/admin/events/123456789012345678", 302, "/admin/events/:key"],
       ["GET", "/admin/events/new", 302, "/admin/events/new"],
       ["GET", "/no-such-path/123456789012345678", 404, "unmatched"],
+      // An invalid event key and a disabled probe both refuse without touching external services.
       ["GET", "/e/123456789012345678.md?token=query-secret", 404, "/e/:file{.+\\.md}"],
       ["POST", "/__probe/alert?token=query-secret", 404, "/__probe/alert"],
     ] as const) {

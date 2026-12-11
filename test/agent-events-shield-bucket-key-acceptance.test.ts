@@ -48,6 +48,7 @@ const cfg = (routePerMinute: number): IngressConfig => ({
 let n = 0;
 const key = () => `shield-bucket-key-${++n}`;
 
+/** Admit one anonymous hit against a loose budget and return the shield buckets it wrote. */
 async function admittedBuckets(ip: string | null, credential: string | null = null) {
   const fake = makeFakeAgentDb();
   const admitted = await admitAgentEvent(fake.sql, cfg(60), credential, ip);
@@ -97,6 +98,8 @@ describe("anonymous shield burst across one /64", () => {
       "shield:ip:2001:db8:abcd:1234::/64",
       "shield:ip:2001:db8:abcd:1234::/64",
     ]);
+    // The refused hit wrote no audit row: pre-auth refusals write none,
+    // so neither admitted hit did either.
     expect(fake.audits.filter((audit) => audit.reason === "unauthenticated")).toHaveLength(0);
   });
 

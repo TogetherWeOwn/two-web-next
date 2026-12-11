@@ -1,3 +1,11 @@
+// Offline acceptance fixtures for agent-discoverable deploy-gate CLIs.
+//
+// Four operator CLIs must answer the standard discovery gesture: --help exits 0
+// with usage on stdout and zero side effects, --json/--dry-run where the family
+// needs them, and exit codes that separate mis-invocation (2) from a failed
+// verdict (1). Every case runs offline: loopback servers, temp receipt files,
+// and scrubbed environments only. No staging, no database, and no filesystem
+// effects outside temp dirs.
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,11 +37,16 @@ function runCli(
     encoding: "utf8",
     timeout: 20_000,
     cwd: opts.cwd,
+    // PATH-only base: help, usage errors, and dry runs must not depend on
+    // ambient credentials, and record/verify probes must not write step
+    // summaries outside the test.
     env: { PATH: process.env.PATH ?? "", ...opts.env },
   });
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
+// Async spawn for tests that serve loopback fixtures: spawnSync blocks the
+// event loop, so the fixture server could never answer the child.
 function runCliAsync(
   script: string,
   args: string[],
@@ -141,6 +154,7 @@ describe("revision-check discovery contract", () => {
         });
         expect(result.status).toBe(0);
         expect(result.stdout).toMatch(/Usage:/);
+        // Help short-circuits before any probe: the origin is never fetched.
         expect(server.hits()).toBe(0);
       }),
     );
@@ -198,6 +212,7 @@ describe("revision-check discovery contract", () => {
           cwd: dir,
         });
         expect(result.status).toBe(0);
+        // The whole stdout parses: no attempt chatter mixed into the verdict.
         const verdict = JSON.parse(result.stdout);
         expect(verdict).toMatchObject({
           version: 1,
@@ -264,6 +279,7 @@ describe("alert-probe discovery contract", () => {
   it("--help exits 0 with usage on stdout and zero effects", () => {
     withTempDir("alert-help-", (dir) => {
       const before = dirEntries(dir);
+      // No token, no receipt file: help must not validate inputs or send.
       const result = runCli("alert-probe.mjs", ["--help"], { cwd: dir });
       expect(result.status).toBe(0);
       expect(result.stdout).toMatch(/Usage:/);
@@ -307,6 +323,8 @@ describe("alert-probe discovery contract", () => {
         cwd: dir,
         env: { QA_AUTH_TOKEN: FIXTURE_TOKEN },
       });
+      // Offline exit 0 proves no delivery was attempted: a real send cannot
+      // succeed with an unconnected receipt file and no network.
       expect(result.status).toBe(0);
       expect(result.stderr).toBe("");
       const verdict = JSON.parse(result.stdout);
@@ -356,6 +374,7 @@ describe("alert-probe discovery contract", () => {
         ["--receipt-file"],
         ["--unknown"],
         ["--receipt-file", receipt, "extra"],
+        // A flag-shaped value is rejected at argv level, never used as a path.
         ["--receipt-file", "--dry-run"],
       ];
       for (const args of cases) {
@@ -384,10 +403,12 @@ describe("alert-probe discovery contract", () => {
     withTempDir("alert-failure-line-", (dir) => {
       const receipt = join(dir, "tail.json");
       writeFileSync(receipt, '{"logs":[]}\n');
+      // Missing token fails before any read or send: offline-safe.
       const result = runCli("alert-probe.mjs", ["--receipt-file", receipt], { cwd: dir });
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("no delivery claimed");
       expect(codeToken(result.stderr)).not.toBeNull();
+      // Unreadable receipt also fails before any send.
       const unreadable = runCli("alert-probe.mjs", ["--receipt-file", join(dir, "absent.json")], {
         cwd: dir,
         env: { QA_AUTH_TOKEN: FIXTURE_TOKEN },
@@ -409,6 +430,7 @@ describe("seed-staging discovery contract", () => {
   it("--help exits 0 with usage on stdout and zero effects", () => {
     withTempDir("seed-help-", (dir) => {
       const before = dirEntries(dir);
+      // Empty environment: help must not validate env or touch the database.
       const result = runCli("seed-staging.mjs", ["--help"], { cwd: dir });
       expect(result.status).toBe(0);
       expect(result.stdout).toMatch(/Usage:/);
@@ -479,6 +501,7 @@ describe("check-moderators discovery contract", () => {
   it("--help exits 0 with usage on stdout and zero effects", () => {
     withTempDir("moderators-help-", (dir) => {
       const before = dirEntries(dir);
+      // Empty environment: help must not read config or run the probe.
       const result = runCli("check-moderators.mjs", ["--help"], { cwd: dir });
       expect(result.status).toBe(0);
       expect(result.stdout).toMatch(/Usage:/);

@@ -1,3 +1,12 @@
+// Only the documented equals-value form is admitted for value options, and
+// only the bare form for flags. Never echo argv: even a refused option can
+// contain a credential that belongs in the environment.
+//
+// Both tools default to an effect-free plan; bare `--dry-run` explicitly
+// selects that same plan, while `--apply` selects the existing staging effects.
+// `--run-id=<id>` names the run identity a repeated apply resumes under
+// (validated by the caller, never echoed). `--json` renders one versioned
+// plan/report/error document. Bare `--help` wins over all other input.
 export function parseInternalActionArgs(args, smoke = false) {
   const modes = "[--dry-run | --apply] [--json]";
   const announcementUsage = `internal-action-smoke --announcement-only --channel-key=<key> [--run-id=<id>] ${modes}`;

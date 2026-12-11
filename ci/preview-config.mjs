@@ -1,3 +1,6 @@
+// Writes the config for a PR preview: the staging Kit config as its own Worker on
+// workers.dev. No custom domain and no Tail consumer, so a preview never takes the
+// staging host or pages anyone. It shares the staging database and queues.
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 

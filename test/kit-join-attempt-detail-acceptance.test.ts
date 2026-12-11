@@ -1,3 +1,11 @@
+// Acceptance contract for the Kit join-attempt detail page
+// (GET /admin/join-attempts/:id): valid / missing / invalid ids, moderator
+// admission, audited release and audit refusal, escaped trace values, and a
+// no-JavaScript page. These tests are failing-first for the Kit port: on a
+// tree without the port the read model and route files do not exist and the
+// shipped manifest carries no detail entry, so every section is red; the
+// port makes them green without editing this file. Hermetic throughout —
+// fake reads and the framework-free hook boundary, never a real database.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +59,7 @@ describe("acceptance: join-attempt detail read model", () => {
       },
     });
     if (outcome.kind !== "ok") throw new Error("expected ok");
+    // No raw provider/token payload rides along: the view is the projection.
     expect(Object.keys(outcome.view).sort()).toEqual([
       "createdAt",
       "discordId",
@@ -118,6 +127,8 @@ describe("acceptance: join-attempt detail read model", () => {
         get: async () => Promise.reject(outage),
       }),
     ).resolves.toEqual({ kind: "unavailable" });
+    // Unclassified failures are not disguised as data: they propagate so the
+    // member-read boundary can refuse the response without releasing trace.
     const boom = new Error("boom");
     await expect(
       resolveKitJoinAttemptDetail("7", {
@@ -156,6 +167,8 @@ describe("acceptance: join-attempt detail read model", () => {
       get: async () => ({ attempt: { ...ROW, requestId: hostile, discordId: hostile } }),
     });
     if (outcome.kind !== "ok") throw new Error("expected ok");
+    // The read model must neither strip nor entity-escape: the renderer's
+    // text interpolation (pinned below) is the single escaping layer.
     expect(outcome.view.requestId).toBe(hostile);
     expect(outcome.view.discordId).toBe(hostile);
     expect(outcome.view.requestId).not.toContain("&lt;");
@@ -352,7 +365,9 @@ describe("acceptance: detail page markup — escaped values, no JavaScript", () 
     expect(src).toContain('error(404, "Join attempt not found")');
     expect(src).toContain('error(503, "Admin temporarily unavailable")');
     expect(src).toContain('setHeaders({ "cache-control": "private, no-store" })');
+    // The hook boundary owns the audit; the load adds no second sink.
     expect(src).not.toMatch(/recordAccess|accessSink|cookies\.set|SESSION_STORE/);
+    // One shared keyed read: no hand-rolled query in the route.
     expect(src).not.toMatch(/select\(|from\(|sql`|ilike|like\(/);
   });
 });

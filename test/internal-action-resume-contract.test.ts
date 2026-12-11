@@ -10,6 +10,13 @@ import {
   runInternalActionDrill,
 } from "../src/probes/internal-action-drill";
 
+// Builder-owned pins for the probe resume contract: a run identity replays
+// byte-identical payloads across clocks, a drill transport throw keeps the
+// planned check IDs, and an --apply --json run prints exactly one document.
+// (Preview/apply acceptance lives in
+// test/internal-action-preview-resume-acceptance.test.ts, which this file
+// must not duplicate.)
+
 const NOW_A = () => new Date("2026-10-01T00:00:00.000Z");
 const NOW_B = () => new Date("2026-10-01T00:00:01.000Z");
 const SMOKE_RUN = "resume-fix-smoke-1";
@@ -37,6 +44,9 @@ const EVENT_OK: EventUpsertResult = {
   replayed: false,
 };
 
+// A strict receiver: the same idempotency carrier with different payload
+// bytes is refused as a mismatch instead of replaying, the way a
+// payload-hashing bot answers a conflicting resume.
 function strictSmokeReceiver() {
   const announcements = new Map<string, string>();
   const events = new Map<string, string>();
@@ -108,6 +118,8 @@ describe("a run identity replays byte-identical smoke payloads across clocks", (
     const args = { ...SMOKE_ARGS, runId: SMOKE_RUN };
     const one = await runBotSmoke(receiver, args, NOW_A);
     const two = await runBotSmoke(receiver, args, NOW_B);
+    // The receiver is shared across both runs, like the real bot: the resume
+    // replays instead of conflicting, so both runs pass.
     expect(one.ok).toBe(true);
     expect(two.ok).toBe(true);
     expect(receiver.announcementKeys).toHaveLength(4);

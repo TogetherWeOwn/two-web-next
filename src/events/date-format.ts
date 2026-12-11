@@ -1,3 +1,5 @@
+/** Dependency-free event date formatting shared by page models and renderers. */
+
 /** Full card wall time shared by Hono and Kit; ISO on a bad zone. */
 export const fmt = (d: Date, tz: string): string => {
   try {
@@ -11,14 +13,17 @@ export const fmt = (d: Date, tz: string): string => {
   }
 };
 
+/** Empty for an unreadable stored instant; never substitute the render clock. */
 export function instantIso(instant: Date): string {
   return Number.isFinite(instant.getTime()) ? instant.toISOString() : "";
 }
 
+/** HTML detail tolerates unreadable instants; Markdown keeps its error contract. */
 export function formatDetailWhen(instant: Date, timezone: string): string {
   return instantIso(instant) ? formatEventWhen(instant, timezone) : "Time unavailable";
 }
 
+/** Detail wall time shared by HTML, Kit and Markdown; ISO on a bad zone. */
 export function formatEventWhen(instant: Date, timezone: string): string {
   try {
     return new Intl.DateTimeFormat("en-GB", {
@@ -36,6 +41,7 @@ export function formatEventWhen(instant: Date, timezone: string): string {
   }
 }
 
+/** Elapsed commitment, independent of wall clocks; residual seconds round down. */
 export function formatElapsedDuration(milliseconds: number): string | null {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null;
   const minutes = Math.floor(milliseconds / 60_000);
@@ -66,6 +72,11 @@ export function isValidZone(zone: string | null | undefined): boolean {
   }
 }
 
+/**
+ * The zone a wall clock is actually computed in, and so the only honest label
+ * beside it: the stored zone when Intl accepts it (aliases keep their exact
+ * name), otherwise "UTC". Never rewrites the stored value.
+ */
 export function effectiveZone(zone: string | null | undefined): string {
   return zone && isValidZone(zone) ? zone : "UTC";
 }
@@ -80,6 +91,7 @@ function partsIn(
   return new Map(parts.filter((p) => p.type !== "literal").map((p) => [p.type, p.value]));
 }
 
+/** Canonical ISO wall date, including expanded years (invalid zones read as UTC). */
 export function wallDateIso(instant: Date, zone: string): string {
   const p = partsIn(instant, zone, {
     era: "short",
@@ -94,24 +106,29 @@ export function wallDateIso(instant: Date, zone: string): string {
     .split("T")[0]!;
 }
 
+/** "HH:mm" 24-hour wall time in `zone` (invalid zones read as UTC). */
 export function wallTimeHm(instant: Date, zone: string): string {
   const p = partsIn(instant, zone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return `${p.get("hour")}:${p.get("minute")}`;
 }
 
+/** ISO wall month in `zone`; unsupported years remain rejectable by the parser. */
 export function wallMonth(instant: Date, zone: string): string {
   return wallDateIso(instant, zone).slice(0, -3);
 }
 
+/** "Fri 4 Nov" — the card's human day in the host zone. */
 export function cardDayLabel(instant: Date, zone: string): string {
   const p = partsIn(instant, zone, { weekday: "short", day: "numeric", month: "short" });
   return `${p.get("weekday")} ${p.get("day")} ${p.get("month")}`;
 }
 
+/** "Fri 4 Nov, 20:00" — the card's human time in the host zone. */
 export function cardTimeLabel(instant: Date, zone: string): string {
   return `${cardDayLabel(instant, zone)}, ${wallTimeHm(instant, zone)}`;
 }
 
+/** The modal valid zone among the shown rows, UTC when there are no rows. */
 export function calendarZone(timezones: Iterable<string | null | undefined>): string {
   const counts = new Map<string, number>();
   for (const tz of timezones) {
@@ -121,14 +138,19 @@ export function calendarZone(timezones: Iterable<string | null | undefined>): st
   return top ? top[0] : "UTC";
 }
 
+/** Bad/absent `month` falls back to this month (UTC). */
 export function currentCalendarMonth(now: Date): string {
   return wallMonth(now, "UTC");
 }
 
+/** Midnight-UTC instant of a wall day for range checks. */
 export function wallDayStart(iso: string): number {
   return new Date(`${iso}T00:00:00Z`).getTime();
 }
 
+/** Numeric day key for an ISO wall day ("YYYY-MM-DD", plus the expanded grid
+ * years past 9999), so clipping compares calendar days without Date parsing.
+ * Null when the shape is unusable. */
 function dayKey(iso: string): number | null {
   const m = /^([+-]?)(\d{4,6})-(\d{2})-(\d{2})$/.exec(iso);
   if (!m) return null;
@@ -136,6 +158,18 @@ function dayKey(iso: string): number | null {
   return m[1] === "-" ? -key : key;
 }
 
+/**
+ * Host-zone wall days of the canonical interval [startsAt, endsAt) clipped to
+ * the displayed grid. The end is exclusive: an exact-midnight ending does not
+ * add the next day. Invalid zones read as UTC, like every wall reader here.
+ *
+ * Clip-then-iterate: the endpoints narrow to the grid before any day is
+ * stepped, so a millennia-long interval costs grid days, not millennia. Day
+ * membership comes from Intl wall dates at the endpoints (monotonic in time,
+ * so every day between is touched); the stepping walks UTC midnights only to
+ * enumerate ISO labels, never to decide membership — DST never shifts a day.
+ * A degenerate window keeps start-day plotting instead of vanishing.
+ */
 export function canonicalIntervalDays(
   startsAt: Date,
   endsAt: Date,
@@ -160,6 +194,7 @@ export function canonicalIntervalDays(
   const start = wallDayStart(lo);
   const end = wallDayStart(hi);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return [];
+  // Grid geometry caps the walk: whole weeks, at most 6 rows of 7.
   const days: string[] = [];
   for (let t = start; t <= end && days.length < 42; t += 86_400_000) {
     days.push(wallDateIso(new Date(t), "UTC"));
@@ -167,6 +202,9 @@ export function canonicalIntervalDays(
   return days;
 }
 
+/** "Monday, 15 February 2027" — the long day line for continuation names. The
+ * ISO wall day formats as its own UTC date, so the weekday belongs to the
+ * displayed day in every zone. Falls back to the raw day, never throws. */
 export function calendarDayLongLabel(dayIso: string): string {
   const t = wallDayStart(dayIso);
   if (!Number.isFinite(t)) return dayIso;

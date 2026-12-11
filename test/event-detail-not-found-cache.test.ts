@@ -6,6 +6,12 @@ import type { Db } from "../src/db/index";
 import * as suggestions from "../src/events/suggestions";
 import app from "./app";
 
+// Unknown/invalid /e/:key must reuse the same per-isolate,
+// DB-source-scoped cached suggestion snapshot as ordinary 404s instead of
+// running notFoundSuggestions for every request.
+//
+// The proxy fixture supplies the event and suggestion queries without a
+// database. The DB-backed sibling covers the same routes with real rows.
 const baseEnv: EnvWithAdminDb = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",
@@ -22,9 +28,13 @@ const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 type Row = { key: string; title: string };
 const row = (key: string): Row => ({ key, title: `Event ${key}` });
 
+// Each test gets its own binding, so the per-isolate cache never carries rows
+// between tests: it is keyed on the DB source.
 function eventsDb(initial: Row[], beforeSuggestions?: () => Promise<void>) {
   const state = { rows: initial };
   const query = vi.fn(async (sql: string) => {
+    // Event-detail lookup by key always misses; anything else from events is
+    // the suggestions select.
     if (sql.includes('"event_key" =')) return { rows: [] };
     if (sql.includes('from "events"')) {
       await beforeSuggestions?.();
@@ -125,6 +135,7 @@ describe("event-detail miss suggestions cache", () => {
     expect(suggested(await plain.text())).toEqual(["game-night"]);
     expect(fills).toHaveBeenCalledOnce();
     const dbReads = acquire.mock.calls.length;
+    // Both miss shapes reuse that snapshot. The event lookup still reads per request.
     vi.setSystemTime(T0 + 5_000);
     expect(suggested(await eventMiss(`/e/${UNKNOWN_KEY}`, env))).toEqual(["game-night"]);
     vi.setSystemTime(T0 + 10_000);

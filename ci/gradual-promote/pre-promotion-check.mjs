@@ -1,3 +1,5 @@
+// Run a trusted caller-owned module, never a shell expression. This is a
+// freshness boundary, not a sandbox or an implementation of recovery policy.
 import { spawn } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -31,10 +33,13 @@ async function trackedEntry(workspace, path, env) {
       clearTimeout(timer);
       process.removeListener("SIGTERM", cancel);
       process.removeListener("SIGINT", cancel);
+      // Hard-kill the entire metadata group, including descendants retaining pipes.
       if (child.pid) {
         try {
           process.kill(-child.pid, "SIGKILL");
-        } catch {}
+        } catch {
+          /* group already exited */
+        }
       }
       child.stdout.destroy();
       if (success) resolve(output);
@@ -68,6 +73,8 @@ export async function verifierConfig(env, platform = process.platform) {
   if (!path && required === "false") return null;
   if (platform === "win32")
     throw new Error("configured verification requires POSIX process groups");
+  // No absolute paths, traversal, empty components, option/pathspec syntax,
+  // shell metacharacters or non-module executables. Check every component.
   const parts = path.split("/");
   if (
     !path.endsWith(".mjs") ||
@@ -93,10 +100,13 @@ export async function verifierConfig(env, platform = process.platform) {
         throw new Error("unsafe file type");
       }
     }
+    // Git's index proves the entry is checked in. Ignore ambient GIT_* overrides
+    // so a caller's unrelated worktree settings cannot select another index.
     const gitEnv = Object.fromEntries(
       Object.entries(env).filter(([key]) => !key.startsWith("GIT_")),
     );
     const indexed = (await trackedEntry(workspace, path, gitEnv)).split("\0");
+    // A pathspec also matches descendants; exit zero alone is insufficient.
     const entry = indexed[0]?.match(/^(100644|100755) [0-9a-f]+ 0\t(.+)$/);
     if (indexed.length !== 2 || indexed[1] !== "" || !entry || entry[2] !== path) {
       throw new Error("not an exact tracked regular-file entry");
@@ -165,7 +175,9 @@ export async function runPrePromotionCheck(
       if (child.pid) {
         try {
           process.kill(-child.pid, "SIGKILL");
-        } catch {}
+        } catch {
+          /* group already exited */
+        }
       }
     };
     const abort = (reason) => {
@@ -180,7 +192,7 @@ export async function runPrePromotionCheck(
       clearTimeout(timer);
       process.removeListener("SIGTERM", cancel);
       process.removeListener("SIGINT", cancel);
-      kill();
+      kill(); // A verifier must not leave background descendants behind.
     };
     child.once("error", () => {
       cleanup();
@@ -207,6 +219,7 @@ function isMainModule() {
 
 if (isMainModule()) {
   runPrePromotionCheck(process.env).catch(() => {
+    // Neither module output nor exception details may disclose recovery secrets.
     console.error("::error::pre-promotion verification refused; no promotion permitted");
     process.exitCode = 1;
   });

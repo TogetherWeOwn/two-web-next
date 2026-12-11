@@ -10,6 +10,13 @@ import {
 } from "./helpers/calendar-game-recovery";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
+// The deploy-wide deals bit reaches the header the way it reaches the footers:
+// root layout data -> provideDealsLink -> dealsLink(). These renders prove the
+// Game deals link follows that bit in both header variants, and that the flag-off
+// header markup is identical to a header rendered with no layout at all. SSR
+// hydration comments (<!--[0--> and friends) only record which {#if} branch
+// ran, so they are stripped before markup is compared.
+
 const ON = { requestId: undefined, restoredWrite: false, dealsLinked: true };
 const OFF = { requestId: undefined, restoredWrite: false };
 
@@ -32,6 +39,7 @@ afterAll(() => {
   for (const cleanup of cleanups) cleanup();
 });
 
+// Split on whole comments (rather than replacing) so no partial "<!--" can survive.
 const markup = (html: string) => html.split(/<!--[\s\S]*?-->/).join("");
 
 type Link = { href: string; text: string; current: string | null };
@@ -65,6 +73,7 @@ describe.each(variants)("$name deals link", ({ header, board }) => {
       { href: "/deals", text: "Game deals", current: null },
     ]);
     expect(html.match(/href="\/deals"/g)).toHaveLength(1);
+    // Inside the menu sheet: after the toggle and the sheet's opening tag, before its close link.
     const at = html.indexOf('href="/deals"');
     expect(html.indexOf('class="menu-toggle"')).toBeLessThan(
       html.indexOf('<div class="menu-sheet"'),
@@ -81,6 +90,7 @@ describe.each(variants)("$name deals link", ({ header, board }) => {
     const tail = "ember" in header ? ["Game deals", "About"] : ["Game deals"];
     expect(labels(ON, {})).toEqual(["Home", "Events", ...tail]);
     expect(labels(ON, { member: true })).toEqual(["Home", "Events", board, ...tail]);
+    // Account controls follow the whole Primary nav, so tab order stays nav then account.
     const html = renderHeader(ON, { header });
     expect(html.indexOf('href="/deals"')).toBeLessThan(html.indexOf('aria-label="Account"'));
     expect(html).not.toMatch(/tabindex="[1-9]/);
@@ -145,12 +155,15 @@ describe("error pages", () => {
   });
 
   it("follow the same deploy-wide bit as the footer when it is on", () => {
+    // ErrorShell renders through Shell, so it carries the same SiteHeader (and
+    // SiteFooter) as every Kit page; the link appears wherever the footer's does.
     expect(nav(ON).links.map((link) => link.text)).toEqual(["Home", "Events", "Game deals"]);
     expect(renderError(ON)).toMatch(/<footer\b[\s\S]*href="\/deals"[\s\S]*<\/footer>/);
   });
 });
 
 describe("home page header", () => {
+  // The home page draws its own header (not SiteHeader) but follows the same bit.
   const page = {
     nowMs: Date.UTC(2030, 6, 19, 12),
     session: null,
@@ -197,6 +210,8 @@ describe("home page header", () => {
 });
 
 describe("events document header", () => {
+  // /events is rendered from an endpoint, outside the root layout, so the bit
+  // has to be passed to the renderer explicitly.
   async function events(dealsLinked?: boolean) {
     const { db } = gameRecoveryFixture();
     const env = {
@@ -229,6 +244,7 @@ describe("events document header", () => {
     expect(labels(off)).toEqual(["Home", "Events", "About"]);
     expect(off).not.toContain('href="/deals"');
     expect(markup(await events())).toBe(markup(off));
+    // EmberShell's footer reads the same bit, so the document footer follows it too.
     const footer = (html: string) => html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0] ?? "";
     expect(footer(await events(true))).toContain('href="/deals"');
     expect(footer(off)).not.toContain('href="/deals"');

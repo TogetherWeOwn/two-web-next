@@ -116,6 +116,7 @@ const destination = (
 
 <style>
   .board-results :global(.member-board-table) {
+    /* A collapsed border can stay with the scrolling rows and expose a seam. */
     border-collapse: separate;
     border-spacing: 0;
   }

@@ -69,6 +69,7 @@ export async function refreshDueSteamStoreExtras(
     const blocked = await steamBlockedSeconds(tx);
     return { apps: [], status: blocked ? "rate_limited" : "budget_denied" } as const;
   });
+  // A shared block also stops calls this run already reserved, including the Deck call.
   const gate = async () => {
     const seconds = await steamBlockedSeconds(sql).catch(() => {
       throw new SteamStoreGateError();

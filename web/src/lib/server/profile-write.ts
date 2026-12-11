@@ -50,6 +50,7 @@ export async function resolveProfileWrite(
   if (event.request.method !== "POST" || event.route.id !== KIT_PROFILE_WRITE_ROUTE_ID) {
     return render();
   }
+  // Kit handles non-form bodies and named-action keys before the default action.
   if (
     !isProfileForm(event.request) ||
     Array.from(event.url.searchParams.keys()).some((key) => key.startsWith("/"))
@@ -58,6 +59,7 @@ export async function resolveProfileWrite(
   }
   const response = await render();
   if (event.locals.profileWriteResponse) return event.locals.profileWriteResponse;
+  // Preserve the HTML draft when Kit negotiates wildcard Accept as JSON.
   const draft = event.locals.profileWriteDraft;
   if (draft && !response.headers.get("content-type")?.startsWith("text/html")) {
     return renderProfileWriteDraft(env, draft);

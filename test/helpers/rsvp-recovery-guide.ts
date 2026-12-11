@@ -9,6 +9,8 @@ export function markdownLinks(text: string): string[] {
   return [...text.matchAll(/\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g)].map((m) => m[1]!);
 }
 
+// Discover the guide from the public index instead of prescribing its filename.
+// A missing deliverable is an assertion failure, never a module-load ENOENT.
 export function recoveryGuide() {
   const index = readRepo("README.md");
   const candidates = [
@@ -30,6 +32,10 @@ function isHtmlSpace(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\n" || ch === "\f" || ch === "\r";
 }
 
+// Scan a tag starting at the "<" at index `start`. Returns the index just
+// past the closing ">", the lowercased tag name and whether it closes, or
+// null when there is no well-formed tag here (a stray "<" stays text).
+// Quoted attribute values may contain ">".
 function scanTag(
   html: string,
   start: number,
@@ -62,6 +68,9 @@ function scanTag(
   return null;
 }
 
+// Find the index just past the closing tag for `name` at or after `from`,
+// tolerating whitespace and case inside the closer ("</script >", "</SCRIPT>").
+// Returns -1 when the element never closes.
 function scanClosingTag(html: string, from: number, name: string): number {
   let i = from;
   while (i < html.length) {
@@ -74,6 +83,9 @@ function scanClosingTag(html: string, from: number, name: string): number {
   return -1;
 }
 
+// Visible-text extraction as a single-pass token scan: tags, comments and
+// declarations become one space, script/style bodies are skipped through
+// their closer, and anything else (including a stray "<") stays text.
 export function htmlText(html: string) {
   const parts: string[] = [];
   let i = 0;
@@ -132,6 +144,10 @@ export function publicGuidePath(href: string): string | null {
   return match?.[1] ?? null;
 }
 
+// Allow a decision tree made of headings or table rows. Keep each instruction
+// local to its outcome: a warning in an unrelated branch cannot satisfy it.
+// Branch locality: the outcome must match the block heading (or first line)
+// only, Source-references is never a branch, and exactly one block must match.
 export function guidanceFor(body: string, outcome: RegExp): string {
   const sections = body.split(/(?=^#{1,6} )/m).filter((section) => {
     const heading = section.split("\n")[0] ?? "";

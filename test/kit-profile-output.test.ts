@@ -26,6 +26,8 @@ const { compile } = webRequire("svelte/compiler") as {
 
 type RenderView = (props: Record<string, unknown>) => { html: string; head: string };
 
+// Read only the rendered head: a body tag or copied helper value cannot
+// conceal removal of either independent ProfileView share-image tag.
 function expectBrandImage(head: string) {
   const contents = (property: string) =>
     [...head.matchAll(/<meta\s+[^>]*>/g)]
@@ -182,6 +184,7 @@ describe("Kit authenticated public-member profile output", () => {
         avatar: null,
         member: true,
         moderator: true,
+        // Extra runtime data must never be projected into a profile response.
         token: "credential-canary",
       },
     };

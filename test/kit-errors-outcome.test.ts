@@ -1,3 +1,6 @@
+// Branded Kit 400/404/403/410/429/500/503 shells, negotiated helpers
+// and the shared HTML outcome renderer. Hermetic: local fixtures only, no
+// live services, no session/DB reads merely to offer recovery.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -197,6 +200,7 @@ describe("negotiated 403/410 helpers", () => {
     expect(feedGone.headers.get("vary")).toContain("Accept");
     expect(await feedGone.text()).toBe("Gone");
 
+    // No member data was read, so recovery is offered with no audit row.
     expect(sink).not.toHaveBeenCalled();
   });
 });
@@ -349,6 +353,7 @@ describe("shared HTML outcome renderer", () => {
     expect(html).toContain('id="recovery-heading"');
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('data-testid="recovery-invite"');
+    // Buffered and executed once: a second render reuses the same bytes.
     const second = new Hono<{ Bindings: Env }>();
     second.get("/recover", (c) => renderHtmlOutcome(c, outcome));
     expect(await (await second.request("/recover", {}, env)).text()).toBe(html);
@@ -395,6 +400,8 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
 
   it("ErrorShell renders every Kit status with shared chrome and no session/DB reads", () => {
     const shell = read("web/src/lib/ErrorShell.svelte");
+    // Single source of truth: copy lives in src/kit-errors.ts, the shell
+    // imports it and branches per status — never duplicates the strings.
     expect(shell).toContain("kitErrorCopy");
     expect(shell).toContain("../../../src/kit-errors");
     for (const code of ["400", "404", "403", "410", "429", "500", "503"]) {

@@ -8,6 +8,10 @@ import { safeRequestId } from "./http/request-log";
 import { storeForEnv } from "./http/session";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "./throttle";
 
+/**
+ * Kit checks the host and origin before invoking this endpoint and owns
+ * global security and request logging.
+ */
 export function fetchKitSignOut(
   request: Request,
   env: Env,
@@ -16,6 +20,9 @@ export function fetchKitSignOut(
   return fetchAdmittedSignOut(request, env, "/logout", signOut, requestId);
 }
 
+/**
+ * Sign out everywhere after the same Kit host and origin admission.
+ */
 export function fetchKitSignOutEverywhere(
   request: Request,
   env: Env,
@@ -40,9 +47,11 @@ async function fetchAdmittedSignOut(
     c.header("x-request-id", id);
   }
   try {
+    // Neither logout uses form fields. Bound the upload before spending a hit.
     const body = await limitRequestBody(request, "action");
     if (!body.ok) return await (body.status === 413 ? payloadTooLarge(c) : badRequest(c));
     c.req.raw = body.request;
+    // Switching endpoints or renderers uses the same per-client budget.
     const limited = await throttleGuard(c, "logout", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
 

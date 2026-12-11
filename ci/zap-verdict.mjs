@@ -1,3 +1,4 @@
+// Shared validated ZAP verdict contract. Report text is never policy or presentation.
 import { closeSync, openSync, readSync } from "node:fs";
 
 export function readJsonFile(path) {
@@ -34,6 +35,8 @@ export function pluginIdentity(raw) {
 }
 
 export function publicLabel(pluginId) {
+  // Even a syntactically innocent report name may contain a URL, parameter or
+  // credential. Use reviewed labels, not a blacklist over arbitrary report text.
   const labels = {
     10062: "PII Disclosure",
     10096: "Timestamp Disclosure",
@@ -43,6 +46,8 @@ export function publicLabel(pluginId) {
 }
 
 export function parseHttpUri(raw) {
+  // Do not coerce values, resolve relative paths, or let URL repair whitespace
+  // and backslashes into apparent evidence. Unproved URIs remain non-exempt.
   if (
     typeof raw !== "string" ||
     !/^https?:\/\/[^/]/i.test(raw) ||
@@ -67,7 +72,7 @@ export function validateBudget(budget, fail) {
   }
   for (const key of ["maxMedium", "maxLow"]) {
     const value = budget[key];
-    if (value === null) continue;
+    if (value === null) continue; // Explicit report-only, still supported.
     if (typeof value !== "number" || canonicalInteger(value) === null) {
       fail("invalid_budget", `invalid budget: ${key} must be null or a non-negative safe integer`);
     }
@@ -107,6 +112,7 @@ export function validateBudget(budget, fail) {
         continue;
       }
     }
+    // Optional exact evidence: only with getUri, so one known false positive cannot hide other hits on the page.
     if (
       entry.evidence !== undefined &&
       (entry.getUri === undefined ||
@@ -148,6 +154,7 @@ export function budgetBreaches(counts, budget) {
   });
 }
 
+// Internal constructor: callers supply admitted rows and validation errors.
 export function createVerdict(alerts, errors, budget) {
   const counts = { 3: 0, 2: 0, 1: 0, 0: 0 };
   for (const alert of alerts) counts[alert.risk]++;
@@ -227,6 +234,8 @@ export function validRetryVerdict(value, budget) {
       return false;
     }
   }
+  // Recompute under the committed budgets, not policy or retry claims supplied
+  // by the file. Names and Markdown never participate in this decision.
   const expected = createVerdict(value.alerts, [], budget);
   if (
     !expected.retryable ||

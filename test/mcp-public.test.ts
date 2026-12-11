@@ -37,6 +37,8 @@ const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const INVITE_URL = "https://discord.gg/test-invite-handoff";
 
+// All-digit 26-char keys, same shape as the api-public-events pins, so no
+// secret scanner trips.
 const key = (n: number) => String(n).padStart(26, "0");
 
 type RpcResponse = {
@@ -76,6 +78,8 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
       },
       {
         begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
+        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
+        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );
@@ -226,6 +230,8 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
       "get_join",
       "list_events",
     ]);
+    // No prompts or resources are registered, so the server answers method
+    // not found rather than an empty list: there is no hidden surface.
     const prompts = await post({ jsonrpc: "2.0", id: 10, method: "prompts/list" });
     expect(prompts.messages[0]).toMatchObject({ jsonrpc: "2.0", id: 10 });
     expect((prompts.messages[0]!["error"] as Record<string, unknown>)["code"]).toBe(-32601);
@@ -360,11 +366,14 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
 
   it("answers only the exact path and the POST/OPTIONS methods", async () => {
     const plain = { "content-type": "application/json", "cf-connecting-ip": "192.0.2.76" };
+    // Origin-less POSTs never reach routing: the global guard refuses first,
+    // and the /mcp exemption covers the exact path only.
     for (const path of ["/mcp/extra", "/mcp/"]) {
       const res = await fetchAppPath(path, { method: "POST", headers: plain, body: "{}" }, env);
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: "cross_origin", request_id: expect.any(String) });
     }
+    // Past the guard (same-origin callers), routing still 404s non-exact paths.
     for (const path of ["/mcp/extra", "/mcp/"]) {
       const res = await fetchAppPath(
         path,
@@ -375,6 +384,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
     }
     const get = await fetchAppPath("/mcp", { method: "GET", headers: plain }, env);
     expect(get.status).toBe(404);
+    // PUT/PATCH/DELETE stay under the global guard: no exemption, no handler.
     for (const method of ["PUT", "PATCH", "DELETE"]) {
       const res = await fetchAppPath("/mcp", { method, headers: plain }, env);
       expect(res.status).toBe(403);
@@ -432,6 +442,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
       error: { code: -32600 },
     });
     expect(res.messages[0]).not.toHaveProperty("result");
+    // One admission burn and no tool run: admission runs before the batch refusal.
     expect(hits).toHaveLength(1);
   });
 
@@ -537,6 +548,8 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
         },
         factoryBoomEnv,
       );
+      // The SDK answers a factory failure as a 500 JSON-RPC error; the
+      // wrapper above is what raises the single error.alert for it.
       expect(res.status).toBe(500);
       const { parsed, skipped } = parseJsonLines(spy.mock.calls);
       expect(skipped, `unparsed log lines: ${JSON.stringify(skipped)}`).toEqual([]);

@@ -24,6 +24,7 @@ const botOpts = {
 };
 const uuid = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 
+/** One bot 429 `rate_limited` refusal as the transport delivers it for a header string. */
 async function transportRetryAfterSeconds(header: string): Promise<number | null> {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "info").mockImplementation(() => {});

@@ -711,6 +711,8 @@ const reservationRead = Object.freeze({
 });
 const refusedBinding = /^Error: Staging E2E reservation binding refused$/;
 
+// Stand in for the separate admission module's interface. The adapter must
+// consume its canonical records and pass the exact context to its gate.
 function reservationAdmission() {
   return {
     parseStagingReservation({ sha, allocationId, ownerId, issuedAt, expiresAt }) {
@@ -1592,6 +1594,7 @@ test("scope never skips candidate helpers using a later revision's import invent
       });
       return readOutput("output");
     };
+    // C removed A's import. C's inventory alone would wrongly skip A's helper change.
     assert.equal(evaluate(deployed, workflowSha).skip_e2e, "false");
     assert.equal(git("rev-parse", "HEAD"), workflowSha, "never check out candidate code");
     git("checkout", "--quiet", deployed);
@@ -1704,6 +1707,8 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
   assert.match(drill.concurrency.group, /&& 'deploy-staging'/);
   assert.ok(drill.jobs.plan.steps.some((step) => step.id === "versions"));
   assert.equal(drill.jobs.rollback.needs, "plan");
+  // Require the default success() gate for rollback. Restore can follow a
+  // failed rollback, but still requires successful admission in plan.
   assert.equal(drill.jobs.rollback.if, undefined);
   assert.deepEqual(drill.jobs.restore.needs, ["plan", "rollback"]);
   assert.equal(drill.jobs.restore.if, "${{ !cancelled() && needs.plan.result == 'success' }}");
@@ -1746,6 +1751,7 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
     answers: { mutation: true, e2e: true },
   };
   const release = { ...expiry, record: null, nowMs: soakFloor };
+  // A failed read is neither an expiry verdict nor a verified release.
   const unavailable = { record: undefined };
   const mutationEffects = {
     deploy: ["apply-migrations", "replace-allocation"],
@@ -1765,6 +1771,8 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
       if (snapshot === unavailable) throw new Error("staging reservation unavailable");
       return { record: snapshot.record, nowMs: snapshot.nowMs, verifiedOwnerId: ownerId };
     }
+    // Return canned verdicts through the admission interface. The real
+    // predicate owns record validation and expiry/identity comparisons.
     function canAdmitStagingOperation(
       record,
       { operation, nowMs, verifiedOwnerId, observed, e2eSha },
@@ -1802,6 +1810,7 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
           }
           case "record-versions":
             restoreSha = live.sha;
+            // Record the read-only plan effect to prove it also needs admission.
             effects.push(step);
             break;
           case "replace-allocation":
@@ -1836,6 +1845,7 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
       assert.deepEqual(live, candidate);
     }
 
+    // Work queued before the lease must read the active lease when admitted.
     pending.push(...mutations, { path: "e2e", sha: A });
     assert.deepEqual(reads, []);
     snapshot = active;
@@ -1849,6 +1859,7 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
     assert.throws(runNext, { message: "staging reservation denied" });
     assert.deepEqual(effects, ["run-journeys"]);
 
+    // Even after E2E releases the workflow lane, the lease protects the soak.
     for (const [phase, reason] of [
       [beforeFloor, "denied"],
       [unavailable, "unavailable"],
@@ -2132,6 +2143,8 @@ test("exact-attempt jobs streaming preserves proof and falls back to full smoke 
       },
       { highWaterMark: 0 },
     );
+    // The synthetic stream runs in microtasks. A pending verdict at the next
+    // event-loop turn means the reader waited for the stalled cancellation.
     const overflowVerdict = await Promise.race([
       check(oversized),
       new Promise((resolve) => setImmediate(() => resolve("cancellation stalled the verdict"))),

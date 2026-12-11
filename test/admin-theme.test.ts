@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
+/** Top-level selectors of a minified sheet, with @media wrappers unwrapped. */
 function selectors(css: string): string[] {
   const unwrapped = css.replace(/@media[^{]+\{/g, "{");
   return unwrapped
@@ -29,6 +30,10 @@ describe("admin theme sheet", () => {
   });
 
   it("keeps the focused skip link legible on hover", () => {
+    // The generic anchor hover also excludes .btn: with only .skip-link
+    // excluded, the selector scores (0,3,1) and beats .btn:hover (0,3,0)
+    // on <a class="btn">, painting --accent-hi text on the --accent-hi
+    // button background. Editing the exclusion must fail here.
     const css = read("public/admin-theme.css");
     expect(css).toContain(":not(.skip-link,.btn):hover");
     expect(css).not.toContain(":not(.skip-link):hover");
@@ -48,6 +53,14 @@ describe("admin theme sheet", () => {
   });
 
   it("clears the browser chrome on button-styled buttons", () => {
+    // The frozen /styles.css `.btn` never resets border/font on <button>,
+    // so Save/Publish/Search/Create kept a bevelled UA outline and a
+    // small UA font while anchor .btn beside them did not. Clearing both
+    // makes the two primary actions render as one rank. The font reset
+    // must not use the `font` shorthand: at (0,2,0) it beats the base
+    // `.btn{font-weight:700}` and drops every button to the inherited
+    // 400, so only family/size/line-height inherit and the bold weight
+    // from /styles.css survives. Deleting any declaration must fail here.
     const css = read("public/admin-theme.css");
     expect(css).toMatch(
       /\.kit-admin \.btn\{[^}]*border:0[^}]*font-family:inherit;font-size:inherit;line-height:inherit/,
@@ -56,6 +69,9 @@ describe("admin theme sheet", () => {
   });
 
   it("keeps checkboxes and radios under their labels", () => {
+    // The frozen `.field input { width: 100% }` stretched the Published
+    // checkbox across the whole 34rem row, floating it far from its
+    // label. The override is width-only: label/control order is untouched.
     const css = read("public/admin-theme.css");
     expect(css).toMatch(
       /\.kit-admin \.field :is\(input\[type=checkbox\],input\[type=radio\]\)\{width:auto\}/,
@@ -63,6 +79,9 @@ describe("admin theme sheet", () => {
   });
 
   it("renders every timestamp in the kit data font", () => {
+    // The preview check time ("checked at ... (UTC)") is a bare <time>
+    // outside the tables, so a table-scoped `time` selector missed it.
+    // The data-font rule now matches `.kit-admin time` wholesale.
     const css = read("public/admin-theme.css");
     expect(css).toMatch(/\.kit-admin time\{font-family:/);
   });

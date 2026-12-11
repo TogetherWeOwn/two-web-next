@@ -150,6 +150,7 @@ reports success as **limited evidence**, not a substitute for exact-head CI with
 service-container DB coverage. Appending flags to the full shell-chain `check`
 script sends them to its final cutover command, not the earlier Vitest command.
 
+Full `npm run check`, coverage thresholds and required CI gates are unchanged.
 Full database verification must use a fresh, run-owned `two_web_next_tog<digits>`
 database on `agent-testdb` with the migrated schema, never the shared
 `two_web_next` database nor a live service; follow the canonical setup in
@@ -262,6 +263,7 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
    env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB npx --no-install vitest run test/security-txt.test.ts
    npm run test:smoke
    node --test ci/gradual-promote-gate-acceptance.test.mjs ci/gradual-promote-proof/proof.test.mjs
+   npm run docs:links
    ```
 5. Use the existing [release flow](releases.md) and
    [deployment procedure](#deploy-and-record-the-rollback-pointer), preserving

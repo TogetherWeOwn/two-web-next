@@ -36,6 +36,7 @@ export async function readAnalyticsDocument(
   path,
   requestResponse = requestAnalyticsResponse,
 ) {
+  // The CLI validates origin before calling this reader. Only direct GETs.
   if (path !== ELIGIBLE_PATH && path !== PRIVACY_PATH) throw new Error("Unsupported fixture path");
   const options = {
     agent: false,

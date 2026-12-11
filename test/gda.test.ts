@@ -378,6 +378,7 @@ describe("Game Data API client", () => {
         batch([{ ...prices, error: "not_tracked" }, untracked]),
         batch([prices, untracked], { next: null }),
         Response.json({ store: "steam", region: "us" }),
+        // Valid JSON in the batch shape, but past the 256 KiB body cap.
         batch([{ ...prices, padding: "x".repeat(300 * 1024) }, untracked]),
       ];
       const fetcher = vi.fn<typeof fetch>();

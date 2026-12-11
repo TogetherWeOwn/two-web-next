@@ -16,6 +16,8 @@ export const VECTOR_SECRET = "parity-signed-cookie-vector-secret-not-a-real-key"
 const SIGN_CALL =
   /\b(?:setSignedCookie\(\s*c\s*,\s*|(?:generateSignedCookie|signedCookieHeader)\(\s*)([A-Z_][A-Z0-9_]*)/g;
 const OPTIONS = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" };
+// Representative plaintexts: what each cookie carries in production, plus one
+// value with every character class the signer must encode.
 const SAMPLES = {
   "__Host-two_session": `two_${"parityVectorSession".padEnd(43, "0")}`,
   "__Host-two_session_status": "parity-status-key-0123456789abcdef",
@@ -40,6 +42,7 @@ function sourceFiles(dir) {
   return out;
 }
 
+/** Cookie names signed anywhere under src/, resolved from their constants. */
 export function signedCookieNames(root = repo) {
   const files = sourceFiles(join(root, "src")).map((path) => ({
     path: relative(root, path).split(sep).join("/"),

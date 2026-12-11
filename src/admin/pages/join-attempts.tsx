@@ -1,3 +1,5 @@
+// Admin join-attempts screens: list and detail (split from pages.tsx; zero behavior change).
+
 import type { FC } from "hono/jsx";
 import { JOIN_RETENTION_DAYS, type JoinAttemptRow } from "../reads";
 import { joinAttemptsUrl, type JoinAttemptsQuery } from "../table-list";

@@ -1,3 +1,6 @@
+// Admin read surfaces (W12: M6 roster, M8 join viewer + funnel stats).
+// Read-only by construction: nothing here inserts, updates or deletes.
+
 import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
 import {
   ACTIVITY_LOG_PAGE_SIZE,
@@ -16,6 +19,7 @@ import { JOIN_ATTEMPT_RETENTION_DAYS } from "../jobs/constants";
 import { declareMemberResult, keyedMemberRead, nonSensitiveRead } from "../member-reads";
 import { boundInventoryRead } from "./store-shared";
 
+/** config/join.php retention: attempts older than this are pruned (W13 cron). Canonical value lives in jobs/constants (legacy parity pin). */
 export const JOIN_RETENTION_DAYS = JOIN_ATTEMPT_RETENTION_DAYS;
 
 export type RosterEntry = {
@@ -23,9 +27,18 @@ export type RosterEntry = {
   username: string | null;
   status: string;
   answeredAt: Date;
+  /** Global FIFO queue rank for waitlisted rows; null for other statuses. */
   waitlistPosition?: number | null;
 };
 
+/** Paged read-only RSVP roster for one event; most recent first unless explicitly sorted.
+ *
+ * Search and sort apply before paging, so `total` is the filtered count and
+ * `rows` is one page of it. The deterministic `rsvps.userId` tie-break is kept.
+ * A page past the end returns no rows (with working navigation); callers render
+ * the past-end copy. The count is a classified aggregate: it returns only a
+ * number, never member identifiers.
+ */
 export async function listRoster(
   db: Db,
   eventKey: string,
@@ -35,6 +48,9 @@ export async function listRoster(
   const search: SQL | undefined = query.q
     ? ilike(users.username, `%${escapeLikeTerm(query.q)}%`)
     : undefined;
+  // The allowlisted answer facet joins the same normalized predicate the
+  // count and the page share, before paging. Condition order is pinned:
+  // event, status, member search (see the roster-count classifier shapes).
   const facet: SQL | undefined = query.status ? eq(rsvps.status, query.status) : undefined;
   const conds = facet
     ? search
@@ -90,6 +106,9 @@ export async function listRoster(
   return { rows, total: Number(countRows[0]?.n ?? 0) };
 }
 
+// Explicit projection works on both migrateJoin() bootstrap and imported
+// schemas. The actual attempt's discord_id owns these contents; looking up a
+// current users row would lose attribution for members who have left.
 export type JoinAttemptRow = Pick<
   typeof joinAttempts.$inferSelect,
   "id" | "outcome" | "source" | "requestId" | "discordId" | "createdAt"
@@ -103,6 +122,11 @@ const attemptColumns = {
   createdAt: joinAttempts.createdAt,
 };
 
+/**
+ * Viewer over the write-once trail, newest first, inside the retention
+ * window. `q` is an EXACT match on discord_id or request_id (the web
+ * request-log correlation ID) — never a substring scan over member ids.
+ */
 export async function listJoinAttempts(
   db: Db,
   opts: { outcome?: string; q?: string; page?: number; now?: Date },
@@ -119,11 +143,13 @@ export async function listJoinAttempts(
       .from(joinAttempts)
       .where(and(...conds))
       .orderBy(desc(joinAttempts.createdAt), desc(joinAttempts.id))
+      // The lookahead powers Next and is still a sensitive read: capture its owner.
       .limit(JOIN_ATTEMPT_PAGE_SIZE + 1)
       .offset((page - 1) * JOIN_ATTEMPT_PAGE_SIZE),
   );
 }
 
+/** Direct lookup uses the list's retention window and the retrieved owner key. */
 export async function getJoinAttempt(db: Db, id: number, now?: Date) {
   const [attempt] = await keyedMemberRead(() =>
     db
@@ -139,6 +165,8 @@ function windowStart(now: Date = new Date()): Date {
   return new Date(now.getTime() - JOIN_RETENTION_DAYS * 86_400_000);
 }
 
+/** JoinFunnelStats: per-outcome counts over the retention window. Outcomes only, no member data.
+ * `Pick<Db, "select">` so the dashboard wrapper can run it inside a bounded transaction. */
 export async function joinFunnelStats(
   db: Pick<Db, "select">,
   now?: Date,
@@ -156,6 +184,9 @@ export async function joinFunnelStats(
   return out;
 }
 
+// Read-only activity-log viewer (R11). The projection deliberately excludes
+// `properties`: the dirty before/after map is never selected, so it cannot be
+// rendered, and the read classifier refuses any statement that mentions it.
 export type ActivityLogViewerRow = Pick<
   typeof activityLog.$inferSelect,
   "id" | "description" | "subjectType" | "subjectId" | "causerId" | "event" | "createdAt"
@@ -170,6 +201,18 @@ const activityLogColumns = {
   createdAt: activityLog.createdAt,
 };
 
+/**
+ * Paginated activity rows, newest first. `subject` matches the subject
+ * type/id or description (substring); `causer` matches the causer snowflake
+ * (substring). The retrieved causer snowflakes are the access-log subjects:
+ * a page that names moderators writes one access-log row, and a failed
+ * access-log write fails closed in the guard's boundary. System rows with a
+ * null/non-snowflake causer contribute no subject, like pre-identity join
+ * attempts. Imported rows keep legacy internal causer IDs (docs/data-import.md):
+ * they render with an explicit legacy label and never become access-log
+ * subjects, because the guard only accepts snowflakes and inventing a member
+ * subject would be worse than logging none.
+ */
 export async function listActivityLog(
   db: Db,
   opts: { subject?: string; causer?: string; page?: number },
@@ -179,6 +222,10 @@ export async function listActivityLog(
     causer: opts.causer,
     page: String(opts.page ?? 1),
   });
+  // One transaction behind the shared transaction-local lock/statement
+  // bound, so a stalled table cancels server-side and the caller refuses
+  // only after the transaction settles. Causers are declared from the
+  // retrieved rows after the transaction commits, never from a refusal.
   const rows = await db.transaction(async (tx) => {
     await nonSensitiveRead("timeouts", () => boundInventoryRead(tx));
     const conds: SQL[] = [];
@@ -204,6 +251,8 @@ export async function listActivityLog(
         .offset((parsed.page - 1) * ACTIVITY_LOG_PAGE_SIZE),
     );
   });
+  // Only well-formed snowflakes become subjects; nulls (cron) and malformed
+  // values never reach the access log as invented members.
   declareMemberResult(
     rows.flatMap((r) =>
       r.causerId !== null && /^\d{10,25}$/.test(r.causerId) ? [r.causerId] : [],

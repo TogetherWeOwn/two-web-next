@@ -34,6 +34,8 @@ const clientWithEnd = (options: Parameters<typeof healthSql>[0] = {}) =>
 describe("/up database selection (offline)", () => {
   afterEach(() => factory.mockReset());
 
+  // The queue producers/consumer select DATABASE_URL first (src/jobs/worker.ts),
+  // so the ledger /up counts is the one they write: one client, never the binding.
   it.each([true, false])(
     "readiness and queue follow DATABASE_URL, not the DB binding (web down: %s)",
     async (webDown) => {

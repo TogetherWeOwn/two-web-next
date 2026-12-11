@@ -1,3 +1,5 @@
+// Independent fail-first acceptance: cancellation is presentation-terminal even
+// when old responses and an open-RSVP flag remain on the retained schedule row.
 import { Hono } from "hono";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +41,7 @@ function expectNoCancelledInvitation(card: string): void {
   expect(renderedText(card)).not.toMatch(
     /sign in|rsvp (?:now|in discord|to |for )|join (?:this|the) event/i,
   );
+  // Informational existing-response controls are allowed, participation is not.
   expect(card).not.toMatch(/data-island="rsvp-button"|<form\b[^>]*action="[^"]*\/rsvp/i);
 }
 
@@ -47,6 +50,8 @@ function expectCancelledCount(card: string, count: number): void {
   expect(text).not.toMatch(
     /\bgoing\b|\battend(?:ing|ance)?\b|available|\bplaces\b|\bspots\b|remaining/i,
   );
+  // Omission is explicitly allowed. If the response count survives, its meaning
+  // must be historical, not an opportunity to attend. No exact new copy is pinned.
   if (new RegExp(`\\b${count}\\b`).test(text)) expect(text).toMatch(existingResponses);
 }
 
@@ -152,6 +157,7 @@ describe("cancelled MonthGrid acceptance", () => {
   it("visibly distinguishes the cancelled entry without relying on color", async () => {
     const links = gridLinks(await render());
     expect(links).toHaveLength(3);
+    // The neutral fixture title cannot itself satisfy the cancellation status.
     expect(links[0]!.visible).toMatch(/cancelled/i);
     expect(links[0]!.visible).toContain("20:00");
     expect(links[0]!.visible).toContain("Chess night");
@@ -294,6 +300,8 @@ describe.each(viewers)("Hono/Kit mixed schedule cancellation (member=%s)", (view
           );
         }
       }
+      // Compare with independent expectations as well as parity: identical wrong
+      // HTML must not satisfy the acceptance test.
       for (const html of renders) {
         if (view === "list") {
           for (const key of [keys[0]!, keys[3]!]) {

@@ -58,6 +58,7 @@ class ContentGapReadFailed extends Error {}
 class MemberStatsReadFailed extends Error {}
 class CountsReadFailed extends Error {}
 
+/** The records written under one message, marker-free so a failing diff cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -66,12 +67,14 @@ const recordsFor = (logs: DiagnosticRecord[], message: string) =>
       args: withheld(record.args, [TOK, SECRET]) as unknown[],
     }));
 
+/** Nothing the stream captured may carry a synthetic secret, in any field or split form. */
 const streamClean = (logs: DiagnosticRecord[], markers: readonly string[]) => {
   const scan = scanDiagnosticStream(logs, markers);
   expect(scan.incomplete, "every diagnostic value inspected to the end").toEqual([]);
   expect(scan.hits, "marker found in diagnostic stream (labels only)").toEqual([]);
 };
 
+/** Fake Db whose transaction runs the callback against a fake tx with the given SELECT terminal. */
 const fakeGapDb = (terminal: () => Promise<Record<string, unknown>[]>) => {
   const chain: Record<string, () => unknown> = {};
   for (const method of ["from", "where", "groupBy", "orderBy"]) chain[method] = () => chain;

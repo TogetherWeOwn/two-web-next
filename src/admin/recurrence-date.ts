@@ -1,3 +1,5 @@
+// A calendar date, optionally carried in a legacy YYYY-MM-DD[T ]HH:mm[:ss]
+// value. Validate the time too, but never shift the date or store that time.
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/;
 
 export function parseRecurrenceDate(raw: string): Date | null {

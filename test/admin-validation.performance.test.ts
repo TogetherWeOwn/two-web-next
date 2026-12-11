@@ -1,3 +1,4 @@
+// Pure synthetic fixtures; constructor counts, not wall-clock deadlines.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;

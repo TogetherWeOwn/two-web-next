@@ -47,6 +47,8 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
+// In-memory Sql double for the journey's two statements. Mirrors
+// test/join.test.ts; anything else is a test bug, surfaced loudly.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray) => {
     const head = strings[0] ?? "";
@@ -72,6 +74,9 @@ function isolated(botToken: string, inviteUrl?: string) {
   return { store, env: e };
 }
 
+// Member stubs answer success WITH the moderator role: any emitted bot call
+// would sign the join in as a member and grant moderator — the assertions
+// below prove no bot call was emitted.
 function mockDiscord() {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
@@ -91,6 +96,7 @@ function mockDiscord() {
   return calls;
 }
 
+/** Outbound calls carrying a bot credential — the guarantee pins these to zero. */
 function botCalls(calls: { url: string; init?: RequestInit }[]) {
   return calls.filter((c) => {
     const auth = (c.init?.headers as Record<string, string> | undefined)?.authorization;
@@ -98,6 +104,7 @@ function botCalls(calls: { url: string; init?: RequestInit }[]) {
   });
 }
 
+/** Capture every console.warn/error call so tests can scan the written stream. */
 function captureLogs() {
   const lines: { level: string; args: unknown[] }[] = [];
   for (const level of ["warn", "error"] as const) {

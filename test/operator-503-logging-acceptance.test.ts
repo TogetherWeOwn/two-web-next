@@ -1,5 +1,10 @@
 // route-inventory: GET /admin/queue/failed/:id/preview
 // route-inventory: GET /admin/queue/source-evidence/:id
+// Acceptance: silent operator-503 branches must log a joinable, leak-free line.
+// Failing-first for the T4 observability build: each of the three catches
+// (queue preview admission audit, queue preview handler source read, source
+// evidence snapshot) currently answers 503 with no log line at all. After the
+// build, each emits exactly the exception class + failure id, byte-stable bodies.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +30,7 @@ vi.mock("postgres", () => ({ default: mocks.factory }));
 
 const operator = "100000000000000111";
 const secret = "test-session-secret-at-least-32-bytes-long";
+// Distinctive failure id so the joinable-field assertion cannot match a timestamp.
 const FAILURE_ID = 987654;
 const PREVIEW_PATH = `/admin/queue/failed/${FAILURE_ID}/preview`;
 const EVIDENCE_PATH = `/admin/queue/source-evidence/${FAILURE_ID}`;
@@ -52,6 +58,7 @@ const evidenceEnv: Env = {
   SOURCE_EVIDENCE_VERIFIER_EXPIRES_AT: String(Date.now() + 600_000),
 };
 
+// Distinctive markers: none may appear in any new log line.
 const MSG_PROBE = "op503-msg-probe-7f3a21";
 const SQL_PROBE = "op503-sql-probe-SELECT-secret-table-8b4c92";
 const BINDING_PROBE = "op503-binding-probe-9d5e13";
@@ -129,6 +136,7 @@ function evidenceRequest(store: SessionStore, init: RequestInit = {}, bindings =
   );
 }
 
+/** All console output emitted during the request, across warn and error levels. */
 function loggedText(warn: { mock: { calls: unknown[][] } }, err: { mock: { calls: unknown[][] } }) {
   return JSON.stringify([...warn.mock.calls, ...err.mock.calls]);
 }
@@ -146,6 +154,7 @@ function expectNoLeaks(logged: string, label: string, extraMarkers: string[] = [
   for (const marker of [MSG_PROBE, SQL_PROBE, BINDING_PROBE, BODY_PROBE, ...extraMarkers]) {
     expect(logged, `${label} must not leak marker ${marker}`).not.toContain(marker);
   }
+  // The full request path must not be echoed even though the numeric id is logged.
   expect(logged, `${label} must not echo the request URI`).not.toContain(URI_PROBE_PATH);
   expect(logged, `${label} must not echo the staging origin`).not.toContain(STAGING_APP_URL);
 }
@@ -238,6 +247,7 @@ describe("operator 503 logging acceptance", () => {
   });
 
   it("source evidence success stays silent on the new lines", async () => {
+    // Minimal live-shaped snapshot: the route needs five source reads with markers.
     const at = new Date();
     mocks.factory.mockImplementation(() => {
       const tag = (strings: TemplateStringsArray, ..._values: unknown[]) => {

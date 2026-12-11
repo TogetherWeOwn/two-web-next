@@ -201,7 +201,7 @@ for (const name of cleanNames) {
         const values = f.kind === "event" ? eventValues : featuredValues;
         for (const [field, value] of Object.entries(values)) {
           const control = page.locator(`[name="${field}"]`);
-          if (!(await control.count())) continue;
+          if (!(await control.count())) continue; // Edit has no recurrence controls.
           if (field === "is_published") await control.check();
           else if (field === "recurrence_frequency") await control.selectOption(value);
           else await control.fill(value);
@@ -223,6 +223,8 @@ for (const name of cleanNames) {
         expect(await summary.locator('a[href^="#"]').count()).toBeGreaterThan(1);
         if (javaScriptEnabled) {
           expect(await summary.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+          // Correction and BFCache/cancelled-navigation events cannot turn the
+          // rejected document into a saved baseline or clear the newer draft.
           await page.locator('[name="title"]').fill("A newer correction <keep>");
           await page.evaluate(
             'window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',

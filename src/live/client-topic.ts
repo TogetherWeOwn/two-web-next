@@ -18,6 +18,7 @@ interface TopicTransport<T> {
   poll?(signal: AbortSignal): Promise<T | null>;
 }
 
+/** Subscribe during SSR and start from onMount. Poll values may be out of date. */
 export function createLiveTopic<T>(initial: T | null, transport: TopicTransport<T>) {
   let state: TopicState<T> = { value: initial, source: "ssr" };
   const subscribers = new Set<(state: TopicState<T>) => void>();

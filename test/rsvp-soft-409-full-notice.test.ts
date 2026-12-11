@@ -1,3 +1,7 @@
+// A raced fill (PUT 409) from a soft answer flips the change control to the
+// waitlist join without painting the full notice SSR omits for soft answers.
+// Same fixture-DOM recipe as islands-rsvp-binder.test.ts, fed with the REAL
+// soft SSR so a wrong server render fails here too.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -91,6 +95,8 @@ class Node {
   }
 }
 
+// Single-pass entity decode: one replace call, so a decoded `&` can never be
+// re-unescaped by a later pass (CodeQL js/double-escaping).
 const ENTITIES: Record<string, string> = {
   "&#39;": "'",
   "&quot;": '"',

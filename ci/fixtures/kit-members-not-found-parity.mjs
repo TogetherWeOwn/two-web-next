@@ -58,7 +58,10 @@ async function read(worker, path, method = "GET", cookie, accept = "application/
   };
 }
 
+// Run only against the installed Worker and the runner's disposable database.
 export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, secret }) {
+  // The positive control writes an append-only audit row. Use a fresh range
+  // so repeat fixture runs on the same disposable database stay independent.
   const namespace = `900000${String(randomInt(10 ** 12)).padStart(12, "0")}`;
   const owner = `${namespace}0`;
   const viewers = [1, 2, 3].map((suffix) => `${namespace}${suffix}`);
@@ -180,6 +183,7 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
         await sql.begin(async (tx) => {
           await tx`delete from web_session_grace where user_id in ${tx(viewers)}`;
           await tx`delete from web_sessions where user_id in ${tx(viewers)}`;
+          // The synthetic access receipt expires with the disposable database.
           await tx`delete from profiles where user_id = ${owner}`;
           await tx`delete from users where id = ${owner}`;
         });

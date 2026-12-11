@@ -17,6 +17,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 let kitStyles: string[];
 test.beforeAll(async () => {
   await compileInventoryKit();
+  // Root-layout CSS from the actual Kit build, not a test-owned style substitute.
   const node = await import(
     pathToFileURL(resolve(root, "web/.svelte-kit/output/server/nodes/0.js")).href
   );
@@ -40,6 +41,8 @@ async function mount(
     }
     if (url.pathname === `/admin/${inventory}`) {
       gets.push(url);
+      // Initial state is empty; every recovery URL must leave that state through
+      // a genuine document GET before the fixture returns a populated result.
       const rows = url.search === initial ? [] : [inventoryRow(inventory)];
       const result = await renderInventory(renderer, inventory, url.search, rows);
       const html =
@@ -71,6 +74,7 @@ async function activateByKeyboard(page: Page, control: Locator) {
   const box = await control.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // Reach the real anchor by Tab, rather than programmatically focusing/clicking.
   for (let i = 0; i < 70; i++) {
     await page.keyboard.press("Tab");
     if (await control.evaluate((element) => element === document.activeElement)) {

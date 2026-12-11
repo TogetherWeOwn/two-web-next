@@ -89,6 +89,9 @@ const presentations = [
   },
 ] as const;
 
+// /profile always targets the viewer. For its moderator presentation the
+// moderator is therefore also the owner; another member is possible only on
+// /members/:user. The table below excludes that impossible /profile case.
 const cases = (["profile", "member"] as const).flatMap((route) =>
   presentations
     .filter((presentation) => route === "member" || presentation.name !== "permitted-other-member")
@@ -113,6 +116,7 @@ const localsFor = (owner: boolean, moderator: boolean): KitLocals => ({
   expiredWrite: null,
 });
 
+// Parse tags from actual SSR output, never from source or a hand-written page.
 const tags = (html: string, tag: string): Record<string, string>[] =>
   [...html.matchAll(new RegExp(`<${tag}\\b([^>]*)>`, "g"))].map((match) =>
     Object.fromEntries(
@@ -312,6 +316,7 @@ describe.each(cases)(
       const anchors = tags(body, "a");
       for (const href of ["/", "/profile", "#main"])
         expect(anchors.some((tag) => tag.href === href)).toBe(true);
+      // Additional native navigation (including Events) is compatible with this contract.
       for (const anchor of anchors) expect(anchor.href).not.toMatch(/^javascript:/i);
       expect(anchors.some((tag) => tag.href === "/admin")).toBe(moderator);
       expect(tags(body, "form").filter((tag) => tag.action === "/logout")).toEqual([

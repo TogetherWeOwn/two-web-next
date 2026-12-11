@@ -81,7 +81,7 @@ function fixture(permissions = viewAndConnect, publicOverwrites: Overwrites = []
         { userId: "107", channelId: "11" },
         { userId: "108", channelId: "12" },
         { userId: "2", channelId: "13" },
-        { userId: "109", channelId: "15" },
+        { userId: "109", channelId: "15" }, // Outside the page room list even with both permissions.
       ],
       events: [],
     },
@@ -207,6 +207,7 @@ describe("per-viewer live projection", () => {
     input.state.channels.reverse();
     input.state.voice.reverse();
     expect(encodeLiveProjection(input, "voice")).toBe(value);
+    // 250 fixed-width IDs with multibyte names need 25 ASCII bytes to reach 64 KiB.
     for (const pad of [25, 26]) {
       input.state.channels = Array.from({ length: 250 }, (_, i) => ({
         ...room(String(i + 200)),

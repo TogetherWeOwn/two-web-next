@@ -74,6 +74,7 @@ const parent = async () => ({ actor });
 const refused = () =>
   Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
 
+// Inventory reads install transaction-local timeouts before their SELECTs.
 function inventoryDb(db) {
   const tx = { ...db, select: vi.fn(db.select), execute: vi.fn(async () => []) };
   return { ...db, tx, transaction: vi.fn(async (fn) => fn(tx)) };
@@ -250,6 +251,7 @@ describe("Kit admin events-list load: guard and failure wiring", () => {
     expect(predicate.sql).toContain('"events"."title" ilike');
     expect(predicate.sql).toContain('"events"."game" ilike');
     expect(predicate.sql).toContain('"events"."status" =');
+    // Title and game arms bind the same escaped literal, then the status arm.
     expect(predicate.params).toEqual(["%Games%", "%Games%", "published"]);
     const goingPredicate = dialect.sqlToQuery(goingRead.where[0][0]);
     expect(goingPredicate.sql).toContain('"rsvps"."event_id" in');

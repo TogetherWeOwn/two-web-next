@@ -19,6 +19,7 @@ const SCRIPT = path.resolve(
 );
 
 function zipReceipt(receipt) {
+  // ZipInfo supplies a fixed timestamp so repeated reads model one immutable artifact.
   const bytes = execFileSync(
     "python3",
     [
@@ -53,6 +54,7 @@ function fakeGh() {
     if (!endpoint) fail("fixture: missing API endpoint", 2);
     const url = new URL(endpoint.replace(/^\//, ""), "https://fixture.invalid/");
     const route = url.pathname.slice(1);
+    // Evidence lookups are read-only, even though gh -f normally implies POST.
     const fields = argv.flatMap((arg, i) =>
       ["-f", "-F", "--field", "--raw-field"].includes(arg) ? [argv[i + 1]] : [],
     );
@@ -79,6 +81,9 @@ function fakeGh() {
       process.stdout.write("{not-json");
       process.exit(0);
     }
+    // state.flaky fails the first `times` requests for each distinct request
+    // (route and query) whose action contains `match`, then serves valid data.
+    // `message` replaces the default HTTP-status stderr, e.g. to model a timeout.
     const flaky = state.flaky;
     if (flaky && (!flaky.match || action.includes(flaky.match))) {
       const seenPath = path.join(root, "flaky-seen.json");
@@ -159,6 +164,8 @@ function fixture(t) {
     process.env.PAPERCLIP_RUN_SCRATCH_DIR || process.env.PAPERCLIP_SCRATCH_DIR || os.tmpdir();
   const root = fs.mkdtempSync(path.join(parent, "release-proof-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // Local setup/helpers need no broker capability or host Git configuration.
+  // Keep PATH intact so managed launchers retain their normal policy boundary.
   const gitEnv = {
     PATH: process.env.PATH,
     HOME: root,
@@ -287,6 +294,8 @@ function fixture(t) {
   }
   const callsFile = path.join(root, "calls.jsonl");
   const provider = path.join(root, "provider.json");
+  // No inherited tokens, database URLs or provider configuration. The publisher
+  // can only read fixtures. Native network attempts are errors, not real probes.
   const guard = path.join(root, "no-network.cjs");
   fs.writeFileSync(
     guard,

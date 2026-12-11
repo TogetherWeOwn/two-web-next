@@ -1,17 +1,22 @@
+// Shared structured-time models. The row presentation uses the stored zone and
+// no clock; the block model accepts a viewer zone and retains a UTC anchor.
 import { effectiveZone, instantIso, wallTimeHm } from "../../../src/events/date-format";
 
 export type RowTimeState = "upcoming" | "past" | "cancelled";
+/** A Date, or an ISO string with an explicit Z or offset (never parsed in a local zone). */
 export type Instant = Date | string | null | undefined;
 
 export interface RowTimeInput {
   state: RowTimeState;
   startsAt: Instant;
   endsAt?: Instant;
+  /** The event's stored zone; unreadable or absent reads and is named UTC. */
   zone?: string | null;
 }
 
 export interface RowTimeModel {
   available: boolean;
+  /** UTC ISO instant for `<time datetime>`; empty when unavailable. */
   iso: string;
   line1: string;
   line2: string;
@@ -39,6 +44,7 @@ export function toInstant(value: Instant): Date | null {
 const fmt = (d: Date, zone: string, o: Intl.DateTimeFormatOptions): string =>
   new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...o }).format(d);
 
+/** A stable wall-time and UTC pair for the block presentation. */
 export function structuredTime(value: Instant, viewerZone?: string | null) {
   const instant = toInstant(value);
   if (!instant) return null;

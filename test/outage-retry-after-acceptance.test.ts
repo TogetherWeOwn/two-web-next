@@ -55,6 +55,9 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, EVENT_KEY, MODERATOR } from "./helpers/member-data";
 
+// Contract casts: the build appends the optional retryAfter parameter to each
+// constructor. The casts keep typecheck green on the RED baseline and stay
+// valid once the parameters exist.
 type NextDatabaseUnavailable = (
   c: Context,
   jsonOnly?: boolean,
@@ -80,6 +83,7 @@ const BINDINGS: Env = {
   DISCORD_INVITE_URL: INVITE,
 };
 
+// The 429 clamp precedent, asserted through each outage constructor.
 const CLAMP_CASES = [
   { retryAfter: 0, expected: "1" },
   { retryAfter: -5, expected: "1" },
@@ -90,6 +94,7 @@ const CLAMP_CASES = [
   { retryAfter: 30, expected: "30" },
 ];
 
+// Literal, never computed by the response helper under test.
 const OUTAGE_JSON_BODY = {
   error: "db_unavailable",
   message: "The service is temporarily unavailable. Try again shortly.",
@@ -98,6 +103,7 @@ const OUTAGE_JSON_BODY = {
 const INLINE_JSON_BODY = { error: "db_unavailable" };
 const EVENTS_TEXT_BODY = "Events temporarily unavailable";
 
+// Any one of these docs may carry the stable contract row.
 const CONTRACT_DOCS = [
   "docs/runbook.md",
   "docs/db-outage-matrix.md",

@@ -66,7 +66,9 @@ export function runGate({
   if (stepSummaryPath) {
     try {
       appendFileSync(resolve(stepSummaryPath), `\n${ledgerMd}\n`);
-    } catch {}
+    } catch {
+      // Step summaries are best-effort outside Actions.
+    }
   }
 
   if (summary.verdict === "empty" || summary.verdict === "all-skipped") {

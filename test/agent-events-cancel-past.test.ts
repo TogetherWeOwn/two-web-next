@@ -1,4 +1,12 @@
 // route-inventory: POST /api/agent-events
+// A past event cannot be cancelled. The refusal is the existing 409
+// `event_not_open` envelope, and it must not update the row, insert an audit,
+// or invoke the write-back callback. Draft and published cancels stay
+// accepted; a cancelled event stays 409 and still audits the denial.
+//
+// Hermetic: the in-memory ingress double is wrapped only to seed one owned
+// event row and apply a status update. The real `handleAgentEvent` service
+// runs, so a mocked guard cannot hide an audit insert or a write-back.
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -49,6 +57,9 @@ function liveGrant(): FakeGrant {
   };
 }
 
+// The stock double answers event lookups with no row, which would 404 before
+// the status guard. Seed one mutable row and apply the status write so the
+// current success path can finish and the assertions can see it.
 function seedEvent(fake: FakeAgentDb, status: SeedStatus) {
   const row: SeededEvent = {
     id: "evt-cancel-past",

@@ -5,6 +5,27 @@ import { reconcileEvents } from "../src/jobs/cron";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { EventStore, SyncAttempt, UniqueLock } from "../src/jobs/types";
 
+// Acceptance pins (failing-first): honest reconcile counts and poison-key isolation.
+//
+// Contract under test:
+// - `resynced` counts only dispatches the transport accepted (queue.send resolved
+//   after the unique lock was acquired). A stale row is not a dispatch.
+// - Dispatches the unique lock absorbs (a still-queued write-back holds the key)
+//   are reported separately as `absorbed`, in the return value and the pass log.
+// - One throwing key is isolated per key: it counts as `failed`, the pass still
+//   resolves, and every remaining stale key reconciles in the same pass. The
+//   per-key boundary covers the whole key body (pending lookup + dispatch), so a
+//   key whose lookup throws starves nobody either.
+// - Due/budget/exhaustion skip rules are unchanged: skipped keys count in none
+//   of resynced/absorbed/failed and never touch the lock or the queue. A due
+//   pending request still dispatches under its original idempotency key.
+// - The completed-pass log keeps its message and fires exactly once whenever
+//   any count is non-zero (including absorbed-only and failed-only passes, so
+//   the new evidence reaches the scheduler logs and is not silently dropped);
+//   a fully empty pass stays silent.
+// - closed/materialized pass through unchanged; ordering close -> materialize
+//   -> stale is unchanged.
+
 const NOW = new Date("2026-10-02T12:00:00Z");
 const hour = 3_600_000;
 
@@ -38,9 +59,9 @@ function harness(
     stale?: string[];
     closed?: number;
     materialized?: number;
-    heldLocks?: string[];
-    throwOnSend?: string[];
-    throwOnPending?: string[];
+    heldLocks?: string[]; // unique keys already held -> dispatch is absorbed
+    throwOnSend?: string[]; // event keys whose queue.send throws
+    throwOnPending?: string[]; // event keys whose pendingSync throws
     pending?: Record<string, PendingSpec>;
   } = {},
 ): Harness {
@@ -161,6 +182,7 @@ describe("reconcile counts: one poison key is isolated (no DB)", () => {
       failed: 1,
       deferred: 0,
     });
+    // The failed send compensated its own lease; the poison key is not left held.
     expect(h.lock.released).toContain(uniqueKey("poison"));
     expect(h.lock.heldNow()).not.toContain(uniqueKey("poison"));
   });
@@ -267,6 +289,7 @@ describe("reconcile counts: skip rules unchanged (no DB)", () => {
     const h = harness({
       stale: ["due"],
       pending: {
+        // Attempts one below the cap and due exactly now: both boundaries admit.
         due: {
           requestAttempts: SYNC_EVENT.tries - 1,
           nextAttemptAt: NOW,
@@ -319,6 +342,7 @@ describe("reconcile counts: pass shape (no DB)", () => {
 
     expect(h.events.calls).toEqual(["close", "materialize", "stale"]);
     expect(h.queue.sent.map((b) => b.eventKey)).toEqual(["sent1", "sent2"]);
+    // 5 stale keys = 2 accepted + 1 absorbed + 1 failed + 1 skipped.
     expect(r).toEqual({
       closed: 2,
       materialized: 1,

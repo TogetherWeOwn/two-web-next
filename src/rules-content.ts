@@ -8,6 +8,10 @@ export const RULES_INTRO =
   "Five rules that keep the lobby a place people come back to. Short on purpose — if anything is unclear, ask in Discord before you assume.";
 
 export const RULES: Array<[title: string, body: string, id: string]> = [
+  // Stable fragment ids, assigned once per rule: the jump index targets them
+  // and moderators share `#rule-*` links. Never derived from the wording or
+  // the position — acceptance renames and reorders rows while the ids stay
+  // put — so a retitled or reordered rule keeps its address.
   [
     "18+ only",
     "Together We Own is an adult gaming community. If you are under 18, this is not your lobby yet.",

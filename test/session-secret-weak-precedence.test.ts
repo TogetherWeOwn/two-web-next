@@ -14,6 +14,8 @@ import { configReadiness } from "../src/up";
 import app from "./app";
 import { healthSql } from "./helpers/up";
 
+// Short planted sentinel: weak by length, and distinctive so any leak is
+// caught by the not-to-contain assertions below.
 const PLANTED_WEAK = "PREC9x-WEAK";
 
 const healthyQueueRow = {
@@ -31,6 +33,7 @@ const baseEnv: Env = {
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "326474832151838730",
   DISCORD_INVITE_URL: "https://discord.gg/invite",
+  // Deliberately short: the strength gate must not reach this secret.
   DISCORD_CLIENT_SECRET: "client-secret",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",

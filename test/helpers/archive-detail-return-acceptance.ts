@@ -1,3 +1,4 @@
+// Acceptance-owned: real archive and detail loaders/renderers, synthetic data only.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -80,6 +81,7 @@ export function returnFixture() {
             : [],
       };
     }
+    // Neighbor/suggestion projections are empty, not full event-shaped rows.
     return { rows: [] };
   }) as unknown as Db;
   const sessions = createMemorySessionStore();

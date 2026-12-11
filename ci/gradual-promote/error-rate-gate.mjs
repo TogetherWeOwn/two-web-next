@@ -63,6 +63,11 @@ export async function runErrorRateGate(config, deps = {}) {
   const fetchJson =
     deps.fetchJson ?? ((body, timeoutMs) => defaultFetchJson(body, config.apiToken, timeoutMs));
   const log = deps.log ?? ((line) => console.log(line));
+  // Adapted from two-web-next PR #2093 at f8c9803cb2c1. The former initial
+  // delay is an allowance for multi-attempt gates. A single attempt retains
+  // its original observation time because it cannot retry an early low sample.
+  // Keep the original scheduled + API budget and attempt cap; an immediate
+  // query does not buy an extra call, retry or a renewed deadline.
   const monotonicNow = deps.monotonicNow ?? (() => performance.now());
   const startedMs = monotonicNow();
   const deadlineMs =
@@ -73,6 +78,8 @@ export async function runErrorRateGate(config, deps = {}) {
     log(
       "::warning::error-rate observation budget expired; evidence is insufficient, not a rate pass",
     );
+    // Only a parsed low sample has the existing procedural exception. Missing
+    // queries/identity or a late response must not gain it by exhausting time.
     return {
       code: lastVerdict === "insufficient" ? 0 : 1,
       attempts,
@@ -84,12 +91,17 @@ export async function runErrorRateGate(config, deps = {}) {
   };
 
   if (config.fixturePayload !== undefined) {
+    // A fixture verdict must never be mistaken for a live one: composite
+    // steps inherit the caller's job env, so ERROR_RATE_FIXTURE could be
+    // set without any action input naming it.
     log(
       "::warning::error-rate gate is judging a rehearsal fixture " +
         "(ERROR_RATE_FIXTURE), not live Cloudflare analytics",
     );
   }
 
+  // Smoke stamps one second beyond its finish to exclude its final inclusive
+  // analytics bucket. Wait only for that boundary, not a blind aggregation soak.
   if (config.windowStartIso !== undefined && config.windowStartIso !== "") {
     const boundaryMs = parseWindowStartIso(config.windowStartIso) + 1;
     let waitMs = boundaryMs - now().getTime();
@@ -97,6 +109,7 @@ export async function runErrorRateGate(config, deps = {}) {
       const remainingMs = deadlineMs - monotonicNow();
       if (waitMs >= remainingMs) return expired(0);
       await sleep(waitMs / 1000);
+      // Timers may resume early; opening the window must not spend an attempt.
       waitMs = boundaryMs - now().getTime();
     }
   }
@@ -138,12 +151,17 @@ export async function runErrorRateGate(config, deps = {}) {
         threshold: config.threshold,
         minRequests: config.minRequests,
       });
+      // A completed call can prove a candidate-bound breach even at expiry.
+      // Retain that rollback evidence, but never admit a late success or give
+      // a late low sample the procedural exception. No further call is allowed.
       if (verdict !== "fail" && monotonicNow() >= deadlineMs) return expired(attempt);
       last = { ...sums, rate, verdict };
       log(formatLine({ ...last, attempt, attempts: config.attempts }));
       if (verdict === "fail") return { code: 1, attempts: attempt, ...last };
       if (verdict === "pass") return { code: 0, attempts: attempt, ...last };
     } catch (error) {
+      // Fail closed after retries. The message is the helper's own
+      // (payload-free) or a bare HTTP status; never the raw response.
       last = { requests: 0, errors: 0, rate: 0, verdict: "error" };
       log(
         `error-rate verdict=error attempt=${attempt}/${config.attempts} ` +
@@ -153,6 +171,8 @@ export async function runErrorRateGate(config, deps = {}) {
     if (attempt < config.attempts) {
       const remainingMs = deadlineMs - monotonicNow();
       if (remainingMs <= 0) return expired(attempt, last.verdict);
+      // Defer the removed initial allowance to the first retry, so early low
+      // samples do not shorten the original final observation opportunity.
       const retrySeconds = config.retrySeconds + (attempt === 1 ? config.soakSeconds : 0);
       if (retrySeconds > 0) await sleep(Math.min(retrySeconds, remainingMs / 1000));
     }
@@ -194,6 +214,9 @@ export function configFromEnv(env) {
   const accountId = env.CLOUDFLARE_ACCOUNT_ID ?? "";
   const scriptName = env.WORKER_NAME ?? "";
   const versionId = env.NEW_VERSION ?? "";
+  // Fail fast on static misconfiguration: this runs before the soak, so a
+  // typo (threshold 5 for 5 percent, an empty id) surfaces in seconds
+  // instead of after the soak and retry sleeps.
   assertErrorRateIdentifiers({ accountId, scriptName, versionId });
   const windowStartIso = env.ERROR_RATE_WINDOW_START || undefined;
   if (windowStartIso !== undefined) {
@@ -219,6 +242,10 @@ export function configFromEnv(env) {
   };
 }
 
+// Node realpath-resolves the main module for import.meta.url but leaves
+// argv[1] as given, so compare realpaths: the naive URL comparison no-ops
+// (a silent pass for a safety gate) when the action path has a symlinked
+// component, as on self-hosted runners with a symlinked _work directory.
 function isMainModule() {
   if (!process.argv[1]) return false;
   try {

@@ -24,6 +24,8 @@ import { createMemorySessionStore, type Sql } from "../src/sessions";
 // Discord fetch. No database, no network, no live Discord.
 
 const MOD_ROLE = "1546777856984481792";
+// Embedded in the thrown INSERT error's message: if any response or log line
+// quotes that message, this probe shows up and the test fails.
 const INSERT_PROBE = "attempt-insert-probe-must-never-surface";
 const USER_TOKEN = "user-token-probe-must-never-surface";
 
@@ -44,6 +46,10 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
+// In-memory Sql double for the journey's statements. Understands exactly the
+// queries checkJoinThrottle/recordAttempt emit; anything else is a test bug,
+// surfaced loudly. With `throwOnAttemptInsert`, only the analytics INSERT
+// fails — throttle and every other statement behave as the healthy store.
 function fakeSql({ throwOnAttemptInsert = false } = {}) {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -104,6 +110,7 @@ function fakeSql({ throwOnAttemptInsert = false } = {}) {
   };
 }
 
+/** Fresh memory session store + env carrying the journey store, per test. */
 function isolated(throwOnAttemptInsert: boolean, deps: Partial<JoinRouteDeps> = {}) {
   const fake = fakeSql({ throwOnAttemptInsert });
   const store = createMemorySessionStore();
@@ -163,6 +170,10 @@ async function startJoin(e: Env, query = "") {
 const finishJoinCb = (e: Env, state: string, cookie: string, extra = "code=abc") =>
   app.request(`/join/callback?${extra}&state=${state}`, { headers: { cookie } }, e);
 
+// Capture warn/error output so each throwing-store test can prove the
+// failure is logged class-only (or not at all) — never with the thrown
+// message or the live token. Errors serialize with their message, so a
+// `console.warn(err)` slip is caught here rather than hidden by JSON.
 function captureLogs() {
   const lines: string[] = [];
   const render = (args: unknown[]) =>
@@ -212,6 +223,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     expect(html).toContain("https://discord.gg/invite");
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(calls).toHaveLength(0);
+    // The analytics write was attempted exactly once and landed nothing.
     expect(fake.attemptInsertTries).toBe(1);
     expect(fake.attempts).toEqual([]);
     expectNoLeak(lines, html);
@@ -293,6 +305,8 @@ describe("join callback with an INSERT-throwing analytics store", () => {
       const res = await finishJoinCb(e, state!, cookie);
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(redirect);
+      // Sign-in really happened: a live session cookie is issued and
+      // renders the signed-in home page, analytics row or not.
       expect(sessionCookie(res)).toMatch(/__Host-two_session=[^;]/);
       const home = await app.request("/", { headers: { cookie: cookiesFrom(res) } }, e);
       expect(await home.text()).toContain("Rick");

@@ -52,11 +52,13 @@ for (const twin of ["Hono", "Kit"] as const) {
       });
 
       it(`${fixture.name}: end date follows the host's wall day`, async () => {
+        // Viewer/page UTC must not replace a persisted event's host zone.
         const card = cardIn(await renderCalendar(twin, [event()], { view: "list", zone: "UTC" }));
         const end = endRun(card);
         expect(end).toContain(fixture.endClock);
         if (fixture.endDate) expect(end).toMatch(fixture.endDate);
         else {
+          // A same-day end stays clock-only, including DST and UTC-day crossings.
           expect(end).not.toMatch(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/i);
         }
         if (fixture.endYear) expect(end).toContain(fixture.endYear);
@@ -93,6 +95,7 @@ for (const twin of ["Hono", "Kit"] as const) {
         expect(disclosure).toMatch(/<summary\b[^>]*>[\s\S]+?<\/summary>/);
         expect(disclosure).toContain(description);
         expect(card.split(description)).toHaveLength(2);
+        // Structural participation and identity cannot disappear when collapsed.
         expect(disclosure).not.toMatch(/<h3\b|<time\b|data-testid="(?:signin|event-going-count)"/);
         expect(disclosure).not.toContain("Community lounge");
       },

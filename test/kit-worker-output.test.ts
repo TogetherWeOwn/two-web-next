@@ -80,6 +80,8 @@ it("keeps the adapter Worker private and publishes the reviewed asset and entry 
   }
 });
 
+// Deployed configs edge-serve every Kit output file, so an unreviewed one
+// (static dir, prerendered HTML, _redirects) fails the build.
 it.each(["_redirects", "members/1.html", "_app/page.html"])("refuses unreviewed %s", (extra) => {
   const root = mkdtempSync(join(tmpdir(), "two-web-kit-inventory-"));
   try {

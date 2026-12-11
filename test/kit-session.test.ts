@@ -309,6 +309,8 @@ describe("one decision per request (memoized, strand-free)", () => {
     const { token, row } = await seedSession(store);
     const cached = createRequestSessionCache();
     const deps = { sessionSecret: SECRET, store, roleRecheck: null };
+    // Fire and abandon: no rotation or revocation exists in the read path, so
+    // there is no in-flight mutation to strand the session.
     void cached(requestWith([await pair(SESSION_COOKIE, token)]), deps);
     const decision = await cached(requestWith([await pair(SESSION_COOKIE, token)]), deps);
     expect(decision.status).toBe("authenticated");
@@ -459,6 +461,10 @@ describe("readReturnJourney (Kit-visible return state, read-only)", () => {
 
 describe("dispatchHookRequest session bridge (Kit branch only)", () => {
   const APP_URL = "https://next.example.test";
+  // Public Kit routes skip the bridge by design (no session, no flash); the
+  // shipped archive is public, so the Kit branch is pinned with an explicit
+  // override (same convention as hook-route-ownership; member merge detail
+  // lives in kit-member-dispatch).
   const KIT_MANIFEST = [
     { method: "GET", path: "/events/past", enabled: true, reads: "public" as const },
   ];
@@ -514,6 +520,9 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
   });
 
   it("a public Kit-owned request never invokes the session bridge and resolves with correlation-only locals", async () => {
+    // Public routes render outside the member-read boundary: even a session
+    // cookie must not trigger a bridge read. Member-merge detail is pinned in
+    // kit-member-dispatch; the real-bridge composition is pinned below.
     const store = createMemorySessionStore();
     const { token } = await seedSession(store);
     const seen: HookEventLike[] = [];
@@ -530,6 +539,8 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const res = await dispatchHookRequest(event, deps);
     expect(sessionFor).not.toHaveBeenCalled();
     expect(deps.resolve).toHaveBeenCalledTimes(1);
+    // Correlation is not session data: the dispatch merges only the validated
+    // request id, never bridge/session keys, into a public render.
     expect(seen[0]!.locals).toEqual({ requestId: expect.any(String), restoredWrite: false });
     expect(res.status).toBe(200);
   });
@@ -544,6 +555,8 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const event = eventFor("/events/past");
     const res = await dispatchHookRequest(event, deps);
     expect(deps.resolve).toHaveBeenCalledTimes(1);
+    // The failed bridge merges nothing; only the dispatch's correlation id
+    // reaches the render.
     expect(event.locals).toEqual({ requestId: expect.any(String), restoredWrite: false });
     expect(res.status).toBe(200);
   });
@@ -603,6 +616,10 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
 });
 
 describe("kitSessionBridge (production hook composition)", () => {
+  // The exact wiring web/src/hooks.server.ts passes as sessionFor: the real
+  // secret, the shared store selection and the session/journey merge. Each
+  // mutant below (empty journey secret, unknown remapped to guest, store
+  // forced to the memory fallback) stays green without these pins.
   const bridgeEnvFor = (store: SessionStore, sessionSecret: string = SECRET) =>
     ({ SESSION_SECRET: sessionSecret, SESSION_STORE: store }) as unknown as Env;
 
@@ -697,6 +714,9 @@ describe("kitSessionBridge (production hook composition)", () => {
   });
 
   it("plugs into the dispatch as sessionFor: a member request merges real bridge locals", async () => {
+    // Public routes skip the bridge, so the production composition is pinned
+    // on a member route: the real bridge names the viewer, the keyed read
+    // declares its subject, and the audit row is written before release.
     const store = createMemorySessionStore();
     const viewer = "100000000000000101";
     const subject = "100000000000000102";
@@ -950,6 +970,10 @@ describe("kitAuthStatusCookieFor (moderator admin documents only)", () => {
       SESSION_SECRET: SECRET,
       SESSION_STORE: store,
     } as unknown as Env);
+    // The recorded cookie-write boundary: the writer asserts the 64-hex
+    // shape before signing, so a bearer, short value, or uppercase hash a
+    // broken store might return is never signed into a probe cookie (the
+    // read path accepts only lowercase 64-hex, src/auth-status.ts).
     for (const bad of [token, "abc123", "A".repeat(64), "g".repeat(64), `${"a".repeat(63)} `]) {
       vi.spyOn(store, "statusHash").mockResolvedValueOnce(bad);
       expect(await writeCookie(event)).toBeNull();

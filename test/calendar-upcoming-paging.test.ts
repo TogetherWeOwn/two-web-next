@@ -1,3 +1,7 @@
+// The upcoming calendar list is paged and the month grid reads only its
+// covered weeks, so the read, the RSVP aggregate and the rendered HTML stay
+// bounded no matter how many future events exist. Real route + real SQL
+// against the isolated test database only.
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -106,6 +110,7 @@ describe("upcoming page numbers", () => {
     expect(normalizeUpcomingPage(-3)).toBe(1);
     expect(normalizeUpcomingPage(Number.NaN)).toBe(1);
     expect(normalizeUpcomingPage(Number.parseInt("banana", 10))).toBe(1);
+    // Overflow: the offset would stop being a safe integer, like the archive.
     expect(normalizeUpcomingPage(5000000000000000)).toBe(1);
   });
 });
@@ -129,8 +134,10 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       const second = await listUpcoming(db, NOW, {}, 2);
       expect(second.rows).toHaveLength(5);
       expect(second.hasMore).toBe(false);
+      // Soonest first with no overlap and no gaps across the page boundary.
       const keys = [...first.rows, ...second.rows].map((row) => row.eventKey);
       expect(keys).toEqual(Array.from({ length: EVENTS_UPCOMING_PAGE_SIZE + 5 }, (_, i) => key(i)));
+      // Growing the collection past another page keeps page one bounded.
       await seedUpcoming(client, 100, EVENTS_UPCOMING_PAGE_SIZE, new Date("2061-07-01T18:00:00Z"));
       const regrown = await listUpcoming(db, NOW, {}, 1);
       expect(regrown.rows).toHaveLength(EVENTS_UPCOMING_PAGE_SIZE);
@@ -168,6 +175,7 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       const september = await listUpcomingForMonth(db, "2060-09", NOW);
       expect(september).toHaveLength(0);
       expect(september.mayBeTruncated).toBe(false);
+      // A bad month is an empty grid, never a 500.
       expect(await listUpcomingForMonth(db, "banana", NOW)).toEqual([]);
     } finally {
       await fixture.dispose();
@@ -178,6 +186,7 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
     const fixture = await createMemberDataFixture(url!, { max: 2 });
     const { client, db } = fixture;
     try {
+      // Geometry-independent: the range helper and the read share the grid.
       const range = calendarGridRange("2060-07")!;
       const before = new Date(`${range.first}T18:00:00Z`).getTime() - 86400000;
       await seedUpcoming(client, 40, 1, new Date(`${range.first}T18:00:00Z`));
@@ -227,6 +236,7 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       const jumpedHtml = await jumped.text();
       expect(jumpedHtml).toContain("Page 2 of 2.");
       expect(jumpedHtml).toContain(`id="event-${target}"`);
+      // An unknown key falls back to the requested page instead of failing.
       const missed = await application.request(
         "/events?event=01P99999999999999999999999",
         {},
@@ -259,6 +269,8 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       const jumped = await application.request(`/events?event=${target}%00`, {}, routeEnv(db));
       expect(jumped.status).toBe(200);
       expect(await jumped.text()).toContain(`id="event-${target}"`);
+      // An overlong key never resolves, but it stays a noindex jump URL — not
+      // an indexable copy of page one.
       const overlong = await application.request(
         `/events?event=${"x".repeat(65)}`,
         {},
@@ -343,6 +355,8 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       expect(first).toMatch(/^2060-06-/);
       const start = `${first}T00:00:00Z`;
       await seedUpcoming(client, 0, 1, new Date(`${first}T12:00:00Z`));
+      // One SQL-envelope row is filtered before plotting, so counting only
+      // the rendered rows would miss that the SQL cap was reached.
       await client`insert into events (event_key, title, starts_at, ends_at, status)
         values ('widened-envelope', 'Outside grid', ${start}::timestamptz - interval '8 hours',
           ${start}::timestamptz - interval '6 hours', 'published')`;
@@ -479,6 +493,7 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
         expect(html).not.toContain("July host import");
         expect(html).not.toContain('data-testid="calendar-month-empty"');
       }
+      // This row is also fetched for June's trailing grid week, but starts in July in its host zone.
       for (const html of await calendarTwins(db, "/events?view=calendar&month=2060-06")) {
         expect(html).toContain(calendarMonthEmptyCopy("2060-06"));
       }
@@ -575,17 +590,22 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
         new Date("2060-07-01T18:00:00Z"),
       );
       const application = app();
+      // One shared env: the anonymous entry is source-scoped, so two
+      // requests through one env hit the same entry like two crawler fetches.
       const env = routeEnv(db);
       const first = await application.request("/events?page=2", {}, env);
       expect(first.status).toBe(200);
       expect(first.headers.get("x-robots-tag")).toBe("noindex, follow");
       const firstHtml = await first.text();
       expect(firstHtml).toContain('name="robots" content="noindex, follow"');
+      // The repeat serves the shared entry: the header is gone, but the
+      // in-body meta survives, so the page is still noindex.
       const second = await application.request("/events?page=2", {}, env);
       expect(second.status).toBe(200);
       const secondHtml = await second.text();
       expect(secondHtml).toBe(firstHtml);
       expect(secondHtml).toContain('name="robots" content="noindex, follow"');
+      // A grid day-jump resolves to its list page and stays noindex too.
       const jumpEnv = routeEnv(db);
       const target = key(EVENTS_UPCOMING_PAGE_SIZE + 4);
       const jumpFirst = await application.request(`/events?event=${target}`, {}, jumpEnv);
@@ -594,6 +614,7 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       expect(jumpFirstHtml).toContain('name="robots" content="noindex, follow"');
       const jumpSecond = await application.request(`/events?event=${target}`, {}, jumpEnv);
       expect(await jumpSecond.text()).toBe(jumpFirstHtml);
+      // Page one stays indexable: no header, no meta.
       const home = await application.request("/events", {}, routeEnv(db));
       expect(home.status).toBe(200);
       expect(home.headers.get("x-robots-tag")).toBeNull();
@@ -618,12 +639,15 @@ describe.skipIf(!url)("upcoming list paging (isolated test DB)", () => {
       const first = await application.request("/events?q=Paged", {}, routeEnv(db));
       expect(first.status).toBe(200);
       expect(await first.text()).toContain(eventsSearchHitCopy("Paged"));
+      // A page past the end still announces a hit — its matches sit on
+      // another page — and records no new search.
       const far = await application.request("/events?q=Paged&page=9", {}, routeEnv(db));
       expect(far.status).toBe(200);
       const farHtml = await far.text();
       expect(farHtml).toContain('data-testid="events-out-of-range"');
       expect(farHtml).toContain(eventsSearchHitCopy("Paged"));
       expect(farHtml).not.toContain(eventsSearchMissCopy("Paged"));
+      // A page turn records no new search either: one row, query total.
       const turn = await application.request("/events?q=Paged&page=2", {}, routeEnv(db));
       expect(turn.status).toBe(200);
       const rows = await db.select().from(eventSearchLogs);

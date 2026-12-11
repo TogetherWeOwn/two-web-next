@@ -31,6 +31,10 @@ import { createMemorySessionStore, createPostgresSessionStore, type Sql } from "
 import { createJobsFixture } from "./helpers/jobs-db";
 
 const SECOND = 1000;
+// Skew geometry, all relative to one database-clock reading: the skew row
+// expires 120s after database-now but 180s before the caller-ahead now, so
+// only the database-clock predicate can save it. Margins dwarf the few
+// statements each test runs after seeding.
 const EXPIRED = -120 * SECOND;
 const SKEW = 120 * SECOND;
 const CALLER_AHEAD = 300 * SECOND;
@@ -116,8 +120,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await seedSession(fixture, "dbclock-live", at(LIVE));
 
         const stores = pgPruneStores(fixture.client);
+        // Only the row expired by both clocks goes; the skew-window row is
+        // expired by the caller clock alone and must survive untouched.
         expect(await stores.sessions.sweepExpired(at(CALLER_AHEAD))).toBe(1);
         expect(await survivors(fixture)).toEqual(["dbclock-live", "dbclock-skew"]);
+        // Skipping is stable: a re-run at the same caller clock is a no-op.
         expect(await stores.sessions.sweepExpired(at(CALLER_AHEAD))).toBe(0);
         expect(await survivors(fixture)).toEqual(["dbclock-live", "dbclock-skew"]);
       });
@@ -165,6 +172,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await withFixture(async (fixture) => {
         const base = await dbNow(fixture);
         const at = (offset: number) => new Date(base.getTime() + offset);
+        // Skew rows sort first by token_hash: a statement that limits before
+        // applying the database-clock predicate returns a short first batch
+        // (or wedges on them) instead of a full one.
         for (let i = 1; i <= 3; i++) {
           await seedSession(fixture, `aa-skew-${i}`, at(SKEW));
         }
@@ -189,6 +199,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const exact = at(-150 * SECOND);
         await seedSession(fixture, "behind-both-expired", at(-300 * SECOND));
         await seedSession(fixture, "behind-exact", exact);
+        // Expired by the database clock, still live by both caller clocks
+        // below: the caller predicate must keep it (AND semantics, matching
+        // the audit guard), so a database-clock-only sweep fails here.
         await seedSession(fixture, "behind-caller-live", at(-60 * SECOND));
         await seedSession(fixture, "behind-live", at(LIVE));
 
@@ -199,6 +212,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           "behind-exact",
           "behind-live",
         ]);
+        // Expiry-exact against the caller clock keeps the existing `<=`
+        // contract (reads already cannot see the row) under the new guard.
         expect(await stores.sessions.sweepExpired(exact)).toBe(1);
         expect(await survivors(fixture)).toEqual(["behind-caller-live", "behind-live"]);
       });
@@ -213,6 +228,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           (token_hash, user_id, username, member, moderator, expires_at)
           select 'general-old-' || g, '1', 'a', true, false, ${at(EXPIRED)}
           from generate_series(1, ${bulk}) g`;
+        // The skew-window row the scheduled sweep must skip is swept here:
+        // the general store answers the caller clock alone, in one call,
+        // with no batch bound. Guarding or bounding it fails this test.
         await seedSession(fixture, "general-skew", at(SKEW));
         await seedSession(fixture, "general-live", at(LIVE));
 

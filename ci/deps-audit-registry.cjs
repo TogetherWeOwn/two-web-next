@@ -70,6 +70,7 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
     const quick = path.endsWith("/-/npm/v1/security/audits/quick");
     if (!bulk && !quick) return request;
     result.pending++;
+    // The legacy quick fallback cannot prove that the bulk response was valid.
     if (quick) {
       result.valid = false;
       result.permanent = true;
@@ -103,6 +104,8 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
         bulk && response.statusCode >= 500 && response.statusCode <= 599
           ? { kind: "http", statusCode: response.statusCode }
           : null;
+      // Record permanent HTTP failures before waiting for their body. A 401
+      // followed by a stall is still a 401, irrespective of any body tokens.
       if (!bulk || (response.statusCode !== 200 && httpOutage === null)) {
         result.valid = false;
         result.permanent = true;

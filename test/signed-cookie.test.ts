@@ -67,6 +67,7 @@ describe("signed cookie wire compatibility", () => {
 
   it("decodes a malformed escape like Hono only in hono mode", async () => {
     const value = "/profile?view=100%";
+    // A client that reserializes %25 as a literal % leaves a malformed escape.
     const literal = wire(await signedCookieHeader(name, value, secret), name).replaceAll(
       "%25",
       "%",

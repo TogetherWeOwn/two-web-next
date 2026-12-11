@@ -1,4 +1,7 @@
 export function requireStagingOrigin(raw) {
+  // Post-deploy journeys run only against the deployed staging Worker. The
+  // origin is pinned exactly: https, the staging host, no port, no
+  // credentials, no path, query or hash. Anything else fails closed.
   let url;
   try {
     url = new URL(raw ?? "");

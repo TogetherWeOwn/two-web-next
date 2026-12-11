@@ -30,6 +30,11 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const esbuild = join(repoRoot, "node_modules", ".bin", "esbuild");
 const headerAsset = "public/kit-site-header.css";
 
+// Theme stylesheets are authored in public/ with no assets/ source, so they
+// are skipped here and a new authored file must extend this list explicitly;
+// anything else budgeted without a source fails closed in minifyBytes instead
+// of silently escaping the drift check (still enforced by
+// check-bundle-budget.mjs either way).
 const AUTHORED_CSS = new Set([
   "public/event-theme.css",
   "public/profile-theme.css",
@@ -39,6 +44,11 @@ const AUTHORED_CSS = new Set([
   "public/kit-events-controls.css",
   "public/kit-events-schedule.css",
 ]);
+// Budget entries are read from the checked root (not captured at import),
+// so --selftest can copy the budget fragments into a scratch root and prove
+// that check() fails closed on scratch mutations. On the real tree this
+// aggregates the same ci/budgets/bundle/ fragments, so behavior there is
+// unchanged.
 function budgetPathsFor(root) {
   const budgets = loadBundleBudgets(root);
   return Object.keys(budgets)
@@ -47,7 +57,9 @@ function budgetPathsFor(root) {
 }
 
 function sourceFor(entry) {
+  // Keep the canonical source shared by Kit's root bundle and the leaf CSS generator.
   if (entry === headerAsset) return "web/src/lib/site-header.css";
+  // public/islands/<name>.js -> assets/islands/<name>.js; public/styles.css -> assets/styles.css.
   return entry.replace(/^public\//, "assets/");
 }
 
@@ -73,6 +85,10 @@ function minifyBytes(entry, root) {
   return execFileSync(esbuild, args, { maxBuffer: 16 * 1024 * 1024 });
 }
 
+// Every minified script must still parse; node --check on a sibling .mjs
+// probe is the cheapest equivalence tripwire before the binder suite
+// executes the bytes. (Stdin probes cannot work: --check re-opens its input
+// path, so a pipe is ENOENT; .mjs keeps `export` valid.)
 function parsesAsJs(bytes, entry) {
   const dir = mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "minify-parse-"));
   try {
@@ -125,6 +141,9 @@ export function build(root = repoRoot, output = console) {
   return 0;
 }
 
+// Fail closed on drift: regenerate every byte and compare against the
+// checked-in public/ output, so an edited source without a regenerated (and
+// reviewed) public/ file cannot merge or deploy.
 export function check(root = repoRoot, output = console) {
   let entries;
   try {
@@ -184,6 +203,11 @@ function selftest() {
   console.log("PASS valid JS parses");
   console.log("PASS broken JS fails node --check");
 
+  // Prove every failure branch of check() on a scratch copy of the real
+  // tree: check() reads its budget list from the given root, so mutating the
+  // scratch budget/sources/outputs exercises the same code that guards the
+  // real tree, without ever writing to it. The scratch root is removed in a
+  // finally, so it is cleaned up on success and on assertion failure alike.
   const witnessEntry = "public/islands/avatar.js";
   const witnessSource = sourceFor(witnessEntry);
   const realOutputBefore = readFileSync(join(repoRoot, witnessEntry));
@@ -244,6 +268,8 @@ function selftest() {
       console.log("PASS unmodified scratch copy is in sync");
     }
 
+    // Generated token adapters and their theme source are gated by check()
+    // too: edit or delete every artifact, and drift the source, in the scratch.
     for (const artifact of ARTIFACTS) {
       const artifactPath = join(scratch, artifact);
       const original = readFileSync(artifactPath);
@@ -292,6 +318,9 @@ function selftest() {
       console.log("PASS assets/theme.css source drift fails against public/theme.css");
     }
 
+    // Prove drift and missing-output for every budgeted entry, not just one
+    // witness: a filter or early-exit bug that skips an entry would otherwise
+    // stay green while appearing covered.
     const entries = budgetPathsFor(scratch);
     for (const entry of entries) {
       const sourcePath = join(scratch, sourceFor(entry));

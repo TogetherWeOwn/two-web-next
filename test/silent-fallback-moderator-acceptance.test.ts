@@ -39,11 +39,13 @@ beforeEach(() => {
       diagnostics.push({ level, args });
     });
   }
+  // A forgotten stub must reject, never fall through to the network.
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected role lookup")));
 });
 
 afterEach(() => {
   try {
+    // format also renders Error messages/causes, unlike JSON.stringify(Error).
     const output = diagnostics.map(({ level, args }) => `${level}: ${format(...args)}`).join("\n");
     expect(output).not.toContain(BOT_TOKEN);
     expect(output).not.toContain(USER_ID);

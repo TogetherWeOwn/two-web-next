@@ -54,6 +54,8 @@ function readback(packet) {
     },
   );
 
+  // Model the dispatch shape for selection's offline checks. The protected
+  // workflow independently supplies and verifies its actual context.
   const selected = selection({
     GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_REF: "refs/heads/main",
@@ -96,6 +98,7 @@ async function main() {
 try {
   await main();
 } catch {
+  // Validator and parser errors can contain packet values.
   process.stderr.write(
     "Ember release readback failed. Check the evidence section, candidate pin and Hono undo binding.\n",
   );

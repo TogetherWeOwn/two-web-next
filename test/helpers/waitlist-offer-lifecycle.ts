@@ -15,6 +15,8 @@ import {
 import { pgEventStore } from "../../src/jobs/events";
 import { createMemberDataFixture, type MemberDataFixture, testDatabaseUrl } from "./member-data-db";
 
+// Disposable-schema proof of the dormant offer lifecycle. No production caller
+// exists yet; each case drives the store through real transactions and locks.
 const HOUR = 3600_000;
 export function registerWaitlistOfferLifecycle() {
   describe("waitlist offer lifecycle (real Postgres)", () => {
@@ -76,6 +78,7 @@ export function registerWaitlistOfferLifecycle() {
       if (!res.ok) throw new Error(`offer refused: ${res.reason}`);
       return res.offer;
     };
+    // Move an offer's window wholly into the past using the database clock.
     const lapse = (id: string) =>
       fx.db
         .update(waitlistOffers)
@@ -266,6 +269,7 @@ export function registerWaitlistOfferLifecycle() {
     it.each(["claim", "decline"] as const)(
       "allocates only when %s wins the event lock",
       async (winner) => {
+        // Keep a spare seat so an erroneous allocation after a refusal is visible.
         const { event, rsvp, rows } = await seed({ capacity: 2, users: ["u1", "u2"] });
         const old = await made(event, rsvp);
         const accept = (tx: Parameters<Parameters<typeof fx.db.transaction>[0]>[0]) =>
@@ -401,6 +405,7 @@ export function registerWaitlistOfferLifecycle() {
       const { event, rsvp } = await seed({ capacity: 2, users: ["u1", "u2"] });
       const offer = await made(event, rsvp);
       await run(async (tx) => {
+        // Shadow only this transaction's clock with its fixed database timestamp.
         await tx.execute(sql`create function ${sql.identifier(fx.schemaName)}.clock_timestamp()
           returns timestamptz language sql stable as 'select pg_catalog.transaction_timestamp()'`);
         await tx.execute(
@@ -456,6 +461,7 @@ export function registerWaitlistOfferLifecycle() {
       await fx.db.update(rsvps).set({ syncedToDiscordAt: new Date() }).where(eq(rsvps.id, rsvp.id));
       const replay = await claim(event, rsvp, "u1", offer.id);
       expect(replay).toMatchObject({ ok: true, replay: true, offer: { id: offer.id } });
+      // A replay must not reopen the mirror outbox.
       expect((await rsvpOf(rsvp.id)).syncedToDiscordAt).not.toBeNull();
     });
 
@@ -496,6 +502,7 @@ export function registerWaitlistOfferLifecycle() {
     it("lets only one of two racing claims win the last seat", async () => {
       const { event, rows } = await seed({ capacity: 2, users: ["u1", "u2"] });
       const [a, b] = [await made(event, rows[0]!), await made(event, rows[1]!)];
+      // A moderator may reduce capacity after the offers were issued.
       await fx.db.update(events).set({ capacity: 1 }).where(eq(events.id, event.id));
       const results = await Promise.all([
         claim(event, rows[0]!, "u1", a.id),
@@ -631,6 +638,7 @@ export function registerWaitlistOfferLifecycle() {
       if (state === "expired") await lapse(old.id);
       const settled = await release();
       if (!settled.ok) throw new Error(`release refused: ${settled.reason}`);
+      // Seed a replacement on the same RSVP to test transition binding, not allocation.
       const [fresh] = await fx.db
         .insert(waitlistOffers)
         .values({

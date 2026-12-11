@@ -1,3 +1,12 @@
+// Versioned JSON plan/report/error documents for the internal-action CLIs
+// (bin/internal-action-smoke.mjs, bin/internal-action-drill.mjs).
+//
+// Every non-help `--json` run prints one document to stdout: a `plan` for a
+// preview (exit 0), a `report` for an apply (exit 0/1), an `error` for a
+// misconfiguration (exit 2). Error codes are static UPPER_SNAKE; `next`
+// always names a safe next action. Nothing here prints secrets, argv values,
+// or raw exception text — callers pass static messages only.
+
 export const PLAN_VERSION = 1;
 
 export const ERROR_CODES = {
@@ -28,6 +37,7 @@ export function nextFor(errorCode) {
   return NEXT_ACTIONS[errorCode] ?? NEXT_ACTIONS.INTERNAL_ERROR;
 }
 
+/** A preview: the checks an apply would run, never executed proof. */
 export function planDoc({ tool, runId, target, scope, eventKey, webOrigin, checks }) {
   const doc = {
     version: PLAN_VERSION,
@@ -44,6 +54,7 @@ export function planDoc({ tool, runId, target, scope, eventKey, webOrigin, check
   return doc;
 }
 
+/** An apply outcome: the executed checks plus a static code when they failed. */
 export function reportDoc({ tool, runId, report, errorCode }) {
   const doc = {
     version: PLAN_VERSION,
@@ -61,6 +72,7 @@ export function reportDoc({ tool, runId, report, errorCode }) {
   return doc;
 }
 
+/** A misconfiguration: static code and message, never raw text or secrets. */
 export function errorDoc({ tool, errorCode, message }) {
   return {
     version: PLAN_VERSION,

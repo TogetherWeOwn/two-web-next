@@ -1,3 +1,18 @@
+// Host-admission forwarding contract (threat-model gaps row: a request behind
+// a proxy carries `X-Forwarded-Host` (or other forwarding headers) that
+// admission does not read). Worker tests: admission trusts only the
+// environment hostname — the Host header plus the request URL — and every
+// forwarding header is ignored for the verdict. Refusals use the branded
+// DB-free 404 and never echo a supplied host.
+//
+// Stable check ID: host-forward-matrix (see ci/check-security-pins.mjs and
+// docs/security-pin-contracts.md). The threat-model rows stay the single
+// source of truth; this file only pins the executable behavior.
+//
+// `x-forwarded-for` appears here for the admission verdict only: off-edge it
+// remains the throttle client-key fallback (src/throttle.ts), which is not
+// host admission and is not pinned here.
+
 import { describe, expect, it, vi } from "vitest";
 import app from "../src/index";
 import * as adminDb from "../src/admin/db";
@@ -17,15 +32,23 @@ const TRUSTED = "next.example.test";
 const EVIL_DIRECT = "evil-direct.example.test";
 const EVIL_FORWARD = "evil-forward.example.test";
 
+// Host-valued forwarding signals: each carries a hostile host the verdict
+// must ignore (direct-host mismatch, forwarded-host-only mismatch). The last
+// two are unenumerated legacy aliases: the static pin fails closed on any
+// header read, and the matrix proves these aliases stay ignored too.
 const HOST_VALUED_FORWARDING: Array<[string, string]> = [
   ["x-forwarded-host", EVIL_FORWARD],
   ["forwarded", `host=${EVIL_FORWARD}`],
   ["forwarded", `for=203.0.113.7;host=${EVIL_FORWARD}`],
+  // Comma-joined values are the classic poisoning shape; admission must not
+  // parse this header at all, so any value stays ignored.
   ["x-forwarded-host", `${TRUSTED}, ${EVIL_FORWARD}`],
   ["x-original-host", EVIL_FORWARD],
   ["x-host", EVIL_FORWARD],
 ];
 
+// Non-host forwarding signals: hostile-looking values the verdict must also
+// ignore. None of these names a host, so none can admit or refuse.
 const NON_HOST_FORWARDING: Array<[string, string]> = [
   ["x-forwarded-proto", "http"],
   ["x-forwarded-port", "8080"],
@@ -68,6 +91,7 @@ describe("host-admission forwarding contract", () => {
         { headers: { host: TRUSTED, [name]: value } },
         base,
       );
+      // 503 here means admitted past Host admission (no DB in this fixture).
       expect(admitted.status).toBe(503);
       await expectNoEcho(admitted, [EVIL_FORWARD, EVIL_DIRECT]);
     },

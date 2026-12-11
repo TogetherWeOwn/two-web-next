@@ -1,3 +1,16 @@
+// Builder-owned pins for the terminal-claim reopen timeout and failure branches.
+//
+// `reopenTerminalClaim` (src/jobs/consumer.ts:205-232) races the pendingSync /
+// deferSync reopen against LEDGER_TIMEOUT_MS (:13, 2000 ms) after a failed
+// terminal-intent note: a hang warns "sync terminal claim reopen timed out"
+// with the sanitized scope (:211-213); a throw warns "sync terminal claim
+// reopen failed" with a class-only exception (:225-227); neither may hold the
+// batch — the settlement race still
+// runs this delivery (docs/runbook-logs.md reopen rows). The review-pins
+// harness (test/queue-terminal-intent-review-pins.test.ts:221-289) stubs both
+// store calls to always resolve and asserts only the success path, so these
+// pins cover the hang and throw branches. Hermetic stub stores only; no
+// database, queue or network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consume } from "../src/jobs/consumer";
 import type {
@@ -16,10 +29,14 @@ const IDEMPOTENCY_KEY = "99999999-9999-4999-8999-999999999999";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const LEASE_TOKEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
+// LEDGER_TIMEOUT_MS is not exported: pin its value (src/jobs/consumer.ts:13)
+// so a bound change fails the 1999 ms / 2000 ms timing assertions below.
 const LEDGER_TIMEOUT_MS = 2000;
 const TIMEOUT_WARN = "sync terminal claim reopen timed out";
 const FAILURE_WARN = "sync terminal claim reopen failed";
 
+// Secret-shaped seeds (synthetic markers, never real credentials): a throwing
+// store carries one in its message, and no logged argument may contain it.
 const PENDING_SECRET = "***synthetic-reopen-pending-secret-7f3a***";
 const DEFER_SECRET = "***synthetic-reopen-defer-secret-9c1e***";
 
@@ -98,6 +115,9 @@ function setup(reopen: { pending: ReopenMode; defer: ReopenMode }) {
     postAnnouncement: vi.fn(),
     assignRole: vi.fn(),
   } as unknown as BotClient;
+  // Wedged settlement with a rejecting intent note: the released-only retry
+  // path, the same scenario as the success-path reopen pin, so the only
+  // difference under test is the reopen branch itself.
   const failSync = vi.fn(async (_key: string) => {
     throw new Error("settlement store unavailable");
   });
@@ -173,13 +193,16 @@ describe("terminal-claim reopen timeout", () => {
       expect(reopenWarns(TIMEOUT_WARN)).toHaveLength(1);
       await p;
 
+      // Exactly the timeout warn with the sanitized scope, never the failure warn.
       const timeouts = reopenWarns(TIMEOUT_WARN);
       expect(timeouts).toHaveLength(1);
       expect(timeouts[0]).toEqual([TIMEOUT_WARN, { scope: "sync-event:e-pin" }]);
       expect(reopenWarns(FAILURE_WARN)).toHaveLength(0);
+      // The reopen never resolved, so the defer never ran; the bot flow did.
       expect(s.upsertEvent).toHaveBeenCalledTimes(1);
       expect(s.pendingSync).toHaveBeenCalledExactlyOnceWith(EVENT_KEY);
       expect(s.deferSync).not.toHaveBeenCalled();
+      // Settlement still ran and the released-only retry still landed.
       expect(s.noteTerminalIntent).toHaveBeenCalledTimes(1);
       expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
       expect(s.ledger.reserved).toHaveBeenCalledExactlyOnceWith(JOB_ID);
@@ -213,6 +236,7 @@ describe("terminal-claim reopen timeout", () => {
       expect(timeouts).toHaveLength(1);
       expect(timeouts[0]).toEqual([TIMEOUT_WARN, { scope: "sync-event:e-pin" }]);
       expect(reopenWarns(FAILURE_WARN)).toHaveLength(0);
+      // The pending lookup resolved, then the defer hung: exactly one call each.
       expect(s.upsertEvent).toHaveBeenCalledTimes(1);
       expect(s.pendingSync).toHaveBeenCalledExactlyOnceWith(EVENT_KEY);
       expect(s.deferSync).toHaveBeenCalledExactlyOnceWith(s.prepared, NOW);
@@ -239,6 +263,8 @@ describe("terminal-claim reopen failure", () => {
 
     await consume({ messages: [m] }, s.deps);
 
+    // Exactly the failure warn with the class, never the timeout warn and
+    // never the thrown message anywhere in the logged arguments.
     const failures = reopenWarns(FAILURE_WARN);
     expect(failures).toHaveLength(1);
     expect(failures[0]).toEqual([FAILURE_WARN, { exception: "ReopenStoreError" }]);

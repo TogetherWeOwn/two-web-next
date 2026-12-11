@@ -41,6 +41,9 @@ import { liveDiscordEventsSource } from "../src/events/discord-transients-live";
 type AdmitGuildId = (value: unknown) => string;
 type GuildConfigErrorCtor = new (...args: never[]) => Error;
 
+// Accessed through the module namespace so this suite compiles and each
+// case fails individually while the helper does not exist yet, instead of
+// collapsing into a single import error.
 const moduleExports = live as unknown as Record<string, unknown>;
 const admitDiscordGuildId = moduleExports.admitDiscordGuildId as AdmitGuildId | undefined;
 const DiscordGuildIdConfigError = moduleExports.DiscordGuildIdConfigError as
@@ -200,6 +203,7 @@ describe("liveDiscordEventsSource guild admission", () => {
       thrown = err;
     }
     expectNamedConfigError(thrown);
+    // Zero requests: no Bot authorization header is ever emitted.
     expect(calls).toEqual([]);
   });
 

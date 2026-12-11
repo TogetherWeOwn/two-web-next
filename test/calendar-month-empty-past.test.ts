@@ -1,3 +1,11 @@
+// Calendar month-empty past suppression (Builder-owned proof for review findings).
+//
+// The month-empty block must only claim a definitive absence when the read is
+// complete for that month. The month grid reads upcoming rows only, and the
+// past drawer is the 20 most recent ended rows globally — so a past month
+// beyond the drawer cap, or a current month with the drawer closed, may look
+// empty while holding past events. These cases pin the suppression without
+// touching the Test Author acceptance file.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -112,8 +120,15 @@ function calendarFixture(args: {
           .map((r) => [r.discordEventId]),
       };
     }
+    // The month-grid read is the only one with a bound starts_at upper bound
+    // (`starts_at < $n`): rank counts compare against a subquery instead.
     if (sql.includes('"starts_at" < $')) return { rows: monthRows.map(encode) };
     let rows = /"ends_at" </.test(sql) ? past : upcoming;
+    // Simulate the PostgreSQL isfinite() guard: when the query carries it,
+    // true infinity rows never occupy SQL limit slots. Filter before the
+    // limit slice, like real PG. PG-finite/JS-overflow rows (__pgFiniteOverflow)
+    // pass real SQL isfinite() and occupy a slot, decoding to Invalid Date in
+    // JS — so the simulation keeps them here and the JS filter drops them.
     if (sql.includes("isfinite")) {
       rows = rows.filter(
         (r) =>
@@ -258,6 +273,11 @@ describe("month-empty past completeness", () => {
   it("suppresses the claim when an infinity import row would consume a drawer slot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
+    // 21 ended rows: one infinity-start import (ends in the past, sorts
+    // first in SQL), 19 September rows, and one August row holding the
+    // selected month. Without the SQL finite guard the infinity row
+    // occupies a limit slot, is dropped in JS, and the drawer returns 19
+    // rows — looking complete while the August row sits unread.
     const infinityRow = eventRow({
       eventKey: "inf-import",
       title: "Infinity import",
@@ -295,6 +315,11 @@ describe("month-empty past completeness", () => {
   it("suppresses the claim when a PG-finite JS-overflow row would consume a drawer slot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
+    // 21 ended rows: one PG-finite/JS-overflow import (starts beyond the JS
+    // Date range, ends in the past, sorts first in SQL), 19 September rows,
+    // and one August row holding the selected month. SQL isfinite() passes
+    // the overflow row so it occupies a limit slot, is dropped in JS, and a
+    // post-filter length would misread the drawer as complete.
     const overflowRow = eventRow({
       eventKey: "overflow-import",
       title: "Overflow import",

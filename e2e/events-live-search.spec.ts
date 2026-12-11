@@ -13,6 +13,8 @@ const MISS_QUERY = "zzz-no-such-event";
 function watchConsole(page: Page) {
   const consoleNoise: string[] = [];
   page.on("console", (message) => {
+    // Resource-load failures are browser reports, not page logging; the pin
+    // is that the binder leaks nothing via console.error/warn.
     if (message.text().startsWith("Failed to load resource")) return;
     if (message.type() === "error" || message.type() === "warning") {
       consoleNoise.push(`${message.type()}: ${message.text()}`);

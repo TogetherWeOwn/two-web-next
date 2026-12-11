@@ -266,6 +266,7 @@ it("rearms a hibernated guest withdrawal after an earlier alarm", async () => {
 
 it.each([512, 513])("enforces the UTF-8 cap at %i bytes", async (bytes) => {
   const { socket, send } = connectedSocket(start + 300_000, false);
+  // JSON.parse keeps the final type, so the multibyte wire text still decodes to a valid command.
   const message = `{"type":"é",${subscribe.slice(1)}`.padEnd(bytes - 1);
   expect(Buffer.byteLength(message)).toBe(bytes);
   expect(message.length).toBeLessThanOrEqual(512);

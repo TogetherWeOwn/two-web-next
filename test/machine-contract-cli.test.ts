@@ -1,3 +1,5 @@
+// The advertised CLI must not certify a missing or empty guide. Execute the
+// real scanner/SDK in an isolated repository fixture, never truncate the guide.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,

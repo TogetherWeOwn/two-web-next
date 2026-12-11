@@ -115,6 +115,7 @@ describe("readCappedBody stalled-stream deadline", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(reader.read).toHaveBeenCalledOnce();
       expect(decode).not.toHaveBeenCalled();
+      // The empty win maps to the silent path, so the sink still answers 204.
       expect(extractCspReport(capped.text)).toBeNull();
       expect(console.warn).not.toHaveBeenCalled();
       // Vitest also fails this suite on any unhandled rejection.

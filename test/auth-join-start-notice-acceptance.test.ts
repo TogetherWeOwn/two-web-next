@@ -78,6 +78,9 @@ function oneClickHref(html: string): string {
   return href!.replace(/&amp;/g, "&");
 }
 
+// Hostile/mistyped values: every one must render the plain page (no banner,
+// no trace, byte-identical to /join). The encoded "&next=/evil" case pins that
+// a smuggled parameter inside the notice value is not split out.
 const HOSTILE_NOTICES = [
   "bogus",
   "START-FAILED",
@@ -156,10 +159,15 @@ describe("acceptance: Hono /join banner reference (GREEN controls)", () => {
     expect(hostile.headers.get("cache-control")).toBe(plain.headers.get("cache-control"));
     expect(noticed.headers.get("vary")).toBe("Cookie");
     expect(plain.headers.get("vary")).toBe("Cookie");
+    // No flash in these requests, so the shared-cache TTL holds (60 s with a
+    // warmed presence snapshot, 3600 s cold); a viewer-specific answer here
+    // would be a cache regression.
     expect(plain.headers.get("cache-control")).toMatch(/^public, max-age=(60|3600)$/);
   });
 });
 
+// Kit load: the real +page.server.ts with only the Worker env stubbed (the
+// same harness as test/join-public-snapshot.test.ts).
 const LOAD_ENV_KEY = "__kitJoinNoticeAcceptanceEnv";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const joinLoadPath = join(root, "web/src/routes/join/+page.server.ts");
@@ -178,6 +186,7 @@ type KitJoinLoadData = {
   oneClickHref: string;
   appUrl: string;
   joinResult: unknown;
+  // Present after the build; absent (undefined) on the unmodified tree.
   notice?: string | null;
   [key: string]: unknown;
 };
@@ -267,6 +276,9 @@ describe("acceptance: Kit /join load allowlists ?notice= (RED for exact)", () =>
   it.each([...HOSTILE_NOTICES])("hostile ?notice=%s returns no notice (GREEN)", async (hostile) => {
     const { data } = await loadJoin(`/join?notice=${encodeURIComponent(hostile)}`);
     expect(data.notice ?? null).toBeNull();
+    // The hostile value never rides the load data (no echo into __data.json).
+    // Quoted comparison: legitimate JSON nulls contain `null` unquoted, while
+    // an echoed hostile would appear as a quoted string.
     expect(JSON.stringify(data)).not.toContain(JSON.stringify(hostile));
   });
 
@@ -429,6 +441,8 @@ describe("acceptance: /join cache parity across renderers (GREEN)", () => {
     const kitPlain = await loadJoin("/join");
     expect(honoNoticed.headers.get("cache-control")).toBe(honoPlain.headers.get("cache-control"));
     expect(kitNoticed.headers["cache-control"]).toBe(kitPlain.headers["cache-control"]);
+    // Both renderers serve the same shared-cache TTL for the flash-free leaf
+    // (cold 3600 s here; a warmed presence snapshot would be 60 s on both).
     expect(kitPlain.headers["cache-control"]).toBe(honoPlain.headers.get("cache-control"));
     expect(kitPlain.headers["vary"]).toBe("Cookie");
   });
@@ -446,6 +460,9 @@ describe("acceptance: /join no-JS contract (GREEN pins)", () => {
   it("Hono banner is in the raw fetch body (no JS needed, GREEN)", async () => {
     const html = await (await app.request("/join?notice=start-failed", {}, env)).text();
     expect(bannerCount(html)).toBe(1);
+    // The only script is the click-to-load widget facade (defer, no inline
+    // bootstrap, no hydration): the banner and the one-click link work with
+    // scripts disabled.
     const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     for (const tag of scripts) {
       expect(tag).toContain("/islands/join-widget.js");

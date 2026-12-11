@@ -105,6 +105,8 @@ const nonMemberSession = (userId = MEMBER_ID): KitRequestSession => ({
   session: { userId, username: "viewer", avatar: null, member: false, moderator: false },
 });
 
+// Instrumented hermetic store: every seam records its call, so each gate test
+// pins both the outcome and which reads ran before it.
 function trackingStore(
   calls: string[],
   over: Partial<{
@@ -200,6 +202,7 @@ describe("acceptance: companion gate order through the shared seams", () => {
       "x-robots-tag": "noindex, nofollow",
     });
     expect(outcome.model.suggestions).toHaveLength(1);
+    // Admission refused before the database: only the suggestion read ran.
     expect(calls).toEqual(["suggestions"]);
   });
 
@@ -249,6 +252,9 @@ describe("acceptance: companion gate order through the shared seams", () => {
       "cache-control": "private, no-store",
       "x-robots-tag": "noindex, nofollow",
     });
+    // The static cancellation renders without the session: none of the
+    // session-gated projections ran, so a rotated cookie or store outage can
+    // never turn it into a 500.
     for (const gated of ["attendees", "waitlist", "viewerRsvp"]) {
       expect(calls, gated).not.toContain(gated);
     }
@@ -279,6 +285,7 @@ describe("acceptance: companion gate order through the shared seams", () => {
     expect(outcome.status).toBe(200);
     expect(outcome.headers).toMatchObject({ "cache-control": "private, no-store", vary: "Cookie" });
     expect(seen).toHaveLength(1);
+    // Lookup order is pinned; the five projections all run after it.
     expect(calls.indexOf("dbFor")).toBe(0);
     expect(calls.indexOf("getEvent")).toBe(1);
     for (const projection of ["neighbors", "related", "attendees", "waitlist", "viewerRsvp"]) {
@@ -319,6 +326,9 @@ describe("acceptance: disclosure and audit subjects match the Hono declarations"
   const DECLARATION = { resource: "member", action: "list", route: "events.page" } as const;
 
   it("the shipped manifest entry carries the Hono handler's declaration, disabled", () => {
+    // The served GET /e/:key handler observes the whole render inside
+    // memberReadBoundary with exactly this declaration
+    // (src/events/routes-detail.tsx): the Kit hook must audit the same triple.
     expect(read("src/events/routes-detail.tsx")).toContain(
       'resource: "member", action: "list", route: "events.page"',
     );
@@ -326,6 +336,8 @@ describe("acceptance: disclosure and audit subjects match the Hono declarations"
     expect(entry).toEqual({ method: "GET", path: "/e/:key", enabled: false, reads: DECLARATION });
   });
 
+  // Resolve inside the framework-free boundary the hook renders in, so the
+  // recorded audit entries are the companion's real declared subjects.
   async function releaseAs(
     viewer: string | null,
     session: KitRequestSession,
@@ -388,6 +400,8 @@ describe("acceptance: disclosure and audit subjects match the Hono declarations"
       trackingStore([], { attendees: own }),
     );
     expect(response.status).toBe(200);
+    // The own-RSVP read keys on the session user; the boundary filters the
+    // viewer out, so only the other disclosed owner is audited.
     expect(entries).toHaveLength(1);
     expect(entries[0]?.subjectUserIds).toEqual([OTHER_ID]);
     expect(entries[0]?.subjectUserIds).not.toContain(MEMBER_ID);
@@ -404,6 +418,9 @@ describe("acceptance: disclosure and audit subjects match the Hono declarations"
       viewerRsvpFn,
     });
     expect(response.status).toBe(200);
+    // Member-only projections never run for anonymous viewers, so the capture
+    // holds no subjects and the boundary releases with no audit row — exactly
+    // as the served handler resolves [] without reading.
     expect(attendeesFn).not.toHaveBeenCalled();
     expect(viewerRsvpFn).not.toHaveBeenCalled();
     expect(entries).toEqual([]);
@@ -430,6 +447,7 @@ describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-
   it("the shipped manifest carries no JSON, feed, or mutation entry", () => {
     const suspect = ROUTE_MANIFEST.filter((entry) => /ics|json|rss|rsvp|__data/i.test(entry.path));
     expect(suspect).toEqual([]);
+    // The edit page, legacy edit alias and public detail are document reads.
     expect(
       ROUTE_MANIFEST.filter((entry) => entry.path.includes(":key")).map((entry) => entry.path),
     ).toEqual(["/admin/events/:key", "/admin/events/:key/edit", "/e/:key"]);

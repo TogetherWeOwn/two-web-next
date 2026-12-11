@@ -1,3 +1,9 @@
+// TOG-12549: global test-database guard matrix (port of the legacy guard).
+//
+// Pure validator proofs: no driver, no network, no DATABASE_URL connection.
+// The global setup file (test/global-test-db-guard.ts) runs testDatabaseUrl
+// over every set import URL before any suite connects; this file pins the
+// accept/refuse matrix it enforces.
 import { describe, expect, it } from "vitest";
 import { authTestDatabaseUrl } from "./helpers/auth-test-db";
 import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";

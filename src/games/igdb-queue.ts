@@ -2,8 +2,8 @@ import type postgres from "postgres";
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../db/connection";
 import { IGDB_BATCH_SIZE, type IgdbBatch } from "./igdb";
 
-const MIN_REQUEST_INTERVAL_MS = 250;
-const RESERVATION_SECONDS = 30;
+const MIN_REQUEST_INTERVAL_MS = 250; // Four starts per second across workers.
+const RESERVATION_SECONDS = 30; // Covers both bounded HTTP calls plus settlement.
 
 type IgdbDrainResult = {
   outcome: "empty" | "blocked" | "hydrated" | "no_matches" | "rate_limited" | "deferred_failure";
@@ -36,6 +36,8 @@ function retryDelayMs(attempt: number, retryAfter: string | null, now: number, j
   return Math.max(base + Math.floor((base * jitter) / 2), Math.min(providerDelay || 0, 86_400_000));
 }
 
+/** The committed reservation covers failed settlements. The transaction lock
+ * fences concurrent drains even if the reservation expires mid-request. */
 export async function drainIgdbQueue(
   sql: postgres.Sql,
   fetchBatch: (ids: readonly number[]) => Promise<IgdbBatch>,
@@ -101,6 +103,7 @@ export async function drainIgdbQueue(
           WHERE g.igdb_id = b.igdb_id AND g.igdb_id = ANY(${ids}::integer[]) AND g.allowlisted`;
         await batchTx`DELETE FROM igdb_sync_queue WHERE igdb_id = ANY(${hydratedIds}::integer[])
           AND igdb_id = ANY(${ids}::integer[])`;
+        // A missing upstream record retains any stale metadata and retries the next day.
         const { count: deferred } =
           await batchTx`UPDATE igdb_sync_queue SET available_at = clock_timestamp() + interval '24 hours'
           WHERE igdb_id = ANY(${ids}::integer[])`;
@@ -110,6 +113,7 @@ export async function drainIgdbQueue(
         return { outcome: hydrated > 0 ? "hydrated" : "no_matches", selected, hydrated, deferred };
       });
     } catch {
+      // Roll back any partial cache writes, then let later games advance.
       const { count: deferred } =
         await tx`UPDATE igdb_sync_queue SET available_at = clock_timestamp() + interval '1 hour'
         WHERE igdb_id = ANY(${ids}::integer[])`;

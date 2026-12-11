@@ -135,6 +135,8 @@ describe("Hono ProfilePage renders the leaderboard error", () => {
     expect(html).toContain(
       `<p id="profile-leaderboard-opt-out-error" class="error">${LEADERBOARD_ERROR}</p>`,
     );
+    // Submitted opt-out (true) keeps the switch ticked, like the other fields
+    // keep their drafts.
     expect(html).toMatch(/type="checkbox"[^>]*checked|checked[^>]*type="checkbox"/);
   });
 

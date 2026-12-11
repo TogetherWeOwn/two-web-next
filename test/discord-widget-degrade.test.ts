@@ -37,6 +37,8 @@ function harness(transport: Transport, overrides: Partial<Env> = {}) {
     calls.push(String(input));
     return transport(String(input), init);
   });
+  // /join reads the module's widget health and no binding (static-theme
+  // guard), so each test swaps in a fresh instance on its own clock.
   const widget = createDiscordWidgetHealth({
     fetch: fetch as typeof globalThis.fetch,
     now: () => clock,
@@ -49,6 +51,8 @@ function harness(transport: Transport, overrides: Partial<Env> = {}) {
     advance: (ms: number) => {
       clock += ms;
     },
+    // One /join request with a Workers-style execution context; background
+    // probes land in `pending` instead of the response path.
     async join(withContext = true) {
       const pending: Promise<unknown>[] = [];
       const ctx = {
@@ -72,6 +76,7 @@ function expectFacade(html: string) {
 function expectFallback(html: string) {
   expect(html).not.toContain("<iframe");
   expect(html).not.toContain("discord.com/widget");
+  // Same slot as the iframe, so the two-column layout keeps its shape.
   expect(html).toContain(FALLBACK);
   expect(html).toContain("Live server preview is unavailable");
   // The conversion paths never depended on Discord answering the widget.
@@ -94,6 +99,7 @@ describe("/join Discord widget: success", () => {
     expect(first.pending).toHaveLength(1);
     await Promise.all(first.pending);
     expect(h.calls).toEqual([PROBE_URL]);
+    // A bare GET: no credential or member cookie ever reaches the probe.
     const [init] = h.inits();
     expect(init?.method ?? "GET").toBe("GET");
     expect([...new Headers(init?.headers).keys()]).toEqual([]);
@@ -141,6 +147,7 @@ describe("/join Discord widget: outage", () => {
     async (_name, transport) => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const h = harness(transport);
+      // The first view answers from the (optimistic) verdict; the probe runs after.
       const first = await h.join();
       expect(first.status).toBe(200);
       expectFacade(first.html);
@@ -153,6 +160,7 @@ describe("/join Discord widget: outage", () => {
       expect(warn).toHaveBeenCalledOnce();
       expect(JSON.stringify(warn.mock.calls)).not.toContain("upstream-private-body");
 
+      // Still down at the next window: fallback stays, no repeat warning.
       h.advance(DISCORD_WIDGET_VERDICT_TTL_MS);
       const stillDown = await h.join();
       expectFallback(stillDown.html);
@@ -184,11 +192,13 @@ describe("/join Discord widget: timeout", () => {
     // Ignores the abort signal and never settles: the worst slow Discord.
     const h = harness(() => new Promise<Response>(() => {}));
 
+    // No timer has advanced, yet the page is complete: nothing awaits the probe.
     const first = await h.join();
     expect(first.status).toBe(200);
     expectFacade(first.html);
     expect(first.pending).toHaveLength(1);
 
+    // Concurrent views while the probe hangs: same page, no probe pile-up.
     const during = await h.join();
     expectFacade(during.html);
     expect(during.pending).toHaveLength(0);

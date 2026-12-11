@@ -3,7 +3,11 @@ import { test, expect, stagingOrigin } from "./fixtures";
 import { homeArrivalHeading, signOutToHome } from "./home-arrival";
 import { loginQaMember } from "./qa-login";
 
+// Fresh member session per file: event pages rotate the bearer on read, so a
+// stored token is single-use across files. Member only — one login.
 test.beforeAll(async () => {
+  // Hook timeout: the config's 30s covers the login itself; its bounded 429
+  // waits get their own budget (qa-login-retry.mjs), one login here.
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
   await loginQaMember();
 });
@@ -21,6 +25,8 @@ test("staging QA member signs out to guest and the old session cannot replay", a
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: "QA Member", exact: true })).toBeVisible();
 
+  // Return home so the captured cookie is the live one: every GET rotates
+  // the session, so nothing may load between the capture and the click.
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   const live = (await context.cookies()).find((item) => item.name === "__Host-two_session");

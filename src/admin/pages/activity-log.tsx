@@ -1,3 +1,5 @@
+// Admin activity-log screen: read-only viewer (split from pages.tsx; zero behavior change).
+
 import type { FC } from "hono/jsx";
 import type { ActivityLogViewerRow } from "../reads";
 import {
@@ -20,6 +22,8 @@ export const ActivityLogPage: FC<{
   query: ActivityLogQuery;
   hasNext: boolean;
 }> = ({ rows, query, hasNext }) => {
+  // Inlined (was ActivityLogRecoveryLinks): one recovery paragraph per page
+  // keeps the Kit server chunk free of a second link renderer.
   const recovery = activityLogRecovery(query, rows.length);
   return (
     <Shell title="Activity log">

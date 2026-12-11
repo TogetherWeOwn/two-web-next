@@ -22,6 +22,7 @@ const exchange = () =>
   exchangeCode("code", "client-id", SECRET, `${env.APP_URL}/auth/discord/callback`);
 const rejectedMeta = { exception: "DiscordError", kind: "provider_reject", status: 200 };
 
+// Fresh bodies for every exchange: parsing consumes the response stream.
 const malformedAnswers: [string, () => Response][] = [
   ["null envelope", () => Response.json(null)],
   ["array envelope", () => Response.json([{ access_token: TOKEN }])],
@@ -218,6 +219,9 @@ for (const journey of journeys) {
         if (journey.name === "login") {
           expect(res.status).toBe(302);
           expect(res.headers.get("location")).toBe("/?n=signin_failed");
+          // DB-free env: both login throttles fail open with a null-store
+          // line before the sign-in failure line. (The join journey below
+          // carries a healthy JOIN_DEPS store, so it stays quiet.)
           expect(warn.mock.calls).toEqual([
             ["Throttle store unavailable; allowing the request.", { throttle: "login-redirect" }],
             ["Throttle store unavailable; allowing the request.", { throttle: "login-callback" }],

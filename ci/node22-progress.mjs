@@ -5,8 +5,13 @@ import { pathToFileURL } from "node:url";
 const MAX_PROCESSES = 32;
 const MAX_READ_BYTES = 8192;
 const INTERVAL_MS = 60000;
+// Tracks the node22-compat timeout-minutes ceiling (45): one sample per
+// minute from t=0 keeps live evidence flowing until just before the
+// deadline, as before (28 samples under the old 30m ceiling).
 const MAX_SAMPLES = 43;
 
+// Read only stat and main-thread child IDs, never cmdline/environ, process
+// names, stack/heap reports or test output. Even diagnostic errors stay fixed.
 function readProc(path) {
   let fd;
   try {
@@ -15,7 +20,7 @@ function readProc(path) {
     const size = readSync(fd, bytes, 0, bytes.length, 0);
     return size <= MAX_READ_BYTES ? bytes.toString("utf8", 0, size) : null;
   } catch {
-    return null;
+    return null; // A process can exit between tree discovery and this read.
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -23,6 +28,7 @@ function readProc(path) {
 
 function resourceRow(pid, stat) {
   if (!stat?.startsWith(`${pid} (`)) return null;
+  // comm may contain spaces and parentheses; its contents never enter output.
   const fields = stat
     .slice(stat.lastIndexOf(")") + 2)
     .trim()
@@ -54,6 +60,7 @@ export function sampleProcesses(
   const pending = [rootPid];
   const seen = new Set([selfPid]);
   let truncated = false;
+  // Bound reads and output even for a rapidly growing or malformed tree.
   for (let i = 0; i < pending.length && i < maxProcesses; i++) {
     const pid = pending[i];
     if (seen.has(pid)) continue;
@@ -79,6 +86,9 @@ export function sampleProcesses(
   return { processes, truncated };
 }
 
+// This observer owns only its timer: it never launches, signals, retries or
+// changes the status of the tests. Lower limits allow fast controlled fixtures;
+// the CLI always uses the fixed production caps, independent of environment.
 export function startProgress(
   rootPid,
   {

@@ -11,6 +11,8 @@ const formFields = {
   recurrence_ends_on: "2099-03-15",
 };
 
+// The repeat-until date includes the third Sunday and excludes the fourth.
+// Local times stay fixed when New York moves to daylight time on March 8.
 const schedule = [
   ["2099-03-01T23:30:00.000Z", "2099-03-02T00:45:00.000Z"],
   ["2099-03-08T22:30:00.000Z", "2099-03-08T23:45:00.000Z"],
@@ -148,6 +150,7 @@ export async function assertRecurringCreateParity({ kit, sql, visit, session, ac
         refusalType: invalid.headers.get("content-type"),
       });
     } finally {
+      // Activity receipts are append-only. The disposable database teardown removes them.
       await sql`delete from events where created_by = ${actor}`;
       await sql`delete from web_sessions where user_id = ${actor}`;
       const [remaining] = await sql`select

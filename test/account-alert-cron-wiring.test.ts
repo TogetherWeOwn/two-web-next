@@ -7,6 +7,8 @@ import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
 import { syncSteamDaily } from "../src/steam/sync";
 
+// Wiring only: no pool connects, and the alert store reports no due games, so
+// a pass that starts only reaches GDA or a delivery transport in the send tests.
 vi.mock("postgres", () => ({
   default: vi.fn(() =>
     Object.assign(
@@ -54,6 +56,7 @@ const env = (extra: Record<string, string> = {}) =>
     GDA_API_KEY: "gda",
     ...extra,
   }) as unknown as JobsEnv;
+// The first cron of a UTC hour: the only one that runs delivery.
 const HOUR = Date.parse("2026-12-03T12:00:00Z");
 const run = (cron: string, e: JobsEnv, scheduledTime = HOUR) =>
   handleScheduled({ cron, scheduledTime } as ScheduledController, e);
@@ -215,12 +218,14 @@ describe("price alert pass in the scheduled handler", () => {
     vi.mocked(syncSteamDaily).mockImplementationOnce(
       () => new Promise((_, reject) => (failSync = reject)),
     );
+    // Settled either way at once, so an early exit cannot leave a stray rejection.
     const outcome = run(RECONCILE_CRON, env({ STEAM_WEB_API_KEY: "steam" })).then(
       () => null,
       (err: Error) => err.message,
     );
     try {
       await vi.waitFor(() => expect(syncSteamDaily).toHaveBeenCalledTimes(1));
+      // Delivery waits for the sync to settle.
       expect(alertDeliveryStore).not.toHaveBeenCalled();
     } finally {
       failSync?.(new Error("steam down"));
@@ -279,6 +284,7 @@ describe("price alert pass in the scheduled handler", () => {
     const stop = new URL(content.match(/^Stop price alerts: <(.+)>$/m)?.[1] ?? "");
     expect(`${stop.origin}${stop.pathname}`).toBe("https://next.togetherweown.com/alerts/stop");
     const token = stop.searchParams.get("t") ?? "";
+    // The posted token names its recipient, and only under the configured secret.
     expect(await openAlertStop((await alertStopKey("s".repeat(32)))!, token)).toBe(member);
     expect(await openAlertStop((await alertStopKey("t".repeat(32)))!, token)).toBeNull();
   });

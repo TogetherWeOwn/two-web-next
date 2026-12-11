@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const repository = "TogetherWeOwn/two-web-next";
+// Protected main push CI runs 45628441721 (green) and 45613104834 (red).
 export const green = "4afdce3da8ed9b5c5df1647f1d055eb700a7b5db";
 export const red = "b7e08dad6cc34864709f9d76a01ef80a062d13a1";
 export const tooOld = "62abf8c28d216771950490b406560f2a154d51b2";
@@ -106,6 +107,8 @@ case "$*" in
 esac
 `;
 
+// The selectors here use only boolean operators, equality, and format().
+// Exercise their YAML expressions against representative Actions contexts.
 export function rollbackRouting(workflow, dispatcher, overrides = {}) {
   const { env, jobs } = workflow;
   const ref = overrides.GITHUB_REF ?? "refs/heads/main";
@@ -132,6 +135,7 @@ export function rollbackRouting(workflow, dispatcher, overrides = {}) {
   };
 }
 
+// Provide a fresh set of canned responses and command logs to each case.
 export function runFixture(dir, workflow, steps, dispatcher, overrides) {
   const { dispatchGuard, resolve, recheck, scriptsCheckout, guard, mutation } = steps;
   const routing = rollbackRouting(workflow, dispatcher, overrides);

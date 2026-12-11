@@ -3,6 +3,7 @@ import { onMount } from "svelte";
 import { structuredTime, toInstant, type Instant } from "./structured-time";
 import TextLink from "./TextLink.svelte";
 
+// Only no-store SSR callers with a native watcher may opt into a dated Live snapshot.
 let {
   start,
   end,
@@ -85,6 +86,7 @@ let countdown = $derived(
 let hasClaim = $derived(eventState === "live" || (eventState === "upcoming" && !!countdown));
 let nativeLive = $derived(eventState === "live" && !!serverLive && !stale && !!snapshot);
 let withdrawn = $derived(!nativeLive && (!mounted || stale || !snapshot));
+// Restrict the recovery link to a same-origin path, without URL parser surprises.
 let refreshPath = $derived(
   refreshHref?.startsWith("/") &&
     !refreshHref.startsWith("//") &&
@@ -100,6 +102,7 @@ onMount(() => {
 </script>
 
 {#snippet refreshLink(path: string)}
+  <!-- A fragment-only difference must not let Kit reuse the stale snapshot. -->
   <span data-sveltekit-reload><TextLink href={path}>Refresh<span class="sr-only"> the event time</span></TextLink></span>
 {/snippet}
 

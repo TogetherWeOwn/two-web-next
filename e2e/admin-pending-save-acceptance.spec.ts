@@ -167,6 +167,8 @@ async function frozenPage(context: BrowserContext, f: FormFixture) {
   await page.evaluate(() => {
     const cancelled: boolean[] = [];
     Object.defineProperty(window, "saveSubmitCancellations", { value: cancelled });
+    // Observe after the island's form handler, without cancelling navigation.
+    // This closes the network-delivery race when checking a blocked repeat.
     document.addEventListener("submit", (event) => {
       if ((event.target as Element).matches("[data-event-editor]"))
         cancelled.push(event.defaultPrevented);

@@ -1,3 +1,18 @@
+// Pins: Kit public-read 503 diagnostics owned by the build card.
+//
+// The acceptance file (kit-public-read-503-alerts-acceptance.test.ts) is
+// frozen: the paired card owns it and this card never edits it. This file
+// pins what review follow-ups added instead:
+// - the wired Kit event-detail legs (resolveKitEventDetail): both read legs
+//   alert once through one shared classifier, the null handle and the
+//   indeterminate-session leg stay silent, the cancelled alternatives
+//   degrade warns once with the class;
+// - request_id threading: every loader forwards a validated cf-ray into its
+//   alert/warn lines and drops anything else, and each Kit binding threads
+//   the header through (source-pinned, since deleting the threading is
+//   otherwise invisible);
+// - the event-states database-leg branded classification, which is
+//   per-leg logic the acceptance suite only pins on the lookup leg.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +31,13 @@ const MARKER = "acceptance-probe-secret-marker";
 const MEMBER_ID = "100000000000000111";
 const SQL_FRAGMENT = "SELECT * FROM members";
 const URI_SECRET = "https://example.test/e/SECRET-PROBE-KEY";
+// Valid cf-ray form (16 hex plus colo suffix); hostile values must be dropped.
 const RAY = "7f3a9c2e5b1d48f6-AMS";
 const HOSTILE = "not-a-ray\nSELECT * FROM members";
 
+// A code bug whose message carries everything a log line must never repeat:
+// the marker stands in for the exception message, plus SQL, bindings, a URI
+// and a member identity. Every new line must carry the class only.
 const codeBug = () =>
   new TypeError(
     `${MARKER}: cannot read properties of undefined (${SQL_FRAGMENT} WHERE discord_id='${MEMBER_ID}') at ${URI_SECRET}`,
@@ -270,6 +289,8 @@ describe("wired Kit detail legs classify-and-alert (pins)", () => {
   });
 
   it("branded 503 from getEventFn stays unavailable with no new alert (classification pin)", async () => {
+    // One shared classifier covers both detail read legs, so one branded pin
+    // covers it (unlike the per-leg event-states guards).
     const { outcome, setHeaders } = await resolveDetail(
       KEY,
       detailStore({
@@ -335,6 +356,8 @@ describe("wired Kit detail legs classify-and-alert (pins)", () => {
 
 describe("event-states database-leg branded classification (pins)", () => {
   it("branded 503 from dbForFn stays unavailable with no new alert", async () => {
+    // Per-leg guard: the acceptance suite pins the lookup leg only, so this
+    // pins the database leg against an unconditional alert.
     const { outcome, setHeaders } = await resolveState(
       KEY,
       stateStore({
@@ -363,6 +386,8 @@ describe("request_id threading (pins)", () => {
   });
 
   it("events page-model alert carries the validated cf-ray", async () => {
+    // Second events leg: the modelForFn call-site argument into the shared
+    // helper is independent of the database leg's, so it needs its own pin.
     const { args } = eventsArgs({
       modelForFn: async () => {
         throw codeBug();
@@ -385,6 +410,8 @@ describe("request_id threading (pins)", () => {
   });
 
   it("past-archive database-leg alert carries the validated cf-ray", async () => {
+    // Second archive leg: the dbForFn call-site argument is independent of
+    // the lookup leg's, so it needs its own pin.
     const { args } = pastArgs({
       dbForFn: async () => {
         throw codeBug();
@@ -409,6 +436,8 @@ describe("request_id threading (pins)", () => {
   });
 
   it("event-states database-leg alert carries the validated cf-ray", async () => {
+    // Second states leg: an independent inline alertRequestError call, so it
+    // needs its own pin (same per-leg grain as its branded guard).
     await resolveState(
       KEY,
       stateStore({
@@ -495,6 +524,10 @@ describe("binding request-id threading (source pins)", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const bindingSource = (path: string) => readFileSync(join(root, path), "utf8");
 
+  // The bindings thread the dispatch's served id (admitted ray or minted
+  // ULID), never the raw header: with no valid cf-ray the dispatch mints a
+  // ULID for the 503 page and x-request-id, and an alert naming only the
+  // header would log a null request_id the operator cannot join.
   it("pins the /events binding threading the dispatch request id", () => {
     const source = bindingSource("web/src/routes/events/+server.ts");
     expect(source).toContain("requestId: locals.requestId");

@@ -125,6 +125,7 @@ describe("guest calendar anonymity (TOG-9277)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     const html = await res.text();
+    // The card CTA starts the join journey with the page as the way back.
     expect(html).toContain('href="/join/discord?next=%2Fevents" data-testid="signin"');
     expect(html).toContain("Sign in with Discord");
     expect(html).toContain("Game night");

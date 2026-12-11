@@ -1,3 +1,7 @@
+// Builder-owned unit cover for the numeric JSON shapes of the leaderboard
+// opt-out switch: `normalizeLeaderboardOptOut` and `validateProfile` accept
+// 1/0 and reject other numbers. Keeps src/profiles line coverage above the
+// 97.7% floor without touching Test Author-owned acceptance tests.
 import { describe, expect, it } from "vitest";
 import { normalizeLeaderboardOptOut, validateProfile } from "../src/profiles/validation";
 

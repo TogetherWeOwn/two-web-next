@@ -1,4 +1,6 @@
 // route-inventory: GET /admin/activity-log
+// Admin activity-log viewer (R11): moderator-only, paginated, access-logged,
+// never renders raw properties JSON.
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
@@ -209,6 +211,7 @@ describe.skipIf(!process.env.DATABASE_URL)("activity-log viewer (isolated agent-
     expect(secondHtml).toContain("Page 2");
     expect(secondHtml).toContain('rel="prev"');
     expect(secondHtml).not.toContain('rel="next"');
+    // Out-of-range and unsafe pages fall back without crashing.
     for (const qs of ["?page=9999", "?page=0", "?page=abc"]) {
       const res = await read(qs);
       expect(res.status, qs).toBe(200);
@@ -231,6 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("activity-log viewer (isolated agent-
     await seedRow({ causerId: null, description: "system sweep" });
     const res = await read();
     expect(res.status).toBe(200);
+    // System-only page names no member: no subjects, no log row.
     expect(await logs()).toHaveLength(0);
     await fixture.reset();
     sessions = createMemorySessionStore();

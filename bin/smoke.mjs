@@ -6,6 +6,8 @@ import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { hasExpectedSitemaps, headerIndexingRules } from "../ci/robots-directives.mjs";
 
+// The fixed missing-event probe key, defined once here: routes below and the
+// smoke fixtures import it by name instead of repeating the literal.
 export const SMOKE_PROBE_KEY = "00000000000000000000000001";
 
 const html = [
@@ -19,7 +21,9 @@ const html = [
   ["/join", /id="join-heading"/],
 ];
 const emberPages = new Set(["/", "/events", "/join"]);
+// An empty report is the sink's quiet heartbeat.
 const cspReport = { path: "/csp-reports", method: "POST", statuses: [204] };
+// Unauthenticated refusal proves ownership without triggering the staging drill.
 const alertProbe = {
   path: "/__probe/alert",
   method: "POST",
@@ -28,6 +32,7 @@ const alertProbe = {
   body: /We cannot find that page/,
   headers: { "sec-fetch-site": "same-origin" },
 };
+// The cutover origins refuse voice probes before reading a body or session.
 const voiceProbes = ["/__probe/voice-move", "/__probe/voice-move/session"].map((path) => ({
   path,
   method: "POST",
@@ -49,6 +54,9 @@ const authCutoverRoutes = [
   { path: "/members", statuses: [404] },
   { path: "/members/", statuses: [404] },
 ];
+// HTML leaves that stay non-indexable even on the indexable apex: the archive
+// and the branded 404s carry their noindex in <meta>, so the deploy smoke
+// asserts the X-Robots-Tag header only on the indexable leaves.
 const nonIndexableHtml = new Set([
   "/events/past",
   alertProbe.path,
@@ -67,6 +75,19 @@ const routes = [
   { path: "/discord", statuses: [302], redirect: "discord" },
   { path: "/profile", statuses: [302], redirect: "login" },
   { path: "/admin", statuses: [302, 403], redirect: "login" },
+  // Session-free public read API (anonymous by construction in
+  // src/public-data/routes.ts): the collection envelope, one missing
+  // event, the community snapshot, the join handoff, and the discovery
+  // document. No auth, no cookies, no flags; the session-gated /events.json
+  // stays out (staging-only bin/json-smoke.mjs covers it). The single-event
+  // probe uses an all-digit ULID so no secret scanner trips; the probe key
+  // is defined once as SMOKE_PROBE_KEY above and the test fixtures import
+  // it by name. That key is a valid
+  // PUBLIC_EVENT_ID carried by no migration, seed or src row, so no
+  // database has it and the real handler answers 404 not_found
+  // (src/public-data/routes.ts): the probe asserts that real contract —
+  // admission, key parsing, cache bypass, the DB lookup and the static
+  // error envelope — instead of a success body no environment serves.
   { path: "/api/public/events", statuses: [200], type: "application/json" },
   {
     path: `/api/public/events/${SMOKE_PROBE_KEY}`,
@@ -118,6 +139,15 @@ export const SMOKE_QUEUE_CRITICAL_AT = 100;
 // message; update the value below to match.
 export const SMOKE_SECURITY_TXT_EXPIRES = "2027-10-01T00:00:00Z";
 
+// Previously reviewed Expires values, oldest last. The rollback smoke runs
+// HEAD's checker against the rolled-back Worker, so after a renewal it would
+// fail the Expires assertion although the rollback worked. Accepting the
+// outgoing reviewed pin keeps that emergency path green; the renewal procedure
+// (docs/runbook.md) moves the outgoing pin here when it bumps the pin above.
+// Empty today: the pin dates to the route's introduction and has never been
+// renewed. Versions predating the route cannot pass this probe; covering those
+// needs the target version's own checker in rollback-production, which is
+// outside this slice (no deployment changes).
 export const SMOKE_SECURITY_TXT_PREVIOUS_EXPIRES = [];
 
 export function assertVersionOverride(value) {
@@ -157,6 +187,9 @@ export function versionIdFromOverride(value) {
   return value.slice(value.indexOf('="') + 2, -1);
 }
 
+// Lowercase Worker Version UUID expected on ordinary (unpinned) routing.
+// Validated before any probe request is sent; malformed values are a usage
+// error, never a serving failure.
 export const EXPECTED_VERSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -184,6 +217,9 @@ export function securityTxtFields(body) {
   return fields;
 }
 
+// Pure core of the security.txt route assertion, unit-tested in
+// test/smoke.test.mjs across both protocols. Returns [expected, actual] pairs
+// for each failing assertion; smoke() feeds each pair to check().
 export function securityTxtAssertions(
   body,
   base,
@@ -203,6 +239,7 @@ export function securityTxtAssertions(
   }
   const canonicalValues = fields.filter(([name]) => name === "canonical").map(([, value]) => value);
   if (base.protocol === "https:") {
+    // Same-origin Canonical, mirroring the robots.txt Sitemap pattern.
     const canonical = `Canonical: ${base.origin}/.well-known/security.txt`;
     if (
       canonicalValues.length !== 1 ||
@@ -221,10 +258,12 @@ export function securityTxtAssertions(
 }
 
 async function readJoinMarkup(body) {
+  // Load the parser only for structural checks. Other smoke callers can run without dependencies.
   const { parseRenderedPage, renderedAttribute, renderedElements, renderedText } = await import(
     "../ci/rendered-page.mjs"
   );
   const page = parseRenderedPage(body);
+  // A bare /join GET renders this same-origin action without query parameters.
   const action = renderedElements(page, { tag: "a" }).some(
     (link) =>
       renderedAttribute(link, "href") === "/join/discord" &&
@@ -271,6 +310,7 @@ async function hasCalendarFragment(body, origin) {
 }
 
 function probeNavigation(url, headers, signal) {
+  // Node fetch rewrites Sec-Fetch-Mode. Native GET preserves it without redirects.
   const get = url.protocol === "https:" ? httpsGet : httpGet;
   const requestHeaders = { ...headers, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document" };
   return new Promise((resolve, reject) => {
@@ -281,6 +321,9 @@ function probeNavigation(url, headers, signal) {
   });
 }
 
+// Optional per-route hook for machine verdicts (--json/--ledger): called once
+// per route with (path, failedAssertionCount) after its PASS/FAIL lines.
+// Omitting it leaves the human output byte-identical to previous versions.
 export async function smoke(
   baseUrl,
   {
@@ -390,6 +433,12 @@ export async function smoke(
         headers.get("x-frame-options") ?? "missing",
       );
       const contentType = headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      // Indexing posture follows the probed origin (src/headers.ts robotsTagFor):
+      // staging and other non-apex hosts send X-Robots-Tag noindex on returned
+      // HTML, including guest denials; the apex omits it on indexable leaves.
+      // The archive and branded 404 stay non-indexable via <meta> in every
+      // env, which this header probe does not assert (ci/cutover-check.mjs
+      // owns the meta half of the gate).
       if (contentType === "text/html") {
         const universalNoindex = headerIndexingRules(headers.get("x-robots-tag")).some(
           (rule) => rule.crawler === "*",
@@ -413,6 +462,10 @@ export async function smoke(
       }
       const body = await response.text();
       if (route.path === "/up") {
+        // Cutover identity gate (TOG-12863): the deploy target must answer as
+        // two-web-next with an uncacheable liveness envelope. A 500 (status
+        // gate above) or a missing origin marker fails the gate; liveness
+        // never becomes a DB gate beyond the db:ok shape below.
         check(
           headers.get("x-two-origin") === "two-web-next",
           "X-TWO-Origin two-web-next",
@@ -464,6 +517,17 @@ export async function smoke(
             "JSON /up db:ok, pending_migrations:0, status and queue.status",
             "valid JSON with unexpected health shape",
           );
+          // Dead letters are not promotable. Ad-hoc runs without a baseline
+          // fail closed on any positive numeric queue.failed with the count
+          // in the output. Promotion workflows capture the retained-rows
+          // count from /up before the deploy/promote (SMOKE_FAILED_BASELINE)
+          // and fail only on growth past it, so history never blocks a
+          // deploy while new dead letters still do. When the workflows could
+          // not read a baseline (SMOKE_ALLOW_MISSING_BASELINE) the gate is
+          // skipped with a notice instead of falling back to the absolute
+          // gate, so a transient /up blip never reds on retained history.
+          // failed 0/null (an unreadable ledger, or an envelope without the
+          // field) does not fail this gate on its own.
           const failed = data?.queue?.failed;
           if (baseline === undefined && allowMissingBaseline) {
             log("SKIP /up dead-letter gate: no baseline (unreadable /up), not failing on history");
@@ -500,6 +564,15 @@ export async function smoke(
                 : `revision.version_id ${served}`,
             );
           }
+          // Ordinary-traffic identity (rollback): when the caller records an
+          // expected version, /up.revision.version_id must equal it even
+          // though no version-override header pins the probe. During
+          // propagation a healthy unwanted version can satisfy every
+          // readiness assertion above without proving the recorded target
+          // serves normal routing, so a missing, malformed or different
+          // identity fails. Commit equality is not identity: only the exact
+          // version UUID passes. Sends no routing header; exact identity
+          // still requires every existing health/security check.
           if (expectedVersionId !== undefined) {
             const served =
               data?.revision !== null &&
@@ -520,6 +593,13 @@ export async function smoke(
           const readyAge = data?.queue?.oldest_ready_wait_age_seconds;
           const readyAgeLabel = typeof readyAge === "number" ? readyAge : "unknown";
           if (failOnReadyWaitCritical) {
+            // Fail closed: admit only the documented passing severities
+            // (healthy / warning; src/up-queue.ts ReadyWaitSeverity).
+            // Absent, null, wrong-type and unrecognized values fail
+            // independently of a healthy/degraded queue.status. The
+            // unknown and critical refusals below keep their exact
+            // diagnostics; the unrecognized branch reports only fixed
+            // safe metadata (typeof), never the body value.
             const unknownReadiness =
               queueStatus === "unknown" ||
               severity === "unknown" ||
@@ -569,12 +649,21 @@ export async function smoke(
         }
       }
       if (route.path === "/sitemap_index.xml") {
+        // Same-environment sitemap: every loc stays on the probed origin, and
+        // the index is never empty (static leaves render even with the DB down).
         const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1].trim());
         check(locs.length > 0, "at least one sitemap <loc>", `${locs.length} <loc> entries`);
         const foreign = locs.filter((loc) => !loc.startsWith(`${base.origin}/`)).length;
         check(foreign === 0, "same-origin sitemap locs", `${foreign} foreign locs`);
       }
       if (route.path === "/api/public/events") {
+        // Collection envelope (src/public-data/contracts.ts
+        // PublicApiEventCollectionDto): a data array (empty or populated),
+        // numeric page and limit, and a meta object with numeric
+        // current_page, per_page, total and last_page. An error envelope, a
+        // truncated envelope, wrong-typed paging fields, or a non-JSON body
+        // fails this entry only. Do not print response bodies into deploy
+        // logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const meta =
@@ -611,6 +700,15 @@ export async function smoke(
         }
       }
       if (route.path.startsWith("/api/public/events/")) {
+        // Missing-event error envelope (src/public-data/contracts.ts
+        // PublicDataErrorDto): the fixed probe key exists in no database,
+        // so the real handler answers 404 with { error: { code:
+        // "not_found", message } } (src/public-data/routes.ts). The probe
+        // pins the code and a non-empty message, not the message text. A
+        // 200 success body, an empty object, a collection array, a wrong
+        // error code, a missing message, or a non-JSON body fails this
+        // entry only. Do not print response bodies into deploy logs: the
+        // actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const error =
@@ -634,6 +732,13 @@ export async function smoke(
         }
       }
       if (route.path === "/api/public/community") {
+        // Community snapshot (src/public-data/contracts.ts
+        // CommunitySnapshotDto): member_count and online_count are null
+        // when the collectors are unavailable (never 0 by default) or
+        // finite numbers, and ranks is an array of key/label/member_count
+        // rows. An error envelope, an empty object, wrong-typed counts,
+        // or a non-JSON body fails this entry only. Do not print response
+        // bodies into deploy logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const countsValid = (value) =>
@@ -664,6 +769,12 @@ export async function smoke(
         }
       }
       if (route.path === "/api/public/join") {
+        // Join handoff (src/public-data/contracts.ts JoinHandoffDto):
+        // database-free like the /join leaf, a non-empty intro plus the
+        // public HTTPS invite. An error envelope, an empty object,
+        // wrong-typed fields, a non-HTTPS invite, or a non-JSON body
+        // fails this entry only. Do not print response bodies into
+        // deploy logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const valid =
@@ -684,6 +795,9 @@ export async function smoke(
         }
       }
       if (route.path === "/openapi.json") {
+        // Discovery document: the OpenAPI version marker must be present. A
+        // body without the marker (or not JSON at all) fails this entry only.
+        // Do not print response bodies into deploy logs.
         try {
           const data = JSON.parse(body);
           const valid =
@@ -744,7 +858,9 @@ export async function smoke(
         let target;
         try {
           if (location) target = new URL(location, base);
-        } catch {}
+        } catch {
+          /* Invalid Location fails below. */
+        }
         const valid =
           route.redirect === "discord"
             ? target?.protocol === "https:" &&
@@ -785,9 +901,14 @@ export async function smoke(
   return failures === 0;
 }
 
+// The single flag reference for this tool: --help prints it to stdout,
+// usage errors print it to stderr. Every flag the parser accepts is named.
 export const SMOKE_USAGE =
   'Usage: node bin/smoke.mjs <base-url> [--allow-indexable] [--fail-on-ready-wait-critical] [--version-override worker-name="<version-uuid>"] [--expected-version-id <lowercase-uuid>] [--failed-baseline <n>] [--allow-missing-baseline] [--json] [--ledger <path>]';
 
+// Deploy-evidence ledger mirroring bin/json-smoke.mjs writeLedgerFile: one
+// entry per route plus a summary. The --json stdout verdict stays minimal
+// ({ok, routes, failed}); route detail lives here.
 export const SMOKE_LEDGER_VERSION = "smoke/1";
 
 export function writeSmokeLedger(path, origin, entries) {
@@ -809,6 +930,9 @@ export function writeSmokeLedger(path, origin, entries) {
   );
 }
 
+// The ledger is written on failure too: a red deploy keeps its evidence.
+// Reporting never decides the exit: a failed evidence write warns and the
+// probe result stands.
 export function tryWriteSmokeLedger(path, origin, entries, { warn = console.error } = {}) {
   try {
     writeSmokeLedger(path, origin, entries);
@@ -823,6 +947,8 @@ export function tryWriteSmokeLedger(path, origin, entries, { warn = console.erro
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
+    // Safe discovery: usage to stdout, exit 0, zero side effects — no probe,
+    // no ledger write, no env read.
     console.log(SMOKE_USAGE);
     process.exitCode = 0;
   } else {
@@ -888,6 +1014,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       try {
         if (versionOverride !== undefined) assertVersionOverride(versionOverride);
         if (expectedVersionId !== undefined) assertExpectedVersionId(expectedVersionId);
+        // Promotion workflows export the pre-deploy/promote retained-rows count
+        // as SMOKE_FAILED_BASELINE so the gate fails only on growth; an
+        // explicit --failed-baseline flag wins over the environment. An empty
+        // SMOKE_FAILED_BASELINE means the capture could not read /up and maps
+        // to no baseline. SMOKE_ALLOW_MISSING_BASELINE=1 (or the flag) makes
+        // that no-baseline state skip the dead-letter gate instead of failing
+        // on any positive count; ad-hoc runs without it keep the absolute gate.
         const baselineRaw = failedBaseline ?? process.env.SMOKE_FAILED_BASELINE;
         const baseline =
           baselineRaw === undefined || baselineRaw === ""
@@ -906,6 +1039,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           failedBaseline: baseline,
           allowMissingBaseline: allowMissing,
           failOnReadyWaitCritical,
+          // Only callers with a route selection opt into an exact renderer check.
           expectedJoinRenderer: process.env.SMOKE_EXPECT_JOIN_RENDERER,
           expectedCutoverRenderer: process.env.SMOKE_EXPECT_CUTOVER_RENDERER || undefined,
           onRoute:
@@ -924,6 +1058,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
               : undefined,
         });
         if (jsonVerdict) {
+          // One machine verdict line after the human output; exit codes unchanged.
           console.log(
             JSON.stringify({
               ok,

@@ -99,6 +99,8 @@ const VOID_ELEMENTS = new Set([
   "wbr",
 ]);
 
+// Walk the serialized tags with a depth counter so a stable element moved
+// inside any data-cal-zone fails, not just a missing testid.
 function assertStableOutsideZones(body: string, markers: string[]): void {
   const tagRe = /<[^>]+>/g;
   const stack: boolean[] = [];
@@ -145,27 +147,34 @@ describe("Kit calendar island mount parity", () => {
   it("carries every data hook the fragment binder reads", async () => {
     const rendered = await renderEventsHtml({ ...baseData() } as never, headers);
 
+    // Mount identity the binder queries before doing anything.
     expect(rendered.body).toContain('data-island="events-calendar"');
     expect(rendered.body).toContain(`data-testid="${EVENTS_CALENDAR_TESTID}"`);
     expect(rendered.body).toContain('data-view="list"');
     expect(rendered.body).toContain('data-month="2026-10"');
+    // Over-limit naming and failure copy come from data, never from the query.
     expect(rendered.body).toContain(`data-search-max-length="${EVENTS_SEARCH_MAX_LENGTH}"`);
     expect(rendered.body).toContain(EVENTS_SEARCH_TOO_LONG_COPY);
+    // The failure copy rides in an attribute, so the apostrophe is HTML-escaped.
     expect(rendered.body).toContain("data-load-error=");
     expect(rendered.body).toContain("refresh the events — try again.");
+    // Stable zones: head/actions/miss/content/subscribe swap, everything else persists.
     for (const zone of ["head", "actions", "miss", "content", "subscribe"]) {
       expect(rendered.body).toContain(`data-cal-zone="${zone}"`);
     }
     expect(zoneNames(rendered.body)).toEqual(["actions", "content", "head", "miss", "subscribe"]);
     expect(rendered.body).toContain("data-cal-feedback");
+    // A real row renders the list card instead of the out-of-range note.
     expect(rendered.body).toContain(`data-testid="${EVENT_CARD_TESTID}"`);
     expect(rendered.body).toContain(`data-testid="${EVENTS_LIST_TESTID}"`);
     expect(rendered.body).not.toContain(`data-testid="${EVENTS_OUT_OF_RANGE_TESTID}"`);
     expect(rendered.body).toContain(`data-testid="${EVENTS_CONTENT_TESTID}"`);
+    // Skeleton stays hidden until a member-started action shows it.
     expect(rendered.body).toContain(`data-testid="${EVENTS_LOADING_TESTID}"`);
     expect(rendered.body).toMatch(
       new RegExp(`data-testid="${EVENTS_LOADING_TESTID}"[^>]*\\shidden`),
     );
+    // Live regions stay outside the swapped zones so they are never re-created.
     for (const testid of [
       EVENTS_VIEW_STATUS_TESTID,
       EVENTS_SEARCH_STATUS_TESTID,
@@ -183,6 +192,7 @@ describe("Kit calendar island mount parity", () => {
       `data-testid="${EVENTS_LOADING_TESTID}"`,
       EVENTS_CAL_FEEDBACK,
     ]);
+    // The binder itself: one deferred external script, the no-global-hydration deal.
     expect(rendered.body).toContain('<script src="/islands/events-calendar.js"');
     expect(rendered.body).toContain("defer");
   });
@@ -201,11 +211,13 @@ describe("Kit calendar island mount parity", () => {
     expect(rendered.body).toContain(calendarMonthLabel("2026-10"));
     expect(rendered.body).toContain(`aria-label="${CALENDAR_PREV_LABEL}"`);
     expect(rendered.body).toContain(`aria-label="${CALENDAR_NEXT_LABEL}"`);
+    // Month steps share the list's URL model: view + month params only.
     expect(rendered.body).toContain('href="/events?view=calendar&amp;month=2026-09"');
     expect(rendered.body).toContain('href="/events?view=calendar&amp;month=2026-11"');
     for (const day of WEEKDAY_HEADINGS) {
       expect(rendered.body).toContain(`<th scope="col">${day}</th>`);
     }
+    // The fixture row lands in-month, so day cells carry real jump anchors.
     expect(rendered.body).toContain(`data-testid="${CALENDAR_DAY_TESTID}"`);
     expect(rendered.body).toContain(`data-testid="${CALENDAR_MONTH_STATUS_TESTID}"`);
     expect(rendered.body).toContain("data-cal-jump");
@@ -225,6 +237,9 @@ describe("Kit calendar island mount parity", () => {
     expect(rendered.body).toContain(`data-testid="${EVENTS_SEARCH_TESTID}"`);
     expect(rendered.body).toContain('name="q"');
     expect(rendered.body).toContain('type="submit"');
+    // A settled search names its hit line and offers a real clear navigation.
+    // The shared fixture carries a visible row, so this exercises the hit
+    // branch (hasVisibleResults) rather than the out-of-range branch.
     expect(rendered.body).toContain(eventsSearchHitCopy("chess"));
     expect(rendered.body).toContain(`data-testid="${EVENT_CARD_TESTID}"`);
     expect(rendered.body).not.toContain(`data-testid="${EVENTS_OUT_OF_RANGE_TESTID}"`);
@@ -233,6 +248,10 @@ describe("Kit calendar island mount parity", () => {
   });
 
   it("renders the search-miss block with a clear-empty navigation", async () => {
+    // totalPages 0 keeps the screen out of the out-of-range branch: a miss
+    // with matches on another page renders the pager note instead, by contract.
+    // upcoming [] overrides the shared visible-row fixture so this renders a
+    // true miss, and the assertion pins the miss block's own clear link.
     const rendered = await renderEventsHtml(
       {
         ...baseData(),
@@ -368,6 +387,7 @@ describe("Kit calendar fragment auth lineage", () => {
     expect(setHeaders).toHaveBeenCalledWith(
       expect.objectContaining({ "cache-control": "private, no-store" }),
     );
+    // The Kit-owned translation forwards the shared URL model to the model.
     expect(modelForFn).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({ view: "calendar", month: "2026-10", page: 1 }),

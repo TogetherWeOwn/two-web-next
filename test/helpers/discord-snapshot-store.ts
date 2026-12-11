@@ -14,6 +14,7 @@ import {
 
 import type { DiscordTransient } from "../../src/islands/contracts";
 
+/** Seven-field rows exactly at the jsonb text boundary, checked against real SQL. */
 export function discordSnapshotBoundaryRows(): DiscordTransient[] {
   const rows: DiscordTransient[] = Array.from({ length: 60 }, (_, i) => ({
     discordId: String(i),
@@ -32,7 +33,7 @@ export function discordSnapshotBoundaryRows(): DiscordTransient[] {
   for (const r of rows) {
     if (padding <= 0) break;
     const increment = Math.min(998, padding);
-    r.location = "x".repeat(increment + 2);
+    r.location = "x".repeat(increment + 2); // Replace four-byte null with a quoted string.
     padding -= increment;
   }
   if (padding !== 0) throw new Error("Invalid boundary fixture");
@@ -45,6 +46,7 @@ export function memoryDiscordBacking(clock: () => number = () => Date.now()) {
 }
 export type MemoryDiscordBacking = ReturnType<typeof memoryDiscordBacking>;
 
+/** Independent store instances share bytes only, never a promise, reader or SQL client. */
 export function memoryDiscordStore(backing: MemoryDiscordBacking): DiscordSnapshotStore {
   const empty = (): Entry => ({
     payload: null,

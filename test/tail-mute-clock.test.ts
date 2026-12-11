@@ -1,3 +1,42 @@
+// Acceptance contract: a trace timestamp from the future must not
+// control the Tail delivery mute. Mute decisions are bounded by the
+// local (Tail processing) clock: a far-future source timestamp pages
+// once and then mutes for at most the documented window (MUTE_MS,
+// plus at most a bounded skew allowance smaller than one window),
+// never until the source clock catches up.
+//
+// Pre-fix red proof: DeliveryMute records the raw trace timestamp as
+// the sent time, so a log stamped a year ahead (a) suppresses every
+// later on-time alert for that fingerprint for a year, (b) breaks an
+// active legitimate mute because future-minus-sent exceeds the
+// window, and (c) pages once per far-apart future timestamp even
+// when the traces arrive seconds apart locally. The four tests in
+// the first describe fail for exactly those reasons before the fix.
+//
+// What must not change (positive controls, green before and after):
+// on-time and past source timestamps keep the existing source-time
+// window semantics (a duplicate MUTE_MS-1 of source time after a
+// delivered page stays muted even if the local clock has run far
+// ahead, and source time exactly MUTE_MS later pages again);
+// pending-attempt fencing still holds while a delivery is in
+// flight; only delivered pages start the cooldown; a trace whose
+// timestamp is absent or not finite is dropped without paging and
+// without muting anything; each fingerprint mutes independently;
+// and the delivered payload still carries the original source
+// timestamp — clamping the mute decision must not rewrite the page.
+//
+// The clamp may live wherever the implementation puts it (inside
+// DeliveryMute via its injected clock, or at the trace call site via
+// the worker clock): every assertion here is on observable page
+// delivery through the worker, with both clocks injected from the
+// same fake local time. Expiry after a skewed page is asserted at
+// local + 2 * MUTE_MS so any bounded-skew allowance under one full
+// window satisfies the suite; suppression inside the window is
+// asserted at local + MUTE_MS - 1, which holds for a strict
+// min(source, now) clamp and for a skew-allowance clamp alike.
+//
+// Everything is hermetic: injected fetch, a fake local clock, no
+// webhook, database or network contact.
 import { describe, expect, it, vi } from "vitest";
 import { ALERT_WINDOW_MS, AlertRateLimit, alertRequestError } from "../src/alerts";
 import { DeliveryMute, MUTE_MS, createTailWorker } from "../tail/worker";
@@ -59,6 +98,8 @@ describe("far-future trace timestamps cannot stretch the mute (RED before the cl
     const future = t0 + YEAR_MS;
     await worker.tail([trace([requestAlert], future)], env);
     expect(send).toHaveBeenCalledTimes(1);
+    // The page itself is unchanged: operators still see when the
+    // source claimed the error happened.
     expect(JSON.parse(sink.mock.calls[0]![0])).toMatchObject({
       timestamp: new Date(future).toISOString(),
       delivery: "ops.alert.delivered",
@@ -66,11 +107,11 @@ describe("far-future trace timestamps cannot stretch the mute (RED before the cl
 
     setNow(t0 + MUTE_MS - 1);
     await worker.tail([trace([requestAlert], t0 + MUTE_MS - 1)], env);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1); // Still inside the one allowed window.
 
     setNow(t0 + 2 * MUTE_MS);
     await worker.tail([trace([requestAlert], t0 + 2 * MUTE_MS)], env);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(2); // Not muted until the source year arrives.
   });
 
   it("a far-future duplicate cannot break an active legitimate mute or poison its expiry", async () => {
@@ -80,11 +121,11 @@ describe("far-future trace timestamps cannot stretch the mute (RED before the cl
 
     setNow(t0 + 1000);
     await worker.tail([trace([requestAlert], t0 + YEAR_MS)], env);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1); // One second later locally: still the same mute.
 
     setNow(t0 + 2 * MUTE_MS);
     await worker.tail([trace([requestAlert], t0 + 2 * MUTE_MS)], env);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(2); // Expiry is the honest page's, not the future stamp's.
   });
 
   it("repeated far-apart future timestamps arriving seconds apart locally page only once per window", async () => {
@@ -112,7 +153,7 @@ describe("far-future trace timestamps cannot stretch the mute (RED before the cl
 
     setNow(t0 + 3 * MUTE_MS - 1);
     await worker.tail([trace([requestAlert], t0 + 3 * MUTE_MS - 1)], env);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(2); // Duplicate inside the second window.
 
     setNow(t0 + 4 * MUTE_MS);
     await worker.tail([trace([requestAlert], t0 + 4 * MUTE_MS)], env);
@@ -126,6 +167,8 @@ describe("mute behavior the clamp must not change (positive controls)", () => {
     await worker.tail([trace([requestAlert], t0)], env);
     expect(send).toHaveBeenCalledTimes(1);
 
+    // The local clock running far ahead does not shorten a mute that
+    // source time says is still inside its window.
     setNow(t0 + 10 * MUTE_MS);
     await worker.tail([trace([requestAlert], t0 + MUTE_MS - 1)], env);
     expect(send).toHaveBeenCalledTimes(1);
@@ -195,13 +238,13 @@ describe("mute behavior the clamp must not change (positive controls)", () => {
 
     now = t0 + 1000;
     await worker.tail([trace([requestAlert], t0 + YEAR_MS)], env);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1); // Fenced by the pending attempt, future stamp or not.
 
     release();
     await first;
 
     await worker.tail([trace([requestAlert], t0 + 2000)], env);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1); // Delivered once; the window now runs.
   });
 
   it("absent or non-finite trace timestamps page nothing and mute nothing", async () => {
@@ -220,7 +263,7 @@ describe("mute behavior the clamp must not change (positive controls)", () => {
     expect(sink).not.toHaveBeenCalled();
 
     await worker.tail([trace([requestAlert], t0)], env);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1); // The dropped traces left no mute behind.
   });
 
   it("a future-stamped page for one fingerprint does not mute another fingerprint", async () => {
@@ -234,6 +277,11 @@ describe("mute behavior the clamp must not change (positive controls)", () => {
 
 describe("small source-ahead skew keeps source-time coordination", () => {
   it("a boundary re-emit pages when the Tail clock runs seconds behind the source with varying latency", async () => {
+    // The app's alert limiter re-emits exactly one window later in source
+    // time. With the Tail clock seconds behind and arrival latency varying
+    // per trace, both mute decisions must still measure in source time:
+    // clamping either stamp to the Tail clock would shrink the observed gap
+    // under MUTE_MS and drop the re-page for a sustained error.
     let sourceTime = t0;
     let tailTime = t0 - 1000;
     const limiter = new AlertRateLimit(ALERT_WINDOW_MS, () => sourceTime);

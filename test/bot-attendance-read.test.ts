@@ -128,7 +128,7 @@ it("rejects malformed envelopes, invalid JSON or UTF-8, and absent bodies", asyn
   const bytes = new Uint8Array(await reply(attendance).arrayBuffer());
   const truncated = Uint8Array.of(...bytes, 0xc3); // Incomplete UTF-8 after valid JSON.
   await expect(observe(new Response(truncated))).resolves.toEqual(unavailable);
-  bytes[bytes.indexOf(0xc3)] = 0xff;
+  bytes[bytes.indexOf(0xc3)] = 0xff; // Corrupt é inside the quoted room name.
   await expect(observe(new Response(bytes))).resolves.toEqual(unavailable);
   await expect(observe(new Response(null, { status: 204 }))).resolves.toEqual(unavailable);
 });
@@ -151,7 +151,7 @@ it("refuses unsafe URLs and redirects even if body cancellation rejects", async 
 it.each([0, 1])("enforces the cumulative byte cap (+%i bytes)", async (extra) => {
   const encoded = new TextEncoder().encode(JSON.stringify({ ok: true, result: attendance }));
   const padding = new Uint8Array(256 * 1024 - encoded.length + extra).fill(32);
-  const split = encoded.indexOf(0xc3) + 1;
+  const split = encoded.indexOf(0xc3) + 1; // Split é across chunks.
   const cancel = vi.fn();
   const body = new ReadableStream({
     start(controller) {

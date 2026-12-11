@@ -72,6 +72,7 @@ vi.mock("postgres", () => {
           settings.statement = values[1] as string;
           return [{ set_config: settings.statement }];
         }
+        // Only deletes fill a batch; settings reads are not prune results.
         const table = /^\s*delete from (\w+)/.exec(text)?.[1];
         if (!table) return [];
         if (!state.batches) return fullBatch;
@@ -79,6 +80,8 @@ vi.mock("postgres", () => {
         if (batch instanceof Error) throw batch;
         return fullBatch.slice(0, batch);
       };
+    // Table savepoints are not commits. Give each scope its own function and
+    // roll back its local settings on failure without poisoning the flight.
     const makeTransaction = (settings: Settings) =>
       Object.assign(makeTag(settings), {
         savepoint: async (...args: unknown[]): Promise<unknown> => {
@@ -98,6 +101,8 @@ vi.mock("postgres", () => {
           tx: unknown,
         ) => Promise<unknown>;
         const out = await run(makeTransaction({ ...settings }));
+        // Commit happens after the body resolves: a capped drain followed by
+        // a failing commit is exactly the masking scenario under test.
         const failure = state.throwOnCommit
           ? new state.CommitFailedError()
           : isFlight
@@ -290,6 +295,7 @@ describe("scheduled prune cap paging across commit outcomes (fake driver)", () =
   it("a capped pass that commits pages PruneBatchCapError once", async () => {
     await expect(runPrune()).resolves.toBeUndefined();
     expectOutcome("capped");
+    // The existing lock-table cap warn still fires beside the outcome record.
     expect(vi.mocked(console.warn).mock.calls.map(([message]) => message)).toEqual([
       "Model prune pass hit per-table batch cap with rows possibly pending.",
     ]);
@@ -324,6 +330,8 @@ describe("scheduled prune cap paging across commit outcomes (fake driver)", () =
     );
     expectOutcome("failed", "rejected");
 
+    // Exactly one source line, and it is the commit failure: no cap page may
+    // precede it and mute it in the Tail window.
     const lines = scheduledLines();
     expect(errorCalls).toHaveLength(1);
     expect(lines).toHaveLength(1);

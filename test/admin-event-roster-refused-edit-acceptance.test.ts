@@ -1,3 +1,5 @@
+// Parser regressions run without a database. The five route/SQL cases stay
+// under the existing integration gate in admin.test.ts; run both on a test DB.
 import { describe, expect, it } from "vitest";
 import {
   APP_URL,
@@ -11,6 +13,7 @@ import {
   stripTags,
 } from "./helpers/refused-edit-roster";
 
+// Hand-pinned approved copy, independent of the oracle's expectations.
 const HIDDEN_COPY = "The RSVP roster is hidden here because this save was refused.";
 const UNCHANGED_COPY = "No RSVP data has changed — every response is still recorded.";
 const RELOAD_ANCHOR = `<a href="${EDIT_PATH}">Reload the edit page</a>`;
@@ -41,6 +44,8 @@ function noticePage(
 
 const withWarning = (warning: string) => noticePage(GOOD_NOTICE.replace(DISCARD_WARNING, warning));
 
+// A no-op assertion, broadened semantic regex or partial-copy match must not
+// accept opposite claims, even when the other three jobs remain correct.
 describe("roster notice text extraction", () => {
   it.each([
     ["uppercase script", "Before<SCRIPT>hidden</SCRIPT>After", "Before After"],
@@ -176,6 +181,8 @@ describe("refused-edit notice affirmative assurances", () => {
     "Reload shows none of the roster again.",
     "Reload to show the form again.",
   ])("rejects an opposite reload outcome: %s", (reload) => {
+    // Keep a real canonical link even when the faulty sentence is plain text;
+    // a missing anchor must not be the reason this copy control is rejected.
     const sentence = /[.!?]$/.test(reload) ? reload : `${reload}.`;
     const replacement = reload.includes("<a") ? reload : `${RELOAD_ANCHOR}. ${sentence}`;
     expect(() =>
@@ -364,6 +371,8 @@ describe("refused-edit notice decoded privacy oracle", () => {
     "rejects split roster value %s when the suffix element has an unrelated attribute",
     (value) => {
       const at = Math.floor(value.length / 2);
+      // The suffix attribute interrupts the all-values stream; the independent
+      // text-only projection must still reject the complete shipped value.
       const after = `<b>${value.slice(0, at)}</b><span title="unrelated">${value.slice(at)}</span>`;
       expect(() => expectRefusedEditNotice(noticePage(GOOD_NOTICE, { after }))).toThrow(
         `refused-save body must not leak roster value ${value}`,
@@ -419,6 +428,9 @@ describe("refused-edit count scoping", () => {
   });
 
   it("allows an occupied-seat count in the field errors outside the notice", () => {
+    // This must match the very predicate the helper scopes to the notice.
+    // The paired inside-notice control and the whole-page-scope mutation
+    // ensure an ineffective fixture cannot make this allowance look covered.
     expect(CAPACITY_ERROR).toMatch(NOTICE_COUNT_RE);
     expect(stripTags(noticePage(GOOD_NOTICE))).not.toMatch(NOTICE_COUNT_RE);
     const page = noticePage(GOOD_NOTICE, { formError: CAPACITY_ERROR });

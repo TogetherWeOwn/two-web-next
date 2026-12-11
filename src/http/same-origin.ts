@@ -31,8 +31,11 @@ export function isSameOriginAllowed(input: {
   try {
     const url = new URL(input.appUrl);
     if (url.protocol === "https:" || url.protocol === "http:") expected = url.origin;
-  } catch {}
+  } catch {
+    /* Invalid configuration fails closed, never trusts the request host. */
+  }
 
+  // Explicit Origin takes precedence; Fetch Metadata is relative to the request host.
   return (
     expected !== undefined &&
     (input.origin !== undefined

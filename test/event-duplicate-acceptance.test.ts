@@ -125,6 +125,7 @@ registerEventRoutes(jsonApp, reader, reader);
 
 const JSON_HEADERS = { "content-type": "application/json" };
 
+/** Assert the duplicate redirect shape and return the fresh key. */
 function duplicateKey(res: Response): string {
   const location = res.headers.get("location");
   expect(location).toMatch(/^\/admin\/events\/[0-9A-HJKMNP-TV-Z]{26}$/i);
@@ -304,6 +305,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await edit.text()).toContain(copy!.title);
     });
 
+    // Mutants: carrying source.agentGrantId/proofMarker into the insert hits
+    // the migrated UNIQUE constraints; carrying agentVersion fails the read.
+    // Non-default persisted source values make every reset assertion nonvacuous.
     it.each(["HTML", "JSON"] as const)(
       "%s duplicate clears a real grant-bound source's ownership, proof and version without changing it",
       async (surface) => {
@@ -416,6 +420,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(copy!.recurrenceFrequency).toBeNull();
       expect(copy!.recurrenceCount).toBeNull();
       expect(copy!.recurrenceEndsOn).toBeNull();
+      // Exactly one row added: indexes 3 and 4 are not materialized.
       expect(await db.select().from(events)).toHaveLength(3);
       expect((await getEvent(db, child!.eventKey))!.parentEventId).toBe(parent.id);
       expect(await db.select().from(activityLog)).toHaveLength(1);
@@ -494,6 +499,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("duplicate POST is same-origin gated", async () => {
+      // Folded: the outer middleware 403s forged origins before routing, so
+      // that leg already answers on the base head. The same-origin success
+      // leg is the failing-first leg.
       const source = await seed({ status: "published" });
       const mounted = new Hono<{ Bindings: Env }>()
         .use("*", sameOrigin)
@@ -539,6 +547,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses to duplicate a source whose stored fields fail current validation (422)", async () => {
+      // Binding: the duplicate validates the copied fields against the
+      // current form rules instead of cloning corrupt rows verbatim.
       const source = await seed({ status: "published", join_url: "not a url" });
       const res = await duplicateHtml(source.eventKey, modCookie);
       expect(res.status).toBe(422);

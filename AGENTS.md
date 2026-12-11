@@ -18,7 +18,7 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md](docs/runbook.md).
+Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md](docs/runbook.md). Never deploy `web/wrangler.production.jsonc` directly; production ships only through `deploy-production.yml`.
 
 ## Terminology
 
@@ -28,9 +28,11 @@ Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md
 ## The ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Pointing a test at a real database.** Tests, probes and migrations run only against the disposable test database (`agent-testdb`) or the CI Postgres service, never staging or production. If a credential fails, stop and report it; do not try another one.
+2. **Pointing a test at a real database.** Tests run only against the disposable test database (`agent-testdb`) or the CI Postgres service; `test/global-test-db-guard.ts` refuses anything else. Never point tests, probes or migrations at staging or production. If a credential fails, stop and report it; do not try another one.
 3. **Renaming a deployed resource.** Keep the Worker names (`two-web-next`, `two-web-next-production`, `two-web-jobs-production`), the queues and the Hyperdrive bindings `DB` and `BOT_DB`. `BOT_DB` is the bot's database, read-only.
 4. **Deploying `web/wrangler.production.jsonc` directly.** It is a source contract; production goes through `deploy-production.yml`.
+5. **Editing an applied migration.** Migrations in `drizzle/` only append; a schema change needs a new migration and `npm run db:check`.
+6. **Committing generated CSS.** `src/*-critical-css.ts` is rebuilt from the sources before every dev, test, typecheck and build; `test/leaf-css-drift.test.ts` fails when it drifts.
 
 
 ## Hit every surface
@@ -38,9 +40,9 @@ Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md
 The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling user-facing work done, walk this list and say which entries applied:
 
 - **Both renderers.** A page change lands in the SvelteKit app under `web/`; the Hono `src/` pages are being retired and change only for a fix.
-- **Data.** A schema change is a new Drizzle migration. The merge deploys it with no approval, so it must be expand-only; contract in a later release, marked `-- contract: <why>`.
+- **Data.** A schema change needs a new Drizzle migration, `npm run db:check`, and a runtime-rights check (`npm run migration:rights`). The merge deploys it with no approval, so it must be expand-only: no drop or rename of a table or column, no `NOT NULL` column without a default (the `Migration safety` job in `Check` fails it). Contract in a later release, marked `-- contract: <why>`.
 - **Config.** A new binding, variable or secret lands in the Wrangler configs, `.dev.vars.example` (name only) and [docs/config.md](docs/config.md).
-- **Every width.** UI changes hold at 1280×800 and 390×844, keep labels, focus order and contrast, and use the TWO design tokens.
+- **Every width.** UI changes hold at 1280×800 and 390×844, pass `npm run a11y`, and keep labels, focus order and contrast.
 - **Member data.** A new read of another member's data is recorded, and the read is refused when recording fails.
 
 - **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
@@ -53,7 +55,9 @@ Merging to `main` is the deploy: [deploy-production.yml](.github/workflows/deplo
 
 See [00_development.md](docs/operations/00_development.md) for setup, the two npm packages, and the test database. Agent-specific rules:
 
+- **Test data:** use synthetic members and the disposable test database only; never production data, real Discord IDs or real names. If a credential fails, stop and report it.
 - **Process lifecycle:** Start dev servers, and builds from your own shell so they exit with your session—never detach with `systemd-run`, `nohup`, `setsid`, or `tmux` unless asked. Stop background tasks with your harness's own stop.
+- **Long suites:** the full Vitest suite runs in three CI shards against Postgres 17; run the files you touched locally (`make test TEST_ARGS=<file>`) and leave the full run to CI.
 - **UI evidence:** for a user-visible change, capture desktop (1280×800) and phone (390×844) screenshots of the real app and open every image; a DOM snapshot is not a visual review.
 - **Modern web guidance:** before changing browser-facing code under `web/`, run `DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest search "<2-5 word capability>"`, then `retrieve "<id>"`; apply what fits and name the guide in the PR body.
 - **Extra checkouts:** Put `git worktree add` next to this worktree, not in `/tmp`, and remove it when done.
@@ -70,7 +74,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, the two np
 - Never make a PR unless the developer explicitly asks you to do so.
 - Conventional commit titles, plain language: `fix(events): keep the RSVP state after a reload`.
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
-- UI changes need before/after images; motion or timing needs a short video. Upload them to GitHub.
+- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
 - One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
 - When babysitting: watch the PR with your forge tooling and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
@@ -118,25 +122,9 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Taste
 
+- Keep the boundaries: pages render in the SvelteKit app, the Hono Worker keeps the APIs, queues and jobs, and all data goes through Postgres via Hyperdrive.
 - Inferred types over annotations where the language allows it. Escape hatches around the type system are the enemy.
 - Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; reviewers enforce this).
+- UI holds at 1280×800 and 390×844, keeps labels, focus order and contrast, and matches the TWO design tokens (`ci/build-ember-tokens.mjs`).
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
-
-## Rules and what enforces them
-
-Prefer a check to a sentence. When an agent repeats a mistake, add the check here and drop the sentence. A rule marked "nothing" is a judgment call or still open.
-
-| Rule | Enforced by |
-| ---- | ----------- |
-| Applied migrations never change | `test/dormant-migration-prefix.test.ts` hashes every migration against `migrations.lock` |
-| Migrations are expand-only | `.github/scripts/check-migration-safety.cjs` (`Migration safety` job) |
-| Tests use the disposable test database | `test/global-test-db-guard.ts` |
-| Generated CSS is never committed | `.gitignore`, `test/leaf-css-drift.test.ts` |
-| PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` |
-| Every path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`) |
-| Config is documented in `docs/config.md` | `npm run config:check` (manual) |
-| Schema and runtime rights match the migrations | `npm run db:check`, `npm run migration:rights` (manual) |
-| UI passes accessibility checks | `npm run a11y` (manual) |
-| Comments stay short and rare | nothing (review) |
-| Process kills, deployed names, production deploys, test data | nothing (judgment) |

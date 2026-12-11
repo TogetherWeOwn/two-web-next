@@ -1,3 +1,8 @@
+// Guest-bounce return destinations in the Kit member-board load
+// (src/kit-members.ts guestIntendedCookie): a safe destination becomes the
+// signed login_intended cookie, while hostile, oversized, unparseable or
+// unsignable destinations clear stale intended state instead of crashing the
+// bounce. Hermetic: no database, no network, no clock.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";

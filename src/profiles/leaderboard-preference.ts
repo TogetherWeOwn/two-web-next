@@ -77,6 +77,7 @@ export function createMirroredProfileStore(
         leaderboardSync: ProfileRow["leaderboardSync"],
       ) => tx.update(profiles).set({ leaderboardSync }).where(eq(profiles.userId, id));
       const pending = await db.transaction(async (tx) => {
+        // Establish a row to lock for first saves too. The Web default is opted in.
         await tx.insert(profiles).values({ userId: id }).onConflictDoNothing();
         const previous = await lockedPreference(tx);
         const changed = previous?.optedOut !== optedOut;
@@ -91,6 +92,8 @@ export function createMirroredProfileStore(
 
       let message: string = LEADERBOARD_SYNC_COPY.leaderboardSyncPending;
       try {
+        // Settle the outstanding key first, then the newest Web choice if
+        // it differs. Each next key commits before anything can send it.
         for (let attempt = 0; attempt < 2; attempt++) {
           const delivery = await db.transaction(async (tx) => {
             const row = await lockedPreference(tx);

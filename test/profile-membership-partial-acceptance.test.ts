@@ -1,3 +1,25 @@
+// Acceptance: profiles preserve membership facts when optional milestones fail.
+//
+// A milestones outage must not discard a successfully read membership. When the
+// membership query succeeds and the milestones query fails (error, missing view,
+// or budget expiry), the profile keeps joined/rank/tenure/membership facts and
+// shows milestones as unavailable — never "No milestones yet" and never a
+// fabricated zero. A genuinely empty milestone list keeps its ordinary empty
+// state. A truncated list keeps the existing "+" count and states plainly that
+// it shows the newest bounded window.
+//
+// Behavioral contract only: these tests assert rendered facts and states, never
+// the field names or shapes the implementation uses to carry them. The single
+// 500ms total budget, owned-client cancellation, and the access-audit boundary
+// are preserved; recovery is an explicit safe GET, never background retry or an
+// automatic reload over an unsaved editor.
+//
+// RED expectations on unmodified source: every test marked RED below fails
+// because the current code collapses any stats failure to null and hides the
+// whole block. Controls marked GREEN pass before and after the fix.
+//
+// Protected acceptance file: the paired builder starts from this branch/SHA,
+// never edits this file, and returns test corrections to the Test Author.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -125,6 +147,7 @@ async function harness(db: Db, deps: Pick<ProfileDeps, "stats"> = {}) {
 const statsSection = (html: string): string | null =>
   html.match(/<section\b[^>]*data-testid="profile-stats"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? null;
 
+// Membership facts as rendered by the shared statsLabel/statsDate helpers.
 function expectMembershipFacts(block: string): void {
   expect(block).toContain("Community Regular");
   expect(block).toContain("1 Jan 2025");
@@ -138,6 +161,7 @@ function expectNoStatsFacts(html: string): void {
   expect(html).not.toContain("637 days");
 }
 
+// Milestones count cell scoped to its <dt>, tolerant of SSR whitespace.
 const MILESTONES_ZERO = /<dt>\s*Milestones\s*<\/dt>\s*<dd[^>]*>\s*0(?:\s|<!--|<\/dd>)/;
 const MILESTONES_TRUNCATED = /<dt>\s*Milestones\s*<\/dt>\s*<dd[^>]*>\s*100\+/;
 
@@ -157,6 +181,7 @@ function expectNoLeak(html: string, warnCalls: unknown[][]): void {
   expect(JSON.stringify(warnCalls)).not.toMatch(/secret|postgres|100000000000000001/);
 }
 
+// Recovery is a plain keyboard-reachable link to the same profile URL.
 function expectSafeGetRecovery(html: string, block: string, profilePath: string): void {
   expect(html, "no automatic reload over a profile page").not.toMatch(
     /<meta\b[^>]*http-equiv=["']?refresh/i,
@@ -278,6 +303,7 @@ describe("readMemberStats preserves membership when milestones fail", () => {
       );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const stats = await readMemberStats(db, MEMBER);
+    // Shape-agnostic: either null or an explicit unavailable without facts.
     if (stats !== null) {
       expect(stats.joinedAt).toBeNull();
       expect(stats.rankKey).toBeNull();
@@ -302,6 +328,8 @@ describe("readMemberStats preserves membership when milestones fail", () => {
   });
 
   it("GREEN: 100 rows are complete and 101 rows probe the pinned cap, newest-first", async () => {
+    // Feed newest-first like the ordered query would; the 101st row is the
+    // oldest probe the SQL uses only to detect truncation.
     const rows = (count: number) =>
       Array.from({ length: count }, (_, i) => {
         const n = MEMBER_MILESTONES_CAP - i;
@@ -400,6 +428,8 @@ describe("stats budget, cancellation, and late settlement", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, execute } = fixture();
     const gate = deferred<Record<string, unknown>[]>();
+    // Attach a settlement observer up front so the late success can never
+    // escape as an unhandled rejection, whatever the outcome shape.
     const observed = gate.promise.then(
       (rows) => ({ settled: true as const, rows }),
       (error: unknown) => ({ settled: false as const, error }),
@@ -416,6 +446,7 @@ describe("stats budget, cancellation, and late settlement", () => {
     await vi.advanceTimersByTimeAsync(MEMBER_STATS_BUDGET_MS);
     const decided = await pending;
     const callsAtDecision = execute.mock.calls.length;
+    // A loser that settles after cancellation must not reopen the read.
     gate.resolve([...milestoneRows]);
     await vi.advanceTimersByTimeAsync(0);
     await observed;

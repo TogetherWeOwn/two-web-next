@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "vitest";
 import { databaseConfig, importAudit, safeFailure } from "../bin/import/audit.mjs";
 
+// Callable transaction stubs model database-local locks, not database-name or
+// URL equality. They open no connections and deliberately contain existing IDs:
+// the old importer still changes sequence state after skipping every row.
 function fixture({ sameDomain = true, sourceProbe, targetProbe } = {}) {
   const held = new Set();
   const events = [];
@@ -59,6 +62,8 @@ function fixture({ sameDomain = true, sourceProbe, targetProbe } = {}) {
       if (/^INSERT/.test(query)) throw new Error("unexpected_synthetic_insert");
       throw new Error("unexpected_synthetic_query");
     };
+    // The query methods must come from these transaction callbacks, not the
+    // outer pool: that is essential with transaction-pooling proxies.
     return {
       begin: async (_options, callback) => {
         events.push(`${side}:begin`);

@@ -10,6 +10,7 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const releaseDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+// Catalog release dates are YYYY-MM-DD, so they can be compared as calendar dates.
 const todayUtc = new Date(Date.now()).toISOString().slice(0, 10);
 const usd = new Intl.NumberFormat("en", {
   style: "currency",
@@ -48,6 +49,7 @@ const usd = new Intl.NumberFormat("en", {
           <article class="game-card">
             {#if game.coverUrl}
               <picture>
+                <!-- Cap the compact source at 448px even when the default font is larger. -->
                 <source media="(max-width: 448px) and (max-width: 28rem) and (max-resolution: 1dppx)"
                   srcset={game.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")} />
                 <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
@@ -107,6 +109,7 @@ const usd = new Intl.NumberFormat("en", {
     font-size: min(11.25vw, clamp(3rem, 7vw, 5rem));
     margin: 0.5rem 0 1rem;
   }
+  /* Include Clear filters, which is rendered by GamesFilterForm. */
   :global(.games-page a:not(.btn)) {
     min-height: 44px;
     display: inline-flex;

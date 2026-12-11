@@ -43,6 +43,8 @@ const LIVE_IDS = [
   "events-past-status",
   "calendar-month-status",
 ];
+// Specified stable recovery hooks (see header): literals until the builder
+// promotes them to contract constants.
 const RETRY_TESTID = "events-read-retry";
 const CLEAR_TESTID = "events-read-clear";
 const STATUS_TESTID = "events-read-status";
@@ -135,6 +137,7 @@ type Click = {
   preventDefault: () => void;
 };
 
+// Drain the VM promise chain without advancing the fake clock.
 const settle = async (turns = 5) => {
   for (let i = 0; i < turns; i++) {
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -261,6 +264,8 @@ function browser(entry = "/events") {
       setTimeout,
       clearTimeout,
       document: {
+        // The fixture mounts no header or hero auth links, so unknown selectors
+        // match nothing — the island root only answers its own mount selector.
         querySelector: (selector: string) =>
           selector === '[data-island="events-calendar"]'
             ? root
@@ -331,6 +336,8 @@ function browser(entry = "/events") {
         month: url.searchParams.get("month") ?? "2026-10",
         past: url.searchParams.get("past") ?? "",
       },
+      // The fragment carries zones only: any other selector (for example the
+      // card sign-in links the island validates) matches nothing, as in a DOM.
       querySelectorAll: (selector: string) => (selector === "[data-cal-zone]" ? sourceZones : []),
     };
     const key = `page-${index}`;
@@ -414,6 +421,8 @@ function browser(entry = "/events") {
         activeElement = link;
       }
       fireClick(link, opts.keyboard ? 0 : undefined);
+      // Hiding the content zone blurs a keyboard origin inside it to body,
+      // which the binder's failure path is specified to restore.
       if (content.hidden && activeElement === link) activeElement = body;
       return link;
     },
@@ -477,7 +486,9 @@ function browser(entry = "/events") {
       });
       await settle();
     },
-    stallHeaders(_index: number) {},
+    stallHeaders(_index: number) {
+      // The fetch promise never settles: only the owned deadline can release it.
+    },
     async stallBody(index: number) {
       const pending = deferred<string>();
       requests[index]!.response.resolve({
@@ -540,6 +551,8 @@ describe("failed search reads stay truthful", () => {
       const b = browser("/events?q=raid");
       startSearch(b, "tournament", true);
       await b.fail(0, kind);
+      // Last good wins structurally: zones untouched, the committed live lines
+      // still describe the rendered rows, and no miss block claims the new query.
       expectLastGoodZones(b);
       expect(b.input.value).toBe("tournament");
       expect(b.searchStatus.textContent).toBe(eventsSearchHitCopy("raid"));
@@ -547,6 +560,8 @@ describe("failed search reads stay truthful", () => {
       expect(b.searchStatus.textContent).not.toBe(eventsSearchMissCopy("tournament"));
       expect(b.skeleton.hidden).toBe(true);
       expectNoCommit(b, "/events?q=raid");
+      // …and explicitly: the failed destination is named as not loaded, beside
+      // the kept view — never the generic copy alone.
       expectRecoveryShown(b);
       expect(b.status.textContent).toContain("tournament");
       expect(b.status.textContent).toContain("raid");
@@ -887,6 +902,8 @@ describe("a newer action supersedes the failed intent", () => {
     expectRecoveryShown(b);
     expect(b.status.textContent).toContain("beta");
     const statusCopy = b.status.textContent;
+    // The superseded first read finishing late must stay silent: no zone swap,
+    // no commit, and the newer failure keeps its recovery.
     await b.respond(0);
     expectLastGoodZones(b);
     expect(b.status.textContent).toBe(statusCopy);

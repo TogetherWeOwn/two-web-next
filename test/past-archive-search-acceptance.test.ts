@@ -1,5 +1,6 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
+// Independent acceptance: extending the bounded preview, not changing its old cap.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests, retireAnonEventCaches } from "../src/events/anon-cache";
 import { PAST_EVENTS_COPY, PAST_EVENTS_OUT_OF_RANGE_TESTID } from "../src/islands/contracts";

@@ -204,6 +204,8 @@ it("checks draft visibility ahead of conditional responses and viewer reads", as
   const guest = await compare(401, { validator });
   expect(guest.bytes.toString()).toBe('{"error":"unauthenticated"}');
   expect(guest.headers.get("etag")).toBeNull();
+  // A definitive guild response with no moderator role demotes the stale
+  // session. Each side starts with its own signed bearer.
   vi.mocked(fetch).mockImplementation(async () => Response.json({ roles: [] }));
   for (const actor of [MEMBER, OUTSIDER, MODERATOR]) {
     const refused = await compare(403, { actor, validator, stale: actor === MODERATOR });

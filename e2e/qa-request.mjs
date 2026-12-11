@@ -159,6 +159,7 @@ export function parseSetCookie(header, origin) {
   return cookie;
 }
 
+/** The signed session cookie POST /auth/qa/:identity sets on a 204. */
 export const QA_SESSION_COOKIE = "__Host-two_session";
 
 /**
@@ -186,6 +187,8 @@ export async function qaLogin({ origin, identity, token, header }) {
       headers: { [header]: token, Origin: origin },
     });
     if (response.status === 429) {
+      // Throttled: honor the server's Retry-After across the minute
+      // boundary instead of failing the file.
       const retryAfter = response.headers.get("retry-after");
       retryAfterSeconds = parseRetryAfterSeconds(
         retryAfter === null ? undefined : { "retry-after": retryAfter },

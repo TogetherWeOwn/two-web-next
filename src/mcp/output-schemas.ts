@@ -1,3 +1,13 @@
+// MCP success output schemas: the shapes tools/list advertises and the SDK
+// validates success structuredContent against. Every shape's keys are typed
+// as a Record over the canonical contracts.ts field list, so adding or
+// removing a serializer field fails the build here until the advertised
+// schema follows — never a second drifting field list. The per-field types
+// mirror the OpenAPI component properties (same nullability, same published
+// pin); formats stay unchecked (plain strings, no urls or datetimes) so
+// output validation can never false-reject a real payload. Failures are
+// untouched: the SDK skips validation for isError results, which carry no
+// structuredContent.
 import { z } from "zod";
 import {
   COMMUNITY_RANK_FIELDS,
@@ -35,6 +45,7 @@ const eventShape: Record<EventField, z.ZodType> = {
   synced_to_discord: z.boolean(),
 };
 
+/** One published event: the get_event success shape and the list_events row. */
 export const publicApiEventOutputSchema = z.object(eventShape);
 
 const rankShape: Record<RankField, z.ZodType> = {
@@ -49,6 +60,7 @@ const communityShape: Record<CommunityField, z.ZodType> = {
   ranks: z.array(z.object(rankShape)),
 };
 
+/** Community snapshot: unknown collectors read as null, never 0. */
 export const communitySnapshotOutputSchema = z.object(communityShape);
 
 const joinShape: Record<JoinField, z.ZodType> = {
@@ -73,4 +85,5 @@ const collectionShape: Record<CollectionField, z.ZodType> = {
   meta: z.object(metaShape),
 };
 
+/** Published-only collection envelope: rows are never dropped, paging stable. */
 export const publicApiEventCollectionOutputSchema = z.object(collectionShape);

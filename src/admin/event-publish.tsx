@@ -53,9 +53,12 @@ export async function submitEventPublish(
             : fields.dates
               ? "dates"
               : "status";
+      // The public review route reads the latest saved draft after moderator
+      // admission. Fixed query codes select the message.
       return c.redirect(`/e/${encodeURIComponent(key)}?review=1&publish_error=${reason}`, 303);
     }
     if (!err.fields.location) return eventTransitionRefused(c, key, err);
+    // Let the moderator fix the location in the editor without JavaScript.
     return await eventEditorRefused(c, db, key, err.fields, renderRefusal);
   }
 }

@@ -200,6 +200,7 @@ describe("Copy-link activation admission", () => {
     }
     expect(b.writeText).not.toHaveBeenCalled();
     expect(b.setTimeout).not.toHaveBeenCalled();
+    // Enter activates the copy directly, exactly like Space and plain click.
     const entered = await b.activate("keydown", { key: "Enter" });
     expect(entered.preventDefault).toHaveBeenCalledOnce();
     expect(b.writeText).toHaveBeenCalledExactlyOnceWith(canonical);

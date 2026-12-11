@@ -11,6 +11,7 @@ import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
 import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared";
 
+// Only the request and response operations used by the shared read handlers.
 export interface EventReadWire {
   env: Env;
   req: {
@@ -126,6 +127,7 @@ function decodeQueryPart(part: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
+    // Preserve malformed percent runs, matching the legacy filter grammar.
     return value.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
       try {
         return decodeURIComponent(run);

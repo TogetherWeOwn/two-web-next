@@ -1,4 +1,13 @@
 // route-inventory: POST /events/:key/duplicate
+// Acceptance: on the moderator event writes, the body-size cap is decided
+// before the shared write throttle and before any session read. An oversized
+// body is therefore a 413 even when the caller is unauthenticated, presents
+// an unknown session, is a plain member, or has already spent the throttle
+// budget — and it spends neither a throttle row nor a session read. Bodies
+// at or under the cap keep the current order untouched: throttle first
+// (429 when spent), then session (401 guest / unknown session, 403 member).
+// Hermetic: in-memory session store and a counting throttle Sql double; no
+// DATABASE_URL, no sockets.
 import { describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import app from "./app";
@@ -15,6 +24,8 @@ const ERROR = {
   message: "Reduce the size of your request and try again.",
 };
 
+// The moderator event writes and the body class each one is capped under
+// (same enumeration as test/body-limit-route-admission.test.ts).
 const eventWrites = [
   ["POST", "/events", BODY_LIMIT_BYTES.json],
   ["PATCH", "/events/test-event", BODY_LIMIT_BYTES.json],
@@ -49,6 +60,10 @@ async function signedCookie(token: string) {
 type Presenter = "guest" | "unknown-session" | "member" | "moderator";
 const presenters: Presenter[] = ["guest", "unknown-session", "member", "moderator"];
 
+// A fresh session store per request so the `get` spy counts exactly the
+// reads that one request spends. "unknown-session" presents a well-signed
+// cookie whose token was never stored: unauthenticated, but only a session
+// read can discover that.
 async function presenter(kind: Presenter) {
   const sessions = createMemorySessionStore();
   if (kind === "guest") return { sessions, cookie: "" };
@@ -148,6 +163,8 @@ describe("body-size cap precedes throttle and session on event writes", () => {
         expect(throttle.sql, kind).not.toHaveBeenCalled();
         expect(throttle.count(), kind).toBe(0);
         expect(get, kind).not.toHaveBeenCalled();
+        // Detecting a streamed overflow requires reading, but never more
+        // than the cap plus the chunk that crosses it.
         expect(pull.mock.calls.length, kind).toBeLessThanOrEqual(max / 1024 + 2);
         await request.body?.cancel().catch(() => {});
       }
@@ -208,6 +225,8 @@ describe("controls: at/under-cap event writes keep the current order", () => {
         envFor(sessions, throttle),
       );
       expect(response.status).toBe(401);
+      // A presented-but-unknown session takes the recovery-shaped 401,
+      // unlike the bare-guest { error: "unauthenticated" } above.
       expect(await response.json()).toMatchObject({ error: "unauthenticated" });
       expect(throttle.count()).toBe(1);
       expect(get).toHaveBeenCalledOnce();

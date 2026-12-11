@@ -155,6 +155,8 @@ const failedSource = (): DiscordEventsSource => ({
   lastReadFailed: () => true,
 });
 
+// The fake answers upcoming vs past by the boundary operator in the SQL and
+// returns empty aggregates for the grouped rsvps read.
 function calendar(
   up: (typeof events.$inferSelect)[],
   past: (typeof events.$inferSelect)[],
@@ -172,6 +174,7 @@ function calendar(
   const db = drizzle(async (sql, params) => {
     queries.push({ sql, params });
     if (sql.includes('from "rsvps"')) return { rows: [] };
+    // The facet projects one trimmed game column, not a full event row.
     if (sql.startsWith('select distinct trim("game") from "events"')) {
       const games = [
         ...new Set(
@@ -184,6 +187,7 @@ function calendar(
         rows: games.slice(0, Number(params.at(-1))).map((game) => [game]),
       };
     }
+    // Identity probes ignore search, visibility and the past drawer's limit.
     if (sql.startsWith('select "discord_event_id" from "events"')) {
       return {
         rows: [...up, ...past]
@@ -192,7 +196,10 @@ function calendar(
       };
     }
     let rows = /"ends_at" </.test(sql) ? past : up;
+    // The fake honors the draft clause: guest reads carry it, moderator reads don't.
     if (sql.includes("'draft'")) rows = rows.filter((r) => r.status !== "draft");
+    // And the bound LIKE term: title/description ILIKE %term% (term arrives
+    // LIKE-escaped — % → \% — so unescape before matching).
     const bound = params.find(
       (p): p is string => typeof p === "string" && p.startsWith("%") && p.endsWith("%"),
     );
@@ -204,10 +211,13 @@ function calendar(
           (r.description ?? "").toLowerCase().includes(term),
       );
     }
+    // The paged upcoming read counts first under the same predicates, then
+    // reads one page: answer the count from the same filtered set.
     if (/^select count/i.test(sql)) return { rows: [[rows.length]] };
     if (sql.includes("limit")) rows = rows.slice(0, Number(params.at(-1)));
     return { rows: rows.map(encode) };
   });
+  // pg-proxy has no transactions; model the analytics write without a real DB.
   Object.assign(db, {
     transaction: async (fn: (tx: Db) => Promise<void>) =>
       fn({
@@ -340,6 +350,7 @@ describe("EventsCalendar review regressions", () => {
       const page = await src.request("/events", { headers: { cookie: auth.cookie } });
       expect(page.headers.get("cache-control")).toBe("private, no-store");
       expect(page.headers.get("set-cookie")).toContain("__Host-two_session=");
+      // Rotation retires the active row but leaves its bounded predecessor grace.
       expect(await auth.store.get(auth.hash)).toMatchObject({ member: true, moderator });
       expect(await auth.store.statusHash(auth.hash)).toBeNull();
       const replay = await src.request("/events", {
@@ -434,6 +445,7 @@ describe("EventsCalendar review regressions", () => {
       ).text();
       expect(html).not.toContain("aria-pressed");
       expect(html).toContain(`aria-current="page" data-testid="events-view-${view}"`);
+      // Primary navigation also marks Events current; each navigation set has one active link.
       const views = html.match(
         /<div[^>]*aria-label="How to show the events"[^>]*>(.*?)<\/div>/,
       )![1]!;
@@ -511,12 +523,12 @@ describe("EventsCalendar second-review regressions", () => {
   );
 
   it.each([
-    [1, -3600_000, null, true],
-    [2, -3600_000, null, true],
+    [1, -3600_000, null, true], // Scheduled voice/stage events can have no end even after their nominal start.
+    [2, -3600_000, null, true], // ACTIVE with no scheduled end must stay visible.
     [1, 3600_000, null, true],
     [2, -3600_000, 3600_000, true],
-    [2, -3600_000, -1, false],
-    [3, -3600_000, null, false],
+    [2, -3600_000, -1, false], // Explicit elapsed ends remain authoritative.
+    [3, -3600_000, null, false], // Completed/cancelled rows never become transients.
     [4, 3600_000, null, false],
   ])(
     "resolves live Discord status=%s start=%s end=%s visibility=%s",
@@ -554,6 +566,7 @@ describe("EventsCalendar second-review regressions", () => {
   );
 });
 
+/* ----------------------------------------------------------- contract pins */
 describe("EventsCalendar contract drift", () => {
   it("pins the read contract: user-driven, single-flight, page URL only", () => {
     expect(POLLING[EVENTS_CALENDAR_ISLAND].pollMs).toBeNull();
@@ -586,10 +599,14 @@ describe("EventsCalendar contract drift", () => {
     expect(calendarUrl(s({ view: "calendar", month: "2026-11" }))).toBe(
       "/events?view=calendar&month=2026-11",
     );
+    // view/month ride along whenever the state is calendar — the force-to-list
+    // for a search is resolved server-side at parse, not in the URL builder.
     expect(calendarUrl(s({ q: "x" }))).toBe("/events?q=x");
     expect(calendarUrl(s({ q: "x", view: "calendar", month: "2026-10" }))).toBe(
       "/events?q=x&view=calendar&month=2026-10",
     );
+    // The upcoming list is paged: page one is the canonical URL, later pages
+    // ride along in list view only — the month grid is month-scoped.
     expect(calendarUrl(s({ page: 1 }))).toBe("/events");
     expect(calendarUrl(s({ page: 3 }))).toBe("/events?page=3");
     expect(calendarUrl(s({ page: 2, past: true }))).toBe("/events?past=1&page=2");
@@ -645,7 +662,7 @@ describe("EventsCalendar contract drift", () => {
     expect(weeks.length).toBeGreaterThanOrEqual(4);
     expect(weeks.flat()).toHaveLength(weeks.length * 7);
     const first = weeks[0]![0]!;
-    expect(first.iso).toBe("2026-08-31");
+    expect(first.iso).toBe("2026-08-31"); // Monday before the 1st
     expect(first.inMonth).toBe(false);
     const today = weeks.flat().find((d) => d.iso === "2026-09-30")!;
     expect(today.isToday).toBe(true);
@@ -656,6 +673,7 @@ describe("EventsCalendar contract drift", () => {
   });
 });
 
+/* ------------------------------------------------------------------- SSR */
 describe("EventsCalendar SSR drift", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -684,9 +702,13 @@ describe("EventsCalendar SSR drift", () => {
     expect(html).toContain(`data-testid="${EVENTS_VIEW_STATUS_TESTID}">Showing events as a list.`);
     expect(html).toContain(`data-testid="${EVENTS_LIST_TESTID}"`);
     expect(html).toContain("Sunday Squad");
-    expect(html).not.toContain(EVENTS_PAST_TOGGLE_TESTID);
+    expect(html).not.toContain(EVENTS_PAST_TOGGLE_TESTID); // no past rows → no toggle
     expect(html).toContain('src="/islands/events-calendar.js"');
     expect(html).toContain(`rel="canonical" href="${APP_URL}/events"`);
+    // One bounded published-games projection precedes the concurrent upcoming
+    // count and past drawer reads, then one upcoming page and its two grouped
+    // going aggregates (attributable + occupancy; empty past → no aggregate).
+    // Never a per-card query, never more than a page of event rows.
     expect(
       source.queries.map((q) =>
         /^select distinct/i.test(q.sql) ? "games" : q.sql.includes("rsvps") ? "rsvps" : "events",
@@ -716,26 +738,31 @@ describe("EventsCalendar SSR drift", () => {
     )!;
     expect(up.sql).toContain("ilike");
     expect(up.params.filter((p) => p === "%100\\% legit%")).toHaveLength(2);
-    expect(up.sql).toContain("'draft'");
+    expect(up.sql).toContain("'draft'"); // guests never see drafts, even in search
     expect(html).toContain(
       `data-testid="${EVENTS_SEARCH_STATUS_TESTID}">${eventsSearchHitCopy("100% legit")}`,
     );
     expect(html).toContain('data-view="list"');
     expect(html).toContain(`data-testid="${EVENTS_SEARCH_CLEAR_TESTID}"`);
+    // view=calendar is overridden by the search (server-side force-list).
     const cal = await source.request("/events?view=calendar&month=2030-01&q=jam");
     expect(await cal.text()).toContain('data-view="list"');
   });
 
   it("shows drafts to moderators only and no-stores the moderator page", async () => {
     const draft = eventRow({ title: "Secret draft", status: "draft" });
+    // The session store must land in the env BEFORE the app env is built —
+    // extraEnv is spread into env at calendar() call time.
     const envSlots: Record<string, unknown> = {};
     const cookie = await moderatorCookie(envSlots);
+    // Guest: draft hidden by the query itself.
     const guestSrc = calendar([draft], [], okSource());
     const guestHtml = await (await guestSrc.request("/events")).text();
     expect(guestHtml).not.toContain("Secret draft");
     expect(guestHtml).toContain(EVENTS_EMPTY_NEVER_TESTID);
     expect(guestSrc.queries.find((q) => /^select count/i.test(q.sql))!.sql).toContain("'draft'");
     expect(guestSrc.queries[0]!.sql).toContain('"events"."status" = \'published\'');
+    // Moderator: the draft clause is absent, page is private.
     const modSrc = calendar([draft], [], okSource(), envSlots);
     const res = await app.request("/events", { headers: { cookie } }, modSrc.env);
     const html = await res.text();
@@ -756,6 +783,7 @@ describe("EventsCalendar SSR drift", () => {
     const html = await (await calendar([cancelled], [], okSource()).request("/events")).text();
     expect(html).toContain("Rained off");
     expect(html).toContain(`data-testid="${EVENT_CANCELLED_TESTID}"`);
+    // The detail page answers 410, so the card title stays plain text.
     expect(html).not.toContain('href="/e/rained-off"');
   });
 
@@ -770,6 +798,7 @@ describe("EventsCalendar SSR drift", () => {
     const html = await (await calendar([], [pastRow], okSource()).request("/events")).text();
     expect(html).toContain(`data-testid="${EVENTS_EMPTY_GAP_TESTID}"`);
     expect(html).toContain("Rained off long ago");
+    // The detail page answers 410, so the gap entry stays plain text.
     expect(html).not.toContain('href="/e/gap-cancelled"');
   });
 
@@ -783,7 +812,7 @@ describe("EventsCalendar SSR drift", () => {
     const html = await (await source.request("/events?q=jam")).text();
     expect(html).toContain(`data-testid="${EVENTS_PAST_LIST_TESTID}"`);
     expect(html).toContain("Last jam");
-    expect(html).not.toContain(EVENTS_PAST_TOGGLE_TESTID);
+    expect(html).not.toContain(EVENTS_PAST_TOGGLE_TESTID); // already shown by the search
   });
 
   it("opens the past drawer on ?past=1 with the status line; toggle links there when closed", async () => {
@@ -833,7 +862,7 @@ describe("EventsCalendar SSR drift", () => {
     const bad = await calendar(up, [], okSource()).request("/events?view=calendar&month=banana");
     const html = await bad.text();
     expect(bad.status).toBe(200);
-    expect(html).toContain(`data-testid="${CALENDAR_MONTH_TESTID}">`);
+    expect(html).toContain(`data-testid="${CALENDAR_MONTH_TESTID}">`); // this month, not an error
     const weird = await calendar(up, [], okSource()).request("/events?view=banana");
     const weirdHtml = await weird.text();
     expect(weird.status).toBe(200);
@@ -863,6 +892,7 @@ describe("EventsCalendar SSR drift", () => {
     expect(err).toContain(`data-testid="${EVENTS_RETRY_TESTID}"`);
     expect(err).toContain(esc(EVENTS_EMPTY_COPY.errorTitle));
     expect(err).toContain(esc(EVENTS_EMPTY_COPY.errorBody));
+    // A failed read with a search is still the error, never "no matches".
     const errSearch = await (await calendar([], [], failedSource()).request("/events?q=x")).text();
     expect(errSearch).toContain(EVENTS_EMPTY_ERROR_TESTID);
     expect(errSearch).not.toContain(EVENTS_EMPTY_SEARCH_TESTID);
@@ -925,6 +955,7 @@ describe("EventsCalendar SSR drift", () => {
       const res = await src.request(`${servingUrl}/events?q=%20CHESS%20%20night%20`);
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
+      // Non-apex trusted hosts keep the middleware's staging posture.
       expect(res.headers.get("x-robots-tag")).toBe(robotsTag);
       expect(await res.text()).toContain("Chess  night");
       expect(src.logs).toEqual([{ normalizedQuery: "chess night", resultCount: 1 }]);
@@ -952,6 +983,8 @@ describe("EventsCalendar SSR drift", () => {
       const source = okSource();
       const upcoming = vi.spyOn(source, "upcoming");
       const src = calendar([eventRow({ title: "Chess  night" })], [], source, { APP_URL: appUrl });
+      // Keep the original mismatched-host cases; W16 now deliberately refuses
+      // them before the event route, not just with a different robots header.
       for (const query of ["%20CHESS%20%20night%20", "%00", "Chess%00%20%20night"]) {
         const res = await rawApp.request(`${servingUrl}/events?q=${query}`, {}, src.env);
         expect(res.status).toBe(404);
@@ -987,12 +1020,14 @@ describe("EventsCalendar SSR drift", () => {
       request_id: expect.any(String),
     });
     expect(JSON.stringify(line![1])).not.toMatch(/user|session|ip/i);
+    // No search, no line.
     spy.mockClear();
     await calendar(up, [], okSource()).request("/events");
     expect(spy.mock.calls.filter((c) => c[0] === "event_search")).toHaveLength(0);
   });
 });
 
+/* --------------------------------------------------------- binder harness */
 type Click = {
   defaultPrevented: boolean;
   button: number;
@@ -1039,6 +1074,7 @@ class Node {
   }
 }
 
+// Nodes the binder binds to, in zone order: head, actions, miss, content.
 let formNode: Node;
 let inputNode: Node;
 
@@ -1081,7 +1117,7 @@ function browser(entry = "/events") {
       if (selector === '[data-testid="events-loading"]') return skeleton;
       if (selector === "[data-cal-feedback]") return feedback;
       if (selector === '[data-testid="events-search"]') return inputNode;
-      if (selector === '[data-cal-zone="content"]') return zones.content;
+      if (selector === '[data-cal-zone="content"]') return zones.content; // setLoading toggles it
       const live = /data-testid="([^"]+)"/.exec(selector)?.[1];
       if (live && liveNodes[live]) return liveNodes[live];
       return focusables[selector] ?? null;
@@ -1107,6 +1143,8 @@ function browser(entry = "/events") {
     reject: (e: Error) => void;
   }[] = [];
   const parsedPages = new Map<string, { querySelector: (s: string) => unknown }>();
+  // Timers keyed by requested delay: fireTimer() drains only the short
+  // search-debounce timers, never the owned multi-second read deadline.
   const timers = new Map<number, { ms: number; fn: () => void }>();
   let nextTimer = 0;
   runInNewContext(binder, {
@@ -1153,6 +1191,8 @@ function browser(entry = "/events") {
   });
 
   function fireTimer() {
+    // Fire the oldest short (debounce) timer. A pending read keeps its owned
+    // deadline: firing it here would expire a multi-second bound instantly.
     const next = [...timers.entries()].find(([, t]) => t.ms < EVENTS_CALENDAR_READ_DEADLINE_MS);
     if (!next) return;
     timers.delete(next[0]);
@@ -1180,6 +1220,7 @@ function browser(entry = "/events") {
     return prevented;
   }
 
+  // Build the fetched page: zones keyed by name, dataset, live texts, input value.
   function finish(
     i: number,
     page: string,
@@ -1356,7 +1397,7 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     expect(b.history).toEqual([]);
     b.finish(0, "late Back", { input: "", content: ["all events"] });
     await b.settle();
-    expect(b.zones.content.childNodes).toEqual(["old search results"]);
+    expect(b.zones.content.childNodes).toEqual(["old search results"]); // A late aborted response cannot commit.
     expect(b.reloads).toHaveLength(1);
   });
 
@@ -1371,7 +1412,7 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     b.clickLink("/events?past=1");
     b.requests[2]!.reject(new Error("offline"));
     await b.settle();
-    expect(b.reloads).toEqual([APP_URL + "/events"]);
+    expect(b.reloads).toEqual([APP_URL + "/events"]); // Restore Back's address, not the failed destination.
     expect(b.history).toEqual(["/events?q=old"]);
   });
 
@@ -1393,13 +1434,13 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     const b = browser("/events?q=old");
     b.input.value = "newer";
     b.inputEvent();
-    b.location.href = APP_URL + "/events?q=old#main";
+    b.location.href = APP_URL + "/events?q=old#main"; // skip link to #main
     b.popstate();
     expect(b.requests).toHaveLength(0);
     expect(b.skeleton.hidden).toBe(true);
     expect(b.input.value).toBe("newer");
     expect(b.reloads).toEqual([]);
-    b.fireTimer();
+    b.fireTimer(); // the pending debounce still runs its search
     expect(b.requests).toHaveLength(1);
     expect(b.requests[0]!.url).toBe("/events?q=newer");
   });
@@ -1427,9 +1468,9 @@ describe("EventsCalendar shipped binder request/state drift", () => {
 
   it("still reloads when Forward returns to the rendered address while an earlier Back read is in flight", async () => {
     const b = browser("/events?q=old");
-    b.location.href = APP_URL + "/events";
+    b.location.href = APP_URL + "/events"; // Back
     b.popstate();
-    b.location.href = APP_URL + "/events?q=old";
+    b.location.href = APP_URL + "/events?q=old"; // Forward before Back's read settles
     b.popstate();
     expect(b.requests).toHaveLength(2);
     expect(b.requests[0]!.init.signal!.aborted).toBe(true);
@@ -1524,11 +1565,11 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     b.fireTimer();
     expect(b.requests).toHaveLength(1);
     expect(b.requests[0]!.url).toBe("/events?q=jam");
-    expect(b.skeleton.hidden).toBe(true);
+    expect(b.skeleton.hidden).toBe(true); // typing is deliberately unskeletoned
     expect(b.zones.content.hidden).toBe(false);
     b.finish(0, "p1", { input: "jam" });
     await b.settle();
-    expect(b.input.value).toBe("jam");
+    expect(b.input.value).toBe("jam"); // untouched by push loads
     expect(b.history).toEqual(["/events?q=jam"]);
   });
 
@@ -1539,7 +1580,7 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     expect(b.submit()).toBe(true);
     expect(b.requests).toHaveLength(1);
     expect(b.requests[0]!.url).toBe("/events?q=jam");
-    b.fireTimer();
+    b.fireTimer(); // the debounce was cleared
     expect(b.requests).toHaveLength(1);
   });
 
@@ -1581,7 +1622,7 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     b.finish(0, "p1", { input: "jam", content: ["results"] });
     await b.settle();
     b.location.href = `${APP_URL}/events`;
-    b.input.value = "stale";
+    b.input.value = "stale"; // the restored page rewrites the box
     b.popstate();
     expect(b.requests).toHaveLength(2);
     expect(b.requests[1]!.url).toBe("/events");

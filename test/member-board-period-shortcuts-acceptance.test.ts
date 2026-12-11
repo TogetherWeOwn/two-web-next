@@ -1,4 +1,7 @@
 // route-inventory: GET /leaderboards/members
+// Acceptance-owned RED handoff. Builder consumes this file unchanged.
+// Catch missing/stale/local-time shortcuts, lost game/scope, false current-period
+// marks, grammar widening, extra ranking reads, and leaked member identities.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   boardPeriodHarness,
@@ -81,6 +84,8 @@ for (const twin of ["Hono", "Kit"] as const satisfies readonly Twin[]) {
       freeze("2031-12-31T23:59:59.999Z");
       const Clock = Date;
       let tick = 0;
+      // Only zero-argument clock samples advance; constructing known dates is
+      // unchanged. Either side of midnight is valid, a mixed pair is not.
       class CrossingDate extends Clock {
         constructor(value?: string | number) {
           if (arguments.length === 0)
@@ -117,6 +122,7 @@ for (const twin of ["Hono", "Kit"] as const satisfies readonly Twin[]) {
           const links = periodLinks(res.html);
           for (const [index, season] of ["2032-04", "2032-Q2", "all"].entries()) {
             expectDestination(links[index]!.href, season, scope, activity);
+            // Follow the emitted link through the real route/load, not a URL builder.
             const next = await h.request(twin, links[index]!.href);
             expect(next.status).toBe(200);
             expect(seasonInput(next.html).value).toBe(season);
@@ -149,6 +155,7 @@ for (const twin of ["Hono", "Kit"] as const satisfies readonly Twin[]) {
         const links = periodLinks(res.html);
         const active = links.filter((link) => currentMark(link.attrs));
         expect(active.map((link) => link.name)).toEqual(selected === null ? [] : [selected]);
+        // aria-current belongs to the matching link, not the entire picker.
         for (const link of links) expect(link.attrs).not.toMatch(/aria-selected|aria-pressed/);
       },
     );
@@ -161,7 +168,7 @@ for (const twin of ["Hono", "Kit"] as const satisfies readonly Twin[]) {
         const res = await h.request(twin, `${PATH}?season=${season}&scope=relative&activity=d%26d`);
         expect(res.status).toBe(200);
         const input = seasonInput(res.html);
-        expect(input.value).toBe(season);
+        expect(input.value).toBe(season); // Quarter syntax is uppercase Q, not a case-folded comparison.
         expect(input.attrs).not.toMatch(/\bdisabled\b|\breadonly\b/);
         expect(res.html).toMatch(/<form\b[^>]*method="get"[^>]*action="\/leaderboards\/members"/);
         expect(res.html).toMatch(/<label\b[^>]*for="board-season"/);

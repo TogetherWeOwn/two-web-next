@@ -18,6 +18,9 @@ import type { Env } from "../src/env";
 import { dispatchWriteBack } from "../src/admin/writeback";
 
 const env = { APP_URL: "https://next.example.test" } as Env;
+// Plainly synthetic fixture key (not ULID-shaped): the dispatch seam treats
+// eventKey as opaque, and a low-entropy value keeps the secret scanner quiet
+// without needing an allowlist entry.
 const KEY = "evt-test-refusal-001";
 
 afterEach(() => {

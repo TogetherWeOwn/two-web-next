@@ -31,6 +31,8 @@ function sourceFiles(dir: string): string[] {
 }
 
 function sqlRowLocks(sql: string): string[] {
+  // Mask data and comments before statement splitting. Quoted identifiers
+  // remain visible; a semicolon in a SQL string is not a query boundary.
   const code = sql.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
   return code.split(";").flatMap((statement) => {
     const readsScopedTable = tables.some((table) =>
@@ -50,6 +52,8 @@ function sqlRowLocks(sql: string): string[] {
 
 function findRowLocks(source: string, filename = "fixture.ts"): string[] {
   if (filename.endsWith(".sql")) return sqlRowLocks(source);
+  // Babel is already in the locked dev toolchain; TS 7 no longer ships the
+  // old compiler parser API. Parsing also avoids treating JS comments as SQL.
   const tree = parse(source, {
     sourceType: "unambiguous",
     plugins: /\.[jt]sx$/.test(filename) ? ["typescript", "jsx"] : ["typescript"],
@@ -122,6 +126,8 @@ function findRowLocks(source: string, filename = "fixture.ts"): string[] {
   return offenders;
 }
 
+// Planted regressions test the guard itself, not just today's green tree.
+// In particular no fixed character window may hide a long/multiline query.
 describe("scoped row-lock guard sensitivity", () => {
   it("includes TSX routes as well as TS modules in the real source inventory", () => {
     const paths = sourceFiles(join(root, "src"));

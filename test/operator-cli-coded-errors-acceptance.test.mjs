@@ -178,6 +178,8 @@ const invalidArgs = [
   },
 ].map((row) => ({ ...row, args: row.args ?? [`--discord-id=${ID}`, ...row.tail] }));
 
+// A tiny SQL boundary fixture supplies distinct hand-checked counts and records
+// writes. The real erase/revoke functions still choose dry-run or transaction.
 function fakeClient(failure) {
   const remaining = { ...COUNTS };
   const queries = [];
@@ -186,6 +188,7 @@ function fakeClient(failure) {
     const text = strings.join("?").replace(/\s+/g, " ").trim();
     queries.push({ text, values });
     if (failure) throw failure;
+    // The fixture holds no RSVP rows, so the event lock finds no events.
     if (/^select id from events /i.test(text)) return [];
     const table = text.match(/(?:from|update) (\w+)/i)?.[1];
     if (!(table in remaining)) throw new Error(`Unexpected fixture SQL: ${text}`);
@@ -203,6 +206,8 @@ function fakeClient(failure) {
   return { sql, queries, writes, remaining };
 }
 
+// Both CLIs deliberately suppress ambient PG settings and driver console noise.
+// Restore those process globals after each call, including when assertions fail.
 async function invoke(main, args, env = LOCAL_ENV) {
   let stdout = "";
   let stderr = "";

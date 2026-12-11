@@ -23,6 +23,9 @@ export { key };
 export const middleName = "Middle Café %_\\";
 export const memberId = (position: number) => String(913410000000001000n - BigInt(position));
 
+// Hand-assigned ranks, not the output of the promotion/position implementation.
+// Positions 1/2 differ only below JS Date precision; 3/4 share the coalesced
+// key and need the native id; position 5 has a bigint beyond Number precision.
 export async function waitlistFixture(create = createMemberDataFixture) {
   const fixture = await create(process.env.DATABASE_URL ?? "");
   try {
@@ -96,6 +99,8 @@ export function queueQuery(extra: Record<string, string> = {}) {
   });
 }
 
+// Call-through spy captures the exact data handed to the real route renderer.
+// SQL, observation, admission and persisted auditing all remain real.
 export async function capturedRoster(
   fixture: WaitlistFixture,
   raw: Record<string, string> = {},
@@ -124,6 +129,7 @@ export async function capturedRoster(
       .filter((m) => !m[0].includes('data-testid="roster-empty"'))
       .map((m) => text(m[1]!));
     expect(names).toEqual(result.rows.map((r) => r.username?.trim() || "Unknown member"));
+    // Keep query-count evidence independent of the fixture's own audit inspection.
     const statements = [...fixture.statements];
     const audits = await fixture.db.select().from(memberDataAccessLogs);
     fixture.statements.splice(0, fixture.statements.length, ...statements);

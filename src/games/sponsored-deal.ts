@@ -45,6 +45,7 @@ export async function resolveSponsoredOffer(request: Request, env: Env) {
     return { location: null };
   }
 
+  // Fetches, prefetches, and HEAD still resolve without inflating the count.
   if (isActivatedNavigation(request)) {
     setObservedSponsoredDealOutcome(request, "redirected");
     console.info({

@@ -39,6 +39,7 @@ const env = new Proxy({ APP_URL: "https://next.example.test" } as Env, {
 
 let now = Date.now();
 beforeEach(() => {
+  // Each redaction case starts after a full isolate log-budget refill.
   now += 60_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
 });

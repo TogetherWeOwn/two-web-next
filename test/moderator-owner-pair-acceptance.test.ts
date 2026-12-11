@@ -1,3 +1,26 @@
+// Acceptance coverage for the moderator Owner+Moderator repoint (public PR #851).
+//
+// Each block below pins one review-finding area from that PR's Paperclip
+// Review history, so the Land change cannot regress it with CI green:
+//
+// 1. Pair membership: a same-length wrong pair (Owner + unrelated id, or a
+//    duplicated Owner) must fail `is-approved`. Forcing the membership clause
+//    to `true` keeps every other probe suite green, so without these cases a
+//    config that drops Moderator for an arbitrary role clears the preflight.
+// 2. Guild binding: role IDs are guild-scoped, so the production pair in a
+//    staging-guild config (and vice versa) must fail `guild-binding` even
+//    though every other finding can pass.
+// 3. Production gate: the `--env=production` CLI branch must read the named
+//    environment's guild. Pointing it at the top-level guild (or dropping the
+//    read) lets a staging-guild production config exit 0.
+// 4. Missing or blank `DISCORD_GUILD_ID` with `--require-configured` must fail
+//    `guild-binding` instead of silently falling back to the legacy check.
+// 5. Unscoped reads keep the legacy behavior: a blank config without
+//    `--require-configured` exits 0 with no `guild-binding` finding (the
+//    documented local-dev revocation path).
+//
+// The pair and guild IDs below are the public staging/production values from
+// the PR itself; the suites are offline (fixture configs and env only).
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,17 +28,24 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkModerators } from "../src/probes/check-moderators";
 
+// Production TWO guild pair: Owner + Moderator.
 const PROD_OWNER = "1546777855801954408";
 const PROD_MODERATOR = "1546777856984481792";
+// Staging TWO guild pair: Owner + Moderator (unrelated snowflakes: role IDs
+// are guild-scoped, never copy one guild's pair into the other's config).
 const STAGING_OWNER = "1546211363578191873";
 const STAGING_MODERATOR = "1545648550329851946";
 const PROD_GUILD = "326474832151838730";
 const STAGING_GUILD = "1545644954272137297";
+// A well-formed snowflake that is not an approved role anywhere.
 const UNRELATED = "100000000000000001";
 
 const PROD_PAIR = `${PROD_OWNER},${PROD_MODERATOR}`;
 const STAGING_PAIR = `${STAGING_OWNER},${STAGING_MODERATOR}`;
 
+// Wide options type: the guild binding rides on `guildId`, which predates
+// nothing here — passing a variable (never a fresh literal) keeps this file
+// type-clean whether or not the probe already accepts the option.
 type GuildOpts = { requireConfigured?: boolean; guildId?: string };
 const withGuild = (guildId: string): GuildOpts => ({ requireConfigured: true, guildId });
 

@@ -10,6 +10,7 @@ import { requestApp } from "./helpers/fetch-app";
 const ORIGIN = "https://next.example.test";
 const CONTACT = "https://github.com/TogetherWeOwn/two-web-next/security/advisories/new";
 const POLICY = "https://github.com/TogetherWeOwn/two-web-next/blob/main/SECURITY.md";
+// Pinned review date: changing src/security-txt.ts requires updating this line too.
 const PINNED_EXPIRES = "2027-10-01T00:00:00Z";
 
 const env: Env = {

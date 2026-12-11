@@ -121,6 +121,7 @@ async function checkMcpStream(post, owner, cancelReader) {
     }
 
     release.resolve();
+    // Reading to EOF proves the server closes its response after the result.
     const wire = await Promise.race([deadline, response.text()]);
     const frame = /^event: message\r?\ndata: (.+)\r?\n\r?\n$/.exec(wire);
     assert.ok(frame, "MCP sent exactly one complete SSE message");
@@ -343,6 +344,8 @@ async function checkMarkdownErrors(read, expectedOwner) {
   }
 }
 
+// This wrapper exists only in the loopback test. Run the probes in the same
+// Worker invocation to hold the tool result and read or cancel the real body.
 export function machineParityWorker(inner, probePath, kit) {
   return {
     async fetch(request, env, ctx) {
@@ -410,6 +413,8 @@ export function machineParityWorker(inner, probePath, kit) {
   };
 }
 
+// Only the direct loopback listener uses this entry. The control request reads
+// observations from the same isolate after the MCP client's socket has closed.
 export function machineDisconnectWorker(inner, probePath) {
   const events = [];
   return {

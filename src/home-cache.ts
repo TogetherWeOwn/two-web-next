@@ -54,6 +54,10 @@ const featuredByUrl = new Map<string, FeaturedEntry>();
 const upcomingByDb = new WeakMap<object, UpcomingEntry>();
 const featuredByDb = new WeakMap<object, FeaturedEntry>();
 
+// A committed featured or event mutation retires every entry at once: the
+// WeakMaps cannot be cleared key by key, and one fixture object is routinely
+// shared across cases (beforeAll + beforeEach), so entries carry the
+// generation they were stored under and older generations always miss.
 let generation = 0;
 
 type EnvWithAdminDb = Env & { ADMIN_DB?: Db };
@@ -72,10 +76,21 @@ function clearMemory(): void {
   generation++;
 }
 
+/**
+ * Retire every homepage guest entry. Called after a committed featured or
+ * event mutation (never on a refusal or a rollback), so the next homepage
+ * fetch in this isolate re-reads the new rows. Other isolates converge when
+ * their in-memory TTL (at most HOME_GUEST_CACHE_TTL_MS) lapses, the same
+ * bound `src/events/anon-cache.ts` accepts. Callers must await this so the
+ * generation bump lands before the write's redirect goes out.
+ */
 export async function retireHomeGuestCache(): Promise<void> {
   clearMemory();
 }
 
+/**
+ * Hermetic-test reset: drops the isolate-local entries without a mutation.
+ */
 export function __resetHomeGuestCacheForTests(): void {
   clearMemory();
 }
@@ -98,6 +113,9 @@ function storeUpcomingMemory(
   // suite caught a created slot invisible to the guest under load, and a slow
   // Discord read would hide Discord events the same way).
   if (value.unavailable || value.discordFailed) return;
+  // A retire that landed while the DB read was in flight makes this value
+  // stale already: dropping it keeps the retired rows retired instead of
+  // re-seeding memory with pre-write bytes.
   if (genAtStart !== undefined && genAtStart !== generation) return;
   const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
   if (injected) upcomingByDb.set(injected, entry);
@@ -120,13 +138,26 @@ function storeFeaturedMemory(
   value: PublishedFeatured[],
   genAtStart?: number,
 ): void {
+  // An empty base is never stored: a deadline fallback reads as [] exactly
+  // like a genuinely empty table, and a stored outage would hide recovery
+  // behind the TTL (same principle as the upcoming `unavailable` guard; the
+  // browser suite caught a created slot invisible to the guest under load).
+  // A genuinely empty table simply re-reads until a retire-then-write adds
+  // the first row.
   if (value.length === 0) return;
+  // Same in-flight retire guard as the upcoming store: a value read before
+  // the write committed must never overwrite the retire.
   if (genAtStart !== undefined && genAtStart !== generation) return;
   const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
   if (injected) featuredByDb.set(injected, entry);
   else featuredByUrl.set(key, entry);
 }
 
+/**
+ * Guest-invariant homepage teaser with a short-TTL isolate-local layer. The
+ * merged read keeps its own deadline/degrade contract; this wrapper only adds
+ * cross-request reuse and never throws.
+ */
 export async function cachedHomeUpcoming(
   env: Env,
   openDb: () => Promise<Db | null>,
@@ -141,7 +172,9 @@ export async function cachedHomeUpcoming(
   try {
     const hit = readUpcomingMemory(key, injected);
     if (hit) return hit;
-  } catch {}
+  } catch {
+    // Fall through to the direct read.
+  }
   const genAtStart = generation;
   let value: HomeUpcomingMerged;
   try {
@@ -151,10 +184,18 @@ export async function cachedHomeUpcoming(
   }
   try {
     storeUpcomingMemory(key, injected, value, genAtStart);
-  } catch {}
+  } catch {
+    // Cache failures never fail the request.
+  }
   return value;
 }
 
+/**
+ * Guest-invariant featured list with the same short-TTL isolate-local layer.
+ * The cached base is the published list; the window is evaluated per request,
+ * so consecutive reads at different instants each see their own visibility.
+ * Never throws.
+ */
 export async function cachedFeatured(
   env: Env,
   openDb: () => Promise<Db | null>,
@@ -163,6 +204,10 @@ export async function cachedFeatured(
   requestId?: string,
 ): Promise<VisibleFeatured[]> {
   void ctx;
+  // Filter the published base to the live window, then project back to the
+  // six VisibleFeatured display fields: the Kit load serializes this return
+  // value (served at __data.json even with csr=false), so the scheduling
+  // bounds must stay in the cached base and never reach the load data.
   const visibleAt = (rows: PublishedFeatured[]): VisibleFeatured[] =>
     rows
       .filter((row) =>
@@ -181,15 +226,24 @@ export async function cachedFeatured(
   try {
     const hit = readFeaturedMemory(key, injected);
     if (hit) return visibleAt(hit);
-  } catch {}
+  } catch {
+    // Fall through to the direct read.
+  }
   const genAtStart = generation;
   let value: PublishedFeatured[];
   try {
     const db = await openDb();
     const status = { saturated: false };
     value = db ? await listPublishedFeatured(db, now, status) : [];
+    // The capped base may be all future windows, or its visible rows may end
+    // before the TTL. Never store an incomplete base: re-read the live window
+    // before capping so healthy rows beyond it can still appear.
     if (db && status.saturated) return await listVisibleFeatured(db, now, true);
   } catch {
+    // Mirror warnHomeFallback (src/events/reads.ts): the bounded exception
+    // class plus the validated request id, never driver text, SQL or
+    // identities. A null handle or a genuinely empty table stays silent;
+    // only a failed read warns, and the empty-list fallback is unchanged.
     console.warn("Home featured unavailable; serving the fallback.", {
       request_id: safeRequestId(requestId),
       exception: "ReadFailure",
@@ -198,6 +252,8 @@ export async function cachedFeatured(
   }
   try {
     storeFeaturedMemory(key, injected, value, genAtStart);
-  } catch {}
+  } catch {
+    // Cache failures never fail the request.
+  }
   return visibleAt(value);
 }

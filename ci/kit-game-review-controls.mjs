@@ -66,6 +66,8 @@ export async function checkMobileReviewKeyboard() {
       const fixtureUrl = new URL(page.url());
       const formUrl = new URL(`/game-reviews/${slug}/form`, fixtureUrl).href;
       const submissions = [];
+      // Complete the native navigation without a session or review store.
+      // Result pages below use the real review notice resolver.
       await page.route(formUrl, (route) => {
         const request = route.request();
         submissions.push({

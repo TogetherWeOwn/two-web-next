@@ -1,3 +1,10 @@
+// The jobs worker sends through the real signed bot client (TOG-12401).
+//
+// Announcement and role-assign go through the actual `handleQueue` entry point
+// with a global fetch double (no ledger id, so no SQL runs; pools are lazy and
+// never connect). Sync-event needs an event store, so it runs the same
+// `botClientFor(env)` through `consume` with a fake store. Missing BOT_* config
+// must end as a terminal, alerting failure, never a success ack.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";
 import { consume } from "../src/jobs/consumer";
@@ -179,6 +186,7 @@ describe("handleQueue with the live bot client", () => {
     const alerts = queueFailingAlerts();
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain("BotTerminalError");
+    // The secret value and the missing-config message never reach the alert line.
     expect(alerts[0]).not.toContain("fixture-secret");
   });
 });

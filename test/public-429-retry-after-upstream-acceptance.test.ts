@@ -1,3 +1,21 @@
+// Acceptance: public 429s validate the RAW upstream Retry-After header.
+//
+// Companion to public-429-retry-after-validation-acceptance.test.ts. That
+// file drives the real throttle chain; this one injects raw upstream
+// `retry-after` header strings at the guard boundary admitted() re-reads
+// (publicReadGuard), because the throttle chain coalesces some shapes
+// before admitted() sees them. The contract under test is the admission
+// itself:
+//
+//   admitted() must pass the upstream header through the shared
+//   parseRetryAfterSeconds parser and use the ONE validated value for
+//   both the envelope message and the response `retry-after` header:
+//     - "42"            -> 42   (usable delta-seconds pass through)
+//     - "2.5"           -> 3    (fractions round UP, never retry early)
+//     - "999999"        -> 86400 (absurd values cap, never echo raw)
+//     - garbage, HTTP dates, signed/exponent/unit text, "0", missing
+//                       -> 60   (fallback only when absent/unparseable)
+//   Raw upstream text must never appear in the response body.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -23,6 +41,7 @@ vi.mock("../src/events/routes-shared", async (importOriginal) => {
   };
 });
 
+// Imported after the mock is registered so the routes close over the stub.
 const { registerPublicApiRoutes } = await import("../src/public-data/routes");
 
 const env = {
@@ -75,6 +94,8 @@ describe("public 429 Retry-After validation (raw upstream header)", () => {
         next: "Wait for Retry-After, then retry.",
       },
     });
+    // The raw upstream text is never reflected when it was not admitted.
+    // (Only distinctive non-numeric raws: "0" is a substring of "60".)
     if (String(seconds) !== raw && /[a-z]/i.test(raw as string))
       expect(body.error.message).not.toContain(raw as string);
   });

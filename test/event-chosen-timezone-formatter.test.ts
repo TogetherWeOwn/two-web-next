@@ -88,6 +88,7 @@ function expectUnavailable(out: string, zone: string) {
   );
   expect(out).toMatch(/host|shown above|calendar/i);
   if (zone) expect(out).not.toContain(zone);
+  // Never fabricate a conversion on failure: no wall time or offset leaks through.
   expect(out).not.toMatch(/\d{1,2}:\d{2}/);
   expect(out).not.toMatch(/GMT[+-]\d{2}:\d{2}/);
 }
@@ -97,6 +98,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("event chosen timezone range formatter acceptance", () => {
   it("CONTROL: device-only contract still resolves the device zone", async () => {
+    // The existing device export is the shared authority; the chosen range must
+    // not rewrite it. This passes before and after the chosen slice.
     vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locales, options) {
       return new native(locales, { timeZone: "America/New_York", ...options });
     } as typeof Intl.DateTimeFormat);
@@ -137,6 +140,7 @@ describe("event chosen timezone range formatter acceptance", () => {
       "America/New_York",
     );
     expect(out).toContain("America/New_York");
+    // Both instants read 01:30 locally; the offsets must differ.
     expect(out).toMatch(/01:30|1:30\s*am/i);
     expect(out).toMatch(/(?:UTC|GMT)\s*[−-]0?4(?::?00)?\b(?![\d:])/);
     expect(out).toMatch(/(?:UTC|GMT)\s*[−-]0?5(?::?00)?\b(?![\d:])/);
@@ -275,6 +279,7 @@ describe("event chosen timezone range formatter acceptance", () => {
   });
 
   it("a reversed pair labels the earlier argument as the start, not the earlier instant", async () => {
+    // The formatter is positional: it never sorts, so swapped inputs swap the labels.
     const out = await formatRange(
       "2026-07-15T21:00:00.000Z",
       "2026-07-15T19:00:00.000Z",
@@ -285,6 +290,8 @@ describe("event chosen timezone range formatter acceptance", () => {
     expect(parts.end).toBe("Wednesday, 15 July 2026 at 15:00 GMT-04:00");
   });
 
+  // Surrounding whitespace is ignored (docs/event-device-timezone.md). The label
+  // shows the clean identifier and the output equals the unpadded expectation.
   it.each([
     [" America/New_York ", "America/New_York"],
     ["\tAsia/Tokyo\n", "Asia/Tokyo"],
@@ -327,6 +334,8 @@ describe("event chosen timezone range formatter acceptance", () => {
   });
 
   it("ignores the device zone and formats the explicit chosen zone", async () => {
+    // Device reads Tokyo; the chosen request names New York. A device-zone leak
+    // would render 04:00+09:00 instead of 15:00-04:00.
     vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locales, options) {
       const opts = (options ?? {}) as Intl.DateTimeFormatOptions;
       if (!("timeZone" in opts)) return new native(locales, { timeZone: "Asia/Tokyo", ...opts });

@@ -1,5 +1,6 @@
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
+// Conditional reads against the real app without a database.
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import type { Env } from "../src/env";
@@ -37,6 +38,8 @@ type PublicErrorBody = {
 };
 
 describe("public API conditional runtime without a database (offline)", () => {
+  // Freeze the clock for the whole suite so a minute boundary cannot turn the
+  // warm max-age from 60 into 59 between the baseline and the conditional read.
   let clock: MockInstance<typeof Date.now>;
   let frozenAt: number;
 
@@ -141,6 +144,7 @@ describe("public API conditional runtime without a database (offline)", () => {
     }
 
     it(`${path} serves a 304 hit at t0+59s with max-age=1`, async () => {
+      // The suite clock is frozen at t0 by beforeEach; advance it explicitly.
       __resetApiPublicCacheForTests();
       const first = await get(path);
       expect(first.status).toBe(200);
@@ -155,6 +159,8 @@ describe("public API conditional runtime without a database (offline)", () => {
     });
 
     it(`${path} refuses before 304 when the shared budget is spent`, async () => {
+      // Control: admission runs before any ETag comparison. A matching
+      // validator under a spent budget still answers 429, never 304.
       const base = await baseline(path);
       const now = Date.now();
       const ip = "192.0.2.96";

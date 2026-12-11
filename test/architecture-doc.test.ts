@@ -1,3 +1,9 @@
+// Architecture-doc drift test: pins docs/architecture.md §"Module map"
+// against the src/ tree and its own relative links. A new src/ root module
+// or directory must be assigned to exactly one named area here; a map row
+// for a deleted path must be removed; a relative link in the doc must
+// resolve. Keep this suite DB-free: filesystem reads only.
+
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

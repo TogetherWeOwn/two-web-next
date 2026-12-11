@@ -45,6 +45,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     report.failures.push(`Audit cancelled by ${signal}`);
     process.exitCode = 1;
+    // Do not exit early: finally waits for this same promise and writes evidence.
     void stop().catch(() => {});
   });
 }
@@ -90,6 +91,7 @@ try {
   let ready = false;
   while (Date.now() < deadline && server.exitCode === null && server.signalCode === null) {
     lifecycle.assertRunning();
+    // Startup only: /up now requires the real DB/ledger, absent in this fixture worker.
     try { ready = (await readiness.get(`${origin}/robots.txt`, { timeout: 1000 })).ok(); } catch {}
     if (ready) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -152,6 +154,7 @@ try {
       console.log(`${result.verdict} ${label}${result.error ? `: ${result.error}` : ""}`);
     }
   }
+  // Prove that axe + our gate reject a real violation rather than merely completing scans.
   lifecycle.assertRunning();
   const context = await browser.newContext();
   const page = await context.newPage();

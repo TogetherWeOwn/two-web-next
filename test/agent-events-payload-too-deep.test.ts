@@ -59,6 +59,8 @@ describe("agent ingress over-deep body answers a static 422 message (DB-free)", 
       err = e;
     }
     expect(err).toBeInstanceOf(PayloadTooDeepError);
+    // Separation pin: the internal diagnostic must never equal the public
+    // message, so echoing `err.message` cannot answer the contract by accident.
     expect((err as Error).message).not.toBe(PAYLOAD_TOO_DEEP_MESSAGE);
   });
 

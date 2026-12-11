@@ -114,6 +114,7 @@ describe("kitProfileDeps stats wiring", () => {
     makeDb.mockReturnValue({ ...db, $client: { end } });
     const url = "postgres://bot.test/db";
     const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: url });
+    // No member row: the block hides instead of failing the read.
     await expect(statsFor(MEMBER)).resolves.toBeNull();
     expect(execute).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });

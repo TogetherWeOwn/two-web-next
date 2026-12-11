@@ -7,6 +7,8 @@ import type { RequestHandler } from "./$types";
 const path = "/auth/status";
 
 export const GET: RequestHandler = async ({ request, locals }) => {
+  // The hook has already admitted the exact route and assigned a request ID.
+  // Share the legacy budget and its error responses before touching cookies.
   const { requestId } = locals;
   try {
     const limited = await fetchPublicReadGuard(request, env, requestId);

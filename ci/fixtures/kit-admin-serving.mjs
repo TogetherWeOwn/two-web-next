@@ -214,6 +214,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     const homepage = () => visit(kit, "/", 200, { headers: html });
     const witness = `Refreshed homepage fixture ${moderatorId}`;
 
+    // Run the extra direct withdrawal before the native case warms the Kit cache.
     for (const [target, id, direct] of [
       [kit, kitDirectId, true],
       [kit, kitId],
@@ -226,6 +227,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         const warm = await homepage();
         assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
         assert.ok(warm.text.includes(title + " fallback"));
+        // Change a second slot through SQL so only a cache refresh reveals its new body.
         await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
       }
       const path = action(id);
@@ -366,6 +368,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     assert.deepEqual(await snapshot(honoId), missing, "missing target cannot add an audit row");
   } finally {
     try {
+      // Audit rows are append-only. The hosted job discards the disposable database.
       await sql`delete from featured_contents where created_by = ${moderatorId}`;
       await sql`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
@@ -519,6 +522,9 @@ async function assertActivityLogReadParity({ kit, off, databaseUrl }) {
 
   try {
     const matching = Array.from({ length: pageSize + 1 }, (_, index) => row(index));
+    // The oldest two share an instant at the page boundary. Insert the second
+    // one last so its higher ID breaks the tie, and reverse the remaining insert
+    // order to distinguish chronological ordering from ID ordering.
     const inserts = [
       matching[0],
       ...matching.slice(2).reverse(),
@@ -547,6 +553,8 @@ async function assertActivityLogReadParity({ kit, off, databaseUrl }) {
         await tx`delete from web_session_grace where user_id = ${moderatorId}`;
         await tx`delete from web_sessions where user_id = ${moderatorId}`;
         if (seededIds.length) {
+          // The historical synthetic rows qualify for ordinary retention cleanup.
+          // The hosted job discards the new, append-only access receipts with its database.
           const removed =
             await tx`delete from activity_log where id in ${tx(seededIds)} returning id`;
           assert.equal(removed.length, seededIds.length, "synthetic activity rows removed");
@@ -562,6 +570,8 @@ async function assertActivityLogReadParity({ kit, off, databaseUrl }) {
 }
 
 export async function assertMixedAdminAuthRollback({ worker, scratch, databaseUrl, start }) {
+  // Use the isolated cutover host gate with one installed Worker and one
+  // cookie jar per actor. The loopback transport never resolves this host.
   const appUrl = "https://two-web-kit-cutover-proof-174-1.fixture.workers.dev";
   const ip = "192.0.2.174";
   const actor = 900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`);
@@ -940,8 +950,11 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
       bearers.set(target, moderator);
     }
 
+    // The per-request statement timeout turns a lookup blocked on the
+    // disposable table lock into the classified outage response.
     await sql.begin(async (tx) => {
       await tx`lock table featured_contents in access exclusive mode`;
+      // Keep the lock and defer row cleanup until every probe has settled.
       const outcomes = await Promise.allSettled(
         targets.map(async (target) => {
           const outage = await visit(target, edit(legacyId), 503, {
@@ -978,6 +991,8 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
   } finally {
     try {
       await sql.begin(async (tx) => {
+        // A timed-out fetch may leave the Worker rotating a bearer. Take
+        // the lock before reading the rows so teardown sees its successor.
         await tx`set local lock_timeout = '10s'`;
         await tx`lock table web_sessions in share row exclusive mode`;
         await tx`delete from featured_contents where created_by = ${moderatorId}`;
@@ -1055,6 +1070,8 @@ export async function assertStagedAdminServing({ origin, owner, secrets, enabled
   });
   assert.equal(formDenied.headers.get("location"), "/auth/recover?next=%2Fadmin%2Fevents%2Fnew");
 
+  // The fixture has no bot endpoint. A valid bearer passes admission and
+  // reaches the unavailable record response without any outbound call.
   for (const [method, status, headers] of [
     ["GET", 401, { cookie: renewed }],
     ["HEAD", 401, {}],
@@ -1104,6 +1121,8 @@ async function assertFeaturedAuditFallback({
   }
 
   const before = await snapshot();
+  // The same bearer has already been admitted by the Kit override adapter.
+  // Submit the valid edit body with that bearer alone, then with the moderator cookie.
   const denied = await visit(kit, featuredPath, 303, {
     ...form,
     headers: { ...html, ...operatorAuth },
@@ -1162,6 +1181,7 @@ async function assertFeaturedAuditFallback({
 }
 
 async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) {
+  // The preceding GET checks rotate their own moderator session.
   const moderator = await session(sql, moderatorId, true);
   const expired = await session(sql, moderatorId, true, undefined, -1);
   const keys = [];
@@ -1455,6 +1475,8 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
     }
     const buckets = [publishFormIp, publishDirectIp].map((ip) => `admin-write:${ip}`);
     await sql`delete from web_throttle_hits where bucket in ${sql(buckets)}`;
+    // The caller removes these actor-owned events and sessions. Append-only
+    // audit rows are discarded with the hosted disposable database.
   }
   console.log(
     "PASS installed Worker admin publish forms and direct submissions, cap, admission, audit, and write-back",
@@ -1828,6 +1850,8 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     await visit(off, editor, 302, { owned: false });
     await visit(off, operator, 404, { owned: false });
     const evidencePath = "/admin/queue/source-evidence/1";
+    // The evidence handler answers before either mounted guard. The preview
+    // must instead stop at the queue guard, before the guest login redirect.
     for (const target of [hono, kit]) {
       const evidence = await visit(target, evidencePath, 404, {
         owned: false,
@@ -1925,6 +1949,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     assert.match(direct.text, /Give the event a title\./);
     assert.equal(invalid.headers.get("content-type"), direct.headers.get("content-type"));
 
+    // Keep these probes on one fixture client so they don't spend the later edit's budget.
     const createProbe = {
       ...form,
       headers: { ...form.headers, "cf-connecting-ip": "192.0.2.186" },
@@ -1965,6 +1990,9 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const eventPath = draft.headers.get("location")?.split("?")[0];
     assert.match(eventPath ?? "", /^\/admin\/events\/[0-9A-Z]{26}$/);
     assert.equal(draft.headers.get("location"), `${eventPath}?saved=1`);
+    // Check the original draft before another fixture edits its title.
+    // The missing-route probes can cache public suggestions, so they also
+    // need to run before the duplication and publish fixtures seed public events.
     await assertKitEventEditRedirectServing({
       on: bookmarks,
       off,
@@ -2144,6 +2172,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       visit,
     });
 
+    // Compare the seeded parameter route with the static form and exact alias.
     let kitEdit;
     for (const target of [bookmarks, off, hono]) {
       const owned = target === bookmarks;
@@ -2280,6 +2309,8 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     await assertAdminPublish({ kit, off, hono, sql, moderatorId, member });
   } finally {
     try {
+      // Audit rows are append-only and are isolated by the synthetic actor.
+      // The hosted job discards the disposable database at teardown.
       await sql.begin(async (tx) => {
         await tx`delete from featured_contents where created_by in (${moderatorId}, ${memberId})`;
         await tx`delete from events where created_by = ${moderatorId}`;
@@ -2317,6 +2348,8 @@ export async function assertInstalledJoinAttemptDetail({ worker, scratch, databa
 }
 
 async function prepareQueuePreviewFixture(worker, entry, operatorId) {
+  // The TCP connection stays on loopback. Both Workers see the canonical URL
+  // and explicit Origin required by the real queue gate, with synthetic bindings.
   await writeFile(
     entry,
     `
@@ -2380,6 +2413,7 @@ export async function assertKitQueuePreviewServing({
     const headers = new Headers(result.headers);
     headers.delete("date");
     headers.delete("x-two-renderer");
+    // Keep cookie presence in the header contract. Check rotation and attributes separately.
     if (headers.has("set-cookie")) headers.set("set-cookie", "");
     return Object.fromEntries(headers);
   }
@@ -2578,6 +2612,8 @@ export async function assertKitQueuePreviewServing({
       gzipHeaders,
     );
 
+    // This job owns the disposable DB. Reject only new operational preview
+    // receipts during the refusal comparison, then restore the fixture schema.
     await sql`alter table activity_log add constraint fixture_queue_preview_audit_failure
       check (description is distinct from 'queue.failed.preview') not valid`;
     try {
@@ -2599,6 +2635,8 @@ export async function assertKitQueuePreviewServing({
     );
   } finally {
     try {
+      // The audit table is append-only. Its synthetic receipts leave with the
+      // job's disposable database, as do the other installed admin receipts.
       await sql`delete from queue_failed_jobs where job_id = ${jobId}`;
       await sql`delete from web_sessions where user_id in (${operatorId}, ${otherModerator}, ${member})`;
     } finally {

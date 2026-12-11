@@ -16,6 +16,9 @@ import { withThrottleTx } from "./helpers/throttle-tx-double";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import type { Env } from "../src/env";
 
+// 256 KiB provider-buffer convention, pinned as a literal like the sibling bot
+// suites (bot-client-response-cap, bot-event-read-budget) so a cap-value drift
+// turns this suite red instead of silently resizing every fixture.
 const CAP = 262_144;
 const TOKEN = "***synthetic-token-shape***";
 const SECRET = "***synthetic-secret-shape***";
@@ -32,6 +35,11 @@ function leakFree(...surfaces: unknown[]) {
   expect(text).not.toContain(MEMBER);
 }
 
+// A pull-driven stream of `totalBytes` in `chunkBytes` pieces. `pulls()`
+// counts how many pieces the reader actually pulled: an overflow must stop
+// the download after cap + one chunk (cancel called), never read the whole
+// hostile body. The marker rides in the first chunk so a log/body leak would
+// carry it.
 function oversizedBody(totalBytes: number, chunkBytes: number, marker: string) {
   const fullChunks = Math.ceil(totalBytes / chunkBytes);
   let produced = 0;
@@ -142,9 +150,11 @@ describe("oversized upstream bodies refuse cheaply without buffering", () => {
       now: () => 0,
     });
     const pending: Promise<unknown>[] = [];
+    // Optimistic verdict: the facade URL answers before the probe settles.
     expect(widget.url(GUILD, (p) => pending.push(p))).toBe(FACADE);
     expect(pending).toHaveLength(1);
     await Promise.all(pending);
+    // 2xx keeps the facade up; the unparseable over-cap payload leaves no snapshot.
     expect(widget.url(GUILD)).toBe(FACADE);
     expect(widget.snapshot(GUILD)).toBeNull();
     expect(big.cancel).toHaveBeenCalledOnce();
@@ -248,6 +258,7 @@ describe("oversized token body at the journey boundary", () => {
   ] as const)(
     "%s keeps its recovery page when the token body is over cap",
     async (_journey, startPath, callbackPath, status, location) => {
+      // Route assertions run on real timers: the capped read settles immediately.
       vi.useRealTimers();
       const { env } = isolatedJourney();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -272,6 +283,7 @@ describe("oversized token body at the journey boundary", () => {
         env,
       );
       const html = await res.text();
+      // The oversized token body stops the journey before any identity lookup.
       expect(calls).toEqual(["/api/v10/oauth2/token"]);
       expect(res.status).toBe(status);
       expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");

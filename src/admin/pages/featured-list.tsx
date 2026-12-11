@@ -1,3 +1,5 @@
+// Admin featured-list screen (split from pages.tsx; zero behavior change).
+
 import type { FC } from "hono/jsx";
 import { FeaturedStatusBadge } from "../../featured-status";
 import type { FeaturedRow } from "../store";

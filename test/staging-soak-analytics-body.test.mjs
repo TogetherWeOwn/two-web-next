@@ -84,6 +84,7 @@ test("certifies staging analytics at exactly 64 KiB of streamed bytes", async ()
   const response = new Response(
     new ReadableStream({
       start(controller) {
+        // A decoder that flushes each chunk leaves an invalid prefix before the JSON.
         controller.enqueue(utf8Bom.subarray(0, 1));
         controller.enqueue(utf8Bom.subarray(1));
         controller.enqueue(body);

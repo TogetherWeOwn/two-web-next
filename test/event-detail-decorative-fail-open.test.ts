@@ -101,6 +101,8 @@ const EVENT: PublicEvent = {
   goingOccupancy: 3,
 };
 
+// Two-sided neighbors so the related-throw test can pin the full neighbor rail
+// intact while the neighbors-throw test pins the whole rail absent.
 const NEIGHBORS: EventNeighbors = {
   previous: link({ eventKey: PREV_KEY, title: "Chess warm-up", id: 6 }),
   next: link({ eventKey: NEXT_KEY, title: "Chess finals", id: 9 }),
@@ -163,9 +165,11 @@ describe("event-detail decorative fail-open (Hono twin)", () => {
     const response = await memberPage();
     expect(response.status).toBe(200);
     const html = await response.text();
+    // Absent state: the whole neighbor rail is gone, exactly like a lone event.
     expect(html).not.toContain('data-testid="event-pagination"');
     expect(html).not.toContain('data-testid="event-previous"');
     expect(html).not.toContain('data-testid="event-next"');
+    // Intact state: viewer sections and the independent related rail survive.
     expect(html).toContain('data-testid="event-attendees"');
     expect(html).toContain(">ann<");
     expect(html).toContain('data-testid="rsvp-confirmed"');
@@ -174,6 +178,7 @@ describe("event-detail decorative fail-open (Hono twin)", () => {
     expect(html).toContain('data-testid="event-related"');
     expect(html).toContain('data-testid="event-related-link"');
     expect(html).toContain("Chess finals");
+    // The fake actually threw: a vacuous mock would hide a dead seam.
     expect(getEventNeighbors).toHaveBeenCalledTimes(1);
     expect(listRelatedEvents).toHaveBeenCalledTimes(1);
     expect(listGoingAttendees).toHaveBeenCalled();
@@ -186,8 +191,10 @@ describe("event-detail decorative fail-open (Hono twin)", () => {
     const response = await memberPage();
     expect(response.status).toBe(200);
     const html = await response.text();
+    // Absent state: only the related block is gone.
     expect(html).not.toContain('data-testid="event-related"');
     expect(html).not.toContain('data-testid="event-related-link"');
+    // Intact state: viewer sections and the full two-sided neighbor rail survive.
     expect(html).toContain('data-testid="event-attendees"');
     expect(html).toContain(">ann<");
     expect(html).toContain('data-testid="rsvp-confirmed"');

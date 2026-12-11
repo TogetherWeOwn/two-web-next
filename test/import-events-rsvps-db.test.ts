@@ -44,8 +44,10 @@ describe.skipIf(!url)("legacy event/RSVP import on owned test schemas", () => {
     await legacy.unsafe(fixtureSql.replaceAll("legacy.", `"${legacySchema}".`));
     await target`insert into users (id, username) values
       ('100000000000000901', 'Synthetic going'), ('100000000000000902', 'Synthetic waitlisted')`;
+    // A pre-existing natural key with a different local ID proves FK remapping.
     await target`insert into events (id, event_key, title, starts_at, ends_at)
       values (500, ${parentKey}, 'Before import', '2026-10-18T19:00:00Z', '2026-10-18T21:00:00Z')`;
+    // Owned-schema DDL can exceed the default hook budget on shared CI runners.
   }, 30_000);
 
   afterAll(async () => {
@@ -152,6 +154,7 @@ describe.skipIf(!url)("legacy event/RSVP import on owned test schemas", () => {
       ).toEqual([high, high, high, high]);
       expect((await importEventsRsvps(legacy, target, { dryRun: false })).events.unchanged).toBe(4);
       expect(await triggerMode()).toBe(mode);
+      // A native write after import must use the trigger again.
       await target`update events set title = 'Native edit' where id = 500`;
       expect((await target`select ics_sequence from events where id = 500`)[0]!.ics_sequence).toBe(
         "9007199254740994",
@@ -363,6 +366,7 @@ describe.skipIf(!url)("legacy event/RSVP import on owned test schemas", () => {
           ).toBeNull();
         }
       }
+      // The rejected series also has children and RSVPs; none may be flattened or detached.
       for (const dryRun of [true, false]) {
         await expect(importEventsRsvps(legacy, target, { dryRun })).rejects.toThrow(
           "Unsupported legacy agent ownership",

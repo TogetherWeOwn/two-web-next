@@ -6,6 +6,7 @@ import { SESSION_COOKIE } from "./session-cookie";
 
 const STATUS_COOKIE_NAMES: ReadonlySet<string> = new Set([AUTH_STATUS_COOKIE, SESSION_COOKIE]);
 
+/** Build the GET /auth/status response after host, method and public-read admission. */
 export async function kitAuthStatusResponse(
   request: Request,
   env: Env,

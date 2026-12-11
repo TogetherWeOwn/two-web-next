@@ -15,6 +15,9 @@ export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }
   const middleware: MiddlewareHandler<E> = async (c, next) => {
     const length = c.req.header("content-length");
     if (length !== undefined && Number(length) > maxSize) {
+      // Request-owned cancellation must never hold the already-decided
+      // refusal. Fire-and-forget: the attached catch still swallows a late
+      // rejection without waiting for it to settle.
       void c.req.raw.body?.cancel().catch(() => {});
       return payloadTooLarge(c);
     }
@@ -50,12 +53,16 @@ export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }
     const limit = bodyLimit({
       maxSize,
       onError: () => {
+        // Same fire-and-forget contract as the advertised-overflow path:
+        // request cancellation, swallow a late rejection, return now.
         void reader.cancel().catch(() => {});
         return payloadTooLarge(c);
       },
     });
     let refused: Response | void;
     try {
+      // Buffering is separate from downstream execution: only a failed source
+      // read is a bad upload, never a route/store exception.
       refused = await limit(c, async () => {});
     } catch (err) {
       if (!readFailed) throw err;

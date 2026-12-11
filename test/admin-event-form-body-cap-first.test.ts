@@ -1,5 +1,16 @@
 // route-inventory: POST /admin/events
 // route-inventory: POST /admin/events/:key
+// Acceptance: on the moderator event form posts (create + update), the
+// body-size cap is decided before the shared admin-write throttle. An
+// oversized body from a signed-in moderator is therefore a 413 that spends
+// zero admin-write throttle (the throttle store is not even consulted),
+// performs no event store read/write, and stays a 413 — not a 429 — when
+// the budget is already spent. Everything else keeps today's order: the
+// moderator guard still runs first (guest redirect, non-moderator 403,
+// oversized or not), and at/under-cap moderator posts still spend exactly
+// one throttle hit before validation and the store.
+// Hermetic: in-memory sessions, a counting throttle Sql double, store
+// spies and a fail-if-touched Db double; no DATABASE_URL, no sockets.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
@@ -73,6 +84,8 @@ const row = {
   updatedAt: new Date(0),
 } satisfies typeof events.$inferSelect;
 
+// Any property access is a store read/write the fixture must never perform
+// (the store spies above are the only sanctioned store seam).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });
@@ -157,6 +170,8 @@ const formPosts = [
   ["update", `/events/${KEY}`],
 ] as const;
 
+// An update POST carries the token of the stored row the mocked GET displays;
+// create has no stored row and no token.
 async function formFor(
   label: string,
   values: Record<string, string> = FORM,
@@ -362,6 +377,7 @@ describe("controls: today's behavior outside the oversized-moderator case", () =
       expect(throttle.count()).toBe(1);
       expect(createEvent).not.toHaveBeenCalled();
       expect(updateEvent).not.toHaveBeenCalled();
+      // Update reads the stored event before validation, as today; create does not.
       if (label === "update") expect(getEvent).toHaveBeenCalledOnce();
       else expect(getEvent).not.toHaveBeenCalled();
       expect(dbTouched).not.toHaveBeenCalled();

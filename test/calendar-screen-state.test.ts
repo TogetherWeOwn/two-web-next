@@ -1,3 +1,4 @@
+// Derived display state for the events calendar screen: pure, offline, no DB.
 import { describe, expect, it } from "vitest";
 import {
   deriveCalendarScreenState,
@@ -87,6 +88,7 @@ describe("deriveCalendarScreenState", () => {
     expect(cell(open.weeks, "2030-06-04").events).toEqual([]);
     expect(cell(open.weeks, "2030-06-05").events).toEqual([past]);
     expect(cell(open.weeks, "2030-06-10").isToday).toBe(true);
+    // Drawer closed: past rows are not plotted.
     const closed = deriveCalendarScreenState(
       input({ state: calState, upcoming: [multi], past: [past] }),
     );
@@ -97,18 +99,22 @@ describe("deriveCalendarScreenState", () => {
     const empty = (o: Partial<CalendarScreenStateInput> = {}) =>
       deriveCalendarScreenState(input({ state: calState, ...o })).monthEmpty;
     expect(empty()).toBe(true);
-    expect(deriveCalendarScreenState(input()).monthEmpty).toBe(false);
+    expect(deriveCalendarScreenState(input()).monthEmpty).toBe(false); // list view
     expect(empty({ discordFailed: true })).toBe(false);
     expect(empty({ emptyState: "gap" })).toBe(false);
-    expect(empty({ gameFilter: "Chess" })).toBe(false);
+    expect(empty({ gameFilter: "Chess" })).toBe(false); // search miss wins
     expect(empty({ upcoming: [event("2030-06-20T10:00:00Z", "2030-06-20T11:00:00Z")] })).toBe(
       false,
     );
+    // Closed drawer still counts an in-month past start-day.
     expect(empty({ past: [event("2030-06-03T10:00:00Z", "2030-06-03T11:00:00Z")] })).toBe(false);
+    // A spillover-only row does not occupy the month.
     expect(empty({ upcoming: [event("2030-05-31T10:00:00Z", "2030-05-31T11:00:00Z")] })).toBe(true);
+    // A capped read doesn't prove absence, even when it plots no rows.
     expect(empty({ monthReadMayBeIncomplete: true })).toBe(false);
     expect(empty({ pastMayBeTruncated: true })).toBe(false);
     const july = { ...calState, month: "2030-07" };
+    // With no retained starts, the truncated drawer doesn't bound unseen rows.
     expect(empty({ pastMayBeTruncated: true, state: july })).toBe(false);
     const past = [event("2030-06-03T10:00:00Z", "2030-06-03T11:00:00Z")];
     expect(empty({ pastMayBeTruncated: true, state: july, past })).toBe(true);

@@ -21,6 +21,7 @@ import { isDatabaseUnavailable } from "../db/errors";
 import { alertRequestError } from "../alerts";
 import { getJoinAttempt, type JoinAttemptRow } from "./reads";
 
+/** Kit-serializable detail view: the stable UTC instant travels as ISO text. */
 export type KitJoinAttemptDetailView = {
   id: number;
   outcome: string;

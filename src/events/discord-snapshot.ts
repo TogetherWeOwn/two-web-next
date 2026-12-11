@@ -3,6 +3,7 @@ import { exceedsCodeUnitLimit, exceedsUtf8ByteLimit } from "../http/length-limit
 import type { DiscordTransient } from "../islands/contracts";
 
 export const DISCORD_CACHE_FRESH_MS = 60_000;
+/** Total maximum age from the last completed success, not fresh + stale. */
 export const DISCORD_CACHE_STALE_MS = 600_000;
 export const DISCORD_FAILURE_HOLD_MS = 10_000;
 export const DISCORD_REFRESH_LEASE_MS = 5_000;
@@ -20,10 +21,12 @@ export type SnapshotView = {
 };
 export type SnapshotClaim = SnapshotView & {
   token: string | null;
+  /** Monotonic time before the DB query that sampled `now`, for conservative stale-age rechecks. */
   nowQueryStartedAt?: number;
 };
 export type SnapshotCompletion = { payload: string } | { retryMs: number };
 
+/** Completed values only. Every implementation owns its clock and fences completion. */
 export interface DiscordSnapshotStore {
   claim(key: string): Promise<SnapshotClaim>;
   complete(key: string, token: string, result: SnapshotCompletion): Promise<SnapshotView>;
@@ -36,6 +39,7 @@ export class DiscordSnapshotError extends Error {
   }
 }
 
+/** Configured origin, never request Host, viewer, search, or credential. */
 export function discordSnapshotKey(env: Pick<Env, "APP_URL" | "DISCORD_GUILD_ID">): string {
   const origin = new URL(env.APP_URL);
   if (
@@ -65,10 +69,12 @@ const date = (v: unknown): Date | null => {
   return Number.isFinite(d.getTime()) && d.toISOString() === v ? d : null;
 };
 
+/** Reject corruption as a whole, never invent a successful empty snapshot. */
 export function decodeDiscordSnapshot(payload: unknown): DiscordTransient[] {
   if (
     !Array.isArray(payload) ||
     payload.length > DISCORD_SNAPSHOT_MAX_ROWS ||
+    // Reserve room in the byte cap for jsonb::text spacing after colons and commas.
     exceedsUtf8ByteLimit(
       JSON.stringify(payload),
       DISCORD_SNAPSHOT_MAX_BYTES - Math.max(0, fields.length * 2 * payload.length - 1),
@@ -107,6 +113,7 @@ export function decodeDiscordSnapshot(payload: unknown): DiscordTransient[] {
   });
 }
 
+/** Store only display fields; serialization breaks every caller-owned object/Date alias. */
 export function encodeDiscordSnapshot(rows: DiscordTransient[]): string {
   if (rows.length > DISCORD_SNAPSHOT_MAX_ROWS) throw new DiscordSnapshotError();
   const payload = rows.map((r) => ({
@@ -122,6 +129,7 @@ export function encodeDiscordSnapshot(rows: DiscordTransient[]): string {
   return JSON.stringify(payload);
 }
 
+/** Even a future/corrupt timestamp cannot authorize serving data. */
 export function usableDiscordSnapshot(view: SnapshotView): DiscordTransient[] | null {
   if (view.payload === null && view.succeededAt === null) return null;
   if (view.payload === null || view.succeededAt === null || !Number.isFinite(view.succeededAt))

@@ -4,6 +4,9 @@ type LogBudgetOptions = {
   refillMs?: number;
 };
 
+/** Independent isolate budget: default burst 20, refill one token per 3 seconds.
+ * Consume synchronously just before logging. A refused token counts a drop and
+ * emits at most one shed warn per refill window; no request data, keys or timers. */
 function createBudget({ shedLine, burst = 20, refillMs = 3_000 }: LogBudgetOptions): () => boolean {
   let tokens = burst;
   let lastRefill = 0;
@@ -34,9 +37,12 @@ export function createLogBudget(shedEvent: string): () => boolean {
 }
 
 export type RateLimitedWarn = {
+  /** Warn when the bucket admits, else count a drop toward the shed signal. */
   warn: (line: string, fields: Record<string, string | number | boolean | null>) => void;
 };
 
+/** Fields must stay scalar-or-null: never body, token, secret or member identity.
+ * Each instance owns its bucket; it never spends another telemetry leg's tokens. */
 export function createRateLimitedWarn(opts: LogBudgetOptions): RateLimitedWarn {
   const take = createBudget(opts);
   return {

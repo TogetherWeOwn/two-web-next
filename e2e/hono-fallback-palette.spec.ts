@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
 
+// The planner island hides its submit button after hydration; assert the no-JS fallback.
 test.use({ javaScriptEnabled: false });
 
 test("Hono fallback actions keep Ember contrast", async ({ page }, testInfo) => {

@@ -20,6 +20,7 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
+// Any session/store/DB touch throws: if /privacy reads one, this env 500s.
 const noDbEnv = {
   ...env,
   DATABASE_URL: "postgres://agent-testdb:5432/unused",
@@ -79,6 +80,8 @@ describe("/privacy versioned policy page (N1)", () => {
           ? readFileSync(resolve(root, POLICY_FILE), "utf8")
           : await (await app.request("/privacy", {}, noDbEnv)).text();
       const flat = (text: string) => {
+        // Strip tags without a `<...>` regex replace so the test helper does
+        // not read as an HTML sanitizer (CodeQL incomplete sanitization).
         let out = "";
         let inTag = false;
         for (const ch of text) {
@@ -154,12 +157,14 @@ describe("policy versioning contract", () => {
     expect(existsSync(resolve(root, "content/privacy-policy-v14.md"))).toBe(true);
   });
 
+  // v1 described the legacy stack (TOG-12553). These facts are false on Next.
   it("drops the legacy-stack claims", () => {
     expect(POLICY_MARKDOWN).not.toContain("guilds.members.read");
     expect(POLICY_MARKDOWN).not.toContain("XSRF");
     expect(POLICY_MARKDOWN).not.toContain("Livewire");
   });
 
+  // A new cookie must be disclosed before it ships: every __Host-two_* name in src.
   it("names every cookie the app sets", () => {
     const names = new Set<string>();
     const walk = (dir: string): void => {

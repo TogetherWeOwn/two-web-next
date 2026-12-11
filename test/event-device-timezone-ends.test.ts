@@ -60,6 +60,11 @@ const ENDS_STATUS_TESTID = "event-device-timezone-ends-status";
 const VIEWS = ["Hono", "Kit"] as const;
 type View = (typeof VIEWS)[number];
 
+// Literal expectations are independently calculated, not produced by app date helpers.
+// Each instant below is the END of the fixture event; the start sits two hours earlier,
+// so an Ends conversion that matched the start instant instead would fail the time pin.
+// The date/time/offset/hostText rows mirror the Starts contract for the same instant:
+// Ends conversion output must equal Starts behavior for the end instant.
 const CASES = [
   {
     name: "London summer to New York",
@@ -335,6 +340,7 @@ async function renderFixture(view: View, clock: ClockCase) {
 type ParsedNode = DefaultTreeAdapterMap["node"];
 type ParsedElement = DefaultTreeAdapterMap["element"];
 function descendants(node: ParsedNode): ParsedNode[] {
+  // Template contents are a separate DocumentFragment, not document descendants.
   return [node, ...("childNodes" in node ? node.childNodes.flatMap(descendants) : [])];
 }
 function isElement(node: ParsedNode): node is ParsedElement {
@@ -353,6 +359,7 @@ function text(node: ParsedNode): string {
 
 function assertStructure(html: string, clock: ClockCase, fresh = true) {
   const nodes = elements(parse(html, { sourceCodeLocationInfo: true }));
+  // Match the binder's document.querySelectorAll, not a dd-only or row-only census.
   const mounts = nodes.filter(
     (node) => attribute(node, "data-event-device-timezone") !== undefined,
   );
@@ -474,6 +481,8 @@ for (const view of VIEWS) {
       for (const clock of CASES) {
         const { html } = await renderFixture(view, clock);
         const { mounts, buttons, statuses, times, rows } = assertStructure(html, clock);
+        // Keep the complete real document, including the Kit model script, byte-for-byte
+        // except for explicit source-location edits. Never serialize a reduced subtree.
         const decoy = sourceHtml(html, mounts[0]!);
         const serialized = JSON.stringify({ metadata: decoy }).replace(/</g, "\\u003c");
         const escaped = decoy.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -517,6 +526,7 @@ for (const view of VIEWS) {
             rejects(`wrong element for ${testid}`, [
               elementEdit(control, `<span data-testid="${testid}"></span>`),
             ]);
+            // A duplicate outside either mount must also fail the whole-document census.
             rejects(`out-of-row duplicate ${testid}`, [
               elementEdit(rows[index]!, sourceHtml(html, rows[index]!) + sourceHtml(html, control)),
             ]);
@@ -850,6 +860,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           expect(result).toContain(clock.device);
           expect(result).toMatch(clock.time);
           expect(result).toMatch(clock.offset);
+          // Ends activation converts only the end instant: the Starts result stays empty.
           expect(await page.getByTestId(STARTS_STATUS_TESTID).innerText()).toBe("");
           expect(await page.getByTestId(ENDS_STATUS_TESTID).innerText()).toContain(clock.device);
           expect(await invariant(page, clock)).toEqual(initial);
@@ -867,6 +878,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const assertNoEffects = await guardSideEffects(page);
           const button = page.getByTestId(ENDS_BUTTON_TESTID);
           const canActivate = (await button.count()) === 1 && (await button.isEnabled());
+          // Early capability detection may disable/hide the action and give guidance
+          // immediately. Otherwise the actual keyboard activation must surface it.
           if (canActivate) await activateEnds(page);
           const guidance = async () =>
             canActivate

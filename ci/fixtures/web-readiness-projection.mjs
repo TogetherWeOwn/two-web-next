@@ -29,6 +29,8 @@ function identityHash(database, role) {
   return createHash("sha256").update(`${database}\0${role}`).digest("hex");
 }
 
+// The caller owns a disposable database. Production endpoint admission runs
+// against a synthetic DSN and the fixture supplies its own database and traffic.
 export async function rehearseProjection({ client, url }) {
   const roles = ["owner", "serving", "unrelated"].map(
     (kind) => `view_${kind}_${randomUUID().replaceAll("-", "")}`,

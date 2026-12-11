@@ -81,6 +81,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await admin.unsafe(`CREATE SCHEMA "${schemaName}"`);
       created = true;
       setup = client("setup");
+      // The merged ingress acts on the shared `events` rows: the agent tables
+      // from 0001, the shared events table from 1001, the seat tally from 1002,
+      // later additive columns the shared-row queries select (1006/1009/1010
+      // and 1014 without its backfill UPDATE, which needs no rows here), then
+      // the agent ownership columns from 1019 (without its data migration — no
+      // retired rows exist in this fresh schema), then the sync-revision
+      // outbox columns from 1020 (without its triggers — the current service
+      // selects sync_revision/synced_revision on every shared-row read), then
+      // the accessibility notes column from 1031, then the public host/join
+      // columns from 1032 (the dispatch re-read selects the full shared row
+      // after every write).
       const columnAdds = sharedAgentColumns
         .split("--> statement-breakpoint")
         .slice(0, 5)
@@ -133,6 +144,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { token, grantId: grant!.id as string, eventKey: result.body.event_key as string };
     }
     const EVENTS_ROW_LOCK = /SELECT \* FROM events .*FOR UPDATE/;
+    // A request passes several lock-taking statements before the one under
+    // test (shield and rate-limit advisory locks, hit-counter prunes), and a
+    // pg_stat_activity snapshot can pair a wait state with an earlier
+    // statement. Return only a blocked row for the expected statement (and
+    // blocker, when known); keep polling past any other blocked statement
+    // instead of asserting on the first one seen.
     async function waitForLock(
       role: string,
       expected: { query?: RegExp; blockerPid?: number } = {},
@@ -220,6 +237,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             query: /SELECT \* FROM events .*FOR UPDATE|pg_advisory_xact_lock/,
             blockerPid: updateWait.pid,
           });
+          // Pre-fix read passed the transactional replay lookup and waits in the
+          // row/tuple queue. With key serialization, it waits on the writer's lock.
           expect(readWait.query).toMatch(
             /SELECT \* FROM events .*FOR UPDATE|pg_advisory_xact_lock/,
           );
@@ -427,6 +446,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             ),
           );
           await waitForLock(role, { query: EVENTS_ROW_LOCK });
+          // A global key lock would time out while the first call is still held.
           expect(
             await handleAgentEvent(
               reader,

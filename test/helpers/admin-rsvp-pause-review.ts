@@ -1,3 +1,4 @@
+// Acceptance-owned local fixtures. Render real pages; never contact a database or a live route.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { EventEditableFields } from "../../src/admin/pages/event-editable-fields
 import type { EventListRow } from "../../src/admin/store";
 
 export const REVIEW_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+// Gitleaks-allowlisted fixture ULIDs (see .gitleaks.toml): reuse only these.
 export const SAVED_TARGET = 'Saved <img src=x onerror="alert(1)"> & "Friday"';
 export const ATTRIBUTE_BREAKOUT_TARGET =
   'Saved " data-injected="yes" onmouseover="alert(1)"><img data-injected="yes" src=x onerror="alert(1)"> & "Friday"';
@@ -125,6 +127,8 @@ export async function kitReviewData(
       { ...row, id: 2, eventKey: OTHER_KEY, title: "Other saved event" },
     ]);
   }
+  // Only the read adapters are replaced. The real view builder derives saved
+  // titles, eligibility, fields and roster; no SQL or endpoint is simulated here.
   const db = {} as Db;
   const outcome = await resolveKitEventEdit(
     EVENT_KEY,

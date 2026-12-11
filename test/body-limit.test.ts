@@ -66,6 +66,7 @@ describe("every registered write route is body-limited", () => {
       ),
     ).toBe(true);
     expect(MAX_CSP_REPORT_BYTES).toBe(8192);
+    // ALL handlers must not become a back door for a new write endpoint.
     const allPaths = [
       ...new Set(rawApp.routes.filter((r) => r.method === "ALL").map((r) => r.path)),
     ];
@@ -116,6 +117,8 @@ describe("every registered write route is body-limited", () => {
     },
   );
 
+  // Agent ingress needs its SQL admission fixture; its HTTP cap/cap+1 and
+  // environment-gate precedence are pinned in body-limit-route-admission.test.ts.
   it.each(
     [...writeRoutes].filter(
       (entry): entry is [string, BodyClass] =>
@@ -123,6 +126,8 @@ describe("every registered write route is body-limited", () => {
     ),
   )("%s accepts its cap and refuses cap+1 before parsing or writing", async (key, kind) => {
     const [method, pattern] = key.split(" ");
+    // `:identity` before `:id` (`:identity` starts with `:id`); a valid QA
+    // identity so the S4 gate admits the request to the body limiter.
     const path = pattern!
       .replace(":identity", "qa-member")
       .replace(":key", "test-event")
@@ -142,11 +147,14 @@ describe("every registered write route is body-limited", () => {
         expiresAt: new Date(Date.now() + 3600_000),
       });
       const env = {
+        // Enables the QA seam for this in-process boundary fixture only.
         APP_URL: "https://next.togetherweown.com",
         QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
         STAGING_VOICE_MOVE_ENABLED: "true",
         SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
         SESSION_STORE: store,
+        // The staging-operator boundary opens only for its dedicated
+        // principal; without these the admission refuses before the cap.
         ...(key === "POST /admin/queue/failed/:id/redispatch"
           ? {
               QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
@@ -178,6 +186,9 @@ describe("every registered write route is body-limited", () => {
       );
       if (bytes === max) expect(response.status).not.toBe(413);
       else if (key === "POST /mcp") {
+        // Route-native machine failure: an /mcp overcap answers the documented
+        // JSON-RPC error (null id, static transport code), never the shared
+        // generic envelope or the branded page, whatever Accept says.
         expect(response.status).toBe(413);
         expect(await response.json()).toEqual({
           jsonrpc: "2.0",
@@ -329,6 +340,7 @@ for (const kind of Object.keys(BODY_LIMIT_BYTES) as (keyof typeof BODY_LIMIT_BYT
         } as RequestInit),
       );
       expect(response.status).toBe(413);
+      // Request construction can prefetch one chunk on Node's stream proxy.
       expect(pulls).toBeLessThanOrEqual(max / 1024 + 2);
       expect(cancel).toHaveBeenCalledOnce();
       expect(await response.json()).toMatchObject(ERROR);

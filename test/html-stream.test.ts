@@ -76,6 +76,9 @@ describe("withStreamedBody", () => {
   });
 
   it("returns an unread-but-reader-locked HTML body unchanged", () => {
+    // Separate predicate from bodyUsed: a body locked by a live reader cannot
+    // pipe either, and removing the body.locked check throws instead of
+    // returning the response untouched.
     const held = new Response("<p>held</p>", {
       headers: { "content-type": "text/html" },
     });

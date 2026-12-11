@@ -15,6 +15,12 @@ import {
   validateRunId,
 } from "../src/probes/run-identity";
 
+// Builder-owned contract for run identities and probe plans: validation,
+// carrier/event-key derivation, and plan/report check-ID correspondence.
+// (Repeat-execution, CLI preview/apply and redaction acceptance lives in
+// test/internal-action-preview-resume-acceptance.test.ts, which this file
+// must not duplicate.)
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIXED_NOW = () => new Date("2026-10-01T00:00:00.000Z");
 

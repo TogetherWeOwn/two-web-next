@@ -56,6 +56,7 @@ const alertLine = JSON.stringify({
   route: "/join",
 });
 
+// One ordinary 200 fetch trace carrying an error.alert log line.
 const alertTrace = () => ({
   ...fetchTrace(200),
   logs: [{ message: [alertLine], timestamp: t0, level: "error" }],
@@ -79,6 +80,9 @@ type StubFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 function makeWorker(nowStart = t0, upStatus = 503) {
   let now = nowStart;
+  // Outbound fetch double: POST is the ops webhook delivery; anything
+  // else is the /up probe, answered with the configured status. A 200
+  // probe only counts as healthy with the origin marker header.
   const send = vi.fn(async (...args: [string, RequestInit?]) => {
     const [, init] = args;
     if (init?.method === "POST") return new Response(null, { status: 200 });
@@ -134,6 +138,9 @@ function makeWorker(nowStart = t0, upStatus = 503) {
   };
 }
 
+// Builds the env with a scripted aggregator stub and records every path
+// the worker calls on it, in order. `respond` answers each call and must
+// return a fresh Response per call (bodies are single-use).
 function aggregatorEnv(respond: (path: string) => Promise<Response> | Response) {
   const paths: string[] = [];
   const stubFetch: StubFetch = async (url: string) => {
@@ -152,6 +159,8 @@ function aggregatorEnv(respond: (path: string) => Promise<Response> | Response) 
   return { env, paths };
 }
 
+// Malformed spike payloads: parseable JSON on a 200, never emitted by the
+// real aggregator. Each factory returns a fresh payload value.
 const malformedSpikePayloads: [string, () => unknown][] = [
   ["a JSON string", () => "error.spike"],
   ["a JSON number", () => 42],
@@ -163,6 +172,8 @@ const malformedSpikePayloads: [string, () => unknown][] = [
   ["a different event with a script", () => ({ event: "uptime.down", script: "two-web-next" })],
 ];
 
+// Malformed health payloads: parseable JSON on a 200, never emitted by
+// the real aggregator (which answers `null` or `{ downMs: <number> }`).
 const malformedHealthPayloads: [string, () => unknown][] = [
   ["a JSON string", () => "down"],
   ["a JSON number", () => 42],
@@ -182,11 +193,13 @@ describe("acceptance: malformed aggregator spike payloads fall back to local cou
         path === "/observe" ? Response.json(payload()) : Response.json(null),
       );
       await worker.tail(burst(SPIKE_MIN_ERRORS), env);
+      // The whole burst was counted locally, not dropped.
       expect(localCounts()).toEqual({
         requests: SPIKE_MIN_ERRORS,
         errors: SPIKE_MIN_ERRORS,
         crashes: 0,
       });
+      // The existing local threshold pages exactly once from those counts.
       expect(contents()).toHaveLength(1);
       expect(contents()[0]).toMatchObject({
         event: "error.spike",
@@ -208,7 +221,7 @@ describe("acceptance: malformed aggregator spike payloads fall back to local cou
     );
     await worker.tail(burst(3, t0), env);
     expect(localCounts()).toEqual({ requests: 3, errors: 3, crashes: 0 });
-    expect(contents()).toHaveLength(0);
+    expect(contents()).toHaveLength(0); // Below the existing minimum: no page.
     setNow(t0 + 60_000);
     await worker.tail(burst(3, t0 + 60_000), env);
     expect(localCounts()).toEqual({ requests: 6, errors: 6, crashes: 0 });
@@ -232,6 +245,8 @@ describe("acceptance: malformed aggregator health payloads fall back to local he
   it.each(malformedHealthPayloads)(
     "200 with %s records a local health observation and pages after two minutes red",
     async (_name, payload) => {
+      // Slots at :01 and :03 keep the five-minute synthetics out; only
+      // the /up health path runs, and /up is red (503) throughout.
       const start = t0 + 60_000;
       const { worker, health, contents, receipts, setNow } = makeWorker(start);
       const { env } = aggregatorEnv((path) =>
@@ -239,13 +254,15 @@ describe("acceptance: malformed aggregator health payloads fall back to local he
       );
       const first = { cron: "* * * * *", scheduledTime: start, noRetry() {} };
       await worker.scheduled(first, env);
+      // The red probe was observed locally, not swallowed.
       expect(health.snapshot().downSince).toBe(start);
-      expect(contents()).toHaveLength(0);
+      expect(contents()).toHaveLength(0); // First red run: no page yet.
 
       const later = start + 121_000;
       setNow(later);
       const second = { cron: "* * * * *", scheduledTime: later, noRetry() {} };
       await worker.scheduled(second, env);
+      // The existing two-minute local threshold pages exactly once.
       expect(contents()).toHaveLength(1);
       expect(contents()[0]).toMatchObject({ event: "uptime.down", down_seconds: 121 });
       expect(receipts()).toMatchObject([
@@ -396,6 +413,30 @@ describe("acceptance: well-formed aggregator responses are unchanged (controls)"
   });
 });
 
+// ---------------------------------------------------------------------------
+// Non-finite / mistyped aggregator numbers (second slice).
+//
+// `typeof NaN === "number"`, so a shape check that only asks "is it a
+// number" waves NaN, ±Infinity and negative durations through as
+// authoritative: a NaN downMs pages immediately with a garbage
+// down_seconds, and a spike alert with NaN/string counts is delivered
+// byte-for-byte while the local tracker never counts the burst. The
+// desired contract is the same as every other malformed 200 above: the
+// number fields a verdict is built from must be finite, non-negative
+// numbers, otherwise the observation falls back to the local tracker /
+// health tracker and paging is exactly the existing local paging.
+//
+// JSON text cannot carry NaN or ±Infinity (stringify emits null, parse
+// rejects the literals), but the worker consumes the *parsed* value from
+// response.json(). parsedJsonResponse supplies that parsed value
+// directly at the seam the worker actually reads (ok + json()), which is
+// where a malfunctioning aggregator client could surface non-finite
+// numbers. The same-seam finite controls below prove the double itself
+// does not trigger fallback — only the bad values do.
+//
+// Deliberately unpinned: downMs of exactly 0 or a small positive value,
+// an error_rate above 1, and non-integer counts. Only non-finite,
+// negative, and non-number values are pinned as malformed here.
 const parsedJsonResponse = (value: unknown) =>
   ({
     ok: true,
@@ -448,11 +489,15 @@ describe("acceptance: non-finite aggregator spike numbers fall back to local cou
         path === "/observe" ? parsedJsonResponse(payload()) : Response.json(null),
       );
       await worker.tail(burst(SPIKE_MIN_ERRORS), env);
+      // The whole burst was counted locally, not dropped in favour of the
+      // aggregator's garbage alert.
       expect(localCounts()).toEqual({
         requests: SPIKE_MIN_ERRORS,
         errors: SPIKE_MIN_ERRORS,
         crashes: 0,
       });
+      // Exactly one page, built from the local counts: every numeric
+      // field is a finite number, never the aggregator's bad value.
       expect(contents()).toHaveLength(1);
       expect(contents()[0]).toMatchObject({
         event: "error.spike",
@@ -479,7 +524,7 @@ describe("acceptance: non-finite aggregator spike numbers fall back to local cou
     );
     await worker.tail(burst(3, t0), env);
     expect(localCounts()).toEqual({ requests: 3, errors: 3, crashes: 0 });
-    expect(contents()).toHaveLength(0);
+    expect(contents()).toHaveLength(0); // Below the existing minimum: no page.
     setNow(t0 + 60_000);
     await worker.tail(burst(3, t0 + 60_000), env);
     expect(localCounts()).toEqual({ requests: 6, errors: 6, crashes: 0 });
@@ -499,6 +544,8 @@ describe("acceptance: non-finite aggregator downMs falls back to local health", 
       );
       const first = { cron: "* * * * *", scheduledTime: start, noRetry() {} };
       await worker.scheduled(first, env);
+      // The red probe was observed locally; the bad downMs neither paged
+      // immediately nor was swallowed as an authoritative "no page".
       expect(health.snapshot().downSince).toBe(start);
       expect(contents()).toHaveLength(0);
 
@@ -506,6 +553,9 @@ describe("acceptance: non-finite aggregator downMs falls back to local health", 
       setNow(later);
       const second = { cron: "* * * * *", scheduledTime: later, noRetry() {} };
       await worker.scheduled(second, env);
+      // The existing two-minute local threshold pages exactly once, with
+      // the local down duration — never a NaN, infinite, or negative
+      // down_seconds derived from the aggregator value.
       expect(contents()).toHaveLength(1);
       expect(contents()[0]).toMatchObject({ event: "uptime.down", down_seconds: 121 });
       expect(receipts()).toMatchObject([

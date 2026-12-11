@@ -43,6 +43,8 @@ import {
 
 const TOOL = "internal-action-smoke";
 
+// `--json` decides error rendering too, so it is pre-scanned before parsing:
+// even a run the parser refuses must still render its error as JSON.
 const wantsJson = process.argv.slice(2).includes("--json");
 const fail = (code, message) => {
   if (wantsJson) emitJson(errorDoc({ tool: TOOL, errorCode: code, message }));
@@ -77,6 +79,8 @@ try {
   fail(ERROR_CODES.INVALID_TARGET, e instanceof Error ? e.message : String(e));
 }
 
+// The effective event key: supplied, or generated — stably per run identity
+// so a repeated apply of the same plan reuses the same key.
 const eventKey = announcementOnly
   ? undefined
   : (args.eventKey ??
@@ -137,6 +141,7 @@ const bot = createBotClient({
   url,
   secret: process.env.BOT_SHARED_SECRET,
   keyId: process.env.BOT_KEY_ID,
+  // --json owns stdout: transport diagnostics go to stderr.
   stderrDiagnostics: wantsJson,
 });
 try {
@@ -149,6 +154,7 @@ let report;
 try {
   report = await runBotSmoke(bot, probeArgs);
 } catch (e) {
+  // Misconfiguration (including the production refusal) is exit 2, not a failed check.
   if (e instanceof BotTerminalError) {
     fail(ERROR_CODES.INVALID_ARGUMENTS, e.message);
   }

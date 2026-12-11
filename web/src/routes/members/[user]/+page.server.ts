@@ -39,6 +39,7 @@ export const load: PageServerLoad = async ({ locals, params, url, cookies, setHe
     },
     { store: await storeFor(), stats: (id) => statsFor(id), sessionSecret, overlapSelfStats },
   );
+  // redirect()/error() never return: after these guards the outcome is ok.
   if (outcome.kind === "redirect") {
     if (outcome.intendedCookie) {
       // Decode once: SvelteKit's cookies API encodes the signed value again.
@@ -73,6 +74,8 @@ export const actions = {
   default: async ({ request, locals }) => {
     const result = await writeKitProfile(request, env, locals.requestId);
     if (result instanceof Response) {
+      // Actions cannot return a raw response. The hook sends this exact wire
+      // response after Kit skips the GET loads, including on auth refusals.
       locals.profileWriteResponse = result;
       redirect(303, result.headers.get("location") ?? "/profile");
     }

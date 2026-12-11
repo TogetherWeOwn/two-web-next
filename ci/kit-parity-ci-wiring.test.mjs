@@ -324,6 +324,8 @@ test("the Playwright loader links the parity config before the runner guard refu
   const env = { ...process.env };
   delete env.GITHUB_ACTIONS;
   delete env.RUNNER_OS;
+  // --list never starts a server or browser. The real isolation guard must
+  // reject this off-runner invocation, but module linking must succeed first.
   const result = spawnSync(
     process.execPath,
     [
@@ -473,6 +475,7 @@ for (const [arrival, timely] of [
 
     clock = arrival;
     const second = wait("pair", false);
+    // The partner arrives before the first poll resumes, but not always in time.
     clock = 10_010;
     resume();
 
@@ -503,6 +506,7 @@ test("Kit snapshot updates are pinned and generated Kit baselines fail the CI gu
     "utf8",
   );
   assert.match(config, /^  updateSnapshots: "missing",$/m);
+  // A missing template would send new images outside the workflow's checked directory.
   assert.ok(
     config.includes('snapshotPathTemplate: "{testDir}/../visual/__screenshots-kit__/{arg}{ext}"'),
   );
@@ -639,6 +643,11 @@ test("the ranked RSVP uses only the disposable database and cleans up its own ro
 });
 
 test("the ranked RSVP is established before the first cache-settling /events GET", () => {
+  // The cross-target events-calendar comparison races the documented
+  // isolate-local anon-cache convergence window (src/events/anon-cache.ts:
+  // other isolates converge only on expiry, 60 s on /events) unless every
+  // settled guest entry already carries the ranked count. Seed it before
+  // either isolate settles an entry; the DB fixture does not retire caches.
   const spec = readFileSync(new URL("../e2e/kit-parity/parity.spec.ts", import.meta.url), "utf8");
   const setup = spec.match(
     /test\.beforeAll\(async \(\{ playwright \}\) => \{([\s\S]*?)\n\}\);/,

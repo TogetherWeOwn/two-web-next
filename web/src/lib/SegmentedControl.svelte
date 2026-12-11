@@ -1,4 +1,5 @@
 <script lang="ts">
+// The consuming document supplies the styles, including without JS.
 let {
   label,
   items,

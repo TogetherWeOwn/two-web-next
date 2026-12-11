@@ -27,6 +27,7 @@ export function requestApp(
   env: Env,
   ...target: FetchTarget
 ): Promise<Response> {
+  // Do not clone caller-owned streams when no init overrides are supplied.
   const url =
     typeof input === "string" && input.startsWith("/") ? new URL(input, env.APP_URL) : input;
   const request = url instanceof Request && !init ? url : new Request(url, init);
@@ -38,6 +39,7 @@ const fixtureContext = {
   passThroughOnException: () => {},
 } as unknown as ExecutionContext;
 
+// Preserve the fixture origin for relative paths and explicit host probes as written.
 export function fetchAppPath(path: string, init: RequestInit | undefined, env: Env) {
   const url = path.startsWith("/") ? new URL(path, env.APP_URL) : path;
   return fetchApp(new Request(url, init), env, fixtureContext);

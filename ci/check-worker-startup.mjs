@@ -128,6 +128,7 @@ export function summarizeProfile(profile) {
       throw new Error(
         `Invalid CPU profile sample: timestamp outside profile window at sample ${i}`,
       );
+    // The raw adjacent step retains reversals even when absolute timestamps round to a tie.
     if (delta < 0) {
       const reversalUs = -delta;
       if (reversalUs > 1000)
@@ -165,6 +166,7 @@ export function summarizeProfile(profile) {
     idleMs: idleUs / 1000,
     gcMs: gcUs / 1000,
     windowMs: windowUs / 1000,
+    // The sorted horizon includes a reversed raw tail; only time beyond it is unsampled.
     unsampledMs: Math.max(0, windowUs - attributedUs) / 1000,
     samples: profile.samples.length,
     reversals,
@@ -240,7 +242,10 @@ export function validateEvidence(evidence, expected, profiles, budget) {
   return status;
 }
 
+// Cancellation is sticky: a caller cannot catch it and accept a later profile.
 let cancelled = false;
+// Kill the whole owned process group on cancellation/timeout/output overflow.
+// Child output is bounded in memory, not published: build tools may print bindings.
 export function runCommand(
   command,
   args,
@@ -249,6 +254,7 @@ export function runCommand(
   return new Promise((resolvePromise, reject) => {
     requireValue(!cancelled, "Startup measurement cancelled");
     const env = { ...process.env };
+    // A version/hash is meaningless if inherited overrides execute another runtime.
     for (const key of Object.keys(env)) {
       if (
         /^(MINIFLARE_|WORKERD_|WRANGLER_)/.test(key) ||
@@ -288,6 +294,7 @@ export function runCommand(
           return;
         }
       }
+      // Do not depend indefinitely on pipe-close/reaping after SIGKILL.
       cleanupTimer ??= setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();
@@ -605,6 +612,7 @@ async function main() {
       console.error(`::warning::${METRIC} >=400 ms (local diagnostic only)`);
     process.exitCode = evidence.status === "fail" ? 1 : 0;
   } catch (error) {
+    // Do not publish child output, arbitrary exception text, env or binding values.
     const failure = {
       version: 1,
       metric: METRIC,

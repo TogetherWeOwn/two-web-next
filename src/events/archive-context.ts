@@ -1,3 +1,4 @@
+// Browse context is navigation only: no redirect, auth grant or persistent state.
 import { exceedsCodePointLimit } from "../http/length-limit";
 import type { ArchiveContext } from "./attendee-paths";
 import { normalizePastPage } from "./past-page";
@@ -7,6 +8,7 @@ export function archiveContext(search: string): ArchiveContext | null {
   // URLSearchParams repairs malformed percent/UTF-8 input. Refuse it instead
   // of returning the viewer to a silently different search.
   try {
+    // Consume the result so production tree-shaking retains the throwing check.
     if (!decodeURIComponent(search)) return null;
   } catch {
     return null;

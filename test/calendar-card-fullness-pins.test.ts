@@ -1,3 +1,11 @@
+// Calendar card fullness pins (owned): the real CalCard rendered directly
+// with crafted rows. Local fixtures only, no database. The scheduled
+// availability line reads seat occupancy, so an open capped card shows the
+// occupancy-derived remaining count while the Full marker node stays
+// full-only; these pins close the mutant that drops the >= comparison from
+// the card verdict or derives the remaining count from the named count.
+// The end-date pins extract the second <time> element's inner text so its
+// machine-readable datetime attribute cannot satisfy a visible-label pin.
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import { CalCard } from "../src/events/pages-calendar-card";
@@ -16,6 +24,7 @@ function cardRow(
     id: 1,
     icsSequence: 1n,
     eventKey: "game-night-1",
+    // The title must not contain "Full": negative marker pins assert on it.
     title: "Game night",
     game: null,
     description: null,
@@ -114,6 +123,9 @@ describe("calendar card fullness pins", () => {
   });
 
   it("marks a full card from occupancy even when the named count has room", () => {
+    // Control for the negative above: the same renderer and row shape carry
+    // the marker when occupancy reaches capacity, so the open-card absence
+    // is a verdict, not a missing node.
     const html = render(cardRow({ goingCount: 1, goingOccupancy: 2, capacity: 2 }));
     expect(html).toContain("1 of 2 going");
     expect(html).toContain('data-testid="event-spots-left"');
@@ -121,6 +133,10 @@ describe("calendar card fullness pins", () => {
   });
 });
 
+// Visible end-date pins: inner text of the second <time> element only, so a
+// datetime attribute can never satisfy a visible-label assertion. The card
+// renders the end label as plain text (no nested markup), so the helper
+// asserts that directly instead of stripping tags.
 function endTimeText(html: string): string {
   const bodies = [...html.matchAll(/<time\b[^>]*>([\s\S]*?)<\/time>/g)].map((match) => match[1]!);
   expect(bodies, "card renders a start and an end time").toHaveLength(2);

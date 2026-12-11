@@ -1,3 +1,5 @@
+// Run from the repo root with node --import tsx ci/fixtures/kit-static-text-local.mjs.
+// The hosted fixture additionally exercises Kit's actual route matching and Worker adapter.
 import assert from "node:assert/strict";
 import app from "../../src/index.tsx";
 import { observeHttpRequest } from "../../src/http/request-observation.ts";

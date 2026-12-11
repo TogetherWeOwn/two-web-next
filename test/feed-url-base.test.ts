@@ -1,3 +1,7 @@
+// TOG-11225: APP_URL is an unconstrained binding; a configured trailing slash
+// must produce the same feed URLs as the bare origin — never a doubled `//`
+// pathname. seo.ts already normalizes this edge for canonicals/sitemap/robots;
+// these tests pin the same contract on the calendar/RSS builders.
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import { eventIcs, eventsIcsCollection, eventsRss, feedUrl, webcalUrl } from "../src/events/feeds";

@@ -140,6 +140,8 @@ describe("counts cache invocation lifetime in workerd", () => {
       }
       await Promise.all(replies);
       const settled = await stats();
+      // At most seven cold arrivals fit before the first 1000 ms completion;
+      // the remaining visitors reuse it despite other fills still being pending.
       expect(settled.queries - before.queries).toBeGreaterThan(2);
       expect(settled.queries - before.queries).toBeLessThanOrEqual(14);
       expect(settled.ends - before.ends).toBe(settled.queries - before.queries);
@@ -171,7 +173,7 @@ describe("counts cache invocation lifetime in workerd", () => {
     const before = (await owner.json()) as { queries: number; ends: number };
 
     const following = await request("/counts?mode=hung");
-    expect(following.status).toBe(200);
+    expect(following.status).toBe(200); // Reader's 2 s deadline, before the 2.5 s diagnostic guard.
     const degraded = { memberCount: null, onlineCount: null, ranks: [] };
     expect(await following.json()).toEqual({
       counts: degraded,

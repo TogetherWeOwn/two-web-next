@@ -85,6 +85,8 @@ function inlineCss(html: string): string {
 
 describe("homepage mobile LCP acceptance", () => {
   it("pins the 2000 ms mobile LCP budget: the budget stays, the page gets faster", () => {
+    // Anti-loosening pin: clearing the incident by raising maxNumericValue
+    // (or weakening the aggregation) fails here instead of shipping.
     expect(lighthouserc.assert.assertions["largest-contentful-paint"]).toEqual([
       "warn",
       { maxNumericValue: 2000, aggregationMethod: "median" },
@@ -125,6 +127,7 @@ describe("homepage mobile LCP acceptance", () => {
   it("retains the Mona Sans Fallback swap chain for delayed font swaps", async () => {
     const { html } = await homepageHtml();
     const css = inlineCss(html);
+    // Served CSS is generated and minified: allow whitespace and optional quotes.
     expect(css).toMatch(/@font-face\s*\{\s*font-family:\s*["']?Mona Sans Fallback["']?\s*;/);
     expect(css).toMatch(/size-adjust:\s*103\.33%/);
     expect(css).toMatch(/ascent-override:\s*105\.49%/);
@@ -139,6 +142,8 @@ describe("homepage mobile LCP acceptance", () => {
     const { html } = await homepageHtml();
     for (const match of html.matchAll(/<img\b[^>]*>/g)) {
       const img = match[0];
+      // The header logo is above the fold; fixture featured rows carry no
+      // image, but any featured image must stay lazy/async/sized.
       if (img.includes('class="featured-image"')) {
         expect(img).toContain('loading="lazy"');
         expect(img).toContain('decoding="async"');
@@ -150,12 +155,21 @@ describe("homepage mobile LCP acceptance", () => {
   });
 
   it("serves a single variable display face: no static second-weight fetch on the funnel top", async () => {
+    // The retired static Display 500 face (display-latin-500.woff2) was
+    // discovered late via CSS instead of the preload. One variable Mona Sans
+    // face (wght 200-900) covers every weight from the single preload, so no
+    // static second face may return: one critical font fetch instead of two.
     const { html } = await homepageHtml();
     expect(inlineCss(html)).not.toContain("display-latin-500");
     expect(inlineCss(html)).toContain("mona-sans-latin-wght.woff2");
   });
 
   it("sets no exact 500 weight on the homepage", async () => {
+    // Companion to the face test: the variable face covers 200-900 from the
+    // single preload, so an exact-weight declaration cannot summon a second
+    // fetch — but it would signal a static-face regression or synthesized
+    // rendering. The semicolon scopes this to exact-weight declarations: the
+    // variable range face (`font-weight: 200 900;`) still passes.
     const { html } = await homepageHtml();
     expect(inlineCss(html)).not.toContain("font-weight: 500;");
   });

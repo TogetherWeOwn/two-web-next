@@ -26,6 +26,7 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function dataField(value: unknown, key: string): unknown {
   try {
+    // Sample only own data: observation must not execute input accessors.
     return record(value) ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
   } catch {
     return undefined;
@@ -56,6 +57,7 @@ export function refusalRetryCode(answer: unknown): SyncRetryCode {
 const count = (value: unknown, minimum: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 
+/** The only projection logs/alerts may spread: no input object or provider string survives. */
 export function projectSyncRetryDiagnostic(value: unknown): Partial<SyncRetryDiagnostic> {
   if (!record(value)) return {};
   const retryClass = dataField(value, "sync_retry_class");
@@ -86,6 +88,7 @@ function timestamp(value: unknown): number {
   }
 }
 
+/** Claim count is not an HTTP-send count; mirroredAt is the snapshot time, not dispatch time. */
 export function syncRetryDiagnostic(
   retryClass: "BotFailure" | "BotTransportError",
   code: unknown,

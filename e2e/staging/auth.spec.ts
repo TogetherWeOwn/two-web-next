@@ -15,11 +15,18 @@ import { loginQaIdentities } from "./qa-login";
 // ci/scrub-qa-token.py remains the backstop.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
+// Fresh sessions per file: event pages rotate the bearer on read, so a stored
+// token is single-use across files. Member + moderator: two logins — the
+// moderator journey reads this file's own moderator session, so it stays
+// order-independent.
 test.beforeAll(async () => {
+  // Hook timeout: the config's 30s covers the logins themselves; their
+  // bounded 429 waits get their own budget (qa-login-retry.mjs), two logins.
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(2));
   await loginQaIdentities();
 });
 
+// Storage-state identities land on their pages; negative QA cases answer 404.
 test("staging QA member session opens the member profile", async ({ page }) => {
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: "QA Member", exact: true })).toBeVisible();
@@ -36,6 +43,14 @@ test("staging QA moderator session opens the admin event list", async ({ browser
   }
 });
 
+// A negative probe shares the `qa-login` throttle budget (10/min per runner
+// IP) with every per-file QA login in the run, and the throttle runs before
+// the token/identity check — so a probe can answer 429 when the run's burst
+// lands in one window. A 429 names the budget, not the verdict: honor
+// Retry-After into a fresh window and re-probe, then assert the authoritative
+// 404. Bounded like the login retry (qa-login-retry.mjs). Fetch presents no
+// session cookies, so the probes stay unauthenticated by construction, and
+// fetchTokenRequest keeps any transport error reason-only.
 async function probeQaStatus(
   label: string,
   token: string,
@@ -65,6 +80,9 @@ async function probeQaStatus(
 
 test.describe("negative QA cases", () => {
   test("staging QA rejects a bad token and an unknown identity with 404", async () => {
+    // The config's 30s covers the probes themselves; the bounded 429 retries
+    // get their own budget: qaLoginRetryBudgetMs(2) prices two probes, each
+    // with up to QA_LOGIN_MAX_ATTEMPTS - 1 capped waits.
     test.setTimeout(30_000 + qaLoginRetryBudgetMs(2));
     const origin = stagingOrigin;
     const bad = await probeQaStatus(

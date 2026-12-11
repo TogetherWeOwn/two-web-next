@@ -56,6 +56,8 @@ describe("Kit events-list page contract", () => {
   });
 
   it("ships no island script, so the page works with JavaScript disabled", () => {
+    // Served /islands/*.js scripts only: the goingCountText source import is
+    // a pure helper bundled into SSR output, never a browser script tag.
     expect(source).not.toMatch(/\/islands\/[a-z0-9-]+\.js/);
     expect(source).not.toMatch(/<script src=/);
     expect(source).not.toMatch(/on:[a-z]+=/);

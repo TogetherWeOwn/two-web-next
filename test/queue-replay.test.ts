@@ -68,6 +68,7 @@ function memoryLock(): UniqueLock {
   };
 }
 
+// Offline: key parsing and per-row reconciliation need no database.
 describe("sync-event replay key and reconciliation", () => {
   it("recovers the event key only from a sync-event row key", () => {
     expect(eventKeyFromFailedJob({ kind: "sync-event", key: "sync-event:e1" })).toBe("e1");
@@ -101,6 +102,8 @@ describe("sync-event replay key and reconciliation", () => {
   });
 
   it("keeps a definitively refused revision instead of discarding it", async () => {
+    // `needsSync === false` covers both clean and refused revisions; the
+    // `failed` snapshot (e.g. BotTerminalError → failSync) must keep the row.
     const events = stubStore({
       needsSync: async () => false,
       pendingSync: async () => null,
@@ -116,6 +119,8 @@ describe("sync-event replay key and reconciliation", () => {
   });
 
   it("keeps a surviving pending request on a clean source instead of discarding it", async () => {
+    // An exhausted/unsettled pending request on an event since closed to
+    // `past` still reports `needsSync === false`; the dead row must be kept.
     const events = stubStore({
       needsSync: async () => false,
       pendingSync: async () => pendingAttempt(),
@@ -210,6 +215,9 @@ describe.skipIf(!process.env.DATABASE_URL)("sync-event replay ledger transitions
         sent.push(body);
       },
     };
+    // The helper wraps the raw binding with `trackingQueue` itself, so the
+    // live message always records a `queue_jobs` row even though the caller
+    // passes an untracked binding.
     await replayFailedSyncEvent(rawQueue, pgQueueLedger(sql), memoryLock(), disposition.eventKey);
 
     expect(sent).toHaveLength(1);
@@ -217,9 +225,11 @@ describe.skipIf(!process.env.DATABASE_URL)("sync-event replay ledger transitions
       (r) => r as { job_id: unknown; kind: string; key: string },
     );
     expect(live).toHaveLength(1);
+    // Fresh identity: the live row is not the dead row resurrected.
     expect(String(live[0]!.job_id)).not.toBe(failedId);
     expect(live[0]!.kind).toBe("sync-event");
     expect(live[0]!.key).toBe("sync-event:e9");
+    // The dead letter stays as evidence until a confirmed recovery discards it.
     expect((await listFailedJobs(sql)).map((r) => r.jobId)).toEqual([failedId]);
   });
 
@@ -257,6 +267,10 @@ describe.skipIf(!process.env.DATABASE_URL)("sync-event replay ledger transitions
   });
 });
 
+// Real-store proof for the unsafe-discard fix: a `BotTerminalError` row that
+// the real `pgEventStore` reports as clean (`needsSync === false`) still
+// carries a `failed` snapshot for the current revision, so reconciliation
+// must keep — never discard — the dead letter.
 describe.skipIf(!process.env.DATABASE_URL)(
   "sync-event replay refusal keeps the dead letter",
   () => {
@@ -331,12 +345,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
       );
 
+      // The terminal failure settled a `failed` snapshot and a dead letter.
       expect(await events.needsSync(eventKey)).toBe(false);
       expect(await events.hasFailedSync?.(eventKey)).toBe(true);
       expect(await events.pendingSync(eventKey)).toBeNull();
       const dead = (await listFailedJobs(sql)).find((r) => r.key === `sync-event:${eventKey}`);
       expect(dead?.reason).toMatch(/terminal/i);
 
+      // Reconciliation must keep the only ledger evidence of the refused event.
       const disposition = await reconcileFailedJob(events as ReconcileStore, dead!);
       expect(disposition).toMatchObject({ action: "keep", eventKey });
       if (disposition.action === "keep") expect(disposition.reason).toMatch(/definitive refusal/);

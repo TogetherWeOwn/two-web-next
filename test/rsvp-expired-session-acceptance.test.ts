@@ -36,6 +36,7 @@ function fixture() {
     DISCORD_GUILD_ID: "326474832151838730",
     DISCORD_BOT_TOKEN: "fixture-bot",
     DISCORD_INVITE_URL: "https://discord.gg/fixture",
+    // Any attempt to read or mutate event/throttle rows fails before a driver exists.
     ADMIN_DB: new Proxy(
       {},
       {
@@ -72,6 +73,7 @@ function fixture() {
         expiresAt: new Date(0),
       });
     }
+    // A well-formed signed token with no row also represents a dead bearer.
     return sign(token);
   }
   return { env, effects, cookie };

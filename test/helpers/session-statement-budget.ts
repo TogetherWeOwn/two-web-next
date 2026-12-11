@@ -74,6 +74,7 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       const request = new Request(`https://next.example.test${path}`, { headers: { cookie } });
       return { request, url: new URL(request.url), route: { id: path }, locals: {} };
     };
+    // Counts store acquisitions, so a reader that opens its own store fails.
     let acquisitions = 0;
     const env = Object.defineProperty({ ...ENV }, "SESSION_STORE", {
       get: () => {
@@ -92,6 +93,7 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       });
       await sql`update web_sessions set roles_checked_at = now() - interval '1 hour'`;
       expect(sessionReadFacts((await store.get(tokenHash))!, tokenHash)?.roleRecheckDue).toBe(true);
+      // Facts belong to the token that was read.
       expect(sessionReadFacts(row!, "other")).toBeNull();
     });
 
@@ -159,6 +161,7 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       expect(acquisitions).toBe(1);
     });
 
+    // Drops the 1033 column for one read, then restores it.
     it("still reads a session on a schema without roles_checked_at, with no facts", async () => {
       await sql.unsafe("alter table web_sessions drop column roles_checked_at");
       try {

@@ -15,6 +15,11 @@ import { testDatabaseUrl } from "./helpers/member-data-db";
 
 export const REDISPATCH_DB_PREFIX = "two_web_next_tog";
 
+// Per-invocation fixture target: pid + millisecond timestamp + random digits,
+// digits-only so the disposable-database guard keeps passing
+// (`two_web_next_tog[0-9]+` on agent-testdb). Two concurrent verification
+// processes never share a pid/timestamp/random triple, so they never share a
+// target, even though they derive it from different ambient DATABASE_URLs.
 export function buildRedispatchDbName({
   pid,
   nowMs,
@@ -33,10 +38,17 @@ export function isOwnedRedispatchDbName(name: string): boolean {
   return /^two_web_next_tog[0-9]+$/.test(name);
 }
 
+// Teardown rule, kept as a pure predicate so the regression below proves the
+// shipped path: drop only the exact database this invocation created, never a
+// foreign or unproven one.
 export function shouldDropRedispatchDb(target: string, created: string | null): boolean {
   return created !== null && target === created && isOwnedRedispatchDbName(target);
 }
 
+// Fixture lifecycle, extracted so the driver-free regression below pins the
+// shipped wiring instead of only the pure predicates above. The fake-admin
+// tests drive these directly: any mutation that restores drop-and-recreate,
+// drops on the refusal path, or skips the ambient guard fails them.
 type RedispatchAdmin = Pick<postgres.Sql, "unsafe">;
 
 export async function provisionRedispatchDb(
@@ -57,6 +69,9 @@ export async function provisionRedispatchDb(
     [name],
   )) as unknown as { owner: string }[];
   if (rows[0]?.owner) {
+    // Another invocation (or a previous crashed run) owns this name. Refuse
+    // instead of dropping an unproven database; with per-invocation names
+    // a collision here means our entropy repeated, not a stale fixture.
     throw new Error(`refusing to reuse existing database "${name}"`);
   }
   await admin.unsafe(`CREATE DATABASE "${name}"`);
@@ -102,6 +117,7 @@ function baseEnv(queueSend: (body: QueueMessage) => void): Env {
     DATABASE_URL: testDbUrl(),
     QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
     QUEUE_RECONCILE_OPERATOR_ID: operator,
+    // The transport receipt is irrelevant here; the suite counts deliveries.
     SYNC_EVENT_QUEUE: {
       send: queueSend as unknown as NonNullable<Env["SYNC_EVENT_QUEUE"]>["send"],
     },
@@ -285,12 +301,15 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
       event: "dispatch",
     });
     expect(JSON.stringify(receipts[0])).not.toContain("private transport diagnostics");
+    // Receipts count attempts: the dispatch outcome lives in the response,
+    // and the trail stays append-only. Real dispatches are the live rows.
     expect(
       (receipts[0] as { properties: { outcome: { after: string } } }).properties.outcome,
     ).toEqual({
       before: null,
       after: "attempted",
     });
+    // The advice is unchanged: the row stays until a confirmed recovery discards it.
     const preview = await previewAdvice(failureId);
     expect(preview.status).toBe(200);
     expect(preview.body).toMatchObject({ disposition: { action: "replay" } });
@@ -309,10 +328,14 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
     expect(live).toHaveLength(1);
+    // One receipt per attempt: the deduped report reuses its own attempt's
+    // receipt instead of borrowing the in-flight dispatch's.
     expect(receipts).toHaveLength(2);
     const outcomes = (receipts as unknown as { properties: { outcome: { after: string } } }[]).map(
       (r) => r.properties.outcome.after,
     );
+    // Both attempts share the attempt outcome; only the responses tell the
+    // dispatch apart from the deduped report.
     expect(outcomes).toEqual(["attempted", "attempted"]);
   });
 
@@ -338,6 +361,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
     expect(live).toHaveLength(0);
+    // The refusal carries the preview advice, so it carries a receipt.
     expect(receipts).toHaveLength(1);
     expect(
       (receipts[0] as { properties: { outcome: { after: string } } }).properties.outcome.after,
@@ -358,6 +382,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
     expect(live).toHaveLength(0);
+    // The refusal carries the preview advice, so it carries a receipt.
     expect(receipts).toHaveLength(1);
     expect(
       (receipts[0] as { properties: { outcome: { after: string } } }).properties.outcome.after,
@@ -384,7 +409,9 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
+    // The ledger compensation removes the un-sent row: no phantom backlog.
     expect(live).toHaveLength(0);
+    // The receipt is written before the queue send, so the 503 keeps it.
     expect(receipts).toHaveLength(1);
     expect(
       (receipts[0] as { properties: { outcome: { after: string } } }).properties.outcome.after,
@@ -405,6 +432,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     expect(sent).toHaveLength(0);
     const { dead, receipts } = await state(failureId);
     expect(dead).toBeDefined();
+    // The refusal carries the preview advice, so it carries a receipt.
     expect(receipts).toHaveLength(1);
     expect(
       (receipts[0] as { properties: { outcome: { after: string } } }).properties.outcome.after,
@@ -412,6 +440,9 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   });
 });
 
+// Deterministic, driver-free regression for the full-suite collision: two
+// verification processes used different ambient DATABASE_URLs but derived the
+// same fixed target and forcibly recreated/dropped it. No DATABASE_URL needed.
 describe("redispatch fixture database isolation", () => {
   it("two concurrent invocations target different guard-compliant databases", () => {
     const first = buildRedispatchDbName({ pid: 100, nowMs: 1760000000000, rand: 1 });
@@ -423,9 +454,14 @@ describe("redispatch fixture database isolation", () => {
         testDatabaseUrl(`postgres://agent_test@agent-testdb:5432/${name}`, {}),
       ).not.toThrow();
     }
+    // The live invocation's own target is itself owned and guard-compliant.
     expect(isOwnedRedispatchDbName(DB_NAME)).toBe(true);
   });
 
+  // Fake admin whose unsafe() records every statement instead of connecting.
+  // Drives provisionRedispatchDb/teardownRedispatchDb directly, so the shipped
+  // wiring (refuse instead of drop, drop only what this invocation created,
+  // ambient guard before any query) is pinned, not just the pure predicates.
   function fakeAdmin(ownerRows: { owner: string }[]) {
     const statements: { query: string; params?: unknown[] }[] = [];
     const admin = {
@@ -439,6 +475,11 @@ describe("redispatch fixture database isolation", () => {
   }
 
   function fakeAmbient(): string {
+    // Fixed literal, never the ambient env: `??` does not fall back for an
+    // empty DATABASE_URL, which the repo treats as a supported no-DB state
+    // (global guard skips empty values and DB suites skip). The literal
+    // passes the guard's agentTest branch in every runner env, including CI.
+    // Never connects; only validated, never opened.
     return "postgres://agent_test@agent-testdb:5432/postgres";
   }
 

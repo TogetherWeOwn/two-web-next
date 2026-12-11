@@ -1,3 +1,4 @@
+// W15 fixtures: synthetic identities only, on the isolated member-data-db fixture.
 import { serializeSigned } from "hono/utils/cookie";
 import { events, rsvps } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";

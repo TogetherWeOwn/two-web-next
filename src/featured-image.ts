@@ -9,6 +9,8 @@ import { hasUrlUserinfo, isFeaturedImageUrl } from "./image-policy";
 // featuredImageSrc closes that gap: same-site absolute URLs render as
 // path-only src, so 'self' matches wherever the page is served.
 export function featuredImageAllowed(raw: string, appUrl: string, imageHosts?: string): boolean {
+  // Same userinfo leak as validation: new URL() drops an empty username, so
+  // inspect the authority text before parsing (relative paths are unaffected).
   if (hasUrlUserinfo(raw)) return false;
   try {
     const image = new URL(raw, appUrl);
@@ -24,6 +26,7 @@ export function featuredImageAllowed(raw: string, appUrl: string, imageHosts?: s
   }
 }
 
+/** Render src for an allowed image: same-site absolute URLs become path-only. */
 export function featuredImageSrc(raw: string, appUrl: string, imageHosts?: string): string | null {
   if (!featuredImageAllowed(raw, appUrl, imageHosts)) return null;
   try {

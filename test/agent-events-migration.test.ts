@@ -17,8 +17,10 @@ if (migrationIndex < 1) throw new Error("Canonical migration 1019 is missing fro
 const migrations = readMigrationFiles({ migrationsFolder });
 const migration1019 = migrations[migrationIndex]!;
 
+// This fixture deliberately stops before 1019; createMemberDataFixture already
+// applies it. Keep all scratch DDL and cleanup local to this test file.
 async function createMigrationFixture(raw: string) {
-  const url = testDatabaseUrl(raw);
+  const url = testDatabaseUrl(raw); // Guard before constructing either driver.
   const schemaName = `agent_migration_${randomUUID().replaceAll("-", "")}`;
   const options = {
     max: 1,
@@ -31,6 +33,7 @@ async function createMigrationFixture(raw: string) {
   const admin = postgres(url.href, options);
   const client = postgres(url.href, {
     ...options,
+    // No public fallback. A non-UTC session catches session-dependent conversion.
     connection: { search_path: schemaName, timezone: "Asia/Tokyo" },
   });
   let created = false;
@@ -51,6 +54,8 @@ async function createMigrationFixture(raw: string) {
   const apply = async (sql: postgres.TransactionSql, statements: string[]) => {
     for (const statement of statements) {
       if (statement.trim()) {
+        // Canonical legacy FKs explicitly qualify public; redirect only those
+        // references to the schema we just created, as the safety helper does.
         await sql.unsafe(
           statement
             .replaceAll('"public".', `"${schemaName}".`)
@@ -175,6 +180,7 @@ async function seed(sql: postgres.Sql) {
       VALUES (${event.grant_id}, ${`fixture-replay-${index}`}, ${"a".repeat(64)}, 201,
         ${sql.json(replayBody)}, ${event.event_key}, ${event.created_at}, ${event.updated_at})`;
   }
+  // Include a denial with no grant/event and nullable legacy timestamps.
   await sql`INSERT INTO agent_event_audits (operation, request_id, result, reason_code, created_at)
     VALUES ('read', 'fixture-denied-request', 'denied', 'unauthenticated', '2026-01-01T00:00:00Z')`;
   await sql`INSERT INTO events
@@ -196,6 +202,8 @@ const evidenceTables = [
   "activity_log",
 ];
 async function snapshot(sql: postgres.Sql, table: string) {
+  // Table names are fixture-owned constants, never external input. JSON retains
+  // every column (including nullable evidence and timestamp precision).
   const key = table === "events" || table === "agent_events" ? "event_key" : "id";
   const rows = await sql.unsafe<{ row: Record<string, unknown> }[]>(
     `SELECT to_jsonb(t) AS row FROM "${table}" t ORDER BY "${key}"`,
@@ -232,6 +240,8 @@ it("appends the shared migration after the audit-immutability migration with a l
   }[];
   const previous = entries[migrationIndex - 1]!;
   const shared = entries[migrationIndex]!;
+  // Appended after 1018 (above every applied ledger `when`), never into an
+  // older gap. Later migrations (e.g. 1020_event-sync-revisions) may follow.
   expect(previous.tag).toBe("1018_audit-immutability");
   expect(migrationIndex).toBeLessThan(entries.length);
   expect(shared.idx).toBe(previous.idx + 1);
@@ -338,6 +348,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
           updated_at: new Date(event.updated_at),
         })),
       );
+      // 1020's sync_revision/synced_revision, 1031's accessibility notes, and
+      // 1032's public host/join columns ride along with 1019 in this fixture's
+      // migrate(); they only add, so exclude them like 1019's own columns when
+      // proving human rows are untouched.
       const humanRows = await sql<{ row: Record<string, unknown> }[]>`SELECT
       to_jsonb(e) - 'agent_grant_id' - 'proof_marker' - 'agent_version' - 'sync_revision' - 'synced_revision' - 'accessibility_notes' - 'organizer_name' - 'join_url' - 'join_instructions' AS row
       FROM events e WHERE agent_grant_id IS NULL ORDER BY event_key`;
@@ -375,6 +389,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         stagingGuildId: "fixture-guild",
       };
       await sql`UPDATE agent_event_grants SET verifier_hash = ${await sha256Hex(credential)} WHERE id = ${first.grant_id}`;
+      // Both endpoints are in the repeated hour. PostgreSQL migration chooses
+      // standard time, unlike the fresh-input resolver's first occurrence.
       await sql`UPDATE agent_events SET timezone = 'Europe/London',
       starts_at = '2026-10-25 01:10', ends_at = '2026-10-25 01:50' WHERE event_key = ${first.event_key}`;
       await fixture.migrate();
@@ -404,6 +420,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         (await call("update", { version: 1, fields: { ...event, title: "Title only" } })).status,
       ).toBe(200);
       expect(await snapshotTimes()).toEqual(original);
+      // A changed end before the preserved second-fold start cannot resolve.
+      // (TOG-11669: changed fold walls take the second/GMT occurrence, so the
+      // old 01:20 probe is now a valid 01:20Z end; 01:05Z still precedes 01:10Z.)
       const invalid = await call("update", {
         version: 2,
         fields: { ...event, ends_at: "2026-10-25 01:05" },
@@ -411,16 +430,20 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(invalid.status).toBe(422);
       expect(invalid.body.errors).toHaveProperty("ends_at");
       expect(await snapshotTimes()).toEqual(original);
+      // A changed end takes the second occurrence; the unchanged start stays exact.
       expect(
         (await call("update", { version: 2, fields: { ...event, ends_at: "2026-10-25 01:20" } }))
           .status,
       ).toBe(200);
       expect(await snapshotTimes()).toEqual([original[0], "2026-10-25T01:20:00.000Z"]);
+      // A changed start takes the second occurrence; the sent end (the original
+      // read's 01:50, unchanged here) keeps its exact instant.
       expect(
         (await call("update", { version: 3, fields: { ...event, starts_at: "2026-10-25 01:15" } }))
           .status,
       ).toBe(200);
       expect(await snapshotTimes()).toEqual(["2026-10-25T01:15:00.000Z", original[1]]);
+      // An explicit zone change must re-resolve even identical wall text.
       expect(
         (await call("update", { version: 4, fields: { ...event, timezone: "Europe/Paris" } }))
           .status,
@@ -481,6 +504,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           request_id: expect.any(String),
         });
         expect(replay.body.request_id).not.toBe(oldId);
+        // Preserve the prior standalone client's double-encoded evidence too.
         await sql`UPDATE agent_event_idempotency_keys SET body = ${sql.json(JSON.stringify(original.body))} WHERE key = ${body.idempotency_key}`;
         expect((await handleAgentEvent(sql, cfg, body, credential)).body).toEqual({
           ...originalFields,
@@ -534,12 +558,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       const eventsBefore = await snapshot(sql, "events");
       const auditsBefore = await snapshot(sql, "agent_event_audits");
+      // Audit evidence is append-only (1018): its grant FK's SET NULL is an UPDATE
+      // the trigger refuses, so a grant that has audit rows cannot be deleted.
       await expect(
         sql`DELETE FROM agent_event_grants WHERE id = ${first.grant_id}`,
       ).rejects.toMatchObject({ code: "42501" });
       expect(await snapshot(sql, "events")).toEqual(eventsBefore);
       expect(await snapshot(sql, "agent_event_audits")).toEqual(auditsBefore);
 
+      // A grant with no audit rows deletes; its shared event survives (SET NULL).
       const [spare] =
         await sql`INSERT INTO agent_event_grants (agent_id, company_id, guild_id, verifier_hash)
         VALUES ('spare-agent', 'spare-company', 'spare-guild', ${await sha256Hex("spare-credential")}) RETURNING id`;
@@ -549,7 +576,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const [kept] =
         await sql`SELECT agent_grant_id, ics_sequence FROM events WHERE event_key = 'new-human-one'`;
       expect(kept!.agent_grant_id).toBeNull();
+      // SET NULL changes the shared row, so the calendar trigger advances once.
       expect(Number(kept!.ics_sequence)).toBe(Number(owned!.ics_sequence) + 1);
+      // Replay keys keep their grant-delete CASCADE policy; none belonged to the spare.
       expect(
         (
           await sql`SELECT count(*)::int AS n FROM agent_event_idempotency_keys WHERE grant_id = ${first.grant_id}`
@@ -562,6 +591,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("aborts a colliding key transaction without altering original tables, rows or evidence", async () => {
       const sql = fixture.client;
+      // A late source row collides with a pre-existing human key; no ON CONFLICT
+      // skipping, partial copy, schema changes or retirement may survive failure.
       await sql`UPDATE events SET event_key = ${legacyEvents.at(-1)!.event_key} WHERE event_key = 'human-event-two'`;
       const tables = ["events", "agent_events", ...evidenceTables];
       const rowsBefore = await Promise.all(tables.map((table) => snapshot(sql, table)));

@@ -158,6 +158,7 @@ describe("CSP report stream liveness", () => {
       response = r;
     });
     try {
+      // Overflow returns immediately; cancellation gets no response budget.
       await vi.advanceTimersByTimeAsync(0);
       await assert204(response);
       expect(pulls).toBe(2);
@@ -214,6 +215,8 @@ describe("CSP report stream liveness", () => {
   it.each(["resolve", "reject"] as const)(
     "consumes late read/cancel rejection and ignores a late read %s",
     async (outcome) => {
+      // A synthetic reader keeps its read pending through cancel/release, letting
+      // this test exercise late settlement independently of native stream cleanup.
       const pending = deferred<ReadableStreamReadResult<Uint8Array>>();
       const cancellation = deferred<void>();
       const req = request(new ReadableStream<Uint8Array>({}, { highWaterMark: 0 }));
@@ -250,6 +253,10 @@ describe("CSP report stream liveness", () => {
 
 describe("CSP stream controls", () => {
   it("accepts a small report split inside a UTF-8 scalar and logs only fixed fields", async () => {
+    // The multi-byte scalar rides `violated-directive` (a passthrough field):
+    // URI fields are redacted fail-closed since main's credential-redaction
+    // slice, so a relative `blocked-uri` can no longer carry the proof —
+    // redaction would mask a broken reassembly as `null`.
     const body = encode(
       JSON.stringify({
         "csp-report": {

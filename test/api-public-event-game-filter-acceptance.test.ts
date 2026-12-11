@@ -109,6 +109,9 @@ function gameRow(n: number, over: Partial<EventRow> = {}): EventRow {
   };
 }
 
+// Seven published rows (3 Chess, 2 Catan, 1 null-game, 1 blank-game) plus one
+// Chess draft that stays invisible everywhere. Id order matches start order,
+// so asc(startsAt), asc(id) reads back in id order.
 function defaultRows(): EventRow[] {
   return [
     gameRow(1, { title: "Chess Night Alpha", game: "Chess" }),
@@ -122,6 +125,12 @@ function defaultRows(): EventRow[] {
   ];
 }
 
+// pg-proxy fake answering the public-API read shape: count, LIMIT/OFFSET
+// page select, and going aggregates (empty: deterministic zero counts). The
+// game filter applies only when the WHERE clause names the game column, and
+// mirrors SQL semantics exactly: trim + lowercase on the STORED side, the
+// bound value lowercased but NOT trimmed (trimming is the route's job, so an
+// untrimmed bound value matches nothing, as in SQL).
 function publicGameFixture(rows: EventRow[]) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
@@ -149,6 +158,8 @@ function publicGameFixture(rows: EventRow[]) {
           !/^\d{4}-\d{2}-\d{2}[T ]/.test(p) &&
           !rows.some((row) => row.eventKey === p),
       );
+      // No bindable game value (e.g. an interpolated literal): leave the pool
+      // unfiltered so the test fails — the value must arrive bound.
       if (gameParam === undefined) return out;
       const want = gameParam.toLowerCase();
       out = out.filter((r) => r.game !== null && normStored(r.game) === want);
@@ -197,6 +208,7 @@ interface CollectionBody {
 
 const titles = (body: CollectionBody): string[] => body.data.map((d) => d.title);
 
+// Hand-specified public bytes, independent of production serializers.
 function chessDto(n: number, title: string, day: number) {
   const date = `2099-11-${String(day).padStart(2, "0")}`;
   return {
@@ -235,6 +247,9 @@ afterEach(() => {
 
 describe("public events game filter: route contract (offline)", () => {
   it("filters the collection to the exact stored game", async () => {
+    // RED on the pre-change head: `game` is ignored, all 7 published rows
+    // come back (Catan, null-game and blank-game included). Passing
+    // condition: only the 3 Chess rows, total 3, no error envelope.
     const { get } = routeHarness();
     const res = await get("?game=Chess");
     expect(res.status).toBe(200);
@@ -245,6 +260,8 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("matches case-insensitively", async () => {
+    // RED: unfiltered on the pre-change head. Passing condition: every
+    // casing variant returns exactly the 3 Chess rows.
     const { get } = routeHarness();
     for (const game of ["cHeSs", "CHESS", "chess"]) {
       const res = await get(`?game=${game}`);
@@ -256,6 +273,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("trims surrounding whitespace", async () => {
+    // RED: unfiltered on the pre-change head. Passing condition: padded
+    // input still returns exactly the 3 Chess rows (the route trims; SQL
+    // `lower(trim(stored)) = $1` would not match a padded bound value).
     const { get } = routeHarness();
     const res = await get("?game=%20%20Chess%20%20");
     expect(res.status).toBe(200);
@@ -265,6 +285,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("serves byte-exact filtered JSON with ETag and 304 replay", async () => {
+    // RED: the pre-change head serves the unfiltered 7-row envelope here.
+    // Passing condition: the exact 3-row Chess envelope below, stable ETag,
+    // and a 304 conditional replay.
     const { get } = routeHarness();
     const expected = JSON.stringify({
       data: [
@@ -289,6 +312,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("returns an empty page for an unknown game, never 422, never unfiltered", async () => {
+    // RED: the pre-change head returns the unfiltered list (total 7).
+    // Passing condition: 200 with the exact empty envelope, page 1 even
+    // past the end, and no error member.
     const { get } = routeHarness();
     const empty = {
       data: [],
@@ -304,6 +330,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("returns an empty page for a blank game, never 422, never unfiltered", async () => {
+    // RED: the pre-change head ignores the blank value and serves all 7
+    // rows. Passing condition: present-but-blank degrades to the empty page
+    // (only an ABSENT game reads unfiltered), never a 422.
     const { get } = routeHarness();
     const empty = {
       data: [],
@@ -319,6 +348,10 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("bounds an oversized game to an empty page, never 422", async () => {
+    // RED: the pre-change head serves the unfiltered list. Passing
+    // condition: a 2000-character value answers the empty page with a small
+    // bounded body. The exact cutoff is the Builder's choice; this pin is
+    // behavioral only (empty, 200, bounded, never unfiltered).
     const { get } = routeHarness();
     const res = await get(`?game=${"C".repeat(2000)}`);
     expect(res.status).toBe(200);
@@ -333,6 +366,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("composes the filter with paging and preserves clamp-to-last-page", async () => {
+    // RED: the pre-change head pages the unfiltered 7 rows (page 2 holds
+    // Catan Marathon + Chess Gamma; total 7). Passing condition: paging
+    // applies to the filtered total of 3, and page 99 clamps to page 2.
     const { get } = routeHarness();
     const second = (await (await get("?game=Chess&per_page=2&page=2")).json()) as CollectionBody;
     expect(titles(second)).toEqual(["Chess Night Gamma"]);
@@ -345,6 +381,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("composes the filter with the limit alias and per_page precedence", async () => {
+    // RED: limits coerce on the pre-change head but rows stay unfiltered.
+    // Passing condition: `limit` sizes the filtered page, and `per_page`
+    // still wins when both are present.
     const { get } = routeHarness();
     const aliased = (await (await get("?game=Chess&limit=1")).json()) as CollectionBody;
     expect(aliased.limit).toBe(1);
@@ -359,6 +398,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("still coerces malformed paging with the filter applied", async () => {
+    // RED: coercion works on the pre-change head but rows stay unfiltered.
+    // Passing condition: garbage/zero/huge paging falls back exactly as
+    // without `game`, and the Chess filter still applies.
     const { get } = routeHarness();
     for (const query of [
       "?game=Chess&page=garbage&per_page=garbage",
@@ -376,6 +418,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("isolates cached games and replays without another read", async () => {
+    // RED: the pre-change head keys the cache without `game`, so Chess and
+    // Catan serve identical unfiltered bytes. Passing condition: distinct
+    // bytes per game, and a replay served from cache with no new query.
     const h = routeHarness();
     const chess = await (await h.get("?game=Chess")).text();
     const catan = await (await h.get("?game=Catan")).text();
@@ -391,6 +436,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("never replays one game's clamped page for another game", async () => {
+    // RED: the pre-change head clamps both aliases against the unfiltered
+    // total (page 4 of 7). Passing condition: each game's past-the-end page
+    // clamps to its OWN last page and total.
     const { get } = routeHarness();
     const chess = (await (await get("?game=Chess&per_page=2&page=99")).json()) as CollectionBody;
     expect(titles(chess)).toEqual(["Chess Night Gamma"]);
@@ -403,6 +451,9 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("ignores unknown query params without executing them", async () => {
+    // RED: byte-equality holds on the pre-change head, but both responses
+    // are unfiltered. Passing condition: identical Chess-only bytes with and
+    // without the unknown params, 200, no error member.
     const { get } = routeHarness();
     const plain = await (await get("?game=Chess")).text();
     const extra = await (await get("?game=Chess&foo=bar&order=desc--x&select=*")).text();
@@ -415,6 +466,10 @@ describe("public events game filter: route contract (offline)", () => {
   it.each(["<script>alert(1)</script>", '"><img src=x onerror=alert(1)>', 'Chess" OR "1"="1'])(
     "never 422s or reflects the hostile game %j",
     async (game) => {
+      // RED: the pre-change head serves the unfiltered list (non-empty).
+      // Passing condition: 200, the empty page (nothing stored matches), valid
+      // JSON that never contains the raw hostile value. The SQL-flavored value
+      // additionally pins bound parameters: interpolation would match rows.
       const { get } = routeHarness();
       const res = await get(`?game=${encodeURIComponent(game)}`);
       expect(res.status).toBe(200);
@@ -430,6 +485,8 @@ describe("public events game filter: route contract (offline)", () => {
   );
 
   it("CONTROL: cookies buy no extra rows and no session is issued", async () => {
+    // Passes on the pre-change head and must keep passing: the filtered
+    // route stays session-free by construction.
     const h = routeHarness();
     const anonymous = await (await h.get("?game=Chess")).text();
     const stray = await (await h.get("?game=Chess", { cookie: "stray=crumb" })).text();
@@ -444,6 +501,8 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("CONTROL: an absent game keeps the unfiltered contract byte-identical", async () => {
+    // Passes on the pre-change head and must keep passing: only a PRESENT
+    // game filters; the bare collection is untouched.
     const { get } = routeHarness();
     const res = await get("");
     expect(res.status).toBe(200);
@@ -461,6 +520,8 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("CONTROL: the filtered envelope stays byte-compatible", async () => {
+    // Passes on the pre-change head (same serializer) and must keep
+    // passing: exact key order at every level of a filtered 200.
     const { get } = routeHarness();
     const res = await get("?game=Chess");
     expect(res.status).toBe(200);
@@ -475,6 +536,8 @@ describe("public events game filter: route contract (offline)", () => {
   });
 
   it("CONTROL: mutation retirement still covers filtered entries", async () => {
+    // Passes on the pre-change head and must keep passing: a retire between
+    // two identical filtered reads forces the second to re-read.
     const h = routeHarness();
     const first = await (await h.get("?game=Chess")).text();
     h.queries.length = 0;
@@ -494,6 +557,9 @@ interface QueryParam {
 
 describe("public events game filter: OpenAPI parity (offline)", () => {
   it("documents the game parameter on /api/public/events", () => {
+    // RED on the pre-change head: no `game` parameter exists. Passing
+    // condition: an optional string query parameter whose description states
+    // the case-insensitive match, the empty-page degrade, and never-422.
     const parameters = getOpenApiDocument(ORIGIN).paths["/api/public/events"].get
       .parameters as unknown as QueryParam[];
     const game = parameters.find((p) => p.name === "game");
@@ -508,6 +574,9 @@ describe("public events game filter: OpenAPI parity (offline)", () => {
   });
 
   it("serves the game parameter from /openapi.json as the single source of truth", async () => {
+    // RED on the pre-change head: the served document lacks `game` too.
+    // Passing condition: the served bytes carry the same parameter the
+    // module builds — the document cannot drift from the code.
     const { openapi } = routeHarness();
     const res = await openapi();
     expect(res.status).toBe(200);
@@ -522,6 +591,8 @@ describe("public events game filter: OpenAPI parity (offline)", () => {
   });
 
   it("CONTROL: version stays 1.0.0 and paging params are unchanged", () => {
+    // Passes on the pre-change head and must keep passing: no version bump,
+    // and the game parameter joins (not replaces) paging.
     const doc = getOpenApiDocument(ORIGIN);
     expect(doc.info.version).toBe("1.0.0");
     const names = (doc.paths["/api/public/events"].get.parameters as unknown as QueryParam[]).map(
@@ -543,6 +614,9 @@ const withGame = (game: string, limit = 20, offset = 0): PublicListOpts =>
 
 describe("public events game filter: reader contract (offline)", () => {
   it("filters to the exact stored game, excluding null and blank games", async () => {
+    // RED on the pre-change head: the reader takes no game, so all 7
+    // published rows come back. Passing condition: only the 3 Chess rows —
+    // the null-game and blank-game rows never match a filter.
     const { db } = publicGameFixture(defaultRows());
     const listed = await listPublicApiEvents(db, withGame("Chess"));
     expect(listed.rows.map((r) => r.title)).toEqual(CHESS_TITLES);
@@ -551,6 +625,9 @@ describe("public events game filter: reader contract (offline)", () => {
   });
 
   it("matches case-insensitively on clean input", async () => {
+    // RED: unfiltered on the pre-change head. Passing condition: every
+    // casing returns exactly the 3 Chess rows. (Trimming is the route's
+    // job, pinned above; the reader sees clean input.)
     const { db } = publicGameFixture(defaultRows());
     for (const game of ["cHeSs", "CHESS"]) {
       const listed = await listPublicApiEvents(db, withGame(game));
@@ -563,6 +640,8 @@ describe("public events game filter: reader contract (offline)", () => {
   });
 
   it("returns an empty page for an unknown game", async () => {
+    // RED: the pre-change head returns the unfiltered 7 rows. Passing
+    // condition: zero rows, total 0, clamped to page 1.
     const { db } = publicGameFixture(defaultRows());
     const listed = await listPublicApiEvents(db, withGame("Go"));
     expect(listed.rows).toEqual([]);
@@ -571,6 +650,11 @@ describe("public events game filter: reader contract (offline)", () => {
   });
 
   it("filters in a single bounded page statement carrying the game predicate", async () => {
+    // RED on the pre-change head: no issued statement names the game
+    // column. Passing condition: exactly one count and one LIMIT-bound page
+    // SELECT, both carrying the game predicate (the total reflects the
+    // filter), no other event reads, and the going aggregates stay batched
+    // (exactly 2 statements for N rows, never per-row reads).
     const { db, queries } = publicGameFixture(defaultRows());
     const listed = await listPublicApiEvents(db, withGame("Chess"));
     expect(listed.total).toBe(3);
@@ -587,6 +671,8 @@ describe("public events game filter: reader contract (offline)", () => {
   });
 
   it("CONTROL: unfiltered paging math is unchanged", async () => {
+    // Passes on the pre-change head and must keep passing: the existing
+    // limit/offset/page/total behavior without a game.
     const { db } = publicGameFixture(defaultRows());
     const listed = await listPublicApiEvents(db, { limit: 2, offset: 2 });
     expect(listed.rows.map((r) => r.title)).toEqual(["Chess Night Beta", "Open Social"]);
@@ -595,6 +681,8 @@ describe("public events game filter: reader contract (offline)", () => {
   });
 
   it("CONTROL: an empty collection issues no aggregate reads", async () => {
+    // Passes on the pre-change head and must keep passing: zero rows means
+    // zero going-aggregate statements, not a failed page.
     const { db, queries } = publicGameFixture([]);
     const listed = await listPublicApiEvents(db, { limit: 20, offset: 0 });
     expect(listed.rows).toEqual([]);

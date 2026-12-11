@@ -107,10 +107,13 @@ describe("per-request statement bound adapters (offline)", () => {
       },
     };
   };
+  // BEGIN is acknowledged on its own first, then the rest goes as one batch;
+  // a plain SELECT pipelines COMMIT into it.
   const pipeline = (statement: string) => [
     "unsafe:begin",
     `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statement} | unsafe:commit`,
   ];
+  // Anything else waits for its own result before COMMIT is sent.
   const acknowledged = (statement: string) => [
     "unsafe:begin",
     `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statement}`,
@@ -351,6 +354,7 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(rows).toEqual([[["SELECT 1"]], [["SELECT 2"]], [["SELECT 3"]]]);
     expect(batches()).toEqual([group("SELECT 1", "SELECT 2", "SELECT 3")]);
     expect(calls.filter((call) => call === "unsafe:begin")).toHaveLength(1);
+    // Each read still takes and hands back its own lease, so the next read runs.
     await expect(unsafe("SELECT 4").values()).resolves.toEqual([["SELECT 4"]]);
     expect(calls.filter((call) => call === "release")).toHaveLength(4);
   });

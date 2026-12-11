@@ -23,6 +23,7 @@ import { validatePublicSchema } from "./helpers/public-api-schema";
 
 const APP_URL = "https://next.example.test";
 
+// All-digit 26-char key, same shape as the paging pins in test/events.test.ts.
 const SPEC_KEY = "00000000000000000000000061";
 
 const root = new URL("../", import.meta.url);
@@ -93,6 +94,9 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
   });
 
   it("keeps 429 Retry-After on the response object, not the media type (OpenAPI 3.1)", () => {
+    // Headers belong on the Response Object; the Media Type Object takes
+    // only schema/examples/encoding. A Retry-After under the media type
+    // fails OpenAPI 3.1 schema validation on every 429.
     const spec = getOpenApiDocument(APP_URL);
     const paths = spec.paths as unknown as Record<
       string,
@@ -168,6 +172,8 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
   });
 });
 
+// Paging is an agent-facing contract, so these consistency checks must run
+// without a database. The served OpenAPI text is the paging source of truth.
 describe("public read API: OpenAPI paging consistency (offline)", () => {
   const operation = () => getOpenApiDocument(APP_URL).paths["/api/public/events"].get;
   const parameter = (name: string) => {

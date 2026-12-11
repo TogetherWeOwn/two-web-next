@@ -1,6 +1,12 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /events
 // route-inventory: GET /discord
+// Builder-owned exact-value pins for refused-write and invite-config telemetry.
+//
+// The paired acceptance file pins shapes only: line names and values are the
+// Builder's choice there. This file pins the exact exception classes and the
+// exact invite-alert fingerprint so a wrong-class or wrong-route regression
+// fails here instead of hiding behind a shape assertion.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +43,8 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
   getPublicEvent: vi.fn(),
 }));
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
+// The harnesses have no throttle store; keep the (separately-logged) fail-open
+// throttle warn out of the refused-write line counts.
 vi.mock("../src/throttle", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/throttle")>()),
   throttle: () => async (_c: unknown, next: () => Promise<void>) => next(),
@@ -105,6 +113,10 @@ afterEach(() => {
 
 const warnSpy = () => vi.mocked(console.warn);
 const errorSpy = () => vi.mocked(console.error);
+
+// ---------------------------------------------------------------------------
+// Profile leg: well-formed non-object JSON warns TypeError on its 400.
+// ---------------------------------------------------------------------------
 
 const profileEnv = { APP_URL, SESSION_SECRET } as Env;
 const MALFORMED_PROFILE_JSON = `{"bio":"${PROFILE_MARKER} bio",`;
@@ -215,6 +227,10 @@ describe("profile refused-write telemetry values", () => {
     expectLeakFree([fires[0]!], [PROFILE_MARKER, MALFORMED_PROFILE_JSON, token, SESSION_SECRET]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Event leg: exact exception classes for non-object and malformed JSON.
+// ---------------------------------------------------------------------------
 
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const eventRow = {

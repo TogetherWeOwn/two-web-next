@@ -34,6 +34,9 @@ const env: Env = {
 
 const ALICE_ID = "100000000000000001";
 const BOB_ID = "100000000000000002";
+// Valid-format hash: SSR renders the CDN img. A CDN 404 then fails client-side
+// and the binder must reveal the initial — that failure is simulated via the
+// error listener, never via network.
 const AVATAR_HASH = "abc123";
 
 const binder = readFileSync(new NodeURL("../public/islands/avatar.js", import.meta.url), "utf8");
@@ -113,6 +116,7 @@ async function setup() {
   const app = profilesApp({
     sessionStore: sessions,
     store,
+    // Fixtures only: no DB read, no log sink, no throttle store.
     stats: async () => null,
     accessLog: async () => true,
     throttle: async () => ({ limited: false }),
@@ -197,6 +201,7 @@ describe("avatar load-failure fallback render", () => {
     );
     expect(html).toContain('<script src="/islands/avatar.js" defer=""></script>');
     expect(html).not.toMatch(/\son(?:error|load)=/i);
+    // Name/handle row survives alongside the avatar — the row the fallback must not shift.
     expect(html).toContain('data-testid="profile-name"');
     expect(html).toContain('data-testid="profile-handle">@alice');
   });
@@ -223,11 +228,15 @@ describe("avatar load-failure fallback render", () => {
     const avatar = mockAvatar();
     runBinder([avatar]);
     expect(avatar.image.addEventListener).toHaveBeenCalledWith("error", expect.any(Function));
+    // Valid load so far: img visible, initial hidden — matches SSR.
     expect(avatar.image.hidden).toBe(false);
     expect(avatar.initial.hidden).toBe(true);
+    // Broken CDN fetch: error fires, binder hides the img and reveals the initial.
     avatar.fireError();
     expect(avatar.image.hidden).toBe(true);
     expect(avatar.initial.hidden).toBe(false);
+    // No layout shift: the SSR row is still rendered; the swap only toggles
+    // hidden inside the size-reserved avatar box (pinned below).
     expect(before).toContain('data-testid="profile-name"');
     expect(before).toContain('data-testid="profile-handle">@alice');
     expect(before).not.toContain("broken-image");
@@ -257,12 +266,17 @@ describe("avatar load-failure fallback render", () => {
     expect(html).toContain('<span class="event-attendee-mark" aria-hidden="true">a</span>');
     expect(html).toContain(`<a href="/members/${ALICE_ID}">alice</a>`);
     expect(html).toContain(`<a href="/members/${BOB_ID}">bob</a>`);
+    // No avatar img anywhere in the attendee list — a broken URL cannot render
+    // a broken-image icon here; the initial mark is the only visual.
     const list = html.slice(html.indexOf('<ul class="event-attendee-grid">'));
     expect(list).not.toContain("<img");
     expect(html).not.toMatch(/\son(?:error|load)=/i);
   });
 
   it("size is reserved so the fallback cannot shift the name/handle row", () => {
+    // Profile avatar box: fixed size + no shrink; both states fill it; hidden
+    // never displays. Img carries width/height attributes (asserted above).
+    // Whitespace-tolerant: the served stylesheet is the minified build output.
     expect(styles).toMatch(
       /\.avatar\s*\{[^}]*width:\s*64px;[^}]*height:\s*64px;[^}]*flex-shrink:\s*0/,
     );

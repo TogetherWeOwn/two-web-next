@@ -88,6 +88,8 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     expect(decideRoute(get("/hotzones/joins"))?.reads).toBe("public");
     expect(decideRoute(get("/hotzones/voice"))?.reads).toBe("public");
     expect(decideRoute(get("/hotzones/games"))?.reads).toBe("public");
+    // Kit-owned: the decision carries the member-read declaration the board
+    // renders inside the audited boundary.
     expect(decideRoute(get("/leaderboards/members"))).toEqual({
       method: "GET",
       path: "/leaderboards/members",
@@ -187,6 +189,8 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
       }),
       accessSink: async () => async () => true,
     };
+    // Enabled by the shipped manifest: an authenticated member reaches
+    // resolve inside the member-read boundary.
     const served = await dispatchHookRequest(board, boardDeps);
     expect(boardDeps.resolve).toHaveBeenCalledOnce();
     expect(boardDeps.honoFetch).not.toHaveBeenCalled();

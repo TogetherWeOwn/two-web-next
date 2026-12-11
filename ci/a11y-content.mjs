@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { A11Y_FREEZE_DATES } from "./a11y-cases.mjs";
 
+// Exact status guidance per audited review state. The cancelled line is the
+// whole paragraph: cancelled events still appear in moderator listings, so a
+// trailing listing claim must fail the text match.
 const REVIEW_GUIDANCE = {
   "review-corrections": "This is a draft. Only moderators can see this page.",
   "review-published": "This event is already published. This is what members see now.",
@@ -11,6 +14,8 @@ function auditEventKey(scenario) {
   return new URL(scenario.path, "https://a11y.invalid").pathname.split("/").at(-1);
 }
 
+// Moderator review: the banner names the saved state and any corrections, and
+// the RSVP stays a disabled, form-free placeholder with no live RSVP controls.
 function reviewExpectations(scenario) {
   const review = '[data-testid="event-review"]';
   const key = auditEventKey(scenario);
@@ -29,6 +34,8 @@ function reviewExpectations(scenario) {
     },
     { selector: `${review} > p:nth-of-type(2)`, text: REVIEW_GUIDANCE[scenario.state] },
     { selector: `${review} > p:nth-of-type(3)`, includes: "Saved record last updated:" },
+    // The draft fixture has no location and a readable future window, so the
+    // blank location is its only correction.
     {
       selector: `${review} li`,
       count: corrections ? 1 : 0,
@@ -147,12 +154,15 @@ export function contentExpectations(scenario) {
         selector: '[data-testid="rsvp-paused"]',
         text: "RSVPs are paused for this event — check back soon.",
       },
+      // A paused member is offered no join control; holders keep only
+      // withdraw/leave, so the going control must really be absent.
       { selector: '[data-testid="rsvp-going"]', count: 0 },
     ];
   }
   if (scenario.route === "/e/:key" && scenario.state === "cancelled-member") {
     return [
       { selector: '[data-testid="event-cancelled"]', text: "Cancelled" },
+      // The cancelled notice stands alone: no RSVP island beside it.
       { selector: '[data-island="rsvp-button"]', count: 0 },
     ];
   }
@@ -175,6 +185,7 @@ export function contentExpectations(scenario) {
   }
   if (scenario.route === "/admin/events/:key" && scenario.status === 200) {
     const notice = '[data-testid="event-saved-review"]';
+    // Only a saved draft carries the notice; a plain edit page must not.
     if (scenario.state !== "saved-draft") return [{ selector: notice, count: 0 }];
     return [
       { selector: notice, includes: "Saved.", attributes: { role: "status" } },
@@ -248,6 +259,7 @@ export async function assertAuditContent(page, scenario) {
     const locator = page.locator(expectation.selector);
     const count = expectation.count ?? 1;
     assert.equal(await locator.count(), count, `Fixture content count: ${expectation.selector}`);
+    // An intentionally empty fallback <dd> has no box; its rank card must still be visible.
     if (expectation.text !== "")
       for (let i = 0; i < count; i++)
         assert(await locator.nth(i).isVisible(), `Fixture content hidden: ${expectation.selector}`);

@@ -2,6 +2,7 @@ import { pgReconciliationStore } from "../jobs/reconciliation";
 import type { TxClient } from "../jobs/types";
 import { reconciliationResolutionInput } from "./reconciliation-input";
 
+/** Record only the bounded resolution category, not a bot response or payload. */
 export async function recordReconciliationResolution(
   tx: TxClient,
   actorId: string,
@@ -16,6 +17,7 @@ export async function recordReconciliationResolution(
       })}::text::jsonb)`;
 }
 
+/** The store commits the receipt and conditional resolution in the same transaction. */
 export function resolveReconciliation(
   store: Pick<ReturnType<typeof pgReconciliationStore>, "resolve">,
   key: string,
@@ -27,6 +29,7 @@ export function resolveReconciliation(
   );
 }
 
+/** Validate route input before attempting the audited conditional write. */
 export async function submitReconciliationResolution(
   store: Pick<ReturnType<typeof pgReconciliationStore>, "resolve">,
   actorId: string,

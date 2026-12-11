@@ -35,6 +35,7 @@ export async function submitFeaturedAction(
 const capAction = requestBodyLimit<QueuePreviewVars>("action");
 const capEditorial = requestBodyLimit<QueuePreviewVars>("featured");
 
+// The Kit hook has already admitted the origin and moderator.
 export async function fetchKitFeaturedAction(
   request: Request,
   env: Env,

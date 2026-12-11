@@ -11,6 +11,7 @@ async function encodeSignedValue(value: string, secret: string): Promise<string>
   return encodeURIComponent(`${value}.${btoa(String.fromCharCode(...new Uint8Array(mac)))}`);
 }
 
+/** Select the first wire-valid pair for each requested name, before verifying any MAC. */
 export function signedCookiePairs(header: string | null, names: ReadonlySet<string>) {
   const encoded = new Map<string, string>();
   for (const pair of (header ?? "").split(";")) {
@@ -42,6 +43,7 @@ function decodeLikeHono(encoded: string): string {
   }
 }
 
+/** Verify an encoded wire value. The MAC covers the value, independent of the cookie name. */
 export async function verifySignedCookie(
   encoded: string | undefined,
   secret: string,
@@ -125,6 +127,7 @@ type CookieWriter = {
   ): void;
 };
 
+/** For load/action event.cookies; the signed value is already percent-encoded. */
 export async function setSignedEventCookie(
   cookies: CookieWriter,
   name: string,

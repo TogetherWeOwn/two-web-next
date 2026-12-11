@@ -1,3 +1,6 @@
+// Independent Test-Author contract: Builder must not edit this file or its
+// event-adjacent-preview helper/browser/read specs. Keep stable AP identifiers.
+// RED means missing destination metadata; CONTROL must pass on the base too.
 import { describe, expect, it } from "vitest";
 import {
   adjacentEvent,

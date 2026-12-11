@@ -12,6 +12,15 @@ type EventReconciliationOutcome =
   | { failed: typeof RECORDED }
   | { retryInSeconds: number; alert?: typeof UNCONFIRMED };
 
+/**
+ * Dormant until the event claim cutoff and rollback are qualified. Call after
+ * an unknown result on the owned claim, or after authoritative handoff of a
+ * stranded claim. A deadline, missing timestamp or carrier cap alone cannot
+ * authorize handoff.
+ *
+ * The writer must bind the winning claim fence and confirm its commit. An
+ * unconfirmed write only permits redelivery of the settlement, never a send.
+ */
 export async function reconcileEventSync(
   attempt: SyncAttempt,
   carrierAttempts: number,
@@ -51,6 +60,8 @@ export async function reconcileEventSync(
       ? { failed: RECORDED }
       : retry;
   } catch {
+    // A failed write or validation leaves the claim pending. The disposition
+    // preserves it and reports only a fixed reason at the carrier cap.
     return retry;
   } finally {
     clearTimeout(timer);

@@ -145,6 +145,8 @@ function harness(viewerGames: string[], memberGames: string[], opts: { logDown?:
     store,
     accessLog: async (e) => {
       if (opts.logDown) throw new Error("log down");
+      // Same attribution rule as the real recorder: the viewer is never a
+      // subject, and an empty subject set writes nothing.
       const subjects = [...new Set(e.subjectUserIds.filter((s) => s !== e.viewerUserId))];
       if (subjects.length === 0) return false;
       log.push({ ...e, subjectUserIds: subjects });
@@ -178,7 +180,11 @@ const decodeEntities = (s: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&");
 
+/** Displayed game text of one item: marker span, comments and tags skipped. */
 const itemGameName = (inner: string): string => {
+  // Token-walking scanner (no regex-rewritten copy): comments end at the
+  // first `-->`, a profile-shared-marker span is skipped through its
+  // `</span>`, and any other `<...>` tag is skipped; text is collected.
   let text = "";
   let index = 0;
   while (index < inner.length) {
@@ -222,6 +228,7 @@ const expectUnmarked = (item: GameItem, name: string) => {
   expect(item.inner, `${name} has no marker element`).not.toContain("profile-shared-marker");
 };
 
+/** Zero-marker page: no hooks, no section, no placeholder, no count line. */
 const expectNoMarkers = (html: string, why: string) => {
   expect(html, `${why}: no shared hooks`).not.toContain("data-shared-game");
   expect(html, `${why}: no marker elements`).not.toContain("profile-shared-marker");
@@ -281,6 +288,7 @@ describe("Hono shared-games highlight (RED)", () => {
     );
     expect(res.status).toBe(200);
     const items = gameItems(gamesBlock(await res.text()));
+    // The list keeps all three entries; the match collapses, not the list.
     expect(items).toHaveLength(3);
     expectMarked(items[0]!, "Chess");
     expectMarked(items[1]!, "CHESS");
@@ -371,6 +379,7 @@ describe("Hono shared-games highlight (GUARD: preserved behavior)", () => {
       expect(res.status, path).toBe(200);
       const html = await res.text();
       expectNoMarkers(html, `own profile ${path}`);
+      // The owner keeps the edit form with every stored game editable.
       expect(html, path).toContain('data-testid="profile-edit"');
       const textarea = /<textarea[^>]*name="games_text"[^>]*>([\s\S]*?)<\/textarea>/.exec(
         html,
@@ -638,6 +647,8 @@ describe("Kit shared-games model (RED + GUARD)", () => {
   });
 });
 
+// --- Kit view: SSR-compile the real ProfileView (kit-profile-output pattern) ---
+
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -717,6 +728,8 @@ export async function renderRoute(route, viewerId) {
           {
             name: "kit-shared-games-svelte-ssr",
             setup(plugin) {
+              // Only external env/store/stats wiring is replaced. The model,
+              // both route loads, both route pages and ProfileView stay real.
               plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
                 path: "env",
                 namespace: "fixture",

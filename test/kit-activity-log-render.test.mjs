@@ -1,3 +1,5 @@
+// Render the real Kit activity-log page to pin output payload exclusion, causer
+// labels, subject-free rows, and filter-preserving paging in its HTML.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

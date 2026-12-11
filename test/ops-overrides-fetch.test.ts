@@ -50,6 +50,8 @@ async function fixture({ configured = control, withModerator = false } = {}) {
     SESSION_STORE: sessions,
     BOT_ENDPOINT_URL: "https://bot.example.test/internal-action",
   };
+  // The adapter reuses the shipped per-isolate bucket. Give each side its own
+  // synthetic client so running the oracle cannot consume the adapter's budget.
   const honoClient = `192.0.2.${++client}`;
   const fetchClient = `192.0.2.${++client}`;
   return async (status: number, method = "GET", authorization = bearer, query = "") => {

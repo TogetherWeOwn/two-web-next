@@ -1,9 +1,14 @@
+// ZAP 10096 (Unix timestamp disclosure) flags any 10-digit body run in
+// [now-10y, now+10y]. The stored ICS revision is epoch-derived by
+// design (the events_ics_sequence trigger owns it; legacy two-web parity), so
+// the builder must never emit it raw. Pure builder tests, no DATABASE_URL.
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import { eventIcs, eventsIcsCollection } from "../src/events/feeds";
 
 const APP_URL = "https://next.example.test";
 
+// ZAP pscanrules TimestampDisclosureScanRule unix pattern.
 const ZAP_UNIX = /\b(?:1\d|2[0-2])\d{8}\b(?!%)/;
 
 const row = (icsSequence: bigint) =>

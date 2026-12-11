@@ -24,12 +24,14 @@ export function createRemoteProbe() {
         (await request.text()) !== ""
       )
         return new Response(null, { status: 404 });
+      // One set of rows per preview isolate; replay returns the same result.
       invocation ??= execute(env);
       return (await invocation).clone();
     },
   };
 }
 
+// Fixed enum of failed predicates. Never values, hosts or credentials.
 export function refusalReasons(env: Env, now = Date.now()): string[] {
   const reasons = new Set<string>();
   try {
@@ -90,6 +92,7 @@ async function execute(env: Env): Promise<Response> {
       () => openHyperdriveClient(env.DB!),
       (next) => {
         state = next;
+        // Only the owned synthetic schema/status, never driver errors or credentials.
         console.info("W1_SCHEMA " + JSON.stringify(state));
       },
     );

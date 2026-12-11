@@ -214,6 +214,7 @@ test("fragment failure → recovery → failure removes and restores the notice 
   const f = await fixture(context);
   await page.goto(PARTIAL_ORIGIN + PARTIAL_PATH);
   await expect(notice(page)).toHaveCount(1);
+  // The warning must actually be within a committed swap region.
   expect(await notice(page).evaluate((node) => Boolean(node.closest("[data-cal-zone]")))).toBe(
     true,
   );
@@ -261,6 +262,7 @@ test("an older snapshot or inconclusive read cannot announce Discord recovery", 
   await expect(notice(page)).toHaveCount(1);
   f.state.failed = false;
   const status = page.getByTestId("events-search-status");
+  // An overlapping render can have a later request time but the same snapshot generation.
   f.state.oldSnapshot = true;
   await page.getByTestId("events-view-calendar").evaluate((link: HTMLElement) => link.click());
   await expect(root(page)).toHaveAttribute("data-view", "calendar");

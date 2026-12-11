@@ -23,6 +23,7 @@ export default function globalTestDbGuard() {
     try {
       testDatabaseUrl(raw);
     } catch {
+      // Never echo the URL: it may contain credentials.
       throw new Error(
         `${name} is not an authorized test database URL; ` +
           "tests only run against agent-testdb or the GitHub CI Postgres service; " +

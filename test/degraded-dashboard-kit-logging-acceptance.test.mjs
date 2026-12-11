@@ -67,6 +67,7 @@ const RAY = "0123456789abcdef-LHR";
 const actor = { id: "100000000000000111", username: "mod" };
 const parent = async () => ({ actor });
 
+/** Every plausible request-id source carries the same value. */
 function event() {
   return {
     parent,
@@ -124,6 +125,12 @@ describe("degraded Kit dashboard widgets log one correlated line", () => {
     expect(lines[0]).toContain(RAY);
   });
 
+  // No funnel/ordinary-failure line tests: the real helpers resolve
+  // undefined on funnel cancellations and ordinary failures
+  // (dashboardJoinFunnel/topZeroResultSearches catch them), so those
+  // settlements are fulfilled and the settlement-layer contract emits no
+  // line for them. The only rejected-but-swallowed settlement the real
+  // helpers produce is a zero-search cancellation, covered above.
   it("healthy widgets log no widget lines (control)", async () => {
     let calls = 0;
     vi.stubGlobal("__kitDashboardLogDb", {

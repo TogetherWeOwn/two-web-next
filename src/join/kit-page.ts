@@ -56,6 +56,7 @@ type JoinPagePolicyInput = {
   setHeaders: (headers: Record<string, string>) => void;
 };
 
+/** Apply the Kit /join flash-consumption and cache policy for a response. */
 export async function applyJoinPageResponsePolicy({
   request,
   sessionSecret,

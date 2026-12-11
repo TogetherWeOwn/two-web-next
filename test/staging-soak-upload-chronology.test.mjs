@@ -20,6 +20,8 @@ test("allocation soak rejects a Worker uploaded after its allocation started", a
   const readiness = `${STAGING_ORIGIN}/up`;
   const analytics = "https://api.cloudflare.com/client/v4/graphql";
 
+  // Both uploads are in the same millisecond as the allocation. Serving
+  // identity stays identical while the provider timestamps straddle its start.
   const deployedAt = "2026-01-01T10:01:00.123Z";
   const capture = (uploadedAt, reads) => {
     const responses = new Map([

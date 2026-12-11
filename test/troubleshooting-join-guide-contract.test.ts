@@ -42,12 +42,15 @@ describe("troubleshooting-join guide contract", () => {
   });
 
   it("distinguishes local admission 429 from Discord backoff on a 503 throttle recovery", () => {
+    // Local admission: website budget, no attempt row.
     expect(guide).toMatch(/website 429 is local\s+admission/i);
     expect(guide).toMatch(/records no join-attempt row/s);
+    // Provider backoff: 503 throttle recovery with Retry-After, distinct outcome.
     expect(guide).toMatch(/Discord automatic-add backoff/);
     expect(guide).toMatch(/renders the 503\s+\*\*Discord throttled the automatic add\*\* recovery/);
     expect(guide).toMatch(/`rate_limited`.*recorded|records.*`rate_limited`/s);
     expect(guide).toContain("Retry-After");
+    // A 200 on another recovery page must never read as a successful join.
     expect(guide).toMatch(/A 200 response on another recovery page is not a successful join/);
   });
 
@@ -68,10 +71,12 @@ describe("troubleshooting-join guide contract", () => {
   });
 
   it("preserves fresh-journey, invite, no-replay and no-session advice", () => {
+    // Wait, then a fresh journey or the invite — never a callback replay.
     expect(guide).toMatch(/then start a\s?fresh journey/i);
     expect(guide).toMatch(/use the invite/i);
     expect(guide).toContain("Do not reload, bookmark, share or replay `/join/callback`");
     expect(guide).toMatch(/replay `\/join\/callback`/);
+    // A failed one-click join creates no session.
     expect(guide).toMatch(/does \*\*not\*\* issue a new signed-in session/);
     expect(guide).toMatch(/Do not promise that a recovery page signed them in/);
   });
@@ -79,6 +84,7 @@ describe("troubleshooting-join guide contract", () => {
   it("negative control: a synthetic table missing rate_limited does not match", () => {
     const section = outcomeSection();
     const withoutRateLimited = guide.replace(`| \`rate_limited\` |`, "| `__removed__` |");
+    // Guard the synthesis itself: the replacement really removed the row.
     expect(withoutRateLimited).not.toContain("| `rate_limited` |");
     expect(section).toContain("| `rate_limited` |");
     const synthetic = documentedOutcomes(withoutRateLimited);

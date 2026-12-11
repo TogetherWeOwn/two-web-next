@@ -8,6 +8,7 @@ const bypassHeaders = (
   "purpose sec-purpose x-moz origin cloudflare-workers-version-overrides"
 ).split(" ");
 
+/** Shared viewer gate: an anonymous, plain document navigation on an https URL. */
 export function isEdgeDocumentViewer(request: Request, url: URL): boolean {
   const { headers } = request;
   const host = headers.get("host");

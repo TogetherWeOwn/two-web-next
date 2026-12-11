@@ -31,6 +31,7 @@ function stalledBody(cancel = vi.fn(), json = "[") {
   return { response: new Response(body), cancel };
 }
 
+// Track completion without awaiting a hung regression or relying on real time.
 function startRead(source = liveDiscordEventsSource(env)) {
   let settled = false;
   const result = source.upcoming(now).then((rows) => {

@@ -41,6 +41,7 @@ const LANDING_COPY = "Your earlier changes were not saved";
 const BANNER_COPY =
   "You signed in again. Your earlier changes were not saved. Review and submit them again.";
 
+/** The unsigned payload of a signed `name=value.signature` cookie pair. */
 const payloadOf = (pair: string | undefined) =>
   pair === undefined
     ? undefined
@@ -66,11 +67,13 @@ async function loginRound(f: Fixture, jar: string, startPath: string) {
   return { callback, jar: mergeCookies(jar, callback) };
 }
 
+/** Follow a same-origin redirect target the way a browser would. */
 async function follow(f: Fixture, jar: string, res: Response) {
   const page = await f.request(res.headers.get("location")!, { headers: { cookie: jar } });
   return { page, html: await page.text(), jar: mergeCookies(jar, page) };
 }
 
+/** A genuine expired write: native form POST on a dead session. */
 async function genuineBounce(f: Fixture) {
   const dead = await f.login(new Date(0));
   return f.request(`/members/${MEMBER}`, {
@@ -128,10 +131,13 @@ function withExhaustedThrottle(f: Fixture) {
   (f.env as unknown as EnvWithThrottle).THROTTLE_STORE = async () => sql;
 }
 
+/** Auth-budget hits only: the shared read guard (`events-read:*`) also
+ * accounts each landing, so spend pins filter to `login-recover:*`. */
 function authHits(hits: { bucket: string; at: number }[]) {
   return hits.filter((h) => h.bucket.startsWith("login-recover:"));
 }
 
+/** The retry href the landing page offers, carrying the destination itself. */
 function retryHref(html: string): string {
   const href = html.match(/href="(\/auth\/discord\?next=[^"]+)"/)?.[1];
   expect(href).toBeDefined();
@@ -146,12 +152,15 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     expect(res.headers.get("vary")).toBe("Cookie");
     const html = await res.text();
+    // Recovery copy and the retry link are unchanged: only the arming goes.
     expect(html).toContain(LANDING_COPY);
     expect(html).toContain("Log in with Discord");
     expect(retryHref(html)).toBe(`/auth/discord?next=${DEST_ENC}`);
+    // The intended destination is still recorded for the retry ...
     const intended = liveSetCookies(res, INTENDED_COOKIE);
     expect(intended).toHaveLength(1);
     expect(payloadOf(intended[0]!.split(";")[0]!)).toBe(DEST);
+    // ... but no pending notice is minted by a mere link visit.
     expect(liveSetCookies(res, EXPIRED_WRITE_COOKIE)).toEqual([]);
     expect(pairOf(mergeCookies("", res), EXPIRED_WRITE_COOKIE)).toBeUndefined();
   });
@@ -159,8 +168,11 @@ describe("recovery landing never pre-arms the pending notice", () => {
   it("RED: pre-arm regression — armed-by-link then a clean login shows no restored banner", async () => {
     vi.stubGlobal("fetch", fixtureDiscord);
     const f = recoveryFixture();
+    // The attacker link: a bare landing visit with no expired write behind it.
     const jar0 = mergeCookies("", await f.request(`/auth/recover?next=${DEST_ENC}`));
 
+    // A clean login (no ?next=): whatever the landing recorded must not
+    // surface as a "changes were not saved" banner.
     const { callback, jar } = await loginRound(f, jar0, "/auth/discord");
     expect(callback.status).toBe(302);
     expect(pairOf(jar, "__Host-two_session")).toBeDefined();
@@ -182,6 +194,8 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(bounce.headers.get("cache-control")).toBe("no-store, private");
     expect(bounce.headers.get("vary")).toBe("Cookie");
 
+    // The bounce itself arms the notice before the 303, with the same
+    // signed-cookie attributes the landing uses today.
     const armed = liveSetCookies(bounce, EXPIRED_WRITE_COOKIE);
     expect(armed).toHaveLength(1);
     expect(armed[0]).toContain("HttpOnly");
@@ -190,6 +204,8 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(armed[0]).toContain("Max-Age=600");
     expect(payloadOf(armed[0]!.split(";")[0]!)).toBe(`pending|${DEST}`);
 
+    // The landing renders recovery but mints nothing further: the bounce's
+    // notice rides through untouched.
     let jar = mergeCookies("", bounce);
     const landing = await f.request(bounce.headers.get("location")!, {
       headers: { cookie: jar },
@@ -201,6 +217,7 @@ describe("recovery landing never pre-arms the pending notice", () => {
     jar = mergeCookies(jar, landing);
     expect(payloadOf(pairOf(jar, EXPIRED_WRITE_COOKIE)!)).toBe(`pending|${DEST}`);
 
+    // The retry link carries the destination in its own ?next= query.
     const retry = retryHref(landingHtml);
     expect(retry).toBe(`/auth/discord?next=${DEST_ENC}`);
     const { callback, jar: loggedIn } = await loginRound(f, jar, retry);
@@ -213,9 +230,11 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(landed.page.status).toBe(200);
     expect(landed.html).toContain(BANNER_COPY);
     expect(landed.html.match(new RegExp(BANNER, "g"))).toHaveLength(1);
+    // Shown once, then gone — no sticky or double banner.
     const again = await f.request(DEST, { headers: { cookie: landed.jar } });
     expect(await again.text()).not.toContain(BANNER);
     expect(pairOf(landed.jar, EXPIRED_WRITE_COOKIE)).toBeUndefined();
+    // Recovery never replays the bounced write.
     expect(f.state.writes).toBe(0);
   });
 
@@ -231,6 +250,8 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(landing.status).toBe(200);
     jar = mergeCookies(jar, landing);
 
+    // Drop the landing-minted intended cookie: the retry link alone must
+    // still carry the member back to the page they came from.
     const withoutIntended = jar
       .split("; ")
       .filter((c) => c && !c.startsWith(INTENDED_COOKIE + "="))
@@ -255,6 +276,7 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(authHits(fake.hits)).toHaveLength(1);
     expect(authHits(fake.hits)[0]!.bucket).toMatch(/:anon$/);
 
+    // Nine more landings exhaust the 10/min budget; the eleventh refuses.
     for (let i = 0; i < 9; i++) {
       const res = await f.request(`/auth/recover?next=${DEST_ENC}`);
       expect(res.status).toBe(200);
@@ -263,6 +285,7 @@ describe("recovery landing never pre-arms the pending notice", () => {
     const refused = await f.request(`/auth/recover?next=${DEST_ENC}`);
     expect(refused.status).toBe(429);
     expect(refused.headers.get("Retry-After")).toBeDefined();
+    // A refusal charges no hit and arms nothing.
     expect(authHits(fake.hits)).toHaveLength(10);
     expect(liveSetCookies(refused, EXPIRED_WRITE_COOKIE)).toEqual([]);
   });
@@ -285,6 +308,7 @@ describe("recovery landing never pre-arms the pending notice", () => {
     const res = await f.request(`/auth/recover?next=${encodeURIComponent(big)}`);
     expect(res.status).toBe(200);
     const html = await res.text();
+    // Today's fallback destination, without today's arming.
     expect(retryHref(html)).toBe("/auth/discord?next=%2Fprofile");
     expect(html).not.toContain(big.slice(0, 32));
     expect(liveSetCookies(res, EXPIRED_WRITE_COOKIE)).toEqual([]);

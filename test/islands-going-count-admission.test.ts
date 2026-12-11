@@ -61,6 +61,8 @@ interface ReadResponse {
   json: () => Promise<unknown>;
 }
 
+// Evaluate the shipped binder with fixture mounts and deferred fetches only.
+// A task boundary drains its promises without timers, polling or live services.
 function browser() {
   const badges = [new Badge("a", "4"), new Badge("a", "8"), new Badge("a", "")];
   const other = new Badge("b", "4");

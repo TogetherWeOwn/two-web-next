@@ -1,3 +1,10 @@
+// Implementation-owned: the operation/idempotency-lock contention 503 must use
+// the same bounded busy audit as the outer shield and inner limiter — its own
+// short transaction with the admission's lock/statement deadlines, holding no
+// admission lock. An expected audit timeout keeps the same retryable 503; an
+// unexpected audit error propagates. (Author-owned BA-*/BA-PG-* suites pin the
+// outer/inner paths; this file pins the third contention path without touching
+// those files.)
 import type postgres from "postgres";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent } from "../src/agent-events/service";
@@ -132,6 +139,7 @@ describe("busy-audit operation acceptance", () => {
       ]);
       expect(attempt.values[3]).toBe(body.idempotency_key);
       expect(attempt.values[4]).toEqual(expect.stringMatching(/^[a-f0-9]{64}$/));
+      // Shield plus both inner budget hits committed before the operation lock failed.
       expect(f.db.hits).toHaveLength(3);
     },
   );

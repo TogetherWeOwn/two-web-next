@@ -29,8 +29,13 @@ export function v12PruneCutoff(
 ): Date {
   if (effectiveAt === undefined) return oldCutoff;
 
+  // Subtract UTC calendar months. Clamp to the last day of the target month
+  // when it is shorter. Day 0 of the following month gives that last day.
   const newCutoff = subtractUtcMonths(now, months);
 
+  // Both branches delete rows strictly before their cutoff. Their union is
+  // one cutoff, so the existing batched SQL can enforce the whole rule.
+  // Keep the old-period branch until V12_EFFECTIVE_AT + 90 days.
   return new Date(
     Math.max(Math.min(oldCutoff.getTime(), effectiveAt.getTime()), newCutoff.getTime()),
   );

@@ -12,7 +12,7 @@ const moderatorRole = "900000000000001398";
 const ip = "192.0.2.51";
 const startFaultIp = "192.0.2.52";
 const callbackFaultIp = "192.0.2.53";
-const publicReadsPerMinute = 120;
+const publicReadsPerMinute = 120; // One synthetic IP runs both owners' journeys.
 
 // Loaded only by the loopback test entry. Neither renderer can reach Discord
 // or a database, and both see the same in-memory sessions and OAuth journeys.
@@ -83,6 +83,7 @@ export function authFixtureWorker(inner) {
         return Response.json(cookies);
       }
       const flag = incoming.headers.get("x-fixture-auth-flag") ?? "true";
+      // Loopback transport with a synthetic HTTPS URL at the Worker boundary.
       const target = incoming.headers.get("x-fixture-auth-app");
       const appUrl =
         target === "staging"

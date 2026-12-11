@@ -90,6 +90,8 @@ function anchorText(anchor: string): string {
   return stripped.replaceAll("&amp;", "&").trim();
 }
 
+// The card's own markup, depth-counted to its close so nested builder markup
+// cannot cut the scope short (and a link below the card cannot pass).
 function emptyCardScope(html: string, state: "empty" | "unavailable"): string {
   const marker = 'data-testid="home-events-empty"';
   const markerIndex = html.indexOf(marker);

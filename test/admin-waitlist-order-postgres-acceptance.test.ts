@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { rawMemberOwner, validateNonSensitiveRead } from "../src/db/read-classification";
 import { MemberReadRefused } from "../src/member-reads";
 
+// Offline refusal pins remain runnable without DATABASE_URL. PostgreSQL proofs
+// are registered by admin.test.ts under its pre-existing integration gate.
 it("WQ-P03 new ranking cannot turn arbitrary roster SQL/member projections into exempt reads", async () => {
   const hostile = [
     'select "user_id", count(*) from "rsvps" group by "user_id"',

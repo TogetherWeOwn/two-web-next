@@ -1,3 +1,8 @@
+// TOG-11986 (parity matrix web-routes row, W8): the public sitemap carries
+// /join at 0.9 and one /e/{key} row at 0.6 per published event. Drafts (403),
+// cancelled (410) and archived past-status events stay out, the /events/past
+// archive is never listed (TOG-7072), and no APP_URL shape leaks a
+// double-slash canonical (TOG-10118).
 import { describe, expect, it } from "vitest";
 import {
   buildSitemapUrls,

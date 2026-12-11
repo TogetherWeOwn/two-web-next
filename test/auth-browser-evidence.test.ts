@@ -503,6 +503,12 @@ describe("auth-browser receipt schema (reject incomplete receipts)", () => {
   });
 });
 
+// Filesystem faults other than a missing path must report the evidence as
+// unreadable, never as missing, and never leak the raw errno text. Symlink
+// loops (ELOOP) fault even for root, so they run in-process. Mode-bit faults
+// (EACCES) run the validator in a child: CI's check job runs as root in a
+// container, where CAP_DAC_OVERRIDE ignores mode bits, so the child drops to
+// an unprivileged uid there to make the chmod fault real.
 const UNPRIVILEGED = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 const UNREADABLE_DIR = "AUTH_BROWSER_DIR_UNREADABLE";
 const OAUTH_NEXT_ACTION = `rerun npm run ${OAUTH_SUITE}`;
@@ -529,6 +535,8 @@ function caught(fn: () => unknown): any {
   }
 }
 
+// Copies the validator and its schema into a world-readable fixture root so an
+// unprivileged child can import the exact bytes under test.
 function faultRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "auth-fault-"));
   chmodSync(root, 0o755);

@@ -114,12 +114,15 @@ export function main(
         if (!isObject(selected)) refuse("CONFIG_INVALID");
       }
       if (selected.vars !== undefined && !isObject(selected.vars)) refuse("CONFIG_INVALID");
+      // Named vars never fall back to top-level vars or independent process/CI values.
       raw = selected.vars?.DISCORD_MODERATOR_ROLE_IDS;
       if (raw !== undefined && typeof raw !== "string") refuse("MODERATOR_VAR_INVALID");
       guildId = selected.vars?.DISCORD_GUILD_ID;
       if (guildId !== undefined && typeof guildId !== "string") refuse("GUILD_VAR_INVALID");
       guildId ||= undefined;
     }
+    // Missing/blank guilds on required config reads must fail guild-binding,
+    // not silently fall back to the legacy production-pair expectation.
     const effectiveGuildId =
       args.includes("--require-configured") && configs.length > 0 && guildId === undefined
         ? ""

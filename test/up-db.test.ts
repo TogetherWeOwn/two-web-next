@@ -46,7 +46,7 @@ function scopedHealthSql(
 
 describe.skipIf(!raw)("/up real read-only database readiness", () => {
   it("reports a missing web row, then current, empty and unreadable ledgers without migrations", async () => {
-    const url = testDatabaseUrl(raw!);
+    const url = testDatabaseUrl(raw!); // Refuse non-test targets before any connection.
     const schema = `up_${randomUUID().replaceAll("-", "")}`;
     const options = {
       max: 1,
@@ -65,6 +65,8 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
       },
     });
     let hangQueue = false;
+    // Redirect only the explicitly-qualified ledger to our owned scratch schema.
+    // Real SQL/driver, no public search_path fallback, no global ledger mutation.
     const client = scopedHealthSql(reader, schema);
     const queueClient = scopedHealthSql(reader, schema, "queue");
     const envFor = () => ({ ...env, QUEUE_DEPTH_STORE: hangQueue ? queueClient : client });
@@ -105,6 +107,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         pending_migrations: 0,
         queue: { status: "unknown" },
       });
+      // A real blocked query consumes one connection, not the readiness slot.
       hangQueue = true;
       const started = Date.now();
       const blockedQueue = await requestApp("/up", {}, envFor());
@@ -120,7 +123,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         SELECT count(*)::int AS active FROM pg_stat_activity
         WHERE application_name = ${schema} AND state = 'active'
       `;
-      expect(activity?.active).toBe(0);
+      expect(activity?.active).toBe(0); // Server stopped pg_sleep without closing this injected pool.
       await admin.unsafe(`TRUNCATE "${schema}".__drizzle_migrations`);
       expect(await databaseReadiness(client)).toEqual({
         db: "ok",
@@ -170,6 +173,8 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
     const unreadable = { db: "ok", pending_migrations: null, migration_ledger: null };
     let created = false;
     try {
+      // Broad inherited rights are limited to this test's objects, never a
+      // cluster-wide predefined role on a potentially shared test server.
       await admin.begin(async (tx) => {
         await tx
           .unsafe(`
@@ -226,6 +231,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         await expect(reader.unsafe(dml)).rejects.toMatchObject({ code: "55000" });
       }
 
+      // A readable legacy ledger would hide both failures if fallback were broad.
       await admin.unsafe(`REVOKE ALL ON TABLE ${view} FROM ${broad}`);
       await expect(reader.unsafe(`SELECT created_at FROM ${view}`)).rejects.toMatchObject({
         code: "42501",
@@ -251,6 +257,8 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
       `)
         .simple();
 
+      // Check the exact login's effective rights, including inherited and PUBLIC
+      // access. Admin only resolves the qualified names hidden from the login.
       expect(
         await admin`
         SELECT has_schema_privilege(${login}, ${schema}, 'USAGE,CREATE') AS schema,
@@ -316,6 +324,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         SELECT count(*)::int AS active FROM pg_stat_activity WHERE application_name = ${name} AND state = 'active'
       `;
       expect(activity?.active).toBe(0);
+      // ROLLBACK reverted SET LOCAL: no timeout leakage into subsequent reads.
       const [settings] =
         await reader`SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock`;
       expect(settings).toMatchObject({ statement: "8s", lock: "0" });
@@ -346,6 +355,9 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
     try {
       await reader`SELECT 1`;
       const client = scopedHealthSql(reader, name, "ping", async () => {
+        // Stimulus, not a wait: delaying a REAL set_config reply (not the
+        // server's execution) consumes the health-read budget, forcing the
+        // delayed-setup refusal path. The duration is load-bearing.
         await new Promise((resolve) => setTimeout(resolve, 2600));
       });
       const started = Date.now();
@@ -355,10 +367,16 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         migration_ledger: null,
       });
       expect(Date.now() - started).toBeLessThan(3500);
+      // Prompt single sample, no settle wait: in the correct path the
+      // post-setup refusal throws before any ping is issued and the
+      // rollback is already awaited before databaseReadiness returns, so
+      // nothing needs to settle. A prompt sample fails fast on a leaked
+      // slow ping; waiting here would let statement_timeout cancel the ping
+      // server-side and mask the mutant this test is named for.
       const [activity] = await admin<{ active: number }[]>`
         SELECT count(*)::int AS active FROM pg_stat_activity WHERE application_name = ${name} AND state = 'active'
       `;
-      expect(activity?.active).toBe(0);
+      expect(activity?.active).toBe(0); // No end(): an issued slow ping would still be active here.
       const [settings] =
         await reader`SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock`;
       expect(settings).toMatchObject({ statement: "8s", lock: "0" });
@@ -399,6 +417,10 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
         SELECT id, clock_timestamp() - interval '1 second', NULL, clock_timestamp() - interval '1 second'
         FROM generate_series(1,20) AS id`;
       const client = scopedHealthSql(reader, schema, undefined, async () => {
+        // BEGIN has already frozen now(); the aggregate has not started yet.
+        // All writes target only this owned schema through a separate client.
+        // Stimulus, not a wait: the sleep ages the fixture rows past the 2s
+        // oldest-age asserts below. The duration is load-bearing.
         await admin`UPDATE ${admin(schema)}.queue_jobs SET created_at = clock_timestamp() - interval '1 second'`;
         await admin`UPDATE ${admin(schema)}.queue_jobs SET available_at = clock_timestamp() + interval '200 milliseconds' WHERE id = 20`;
         await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -407,6 +429,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
       expect(depth).toMatchObject({ pending: 20, delayed: 0, reserved: 0, total: 20, failed: 0 });
       expect(depth.oldestPendingAgeSeconds).toBeGreaterThanOrEqual(2);
       expect(depth.oldestReadyWaitAgeSeconds).toBeGreaterThanOrEqual(2);
+      // Real queue measurement through the additive envelope, with offline DB readiness.
       expect(await upBody(async () => depth, healthSql())).toMatchObject({
         status: "degraded",
         db: "ok",
@@ -439,6 +462,7 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
     };
     const admin = postgres(url.href, options);
     const locker = postgres(url.href, options);
+    // Safety timeout bounds a failing regression; production must cancel sooner.
     const reader = postgres(url.href, {
       ...options,
       connection: {
@@ -476,6 +500,11 @@ describe.skipIf(!raw)("/up real read-only database readiness", () => {
       });
       expect(Date.now() - started).toBeLessThan(3500);
       await reader.end({ timeout: 0 });
+      // Bounded poll-until-zero (inverted waitForEventLock pattern): observe
+      // actual backend shutdown instead of guessing with a fixed settle sleep.
+      // Deadline 2000ms: a leaked lock-waiter fails fast, never hangs.
+      // Inspect only this test's application_name while the exclusive lock is
+      // STILL held: an active query cannot appear to pass by finishing its read.
       const settleDeadline = performance.now() + 2000;
       let activity: { active: number; lock_waiters: number } | undefined;
       for (;;) {

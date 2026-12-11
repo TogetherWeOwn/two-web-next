@@ -1,3 +1,14 @@
+// Acceptance: on the member profile writes (PATCH /members/:user and the
+// edit form's POST /members/:user), the body-size cap is decided before the
+// profile-write throttle and before any session or profile-store read. An
+// oversized body is therefore a 413 even when the caller is a guest, presents
+// an unknown session, is a non-member, is a member editing someone else's
+// profile, or has already spent the throttle budget — and it spends neither
+// a throttle attempt nor a session/store read. Bodies at or under the cap
+// keep the current behavior untouched (guest 401, non-owner 403, owner save,
+// validation 422, spent budget 429). Hermetic: the mounted profiles app with
+// an in-memory session store, a throttle spy and store spies; no
+// DATABASE_URL, no sockets.
 import { describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import { profilesApp } from "../src/profiles/routes";
@@ -16,6 +27,7 @@ const ERROR = {
 };
 const GUEST_401 = { error: "unauthenticated", recovery: "/auth/recover?next=%2Fprofile" };
 
+// The two profile write shapes and the media type each one carries.
 const profileWrites = [
   ["PATCH", "application/json"],
   ["POST", "application/x-www-form-urlencoded"],
@@ -40,6 +52,10 @@ const presenters: Presenter[] = [
   "non-member",
 ];
 
+// A fresh session store per request so the `get` spy counts exactly the
+// reads that one request spends. "unknown-session" presents a well-signed
+// cookie whose token was never stored: unauthenticated, but only a session
+// read can discover that.
 async function presenter(kind: Presenter) {
   const sessions = createMemorySessionStore();
   if (kind === "guest") return { sessions, cookie: "" };
@@ -159,6 +175,8 @@ describe("body-size cap precedes throttle, session and store on profile writes",
       expect(get).not.toHaveBeenCalled();
       expect(store.find).not.toHaveBeenCalled();
       expect(store.save).not.toHaveBeenCalled();
+      // Detecting a streamed overflow requires reading, but never more
+      // than the cap plus the chunk that crosses it.
       expect(pull.mock.calls.length).toBeLessThanOrEqual(CAP / 1024 + 2);
       await request.body?.cancel().catch(() => {});
     },

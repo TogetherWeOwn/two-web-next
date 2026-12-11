@@ -15,6 +15,7 @@ import {
   type SessionStore,
 } from "../src/sessions";
 
+// Acceptance-owned: exercise the real gates, signed cookies and memory store.
 const COOKIE_NAME = "__Host-two_session";
 const TTL_MS = 7_200_000;
 const env: Env = {
@@ -61,6 +62,7 @@ function sessionCookies(response: Response) {
   return response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${COOKIE_NAME}=`));
 }
 
+// Identity-only handlers mirror session-cookie-renewal-response: no member-data query or audit DB.
 function protectedApp(
   gate: Gate,
   store: SessionStore,
@@ -161,6 +163,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
         return `<p>${marker}:${id}</p>`;
       });
 
+      // A second read just before the ORIGINAL bound detects sliding grace.
       for (const elapsed of [1000, window - 1]) {
         vi.setSystemTime(rotationTime + elapsed);
         expect(await store.statusHash(predecessor.tokenHash)).toBeNull();
@@ -194,6 +197,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
       expect.soft(await refused.text()).not.toContain(marker);
       expect.soft(sessionCookies(refused)).toHaveLength(0);
       expect.soft(renders).toEqual([gate.viewer.userId, gate.viewer.userId]);
+      // A grace request must not renew the live successor on the old tab's behalf.
       vi.setSystemTime(successorExpiry - 1);
       expect.soft(await store.get(successor.tokenHash)).toEqual(gate.viewer);
       vi.setSystemTime(successorExpiry);
@@ -299,6 +303,8 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
     expect(refreshed[0]).toContain("HttpOnly");
     expect(refreshed[0]).toContain("Secure");
     expect(refreshed[0]).toContain("SameSite=Lax");
+    // The lineage key survives the second rotation; the first successor is
+    // now grace, and the grandparent is pruned.
     expect(await store.statusHash(replacement.tokenHash)).toBe(predecessor.tokenHash);
     expect(await store.get(successor.tokenHash), "the rotated bearer stays grace-valid").toEqual(
       gate.viewer,
@@ -369,6 +375,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
       let concurrentWon = false;
       let rotateResult: boolean | null = null;
       const rotate = vi.fn<SessionStore["rotate"]>(async (hash, replacement) => {
+        // Another tab wins first; the view's own rotation then loses.
         concurrentWon = await realStore.rotate(oldHash, {
           ...gate.viewer,
           tokenHash: concurrentHash,
@@ -418,6 +425,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
       expect(await realStore.statusHash(concurrentHash)).toBe(oldHash);
       expect(await realStore.get(concurrentHash)).toEqual(gate.viewer);
 
+      // A second grace read just before the ORIGINAL bound detects sliding grace.
       vi.setSystemTime(requestTime + window - 1);
       expect(await realStore.get(oldHash)).toEqual(gate.viewer);
       const second = await app.request(gate.path, { headers: { cookie } }, env);
@@ -439,6 +447,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
       expect(renders).toEqual([gate.viewer.userId, gate.viewer.userId]);
       expect(rotate).toHaveBeenCalledTimes(1);
 
+      // The losing view must not extend the winner's lineage.
       expect(originalExpiry).toBe(START + TTL_MS);
       vi.setSystemTime(concurrentExpiry - 1);
       expect(await realStore.get(concurrentHash)).toEqual(gate.viewer);
@@ -536,6 +545,7 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
   });
 
   it("keeps a request admitted before expiry alive while rendering crosses the original expiry", async () => {
+    // Only Date moves: the member-read boundary keeps its real deadline timers.
     const realSetTimeout = globalThis.setTimeout;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-20T12:00:00.000Z"));
@@ -638,6 +648,9 @@ describe.each(GATES)("$name gate session renewal races", (gate) => {
     const marker = `protected-${gate.name}-rotate-then-rotate`;
     const app = protectedApp(gate, store, async (viewerId) => {
       renders.push(viewerId);
+      // Another tab wins while this response renders: the post-handler
+      // revalidation must drop the stale cookie instead of restoring a
+      // superseded bearer.
       await store.rotate(rotations[0]!, {
         ...gate.viewer,
         tokenHash: await hashToken(newSessionToken()),

@@ -1,3 +1,6 @@
+// Failing-first acceptance: retry a failed admin GET in the current view.
+// The Builder consumes this suite unchanged. Existing status/header/auth suites
+// remain the HTTP-policy oracle; this suite renders the two real Kit boundaries.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_RETRY_CANARY,

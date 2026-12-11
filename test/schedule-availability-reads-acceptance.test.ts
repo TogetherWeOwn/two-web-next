@@ -24,6 +24,7 @@ function transport(rowCount: number) {
   const db = drizzle(async (sql, params) => {
     queries.push({ sql, params: [...params] });
     if (sql.includes('from "rsvps"')) {
+      // Distinct named/occupied aggregates; render must not fall back to named count.
       const n = sql.includes('join "users"') ? 3 : 8;
       return { rows: rows.map((row) => [row.id, n]) };
     }

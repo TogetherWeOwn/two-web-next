@@ -25,6 +25,9 @@ const binder = readFileSync(
 const encoder = new TextEncoder();
 const bytesOf = (s: string) => encoder.encode(s).byteLength;
 
+// 85 published UTC events spanning 2035-09-15 to 2035-12-15: every one is
+// ongoing at the fixture clock (2035-10-20T12:00Z), so every October cell
+// repeats the badge in visible text and in the accessible name.
 function denseRows() {
   return Array.from({ length: 85 }, (_, i) =>
     event({
@@ -37,6 +40,7 @@ function denseRows() {
   );
 }
 
+// --- Fake DOM + streamed responses, mirroring the sibling island suites. ---
 class FNode {
   tag: string;
   childNodes: unknown[] = [];
@@ -359,7 +363,11 @@ describe("dense ongoing calendar route-to-island regression", () => {
     b.respond(0, streamedResponse(encoder.encode(html)));
     expect(await until(() => b.assigns.length > 0)).toBe(true);
     await settle();
+    // The destination the real anchor named, fetched as a document by the
+    // browser (no island cap on a top-level navigation).
     expect(b.assigns).toEqual(["/events?view=calendar&month=2035-11"]);
+    // The bounded reader still held: nothing oversize reached the parser,
+    // and this document's zones/history/canonical were never mutated.
     expect(b.parseCalls).toEqual([]);
     expect(b.zoneChildren()).toEqual(before);
     expect(b.history).toEqual([]);
@@ -380,6 +388,8 @@ describe("dense ongoing calendar route-to-island regression", () => {
     expect(b.feedback()).toBe("");
   });
 
+  // Removing either revision comparison from the document fallback loses a
+  // newer draft before another request can supersede the month navigation.
   it.each(["typing", "same-value edit", "composition", "game", "same-value game"] as const)(
     "an oversized month response preserves newer %s intent",
     async (intent) => {
@@ -420,6 +430,7 @@ describe("dense ongoing calendar route-to-island regression", () => {
         await settle();
         expect(b.assigns).toEqual([]);
       } else {
+        // Composition and unsent facet changes schedule no replacement read.
         expect(b.requests).toHaveLength(1);
       }
     },
@@ -449,6 +460,7 @@ describe("dense ongoing calendar route-to-island regression", () => {
     const b = browser();
     const before = b.zoneChildren();
     b.typeSearch("season");
+    // The island debounces a settled search by 300 ms.
     b.advance(300);
     expect(b.requests).toHaveLength(1);
     b.respond(0, streamedResponse(encoder.encode(html)));

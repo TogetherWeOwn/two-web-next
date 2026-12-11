@@ -1,9 +1,16 @@
+// Shared admin-validation base (W11). Pure move out of `./validation`: the
+// error shape every form parser throws, plus the text helpers the event and
+// featured leaves share. `./validation` re-exports every public name below,
+// so all existing importers keep working untouched; `str`/`fail` stay
+// leaf-internal (exported only for the sibling leaves).
+
 import {
   JOINING_LEFT_RANGES,
   JOINING_RIGHT_RANGES,
   JOINING_TRANSPARENT_RANGES,
 } from "./joining-types";
 
+/** Field errors keyed by field name, in the form's own terms. */
 export type FieldErrors = Record<string, string>;
 
 export class ValidationError extends Error {
@@ -43,6 +50,8 @@ export function fail(fields: FieldErrors): never {
 const VIRAMA_DELTAS =
   "94d,80,80,80,80,80,80,80,6e,1,11,7d,70,80,ca,b5,1,6da,1,1f,9e,28e,e4,66,1,47,1,118c,7a87,26,98,8f,6d,136,f7,5e52,607,2a,f,3a,7a,1,8c,75,b5,63,81,1,1,72,80,fd,80,77,75,10e,104,1,a2,54,13,52,1a6,105,1,52,1aa,1,41ed";
 
+// Decode ./joining-types' base-36 "gap,length" pairs into flat [start, end]
+// bounds; membership is a binary search.
 function decodeRanges(encoded: string): Uint32Array {
   const parts = encoded.split(",");
   const bounds = new Uint32Array(parts.length);
@@ -68,6 +77,9 @@ function inRanges(bounds: Uint32Array, char: string): boolean {
   return false;
 }
 
+// Decoded on first use, not at module load: a top-level decode is a side
+// effect, so bundles that import this module only for ValidationError or
+// str() (Kit client nodes) would have to keep every table.
 let tables: {
   viramas: Set<number>;
   left: Uint32Array;
@@ -88,8 +100,11 @@ function joiningTables(): typeof tables {
   return tables;
 }
 
+/** Joining_Type L or D (joins toward the following character). */
 export const joinsLeft = (char: string): boolean => inRanges(joiningTables().left, char);
+/** Joining_Type R or D (joins toward the preceding character). */
 export const joinsRight = (char: string): boolean => inRanges(joiningTables().right, char);
+/** Joining_Type T (skipped when finding the joining boundaries). */
 export const isJoinTransparent = (char: string): boolean =>
   inRanges(joiningTables().transparent, char);
 
@@ -104,9 +119,19 @@ function isAdmitted(chars: string[], i: number): boolean {
   return j >= 0 && k < chars.length && joinsLeft(chars[j]!) && joinsRight(chars[k]!);
 }
 
+// Default_Ignorable_Code_Point (UCD 17.0.0 DerivedCoreProperties) minus the
+// joiners and variation selectors handled below, plus the interlinear
+// annotation controls: bidi controls and marks (LRM, RLM, ALM), ZWSP, BOM,
+// soft hyphen, CGJ, word joiner and invisible operators, Hangul fillers,
+// Khmer inherent vowels, Mongolian vowel separator and tag characters. A tag
+// is admitted only inside an emoji subdivision flag (U+1F3F4, 2-6 tag
+// letters or digits, CANCEL TAG); TAG_FLAG removes those before the test.
 const INVISIBLE =
   /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF0-\uFFFB\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E00FF}\u{E01F0}-\u{E0FFF}]/u;
 const TAG_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu;
+// A variation selector (standardized, ideographic or Mongolian FVS) must
+// follow a base character: a leading or stacked run is invisible and can
+// carry hidden data.
 const STACKED_SELECTOR =
   /(?:^|[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}])[\uFE00-\uFE0F\u180B-\u180D\u180F\u{E0100}-\u{E01EF}]/u;
 
@@ -117,6 +142,8 @@ export function containsControlCharacters(value: string): boolean {
   if (STACKED_SELECTOR.test(value)) return true;
   if (!/[\u200C\u200D]/u.test(value)) return false;
 
+  // Record only the ZWJ offsets admitted by complete emoji matches, without
+  // deleting anything. Emoji and orthographic contexts see identical input.
   const emojiJoiners = new Set<number>();
   for (const match of value.matchAll(
     /(?:\p{Extended_Pictographic}[\u{FE00}-\u{FE0F}\p{Mn}\p{Me}\p{Sk}\u{E0020}-\u{E007F}]*\u{200D})+\p{Extended_Pictographic}[\u{FE00}-\u{FE0F}\p{Mn}\p{Me}\p{Sk}\u{E0020}-\u{E007F}]*/gu,

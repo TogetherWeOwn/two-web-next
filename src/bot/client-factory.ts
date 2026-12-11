@@ -12,6 +12,7 @@ import { validateAnnouncement, validateEventUpsert, validateRoleAssign } from ".
 
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
+/** Live client. Also satisfies the queue consumer's BotClient for the result shapes it returns. */
 export function createBotClient(opts: BotClientOptions) {
   const timeoutSeconds = opts.timeoutSeconds ?? 5;
   const fetchFn = opts.fetchFn ?? fetch;
@@ -73,8 +74,11 @@ export function createBotClient(opts: BotClientOptions) {
       idempotencyKey: string,
     ): Promise<EventUpsertResult | BotFailure> {
       validateEventUpsert(e);
+      // validateEventUpsert throws unless endsAt is set; this narrows it for the compiler.
       const endsAt = e.endsAt;
       if (endsAt === null) throw new BotTerminalError("An event must end after it starts.");
+      // `description` omitted rather than null: absent and null are not the
+      // same thing to a validator that checks types, and the bot's is one.
       const payload: Record<string, string> = {
         action: "event.upsert",
         event_key: e.eventKey,
@@ -101,6 +105,9 @@ export function createBotClient(opts: BotClientOptions) {
       };
     },
 
+    // Opt-in on the bot (TWO_INTERNAL_ALLOW_EVENT_CANCEL): a bot without it
+    // answers a non-retryable `action_not_allowed`, which the queue treats as a
+    // definitive refusal. Only an event the bot already mapped can be cancelled.
     async cancelEvent(
       e: { eventKey: string },
       idempotencyKey: string,

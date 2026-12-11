@@ -49,9 +49,13 @@ const zeroBatch = (at: number): TraceBatch => ({
 describe("zero-count batches never wipe build_sha (tracker)", () => {
   it("untagged zero-count batches in the same and earlier buckets keep SHA A", () => {
     const tracker = new AggregateTracker(() => t0);
+    // Earlier bucket of its own with no counts: the window loop must skip it.
     expect(tracker.observe(zeroBatch(t0 - 2 * BUCKET_MS))).toBeNull();
+    // Same bucket: a zero-count batch first leaves an empty bucket, then the
+    // tagged errors adopt the bucket SHA via the priorCounts === 0 branch.
     expect(tracker.observe(zeroBatch(t0))).toBeNull();
     expect(tracker.observe(errBatch(t0, SPIKE_MIN_ERRORS - 2, shaA))).toBeNull();
+    // Same bucket zero-count after tagged counts must not clear provenance.
     expect(tracker.observe(zeroBatch(t0))).toBeNull();
     const alert = tracker.observe(errBatch(t0, 2, shaA));
     expect(alert).toMatchObject({
@@ -99,6 +103,7 @@ describe("zero-count traces never wipe build_sha (one tail invocation)", () => {
     logs: [],
   });
 
+  // Production cron tick: scheduled event, no logs, no version tag.
   const scheduledTrace = () => ({
     scriptName: MAIN,
     outcome: "ok",

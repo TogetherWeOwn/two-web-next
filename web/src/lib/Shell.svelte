@@ -35,10 +35,14 @@ let {
   shareImage?: { url: string; alt: string };
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  /** Skip the calendar sheet when the page only uses the schedule palette. */
   scheduleStyles?: boolean;
   footerCredit?: Snippet;
+  /** Inlined leaf CSS for the content shell; see SiteMetadata for why this
+    arrives as load data instead of an import. */
   leafCss?: string;
   activeNav?: "home" | "events" | "event" | "leaderboard";
+  /** Already-available membership from the page load; offers the board link. */
   member?: boolean;
   mainClass?: string;
   loginReturnTo?: string | null;
@@ -47,7 +51,9 @@ let {
   authenticated?: boolean;
   /** Drop the account area entirely, as Hono account={false} does on sessionless pages. */
   hideAccount?: boolean;
+  /** Keep surfaces such as sign-in recovery on the fragment menu. */
   menuFallbackOnly?: boolean;
+  /** Trusted root-layout display bit; shows the restored-write notice first in main. */
   restoredWrite?: boolean;
   children: Snippet;
 } = $props();

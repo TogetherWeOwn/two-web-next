@@ -97,6 +97,7 @@ describe("Avatar island DOM fixture", () => {
 
 describe("Avatar stylesheet drift", () => {
   it("reserves 64×64 for both states and does not override hidden with display:flex/block", () => {
+    // Whitespace-tolerant: the served stylesheet is the minified build output.
     expect(css).toMatch(
       /\.avatar\s*\{[^}]*width:\s*64px;[^}]*height:\s*64px;[^}]*flex-shrink:\s*0/,
     );

@@ -27,6 +27,7 @@ import type { KitEventListRow } from "../../../../../src/admin/kit-events";
 // file-count ceilings. The parity test fails on drift.
 let { data }: PageProps = $props();
 const { query, rows, hasNext, emptyText, pauseReviews } = $derived(data);
+// §4a: same-title rows share one page; only those names take the ISO suffix.
 const duplicates = $derived(pageTitleDuplicates(rows));
 const rowIso = (r: (typeof rows)[number]): string | null => r.startsAt || null;
 const now = new Date();
@@ -154,6 +155,7 @@ const now = new Date();
               <td class="event-start">
                 {#if r.startsAt}
                   {@const label = r.startsAt.replace("T", " ").replace("Z", " UTC")}
+                  <!-- HTML dates require an unsigned, nonzero year. Keep earlier instants readable. -->
                   {#if r.startsAt.startsWith("-") || r.startsAt.startsWith("0000-")}
                     {label}
                   {:else}
@@ -237,6 +239,7 @@ const now = new Date();
     font: var(--text-small) / var(--leading-body) var(--font-ui);
   }
 
+  /* Scope the legacy class names and the server-rendered RSVP disclosure to this list. */
   section :global {
     h1 {
       margin-block: 0 var(--space-3);

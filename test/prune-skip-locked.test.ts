@@ -72,6 +72,9 @@ async function seedLocks(client: postgres.Sql, now: Date) {
            ('edge-uls',${now}),('live-uls',${live})`;
 }
 
+/** Run work while the locker tx holds its row locks; report whether it settled
+ *  before release or was observed blocked on the holder. Never awaits a blocked
+ *  statement inside the caller's transaction (that would hang the holder). */
 async function runObserved<T>(
   observer: postgres.Sql,
   sweeperName: string,
@@ -161,6 +164,8 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         settledBeforeRelease = observedBlocked.length === 0 && Object.keys(first).length === 3;
       });
 
+      // These three adapters retain SKIP LOCKED. They must still commit free
+      // rows, including expiry-exact sessions/leases, while the holder parks.
       expect(observedBlocked).toEqual([]);
       expect(settledBeforeRelease).toBe(true);
       expect(first).toEqual({
@@ -169,6 +174,7 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         jobUniqueLocks: 2,
       });
 
+      // Locked rows survived the pass; cutoff-exact and newer controls did too.
       expect(
         (await observer`select 1 from agent_event_audits where request_id = 'lock-audit'`).length,
       ).toBe(1);
@@ -191,6 +197,8 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         (await observer`select 1 from web_sessions where token_hash = 'live-sess'`).length,
       ).toBe(1);
 
+      // Release happened when the locker transaction ended: the next pass
+      // drains the three deferred rows and the five untouched scoped tables.
       const second = {
         agentEventAudits: await stores.agentEventAudits.pruneOlderThan(cutoff),
         accessLog: await stores.accessLog.pruneOlderThan(cutoff),
@@ -214,6 +222,7 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
       expect(await stores.agentEventAudits.pruneOlderThan(cutoff)).toBe(0);
       expect(await stores.sessions.sweepExpired(now)).toBe(0);
       expect(await stores.jobUniqueLocks!.sweepExpired(now)).toBe(0);
+      // Cutoff-exact and fresh age controls survive both passes.
       const audits = await observer<
         { request_id: string }[]
       >`select request_id from agent_event_audits
@@ -247,6 +256,9 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
       const [grant] = await observer<{ id: string }[]>`insert into agent_event_grants
         (agent_id, company_id, guild_id, verifier_hash)
         values ('a','co','g',${`sched-h-${fixture.schemaName}`}) returning id`;
+      // Every table holds exactly one unlocked eligible row; only join_attempts
+      // additionally holds one locked eligible row. Cutoff-exact/newer controls
+      // ride along in every table, and sessions carries its live control.
       await observer`insert into agent_event_audits (operation, request_id, result, created_at)
         values ('create','free-audit','ok',${old}),('create','edge-audit','ok',${edge}),('create','fresh-audit','ok',${fresh})`;
       await observer`insert into member_data_access_logs (viewer_discord_id, resource, action, subject_user_ids, subject_count, occurred_at)
@@ -271,7 +283,10 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
       try {
         await locker.begin(async (tx) => {
           const [holder] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+          // Hold exactly one eligible row in exactly one table.
           await tx`select id from join_attempts where request_id = 'lock-join' for update`;
+          // Transaction-level scheduled pass, like the single-flight body: the
+          // whole prune runs inside one reserved transaction on the sweeper.
           pass = sweeper.begin(
             (stx) =>
               pruneModelTables(
@@ -312,8 +327,13 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
       }
       if (!settled) counts = (await pass!) as Record<string, number>;
 
+      // RED before the fix: the pass blocks on the held join row and never
+      // settles before release. GREEN: it commits around the lock.
       expect(blocked).toBe(false);
       expect(settled).toBe(true);
+      // Every other table drained its free row; the locked table dropped only
+      // its free row (locked deferred); sessions dropped free + expiry-exact
+      // and the lock sweep dropped its free expired row (live lease stays).
       expect(counts).toMatchObject({
         agentEventAudits: 1,
         accessLog: 1,
@@ -328,6 +348,8 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         (await observer`select 1 from join_attempts where request_id = 'lock-join'`).length,
       ).toBe(1);
 
+      // After release the deferred row drains and the pass runs clean.
+      // The live lock lease survives every pass.
       const drain = await pruneModelTables(pgPruneStores(sweeper), now);
       expect(drain.joinAttempts).toBe(1);
       expect(drain.jobUniqueLocks).toBe(0);
@@ -353,6 +375,14 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
   }, 60_000);
 
   it("lock sweep on a separate pool commits while the prune transaction is held open, so acquire never waits", async () => {
+    // Production wiring (src/jobs/worker.ts): the flight transaction drains
+    // the age tables while the lock sweep runs on the autocommit dispatch
+    // pool. The sweep deletes the exact rows acquire targets, so holding its
+    // row locks until the whole pass commits would block a concurrent
+    // INSERT .. ON CONFLICT (the */10 reconcile or an event save landing in
+    // the same minute as the 00:00 UTC prune). This test holds a prune-like
+    // transaction open and asserts the dispatch-pool sweep plus a concurrent
+    // acquire both settle before it commits.
     const fixture = await createJobsFixture(DB!, { max: 4 });
     const sweeperName = `prune_lockfree_${Date.now()}`;
     const sweeper = schemaClient(fixture, sweeperName, 2);
@@ -373,6 +403,9 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
 
       await holder.begin(async (tx) => {
         const [pid] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        // Simulate the long prune pass: an uncommitted delete on another
+        // table stays open on this connection while lock traffic runs
+        // on the dispatch-like pools.
         await tx`delete from agent_event_audits where request_id = 'held-audit'`;
 
         const sweep = await runObserved(observer, sweeperName, pid!.pid, () =>
@@ -389,6 +422,7 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         );
         expect(acquire.value).toEqual(expect.any(String));
 
+        // The live lease is untouched by the sweep and still fences.
         const fenced = await runObserved(observer, acquirerName, pid!.pid, () =>
           pgUniqueLock(acquirer).acquire("prune-held-live", 300),
         );
@@ -396,6 +430,7 @@ describe.skipIf(!DB)("scheduled prune skips locked rows (test Postgres)", () => 
         expect(fenced.value).toBeNull();
       });
 
+      // The held pass committed its audit delete; both lock keys remain live.
       expect(await observer`select id from agent_event_audits`).toHaveLength(0);
       const keys = await observer<{ key: string }[]>`select key from job_unique_locks order by key`;
       expect(keys.map((r) => r.key)).toEqual(["prune-held-expired", "prune-held-live"]);

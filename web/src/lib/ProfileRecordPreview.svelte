@@ -2,6 +2,7 @@
 import Button from "./Button.svelte";
 import Tag from "./Tag.svelte";
 
+// The offline fixture supplies synthetic, non-attendance entries.
 type Entry = { day: string; date: string; title: string; detail: string; kind: "Guide" | "Joined" };
 type Preview =
   | { kind: "record" | "withheld"; entries: readonly [Entry, ...Entry[]] }

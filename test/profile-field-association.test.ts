@@ -1,3 +1,10 @@
+// Profile validation field association. SSR: each field error
+// exposes stable field/error ids, aria-invalid and associated error text;
+// the server `games` key maps to the `games_text` control. Unknown/global
+// errors stay in the summary without fabricated control associations.
+// Island: the enhanced 422 path keeps field identity, links the summary to
+// the matching control, and clears obsolete errors on accept/reset while
+// honouring request ownership.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { jsx } from "hono/jsx";
@@ -295,6 +302,7 @@ describe("profile island field association", () => {
       "#profile-games-text",
       "#profile-timezone",
     ]);
+    // Draft values are untouched by the association wiring.
     expect(f.form.elements.bio!.value).toBe("draft bio");
     expect(f.form.elements.games_text!.value).toBe("Go");
   });
@@ -335,6 +343,7 @@ describe("profile island field association", () => {
     const summary = f.root.querySelector('[data-testid="profile-error"]')!;
     const link = summary.querySelector("a")!;
     expect(link.getAttribute("href")).toBe("#profile-bio");
+    // Synthetic keyboard: focus the link, then activate it as Enter would.
     link.focus();
     expect(f.document.activeElement).toBe(link);
     link.dispatch("click");

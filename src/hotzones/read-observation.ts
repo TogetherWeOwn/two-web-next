@@ -9,6 +9,7 @@ type Measure = <T>(
   work: () => Promise<T>,
 ) => Promise<T>;
 
+/** Time the index reads and the response's fail-open wait for the board view. */
 export async function observeHotzonesRead<T>(work: (measure: Measure) => Promise<T>): Promise<T> {
   const phase_ms: HotzonesReadObservation["phase_ms"] = {};
   const measure: Measure = async (phase, run) => {

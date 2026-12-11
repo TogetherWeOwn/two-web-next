@@ -69,6 +69,7 @@ const baseEnv: Env = {
   SESSION_SECRET,
 };
 
+/** pg-proxy stub: counts statements, records params, answers no rows. */
 function countingDb() {
   const seen: { sql: string; params: unknown[] }[] = [];
   const query = vi.fn(async (sql: string, params: unknown[]) => {
@@ -76,6 +77,8 @@ function countingDb() {
     return { rows: [] as unknown[][] };
   });
   const db = drizzle(query) as unknown as Db;
+  // pg-proxy cannot run transactions; run the callback against the same
+  // stub so statements inside store transactions are counted like any other.
   (db as { transaction: unknown }).transaction = async (cb: (tx: Db) => Promise<unknown>) => cb(db);
   return { db, query, seen };
 }
@@ -282,6 +285,8 @@ describe("admitted keys and the guard keep today's behaviour (controls)", () => 
     expect(h.query).not.toHaveBeenCalled();
   });
 });
+
+// --- Kit event-edit resolver -------------------------------------------------
 
 type DepsWithAppUrl = KitEventEditDeps & { appUrl?: string };
 const kitDb = {} as Db;

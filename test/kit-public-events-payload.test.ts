@@ -1,3 +1,5 @@
+// Execute the real endpoint: a source-substring pin cannot detect bytes that
+// the binding appends after rendering. The acceptance-owned suite stays intact.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -53,6 +55,7 @@ describe("Kit GET /events binding anonymous payload", () => {
       const db = drizzle(async (sql, params) => {
         statements.push(sql);
         if (sql.includes('from "rsvps"')) {
+          // Only counts cross the public boundary, not the stored identities.
           return { rows: [[row.id, USERS.length]] };
         }
         if (!sql.includes('from "events"')) return { rows: [] };

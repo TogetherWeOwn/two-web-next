@@ -54,6 +54,8 @@ const {
 } = require("./lighthouse-samples.cjs");
 
 const LHCI_DIR = ".lighthouseci";
+// One entry per gated collect. `budget` names the floors a diagnosis tells the
+// reader not to lower; `breachEvidence` is where an evaluated miss is listed.
 export const PROFILES = {
   desktop: {
     name: "desktop",
@@ -82,10 +84,24 @@ export const PROFILES = {
     deployable: false,
   },
 };
+// Mirrors @lhci/utils saved-reports.js: collect saves every run as
+// `.lighthouseci/lhr-<timestamp>[-<suffix>].json` and clears those files at the start of
+// each (non-additive) collect. The filesystem upload instead writes ONE file
+// per route into the quality dir (reportFilenamePattern has no per-run token,
+// so the runs of a route overwrite each other and only the median survives).
 const LHR_FILE_REGEX = /^lhr-\d+(?:-\d+)?\.json$/;
 const LHR_HTML_REGEX = /^lhr-\d+(?:-\d+)?\.html$/;
+// One retry: the flake hit 3 runs in 3 days against many greens, so a single
+// consecutive-failure needs two bad runs in a row; more attempts would not fit
+// the quality job's timeout (mobile + desktop + standards share it).
 const MAX_ATTEMPTS = 2;
 const DIAGNOSIS_TAIL_LINES = 60;
+// The exact line `lhci assert` prints (to stderr) when it evaluated the
+// assertions and at least one error-level assertion missed (verified against
+// @lhci/cli 0.15.1: `Assertion failed. Exiting with status code 1.`). A
+// non-zero exit WITHOUT this marker means no floor was ever evaluated (the
+// failure came from collect, upload or config), so it must not read as a
+// floor breach.
 export const ASSERT_FAILURE_MARKER = "Assertion failed. Exiting with status code 1.";
 
 export function hasAssertFailure(output) {
@@ -96,6 +112,9 @@ function lhciCli() {
   return require.resolve("@lhci/cli/src/cli.js");
 }
 
+// One `lhci autorun` attempt. Streams combined output to the parent's stdout
+// (the CI job log) and returns the exit code plus the captured text for the
+// artifact log, so a collect error is visible in both places.
 export function runAutorun({
   env = process.env,
   extraArgs = [],
@@ -119,6 +138,10 @@ export function runAutorun({
   });
 }
 
+// Expected LHRs, read from the same config lhci runs: every configured URL
+// measured numberOfRuns times. Requiring the config also fails closed on an
+// unallowlisted QUALITY_ORIGIN, exactly as the bare `lhci autorun` would.
+// The mobile config is fixture-only and ignores QUALITY_ORIGIN.
 export function expectedLhrs({ env = process.env, profile = PROFILES.desktop } = {}) {
   const saved = process.env.QUALITY_ORIGIN;
   try {
@@ -154,6 +177,11 @@ export function loadLhrs(dir) {
   return readLhrFiles(dir, (name) => name.endsWith(".json") && name !== "manifest.json");
 }
 
+// Per-run evidence from collect itself: every collected run is saved under a
+// name like `lhr-1729660800000.json`, surviving the upload dedup that collapses
+// the quality dir to one median report per route. Counting here (not the
+// quality dir) is what keeps a full-evidence floor breach from reading as a
+// short collect.
 export function loadCollectedLhrs(dir = LHCI_DIR) {
   return readLhrFiles(dir, (name) => LHR_FILE_REGEX.test(name));
 }
@@ -171,7 +199,10 @@ function readLhrFiles(dir, accept) {
     try {
       const parsed = JSON.parse(readFileSync(join(dir, name), "utf8"));
       if (parsed.categories) lhrs.push(parsed);
-    } catch {}
+    } catch {
+      // A half-written report from a crashed run is missing evidence, not a
+      // parse to hide: it simply does not count toward the expected total.
+    }
   }
   return lhrs;
 }
@@ -189,10 +220,16 @@ export function loadAssertions(dir = LHCI_DIR) {
     }
     return assertions.filter((entry) => entry.passed !== true);
   } catch {
+    // Malformed assertion evidence must not silently become an empty success.
     return [{ level: "error", auditId: "unreadable-assertion-results", readError: true }];
   }
 }
 
+// Fresh evidence for every attempt: stale quality reports AND stale saved LHRs
+// (from the mobile `lhci autorun` step sharing this checkout, or an earlier
+// invocation) must never count toward the new attempt. Mirrors lhci's own
+// clearSavedReportsAndLHRs. The collect log and any earlier diagnosis live
+// outside both dirs and survive.
 export function clearAttemptEvidence({
   qualityDir = PROFILES.desktop.reportsDir,
   lhciDir = LHCI_DIR,
@@ -213,7 +250,9 @@ export function clearAttemptEvidence({
       continue;
     try {
       rmSync(join(lhciDir, name));
-    } catch {}
+    } catch {
+      // Already gone between listing and removal: nothing stale remains.
+    }
   }
 }
 
@@ -274,6 +313,9 @@ export async function main(
     log = console.log,
   } = {},
 ) {
+  // Read-only fixture verification: no collection, writes or archives.
+  // Any check-shaped flag enters strict validation; unknown or malformed
+  // check flags fail here with invalid_arguments before anything else runs.
   const wantsCheck = argv.some(
     (a) => a === "--check-fixture" || a === "--check-fixtures" || a === "--format",
   );
@@ -300,11 +342,18 @@ export async function main(
         `Collect short (${attempts[0].lhrs}/${expected} LHRs): retrying (attempt ${n}/${MAX_ATTEMPTS}).`,
       );
     }
+    // Clean accounting for every attempt, including the first: stale LHRs or
+    // quality reports from an earlier invocation must not masquerade as fresh
+    // evidence (the log and any earlier diagnosis stay, since they live
+    // outside both evidence dirs).
     clearAttemptEvidence({ qualityDir, lhciDir });
     log(
       `Lighthouse ${profile.label} collect: attempt ${n}/${MAX_ATTEMPTS} (${mode}, expecting ${expected} LHRs).`,
     );
     const started = Date.now();
+    // Sequential by design: attempt 2 runs only when attempt 1 came up short.
+    // A spawn failure (missing CLI, process error) is a failed attempt with
+    // its error text, so the retry and diagnosis flow still handles it.
     let result;
     try {
       result = await run({ env, extraArgs, config: profile.config });
@@ -363,9 +412,12 @@ async function selftest() {
   const { navigationMetadata } = await import("../test/lighthouse-navigation-fixtures.mjs");
   const { getAllAssertionResults } = require("@lhci/utils/src/assertions.js");
   const assertConfig = require("./lighthouserc.quality.cjs").ci.assert;
+  // expectedLhrs reads the real configs (no network): fixture mode lists 8
+  // routes (one is the fixture event), the staging deployed mode lists 7,
+  // both at 3 runs each.
   const fixture = expectedLhrs({ env: {} });
   assert.equal(fixture.mode, "fixture");
-  assert.equal(fixture.expected, 8 * 3);
+  assert.equal(fixture.expected, 8 * 3); // 8 fixture routes (incl. the fixture event)
   const staging = expectedLhrs({ env: { QUALITY_ORIGIN: "https://next.togetherweown.com" } });
   assert.match(staging.mode, /deployed/);
   assert.equal(staging.expected, 7 * 3);
@@ -374,15 +426,22 @@ async function selftest() {
     /allowlist|runs only against/,
   );
 
+  // The breach marker is the exact line lhci assert prints on an evaluated
+  // miss (verified by running `lhci assert` on a below-floor LHR: the run
+  // exits 1 after this line). Plain stderr chatter must not count as a breach.
   assert.equal(hasAssertFailure("noise\nAssertion failed. Exiting with status code 1.\n"), true);
   assert.equal(hasAssertFailure("All results processed!\n"), false);
   assert.equal(hasAssertFailure(""), false);
+  // Pin the marker against the installed lhci: if a future @lhci/cli rewords
+  // the assert line, this fails loudly here instead of silently mislabeling a
+  // real breach as UNCLASSIFIED.
   const installedAssert = readFileSync(require.resolve("@lhci/cli/src/assert/assert.js"), "utf8");
   assert.ok(
     installedAssert.includes(ASSERT_FAILURE_MARKER),
     "ASSERT_FAILURE_MARKER drifted from the installed @lhci/cli assert output",
   );
 
+  // loadLhrs counts only parsed reports carrying categories.
   const dir = mkdtempSync(join(tmpdir(), "lh-quality-"));
   const lhr = (url, deployed = false) => ({
     ...navigationMetadata("desktop", { deployed }),
@@ -414,6 +473,8 @@ async function selftest() {
     [],
   );
 
+  // loadCollectedLhrs counts collect's per-run files (lhr-<digits>.json with
+  // categories); the upload manifest and half-written files never count.
   {
     const lhci = mkdtempSync(join(tmpdir(), "lh-quality-collected-"));
     writeFileSync(join(lhci, "lhr-1.json"), JSON.stringify(lhr("https://h/")));
@@ -426,6 +487,8 @@ async function selftest() {
     assert.equal(loadCollectedLhrs(join(lhci, "missing")).length, 0);
   }
 
+  // clearAttemptEvidence removes stale per-run LHRs and the quality dir but
+  // keeps the collect log, diagnosis and manifest-style files.
   {
     const lhci = mkdtempSync(join(tmpdir(), "lh-quality-clear-"));
     const qdir = join(lhci, "quality");
@@ -440,6 +503,11 @@ async function selftest() {
     assert.equal(readdirSync(lhci).sort().join(","), "quality-collect.log");
   }
 
+  // Retry matrix with a stubbed lhci (hermetic: temp dirs, no browser). The
+  // stub mirrors the real filesystem upload: the quality dir holds ONE file
+  // per route (runs overwrite each other, median survives) while the lhci dir
+  // holds one lhr-<n>.json per run. A stub that wrote uniquely named quality
+  // files would hide the dedup miscount this wrapper once had.
   const runCase = async (script, { env = {} } = {}) => {
     const caseDir = mkdtempSync(join(tmpdir(), "lh-quality-case-"));
     const lhci = join(caseDir, ".lighthouseci");
@@ -451,6 +519,7 @@ async function selftest() {
       calls += 1;
       const step = script[calls - 1];
       if (step.reject) throw new Error(step.reject);
+      // Emulate a fresh collect: per-run saved LHRs, then the deduping upload.
       clearAttemptEvidence({ qualityDir: qdir, lhciDir: lhci });
       mkdirSync(qdir, { recursive: true });
       const reports = step.urls.map((url, i) => {
@@ -491,18 +560,21 @@ async function selftest() {
     });
     return { code, calls, caseDir };
   };
+  // 8 fixture routes x 3 runs; 7 staging routes x 3 runs.
   const urlsFor = ({ collect }) =>
     collect.url.flatMap((url) => Array.from({ length: collect.numberOfRuns }, () => url));
   const fixtureUrls = urlsFor(fixture);
   const stagingUrls = urlsFor(staging);
   const stagingEnv = { env: { QUALITY_ORIGIN: "https://next.togetherweown.com" } };
 
+  // Green first attempt: no retry, no diagnosis, exit 0.
   {
     const { code, calls, caseDir } = await runCase([{ exitCode: 0, urls: fixtureUrls }]);
     assert.equal(code, 0);
     assert.equal(calls, 1);
     assert.equal(loadCollectedLhrs(join(caseDir, ".lighthouseci")).length, 24);
   }
+  // Full evidence never retries: only a desktop performance miss is advisory.
   for (const [category, severity] of [
     ["performance", "warn"],
     ["accessibility", "error"],
@@ -532,6 +604,8 @@ async function selftest() {
       rmSync(caseDir, { recursive: true, force: true });
     }
   }
+  // Stale evidence from an earlier invocation never counts: a leftover
+  // mobile-run LHR plus old quality reports are cleared before attempt 1.
   {
     const probe = mkdtempSync(join(tmpdir(), "lh-quality-stale-"));
     const lhci = join(probe, ".lighthouseci");
@@ -551,6 +625,8 @@ async function selftest() {
     assert.match(readFileSync(join(probe, "diagnosis.md"), "utf8"), /COLLECT FAILURE/);
     assert.equal(loadCollectedLhrs(lhci).length, 0);
   }
+  // A spawn failure becomes a failed attempt (not a crash): short evidence
+  // retries once, then COLLECT FAILURE keeps the last exit code.
   {
     const { code, calls, caseDir } = await runCase([
       { reject: "spawn /nope ENOENT" },
@@ -560,6 +636,7 @@ async function selftest() {
     assert.equal(calls, 2);
     assert.match(readFileSync(join(caseDir, "collect.log"), "utf8"), /failed to start/);
   }
+  // Transient short failure then green: exactly one retry, exit 0.
   {
     const { code, calls } = await runCase([
       { exitCode: 1, urls: fixtureUrls.slice(0, 4) },
@@ -568,6 +645,9 @@ async function selftest() {
     assert.equal(code, 0);
     assert.equal(calls, 2);
   }
+  // Full evidence plus the evaluated-assertion marker on the staging shape
+  // (21 runs deduped to 7 quality files): real breach, NO retry,
+  // BUDGET BREACH. This is the PR #1021 review finding, pinned.
   {
     const { code, calls, caseDir } = await runCase(
       [{ exitCode: 1, urls: stagingUrls, assertFailed: true }],
@@ -577,6 +657,8 @@ async function selftest() {
     assert.equal(calls, 1);
     assert.match(readFileSync(join(caseDir, "diagnosis.md"), "utf8"), /BUDGET BREACH/);
   }
+  // Full evidence but no assertion verdict (upload/config blew up): NO
+  // retry, and the verdict must NOT claim a floor breached.
   {
     const { code, calls, caseDir } = await runCase([{ exitCode: 1, urls: fixtureUrls }]);
     assert.equal(code, 1);
@@ -585,6 +667,7 @@ async function selftest() {
     assert.match(diagnosis, /UNCLASSIFIED STEP FAILURE/);
     assert.doesNotMatch(diagnosis, /BUDGET BREACH/);
   }
+  // Short twice: COLLECT FAILURE, last exit code preserved, tail recorded.
   {
     const { code, calls, caseDir } = await runCase([
       { exitCode: 2, urls: [], note: "NO_NAVSTART boom" },

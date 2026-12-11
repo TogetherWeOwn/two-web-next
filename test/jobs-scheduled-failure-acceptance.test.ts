@@ -43,6 +43,7 @@ import { parseJsonLines } from "./helpers/parse-json-lines";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TIMESTAMP = Date.parse("2026-10-01T00:00:00Z");
 const WEBHOOK = "https://discord.com/api/webhooks/123456789/test-only-token";
+// Synthetic values that must never reach a source line, a page or a receipt.
 const SECRET_MESSAGE =
   "delete from join_attempts where request_id = 'synthetic-secret-value' " +
   "for event synthetic-event-key and member synthetic-member-id";
@@ -274,6 +275,7 @@ describe("scheduled failure Tail paging (acceptance)", () => {
     error_class: "TypeError",
     build_sha: SHA,
     release: SHA,
+    // Forged extra fields a real line never carries: none may be forwarded.
     cron: PRUNE_CRON,
     message: SECRET_MESSAGE,
     eventKey: "synthetic-event-key",
@@ -329,6 +331,8 @@ describe("scheduled failure Tail paging (acceptance)", () => {
       { OPS_ALERT_WEBHOOK_URL: WEBHOOK },
     );
 
+    // One sparse scheduled invocation, one page: the crash-loop gate (five
+    // crashes in five minutes) is never approached.
     expect(send).toHaveBeenCalledOnce();
     const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${WEBHOOK}?wait=true`);

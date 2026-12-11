@@ -1,3 +1,6 @@
+// Fixture-only pins for the full-form save baseline: it must be deterministic
+// and move with every editable field, the write version, identity and state,
+// so a stale moderator draft can never be mistaken for the current row.
 import { describe, expect, it } from "vitest";
 import {
   eventSaveBaseline,
@@ -204,6 +207,7 @@ describe("featuredSaveBaseline", () => {
   });
 
   it("reads the exact UTC SQL text, not the decoded Date column", async () => {
+    // Decoded dates lose microseconds; the text carries them.
     const a = featuredRow({ startsAt: new Date("2030-01-01T00:00:00.000Z") });
     const b = featuredRow({ startsAt: new Date("2031-06-06T00:00:00.000Z") });
     expect(await featuredSaveBaseline(a)).toBe(await featuredSaveBaseline(b));

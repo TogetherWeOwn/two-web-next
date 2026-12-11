@@ -1,3 +1,7 @@
+// Guards-owned subprocess fixture for the observed-cookie secret test. Minimal
+// happy-path runner with a configurable issued cookie value; the acceptance
+// runner hardcodes its cookie canary and cannot express a cookie value that
+// legitimately appears in a receipt. Never use a real transport or QA env.
 import { existsSync, readFileSync } from "node:fs";
 import { runLive } from "../check-auth-perf.mjs";
 

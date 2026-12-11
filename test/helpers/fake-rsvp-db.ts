@@ -23,6 +23,7 @@ export type FakeRsvpScript = {
   goingCount?: number;
   rejectPromotionLookup?: boolean;
   waitlistRank?: { event_id: number; user_id: string; position: number };
+  /** Evaluated when the final row read runs, so it can echo the insert. */
   finalRow: () => FakeRsvpRow;
 };
 
@@ -49,6 +50,10 @@ function chainable(value: unknown): Chain {
 
 export function fakeRsvpDb(script: FakeRsvpScript): { db: Db; inserted: FakeRsvpRow[] } {
   const inserted: FakeRsvpRow[] = [];
+  // Bare selects (no projection arg) run in a fixed order: the event row, the
+  // existing RSVP row, then the final allocation row. Projected selects are
+  // identified by shape: `{ n }` is the goingCount tally (skipped when the
+  // event has unlimited capacity), `{ id }` rows are waitlist locks/heads.
   let bare = 0;
   const bareSelects: Array<() => unknown> = [
     () => [script.event],
@@ -57,11 +62,11 @@ export function fakeRsvpDb(script: FakeRsvpScript): { db: Db; inserted: FakeRsvp
   ];
   let executes = 0;
   const executeValues: Array<(query: SQL) => unknown> = [
-    () => [],
-    () => [],
-    () => [],
-    () => [{ ...script.throttleCount }],
-    () => [],
+    () => [], // writeRsvp advisory lock
+    () => [], // pruneThrottle
+    () => [], // chargeThrottle advisory lock
+    () => [{ ...script.throttleCount }], // chargeThrottle budget count
+    () => [], // chargeThrottle hit insert
     (query) => {
       const rank = script.waitlistRank;
       if (!rank) return [];
@@ -76,6 +81,7 @@ export function fakeRsvpDb(script: FakeRsvpScript): { db: Db; inserted: FakeRsvp
     select: (...args: unknown[]): Chain => {
       const first = args[0] as Record<string, unknown> | undefined;
       if (first && typeof first === "object") {
+        // The initial waitlist lock is before the insert; head selection is after it.
         if (script.rejectPromotionLookup && "id" in first && inserted.length > 0) {
           throw new Error("a full event must not select waitlist heads for promotion");
         }

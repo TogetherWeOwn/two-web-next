@@ -1,3 +1,6 @@
+// Exercise the real GET and loadEventsPage, not a copy of the endpoint.
+// Like the admin-load tests, bundle the route without Kit's generated tsconfig.
+// Only framework/data boundaries and the deliberately failing renderer are seams.
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -139,6 +142,9 @@ function requestEvent(options = {}) {
   const event = {
     request,
     url: new URL(request.url),
+    // The binding threads locals.requestId into the load (the dispatch sets
+    // it on the Kit branch); this harness drives the endpoint without the
+    // dispatch, so locals carries no id, exactly like a headerless request.
     locals: { restoredWrite },
     cookies: { delete: deleteCookie },
     setHeaders(values) {
@@ -153,11 +159,14 @@ async function expectUnavailable(event) {
     () => null,
     (error) => error,
   );
+  // A helper's ordinary Error with status:503 is not a Kit HttpError: Kit
+  // would turn that into a 500. Require the framework error boundary too.
   expect(failure).toBeInstanceOf(HttpError);
   expect(failure).toMatchObject({
     status: 503,
     body: { message: "Events temporarily unavailable" },
   });
+  // Prove this was a late failure, after the real load read its model.
   expect(seams.model).toHaveBeenCalledOnce();
   expect(seams.render).toHaveBeenCalledOnce();
 }

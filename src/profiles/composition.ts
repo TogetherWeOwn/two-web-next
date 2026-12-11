@@ -28,6 +28,9 @@ export type GamesComposition = {
   overlong: number[];
 };
 
+// Same split/trim/blank/dedupe as validateProfile: CRLF/CR/LF split, trim,
+// blank omission, case-sensitive dedupe in order. `overlong` holds the
+// 1-based line numbers whose trimmed length exceeds the per-name limit.
 export const parseGamesText = (value: string): GamesComposition => {
   const names: string[] = [];
   const overlong: number[] = [];

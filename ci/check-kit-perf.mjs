@@ -101,6 +101,9 @@ function boundLine(line) {
   return line.length > 500 ? `${line.slice(0, 497)}…` : line;
 }
 
+// Measure the Kit inventory at root without printing. Returns the exit code,
+// the bounded human lines, the canonical groups, and the fixed error object
+// for exit 2. The plan is validated before any artifact is read.
 export function measure(root = repoRoot) {
   const logs = [];
   const errors = [];
@@ -438,6 +441,9 @@ export function run(root = repoRoot, output = console) {
   return result.code;
 }
 
+// Versioned JSON measurement for agents: the canonical groups with stable
+// IDs, measured bytes when measured, and a fixed error code plus a concrete
+// next_action on exit 2. Human lines stay available for stderr.
 export function runJson(root = repoRoot) {
   const result = measure(root);
   const seen = new Set(result.groups.map((group) => group.id));
@@ -613,6 +619,8 @@ function selftest() {
     2,
     "unsupported budget section",
   );
+  // Restore a valid tree: earlier negatives left an extra budget section and
+  // an unbudgeted 100KB client chunk behind.
   rmSync(join(root, "web/.svelte-kit/output/client/_app/immutable/b.js"), { force: true });
   const fitWorker = readFileSync(join(root, "web/.svelte-kit/cloudflare/_worker.js"));
   const fitServer = readFileSync(join(root, "web/.svelte-kit/output/server/chunks/a.js"));

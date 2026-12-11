@@ -9,6 +9,9 @@ import { handleCallInternalAction } from "../src/jobs/call-internal-action";
 import { BotTransportError, BotTerminalError } from "../src/jobs/types";
 import type { BotClient, EventStore, QueueLedger, UniqueLock } from "../src/jobs/types";
 
+// TOG-11628: the queued internal-action handler must bound a never-settling
+// BotClient promise. Ledger/lock cleanup is already bounded; the bot call was
+// awaited bare, so one hung call stalled the whole serial batch behind it.
 const ann = {
   kind: "announcement",
   idempotencyKey: "94e5ec13-81e8-4d24-8841-19489bda1b15",
@@ -85,9 +88,11 @@ describe("internal-action handler deadline (TOG-11628)", () => {
     const p = consume({ messages: [first, second] }, deps);
     await vi.advanceTimersByTimeAsync(INTERNAL_ACTION_DEADLINE_MS + 1000);
     await p;
+    // Bounded wait (first backoff is 5 s), same carrier key, no terminal ack …
     expect(first.retried).toBe(5);
     expect(first.acked).toBe(false);
     expect(first.body).toMatchObject({ idempotencyKey: ann.idempotencyKey });
+    // … and the later message still reaches disposition.
     expect(second.acked).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -165,6 +170,8 @@ describe("internal-action handler deadline (TOG-11628)", () => {
     await vi.advanceTimersByTimeAsync(INTERNAL_ACTION_DEADLINE_MS + 1000);
     const outcome = await p;
     expect(outcome).toEqual({ retryInSeconds: 5 });
+    // The remote call DID finish (success) — too late. It must not turn the
+    // retry into a done, throw, or touch any carrier.
     resolve({ ok: true, requestId: null, messageId: "m1", replayed: false });
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(1000);
@@ -177,6 +184,8 @@ describe("internal-action handler deadline (TOG-11628)", () => {
     const gate = new Promise((_res, rej) => {
       reject = rej;
     });
+    // No local catch: the handler's Promise.race must stay attached so a
+    // late rejection after the deadline is handled, not unhandled.
     const bot = { postAnnouncement: () => gate } as unknown as BotClient;
     const p = handleCallInternalAction({ ...ann }, 1, bot);
     await vi.advanceTimersByTimeAsync(INTERNAL_ACTION_DEADLINE_MS + 1000);
@@ -201,6 +210,7 @@ describe("internal-action handler deadline (TOG-11628)", () => {
     const attempt = handleCallInternalAction({ ...ann }, 1, bot);
     await vi.advanceTimersByTimeAsync(INTERNAL_ACTION_DEADLINE_MS + 1000);
     await expect(attempt).resolves.toEqual({ retryInSeconds: 5 });
+    // Redelivery carries the same carrier (same key), and the bot dedupes it.
     await expect(handleCallInternalAction({ ...ann }, 2, bot)).resolves.toEqual({ done: true });
     expect(seen).toEqual([ann.idempotencyKey, ann.idempotencyKey]);
   });
@@ -260,6 +270,8 @@ describe("internal-action handler deadline (TOG-11628)", () => {
         throw new BotTerminalError("bad secret");
       },
     } as unknown as BotClient;
+    // Class-only (TOG-11627): the terminal message can carry tokens or personal
+    // data, so the handler emits only the exception class.
     await expect(handleCallInternalAction({ ...ann }, 1, broken)).resolves.toEqual({
       failed: "BotTerminalError",
     });

@@ -26,6 +26,9 @@ describe.skipIf(!process.env.DATABASE_URL)("tier-0 hot-path EXPLAIN (report-only
   let client: MemberDataFixture["client"];
 
   beforeAll(async () => {
+    // Same representative volumes as the sibling planner suite: a long
+    // archive plus a small live tail, plus throttle/session rows so the
+    // admission shapes plan against populated indexes.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     client = fixture.client;
     await client`
@@ -48,6 +51,8 @@ describe.skipIf(!process.env.DATABASE_URL)("tier-0 hot-path EXPLAIN (report-only
              100000 + g, ${NOW}::timestamptz - g * interval '1 minute',
              case when g % 97 = 0 then null else ${NOW}::timestamptz end
       from events e cross join generate_series(1, 100) g where e.id <= 120 or e.event_key = 'next1'`;
+    // web_throttle_hits and its composite index come from the canonical
+    // migrations the fixture already runs; only rows are seeded here.
     await client`
       insert into web_throttle_hits (bucket, at)
       select 'rsvp:' || (g % 7), ${NOW}::timestamptz - (g % 300) * interval '1 second'
@@ -66,11 +71,13 @@ describe.skipIf(!process.env.DATABASE_URL)("tier-0 hot-path EXPLAIN (report-only
     await fixture?.dispose();
   });
 
+  /** Default planner: EXPLAIN without ANALYZE reads no rows and writes nothing. */
   async function plan(statement: string, params: (string | number)[] = []): Promise<string> {
     const rows = await client.unsafe<{ "QUERY PLAN": string }[]>(`EXPLAIN ${statement}`, params);
     return rows.map((row) => row["QUERY PLAN"]).join("\n");
   }
 
+  /** The hot tables must be reached through an index path, never a full scan. */
   function expectIndexedOn(table: string, planText: string): void {
     expect(planText, planText).toMatch(/Index Scan|Bitmap Heap Scan/);
     expect(planText, planText).not.toMatch(new RegExp(`Seq Scan on ${table}`));
@@ -99,6 +106,8 @@ describe.skipIf(!process.env.DATABASE_URL)("tier-0 hot-path EXPLAIN (report-only
         ["rsvp:1"],
       ),
     );
+    // The RSVP write path parameterizes the decay; the index applicability
+    // is the same bucket-equality plus at-range shape.
     expectIndexedOn(
       "web_throttle_hits",
       await plan(

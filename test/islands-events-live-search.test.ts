@@ -1,3 +1,10 @@
+// EventsCalendar live-search binding (TOG-12612): port of the legacy
+// EventLiveSearchBindingTest.php browser assertions to the island contract.
+// Hermetic Node VM over the shipped binder with local fixtures only — no
+// server, DB, browser or network. Pins: typing debounces into one settled
+// ?q= read that filters the list; clearing restores the full list; an
+// explicit Clear navigation shows the loader while pending; the miss and
+// empty-query empty-state copy.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -80,6 +87,9 @@ class Node {
 
 type BinderResponse = { ok: boolean; text: () => Promise<string> };
 
+// Fixture fragment for a calendar URL: raw q filters titles case-insensitively
+// (a stub, not the server LIKE), blank q restores the full list, and the miss
+// / never blocks carry the exact contract copy.
 function fragment(url: string, fixtures: Fixture[]) {
   const parsed = new NodeURL(url, APP_URL);
   const q = parsed.searchParams.get("q") ?? "";
@@ -169,6 +179,8 @@ function browser(entry = "/events", fixtures: Fixture[] = FIXTURES) {
       URL: NodeURL,
       AbortController,
       setTimeout: (fn: () => void, ms: number) => {
+        // The search debounce and the owned read deadline share this clock;
+        // short advances only ever fire the debounce.
         expect([EVENTS_SEARCH_DEBOUNCE_MS, EVENTS_CALENDAR_READ_DEADLINE_MS]).toContain(ms);
         return setTimeout(fn, ms);
       },
@@ -209,6 +221,7 @@ function browser(entry = "/events", fixtures: Fixture[] = FIXTURES) {
     { filename: "public/islands/events-calendar.js" },
   );
 
+  // Seed the zones from the entry SSR page, as the server would render it.
   const initial = fragment(entry, fixtures);
   content.childNodes = initial.content;
   miss.childNodes = initial.miss;
@@ -315,6 +328,7 @@ describe("EventsCalendar live-search binding", () => {
     expect(b.requests).toHaveLength(0);
     b.fire();
     expect(b.requests.map((r) => r.url)).toEqual(["/events?q=chess"]);
+    // Settled searches are untargeted: no skeleton while pending.
     expect(b.skeleton.hidden).toBe(true);
     expect(b.content.hidden).toBe(false);
     b.finish(0);
@@ -355,6 +369,7 @@ describe("EventsCalendar live-search binding", () => {
     expect(b.content.hidden).toBe(true);
     expect(b.root.getAttribute("aria-busy")).toBe("true");
     expect(b.skeleton.textContent).toContain(EVENTS_LOADING_COPY);
+    // Last-good rows stay mounted until the full list commits.
     expect(b.content.childNodes).toEqual([rowMarker(FIXTURES[0]!)]);
     b.finish(0);
     await b.flush();

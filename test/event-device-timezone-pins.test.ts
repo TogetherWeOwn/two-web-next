@@ -1,3 +1,8 @@
+// Implementation-owned pins for the event device-timezone enhancement.
+// The independent acceptance contract lives in
+// test/event-device-timezone.test.ts (Test Author owned, never edited here);
+// these cases pin the served-markup guards the acceptance suite does not:
+// the hidden-until-JS action and the empty fresh-render result region.
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
@@ -43,6 +48,10 @@ function eventFixture(): PublicEvent {
 
 describe("event device timezone served-markup pins", () => {
   it("serves the Hono actions hidden with empty result regions", () => {
+    // A fresh server render never shows a focusable dead button (no-JS keeps
+    // the host presentation) and never pre-fills a conversion: the island
+    // unhides the action only after it binds, and fills the result only on
+    // activation. Removing `hidden` or pre-filling the region must fail here.
     const html = String(
       EventPage({
         e: eventFixture(),
@@ -52,6 +61,8 @@ describe("event device timezone served-markup pins", () => {
         jsonLd: "{}",
       }),
     );
+    // Bound the Starts slice at the Ends block so the pin below cannot pass
+    // by matching the Ends button instead.
     const mount = html.slice(
       html.indexOf("data-event-device-timezone"),
       html.indexOf("<dt>Ends</dt>"),
@@ -62,6 +73,7 @@ describe("event device timezone served-markup pins", () => {
     expect(mount).toContain(
       '<p role="status" aria-live="polite" data-testid="event-device-timezone-starts-status"></p>',
     );
+    // The Ends mount reuses the Starts shape verbatim inside the Ends block.
     const ends = html.slice(html.indexOf("<dt>Ends</dt>"));
     expect(ends).toContain("data-event-device-timezone");
     expect(ends).toMatch(

@@ -20,6 +20,7 @@ const SIGNED_FIELDS = [
 ];
 const NONCE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z[\x21-\x7e]{0,100}$/;
 export const MAX_STEAM_LIBRARY_SIZE = 10_000;
+// At most 25 UTC hour buckets intersect any 24-hour interval.
 export const STEAM_CALLS_PER_UTC_HOUR = 3_600;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 
@@ -93,6 +94,7 @@ export function parseSteamCallback(url: URL, origin: string, state: string, now 
   return { kind: "assertion", steamId, fields } as const;
 }
 
+// Fixed hosts, no redirects, no provider payload or exception text in logs.
 export async function steamText(
   url: string,
   options: RequestInit,

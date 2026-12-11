@@ -1,3 +1,8 @@
+// Builder-owned: route-only shape of the null-store throttle warn (X3 leg B).
+// The acceptance suite pins the IPv4 bucket; these pin the two shapes the
+// first-colon parse exists for: a colon-bearing IPv6 client still logs the
+// route name only, and a colon-less bucket logs whole (no client segment).
+// Hermetic: null store, no database, no network.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkJoinThrottle } from "../src/join/service";
 

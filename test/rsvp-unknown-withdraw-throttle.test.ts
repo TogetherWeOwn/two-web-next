@@ -25,6 +25,7 @@ import type { Env } from "../src/env";
 import { withdrawRsvp, writeRsvp } from "../src/events/rsvp";
 import type { QueueMessage } from "../src/jobs/types";
 
+// RSVP route tests isolate dispatch; other suites prove the real producer.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -42,7 +43,10 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
+// Well-formed key no seeded event ever uses (the same stand-in the
+// route suite uses for an unknown event).
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+// More unknown withdraws than the whole shared budget allows real writes.
 const BURST = RSVP_RATE_LIMIT.maxAttempts + 3;
 
 async function cookieFor(store: SessionStore, userId: string): Promise<string> {
@@ -101,6 +105,8 @@ describe.skipIf(!process.env.DATABASE_URL)("unknown-event withdraw throttle (age
     await fixture?.dispose();
   });
 
+  // Sessions rotate on each authenticated view, so every request mints a
+  // fresh cookie, as in test/rsvp.test.ts.
   const call = async (method: string, key: string, as: string, body?: unknown) =>
     app.request(
       `/events/${key}/rsvp`,
@@ -160,6 +166,7 @@ describe.skipIf(!process.env.DATABASE_URL)("unknown-event withdraw throttle (age
     const written = await writeRsvp(db, ev.key, user, "going");
     expect(written.ok).toBe(true);
     expect((await rows(ev.id)).map((r) => r.userId)).toEqual([user]);
+    // Exactly one spent hit: the real write, none of the burst.
     expect(await hits(user)).toBe(1);
   });
 
@@ -236,6 +243,7 @@ describe.skipIf(!process.env.DATABASE_URL)("unknown-event withdraw throttle (age
     const over = await writeRsvp(db, ev.key, user, "going");
     expect(over.ok).toBe(false);
     if (!over.ok) expect(over.reason).toBe("limited");
+    // A real withdraw at the cap is limited too; refusals spend nothing.
     expect((await withdrawRsvp(db, ev.key, user)).limited).toBe(true);
     expect(await hits(user)).toBe(RSVP_RATE_LIMIT.maxAttempts);
   });

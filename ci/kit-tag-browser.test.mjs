@@ -1,3 +1,4 @@
+// Exercise a built, JavaScript-disabled fixture without changing the source build.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

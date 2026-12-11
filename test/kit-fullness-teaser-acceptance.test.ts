@@ -72,6 +72,7 @@ function canonicalEvent(overrides: Record<string, unknown> = {}): Record<string,
   };
 }
 
+/** The one teaser row linking `key`, so a sibling's marker cannot satisfy the pin. */
 function teaserRow(html: string, key: string): string {
   const hit = [...html.matchAll(/<li class="card(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/li>/g)].find(
     ([row]) => row.includes(`/e/${key}"`),
@@ -157,6 +158,8 @@ describe("F3 fullness acceptance: Kit teaser", () => {
         ],
       }),
     );
+    // The capped sibling proves the negative below is scoped, not vacuous;
+    // its own count format is pinned above, so only presence is asserted here.
     expect(teaserRow(html, "capped-night")).toContain("Game night");
     const row = teaserRow(html, "uncapped-night");
     expect(row).toContain("3 going");
@@ -185,6 +188,8 @@ describe("F3 fullness acceptance: Kit teaser", () => {
   });
 
   it("renders the teaser count via the shared goingCountText helper", () => {
+    // The Kit teaser must not paste its own "N of M going" copy: one helper
+    // keeps cards, teasers and detail on the same words.
     const page = readFileSync(join(root, "web/src/routes/+page.svelte"), "utf8");
     expect(page).toContain("goingCountText");
   });

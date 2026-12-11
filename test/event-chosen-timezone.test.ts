@@ -68,6 +68,9 @@ const COMPARE = /compare/i;
 const VIEWS = ["Hono", "Kit"] as const;
 type View = (typeof VIEWS)[number];
 
+// Literal expectations are independently calculated, not produced by app date helpers.
+// Device differs from chosen in every case: a device-zone leak fails the time pin.
+// chosenStart/chosenEnd are the exact text each labelled endpoint must carry.
 const CASES = [
   {
     name: "London summer range to New York",
@@ -401,6 +404,7 @@ async function renderFixture(view: View, range: RangeCase) {
 type ParsedNode = DefaultTreeAdapterMap["node"];
 type ParsedElement = DefaultTreeAdapterMap["element"];
 function descendants(node: ParsedNode): ParsedNode[] {
+  // Template contents are a separate DocumentFragment, not document descendants.
   return [node, ...("childNodes" in node ? node.childNodes.flatMap(descendants) : [])];
 }
 function isElement(node: ParsedNode): node is ParsedElement {
@@ -427,6 +431,7 @@ function closestElement(node: ParsedElement, tag: string): ParsedElement | undef
 
 function assertStructure(html: string, range: RangeCase) {
   const nodes = elements(parse(html, { sourceCodeLocationInfo: true }));
+  // Census the complete document exactly as the binder does, regardless of tag or position.
   const mounts = nodes.filter(
     (node) => attribute(node, "data-event-chosen-timezone") !== undefined,
   );
@@ -490,6 +495,7 @@ function assertStructure(html: string, range: RangeCase) {
   expect(Number(max)).toBeGreaterThanOrEqual(32);
   expect(Number(max)).toBeLessThanOrEqual(128);
   expect(Number(max)).toBeLessThanOrEqual(100 + 28);
+  // Native text entry, not a picker widget or remote combobox.
   expect(attribute(input, "role")).not.toBe("combobox");
   expect([undefined, "textbox"]).toContain(attribute(input, "role"));
   expect(["text", "search"]).toContain((attribute(input, "type") ?? "text").toLowerCase());
@@ -587,6 +593,7 @@ function assertStructure(html: string, range: RangeCase) {
     deviceButtons.push(deviceButton);
     deviceStatuses.push(deviceStatus);
   }
+  // These are exactly closest('dl').querySelectorAll('time[datetime]') in binder order.
   const binderTimes = elements(list).filter(
     (node) => node.tagName === "time" && attribute(node, "datetime") !== undefined,
   );
@@ -688,6 +695,7 @@ for (const view of VIEWS) {
         const structure = assertStructure(html, range);
         const { nodes, mount, row, list, label, input, examples, button, status, times, rows } =
           structure;
+        // Keep the entire fixture and Kit serialization; edit original source locations only.
         const body = nodes.find((node) => node.tagName === "body");
         const bodyStart = body?.sourceCodeLocation?.startTag?.endOffset;
         const bodyEnd = html.lastIndexOf("</body>");
@@ -893,7 +901,9 @@ for (const view of VIEWS) {
       sources.push(readFileSync(join(WORKTREE, "assets", "event-device-timezone.ts"), "utf8"));
       try {
         sources.push(readFileSync(join(WORKTREE, "assets", "event-chosen-timezone.ts"), "utf8"));
-      } catch {}
+      } catch {
+        // Dedicated source is optional when the shared formatter carries the range.
+      }
       expect(
         sources.some(
           (text) =>
@@ -1121,6 +1131,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       ).not.toBe(null);
       return { zone: match![1], start: match![2], end: match![3] };
     }
+    // The whole chosen-zone row is JS-only: with scripts off, nothing of it is visible.
     async function chosenRowVisibility(page: Page) {
       return page.evaluate(() => {
         const mount = document.querySelector("[data-event-chosen-timezone]");
@@ -1182,12 +1193,16 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         );
         expect(await page.locator('[data-testid="event-ics"]').count()).toBe(1);
         expect(await page.locator('[data-testid="event-google-calendar"]').count()).toBe(1);
+        // CONTROL only: host schedule and calendar links survive without JS.
+        // The chosen-controls-hidden pin lives in the server contract, which is
+        // RED until the Builder serves the mount.
         expect(errors).toEqual([]);
       });
       it(`${view}: real no-JS browser hides the whole chosen-zone row, label and examples`, async () => {
         for (const range of [CASES[0], CASES[2]]) {
           const { page, errors } = await open(view, range, undefined, false);
           const row = await chosenRowVisibility(page);
+          // Every part is served (so the hiding assertion is not vacuous)...
           expect(row.found).toEqual({
             row: true,
             label: true,
@@ -1198,6 +1213,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             status: true,
           });
           expect(row.rowText).toContain("Timezone (IANA identifier)");
+          // ...and none of it is visible without JS: no orphaned label or examples.
           expect(row.visible).toEqual({
             row: false,
             label: false,
@@ -1212,6 +1228,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           expect(body).not.toContain("Timezone (IANA identifier)");
           expect(body).not.toContain("e.g. Europe/London");
           expect(body).not.toContain("Compare times");
+          // Original controls stay true: host schedule and calendar links remain visible.
           expect(
             await page.locator(`.event-meta time[datetime="${range.start}"]`).isVisible(),
           ).toBe(true);
@@ -1264,6 +1281,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const before = await visibleText(page);
           const assertNoEffects = await guardSideEffects(page);
           await fillChosen(page, range.chosen);
+          // Typing alone never converts: the result appears only on request.
           expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
           await activateChosen(page);
           await expect
@@ -1277,10 +1295,14 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           expect(result).toMatch(range.endDate);
           expect(result).toMatch(range.endTime);
           expect(result).toMatch(range.endOffset);
+          // Both instants, not one: the fold case shares a wall time but the
+          // offsets differ, so a single-instant render cannot match both pins.
           const status = await page.getByTestId(STATUS_TESTID).innerText();
           expect(status).toContain(range.chosen);
           expect(status).toMatch(range.startTime);
           expect(status).toMatch(range.endTime);
+          // Endpoint attribution: the text after each label carries that instant's
+          // own date, wall time and offset. Swapped labels or instants fail here.
           const endpoints = splitChosenStatus(status);
           expect(endpoints.zone).toBe(range.chosen);
           expect(endpoints.start, "text after 'starts' is the start instant").toBe(
@@ -1320,6 +1342,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             await page.getByTestId(INPUT_TESTID).inputValue(),
             "padding reaches the handler",
           ).toBe(padded);
+          // Typing alone never converts, and the padded entry is never rewritten or submitted.
           expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
           await activateChosen(page);
           await expect
@@ -1332,6 +1355,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const endpoints = splitChosenStatus(status);
           expect(endpoints.start).toBe(range.chosenStart);
           expect(endpoints.end).toBe(range.chosenEnd);
+          // No automatic conversion: the host values and the entered text are unchanged.
           expect(await page.getByTestId(INPUT_TESTID).inputValue()).toBe(padded);
           expect(await invariant(page, range)).toEqual(initial);
           expect(await context.cookies()).toEqual(cookies);
@@ -1372,6 +1396,9 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const assertNoEffects = await guardSideEffects(page);
           const input = page.getByTestId(INPUT_TESTID);
           const button = page.getByTestId(BUTTON_TESTID);
+          // Missing mount is the named gap: fail fast instead of polling for
+          // guidance that cannot exist. A present-but-disabled action (early
+          // capability detection) still polls for immediate guidance below.
           expect(await input.count(), "missing labelled chosen-zone input").toBe(1);
           expect(await button.count(), "missing explicit Compare times action").toBe(1);
           const canActivate = await button.isEnabled();
@@ -1406,6 +1433,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         const first = await page.getByTestId(STATUS_TESTID).innerText();
         expect(first).toMatch(/15:00|3:00\s*pm/i);
         await fillChosen(page, "Asia/Tokyo");
+        // Retyping alone never reconverts.
         expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe(first);
         await activateChosen(page);
         await expect

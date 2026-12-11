@@ -26,6 +26,7 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Build the serializable create-form view from raw values/errors maps. */
 export function buildEventCreateView(
   values: Record<string, unknown> = {},
   errors: Record<string, string> = {},

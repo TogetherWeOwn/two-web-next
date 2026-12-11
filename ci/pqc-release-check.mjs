@@ -27,12 +27,17 @@ export const TRACE_URL = "https://pq.cloudflareresearch.com/cdn-cgi/trace";
 export const ECHO_URL = "https://tls.peet.ws/api/tls";
 const EDGE_HOSTS = ["togetherweown.com", "www.togetherweown.com", "next.togetherweown.com"];
 
+// Pre-existing Python network clients, each with the reason it is not a product TLS path.
 export const KNOWN_PY_CLIENTS = new Map([
   ["spike/hyperdrive-semantics/checks.py", "research spike run by hand; not deployed"],
 ]);
+// Fails closed: outside `#` comments, any mention of a network module in a .py file counts
+// (strings included), whatever the import syntax; a false positive needs an allowlist entry.
 const PY_NET =
   /\b(?:ssl|socket|urllib\.request|urllib3|requests|httpx|aiohttp|websockets?|grpc|pycurl|redis|pymongo|psycopg2?|asyncpg|boto3|smtplib|imaplib|ftplib|http\.client)\b|\bfrom\s+(?:http\s+import|urllib\s+import\s*\(?[\w\s,\\]*\brequest\b)/;
 const pyCode = (text) => joinLines(String(text).replace(/#.*$/gm, ""));
+// Backslash continuations are joined first so a split line still matches. A python image
+// named as an ARG default counts too, since `FROM ${ARG}` uses it on a default build.
 const PY_CONTAINER = /^\s*(?:FROM\s+(?:--\S+\s+)*|ARG\s+\w+=["']?)(?:\S+\/)?python(?:[:@\s"']|$)/im;
 function joinLines(text) {
   return String(text).replace(/\\\r?\n/g, " ");
@@ -117,6 +122,8 @@ function checkTlsClients() {
   return findings.length === 0;
 }
 
+// A fresh connection per call; the HTTP parser rejects truncated bodies. The trace's kex
+// must agree with the group the socket negotiated, and the call has a hard 20 s deadline.
 function handshake(host, groups) {
   return new Promise((resolve, reject) => {
     const req = https.get(

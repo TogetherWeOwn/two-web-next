@@ -1,3 +1,16 @@
+// Kit home featured DTO pins: the cached load serves exactly the six
+// VisibleFeatured display fields with the live window evaluated at the load
+// instant — no scheduling bounds leak into the serialized load data.
+//
+// Builder-owned companion to the guest-cache acceptance suite (which this card
+// must not edit): these pins answer the Paperclip Review findings on the
+// cached move with a projection-aware fake. The fake distinguishes the direct
+// six-column visible read from the eight-column published-base read by
+// inspecting the SELECT list before `from "featured_contents"` (both queries
+// mention starts_at — the visible one only in WHERE), returns the unfiltered
+// published base for the base leg, and window-filters only the direct leg.
+// A fake that prefilters the base or truncates it to six columns makes the
+// window pin vacuous: the epoch mutant below would stay green.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -52,6 +65,8 @@ function setSharedEnv(next: Env): void {
 }
 
 beforeAll(async () => {
+  // Same bundle harness as the guest-cache acceptance suite: the real route
+  // load plus the real shared cache module, only the Worker env stubbed.
   (globalThis as Record<string, unknown>)[ENV_KEY] = {};
   scratch = mkdtempSync(join(tmpdir(), "kit-home-featured-dto-"));
   const outfile = join(scratch, "kit-home-load-bundle.mjs");
@@ -138,6 +153,9 @@ const baseEnv: Env = {
 
 const DISPLAY_KEYS = ["body", "id", "imageAlt", "imageUrl", "title", "url"];
 
+// Positional projection: id, title, body, url, imageUrl, imageAlt, startsAt,
+// endsAt. Bounds are ISO instants (or null); ISO strings compare
+// lexicographically, like the acceptance fake.
 function featuredRow(id: number, title: string, startsAt: string | null, endsAt: string | null) {
   return [id, title, `Featured body ${id}`, null, null, null, startsAt, endsAt];
 }
@@ -156,6 +174,8 @@ function fixture(featuredRows: unknown[][], options: { failMemberRsvps?: boolean
   };
   const db = drizzle(async (sql: string) => {
     if (sql.includes('from "featured_contents"')) {
+      // SELECT-list inspection: the published-base read selects starts_at /
+      // ends_at, the direct visible read only filters on them in WHERE.
       const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const isBaseRead = selectList.includes('"starts_at"');
       if (isBaseRead) return { rows: featuredRows };
@@ -353,6 +373,8 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
   it("serves exactly the six VisibleFeatured fields, equal to listVisibleFeatured", async () => {
     const day = 86_400_000;
     const now = Date.now();
+    // Non-null bounds on a live row: the projection must strip them, not just
+    // pass nulls through.
     const bounded = featuredRow(
       1,
       "Bounded slot",
@@ -364,6 +386,7 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     f.use();
 
     const data = await load(loadArgs());
+    // No bot source is configured: never claim an observed snapshot.
     expect(data.countsSnapshot).toBeNull();
     expect(data.memberRsvps).toEqual([]);
     expect(data.featured.map((row) => row.title)).toEqual(["Bounded slot", "Always visible"]);
@@ -374,6 +397,7 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     // with csr=false: bounds must not survive serialization.
     expect(JSON.stringify(data.featured)).not.toContain("startsAt");
     expect(JSON.stringify(data.featured)).not.toContain("endsAt");
+    // Exact equality with the direct reader on the same database.
     const direct = await listVisibleFeatured(f.db);
     expect(data.featured).toEqual(direct);
   });
@@ -388,6 +412,8 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     f.use();
 
     const data = await load(loadArgs());
+    // Kills the new Date(0) mutant: at epoch the expired row (endsAt in 2026+)
+    // would still be live and surface here.
     expect(data.featured.map((row) => row.title)).toEqual(["Always visible"]);
     const direct = await listVisibleFeatured(f.db);
     expect(data.featured.map((row) => row.title)).toEqual(

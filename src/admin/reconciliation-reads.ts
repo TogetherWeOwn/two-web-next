@@ -1,3 +1,4 @@
+// Dormant read model only; callers must provide authorization and audit before exposure.
 import type postgres from "postgres";
 import { diagnosticCode } from "../bot/diagnostic-code";
 import { LEDGER_DB_TIMEOUT_MS } from "../jobs/constants";
@@ -7,6 +8,7 @@ export const RECONCILIATION_OPEN_LIMIT = 100;
 export const RECONCILIATION_RESOLVED_LIMIT = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Epoch milliseconds avoid session DateStyle and both clients' timestamp parsers.
 type Row = {
   idempotency_key: string;
   verb: string;
@@ -40,6 +42,7 @@ function project(row: Row) {
   };
 }
 
+/** No provider request IDs, actor IDs or free-text notes cross this boundary. */
 export function pgReconciliationReads(sql: ReturnType<typeof postgres>) {
   async function bounded<T>(work: (tx: TxClient) => Promise<T>): Promise<T> {
     return sql.begin(async (transaction) => {

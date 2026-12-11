@@ -13,6 +13,10 @@ export const AUDIT_TABLES = [
 ] as const;
 export type AuditTable = (typeof AUDIT_TABLES)[number];
 
+/**
+ * Owner-only: runs one TRUNCATE statement with the guard on `guarded` lifted,
+ * re-enabled before commit. Names resolve through the client's search_path.
+ */
 export async function truncateLiftingAuditGuard(
   client: postgres.Sql | Db,
   guarded: readonly AuditTable[],
@@ -34,6 +38,7 @@ export async function truncateLiftingAuditGuard(
   }
 }
 
+/** Owner-only reset of audit rows. */
 export async function clearAuditRows(
   client: postgres.Sql | Db,
   tables: readonly AuditTable[] = AUDIT_TABLES,

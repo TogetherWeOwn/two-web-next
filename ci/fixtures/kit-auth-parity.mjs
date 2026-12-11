@@ -261,6 +261,8 @@ export async function assertAuthParity(origin, secret, browser) {
     assert.equal(foreignHost.headers.has("set-cookie"), false);
     assert.equal(hits(foreignHost, "logout"), 0);
 
+    // Native form requests get the same branded refusal. JSON callers keep
+    // the correlated envelope and neither caller spends a logout hit.
     for (const accept of ["text/html", "application/json"]) {
       const headers = { origin: "https://foreign.example.test", accept };
       const direct = await post(path, { flag: "false", headers, cookies: first });
@@ -289,6 +291,7 @@ export async function assertAuthParity(origin, secret, browser) {
       await status(pair, true, callbackFlag);
       await status(pair, true, logoutFlag);
     }
+    // A status cookie on the POST could revoke the lineage independently.
     const logout = await post("/logout", { flag: logoutFlag, cookies: bearer });
     owns(logout, 303, logoutFlag === "true");
     clear(logout);
@@ -368,6 +371,7 @@ export async function assertAuthParity(origin, secret, browser) {
   );
   console.log("PASS signed session and one-shot OAuth continuity across both auth owner flips");
 
+  // Manual cutover runs the installed fixture without a browser.
   const getStart = await start("true");
   const getDenial = new URLSearchParams({ state: getStart.state, error: "access_denied" });
   const cancelled = await request(`${callback}?${getDenial}`, {
@@ -451,6 +455,7 @@ async function assertDiscordCallbackFailures(request, query, issued, hits, excha
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
     assert.equal(response.headers.get("x-fixture-journey-calls"), "consume:auth");
+    // The callback URL carries code and state: Referer carries only the origin.
     assert.equal(response.headers.get("referrer-policy"), "strict-origin");
     assert.equal(hits(response, "login-callback"), index + 1);
     assert.equal(exchanges(response), issued.exchanges);
@@ -505,6 +510,8 @@ async function assertDiscordLoginFailures(request, hits) {
     }
   }
 
+  // Prime one below the limit. The detached HEAD spends the tenth hit
+  // before the legacy alias and Kit both see the exhausted budget.
   const last = await request(`${loginStart}?next=%2F%2Foutside.test`, {
     method: "HEAD",
     headers: { "x-fixture-fill-login-budget": "1" },
@@ -647,6 +654,7 @@ async function assertStatusParity({ origin, request, hits, bearer, statusKey, ex
         assert.equal(hits(response, "events-read"), ++readHits);
       }
     }
+    // Status outages leave tabs in the unknown state and never clear a cookie.
     for (const cookies of [bearer, statusKey]) {
       const response = await request(path, {
         flag,
@@ -1027,6 +1035,7 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
       assert.equal(body.request_id, ray);
     }
   }
+  // Both owners call one Fetch start, so a refused GET is byte-identical.
   const bytes = async (response) => [
     response.status,
     ...["content-type", "cache-control", "retry-after", "vary", "set-cookie", "location"].map(
@@ -1034,6 +1043,7 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
     ),
     Buffer.from(await response.clone().arrayBuffer()),
   ];
+  // Each owner must negotiate the right representation, not merely agree.
   const negotiated = async (response, accept, code) => {
     const type = response.headers.get("content-type");
     const body = await response.clone().text();
@@ -1058,6 +1068,7 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
     for (const response of [kit, hono]) await negotiated(response, accept, 429);
     assert.deepEqual(await bytes(kit), await bytes(hono), accept);
   }
+  // A classified throttle-store outage fails closed with the same 503 on both owners.
   for (const accept of ["application/json", "text/html"]) {
     const [kit, hono] = await Promise.all(
       ["true", "false"].map((flag) =>

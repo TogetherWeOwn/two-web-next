@@ -6,6 +6,7 @@ import { SESSION_COOKIE } from "./session-cookie";
 import { hashToken, SESSION_TTL_SECONDS } from "./sessions";
 import { readSession, type SessionReadMode, storeForEnv } from "./http/session";
 
+/** Resolve a signed session and attach any renewal to the same response context. */
 export async function readContextSession(
   c: Context<{ Bindings: Env }>,
   mode: SessionReadMode = true,

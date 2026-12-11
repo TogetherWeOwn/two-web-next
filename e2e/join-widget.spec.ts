@@ -25,6 +25,8 @@ test("join preview makes no Discord request until clicked, then frames the widge
 }) => {
   const consoleNoise: string[] = [];
   page.on("console", (message) => {
+    // Resource-load failures are browser reports, not page logging; the pin
+    // is that the facade leaks nothing via console.error/warn.
     if (message.text().startsWith("Failed to load resource")) return;
     if (message.type() === "error" || message.type() === "warning") {
       consoleNoise.push(`${message.type()}: ${message.text()}`);
@@ -71,6 +73,9 @@ test("join preview makes no Discord request until clicked, then frames the widge
 
   await link.click();
 
+  // One click builds exactly one frame from the link href, sandboxed with no
+  // referrer at the documented size; the stubbed widget loads, so focus moves
+  // into the frame on load.
   const frame = page.locator('iframe[data-testid="join-widget"]');
   await expect(frame).toHaveCount(1);
   expect(await frame.getAttribute("src")).toBe(WIDGET_URL);

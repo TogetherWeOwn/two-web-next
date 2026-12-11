@@ -121,24 +121,28 @@ describe("base-theme error and recovery shells without a DB binding", () => {
   });
 });
 
+// Table-driven coverage for 429/413 Accept negotiation (quality, specificity,
+// q=0, case, machine-only, missing/wildcard). A substring match or early
+// cache-header return would fail these.
 describe("refusal response Accept negotiation and cache headers", () => {
   function rateFixture() {
     const f = new Hono();
     f.get("/rate", (c) => rateLimitExceeded(c, 45));
-    f.post("/events/evt-123/publish", (c) => rateLimitExceeded(c, 30));
+    f.post("/events/evt-123/publish", (c) => rateLimitExceeded(c, 30)); // machine-only
     return f;
   }
   function bodyFixture() {
     const f = new Hono();
     f.post("/api/upload", (c) => payloadTooLarge(c));
     f.post("/form", (c) => payloadTooLarge(c));
-    f.post("/events", (c) => payloadTooLarge(c));
-    f.patch("/events/:key", (c) => payloadTooLarge(c));
-    f.post("/events/:key/publish", (c) => payloadTooLarge(c));
+    f.post("/events", (c) => payloadTooLarge(c)); // machine-only JSON event write
+    f.patch("/events/:key", (c) => payloadTooLarge(c)); // machine-only JSON event write
+    f.post("/events/:key/publish", (c) => payloadTooLarge(c)); // machine-only JSON event action
     return f;
   }
 
   it.each([
+    // [path, accept, expectedStatus, isJson, hasRetry, cache, vary]
     ["/rate", "application/json", 429, true, true, "no-store, private", "Accept"],
     ["/rate", "text/html", 429, false, true, "no-store, private", "Accept"],
     ["/rate", "*/*", 429, false, true, "no-store, private", "Accept"],
@@ -146,7 +150,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/rate", "APPLICATION/JSON", 429, true, true, "no-store, private", "Accept"],
     ["/rate", "application/json;q=0, text/html", 429, false, true, "no-store, private", "Accept"],
     ["/rate", "text/*, application/json", 429, true, true, "no-store, private", "Accept"],
-    ["/events/evt-123/publish", "text/html", 429, true, true, "no-store, private", "Accept"],
+    ["/events/evt-123/publish", "text/html", 429, true, true, "no-store, private", "Accept"], // machine wins
     ["/rate", "text/html, application/json;q=0.5", 429, false, true, "no-store, private", "Accept"],
   ])(
     "rateLimitExceeded %s Accept:%s -> %i json=%s retry=%s cache=%s vary=%s",
@@ -173,11 +177,11 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/api/upload", "text/html", 413, true, "no-store, private", "Accept"],
     ["/form", "application/json", 413, true, "no-store, private", "Accept"],
     ["/form", "", 413, false, "no-store, private", "Accept"],
-    ["/api/upload", "*/*", 413, true, "no-store, private", "Accept"],
-    ["/events", "", 413, true, "no-store, private", "Accept"],
-    ["/events", "text/html", 413, true, "no-store, private", "Accept"],
-    ["/events/abc", "text/html", 413, true, "no-store, private", "Accept"],
-    ["/events/abc/publish", "*/*", 413, true, "no-store, private", "Accept"],
+    ["/api/upload", "*/*", 413, true, "no-store, private", "Accept"], // /api/ forces json
+    ["/events", "", 413, true, "no-store, private", "Accept"], // machine wins, no Accept
+    ["/events", "text/html", 413, true, "no-store, private", "Accept"], // machine wins over HTML
+    ["/events/abc", "text/html", 413, true, "no-store, private", "Accept"], // PATCH machine wins
+    ["/events/abc/publish", "*/*", 413, true, "no-store, private", "Accept"], // action machine wins
   ])(
     "payloadTooLarge %s Accept:%s -> %i json=%s cache=%s vary=%s",
     async (path, accept, status, isJson, cache, vary) => {
@@ -197,6 +201,9 @@ describe("refusal response Accept negotiation and cache headers", () => {
     },
   );
 
+  // The real requestBodyLimit("json") path on event writes must refuse
+  // oversized bodies with the JSON envelope even when Accept prefers HTML,
+  // is a wildcard, or is missing (moderator scripts often omit Accept).
   it.each([
     ["/events", "POST"],
     ["/events/abc", "PATCH"],
@@ -221,6 +228,9 @@ describe("refusal response Accept negotiation and cache headers", () => {
     }
   });
 
+  // Vary must merge Accept with earlier dimensions (e.g. Cookie set by the
+  // route before refusing) rather than overwrite them; a pre-existing Accept
+  // must not be duplicated. Overwriting with a bare "Accept" fails these.
   it.each([
     ["/rate-cookie", "GET", 429],
     ["/body-cookie", "POST", 413],

@@ -12,7 +12,9 @@ function logOutcome(record: Record<string, string | number | null>) {
   } catch {
     try {
       console.warn(record);
-    } catch {}
+    } catch {
+      // Keep telemetry sink failures out of cron control flow.
+    }
   }
 }
 
@@ -24,6 +26,7 @@ async function syncStore(db: postgres.Sql, store: DealStore, env: JobsEnv, obser
     const committed = await recordStorePrices(db, store, observedAt, prices);
     return { store, outcome: committed > 0 ? "committed" : "empty", fetched, committed } as const;
   } catch {
+    // Rejection details can include provider credentials or the SQL payload.
     return { store, outcome: "failed", fetched, committed: 0 } as const;
   }
 }

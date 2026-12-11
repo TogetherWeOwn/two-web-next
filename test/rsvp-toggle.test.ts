@@ -2,6 +2,7 @@
 // route-inventory: POST /events/:key/rsvp-reopen
 // route-inventory: POST /admin/events/:key/rsvp-pause
 // route-inventory: POST /admin/events/:key/rsvp-reopen
+// Moderator pause/reopen uses the member RSVP lock and the existing sync seam.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
+// Keep the tracked producer real; native clients must stay in the owned schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -153,6 +155,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     async function completeQueuedDeliveries() {
+      // Model completed deliveries, not just an empty queue-double capture: the
+      // tracked producer's unique lock otherwise absorbs the next logical write.
       await fixture.client`delete from queue_jobs`;
       await fixture.client`delete from job_unique_locks`;
     }
@@ -215,6 +219,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("pauses idempotently, preserves answers, returns paused, and reopens member writes", async () => {
       const row = await seed();
       const path = `/events/${row.eventKey}`;
+      // Attributable seed: the pause response counts only named rows.
       await fixture.db
         .insert(users)
         .values({ id: "toggle-member", username: "toggle-member" })
@@ -288,6 +293,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("counts only this event's going answers, including zero, on changed and no-op responses", async () => {
       const row = await seed({ capacity: 2 });
       const other = await seed();
+      // Attributable seeds: the going count only counts named rows.
       await fixture.db
         .insert(users)
         .values({ id: "other-going", username: "other-going" })
@@ -303,6 +309,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject({ data: { going_count: 0 } });
       }
+      // Attributable seeds: the going count only counts named rows.
       await fixture.db
         .insert(users)
         .values([
@@ -327,6 +334,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       async (prefix) => {
         const row = await seed({ capacity: 1 });
         const stamp = new Date("2026-01-01T00:00:00Z");
+        // Attributable seeds: the reopen response counts only named rows,
+        // including the promoted head.
         await fixture.db
           .insert(users)
           .values([

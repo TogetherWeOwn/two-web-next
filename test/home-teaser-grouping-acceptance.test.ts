@@ -228,6 +228,7 @@ const GROUP_LABELS: Record<TeaserGroupKey, string> = {
   later: "Later",
 };
 
+/** The group block for `key`, cut at the next group block or "See all events". */
 function groupSlice(html: string, key: TeaserGroupKey): string {
   const start = html.indexOf(`data-testid="${GROUP_TESTIDS[key]}"`);
   if (start === -1) throw new Error(`missing group block for ${key}`);
@@ -251,6 +252,7 @@ function groupCardCount(html: string, key: TeaserGroupKey): number {
   return (groupSlice(html, key).match(/<li class="card"/g) ?? []).length;
 }
 
+/** Every teaser card between the list marker and "See all events". */
 function teaserCardCount(html: string): number {
   const listAt = html.indexOf('data-testid="home-events-list"');
   if (listAt === -1) throw new Error("missing home-events-list");
@@ -259,6 +261,7 @@ function teaserCardCount(html: string): number {
   return (html.slice(listAt, seeAll).match(/<li class="card"/g) ?? []).length;
 }
 
+/** The one card linking `eventKey` inside the group for `key`. */
 function groupTeaserRow(html: string, key: TeaserGroupKey, eventKey: string): string {
   const slice = groupSlice(html, key);
   const hit = slice.split('<li class="card"').find((chunk) => chunk.includes(`/e/${eventKey}"`));
@@ -289,9 +292,11 @@ describe("teaser grouping acceptance: Hono grouped render", () => {
     expect(groupSlice(html, "tonight")).toContain('href="/e/event-1"');
     expect(groupSlice(html, "this-week")).toContain("Game night 2");
     expect(groupSlice(html, "later")).toContain("Game night 3");
+    // Total count and the all-events link survive grouping.
     expect(teaserCardCount(html)).toBe(3);
     expect(html).toContain('href="/events"');
     expect(html).toContain("See all events");
+    // Row content is unchanged: wall time, zone, going aggregate.
     expect(groupSlice(html, "tonight")).toContain("Thu 4 Jul, 20:00 (Europe/London)");
     expect(groupSlice(html, "this-week")).toContain("Fri 5 Jul, 11:00 (Europe/London)");
     expect(groupSlice(html, "tonight")).toContain("2 going");
@@ -326,6 +331,8 @@ describe("teaser grouping acceptance: Hono grouped render", () => {
   });
 
   it("buckets a DST fall-back day by calendar, not by 24-hour arithmetic", async () => {
+    // US Eastern falls back on 2030-11-03 (02:00 EDT -> 01:00 EST): the event
+    // starts 24 hours after `now` on the same wall day, so it is tonight.
     freezeNow(instant("2030-11-03T04:30:00Z"));
     const f = fixture([
       windowed(1, "2030-11-04T04:30:00Z", { timezone: "America/New_York" }),
@@ -338,6 +345,8 @@ describe("teaser grouping acceptance: Hono grouped render", () => {
   });
 
   it("buckets each event in its own timezone, not the viewer's", async () => {
+    // The same instant is Jun 2 in UTC (tomorrow) but still Jun 2 midday in
+    // Auckland where `now` already reads Jun 2, so the rows split.
     freezeNow(instant("2030-06-01T23:30:00Z"));
     const f = fixture([
       windowed(1, "2030-06-02T00:30:00Z", { timezone: "UTC" }),

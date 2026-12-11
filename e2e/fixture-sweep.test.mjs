@@ -1,3 +1,5 @@
+// Backstop sweep for staging E2E event fixtures: list URL, row parsing and the
+// leftover failure. Pure helpers only (no browser).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -19,6 +21,7 @@ import {
 import { parseRetryAfterSeconds } from "./qa-login-retry.mjs";
 import { sendTokenRequest } from "./qa-request.mjs";
 
+// Low-entropy ULID-shaped keys: a real-looking key trips the secret scan.
 const KEY_A = `${"0".repeat(25)}1`;
 const KEY_B = `${"0".repeat(25)}2`;
 
@@ -44,6 +47,7 @@ test("rows keep only fixture titles and carry their event key", () => {
   const html = [
     `<a href="/admin/events/new" data-testid="new-event">New event</a>`,
     row(KEY_A, `${FIXTURE_TITLE_PREFIX}RSVP 1791100000000`),
+    // The list search is a substring match, so a lookalike can come back.
     row(KEY_B, "Not a Staging E2E fixture"),
   ].join("\n");
   assert.deepEqual(parseFixtureRows(html), [
@@ -82,6 +86,8 @@ function nextLink(status, page) {
   return `<a rel="next" href="${sweepListPath(status, page).replaceAll("&", "&amp;")}">Next</a>`;
 }
 
+// Execute the real teardown, not a copy of its algorithm. All I/O, login and
+// runner seams are mocks; the parser, retry parser and request boundary are real.
 function loadTeardown(api, { sleep = async () => {}, now = () => 0 } = {}) {
   const logs = [];
   let disposed = false;

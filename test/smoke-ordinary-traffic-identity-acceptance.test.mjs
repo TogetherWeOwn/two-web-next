@@ -93,6 +93,8 @@ const fixtures = {
     "application/json",
     '{"data":[],"page":1,"limit":20,"meta":{"current_page":1,"per_page":20,"total":0,"last_page":1}}',
   ],
+  // The fixed probe key exists in no database: 404 not_found like the
+  // real handler (src/public-data/routes.ts).
   [`/api/public/events/${SMOKE_PROBE_KEY}`]: [
     404,
     "application/json",
@@ -113,6 +115,9 @@ const fixtures = {
     "application/json",
     '{"openapi":"3.1.0","info":{"title":"Together We Own public read API","version":"1.0.0"},"paths":{"/api/public/events":{"get":{"responses":{"200":{"description":"ok"}}}}}}',
   ],
+  // Single-event HTML detail (GET /e/:key): the fixed probe key exists in
+  // no database, so like the real handler's notFound() the stub answers the
+  // branded missing-event page.
   [`/e/${SMOKE_PROBE_KEY}`]: [
     404,
     "text/html",
@@ -203,6 +208,8 @@ function cli(args) {
   return spawnCollect(process.execPath, ["bin/smoke.mjs", ...args], { cwd: repoRoot });
 }
 
+// --- Positive controls: these pass at the current base and must keep passing.
+
 test("positive control: expected version passes when it serves healthy ordinary traffic, without any version-override header", async (t) => {
   const { url, requests } = await stub(t, serveUp(healthyUp(EXPECTED)));
   const result = await run(url, { expectedVersionId: EXPECTED });
@@ -213,6 +220,8 @@ test("positive control: expected version passes when it serves healthy ordinary 
 });
 
 test("positive control: without an expected version, identity stays unenforced", async (t) => {
+  // Existing staging/ad-hoc probes pass no expected version; a healthy /up
+  // naming any (or no) version must keep passing exactly as today.
   const { url } = await stub(t, serveUp(healthyUp(WRONG)));
   const result = await run(url);
   assert.equal(result.ok, true, result.output);
@@ -232,7 +241,11 @@ test("positive control: exact identity still fails when readiness is unhealthy",
   assert.match(result.output, /FAIL \/up: expected JSON \/up db:ok/);
 });
 
+// --- Failing-first: the ordinary-traffic identity check does not exist yet.
+
 test("healthy /up identifying a different version fails the expected-version check, with no override header sent", async (t) => {
+  // Propagation has not landed: ordinary routing still serves the unwanted
+  // version, healthy on every existing assertion. Only identity can fail it.
   const { url, requests } = await stub(t, serveUp(healthyUp(WRONG)));
   const result = await run(url, { expectedVersionId: EXPECTED });
   assert.equal(result.ok, false, result.output);
@@ -330,6 +343,8 @@ test("wrong version first, recorded version after propagation: first probe fails
   assert.ok(requests.every((r) => r.override === undefined));
 });
 
+// --- CLI surface the rollback workflow calls.
+
 test("CLI --expected-version-id passes when the recorded version serves, without an override header", async (t) => {
   const { url, requests } = await stub(t, serveUp(healthyUp(EXPECTED)));
   const result = await cli([url, "--expected-version-id", EXPECTED]);
@@ -362,6 +377,8 @@ test("CLI refuses a malformed or missing --expected-version-id value without pro
   assert.equal(requests.length, 0);
 });
 
+// --- Runbook: the proof and its limit are documented where operators look.
+
 test("rollback runbook documents the ordinary-traffic identity proof and its limit", async () => {
   const runbook = await readFile(new URL("../docs/runbook.md", import.meta.url), "utf8");
   const start = runbook.indexOf("#### Production\n");
@@ -372,6 +389,8 @@ test("rollback runbook documents the ordinary-traffic identity proof and its lim
   assert.match(section, /revision\.version_id/, section);
   assert.match(section, /ordinary traffic/i, section);
   assert.match(section, /version-override/i, section);
+  // The limit: versions that cannot self-report a revision cannot pass, and
+  // a failed verification is neither an undone rollback nor a roll-forward.
   assert.match(section, /cannot pass|predat|before the marker|no `revision`/i, section);
   assert.match(section, /not.*(undone|undo|roll-forward)|never.*roll-forward/i, section);
 });

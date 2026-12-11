@@ -60,6 +60,8 @@ after(async () => {
   await browser?.close();
 });
 
+// Only the native device boundary is replaced. The actual renderer's script tags
+// load shipped public bytes; the fixture never invents an island or an action.
 function stubDevice({ mode, clipboard }) {
   window.shareTrace = {
     calls: [],
@@ -216,6 +218,7 @@ async function open(t, view, options = {}) {
 const nativeButton = (page) => page.getByRole("button", { name: SHARE_NAME });
 async function readyButton(page) {
   const button = nativeButton(page);
+  // Fail at the absent product affordance, never a 30-second missing-selector timeout.
   assert.equal(
     await button.count(),
     1,
@@ -320,6 +323,8 @@ describe("Native event sharing", () => {
         await expect(button).toBeEnabled();
         assert.deepEqual(await f.context.cookies(), cookies);
         assert.equal(f.page.url(), SHARE_ORIGIN + SHARE_PATH + SHARE_QUERY);
+        // An optional success announcement is allowed only after resolution;
+        // this test does not impose UI wording or require a success toast.
         assert.ok(before.every((text) => !/shared successfully/i.test(text)));
         await noEscapedEffects(f);
       }
@@ -346,6 +351,7 @@ describe("Native event sharing", () => {
             "failure must never claim success",
           );
         assert.deepEqual((await trace(f.page)).copied, []);
+        // A second explicit gesture works: recovery must not leave a stuck pending flag.
         await f.page.keyboard.press("Enter");
         await expect.poll(async () => (await trace(f.page)).calls.length).toBe(2);
         await expect(button).toBeFocused();
@@ -366,6 +372,7 @@ describe("Native event sharing", () => {
         await f.page.keyboard.press("Enter");
         await expect.poll(async () => (await trace(f.page)).calls.length).toBe(1);
         await f.page.keyboard.press("Enter");
+        // Even a queued duplicate event must respect the pending guard.
         await button.evaluate((node) =>
           node.dispatchEvent(new MouseEvent("click", { bubbles: true })),
         );
@@ -449,6 +456,7 @@ describe("Native event sharing", () => {
       const f = await open(t, view, { javaScriptEnabled: false });
       assert.equal(await nativeButton(f.page).count(), 0);
       assert.equal(await f.page.getByRole("link", { name: SHARE_NAME }).count(), 0);
+      // Calendar destinations remain usable without JavaScript.
       assert.equal(
         await f.page.getByTestId("event-ics").getAttribute("href"),
         `/events/${SHARE_KEY}.ics`,
@@ -457,6 +465,10 @@ describe("Native event sharing", () => {
         await f.page.getByTestId("event-google-calendar").getAttribute("href"),
         /^https:\/\/calendar\.google\.com\/calendar\/render\?/,
       );
+      // The SSR copy control stays in the document for the binder to reveal,
+      // but without JavaScript it must not promise copying: not visible, not
+      // in the accessibility tree as a Copy link, and not focusable. Against
+      // the pre-implementation visible navigating anchor each check fails.
       const copy = f.page.getByTestId("event-copy-link");
       assert.equal(await copy.count(), 1);
       assert.equal(await copy.getAttribute("href"), SHARE_CANONICAL);
@@ -601,6 +613,7 @@ const suggestionViewports = [
   { width: 390, height: 844 },
 ];
 
+// Frame the screenshot comparisons at the same scrollport edge.
 async function alignSuggestion(link, block) {
   await link.evaluate((node, block) => node.scrollIntoView({ block, behavior: "instant" }), block);
 }
@@ -667,6 +680,8 @@ async function assertSuggestionOutline(link, compact, published) {
   }
 }
 
+// The existing evidence workflow runs this recipe on the actual fork point
+// and PR head. The focus assertions below run unconditionally in normal CI.
 async function captureSuggestionFocus(t) {
   await mkdir(listEvidence, { recursive: true });
   for (const { status, headingId, linkTestId } of suggestionPages) {
@@ -756,6 +771,8 @@ describe("Kit event suggestions expose named markerless lists and keep native li
           },
           async (link, state) => {
             if (state === "first-link") {
+              // Keep the preceding link focused and start the next native Tab
+              // with its destination below the viewport.
               await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
               await expect(link).not.toBeInViewport();
             }
@@ -770,6 +787,7 @@ describe("Kit event suggestions expose named markerless lists and keep native li
           const after = await page.screenshot({
             path: resolve(listEvidence, `${label}-after.png`),
           });
+          // Compare the same rendered fixture with the original list attributes.
           await listNode.evaluate((node, published) => {
             const heading = document.getElementById(node.getAttribute("aria-labelledby"));
             if (published) heading.removeAttribute("id");

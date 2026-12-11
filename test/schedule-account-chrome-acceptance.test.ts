@@ -36,6 +36,9 @@ const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const NON_MEMBER = "schedule-alice";
 const MEMBER = "schedule-bob";
 
+// Pinned header bytes. The guest and member branches are byte-identical to the
+// current render; the non-member branch is the shared signed-in session shape
+// (same markup every other session-aware shell renders).
 const GUEST_HEADER =
   '<nav class="header-account" aria-label="Account"><div>' +
   '<span class="account-caption">Welcome, guest</span>' +
@@ -330,6 +333,7 @@ describe("schedule no-script render", () => {
     const listToggle = html.match(/<a\b[^>]*data-testid="events-view-list"[^>]*>/)?.[0] ?? "";
     const calendarToggle =
       html.match(/<a\b[^>]*data-testid="events-view-calendar"[^>]*>/)?.[0] ?? "";
+    // List is the default view, so its toggle is the bare collection path.
     expect(listToggle).toMatch(/href="\/events"/);
     expect(listToggle).toContain('aria-current="page"');
     expect(calendarToggle).toMatch(/href="\/events\?[^"]*view=calendar[^"]*"/);

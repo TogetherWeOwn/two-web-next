@@ -5,7 +5,7 @@ function dynamicWrite(method: string, path: string, id: string, pattern: RegExp)
     method,
     path,
     enabled: true,
-    reads: "public",
+    reads: "public", // The handler admits the body before resolving the session.
     dynamic: {
       id,
       matches: (raw: string, decoded: string) => pattern.test(raw) && pattern.test(decoded),

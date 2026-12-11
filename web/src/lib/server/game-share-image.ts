@@ -34,6 +34,7 @@ async function loadMark(
   ]);
   if (!icon.ok) throw new Error("Game share assets unavailable");
   const bitmap = await decodePNGFromStream(Readable.from([Buffer.from(await icon.arrayBuffer())]));
+  // Register the parsed asset bytes directly so the Worker never opens a file.
   const parsedFont = parse(typeface);
   const registered = registerFont("mona-sans-semibold.ttf", fontFamily);
   registered.font = parsedFont;
@@ -71,6 +72,7 @@ function titleLines(ctx: Context, title: string) {
   return lines;
 }
 
+/** Render from the site's own assets and a title already cleared for publication. */
 export async function renderGameShareImage(
   title: string,
   assets: NonNullable<Env["ASSETS"]>,
@@ -80,7 +82,7 @@ export async function renderGameShareImage(
   const icon = await loadMark(assets, origin, loadFont);
   const bitmap = make(width, height);
   const ctx = bitmap.getContext("2d");
-  ctx.fillStyle = "#141117";
+  ctx.fillStyle = "#141117"; // Matches the existing brand icon's background.
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = twoRaised;
   ctx.fillRect(0, 178, width, 444);

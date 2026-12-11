@@ -22,6 +22,7 @@ export class InvalidRoleAuditInputError extends Error {
   }
 }
 
+/** Trim, drop empties, dedupe, sort. Rejects non-string entries. */
 export function normalizeIdList(input: unknown): string[] {
   if (!Array.isArray(input)) {
     throw new InvalidRoleAuditInputError("expected an array of Discord user IDs.");
@@ -38,6 +39,7 @@ export function normalizeIdList(input: unknown): string[] {
   return [...seen].sort();
 }
 
+/** Fail on the first malformed snowflake with a bounded message (no full dump). */
 export function assertSnowflakeIds(ids: string[], side: string): void {
   const bad = ids.filter((id) => !SNOWFLAKE_RE.test(id));
   if (bad.length === 0) return;
@@ -112,6 +114,7 @@ export function renderRoleAuditReport(
   return lines.join("\n");
 }
 
+/** Bounded JSON for --json: truncated ID lists plus exact counts. */
 export function roleAuditJson(
   result: RoleAuditResult,
   maxShown: number = ROLE_AUDIT_MAX_SHOWN,

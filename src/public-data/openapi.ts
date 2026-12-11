@@ -83,6 +83,9 @@ const JOIN_PROPERTIES: Record<(typeof JOIN_HANDOFF_FIELDS)[number], JsonSchema> 
 function error(status: number, description: string) {
   return {
     description,
+    // OpenAPI 3.1 allows headers on the Response Object only; the Media
+    // Type Object takes schema/examples/encoding. A Retry-After under the
+    // media type fails schema validation on every 429.
     ...(status === 429 ? { headers: { "Retry-After": { schema: { type: "integer" } } } } : {}),
     content: {
       "application/json": {
@@ -92,6 +95,11 @@ function error(status: number, description: string) {
   };
 }
 
+/**
+ * These served descriptions are the single source for paging coercion rules.
+ * Consistency and behavioral tests pin the alias, ceiling, integer-prefix
+ * page parsing, defaults and clamp-to-last-page behavior (never a 422).
+ */
 const PAGING_PARAMETERS = [
   {
     name: "page",
@@ -174,6 +182,7 @@ function jsonRef(name: string, description: string) {
   };
 }
 
+/** The document served at GET /openapi.json. Pure function of the public base URL. */
 export function getOpenApiDocument(appUrl: string) {
   return {
     openapi: "3.1.0",

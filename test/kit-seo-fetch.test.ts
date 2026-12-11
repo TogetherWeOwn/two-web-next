@@ -64,6 +64,7 @@ async function compare(
   });
   const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
   const sessionFor = vi.fn().mockRejectedValue(new Error("SEO dispatch read a session"));
+  // The resolve callback stands in for the mounted endpoints.
   const response = await dispatchHookRequest(
     { request, url, route: { id: dataRoute ?? url.pathname }, isDataRequest: !!dataRoute },
     {
@@ -163,6 +164,8 @@ it("serves only bounded published event URLs in the existing sitemap URL set", a
     row("invalid-window", "published", "infinity"),
     ...Array.from({ length: 998 }, (_, index) => row(`bounded-${index}`)),
   ];
+  // pg-proxy supplies rows at the SQL boundary. Assert the projection, WHERE,
+  // order and LIMIT independently of the XML so a static fallback cannot pass.
   const query = vi.fn(async (sql: string, params: unknown[]) => ({
     rows: rows
       .filter((event) => event.status === params[1])

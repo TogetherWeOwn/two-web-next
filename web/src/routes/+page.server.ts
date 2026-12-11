@@ -13,6 +13,8 @@ import {
 import { inviteDestination } from "../../../src/invite";
 import { JOIN_RESULT_COOKIE } from "../../../src/return-journey";
 
+// Keep the home document SSR-only. Optional enhancements use same-origin
+// external islands under the site's script-src policy.
 export const csr = false;
 
 // Same reads and cache policy as the Hono handler (src/index.tsx GET /):
@@ -25,6 +27,8 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
   const session = homeSessionFor(locals);
   if (!locals.homePanels) throw new Error("Home panels were not prepared");
   const { counts, countsSnapshot, homeUpcoming, featured } = locals.homePanels;
+  // This per-viewer read stays inside the declared member-read boundary and
+  // outside the shared guest cache.
   const eventKeys = homeUpcoming.items.flatMap((event) =>
     event.source === "canonical" ? [event.eventKey] : [],
   );
@@ -35,6 +39,7 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     const answers = await getMemberHomeRsvps(db, session.userId, eventKeys);
     memberRsvps = Array.from(answers, ([eventKey, answer]) => ({ eventKey, ...answer }));
   }
+  // Do not consume the one-shot notice if the private read failed.
   const { sessionUnavailable, notice, joinResult } = applyHomeResponsePolicy({
     locals,
     noticeRaw: url.searchParams.get("n"),
@@ -53,9 +58,12 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     appUrl: env.APP_URL,
     counts,
     countsSnapshot,
+    // Preserve the existing page data shape while the voice island is dormant.
     ...(!sessionUnavailable && env.DISCORD_LIVE_SOCKET_ENABLED === "true"
       ? { publicVoiceEnabled: true }
       : {}),
+    // The shared cache is viewer-invariant. Redact names only in the response
+    // projection, so a guest request cannot alter the later member view.
     upcomingEvents: session?.member
       ? homeUpcoming.items
       : homeUpcoming.items.map((event) =>
@@ -65,6 +73,7 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     eventsUnavailable: homeUpcoming.unavailable,
     featured,
     imageHosts: env.FEATURED_IMAGE_HOSTS,
+    // SSR-only copy stays on the server, not in an unused shared client chunk.
     homeCopy: { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO },
   };
 };

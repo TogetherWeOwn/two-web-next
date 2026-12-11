@@ -41,6 +41,7 @@ async function clickSave(page: Page, path: string, status: number, token: string
 }
 
 for (const [index, { size }] of PARITY_VIEWPORTS.entries()) {
+  // Separate rows for each viewport and JS mode; the service itself is disposable.
   for (const js of [true, false]) {
     const key = `01J${String(8700 + index * 2 + (js ? 0 : 1)).padStart(23, "0")}`;
     const path = `/admin/events/${key}`;

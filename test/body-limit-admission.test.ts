@@ -34,6 +34,11 @@ const sharedRoutes = [
   ),
 ];
 
+// Moderator event writes, admin forms and actions, affiliate settings, and the
+// staging probes refuse oversized bodies before the shared throttle (and
+// before any session read): cap-first. Each probe's outer gate still runs
+// before its cap. Every other shared-throttle route keeps the
+// throttle-before-buffering order.
 const CAP_FIRST_ROUTES = new Set([
   "POST /events",
   "PATCH /events/:key",
@@ -55,6 +60,9 @@ const CAP_FIRST_ROUTES = new Set([
   "POST /__probe/voice-move",
 ]);
 
+// Moderator featured writes refuse oversized bodies before the
+// shared throttle (the moderator guard still runs first): cap-first, not
+// throttle-first.
 const FEATURED_WRITE_CAP_FIRST = new Set([
   "POST /admin/featured",
   "POST /admin/featured/:id",
@@ -62,6 +70,9 @@ const FEATURED_WRITE_CAP_FIRST = new Set([
   "POST /admin/featured/:id/unpublish",
 ]);
 
+// Logout (both single and everywhere) and QA login refuse oversized bodies
+// before the shared throttle: cap-first, not throttle-first. The QA
+// identity/token gate still runs before the cap.
 const AUTH_CAP_FIRST = new Set([
   "POST /logout",
   "POST /logout/everywhere",
@@ -74,6 +85,9 @@ function routeInfo(key: string) {
     .filter((r) => `${r.method} ${r.path}` === key)
     .map((r) => bodyLimitClass(r.handler))
     .find(Boolean) as BodyClass;
+  // `:identity` first: it starts with `:id`, so the generic replacement would
+  // rewrite `/auth/qa/:identity` to `/auth/qa/1entity` (an unknown identity,
+  // which the S4 gate 404s before the throttle runs).
   const path = pattern!
     .replace(":identity", "qa-member")
     .replace(":key", "test-event")
@@ -110,6 +124,9 @@ async function sessionEnv(sql: Sql) {
     moderator: true,
     expiresAt: new Date(Date.now() + 3600_000),
   });
+  // In-process fixture only: this URL enables the gate; no staging HTTP or DB.
+  // The staging-operator boundary opens for the fixture moderator, who is
+  // its dedicated principal here; other routes ignore these flags.
   const env = {
     APP_URL: STAGING_APP_URL,
     QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
@@ -143,6 +160,9 @@ function upload(
   const body = new ReadableStream({ pull }, { highWaterMark: 0 });
   const headers: Record<string, string> = { cookie, origin: appUrl, accept: "application/json" };
   if (path === "/__probe/alert") headers[QA_HEADER] = "test-only-qa-token-with-32-plus-chars";
+  // Gated QA logins exercise cap-after-gate, throttle-after-cap: the seam's
+  // identity/token gate admits this fixture identity, then the body cap runs
+  // before the throttle (S4 gate-first ordering is unchanged).
   if (path.startsWith("/auth/qa/")) headers[QA_HEADER] = "test-only-qa-token-with-32-plus-chars";
   if (advertised) headers["content-length"] = String(max + 1);
   const request = new Request(new URL(path, appUrl), {
@@ -193,6 +213,10 @@ describe("shared throttles admit before buffering", () => {
       const { request, pull } = upload(path, method, cookie, max, advertised);
       const response = await app.request(request, undefined, env);
       if (capFirst) {
+        // Cap-first routes refuse the oversized body before the throttle runs:
+        // 413 even with a spent budget, spending no throttle row. (The probe's
+        // and QA login's gates still run before the cap, so these requests
+        // carry the token.)
         expect(response.status).toBe(413);
         expect(await response.json()).toMatchObject(ERROR);
         if (advertised) expect(pull).not.toHaveBeenCalled();
@@ -205,8 +229,11 @@ describe("shared throttles admit before buffering", () => {
       await request.body?.cancel().catch(() => {});
     }
     if (capFirst) {
+      // The under-cap refusal does the usual select and age-only prune; the two
+      // oversized refusals spend nothing.
       expect(sql).toHaveBeenCalledTimes(2);
     } else {
+      // Count + age-only prune per refused request; no insert, no upload pull.
       expect(sql).toHaveBeenCalledTimes(6);
     }
     expect(count()).toBe(budget);
@@ -224,6 +251,9 @@ describe("shared throttles admit before buffering", () => {
       expect(response.status).toBe(413);
       expect(await response.json()).toMatchObject(ERROR);
       if (capFirst) {
+        // The cap runs before the throttle, so an oversized body spends no
+        // throttle row; the budget still has room, so the follow-up oversized
+        // body is a second 413, not a 429.
         expect(count()).toBe(budget - 1);
         expect(sql).not.toHaveBeenCalled();
         if (advertised) expect(first.pull).not.toHaveBeenCalled();
@@ -240,7 +270,7 @@ describe("shared throttles admit before buffering", () => {
         continue;
       }
       expect(count()).toBe(budget);
-      expect(sql).toHaveBeenCalledTimes(3);
+      expect(sql).toHaveBeenCalledTimes(3); // select, insert, prune
       if (advertised) expect(first.pull).not.toHaveBeenCalled();
       else expect(first.pull.mock.calls.length).toBeLessThanOrEqual(max / 1024 + 2);
       const second = upload(path, method, cookie, max, false);

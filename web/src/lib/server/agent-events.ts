@@ -12,6 +12,7 @@ export function kitAgentEventsFamily() {
   return { flag: env.KIT_ROUTE_AGENT_EVENTS, routes };
 }
 
+// The hook owns exact routing, host trust and response decoration.
 export async function respondToAgentEvents({
   request,
   locals,

@@ -1,3 +1,37 @@
+// Acceptance: a valid stored interval survives a read -> non-time update
+// round trip even when its minute-only wall serialization looks reversed
+// or zero-length.
+//
+// Read serializes stored instants as wall text at minute precision. Two
+// valid positive-duration stored windows therefore do not order as wall
+// text:
+//   - Europe/London autumn fold, 2099-10-25: 00:45:17.125Z (BST, wall
+//     01:45) -> 01:15:43.875Z (GMT, wall 01:15) serializes as
+//     01:45 -> 01:15, which reads as ends-before-starts;
+//   - a sub-minute window 19:00:10.123Z -> 19:00:50.456Z serializes both
+//     endpoints to the same wall minute, which reads as zero-length.
+// An update that sends those read values back unchanged must be judged on
+// the effective stored instants, not on the lexical order of the wall
+// text, and must preserve both instants exactly (seconds, milliseconds
+// and, at the fold, which occurrence an endpoint is).
+//
+// The production change that makes the RED tests pass: update no longer
+// rejects `ends_at <= starts_at` as wall text before the stored row can
+// be consulted; unchanged endpoints keep their stored instants and the
+// duration judgement happens on the effective instants. Restoring an
+// early lexical rejection ahead of that recovery must fail the RED tests
+// below, while every control must keep passing: create stays strict on
+// the same wall shapes, genuinely changed endpoints resolving to zero or
+// negative duration still answer 422 with no version increment, no
+// successful audit and no write-back, and ownership, optimistic version,
+// gap validation and publish/cancel transitions are unchanged.
+//
+// Stored precise instants are seeded with a direct SQL update on an
+// agent-created row (the agent create surface is minute-precision wall
+// text, so it cannot mint them); everything after seeding goes through
+// the public `handleAgentEvent` read/update flow. Live only against the
+// disposable test database fixture (throwaway schema); skipped without
+// DATABASE_URL.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAuditRows } from "./helpers/audit-rows";
@@ -23,10 +57,14 @@ const BASE_FIELDS = {
   capacity: 4,
 };
 
+// Europe/London fold Sunday 2099-10-25 (verified with Intl): the start is
+// the BST occurrence of wall 01:45, the end the GMT occurrence of 01:15.
 const FOLD_START = "2099-10-25T00:45:17.125Z";
 const FOLD_END = "2099-10-25T01:15:43.875Z";
+// Positive 40-second window inside one BST wall minute (20:00).
 const EQUAL_MINUTE_START = "2099-07-01T19:00:10.123Z";
 const EQUAL_MINUTE_END = "2099-07-01T19:00:50.456Z";
+// Ordinary window carrying sub-minute precision on both endpoints.
 const PRECISE_START = "2099-07-01T19:00:27.125Z";
 const PRECISE_END = "2099-07-01T21:00:44.875Z";
 
@@ -52,6 +90,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         effects,
       );
 
+    // Create one owned event through the agent surface, then move its
+    // stored instants to the precise values under test.
     const seedOwned = async (startsIso: string, endsIso: string, publish = false) => {
       const created = await call("create", { fields: BASE_FIELDS });
       expect(created.status).toBe(201);
@@ -113,6 +153,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("a published fold-spanning event survives a read -> title-only update with both instants exact", async () => {
         const event_key = await seedOwned(FOLD_START, FOLD_END, true);
         const event = await readEvent(event_key);
+        // Premise: minute-only serialization really does invert the wall
+        // order, and the end is the second (GMT) fold occurrence.
         expect(event).toMatchObject({
           starts_at: "2099-10-25 01:45",
           ends_at: "2099-10-25 01:15",
@@ -166,6 +208,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("an equal-minute positive-duration window survives a non-time edit with both instants exact", async () => {
         const event_key = await seedOwned(EQUAL_MINUTE_START, EQUAL_MINUTE_END, true);
         const event = await readEvent(event_key);
+        // Premise: both endpoints serialize to the same wall minute.
         expect(event).toMatchObject({
           starts_at: "2099-07-01 20:00",
           ends_at: "2099-07-01 20:00",
@@ -221,6 +264,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         expect(updated.status).toBe(200);
         const row = await storedRow(event_key);
+        // Unchanged BST start keeps its exact instant; the changed end is
+        // the unambiguous GMT wall 02:15.
         expect(row.startsAt).toBe(FOLD_START);
         expect(row.endsAt).toBe("2099-10-25T02:15:00.000Z");
       });
@@ -251,6 +296,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const shapes = [
           { starts_at: "2099-07-01 20:00", ends_at: "2099-07-01 20:00" },
           { starts_at: "2099-07-01 22:00", ends_at: "2099-07-01 20:00" },
+          // Fresh fold walls resolve to the second (GMT) occurrence, so
+          // this pair is a negative interval on create even though the
+          // same text is a valid *stored* window on update.
           { starts_at: "2099-10-25 01:45", ends_at: "2099-10-25 01:15" },
         ];
         for (const shape of shapes) {

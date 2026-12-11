@@ -1,3 +1,16 @@
+// Admin-guide audit (TOG-12108): pin docs/moderator-admin-guide.md §"Screens
+// and route reference" against the mounted app inventory. The guide claims 21
+// canonical routes (10 GET, 11 POST) in src/admin/routes.tsx plus 5 legacy GET
+// bookmarks as 301 redirects, all 26 behind the moderator guard, pause/reopen
+// toggles present, and 404s for unknown/missing resources with legacy-ID
+// resolution from the imported ID (never a same-number native fallback).
+//
+// Keep this suite DB-free: sessions resolve from the memory store, canonical
+// reads that need a database answer 503 ("Admin temporarily unavailable") —
+// which still proves the route exists and the guard passed — while unknown
+// paths, invalid IDs and unmapped legacy IDs 404 without any database read.
+// Live round-trips stay in test/admin.test.ts and test/legacy-redirects.test.ts.
+
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +28,7 @@ import { routeInventory } from "./helpers/route-inventory";
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
+// Guide §"Screens and route reference": the 21 canonical routes.
 const CANONICAL_GET = [
   "/admin",
   "/admin/events",
@@ -40,6 +54,7 @@ const CANONICAL_POST = [
   "/admin/featured/:id/unpublish",
   "/admin/featured/:id/delete",
 ];
+// Guide: five additional GET routes retain legacy bookmarks as 301 redirects.
 const LEGACY_GET: Record<string, string> = {
   "/admin/events/create": "/admin/events/new",
   "/admin/events/:key/edit": "/admin/events/:key",
@@ -48,6 +63,8 @@ const LEGACY_GET: Record<string, string> = {
   "/admin/featured-contents/:id/edit": "/admin/featured/:id",
 };
 
+// No DATABASE_URL/DB/ADMIN_DB keys at all: anything that needs a database
+// must fail closed, never hang or decide open.
 function envFor(store: SessionStore, db?: Db) {
   return {
     APP_URL,
@@ -86,6 +103,7 @@ async function cookieFor(store: SessionStore, moderator: boolean): Promise<strin
 const request = (path: string, env: Env, init: RequestInit = {}) =>
   app.request(`${APP_URL}${path}`, init, env);
 
+/** pg-proxy stub: every query returns empty rows (missing resources, unmapped IDs). */
 function emptyDb() {
   const query = vi.fn(async () => ({ rows: [] }));
   return { db: drizzle(query) as unknown as Db, query };
@@ -138,6 +156,9 @@ describe("admin guide audit: moderator guard on every claimed route (no DB)", ()
     },
   );
 
+  // A guest write never re-submits: it recovers to the claimed GET screen
+  // holding the form or button (TOG-12399). An edit form shares its path
+  // with its update POST; the recovery reads it, it never re-posts.
   it.each(CANONICAL_POST)("guests at POST %s go to write recovery", async (path) => {
     const route = path.replace(":key", "some-key").replace(":id", "1");
     const res = await request(route, envFor(createMemorySessionStore()), {
@@ -208,6 +229,8 @@ describe("admin guide audit: moderator guard on every claimed route (no DB)", ()
         ? { method, headers: { cookie, origin: APP_URL } }
         : { headers: { cookie } },
     );
+    // dbOr503 fails closed: the route matched and the guard passed; only the
+    // database is missing.
     expect(res.status, `${method} ${routePath}`).toBe(503);
     expect(await res.text()).toBe("Admin temporarily unavailable");
   });
@@ -265,6 +288,8 @@ describe("admin guide audit: legacy bookmarks 301 with queries dropped (no DB)",
     async (id) => {
       const store = createMemorySessionStore();
       const cookie = await cookieFor(store, true);
+      // No ADMIN_DB key at all: any database read would throw, so a 404 proves
+      // the shape check ran first.
       const res = await request(`/admin/featured-contents/${id}/edit`, envFor(store), {
         headers: { cookie },
       });

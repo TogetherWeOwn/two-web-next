@@ -61,6 +61,7 @@ function scratch<T>(fn: (dir: string) => T): T {
 }
 
 function childEnv(dir: string): NodeJS.ProcessEnv {
+  // Deliberate allowlist: never pass inherited service credentials to fixture CLIs.
   return {
     PATH: process.env.PATH,
     NODE_OPTIONS: `--require=${fence}`,
@@ -121,6 +122,7 @@ function envelope(
   },
 ) {
   expect(result.status, result.stdout + result.stderr).toBe(expected.verdict === "PASS" ? 0 : 1);
+  // An explicit assertion, not an import/JSON.parse crash, identifies the missing API on base.
   expect(result.stdout.trim(), "--format json must emit a JSON verdict, not Markdown").toMatch(
     /^\{/,
   );
@@ -182,6 +184,8 @@ const invalidScalars: [string, unknown][] = [
 describe("ZSV-1 scalar evidence admission", () => {
   for (const field of ["riskcode", "count", "pluginid"] as const) {
     it.each(invalidScalars)(`ZSV-1-${field} rejects %s before coercion`, (_case, value) => {
+      // Report-only budgets isolate admission: an accidentally coerced Low/Medium
+      // must not make this test pass merely because the committed budget is zero.
       const result = summarize(report([alert({ [field]: value })]), {
         maxMedium: null,
         maxLow: null,

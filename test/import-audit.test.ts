@@ -61,6 +61,8 @@ describe("audit import CLI (no credentials required)", () => {
     const help = spawnSync(process.execPath, [cli, "--help"], { encoding: "utf8", env: {} });
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("--dry-run");
+    // A credential-shaped argv is a usage error (exit 2 with the usage line),
+    // never an import failure; the value must not leak either way.
     const usage = spawnSync(process.execPath, [cli, "--url=private-secret"], {
       encoding: "utf8",
       env: {},
@@ -69,6 +71,7 @@ describe("audit import CLI (no credentials required)", () => {
     expect(usage.stderr).toMatch(/usage/i);
     expect(usage.stdout).toBe("");
     expect(usage.stderr).not.toContain("private-secret");
+    // Bare without configuration still fails closed as an import failure.
     const failure = spawnSync(process.execPath, [cli], { encoding: "utf8", env: {} });
     expect(failure.status).toBe(1);
     expect(failure.stderr).toContain("Audit import failed");

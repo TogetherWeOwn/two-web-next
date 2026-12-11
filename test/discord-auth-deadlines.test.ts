@@ -102,6 +102,10 @@ describe("Discord auth deadlines", () => {
       expect(result()).toBeUndefined();
       expect(signal?.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
+      // Each step keeps its existing taxonomy: exchange/identity wrap the timeout
+      // as a transport failure, guild admission classifies it as
+      // "transport_failure", and the raw role lookup propagates to
+      // recomputeModerator's fail-closed catch.
       if (name === "join") expect(result()).toEqual({ value: "transport_failure" });
       else if (name === "roles")
         expect(result()).toEqual({ error: expect.any(DiscordHttpTimeoutError) });
@@ -133,6 +137,8 @@ describe("Discord auth deadlines", () => {
     else if (name.startsWith("role"))
       expect(result()).toEqual({ error: expect.any(DiscordHttpTimeoutError) });
     else {
+      // A timeout alone must never be interpreted as an expired/revoked grant —
+      // the unread body's status never reaches the classifier.
       const error = (result() as { error: DiscordError }).error;
       expect(error).toBeInstanceOf(DiscordError);
       expect(error.kind).toBe("transport_failure");
@@ -366,6 +372,8 @@ describe("Discord auth deadlines", () => {
   it("keeps malformed bodies classified and blank role allowlists fail-closed", async () => {
     const transport = vi.fn(async () => new Response("not JSON"));
     vi.stubGlobal("fetch", transport);
+    // PR #144 contract: unreadable/malformed bodies are provider rejections,
+    // never raw parser errors escaping to the route.
     await expect(exchange()).rejects.toMatchObject({
       step: "token_exchange",
       kind: "provider_reject",
@@ -397,6 +405,7 @@ describe("Discord auth deadlines", () => {
     const body = new ReadableStream<Uint8Array>({
       start(c) {
         for (const size of chunkSizes) c.enqueue(new Uint8Array(size));
+        // Leave the stream open so the overflow cancel is observable.
       },
       cancel,
     });
@@ -417,6 +426,9 @@ describe("Discord auth deadlines", () => {
     expect(res.headers.get("content-type")).toBe("application/json");
     expect(await res.text()).toBe("");
     expect(body.locked).toBe(false);
+    // Overflow must cancel the reader to stop the download and free the
+    // connection; body.locked is false either way because discordFetch always
+    // releases the lock in its finally block.
     expect(cancel).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -533,6 +545,7 @@ describe("deadline recovery at the existing journey boundaries", () => {
     if (step === "exchange" || step === "identity") {
       expect(sessionCookie).toBeUndefined();
       expect(result.status).toBe(journey === "auth" ? 302 : 503);
+      // Transport failure is an outage: retry in a minute, never "you cancelled".
       if (journey === "auth") expect(result.headers.get("location")).toBe("/?n=signin_unavailable");
       else expect(await result.text()).toContain("Discord is unreachable");
     } else if (step === "join" && journey === "join") {

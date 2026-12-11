@@ -28,6 +28,7 @@ export async function readSparksRanking(
   );
   if (candidates.length === 0) return [];
 
+  // The website opt-out takes effect even if the signed sync is still pending.
   const visible = await keyedMemberRead(() =>
     web
       .select({ id: users.id, username: users.username })
@@ -54,6 +55,7 @@ export async function readSparksRanking(
     ranked.push({ userId: row.member_id, username, count });
     if (ranked.length === OVERALL_CAP) return ranked;
   }
+  // A full candidate batch may hide eligible members below the cutoff.
   if (candidates.length === CANDIDATE_CAP) throw new Error("Rooms Sparked candidate limit reached");
   return ranked;
 }

@@ -1,3 +1,5 @@
+// Endpoint-shape regressions: validate configuration before path derivation,
+// then validate the exact fetched string. Mocked fetch only; no DB or live bot.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import * as signer from "../src/bot/signer";
@@ -5,6 +7,7 @@ import { BotTransportError } from "../src/jobs/types";
 
 const opts = { secret: "fixture-signing-secret", keyId: "fixture-key" };
 
+/** A clean success if reached, so a missing refusal cannot pass as a fetch failure. */
 function assigned() {
   return Response.json({ ok: true, result: { outcome: "assigned" }, request_id: "fixture" });
 }

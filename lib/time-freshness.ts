@@ -2,9 +2,15 @@ import { snapshotNow, timeSnapshotIsStale, type SnapshotClock } from "./time-fre
 
 export interface TimeSnapshot extends Pick<SnapshotClock, "asOf" | "snapshotAgeAtResponseStart"> {
   staleAt: number | null;
+  // Response start in the page's performance.now() time coordinate.
   responseStart: number;
 }
 
+/**
+ * A page owns presentation and announcements. It must discard out-of-order
+ * responses and update its presentation before watching or replacing: either can
+ * call onStale synchronously. A clock failure remains fail-closed for this watcher.
+ */
 export function watchTimeSnapshot(
   initial: TimeSnapshot,
   onStale: () => void,
@@ -32,6 +38,7 @@ export function watchTimeSnapshot(
     timer = undefined;
     const wall = Date.now();
     const monotonic = monotonicNow();
+    // Only a previously accepted claim can establish a wall-clock rollback.
     const badWall = !Number.isFinite(wall) || wall < acceptedAsOf;
     pageNow =
       badWall || !Number.isFinite(monotonic) || monotonic < lastMonotonic
@@ -45,6 +52,7 @@ export function watchTimeSnapshot(
       wall,
       monotonic,
     );
+    // Only a trustworthy snapshot can advance the page clock beyond its own reading.
     if (Number.isFinite(now)) pageNow = now;
     const { staleAt } = snapshot;
     if (staleAt === null || timeSnapshotIsStale(staleAt, now)) {

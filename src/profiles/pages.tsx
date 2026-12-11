@@ -66,6 +66,9 @@ export {
   type ProfileFormValues,
 };
 
+// Recovery is an explicit safe GET to the same profile, never a background
+// retry or an automatic reload: over an unsaved editor the link warns that
+// reloading discards the draft.
 const StatsRecovery: FC<{ profilePath: string; label: string; draftWarning?: boolean }> = ({
   profilePath,
   label,
@@ -185,13 +188,18 @@ const MemberStatsBlock: FC<{
 export const ProfilePage: FC<{
   member: MemberView;
   isOwner: boolean;
+  /** Viewer's session moderator bit: only decides whether the /admin shortcut renders. */
   isModerator?: boolean;
   appUrl: string;
   joinResult?: JoinResult | null;
   stats?: MemberStats | null;
   errors?: Record<string, string>;
   values?: ProfileFormValues;
+  /** 422/503 re-render: the stats recovery link warns that reloading discards the draft. */
   statsDraftWarning?: boolean;
+  /** Member's displayed game strings the viewer also plays; entries exactly
+   * equal to a value render the shared marker. Absent (or empty) renders the
+   * plain list: own profile and zero-shared never mark. */
   sharedGames?: string[];
 }> = ({
   member,
@@ -214,15 +222,28 @@ export const ProfilePage: FC<{
     timezone: member.timezone ?? "",
     leaderboard_opt_out: member.leaderboardOptOut ?? false,
   };
+  // Saved baseline for the island: on a native 422 the controls hold the
+  // rejected draft B while these attributes hold the persisted profile A, so
+  // the enhancement can treat B as unsaved work and Cancel can restore A.
+  // On an ordinary GET both sides are A and re-pinning is a no-op.
   const saved = {
     bio: member.bio ?? "",
     games_text: member.games.join("\n"),
     timezone: member.timezone ?? "",
     leaderboard_opt_out: member.leaderboardOptOut ?? false,
   };
+  // Persistent composition feedback, seeded from the rendered values (the
+  // rejected draft on a 422, the stored record otherwise). The island binder
+  // refreshes these same nodes; no-JS readers get the seeded state.
   const bioCount = bioCountText(codePoints(form.bio));
   const gamesCount = gamesCountText(parseGamesText(form.games_text));
+  // Exact-match set over the route's computed shared names: the match itself
+  // (trim + case-insensitive) lives in findSharedGames, shared with the Kit
+  // twin, so the view never re-derives it.
   const shared = new Set(sharedGames ?? []);
+  // Refusal re-render (422/503): the controls' HTML defaults are the
+  // rejected draft, so Cancel cannot be a native reset there — it would
+  // restore the draft itself for a member without JavaScript.
   const refused = !!errors && Object.keys(errors).length > 0;
   return (
     <Layout
@@ -244,6 +265,7 @@ export const ProfilePage: FC<{
             <a class="btn profile-secondary" href="/events">
               Events
             </a>
+            {/* Convenience link only: /admin still 403s anyone without the moderator bit. */}
             {isModerator ? (
               <a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">
                 Moderator admin
@@ -420,6 +442,8 @@ export const ProfilePage: FC<{
             ) : null}
             <form method="post" action={`/members/${member.id}`} data-testid={PROFILE_FORM_TESTID}>
               <input type="hidden" name="_method" value="PATCH" />
+              {/* Unchecked still submits: the hidden 0 keeps the choice explicit
+                  so an absent key always means "leave the stored choice alone". */}
               <input type="hidden" name="leaderboard_opt_out" value="0" />
               <label class="profile-field profile-switch">
                 <input
@@ -445,6 +469,7 @@ export const ProfilePage: FC<{
                 </p>
               ) : null}
               {/* Native maxlength counts UTF-16 units; code-point limits belong to the validators. */}
+              {/* class-before-id keeps `id="…">` adjacent to the count copy. */}
               <p class="profile-hint" id={PROFILE_BIO_HINT_ID}>
                 {PROFILE_BIO_HINT_COPY}
               </p>
@@ -546,6 +571,9 @@ export const ProfilePage: FC<{
                   {PROFILE_COPY.save}
                 </button>
                 {refused ? (
+                  // A safe GET back to the saved profile discards the draft
+                  // without JavaScript; the island intercepts plain clicks
+                  // and resets in place instead. Same styling as the reset.
                   <a
                     class="btn profile-secondary"
                     href={`/members/${member.id}`}

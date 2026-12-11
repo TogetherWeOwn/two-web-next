@@ -3,6 +3,44 @@
 // route-inventory: GET /e/:key
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
+// Acceptance: a signed-in member who hits a store outage or a non-owner write
+// refusal gets a branded page with a way forward, never bare text. Three legs:
+//
+// 1. Profile-read store outage (GET /profile, GET /members/:user with no
+//    profile store and no DB) -> 503 branded outage envelope.
+// 2. Event-detail no-DB (GET /e/:key with no DB) -> 503 branded outage envelope.
+// 3. Non-owner profile write (PATCH or form-override POST /members/:other as a
+//    member) -> 403 member-aware refusal: names that only the member's own
+//    profile can be edited, with a link back to the viewer's own profile.
+//    Neither bare "Forbidden" nor the "join to unlock" gate copy (re-signing
+//    in cannot mint ownership, so that copy would mislead a signed-in member).
+//
+// Locked contract (the paired builder satisfies this without editing this file):
+// - 503 legs, browser Accept: 503 + text/html MaintenancePage ("We will be
+//   right back") with the error-invite recovery (invite href) and the
+//   error-retry recovery (Try again). The planning note says "invite + home";
+//   the shared outage envelope provides invite + retry, so these tests pin the
+//   envelope with contains-assertions: an added home link still passes, while
+//   bare text ("Profiles/Events temporarily unavailable") fails.
+// - 403 leg, browser Accept: 403 + text/html page containing "only your own
+//   profile" (case-insensitive) plus a link back to the viewer's own profile
+//   (/profile or /members/<viewer id>); must not be bare "Forbidden", must not
+//   carry "Join to unlock member pages" or error-join-unlock, and must not leak
+//   the refused target's profile fields.
+// - Invariance on all three legs: status, cache-control carrying exactly the
+//   no-store and private tokens, zero access-log sink calls, and (403 leg) the
+//   refused target's stored profile byte-identical afterwards.
+// - JSON Accept pins are deliberately loose (status/headers/audit/no-leak only):
+//   the legs do not negotiate today, and the build is not required to add
+//   negotiation, so the representation is not dictated.
+// - Controls that pass before and after: owner reads still 200, forged event
+//   keys still branded 404, owner saves still 303.
+//
+// Hermetic: memory session/profile doubles, no DB binding, no DATABASE_URL in
+// the request env (databaseUrl reads the request env only, so these 503s hold
+// even when the runner exports DATABASE_URL). Feed-path refusals stay out of
+// scope: the done negotiated-errors boundary pins bare feed 403s as machine
+// contracts, guarded by the draft-ICS control in the branded-403 suite.
 
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
@@ -44,6 +82,7 @@ const BOB: Row = { userId: "100000000000000002", username: "bob", member: true, 
 
 const BOB_MARKER_BIO = "Bob private bio marker that must never leak into a refusal";
 
+/** Mint a fresh bearer cookie (sessions rotate, so one cookie per request). */
 async function cookieFor(store: SessionStore, row: Row): Promise<string> {
   const token = newSessionToken();
   await store.create({
@@ -79,6 +118,7 @@ async function expectBranded503(res: Response, label: string, bareCopy: string):
   expect(res.headers.get("content-type") ?? "", label).toContain("text/html");
   const body = await res.text();
   expect(body.trim(), label).not.toBe(bareCopy);
+  // The boundary released the buffered outage page; it did not refuse it.
   expect(body, label).not.toContain("Member data is temporarily unavailable.");
   expect(body, label).toContain("We will be right back");
   expect(body, label).toContain('data-testid="error-invite"');
@@ -106,6 +146,7 @@ const seedMembers = (): MemberView[] => [
   },
 ];
 
+/** Profile slice with no store and no DB: every read fails closed 503. */
 function outageProfileHarness() {
   const sessions = createMemorySessionStore();
   const sinkCalls: unknown[] = [];

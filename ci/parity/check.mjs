@@ -27,6 +27,7 @@ const fail = (message) => {
   failed = true;
 };
 
+// Exceptions must parse even when none apply: a malformed table is a failure.
 parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
 
 if (!(await signedCookieVectorsCurrent())) {
@@ -47,6 +48,10 @@ for (const row of meta.coverage ?? []) {
     fail(`No golden for ${row.entry} (${row.file}#${row.vector})`);
 }
 
+// A fixture session that silently reads as guest would turn every identity
+// vector into a guest golden, and a session without its seeded user row would
+// record the branded 404: the signed-in pages must render (200), unlike a
+// forged cookie.
 for (const [file, identity] of [
   ["routes/profile", "member"],
   ["routes/members_user", "moderator"],
@@ -62,6 +67,8 @@ for (const [file, identity] of [
     );
 }
 
+// The operator bearer must reach the ops-overrides handler (200 panel, or 503
+// when the fixture has no bot endpoint), not the 401 a wrong token gets.
 {
   const ops = first.get("routes/admin_ops-overrides") ?? {};
   const valid = ops["GET bearer:valid"]?.response;

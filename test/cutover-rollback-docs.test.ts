@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
+// Offline documentation safety checks; no recovery command is executed.
 const rollback = readFileSync(new URL("../docs/cutover-rollback.md", import.meta.url), "utf8");
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
 const gates = readFileSync(new URL("../docs/cutover-gates.md", import.meta.url), "utf8");

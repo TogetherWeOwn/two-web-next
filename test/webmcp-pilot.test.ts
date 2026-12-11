@@ -1,3 +1,11 @@
+// B1 WebMCP pilot flag. The pilot script tag is injected by middleware only
+// when WEBMCP_PILOT_ENABLED is exactly "true"/"1" and only on the four pilot
+// pages (/ events list, /e/:key detail, /join, /). The middleware reads no
+// session, no cookie and no database, so it adds no session-dependent markup
+// of its own: a signed-in moderator gets the same island (hence the same
+// four tools, no extras) as an anonymous viewer. Pages that already
+// personalize on the session (homepage, event detail) keep their pre-existing
+// per-viewer differences; only /join is pinned byte-identical end to end.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
@@ -29,6 +37,9 @@ const baseEnv: Env = {
 
 const onEnv: Env = { ...baseEnv, WEBMCP_PILOT_ENABLED: "true" };
 
+// Real signed moderator session through the app's SESSION_STORE test seam
+// (src/index.tsx storeFor), not a junk cookie: this proves the pilot markup
+// is identical for a session the app genuinely recognizes as moderator.
 async function moderatorEnvs() {
   const store: SessionStore = createMemorySessionStore();
   const token = newSessionToken();
@@ -49,6 +60,8 @@ async function moderatorEnvs() {
       sameSite: "Lax",
     })
   ).split(";")[0]!;
+  // `signed` is already the full name=value pair; wrapping it again would
+  // fail verification and silently test guest-vs-guest.
   const cookie = signed;
   return {
     anonOff: baseEnv,
@@ -129,6 +142,8 @@ describe("webmcp pilot flag", () => {
     expect(await res.text()).not.toContain("/islands/model-context.js");
   });
 
+  // One injection assertion per pilot page (needs agent-testdb: the homepage,
+  // the events list and the event detail page read published rows).
   describe.skipIf(!process.env.DATABASE_URL)("pilot page injection", () => {
     const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
     let fixture: MemberDataFixture;

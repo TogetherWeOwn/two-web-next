@@ -136,6 +136,8 @@ describe("recoveryLanding", () => {
     expect(html).not.toContain("Unsaved");
     const set = res.headers.getSetCookie();
     expect(set.some((c) => c.startsWith("__Host-two_login_intended="))).toBe(true);
+    // A bare landing visit never mints pending|: only a genuine
+    // expired-write bounce arms the notice (expiredWriteBounce).
     expect(set.some((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="))).toBe(false);
   });
 
@@ -334,6 +336,8 @@ describe("expiredWriteBanner", () => {
     expect(html).toContain(
       "You signed in again. Your earlier changes were not saved. Review and submit them again.",
     );
+    // A signed-in member must never be sent back to the expired-session page:
+    // the restored banner keeps its copy with no recovery link.
     expect(html).not.toContain("/auth/recover");
     expect(html).not.toContain("Try signing in again");
     const banner = html.match(/<div[^>]*data-testid="auth-error"[^>]*>.*?<\/div>/s)?.[0];

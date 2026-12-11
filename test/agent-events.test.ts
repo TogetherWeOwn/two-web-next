@@ -50,6 +50,7 @@ function busy(answer: Answer) {
   const { request_id, ...body } = answer.body;
   expect(request_id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   expect(answer.headers ?? {}).not.toHaveProperty("Retry-After");
+  // A valid random ULID can contain a SQLSTATE; exempt only this validated field.
   expect(JSON.stringify({ ...answer, body })).not.toMatch(
     /pg_sleep|57014|55P03|Drizzle|PostgresError/,
   );
@@ -136,6 +137,8 @@ describe("worker route without a store", () => {
   });
 });
 
+// Live against agent-testdb, in a throwaway schema. Skipped when DATABASE_URL is unset (CI has
+// no test-DB access). Never point this at anything but agent-testdb.
 describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)", () => {
   const schemaName = `w14_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   let sql: postgres.Sql;
@@ -223,6 +226,8 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
         })
       ).status,
     ).toBe(404);
+    // Pre-auth refusals write zero audit rows: the two grantless denials
+    // above (null credential, unknown token) recorded nothing.
     expect(await audits("unauthenticated")).toBe(0);
     const dump = JSON.stringify(await sql`SELECT * FROM agent_event_audits`);
     for (const t of Object.values(tokens)) expect(dump).not.toContain(t);
@@ -236,6 +241,7 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
     expect(first.status).toBe(201);
     expect(first.body).toMatchObject({ status: "draft", agent_version: 1 });
 
+    // duplicate delivery, key order shuffled: same answer, replayed, one event
     const dup = await call({ fields: { ...FIELDS }, idempotency_key: k, op: "create" });
     expect(dup.status).toBe(201);
     expect(dup.body).toMatchObject({
@@ -309,6 +315,9 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
   });
 
   it("returns the latest receipts in chronological order, bounded at fifty", async () => {
+    // Ports AgentEventReceiptWindowTest (boundary pair: exactly 50, latest 50
+    // of 55). The read snapshots its own audit row after, so the window must
+    // cut the oldest, not the newest.
     const t = "tok-window-" + schemaName;
     await grant(t, CALLER, STAGING);
     const withTok = (body: unknown) => handleAgentEvent(sql, cfg, body, t);
@@ -323,6 +332,8 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
                      ${ek}, 'update', '01WINDOW' || lpad(i::text, 4, '0') || '000000000000',
                      'ok', ${new Date(base).toISOString()}::timestamptz + i * interval '1 second'
               FROM generate_series(0, 54) AS seed(i) ORDER BY i`;
+    // Newer foreign rows must not occupy the bounded window. Each matches
+    // only one of the two scope filters, so neither filter can be dropped.
     const foreign = "tok-window-foreign-" + schemaName;
     await grant(foreign, CALLER, STAGING);
     await sql`INSERT INTO agent_event_audits (grant_id, event_key, operation, request_id, result, reason_code)
@@ -333,12 +344,15 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
     expect(read.status).toBe(200);
     const receipts = read.body.receipts as { request_id: string; at: string }[];
     expect(receipts).toHaveLength(50);
+    // Latest 50 of 56 (55 seeded + the create): the create and the five
+    // oldest seeded rows fell off, order is chronological.
     expect(receipts[0]!.request_id).toBe("01WINDOW0005000000000000");
     expect(receipts[49]!.request_id).toBe("01WINDOW0054000000000000");
     expect([...receipts].map((r) => r.at)).toEqual([...receipts].map((r) => r.at).sort());
   });
 
   it("concurrent duplicate deliveries execute once and every caller gets the one answer", async () => {
+    // fresh grant so create quota is unspent
     const t = "tok-race-" + schemaName;
     await grant(t, CALLER, STAGING);
     const k = key();
@@ -381,6 +395,7 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
       t,
     );
     expect(limited.headers?.["Retry-After"]).toBeTruthy();
+    // a replay of the original create spends nothing and is still answered while limited
     const replay = await handleAgentEvent(
       sql,
       small,
@@ -484,6 +499,8 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
     const writeBack = vi.fn(async () => {});
 
     beforeEach(async () => {
+      // Gated by the parent describe: DATABASE_URL is set here, and
+      // testDatabaseUrl refuses anything but an approved disposable test DB.
       const url = testDatabaseUrl(process.env.DATABASE_URL!);
       sdFixture = await createJobsFixture(url.href);
       sdSql = sdFixture.client;
@@ -538,6 +555,7 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
       await holder.unsafe("BEGIN");
       try {
         await holder`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${grantId}`;
+        // Holder remains uncommitted across the operation timeout AND receipt.
         const answer = await sdCall(observed.sdSql, create(key));
         busy(answer);
         expect(observed.errors).toHaveLength(1);
@@ -627,6 +645,8 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
     });
   });
 
+  // Adopted from #1155 inside the existing disposable-DB gate. Only Date is
+  // faked: the lock wait uses real timers and real PostgreSQL transactions.
   describe("publish of ended drafts", () => {
     const ends = Date.UTC(2099, 6, 1, 22);
     const ended = "An event that has already ended cannot be published. Update its dates first.";

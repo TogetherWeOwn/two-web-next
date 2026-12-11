@@ -283,6 +283,7 @@ describe("SDK Node adapter candidate", () => {
           );
           expect(responseErrorTimeout.aborted).toBe(false);
           if ("error" in errorBody) {
+            // The adapter may destroy the socket after headers have been sent.
             expect(errorBody.error).toBeInstanceOf(TypeError);
             console.info("Adapter response error: socket reset after headers");
           } else {

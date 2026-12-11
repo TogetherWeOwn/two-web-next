@@ -1,3 +1,18 @@
+// Acceptance: Kit public-read 503 legs classify-and-alert.
+//
+// A code bug (plain TypeError) inside a Kit public-read load must never become
+// a silent branded 503: each 503-throw leg emits exactly one `error.alert`
+// diagnostic (critical JSON on console.error, exception class + route, never
+// the message) and still answers the branded 503 with byte-stable headers.
+// Branded throws pass through with no new alert (classification); deliberate
+// fail-open legs (session/joinResult null, null database, 404-path suggestions)
+// stay silent. The cancelled-event alternatives degrade warns once with the
+// exception class while still serving the empty list.
+//
+// Fail-first on the pre-fix code: the emission and degrade tests below are red
+// (no alert/warn line exists); the pin tests are green and must stay green.
+// Test files only — the paired build changes the load paths on this branch and
+// never edits this file.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
@@ -12,6 +27,9 @@ const MEMBER_ID = "100000000000000111";
 const SQL_FRAGMENT = "SELECT * FROM members";
 const URI_SECRET = "https://example.test/e/SECRET-PROBE-KEY";
 
+// A code bug whose message carries everything a log line must never repeat:
+// the marker stands in for the exception message, plus SQL, bindings, a URI
+// and a member identity. Every new line must carry the class only.
 const codeBug = () =>
   new TypeError(
     `${MARKER}: cannot read properties of undefined (${SQL_FRAGMENT} WHERE discord_id='${MEMBER_ID}') at ${URI_SECRET}`,
@@ -388,6 +406,9 @@ describe("kit-event-states legs classify-and-alert (acceptance)", () => {
   });
 
   it("suggestionsFn throwing stays silent and serves missing with no suggestions (404-path fail-open pin)", async () => {
+    // The 404 path degrades without a line: forged and unknown keys already
+    // miss, so warning there would page on probe traffic during an outage.
+    // Only the 410 alternatives degrade (a real page serving short) warns.
     const { outcome, setHeaders } = await resolveState(
       "nope!!",
       stateStore({

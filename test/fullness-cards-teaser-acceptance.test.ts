@@ -50,6 +50,7 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
     id: n,
     icsSequence: 1n,
     eventKey: `fullness-${n}`,
+    // The title must not contain "Full": negative marker pins assert on it.
     title: `Game night ${n}`,
     game: null,
     description: null,
@@ -80,6 +81,7 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
+/** A past event for the drawer/archive reads: ended long before any test now. */
 function pastEventRow(over: Partial<EventRow> = {}): EventRow {
   const end = new Date(Date.UTC(2020, 5, 10, 22));
   return eventRow({
@@ -90,7 +92,9 @@ function pastEventRow(over: Partial<EventRow> = {}): EventRow {
 }
 
 interface GoingCounts {
+  /** Attributable (named-only) count, like the roster length. */
   named: number;
+  /** Seat occupancy: every going row, like the write path. */
   occupied: number;
 }
 
@@ -120,11 +124,15 @@ function calendarFixture(upcoming: EventRow[], past: EventRow[], counts: Map<num
     }
     if (sql.includes('from "rsvps"')) {
       if (!sql.includes("count(*)")) return { rows: [] };
+      // The attributable aggregate joins users; the occupancy aggregate reads
+      // every going row, so the join distinguishes the two batched counts.
       return sql.includes('inner join "users"')
         ? countRows(sql, params, (c) => c.named)
         : countRows(sql, params, (c) => c.occupied);
     }
     if (sql.startsWith('select "discord_event_id" from "events"')) return { rows: [] };
+    // Ended-row probes (past drawer, archive count/select) filter ends_at < now;
+    // upcoming probes filter ends_at >= now. Draft filtering follows the query.
     if (sql.includes("count(*)")) {
       const rows = sql.includes('"ends_at" <') ? past : upcoming;
       return { rows: [[rows.length]] };
@@ -168,6 +176,7 @@ function teaserFixture(rows: EventRow[], counts: Map<number, GoingCounts>) {
     }
     if (sql.includes("discord_event_id") && !sql.includes('"title"')) return { rows: [] };
     if (sql.includes('"timezone"') && !sql.includes('"title"')) return { rows: [] };
+    // Honor the query's bound status, boundary and cap like the reader suite.
     let selected = [...rows];
     if (sql.includes('"status" ='))
       selected = selected.filter((r) => r.status === (params as unknown[])[0]);
@@ -186,6 +195,7 @@ function teaserFixture(rows: EventRow[], counts: Map<number, GoingCounts>) {
       ),
     };
   }) as unknown as Db;
+  // pg-proxy has no transactions; run the callback on this SQL-recording fixture.
   Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
   const env = {
     APP_URL,
@@ -208,18 +218,21 @@ function teaserFixture(rows: EventRow[], counts: Map<number, GoingCounts>) {
   };
 }
 
+/** The one calendar card for `key`, so a sibling's marker cannot satisfy the pin. */
 function calendarCard(html: string, key: string): string {
   const hit = html.split("<article").find((chunk) => chunk.includes(`data-event-key="${key}"`));
   if (!hit) throw new Error(`no calendar card for ${key}`);
   return hit.split("</article>")[0]!;
 }
 
+/** The one teaser row for `key`, scoped like the card pin above. */
 function teaserRow(html: string, key: string): string {
   const hit = html.split('<li class="card"').find((chunk) => chunk.includes(`/e/${key}"`));
   if (!hit) throw new Error(`no teaser row for ${key}`);
   return hit.split("</li>")[0]!;
 }
 
+/** The one archive card for `key`. */
 function archiveCard(html: string, key: string): string {
   const hit = html.split("<li").find((chunk) => chunk.includes(`data-event-key="${key}"`));
   if (!hit) throw new Error(`no archive card for ${key}`);
@@ -261,6 +274,9 @@ describe("F3 fullness acceptance: calendar cards", () => {
   });
 
   it("reads the card full verdict from seat occupancy, like the detail lineup", async () => {
+    // One nameless going row holds the second seat: the attributable count
+    // stays 1, but the write path cannot grant another seat, so the card is
+    // full exactly like the detail lineup.
     const full = eventRow({ capacity: 2 });
     const src = calendarFixture([full], [], new Map([[full.id, { named: 1, occupied: 2 }]]));
     const html = await (await src.request("/events")).text();
@@ -282,6 +298,7 @@ describe("F3 fullness acceptance: calendar cards", () => {
       ]),
     );
     const html = await (await src.request("/events")).text();
+    // The full sibling proves the negative below is scoped, not vacuous.
     expect(calendarCard(html, full.eventKey)).toContain("2 of 2 going");
     const card = calendarCard(html, open.eventKey);
     expect(card).toContain("1 of 4 going");
@@ -370,6 +387,8 @@ describe("F3 fullness acceptance: Hono teaser", () => {
       ]),
     );
     const html = await (await f.request()).text();
+    // The capped sibling proves the negative below is scoped, not vacuous;
+    // its own count format is pinned above, so only presence is asserted here.
     expect(teaserRow(html, capped.eventKey)).toContain(capped.title);
     const row = teaserRow(html, uncapped.eventKey);
     expect(row).toContain("3 going");
@@ -377,6 +396,8 @@ describe("F3 fullness acceptance: Hono teaser", () => {
   });
 
   it("renders the teaser count via the shared goingCountText helper", () => {
+    // The teaser must not paste its own "N of M going" copy: one helper keeps
+    // cards, teasers and detail on the same words.
     expect(read("src/screens/home.tsx")).toContain("goingCountText");
   });
 });

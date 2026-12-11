@@ -36,6 +36,8 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
+// Static containment pin: the guard this file wires below refuses non-test
+// URLs before any driver exists. Always runs, needs no database.
 describe("bounded-reads test containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -83,6 +85,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
   const dayMs = 86_400_000;
   const base = Date.now();
 
+  // Ten published events, soonest first. Every event carries three going
+  // answers plus one of each non-going answer, so only an exact going-only
+  // aggregate reads back three.
   async function seedUpcoming(n: number, keyPrefix: string): Promise<void> {
     for (let i = 0; i < n; i += 1) {
       const key = `${keyPrefix}-${i}`;
@@ -95,6 +100,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
       const eventId = row!.id;
       const answers = ["going", "going", "going", "maybe", "not_going", "waitlisted"];
       for (let j = 0; j < answers.length; j += 1) {
+        // Attributable seeds: the going count joins users and counts only
+        // named rows, so every seeded identity carries a stored name.
         await fixture.client`
           insert into users (id, username) values (${`${keyPrefix}-user-${i}-${j}`}, ${`${keyPrefix}-user-${i}-${j}`})
           on conflict (id) do nothing`;
@@ -121,15 +128,21 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
       teaser: await listHomeUpcoming(countedDb),
       featured: await listVisibleFeatured(countedDb),
     }));
+    // The teaser caps at three rows; the featured read has no cap.
     expect(first.result.teaser).toHaveLength(3);
     expect(first.result.featured).toHaveLength(10);
+    // The teaser aggregates stay exact with non-going answers present.
     for (const row of first.result.teaser) expect(row.goingCount).toBe(3);
+    // Each read stays under the legacy bar on its own: teaser
+    // (timeout scope + event rows + two going aggregates), featured
+    // (timeout scope + rows). The combined set is pinned below as flat.
     const teaserOnly = await countStatements(() => listHomeUpcoming(countedDb));
     const featuredOnly = await countStatements(() => listVisibleFeatured(countedDb));
     expect(teaserOnly.count).toBeLessThan(5);
     expect(featuredOnly.count).toBeLessThan(5);
     expect(first.count).toBe(teaserOnly.count + featuredOnly.count);
 
+    // Doubling both row sets issues no further statements.
     await seedUpcoming(10, "home-more");
     await seedFeatured(10, "home-more");
     const second = await countStatements(async () => ({
@@ -148,9 +161,13 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const first = await countStatements(() => listJson(countedDb, { limit: 10, offset: 0 }));
     expect(first.result.total).toBe(10);
     expect(first.result.rows).toHaveLength(10);
+    // Correct on every row, not just cheap: three going each, with maybe,
+    // not-going and waitlisted answers present on every event.
     for (const row of first.result.rows) expect(row.goingCount).toBe(3);
+    // Count + page rows + one grouped going aggregate; no viewer state read.
     expect(first.count).toBeLessThan(5);
 
+    // Twice the rows, same statements: no per-row query.
     await seedUpcoming(10, "collection-more");
     const second = await countStatements(() => listJson(countedDb, { limit: 20, offset: 0 }));
     expect(second.result.total).toBe(20);
@@ -161,6 +178,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
   });
 
   it("counts going on a single event, excluding maybe answers", async () => {
+    // The legacy show shape: two going, one maybe, one not-going.
     const startsAt = new Date(base + dayMs).toISOString();
     const endsAt = new Date(base + dayMs + 2 * 3_600_000).toISOString();
     const [row] = await fixture.client<{ id: number; event_key: string }[]>`
@@ -173,6 +191,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
       ["show-user-2", "maybe"],
       ["show-user-3", "not_going"],
     ] as const) {
+      // Attributable seeds (see above): the going count only counts named rows.
       await fixture.client`
         insert into users (id, username) values (${user}, ${user})
         on conflict (id) do nothing`;
@@ -181,7 +200,10 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     }
 
     const measured = await countStatements(() => getPublicEvent(countedDb, row!.event_key));
+    // The single-event read builds no listing aggregate, yet still counts
+    // exactly the going answers — the maybe is excluded.
     expect(measured.result?.goingCount).toBe(2);
+    // Event row + two going aggregates.
     expect(measured.count).toBeLessThan(5);
   });
 
@@ -190,6 +212,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const { rows } = await listJson(countedDb, { limit: 10, offset: 0 });
     expect(rows).toHaveLength(10);
 
+    // The per-row pattern a regression would reintroduce: one count query
+    // per event instead of the single grouped aggregate in withGoing.
     const measured = await countStatements(async () => {
       for (const row of rows) await goingCount(countedDb, row.id);
     });
@@ -197,6 +221,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     expect(measured.count).not.toBeLessThan(5);
   });
 
+  // Sitemap stored-text admission (hermetic pins: sitemap-egress-text-bound).
+  // The real octet_length admission refuses an oversized key inside
+  // PostgreSQL; the refused row keeps its capped slot and is never refilled.
   const STAMP = new Date("2026-07-01T12:00:00Z");
   const REFUSAL = "Event egress read refused oversized stored text.";
   const seedKeys = (keys: string[]) =>
@@ -218,6 +245,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const exact = "𝄞".repeat(EGRESS_EVENT_KEY_MAX_BYTES / 4);
+      // Compressible, so the unique key index still accepts the 64 KiB value.
       const keys = ["01ARZ3NDEKTSV4RRFFQ69G5FAV", exact, `${exact}k`, "k".repeat(65_536)];
       await seedKeys(keys);
       expect((await sitemapEvents(countedDb)).map((entry) => entry.key)).toEqual(keys.slice(0, 2));
@@ -232,6 +260,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
   it("sitemap saturated refusal keeps every capped slot in one SELECT without refilling", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
+      // 1000 oversized keys fill the cap; the healthy 1001st row starts last.
       await seedKeys(
         Array.from({ length: FEED_EGRESS_LIMIT + 1 }, (_, i) =>
           i < FEED_EGRESS_LIMIT
@@ -257,6 +286,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     }
   });
 
+  // Feed stored-text admission (hermetic pins: feed-egress-text-bound). The
+  // whole-row marker must treat a NULL optional column as fitting, and a
+  // value one byte over any budget as refused, inside PostgreSQL.
   it("feed refuses oversized stored text in PostgreSQL and ships NULL-text siblings", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

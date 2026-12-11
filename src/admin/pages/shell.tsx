@@ -1,4 +1,7 @@
 import { raw } from "hono/html";
+// Admin page shell and shared helpers (split from pages.tsx; zero behavior change).
+// Shell/TableSortHeader/RsvpAction/Field/val are shared by every admin screen;
+// only the historic public names are re-exported through ../pages.
 
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { cloneElement, isValidElement } from "hono/jsx";
@@ -94,12 +97,16 @@ export const RsvpAction: FC<{ row: EventRow; duplicates?: ReadonlySet<string> }>
   row,
   duplicates = new Set(),
 }) => {
+  // An unrenderable end (Invalid Date) is not a live event: every comparison
+  // with it is false, so without the finite check it would look unended.
   if (
     row.status !== "published" ||
     !Number.isFinite(row.endsAt.getTime()) ||
     row.endsAt <= new Date()
   )
     return null;
+  // §4a: the disambiguator matches the Starts (UTC) cell; unrenderable
+  // starts take no suffix. Single-event surfaces pass no duplicates.
   const iso = Number.isFinite(row.startsAt.getTime()) ? row.startsAt.toISOString() : null;
   const suffix = sameTitleSuffix(row.title, iso, duplicates);
   if (!row.rsvpOpen) {
@@ -116,6 +123,9 @@ export const RsvpAction: FC<{ row: EventRow; duplicates?: ReadonlySet<string> }>
       </form>
     );
   }
+  // Pause passes a native server-rendered review: opening or closing the
+  // disclosure makes no request, and only the final submit uses the existing
+  // POST endpoint. Reopen stays one-click.
   const copy = rsvpPauseReviewCopy;
   return (
     <details class="rsvp-review" data-testid="rsvp-pause-review">
@@ -148,11 +158,20 @@ type FieldProps = {
   children: (id: string) => unknown;
 };
 
+/**
+ * Merge association tokens, dropping exact duplicates so re-wiring is idempotent.
+ */
 const mergeDescribedBy = (existing: unknown, added: string): string => {
   const tokens = [...String(existing ?? "").split(/\s+/), ...added.split(/\s+/)].filter(Boolean);
   return [...new Set(tokens)].join(" ");
 };
 
+/**
+ * Shared admin field wrapper. Field owns hint/error association: it mints ids
+ * for its hint and error nodes and merges them into the child input's
+ * `aria-describedby` (appended after any inline wiring, never clobbering it),
+ * plus `aria-invalid` when an error is present. Consumers pass a bare control.
+ */
 export const Field: FC<FieldProps> = ({ name, label, errors, hint, children }) => {
   const err = errors[name];
   const id = `f-${name.replace(/[^a-z0-9]+/gi, "-")}`;

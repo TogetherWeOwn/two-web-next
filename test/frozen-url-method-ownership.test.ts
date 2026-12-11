@@ -72,6 +72,10 @@ function fixture(extraEnv: Record<string, string> = {}, dbGuard = true) {
     SESSION_STORE: store,
     ...extraEnv,
   } as unknown as Env & { SESSION_STORE: SessionStore };
+  // The throwing getters prove a path is binding-free. defineProperty (never
+  // spread: spread would invoke the getter at fixture-build time). Handlers
+  // that degrade on an absent binding need dbGuard=false: absent undefined,
+  // never a throw.
   if (dbGuard) {
     Object.defineProperties(env, {
       DB: { get: refuseDb, configurable: true },
@@ -85,6 +89,8 @@ const request = (path: string, env: Env, init: RequestInit = {}) => app.request(
 
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
 
+// A concrete example path for every manifest pattern: exact paths stay as-is,
+// :param patterns get a representative segment.
 function examplePath(pattern: string): string {
   return pattern
     .replace(":key", "spring-fete")
@@ -125,6 +131,9 @@ describe("frozen URL method ownership matrix", () => {
   it.each(ROUTE_MANIFEST.map((entry) => [entry.path] as const))(
     "query and data suffix follow the page, but trailing slashes stay with Hono for %s",
     (pattern) => {
+      // The pure decision takes a bare path; the query half of this pin goes
+      // through decideOwner with a real Request, exactly as the hook calls it,
+      // so a path+search mutant cannot hide here.
       const path = examplePath(pattern);
       const enabled: OwnedRoute[] = [{ method: "GET", path: pattern, enabled: true }];
       const get = (url: string) => new Request(`http://localhost${url}`, { method: "GET" });
@@ -315,6 +324,8 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it("bounces a bare OAuth callback to the sign-in failure lobby", async () => {
+    // The login throttle touches the session store and degrades, so no
+    // binding-free pin here: status and Location are the contract.
     const { env } = fixture();
     const res = await request("/auth/discord/callback", env);
     expect(res.status).toBe(302);
@@ -322,6 +333,8 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it.each(["/members", "/members/"])("keeps retired %s a 404 for guests", async (path) => {
+    // The branded-404 suggestion lookup touches the store and degrades
+    // without it; the frozen contract is the 404 with no session cookie.
     const { env } = fixture();
     const res = await request(path, env);
     expect(res.status).toBe(404);
@@ -385,6 +398,7 @@ describe("frozen Hono behavior without a database", () => {
     { accept: "text/html", json: false },
     { accept: "application/json", json: true },
   ])("preserves the explicit RSVP 405 for Accept $accept", async ({ accept, json }) => {
+    // Same-origin POST reaches the same fallback as the GET Accept goldens.
     const { env, dbRead } = fixture();
     const requestId = "0123456789abcdef";
     const headers = new Headers({ origin: APP_URL, "cf-ray": requestId });
@@ -429,6 +443,8 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it("fails the enabled agent ingress closed with 503 when no store is configured", async () => {
+    // Absent (not throwing) bindings: the ingress degrades to 503 only when
+    // the URL lookup itself degrades instead of throwing.
     const { env, dbRead } = fixture(
       {
         AGENT_EVENTS_ENABLED: "true",
@@ -466,6 +482,10 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it("exempts only the documented machine endpoints from the same-origin guard", async () => {
+    // POST /mcp is exempt: a cross-origin POST reaches the MCP handler's own
+    // Origin policy, never the guard's 403. PUT /mcp is not exempt and fails
+    // closed. POST /logout non-exemption is pinned above. GET/OPTIONS never
+    // reach the guard.
     const { env } = fixture();
     const exempt = await request("/mcp", env, {
       method: "POST",
@@ -491,4 +511,9 @@ describe("frozen Hono behavior without a database", () => {
     const getter = await request("/events.ics", env);
     expect(getter.status).not.toBe(403);
   });
+
+  // GET /up behavior (200 healthy, 503 degraded/unavailable) stays with its
+  // owning suite test/up-db.test.ts: it needs configured bindings to answer
+  // anything but onError 500. Ownership (never Kit, both flag positions) is
+  // pinned in the matrix above.
 });

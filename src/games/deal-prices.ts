@@ -23,6 +23,7 @@ export async function recordStorePrices(
   if (!prices.length) return 0;
   return sql.begin(async (tx) => {
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
+    // Serialize one store's writes and discard work started before a config change.
     const [config] = await tx`select store_key from store_affiliate_configs
       where store_key = ${store} and enabled and updated_at <= ${observedAt}
         and ${observedAt}::timestamptz <= now() + interval '5 minutes'
@@ -68,6 +69,7 @@ export async function recordStorePrices(
       select igdb_id from accepted`;
     if (!accepted.length) return 0;
 
+    // Carry the low across replacement SKUs for the same game, store and currency.
     await tx`with lows as (
         select igdb_id, min(historical_low_cents) as cents
         from game_deals

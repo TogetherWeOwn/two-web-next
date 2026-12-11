@@ -1,3 +1,4 @@
+// Server-side cancellation proof: agent-testdb or the CI service container only.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listHomeUpcoming } from "../src/events/reads";
 import {
@@ -11,7 +12,11 @@ const url = raw ? testDatabaseUrl(raw).href : undefined;
 
 describe.skipIf(!url)("homepage read cancellation (isolated test DB)", () => {
   let fixture: MemberDataFixture | undefined;
+  // Schema creation/migrations and disposal have their own bounded lifecycle;
+  // they must not consume the cancellation test's unchanged five-second limit.
   beforeEach(async () => {
+    // The shared fixture validates before connecting and pins the password/port.
+    // Two connections let the lock holder and read race inside our own schema.
     fixture = await createMemberDataFixture(url!, { max: 2 });
   }, 30_000);
   afterEach(async () => {
@@ -22,6 +27,7 @@ describe.skipIf(!url)("homepage read cancellation (isolated test DB)", () => {
   it.each(["events", "rsvps"] as const)(
     "cancels the read blocked on %s and leaves no lock-waiting backend",
     async (table) => {
+      // Trace setup separately from the protected read; never log connection or row data.
       const started = Date.now();
       const trace = (phase: string) =>
         console.info("Home cancellation phase", { table, phase, elapsedMs: Date.now() - started });
@@ -51,6 +57,7 @@ describe.skipIf(!url)("homepage read cancellation (isolated test DB)", () => {
         trace("reader:no-waiter");
       });
       trace("locker:released");
+      // LOCAL settings must not leak into the pooled connection's next request.
       const [settings] =
         await client`select current_setting('lock_timeout') as lock, current_setting('statement_timeout') as statement`;
       expect(settings).toMatchObject({ lock: "0", statement: "0" });

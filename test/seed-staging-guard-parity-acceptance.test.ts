@@ -1,3 +1,23 @@
+// Seed-staging guard parity acceptance: destructive `bin/seed-staging.mjs`
+// enforces the erase-grade operator-db floor, and that floor is single-sourced
+// from `bin/operator-db-core.mjs`. Sliced from the roadmap M219 H6 slice at pin
+// 8fdb4e44. Seed keeps its own semantics (staging/local APP_URL allowlist plus
+// outright prod refusal, no --target flow); only the TLS and prod-guard legs
+// are raised to the core.
+//
+// Contract for the build:
+// - Remote seed connections require verify-full TLS (or sslrootcert alias);
+//   `require` is refused; local/test paths are unchanged.
+// - `NODE_TLS_REJECT_UNAUTHORIZED=0` is refused on every host.
+// - Prod-host regex, denied names, and local hosts are single-sourced with the
+//   core (import, not copy); seed's outright prod refusal and APP_URL allowlist
+//   are preserved.
+//
+// These tests fail on current main (seed admits `require`, defaults non-test
+// clients to `require`, never checks the TLS override, refuses `sslrootcert`,
+// and duplicates the core without importing it) and pass only after the
+// unification. Hermetic: validate/client unit calls, dry-run CLI spawns (no
+// driver connection), and source scans. No database, offline only.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -31,6 +51,7 @@ const remoteEnvFor = (databaseUrl: string) => ({
 });
 const run = (args: string[] = [], env: Record<string, string>) =>
   spawnSync(process.execPath, [script, ...args], { env, encoding: "utf8", timeout: 20_000 });
+// Seed passes (rawUrl, options) to the driver; capture the options to pin TLS.
 const captureOptions =
   (calls: Record<string, unknown>[]) => (_url: string, options: Record<string, unknown>) => {
     calls.push(options);
@@ -72,6 +93,9 @@ describe("seed guard parity: remote URLs need verify-full like the operator floo
 describe("seed guard parity: remote client construction needs verify-full", () => {
   it("defaults a non-test client to verify-full, never require", () => {
     const calls: Record<string, unknown>[] = [];
+    // Either shape is a pass after the unification: throw unless verify-full
+    // (like the core) or default the effective TLS to verify-full. Returning
+    // `require` is the current gap and must fail.
     let options: Record<string, unknown> | undefined;
     let refusal: unknown;
     try {
@@ -144,6 +168,7 @@ describe("seed guard parity: prod refusal via the shared core, outright in seed"
       };
       expect(() => validateEnvironment(env), host).toThrow(/production database host/);
     }
+    // Configured denylist wins even when the allowlist names the same host.
     expect(() =>
       validateEnvironment({
         ...remoteEnvFor(REMOTE_VERIFY),
@@ -169,6 +194,8 @@ describe("seed guard parity: prod refusal via the shared core, outright in seed"
   });
 
   it("agrees with the shared core on production-looking URLs (control)", () => {
+    // Behavioral parity pin: seed and the core must agree on these shared
+    // cases, so the import move cannot silently widen or narrow the refusal.
     const prodCases = [
       "postgres://fixture@db.production.test/neondb?sslmode=verify-full",
       "postgres://fixture@prod.example.test/neondb?sslmode=verify-full",
@@ -190,6 +217,8 @@ describe("seed guard parity: prod refusal via the shared core, outright in seed"
   });
 
   it("has no production-target escape: prod is always refused (control)", () => {
+    // Seed keeps outright refusal; unlike the operator CLIs there is no
+    // --target production flow that admits a prod host or name.
     expect(() =>
       validateEnvironment({
         ...localEnv,

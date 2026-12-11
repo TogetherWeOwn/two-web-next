@@ -1,3 +1,15 @@
+// GMT-seeded series through the autumn fold (TOG-12441): the W15 ledger
+// (docs/w15-events-acceptance-ledger.md) leaves unproved the case of a seed
+// stored on the GMT side whose slot lands in the fold. TOG-11669 settled
+// single events (fresh parses take the second/GMT occurrence); series resolve
+// each stepped wall minute to the earlier occurrence to keep the seed's offset
+// the way legacy `addWeeks` does (`src/admin/recurrence-wall.ts`). This suite
+// proves a GMT-side weekly seed crossing the 2026-10-25 fold keeps its offset
+// with no dupes or skips. Pure unit, no DB. Test-only: if a case fails needing
+// a `recurrence*.ts` source change, record it and park blocked (PR #114).
+//
+// 2026-10-25: Europe/London falls back 02:00 BST -> 01:00 GMT, so wall 01:30
+// names two instants: 00:30Z (first, BST) and 01:30Z (second, GMT).
 import { describe, expect, it } from "vitest";
 import { occurrences } from "../src/admin/recurrence";
 import { utcToWall, wallToUtc } from "../src/admin/validation";
@@ -20,6 +32,7 @@ describe("GMT-seeded series through the autumn fold", () => {
       ["2026-11-08T01:30:00.000Z", "2026-11-08T02:30:00.000Z"],
       ["2026-11-15T01:30:00.000Z", "2026-11-15T02:30:00.000Z"],
     ]);
+    // The parent is the exact stored instant, not a re-parse of its wall minute.
     expect(schedule.get(1)!.startsAt).toBe(GMT_SEED_START);
     expect(schedule.get(1)!.endsAt).toBe(GMT_SEED_END);
     for (const { startsAt, endsAt } of schedule.values()) {
@@ -38,6 +51,8 @@ describe("GMT-seeded series through the autumn fold", () => {
   });
 
   it("matches the fresh single-event parse for the GMT-side fold minute", () => {
+    // A form create of "2026-10-25 01:30" stores the second (GMT) occurrence
+    // (TOG-11669); a series seeded from that stored instant keeps it as parent.
     expect(wallToUtc("2026-10-25 01:30", "Europe/London").toISOString()).toBe(
       GMT_SEED_START.toISOString(),
     );
@@ -62,8 +77,10 @@ describe("GMT-seeded series through the autumn fold", () => {
       "weekly",
       2,
     );
+    // Same fold wall minute, different stored sides: parents differ by the hour.
     expect(bst.get(1)!.startsAt.toISOString()).toBe("2026-10-25T00:30:00.000Z");
     expect(gmt.get(1)!.startsAt.toISOString()).toBe("2026-10-25T01:30:00.000Z");
+    // Past the fold the slot is unambiguous, so both series land together.
     expect(bst.get(2)!.startsAt.toISOString()).toBe("2026-11-01T01:30:00.000Z");
     expect(gmt.get(2)!.startsAt.toISOString()).toBe("2026-11-01T01:30:00.000Z");
     expect(bst.get(2)!.endsAt.toISOString()).toBe("2026-11-01T01:45:00.000Z");

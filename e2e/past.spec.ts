@@ -15,6 +15,8 @@ test("past archive renders the seeded row on page one", async ({ page }) => {
   const response = await page.goto("/events/past");
   expect(response?.status()).toBe(200);
   await expect(page.getByTestId("past-events")).toBeVisible();
+  // The list node is always rendered (hidden when empty) as the island
+  // fragment-swap target, so assert per-state rather than with .or().
   await expect(page.getByTestId("past-events-list")).toBeVisible();
   await expect(page.getByTestId("past-events-list")).toContainText("E2E Past Night");
   await expect(page.getByTestId("past-events-empty")).toHaveCount(0);

@@ -1,5 +1,12 @@
 const NODE_KEY = /^\.svelte-kit\/generated\/build\/client-optimized\/nodes\/\d+\.js$/;
 
+/**
+ * CSS files reachable from a route's page nodes (leaf, layouts, errors) in the
+ * client manifest. Static imports always count; dynamic imports only with
+ * `dynamic: true`. The shared router bootstrap is excluded so a hit proves the
+ * route's own graph reached the stylesheet. Returns sorted manifest paths such
+ * as `_app/immutable/assets/0.abc.css`.
+ */
 export function routeCssFiles(manifest, routeEvidence, routeId, { dynamic = false } = {}) {
   const route = routeEvidence.routes?.find((r) => r.id === routeId);
   if (!route) throw new Error(`Unknown route in build evidence: ${routeId}`);
@@ -31,6 +38,7 @@ export function routeCssFiles(manifest, routeEvidence, routeId, { dynamic = fals
   return [...css].sort();
 }
 
+/** Builds the evidence object handed to callers; pure over its inputs. */
 export function createEvidence({ root, output, client, server, manifest, routeEvidence }) {
   const matches = (text, needle) =>
     needle instanceof RegExp
@@ -45,12 +53,14 @@ export function createEvidence({ root, output, client, server, manifest, routeEv
     routeEvidence,
     clientCss: client,
     serverCss: server,
+    /** Client CSS file paths whose text includes `needle` (string or RegExp). */
     cssContaining: (needle) => client.filter((f) => matches(f.text, needle)).map((f) => f.file),
     cssText: (file) => {
       if (!textOf.has(file)) throw new Error(`No compiled client CSS: ${file}`);
       return textOf.get(file);
     },
     routeCss,
+    /** True when a CSS file in the route's graph contains `needle`. */
     routeCssContains: (routeId, needle, options) => {
       const texts = routeCss(routeId, options).map((file) => {
         if (!textOf.has(file)) throw new Error(`No compiled client CSS: ${file}`);

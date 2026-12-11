@@ -40,6 +40,7 @@ export function calendarRow(overrides: Partial<CalendarRow> = {}): CalendarRow {
   };
 }
 
+// Hand-derived wire fixture, not computed with a production encoder.
 export function healthyVevent(key = KEY): string {
   return [
     "BEGIN:VEVENT",

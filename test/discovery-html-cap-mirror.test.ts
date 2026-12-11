@@ -1,3 +1,5 @@
+// The island sources are standalone scripts, so the finite HTML cap is mirrored
+// as a literal in each. Pin both mirrors to the one contract constant.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_HTML_MAX_BYTES } from "../src/islands/contracts";

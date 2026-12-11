@@ -33,6 +33,7 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
+// Valid, invalid and missing date fixtures: the acceptance net for the stamp.
 const FIXTURES = [
   { name: "valid", raw: "2026-09-01", iso: "2026-09-01", label: "1 September 2026" },
   { name: "invalid", raw: "someday", iso: null, label: null },
@@ -238,6 +239,7 @@ describe("Kit /rules parity with Hono", () => {
     expect(html.match(/<li class="card">/g)).toHaveLength(5);
     expect(html).toContain('data-testid="rules-join"');
     expect(html).toContain('href="/join"');
+    // Community-information nav: exactly the House-rules link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/rules" aria-current="page">House rules</a>');
     expect(html).not.toContain('href="/about" aria-current');
@@ -284,10 +286,18 @@ describe("Kit /rules parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
+    // Comments describe the no-session/no-database contract in prose, so the
+    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
+    // The load takes only setHeaders: a second destructured property
+    // (cookies, locals, request, parent) would be a session/cookie read even
+    // under a name the token list above does not know.
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
+    // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
+    // The stamp is the only config-driven behavior: dropping RULES_LAST_UPDATED
+    // (or APP_URL) must fail this pin rather than silently hide the date.
     expect(code).toMatch(/rulesPageData\(env\.APP_URL,\s*env\.RULES_LAST_UPDATED\)/);
   });
 });

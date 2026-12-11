@@ -52,6 +52,8 @@ import app from "./app";
 const APP_URL = "https://clocks.example.test";
 const BOGUS = "Bogus/Zone";
 
+// Summer instant where UTC (19:00), London BST (20:00) and US Eastern
+// (15:00) all disagree, so a mis-labelled clock cannot hide.
 const SUMMER = new Date("2026-07-15T19:00:00Z");
 
 function cardRow(over: Partial<PublicEvent> = {}): PublicEvent {
@@ -106,6 +108,7 @@ function renderCard(e: PublicEvent, zone = "UTC"): string {
   })!.toString() as string;
 }
 
+/** Visible texts of every <time> element, in document order. */
 function timeTexts(html: string): string[] {
   return [...html.matchAll(/<time[^>]*>([^<]*)<\/time>/g)].map((m) => m[1]!.trim());
 }
@@ -114,6 +117,7 @@ function datetimeAttrs(html: string): string[] {
   return [...html.matchAll(/<time[^>]*\bdatetime="([^"]+)"/g)].map((m) => m[1]!);
 }
 
+/** The zone label: the first <span> after the last </time> in the fragment. */
 function zoneLabel(html: string): string | null {
   const afterTimes = html.slice(html.lastIndexOf("</time>") + "</time>".length);
   const m = /<span[^>]*>([^<]*)<\/span>/.exec(afterTimes);
@@ -166,7 +170,9 @@ describe("Hono CalCard (upcoming): the label matches the computed clock", () => 
     const html = renderCard(e);
     expect(html).not.toContain(BOGUS);
     expect(zoneLabel(html), "passing condition: zone span reads UTC").toBe("UTC");
+    // Both the start and the same-day end read as UTC wall times.
     expect(timeTexts(html)).toEqual(["Wed 15 Jul, 19:00", "21:00"]);
+    // The machine instant and the stored zone are untouched by rendering.
     expect(datetimeAttrs(html)[0]).toBe(SUMMER.toISOString());
     expect(e.timezone).toBe(BOGUS);
   });
@@ -181,11 +187,13 @@ describe("Hono CalCard (upcoming): the label matches the computed clock", () => 
       }),
     );
     expect(zoneLabel(html), "passing condition: zone span reads UTC").toBe("UTC");
+    // 23:30Z on 31 Dec in UTC — never rolled into 2027 by a rejected zone.
     expect(timeTexts(html)[0]).toBe("Thu 31 Dec, 23:30");
     expect(datetimeAttrs(html)[0]).toBe(startsAt.toISOString());
   });
 
   it("CONTROL: a valid zone keeps its label and DST wall clock (spring forward)", () => {
+    // 01:30Z on 29 Mar 2026 is 02:30 BST — London has sprung forward.
     const startsAt = new Date("2026-03-29T01:30:00Z");
     const html = renderCard(
       cardRow({ timezone: "Europe/London", startsAt, endsAt: new Date("2026-03-29T03:30:00Z") }),
@@ -249,6 +257,8 @@ describe("archive twins (Hono page + Kit EventCard): honest UTC labels", () => {
       expect(card).not.toContain(BOGUS);
       expect(zoneLabel(card), `passing condition (${twin}): zone span reads UTC`).toBe("UTC");
       expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
+      // The visible clock names the UTC reading: the existing ISO fallback or
+      // the equivalent full UTC format — never a non-UTC wall time.
       expect([SUMMER.toISOString(), "Wednesday, 15 July 2026 at 19:00"]).toContain(
         timeTexts(card)[0],
       );
@@ -313,6 +323,7 @@ describe("event-list Markdown: the (zone) suffix matches the computed clock", ()
     expect(line.endsWith(" (UTC)"), `passing condition: When line ends (UTC), got: ${line}`).toBe(
       true,
     );
+    // The clock before the suffix names the UTC reading of the instant.
     const clock = line.slice("- When: ".length, -" (UTC)".length);
     expect([SUMMER.toISOString(), "Wednesday, 15 July 2026 at 19:00"]).toContain(clock);
   });

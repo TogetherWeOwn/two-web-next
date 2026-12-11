@@ -34,6 +34,7 @@ describe("featuredBoundDisplay", () => {
   });
 
   it("prefers the ISO instant over the SQL text for finite Dates", () => {
+    // The SQL text parses as local time; only the ISO pins the saved instant.
     const display = featuredBoundDisplay(new Date(CHECKED_AT), "2034-05-20 12:00:00.123000");
     expect(display.kind).toBe("instant");
     if (display.kind === "instant") expect(Date.parse(display.iso)).toBe(CHECKED_AT.getTime());
@@ -67,6 +68,8 @@ describe("featuredBoundDisplay", () => {
 });
 
 describe("server-resolved Kit preview wording", () => {
+  // A missing or wrong server value would leave the no-JS panel incomplete;
+  // the component must not ship all possible eligibility reasons to the client.
   it.each([
     { row: { isPublished: false }, reason: /Not published — publication is off/ },
     { row: { startsAt: new Date("2034-05-21T12:00:00.000Z") }, reason: /Not started/ },
@@ -105,6 +108,9 @@ describe("server-resolved Kit preview wording", () => {
   });
 });
 
+// Removing the admin-only undecodable-bound guard would restore a false live
+// verdict. Decode the driver's actual timestamp strings with the schema column,
+// then exercise both production renderers rather than testing a mock verdict.
 const undecodableWindows = [
   { name: "infinite start", startsAt: "infinity", endsAt: null, savedText: "infinity" },
   { name: "negative infinite end", startsAt: null, endsAt: "-infinity", savedText: "-infinity" },
@@ -177,6 +183,7 @@ describe("saved panel with driver-undecodable bounds", () => {
     expect(html).toContain(BC_START);
     expect(html).toContain(BC_END);
     expect(html).toContain('data-testid="featured-preview"');
+    // The checked-at instant still parses; no bound invents a datetime.
     expect(boundInstants(html)).toContain(CHECKED_AT.getTime());
     expect(boundInstants(html)).not.toContain(null);
     expect(html).not.toContain(FEATURED_OPEN_START_COPY);

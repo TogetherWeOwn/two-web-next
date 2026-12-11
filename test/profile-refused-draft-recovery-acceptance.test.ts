@@ -67,6 +67,8 @@ const env = {
 const BROWSER_ACCEPT = "text/html,application/xhtml+xml";
 const MACHINE_ACCEPT = "application/json";
 
+// A: what the server has stored. B: the valid bounded draft the member
+// submits; every field differs so A/B separation is observable.
 const A = {
   bio: "Stored bio A",
   games: ["Stored Game A"],
@@ -80,6 +82,7 @@ const B = {
   timezone: "Asia/Tokyo",
   leaderboard_opt_out: "1",
 };
+// Boundary-valid draft: every bounded field at its documented max.
 const B_MAX = {
   bio: "m".repeat(1000),
   games_text: Array.from({ length: 20 }, (_, i) => `game-${i}-${"g".repeat(70)}`.slice(0, 80)).join(
@@ -90,6 +93,7 @@ const B_MAX = {
 };
 
 function unavailableError() {
+  // Transport outage: definitely failed before commit, safe to retry.
   const err = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
   expect(isDatabaseUnavailable(err)).toBe(true);
   expect(isDatabaseQueryCancellation(err)).toBe(false);
@@ -97,6 +101,7 @@ function unavailableError() {
 }
 
 function unknownWriteError(code = "57014") {
+  // Statement cancellation: the write may still have committed.
   const err = Object.assign(new Error("statement cancelled"), {
     name: "PostgresError",
     code,
@@ -246,23 +251,28 @@ describe("refused drafts: native editor retains classified failures", () => {
       expect(res.headers.get("content-type")).toContain("text/html");
       const html = await res.text();
 
+      // The editor survives: not the generic outage shell.
       expect(html).toContain('data-testid="profile-form"');
       expect(html).toContain('data-testid="profile-save"');
       expect(html).toContain('data-testid="profile-cancel"');
       expect(html).not.toContain("We will be right back");
       expect(html).not.toContain("Something broke on our side");
+      // B stays in the controls so the member can retry it manually.
       expect(html).toContain(`>${B.bio}</textarea>`);
       expect(html).toContain(`>${B.games_text}</textarea>`);
       expect(html).toContain(`value="${B.timezone}"`);
       expect(html).toMatch(/id="profile-leaderboard-opt-out"[^>]*checked/);
+      // The saved baseline is still A: display, data-saved-* and storage.
       expect(html).toContain(A.bio);
       expect(html).toContain(`Timezone: ${A.timezone}`);
       expect(html).toContain(`data-saved-bio="${A.bio}"`);
       expect(html).toContain(`data-saved-games-text="${A.games_text}"`);
       expect(html).toContain(`data-saved-timezone="${A.timezone}"`);
       expect(html).toContain('data-saved-leaderboard-opt-out="0"');
+      // Honest unavailable guidance: definitely failed, safe to retry; never uncertain.
       expect(html).toMatch(/try again/i);
       expect(html).not.toMatch(/may still have gone through/i);
+      // One admission read plus the attempted write; nothing persisted.
       expect(find).toHaveBeenCalledTimes(1);
       expect(save).toHaveBeenCalledTimes(1);
       expect(await store.find(ID)).toMatchObject({
@@ -271,6 +281,7 @@ describe("refused drafts: native editor retains classified failures", () => {
         timezone: A.timezone,
         leaderboardOptOut: A.leaderboardOptOut,
       });
+      // The failure log carries no draft text.
       expect(errorSpy.mock.calls.map((args) => String(args[0])).join("\n")).not.toContain(B.bio);
     } finally {
       errorSpy.mockRestore();
@@ -295,6 +306,8 @@ describe("refused drafts: native editor retains classified failures", () => {
         expect(html).toContain(`>${B.bio}</textarea>`);
         expect(html).toContain(`data-saved-bio="${A.bio}"`);
         expect(html).toContain(A.bio);
+        // Uncertain copy: may have committed, so check before retrying; never
+        // a definitive failure claim.
         expect(html).toMatch(/may still have gone through/i);
         expect(html).not.toMatch(
           /was not saved|did not save|not saved|save failed|failed to save/i,
@@ -337,6 +350,8 @@ describe("refused drafts: native editor retains classified failures", () => {
           return undefined as never;
         },
       });
+      // First attempt hits the outage and keeps the editor; the mock above
+      // throws only once, so remove it for the manual retry.
       const refused = await nativePost({ ...B });
       expect(refused.status).toBe(503);
       expect(await refused.text()).toContain('data-testid="profile-form"');
@@ -618,6 +633,9 @@ describe("JSON classified failures distinguish unavailable from unknown", () => 
   });
 });
 
+// Island fixtures over the shipped binder with deferred fetch/header/body,
+// a controllable timer queue, and departure observation. No browser, clock,
+// database or live service is used.
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 const flush = async (rounds = 5) => {
   for (let i = 0; i < rounds; i++) await new Promise<void>((resolve) => setImmediate(resolve));
@@ -920,6 +938,7 @@ describe("island throttling reads a bounded Retry-After and names the retry time
     f.advance(120_000 + 10_000);
     await flush();
     expect(f.fetch).toHaveBeenCalledTimes(1);
+    // A deliberate retry sends the current draft once.
     f.form.dispatch("submit");
     expect(f.fetch).toHaveBeenCalledTimes(2);
     expect(JSON.parse(f.requests[1]!.body).bio).toBe("Submitted bio");
@@ -1350,6 +1369,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       });
       contexts.push(context);
       const writes: { method: string; status: number }[] = [];
+      // Withheld only until the first native write navigates; the 503 page
+      // and everything after get the shipped binder.
       let withholdIsland = withholdIslandUntilWrite;
       const assets: Record<string, { body: string; contentType: string }> = {
         "/styles.css": { body: readFileSync("public/styles.css", "utf8"), contentType: "text/css" },

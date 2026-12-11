@@ -70,6 +70,8 @@ function cancelledRow(): CancelledRow {
   };
 }
 
+// Two upcoming same-game siblings: one with a venue, one without, so the
+// location conditional is pinned without pinning the Kit-only extension.
 const RELATED: EventLink[] = [
   {
     id: 9,
@@ -108,6 +110,9 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
       return sql.includes("count(*)") ? { rows: [[row.id, 0]] } : { rows: [] };
     }
     if (sql.includes('from "events"')) {
+      // Predicate dispatch, not bare column names: the single-row lookup
+      // selects every column (including "status"), so only a status predicate
+      // identifies the sibling lookup.
       if (sql.includes('"event_key" =') && !sql.includes('"status" =')) {
         if (!Array.isArray(params) || !params.includes(CANCELLED_KEY)) return { rows: [] };
         return {
@@ -171,6 +176,9 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
   };
 }
 
+// Shared Kit model for the same cancelled row + siblings, through the same
+// fail-open resolver the Kit presentation binds to. No session, cookie or
+// viewer flows through any seam.
 function kitStore(opts: { related?: EventLink[]; relatedError?: Error } = {}): EventStateStore {
   const event = { ...(cancelledRow() as unknown as PublicEvent), goingCount: 0 };
   return {
@@ -216,6 +224,9 @@ describe("Hono cancelled alternatives + ICS (RED: missing until the build lands)
       expect(section).toContain(link.title);
       expect(section).toContain(`href="/e/${link.eventKey}"`);
     }
+    // The venue sibling names its location; the list renders times (the 2030
+    // fixture year proves these are the siblings' instants, not static copy).
+    // Either twin's formatter satisfies this: the exact string is not pinned.
     expect(section).toContain("The lobby");
     expect(section).toContain("<time");
     expect(section).toContain("2030");
@@ -297,6 +308,8 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
     expect(html).not.toMatch(
       /rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link|event-pagination|event-attendees|event-google-calendar/,
     );
+    // The live share testid stays absent: the gone download uses the
+    // Kit-mirrored event-cancelled-ics testid, never the live event-ics one.
     expect(html).not.toContain('data-testid="event-ics"');
     expect(html).not.toMatch(/data-testid="rsvp[^"]*"/);
   });

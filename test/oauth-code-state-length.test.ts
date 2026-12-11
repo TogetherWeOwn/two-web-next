@@ -94,6 +94,7 @@ async function start(env: Env, flow: Flow) {
   return { state, cookie: cookieJar(res) };
 }
 
+/** The pre-exchange generic failure surface each flow already uses. */
 async function expectGenericFailure(flow: Flow, res: Response) {
   expect(sessionCookie(res)).toBeUndefined();
   if (flow === "auth") {

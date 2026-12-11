@@ -1,3 +1,5 @@
+// The shared Kit footer takes the pinned Ember roles in the styled shell
+// (catalog, deals, events) and stays on the leaf CSS for content leaves.
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";

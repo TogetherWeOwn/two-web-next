@@ -20,6 +20,7 @@ import { ONGOING_COPY } from "../../../src/events/ongoing";
 import type { CalendarGridProps } from "./calendar-grid";
 
 let { state, weeks, zone, now }: CalendarGridProps = $props();
+// The horizontally scrollable region needs keyboard focus on narrow screens.
 const scrollAttributes = { tabindex: 0 };
 </script>
 

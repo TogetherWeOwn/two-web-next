@@ -59,11 +59,16 @@ const errorBatch = (at: number, requests: number, errors: number): TraceBatch =>
   crashes: 0,
 });
 
+// 42 successful batches alternating between the +30s and +60s buckets.
+// Every arrival revisits a bucket that is no longer the most recent one.
 const interleavedSuccesses = (count = 42, startIndex = 0, script = MAIN): TraceBatch[] =>
   Array.from({ length: count }, (_, i) =>
     success(t0 + ((startIndex + i) % 2 === 0 ? 30_000 : 60_000), 1, script),
   );
 
+// Simple timestamp-keyed reference model: one entry per 30s bucket,
+// counts summed per bucket, buckets kept while any part of them is
+// inside the spike window as of `asOf`, sorted by bucket time.
 type BucketTotals = { at: number; requests: number; errors: number; crashes: number };
 function referenceBuckets(batches: TraceBatch[], script: string, asOf: number): BucketTotals[] {
   const byBucket = new Map<number, BucketTotals>();
@@ -90,6 +95,9 @@ function snapshotBuckets(tracker: AggregateTracker, script = MAIN): BucketTotals
   }));
 }
 
+// The retained buckets must be exactly the reference buckets: one entry
+// per distinct bucket time, with those totals. Sorting a copy means
+// internal ordering is not pinned; duplicate bucket times are.
 function expectRetained(
   tracker: AggregateTracker,
   batches: TraceBatch[],
@@ -135,6 +143,10 @@ describe("counts retained across interleaved time buckets", () => {
   });
 
   it("retains the same buckets for interleaved and monotonic arrivals of the same batches", () => {
+    // Below every alert gate (3 crashes, 3 errors), with unaligned
+    // timestamps flooring into earlier buckets and buckets revisited
+    // nonadjacently. A final batch at the maximum time normalizes the
+    // window cutoff for both orderings.
     const batches: TraceBatch[] = [
       crash(t0),
       success(t0 + 30_000, 2),
@@ -189,6 +201,10 @@ describe("counts retained across interleaved time buckets", () => {
   });
 
   it("coalesces duplicate buckets already persisted in a restored snapshot before applying the cap", () => {
+    // A snapshot stored by a last-bucket-only writer can hold more
+    // entries than the cap while covering only three distinct buckets.
+    // Restore must merge by bucket time first; trimming raw entries
+    // would drop the crash bucket at the front.
     const persisted = {
       [MAIN]: {
         buckets: [
@@ -225,6 +241,7 @@ describe("counts retained across interleaved time buckets", () => {
       ...Array.from({ length: SPIKE_MIN_CRASHES - 1 }, () => crash(t0, 1, MAIN)),
       ...interleavedSuccesses(42, 0, MAIN),
     ];
+    // Same buckets, opposite alternation phase, different script.
     const jobsBatches = [
       ...Array.from({ length: SPIKE_MIN_CRASHES - 1 }, () => crash(t0, 1, JOBS)),
       ...Array.from({ length: 42 }, (_, i) =>
@@ -296,13 +313,16 @@ describe("existing window, cooldown, settlement, and alert contracts are unchang
     expect(tracker.observe(crash(t0, SPIKE_MIN_CRASHES))).toMatchObject({
       crashes: SPIKE_MIN_CRASHES,
     });
+    // Pending: further counts accumulate but no second page is offered.
     expect(tracker.observe(crash(t0 + 30_000))).toBeNull();
+    // Failed delivery: the next batch re-offers the page with all counts.
     tracker.resolve(MAIN, false);
     expect(tracker.observe(success(t0 + 60_000))).toMatchObject({
       crashes: SPIKE_MIN_CRASHES + 1,
       requests: 1,
       timestamp: new Date(t0 + 60_000).toISOString(),
     });
+    // Delivered: the cooldown suppresses new pages, then expires.
     tracker.resolve(MAIN, true);
     expect(tracker.observe(crash(t0 + 120_000, SPIKE_MIN_CRASHES))).toBeNull();
     const afterCooldown = t0 + 60_000 + SPIKE_COOLDOWN_MS + BUCKET_MS;

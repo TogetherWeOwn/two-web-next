@@ -1,3 +1,8 @@
+// Builder-owned pins for the two native-share behaviors the acceptance
+// browser suite exercises but never textually pins: the exact failure
+// guidance and the separator staying hidden until enhancement. Kept out of
+// ci/event-native-share-browser.test.mjs on purpose: that file is
+// Test-author owned and consumed unchanged.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -88,6 +93,7 @@ describe("event-share island failure guidance", () => {
       expect(h.calls).toHaveLength(1);
       expect(h.calls[0]).toEqual({ title: TITLE, url: CANONICAL });
       expect(h.status.textContent).toBe(FAILURE_GUIDANCE);
+      // Recovery: the button is usable for a fresh explicit gesture.
       await h.activate();
       expect(h.calls).toHaveLength(2);
       expect(h.status.textContent).toBe(FAILURE_GUIDANCE);

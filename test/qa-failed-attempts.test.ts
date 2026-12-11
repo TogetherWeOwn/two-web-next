@@ -1,3 +1,12 @@
+// Failed QA-token guesses draw on a per-client attempt budget (the ops-token
+// shape in src/admin/ops-overrides.tsx): a presented credential takes an
+// attempt before the digest comparison and a match refunds it, so only
+// failed guesses drain a client. Exhaustion answers the same byte-identical
+// 404 as any other refusal — never a 429, never a session — and the shared
+// `qa-login` success bucket is never debited by a guess. A configured token
+// under the minimum length leaves the route disabled entirely.
+// Hermetic only: in-memory session store, in-memory throttle double,
+// synthetic tokens, no network, no database.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { fetchKitQaLogin } from "../src/auth/qa-login";
@@ -101,6 +110,8 @@ describe("failed QA-token attempts", () => {
     }
     expect(digest).toHaveBeenCalled();
     digest.mockClear();
+    // Budget spent: a further bad guess and even the correct token are
+    // refused with the identical 404 before any digest runs.
     for (const presented of [WRONG, TOKEN]) {
       const res = await request(f.bindings, ip, presented);
       expect(res.status).toBe(404);
@@ -110,6 +121,7 @@ describe("failed QA-token attempts", () => {
     }
     expect(digest).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+    // Guesses never debit the shared qa-login bucket (or any DB bucket).
     expect(f.hits).toHaveLength(0);
   });
 
@@ -158,6 +170,7 @@ describe("failed QA-token attempts", () => {
       );
       expect(res.status).toBe(404);
     }
+    // One budget across surfaces: the login gate refuses this client until a refill.
     expect((await request(f.bindings, ip, TOKEN)).status).toBe(404);
     vi.spyOn(Date, "now").mockReturnValue(NOW + 1_000);
     expect((await request(f.bindings, ip, TOKEN)).status).toBe(204);

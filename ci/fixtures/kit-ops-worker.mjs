@@ -164,6 +164,8 @@ async function verifyOps(inner, env, ctx) {
     return enabled.body;
   };
 
+  // Never forward fixture diagnostics or perform outbound requests. Capture only
+  // counts, and assert on payload shape in memory without printing actual fields.
   Math.random = () => draw;
   globalThis.fetch = async () => {
     counts.outbound++;

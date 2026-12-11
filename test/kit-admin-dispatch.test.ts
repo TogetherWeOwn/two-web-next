@@ -37,6 +37,7 @@ const REFUSAL = "Member data is temporarily unavailable.";
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The override tracks the shipped declaration; only enablement differs. */
 function adminManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin");
   if (!shipped) throw new Error("shipped GET /admin manifest entry missing");
@@ -123,6 +124,8 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(res.headers.get("set-cookie")).toBe(probe);
     expect(await res.text()).toContain('data-testid="admin-actor"');
+    // Subject-free dashboard: classified reads, zero audit rows, one sink
+    // decision path — no duplicate audits.
     expect(entries).toEqual([]);
     expect(sink).not.toHaveBeenCalled();
   });
@@ -235,6 +238,8 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
       event: "updated",
       createdAt: new Date("2026-10-01T12:00:00.000Z"),
     };
+    // The real listActivityLog runs against a fake transaction, so the
+    // causer-subject declaration and the permit accounting are the shipped ones.
     const tx = {
       execute: async () => {
         memberQueryPermit();

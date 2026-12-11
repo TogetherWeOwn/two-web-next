@@ -16,6 +16,7 @@ export type FrozenEchoSnapshot = {
   members: { userId: string; minutes: number; sessions: number; firstJoinedAt: Date | null }[];
 };
 
+/** Build an internal snapshot from the settled reader result, never a public payload. */
 export function buildFrozenEcho(
   event: EchoEvent,
   result: AttendanceResult,

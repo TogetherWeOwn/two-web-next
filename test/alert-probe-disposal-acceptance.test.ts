@@ -144,7 +144,9 @@ describe("alert probe response disposal is inert to the verdict", () => {
         receipts: [{ event: "error.alert" }, { event: "queue.failing" }],
       });
       expect(JSON.stringify(result)).not.toContain(TOKEN);
+      // Disposal is still attempted exactly once; dropping it is not inertness.
       expect(calls()).toBe(1);
+      // Exact staging target and token transport fences are retained.
       expect(send).toHaveBeenCalledWith(
         `${STAGING_URL}/__probe/alert`,
         expect.objectContaining({
@@ -244,6 +246,9 @@ describe("alert probe response disposal is inert to the verdict", () => {
 
   it("a disposal rejection that lands after the verdict is swallowed without a trace", async () => {
     let rejectCancel!: (error: Error) => void;
+    // Plain function, not vi.fn (see makeCancel): a spy would handle this
+    // late rejection itself, so the unhandled assertion below could not
+    // detect a missing rejection handler in the probe.
     let cancelCalls = 0;
     const cancel = (): Promise<never> => {
       cancelCalls += 1;
@@ -291,6 +296,7 @@ describe("alert probe response disposal is inert to the verdict", () => {
       process.off("unhandledRejection", onUnhandled);
       for (const spy of spies) spy.mockRestore();
     }
+    // The verdict was already reached while disposal was still pending.
     expect(settledBeforeRejection).toBe(true);
     expect(failure).toBeUndefined();
     expect(result?.receipts).toHaveLength(2);

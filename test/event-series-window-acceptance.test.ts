@@ -83,6 +83,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       vi.mocked(dispatchWriteBack).mockClear();
     });
 
+    // Edit saves carry the token of the stored row the form displayed. Read the
+    // row rather than the edit page so no GET side effect enters the assertions.
     const post = async (path: string, values: Record<string, string>) => {
       const editKey = path.match(/^\/events\/([^/]+)$/)?.[1];
       const body = { ...values };
@@ -171,12 +173,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
     };
 
     function endsAtDiagnostic(html: string) {
+      // The rest of the page legitimately contains the parent/form identities.
       const match = html.match(/<p\b[^>]*data-testid="error-ends_at"[^>]*>([\s\S]*?)<\/p>/);
       expect(match).not.toBeNull();
       return match![1]!;
     }
 
     function identifiesShortenedChild(diagnostic: string, parentKey: string) {
+      // Soft pins let rollback and no-dispatch assertions execute on a red run.
       expect.soft(diagnostic).toContain(SHORTENED.eventKey);
       expect.soft(diagnostic).not.toContain(parentKey);
       expect.soft(diagnostic).not.toContain(SIBLING.eventKey);
@@ -218,6 +222,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           wantEnd: "2099-10-25T02:50:00.000Z",
         },
         {
+          // The child was independently moved ten minutes later and shortened.
+          // Keep those deviations from its scheduled start/end, not a reset.
           name: "spring change with an individually edited child",
           oldStart: "2099-03-22T00:30:00Z",
           oldEnd: "2099-03-22T00:50:00Z",
@@ -252,6 +258,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     }
 
+    // A timezone change with an end-only PATCH leaves starts_at derived from
+    // the stored instant. Start and end must still follow the new zone's
+    // schedule together, not split between a flat 0 and a cross-zone shift.
     it.each([
       {
         name: "London to UTC keeps the child's length",
@@ -330,6 +339,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { eventId: parent!.id, userId: "100000000000000302", status: "waitlisted" },
       ]);
       const before = await snapshot();
+      // The same edit raises capacity 1 -> 2, which would promote the waiter
+      // if any part of it landed.
       const res = await post(`/events/${parent!.eventKey}`, {
         ...FORM,
         ends_at: "2099-11-04 21:00",

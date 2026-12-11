@@ -1,3 +1,8 @@
+// SSR leaves a hidden Share button on published public events. Reveal it only
+// when the device offers the Web Share API in a secure context, and share the
+// public title plus context-free canonical URL from an explicit user gesture.
+// Copy link and the calendar actions stay untouched; cancellation is silent
+// and failures never claim success.
 (() => {
   const button = document.querySelector("[data-native-share]");
   if (!button) return;
@@ -7,6 +12,7 @@
   const separator = document.querySelector("[data-native-share-sep]");
   const title = button.getAttribute("data-share-title") ?? "";
   const url = button.getAttribute("data-share-url") ?? "";
+  // Only one native sheet at a time: ignore repeat activations while pending.
   let pending = false;
   button.hidden = false;
   if (separator) separator.hidden = false;

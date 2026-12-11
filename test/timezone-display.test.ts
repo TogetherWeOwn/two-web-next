@@ -1,3 +1,14 @@
+// TOG-12103: DST-paired wall agreement across page, JSON and feed surfaces.
+//
+// Ledger docs/w15-events-acceptance-ledger.md:139 (EventTimezoneDisplayTest):
+// host wall conversion, UTC feed exports and calendar month bucketing are
+// pinned elsewhere; the gap is cross-surface agreement for one wall instant,
+// the New York date rollover and the Auckland viewer day bucket. Display
+// agreement only — fold direction belongs to TOG-11669 and no fold behavior
+// changes here.
+//
+// DB-free: pure builders (feeds), pure zone helpers (validation, contracts)
+// and the real page shells rendered directly. No database, no network.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { utcToWall, wallToUtc } from "../src/admin/validation";
@@ -55,6 +66,7 @@ function event(overrides: Partial<PublicEvent> = {}): PublicEvent {
   };
 }
 
+/** Every surface must name this same stored instant. */
 function surfaceInstants(
   html: string,
   json: ReturnType<typeof eventJson>,
@@ -67,6 +79,7 @@ function surfaceInstants(
   expect(icsMatch, "ICS names a DTSTART instant").not.toBeNull();
   const rssMatch = /<pubDate>([^<]+)<\/pubDate>/.exec(rss);
   expect(rssMatch, "RSS names a pubDate").not.toBeNull();
+  // DTSTART is fixed-width `Ymd\THis\Z`; slice positions, not digit runs.
   const v = icsMatch![1]!;
   return {
     page: new Date(pageMatch![1]!).getTime(),
@@ -125,9 +138,10 @@ function cellFor(html: string, iso: string): string {
 
 describe("DST-paired cross-surface agreement", () => {
   it.each([
-    ["dst-summer", "2026-07-15 20:00", "2026-07-15T19:00:00.000Z", "Europe/London"],
-    ["dst-winter", "2026-01-15 20:00", "2026-01-15T20:00:00.000Z", "Europe/London"],
-    ["fold-bst", "2026-10-25 01:30", "2026-10-25T01:30:00.000Z", "Europe/London"],
+    // [slug, host wall, stored UTC instant, host zone]
+    ["dst-summer", "2026-07-15 20:00", "2026-07-15T19:00:00.000Z", "Europe/London"], // BST
+    ["dst-winter", "2026-01-15 20:00", "2026-01-15T20:00:00.000Z", "Europe/London"], // GMT
+    ["fold-bst", "2026-10-25 01:30", "2026-10-25T01:30:00.000Z", "Europe/London"], // second occurrence (#289)
   ])("%s renders one wall instant on page, JSON, ICS and RSS", async (slug, wall, iso, zone) => {
     const startsAt = new Date(iso);
     const e = event({
@@ -137,18 +151,22 @@ describe("DST-paired cross-surface agreement", () => {
       endsAt: new Date(startsAt.getTime() + 7200_000),
     });
 
+    // Host wall conversion round-trips through the stored instant.
     expect(wallToUtc(wall, zone).toISOString()).toBe(iso);
     expect(utcToWall(startsAt, zone)).toBe(wall);
 
+    // Page HTML names the stored instant and shows the host wall clock.
     const html = await renderPage(e);
     expect(html).toContain(`datetime="${iso}"`);
     expect(html).toContain(wallTimeHm(startsAt, zone));
 
+    // JSON show and collection share one serializer: UTC instant + host zone.
     const json = eventJson(e);
     expect(json.starts_at).toBe(iso);
     expect(json.ends_at).toBe(e.endsAt.toISOString());
     expect(json.timezone).toBe(zone);
 
+    // Feed bytes name the same UTC instant (no wall text leaks into exports).
     const ics = eventIcs(e, APP_URL);
     expect(ics).toContain(`DTSTART:${icsInstant(startsAt)}`);
     expect(ics).toContain(`DTEND:${icsInstant(e.endsAt)}`);
@@ -158,12 +176,15 @@ describe("DST-paired cross-surface agreement", () => {
       `dates=${icsInstant(startsAt)}%2F${icsInstant(e.endsAt)}`,
     );
 
+    // Page, JSON, ICS and RSS resolve to the one stored instant; the JSON
+    // end clock names the stored end instant.
     const { jsonEnds, ...starts } = surfaceInstants(html, json, ics, rss);
     for (const [surface, ms] of Object.entries(starts)) {
       expect(ms, `${surface} agrees on ${iso}`).toBe(startsAt.getTime());
     }
     expect(jsonEnds).toBe(e.endsAt.getTime());
 
+    // Calendar buckets and labels follow the host zone, not UTC.
     const bucket = wallDateIso(startsAt, zone);
     expect(cardTimeLabel(startsAt, zone)).toContain(wallTimeHm(startsAt, zone));
     expect(calendarZone([zone])).toBe(zone);
@@ -172,6 +193,7 @@ describe("DST-paired cross-surface agreement", () => {
   });
 
   it("rolls the calendar day back when New York wall time falls on the previous date", async () => {
+    // 00:30Z is 19:30 the evening before in America/New_York (EST).
     const startsAt = new Date("2026-01-15T00:30:00Z");
     const e = event({
       eventKey: "ny-rollover",
@@ -183,6 +205,7 @@ describe("DST-paired cross-surface agreement", () => {
     expect(utcToWall(startsAt, e.timezone)).toBe("2026-01-14 19:30");
     expect(wallToUtc("2026-01-14 19:30", e.timezone).toISOString()).toBe(startsAt.toISOString());
 
+    // Every surface still names the stored instant; the viewer bucket is the 14th.
     const html = await renderPage(e);
     expect(html).toContain(`datetime="${startsAt.toISOString()}"`);
     expect(eventJson(e).starts_at).toBe(startsAt.toISOString());
@@ -196,6 +219,7 @@ describe("DST-paired cross-surface agreement", () => {
   });
 
   it("buckets the viewer day forward when Auckland wall time falls on the next date", async () => {
+    // 13:00Z is 01:00 the next morning in Pacific/Auckland (NZST, +12).
     const startsAt = new Date("2026-07-15T13:00:00Z");
     const e = event({
       eventKey: "auckland-bucket",

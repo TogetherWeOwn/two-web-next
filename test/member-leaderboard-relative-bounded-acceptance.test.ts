@@ -54,6 +54,9 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
+// The visible relative window is at most 11 rows (viewer +/- 5). A bounded
+// read may fetch a small constant multiple of that (a rank lookup row, an
+// edge-recentering fetch, ...), never the ranking itself.
 const MAX_RELATIVE_FETCHED_ROWS = 40;
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
@@ -80,6 +83,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let store: ReturnType<typeof createMemorySessionStore>;
     let live: Env;
 
+    // Ranked member r (1-based) has MAX_COUNT+1-r counted goings, except the
+    // three-way tie at ranks 8..10 (count 28). User ids ascend with rank, so
+    // `count DESC, user_id ASC` lists members in index order throughout.
     const SMALL = 30;
     const LARGE = 330;
     const MAX_COUNT = 35;
@@ -170,6 +176,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     async function seedCommunity(rankedCount: number) {
       await fixture.reset();
+      // The board-view log and member-access log sit outside reset()'s
+      // deletes; clear them through the seed handle so no earlier test's
+      // audit rows leak into the next community.
       await fixture.client.unsafe("delete from board_view_logs");
       await fixture.client.unsafe("delete from member_data_access_logs");
 
@@ -228,21 +237,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
           rows.push({ eventId: eventIds[g]!, userId: memberId(r), status: "going" });
         }
       }
+      // Every filler ranks strictly below the named members (1 going each),
+      // so the named tail of the small board is mid-board once grown.
       for (let j = 0; j < fillerCount; j++) {
         rows.push({ eventId: eventIds[0]!, userId: fillerId(j), status: "going" });
       }
+      // Would outrank everyone, but excluded: opt-out and non-member. The
+      // erased member also outranks everyone until its user row is deleted
+      // below; its orphaned RSVPs must not rank or shift anyone.
       for (const id of [OPTOUT_ID, ERASED_ID, NONMEMBER_ID]) {
         for (let g = 0; g < EVENTS; g++) {
           rows.push({ eventId: eventIds[g]!, userId: id, status: "going" });
         }
       }
+      // Counted never: non-going answers and goings on a draft event.
       rows.push({ eventId: eventIds[36]!, userId: memberId(1), status: "maybe" });
       rows.push({ eventId: eventIds[37]!, userId: memberId(1), status: "not_going" });
       rows.push({ eventId: draft!.id, userId: memberId(1), status: "going" });
+      // The unranked viewer is a member with no counted going at all.
       rows.push({ eventId: eventIds[38]!, userId: UNRANKED_ID, status: "maybe" });
       for (let at = 0; at < rows.length; at += 2000) {
         await db.insert(rsvps).values(rows.slice(at, at + 2000));
       }
+      // Erasure: the member rows go, orphaned RSVP rows stay behind.
       await fixture.client.unsafe(`delete from users where id = '${ERASED_ID}'`);
     }
 
@@ -326,6 +343,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(top.rows).toEqual(windowRows(1, 6));
       expect(top.fetched).toBeLessThanOrEqual(MAX_RELATIVE_FETCHED_ROWS);
 
+      // Named rank 30 sits mid-board now: fillers take over below it.
       const tail = await board("?season=2026-09&scope=relative", asActor(30));
       expect(tail.status).toBe(200);
       expect(tail.rows).toHaveLength(11);
@@ -380,6 +398,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(overall.status).toBe(200);
       expect(overall.rows).toHaveLength(100);
       expect(overall.rows[0]).toEqual({ rank: 1, username: memberName(1), count: MAX_COUNT });
+      // Ranks 8..10 tie at 28 goings: user_id ASC keeps them in index order.
       expect(overall.rows.slice(7, 10)).toEqual(windowRows(8, 10));
       expect(overall.rows[29]).toEqual({ rank: 30, username: memberName(30), count: 6 });
       expect(overall.rows[30]).toEqual({ rank: 31, username: fillerName(0), count: 1 });

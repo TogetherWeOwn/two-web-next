@@ -1,3 +1,10 @@
+// Acceptance: a refused join-throttle request must still prune expired
+// throttle counters. The allow path already deletes rows older than the
+// retention window (see throttle-prune.test.ts); a bucket under sustained
+// refused load must drain the same way instead of accumulating expired rows
+// until some unrelated request happens to be admitted. Pruning must never
+// move a request across the admit/refuse boundary and must never record a
+// hit for a refused request.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkJoinThrottle, THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
 import type { Sql } from "../src/sessions";
@@ -23,7 +30,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let fixture: MemberDataFixture;
 
     const MAX = 3;
+    // Older than the retention window: must be pruned by any request.
     const EXPIRED_MINUTES = THROTTLE_COUNTER_RETENTION_MINUTES + 5;
+    // Outside the one-minute admission window but inside retention: must
+    // neither count toward admission nor be pruned.
     const MID_MINUTES = THROTTLE_COUNTER_RETENTION_MINUTES - 3;
 
     beforeAll(async () => {
@@ -59,6 +69,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return (await rows()).filter((r) => r.at_ms <= floor);
     };
 
+    /** Fill a bucket to its budget with fresh hits so the next check refuses. */
     const refuseBucket = async (bucket: string) => {
       await seed(bucket, 0, MAX);
       const verdict = await checkJoinThrottle(sql(), bucket, MAX);
@@ -82,6 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(seen).toContain("prune-refused-fresh");
       expect(seen).toContain("prune-refused-mid");
       expect(seen).not.toContain("prune-refused-stray");
+      // No charge on refusal: only the MAX fresh hits remain for the bucket.
       expect(await countFor(refused)).toBe(MAX);
     });
 
@@ -122,7 +134,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       expect(verdict).toEqual({ limited: false });
       expect(await expiredRows()).toEqual([]);
+      // MAX - 1 fresh + the one hit this admission recorded + the mid row.
       expect(await countFor(bucket)).toBe(MAX + 1);
+      // Having recorded that hit, the bucket is now exactly at budget.
       const next = await checkJoinThrottle(sql(), bucket, MAX);
       expect(next.limited).toBe(true);
       expect(await countFor(bucket)).toBe(MAX + 1);

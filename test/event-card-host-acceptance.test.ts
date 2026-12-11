@@ -73,6 +73,7 @@ import {
 const APP_URL = "https://schedule.example.test";
 const INVITE = "https://discord.gg/example";
 
+// New-hook contract (string literals on purpose — the constants do not exist yet).
 const HOST_TESTID = "event-card-host";
 const HOST_PREFIX = "Hosted by ";
 
@@ -136,6 +137,9 @@ function discordSource(
   return { upcoming: async () => rows, lastReadFailed: () => failed };
 }
 
+// Minimal schedule fixture: upcoming + past + month-grid routing by SQL shape,
+// distinct-games answered empty (all fixtures are game-less unless set), RSVP
+// aggregates return zero counts. No game filtering needed here.
 function scheduleFixture(args: {
   upcoming?: EventRow[];
   monthRows?: EventRow[];
@@ -161,11 +165,14 @@ function scheduleFixture(args: {
     if (sql.includes('"starts_at" < $')) {
       return { rows: monthRows.map(encode) };
     }
+    // Past drawer: ends_at upper bound (`<`); upcoming uses `>=` and never matches.
     if (/"ends_at" </.test(sql)) {
       if (/^select count/i.test(sql)) return { rows: [[past.length]] };
       return { rows: past.map(encode) };
     }
     let rows = upcoming;
+    // Public schedule excludes drafts via `status != 'draft'`; mirror it so the
+    // draft-exclusion CONTROL proves the route predicate, not an empty fixture.
     if (sql.includes("!= 'draft'")) rows = rows.filter((row) => row.status !== "draft");
     if (/"event_key" = \$/.test(sql)) {
       rows = rows.filter((row) => params.includes(row.eventKey));
@@ -217,6 +224,8 @@ async function kitScheduleHtml(path: string, src: ReturnType<typeof scheduleFixt
   return rendered.body;
 }
 
+// --- HTML helpers (assertion text, never sanitized or rendered) ---
+
 function unescapeHtml(value: string): string {
   const entities: Record<string, string> = {
     amp: "&",
@@ -259,6 +268,7 @@ function scheduleInfoBlock(card: string): string | null {
       )
     ) {
       const location = node.sourceCodeLocation;
+      // Keep the original escaped HTML, bounded by this div's matching end tag.
       return location?.endTag ? card.slice(location.startOffset, location.endOffset) : null;
     }
     if ("childNodes" in node) nodes.push(...node.childNodes);
@@ -425,6 +435,7 @@ describe("Hono CalCard direct: host line", () => {
     const host = hostInner(html);
     expect(host, "passing condition: full long name in the host node").not.toBeNull();
     expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}${LONG_HOST}`);
+    // No layout shift: the date badge and attendance count stay in the same card.
     expect(html).toContain("schedule-date");
     expect(html).toContain("schedule-attendance");
     expect(html).toContain("3 of 8 going");
@@ -538,6 +549,7 @@ describe("Hono schedule route: host on list cards", () => {
     const eventReads = (queries: { sql: string }[]) =>
       queries.filter((q) => /from "events"/i.test(q.sql) && !q.sql.includes('from "rsvps"'));
     expect(eventReads(three.queries)).toHaveLength(eventReads(one.queries).length);
+    // No per-card keyed reads: the page never looks up one organizer row at a time.
     for (const q of three.queries) {
       expect(
         q.sql.includes('"event_key" ='),
@@ -623,6 +635,7 @@ describe("Kit + Hono archive twins: compiled Svelte vs Hono card", () => {
       expect(scheduleInfoBlock(card)!, `${twin} host lives in schedule-info`).toContain(
         `data-testid="${HOST_TESTID}"`,
       );
+      // Keyboard/no-JS: plain text in server HTML, never a focusable link.
       expect(host!).not.toContain("<a");
       expect(host!).not.toContain("href");
       expect(card).toContain("schedule-date");

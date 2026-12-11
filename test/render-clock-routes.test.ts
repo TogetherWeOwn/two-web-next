@@ -22,6 +22,7 @@ const ONGOING = "Happening now";
 const FIXED_TITLE = "Fixed cutoff archive row";
 const CONTROL_TITLE = "Control past archive row";
 
+// Spans the fixed capture instant (2098-12-31T20:00:00Z) and no live wall time.
 const detailEvent = (): PublicEvent =>
   cancellationEvent({
     id: 7,
@@ -35,6 +36,8 @@ const detailEvent = (): PublicEvent =>
     goingOccupancy: 0,
   });
 
+// The published row ended an hour before the fixed instant: it is archived only
+// when the route supplies the fixed cutoff. The past row is always archived.
 const archiveRows = (): PublicEvent[] => [
   cancellationEvent({
     id: 2,
@@ -60,6 +63,8 @@ const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$in
 const tuple = (row: PublicEvent) =>
   columns.map((key) => (row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key]));
 
+// Answers reads from the supplied cutoff parameter, so the rendered archive
+// depends on the Date the route passed to listPast.
 function fakeDb(): Db {
   return drizzle(async (sql, params) => {
     if (!sql.startsWith("select ") || sql.includes('from "rsvps"')) return { rows: [] };
@@ -120,6 +125,9 @@ beforeAll(async () => {
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
     }) as unknown as Env;
 
+  // The real loaders, bundled with the generated build's constant defined true.
+  // Only the Workers env binding is adapted; dbFor, the read model and the
+  // route bindings under test stay real.
   scratch = mkdtempSync(join(tmpdir(), "render-clock-routes-"));
   const outfile = join(scratch, "kit.mjs");
   await build({
@@ -165,6 +173,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   cache.__resetAnonEventCacheForTests();
+  // Only the external audit write is faked; reads and rendering stay real.
   vi.spyOn(access, "recordAccess").mockResolvedValue(true);
 });
 afterEach(() => {

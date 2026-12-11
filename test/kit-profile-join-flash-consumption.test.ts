@@ -67,6 +67,9 @@ const seedMembers = (): MemberView[] => [
   { id: BOB, username: "bob", avatar: null, bio: null, games: [], timezone: null },
 ];
 
+// The shipped manifest with only the two profile reads enabled, for this
+// test dispatch. Reads declarations (profile / profiles.show) come from the
+// shipped entries untouched.
 const TEST_MANIFEST = ROUTE_MANIFEST.map((entry) =>
   entry.path === "/profile" || entry.path === "/members/:user"
     ? { ...entry, enabled: true }
@@ -94,6 +97,8 @@ const sessionFor = (viewer: ViewerKind) => {
               moderator: false,
             },
           };
+  // The real read-only peek supplies the journey half of locals, exactly as
+  // kitSessionBridge merges it: signature-verified, GET-only join flash.
   return async (event: HookEventLike): Promise<KitLocals> => ({
     ...decision,
     ...(await readReturnJourney(event.request, SECRET)),
@@ -106,6 +111,9 @@ type HarnessOptions = {
   contentType?: string;
 };
 
+// One dispatch harness whose resolve is the Kit load+render both profile
+// routes perform: locals -> resolveKitProfile -> redirect/error mapping ->
+// the banner the shared view renders for a peeked flash.
 function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
   const order: string[] = [];
   const entries: AccessEntry[] = [];
@@ -138,6 +146,8 @@ function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
       );
       if (outcome.kind === "redirect")
         return new Response(null, { status: 302, headers: { location: outcome.location } });
+      // Kit error() renders an HTML error page, so refusals are text/html
+      // too: only the status distinguishes them from a released page.
       const htmlError = { headers: { "content-type": "text/html" } };
       if (outcome.kind === "forbidden")
         return new Response("Forbidden", { status: 403, ...htmlError });
@@ -213,6 +223,8 @@ function expectConsumed(res: Response) {
   expect(deletions).toHaveLength(1);
   const parts = deletions[0]!.split(";").map((p) => p.trim().toLowerCase());
   expect(parts[0]).toBe(`${JOIN_RESULT_COOKIE.toLowerCase()}=`);
+  // Matching path/security attributes: the same attributes the flash was set
+  // with (src/return-journey.ts cookieOpts/deleteOpts), plus an expiry.
   expect(parts).toContain("path=/");
   expect(parts).toContain("secure");
   expect(parts).toContain("httponly");
@@ -220,6 +232,7 @@ function expectConsumed(res: Response) {
   expect(parts.some((p) => p === "max-age=0" || p.startsWith("expires=thu, 01 jan 1970"))).toBe(
     true,
   );
+  // Unrelated cookies are never written by this consumption.
   expect(res.headers.getSetCookie().some((c) => c.startsWith("unrelated="))).toBe(false);
 }
 
@@ -245,6 +258,7 @@ describe("successful HTML GET consumes the confirmation once, after release", ()
     expect(html).toContain('data-testid="join-result"');
     expect(html).toContain(COPY.added);
     expectConsumed(first);
+    // Self read: the viewer is never their own audit subject.
     expect(entries).toEqual([]);
 
     applyToJar(jar, first);
@@ -263,6 +277,8 @@ describe("successful HTML GET consumes the confirmation once, after release", ()
     const html = await first.clone().text();
     expect(html).toContain(COPY.already_member);
     expect(html).toContain('data-testid="reinvite-link"');
+    // Audit precedes release inside the boundary; consumption is pinned to
+    // that release by the audit-failure case below (no release, no delete).
     expect(order).toEqual(["render", "audit"]);
     expect(entries).toEqual([
       {

@@ -1,3 +1,5 @@
+// Missing, panel-only, or privileged-only Events links must fail independently
+// of editor behavior. Refusal/read controls stay green on unchanged code.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   navigationLinks,

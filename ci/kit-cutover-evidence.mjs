@@ -127,6 +127,7 @@ export async function inventory(dir) {
       const { size } = await lstat(path);
       total += size;
       assert.ok(size <= maxFileBytes && total <= maxPacketBytes, "cutover package size limit");
+      // Define an own entry even when the filename matches an inherited setter.
       Object.defineProperty(files, key, {
         value: sha256(await readFile(path)),
         enumerable: true,
@@ -347,6 +348,7 @@ export async function readReady(origin, prefixes, expected, fetchImpl = fetch) {
       size += value.byteLength;
     }
   } finally {
+    // Stream cancellation can stall or fail after a refusal.
     void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
@@ -369,6 +371,8 @@ export function verifyStagingProof(proof, pin) {
   );
   assert.equal(proof.schema, 1);
   assert.equal(proof.worker, `${STAGING_WORKER}-${runId}-${runAttempt}`);
+  // Refresh uploads the same Auth-on configuration exercised by the Auth proof.
+  // Production separately checks the actual Auth-on rollback version.
   const mode = pin.mode === "auth-refresh" ? "auth" : pin.mode;
   const catalog = mode === "catalog";
   const auth = mode === "auth" || catalog;
@@ -451,6 +455,8 @@ export function productionUploadConfig(
     assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
     if (gameReviews) config.vars[GAME_REVIEWS_BINDING] = "true";
+    // The catalog packet owns the crons until the Jobs handoff. Bind the flag
+    // from the pinned candidate's Jobs config so older packets keep their inputs.
     if (catalogGameRanks !== undefined) {
       assert.ok(["true", "false"].includes(catalogGameRanks), "invalid catalog game ranks flag");
       config.vars.GAME_RANKS_ENABLED = catalogGameRanks;

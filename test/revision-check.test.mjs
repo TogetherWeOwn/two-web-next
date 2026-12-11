@@ -323,6 +323,7 @@ test("revisionRetryConfig defaults to production retries and validates overrides
     revisionRetryConfig({ REVISION_CHECK_ATTEMPTS: "1", REVISION_CHECK_DELAY_MS: "0" }),
     { attempts: 1, delayMs: 0 },
   );
+  // Invalid values fall back instead of weakening or stalling the deploy gate.
   for (const env of [
     { REVISION_CHECK_ATTEMPTS: "0", REVISION_CHECK_DELAY_MS: "-1" },
     { REVISION_CHECK_ATTEMPTS: "99", REVISION_CHECK_DELAY_MS: "99999" },
@@ -394,6 +395,7 @@ test("CLI --json verify failure reports null commit plus expected_commit with ex
       assert.ok(verdict.next_action.length > 0, name);
     });
   }
+  // Unreachable origin: no server, single fast attempt.
   const unreachable = await cliWithEnv(["http://127.0.0.1:1", COMMIT, "--json"], FAST_RETRY);
   assert.equal(unreachable.status, 1);
   assert.equal(unreachable.stderr, "");

@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env, JobsEnv } from "../src/env";
 import { enqueueSyncEvent, handleQueue } from "../src/jobs/worker";
 
+// Pool-close regression: every sibling close in worker.ts swallows
+// `sql.end({ timeout: 1 })` failures, but enqueueSyncEvent and handleQueue's
+// main pool awaited the close bare. A failing close must never replace the
+// dispatch result or reject the batch.
 vi.mock("postgres", () => ({ default: vi.fn() }));
 vi.mock("../src/jobs/consumer", () => ({ consume: vi.fn(async () => {}) }));
 vi.mock("../src/jobs/sync-event", async (importOriginal) => {

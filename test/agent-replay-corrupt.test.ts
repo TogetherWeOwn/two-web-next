@@ -108,6 +108,10 @@ function expectReplayedBody(a: Answer, stored: Record<string, unknown>) {
   expect(rest).toEqual({ ...stored, replayed: true });
 }
 
+// ---------------------------------------------------------------------------
+// Hermetic block: in-memory fake store, no DATABASE_URL.
+// ---------------------------------------------------------------------------
+
 describe("agent replay with a corrupt stored body (DB-free)", () => {
   const UNDECODABLE: Array<[string, string]> = [
     ["plain non-JSON text", "this is not json {{{"],
@@ -127,6 +131,8 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
       noFetch();
       const fake = makeFakeAgentDb();
       await fake.addGrant(CRED, GRANT);
+      // Spent mutating budgets must not turn the answer into a 429: a stored
+      // replay (even a corrupt one) is answered before the limiter.
       fake.prespend(`mutating:${GRANT_ID}`);
       fake.prespend("service-mutating");
 
@@ -140,6 +146,8 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
 
       const first = await handleAgentEvent(fake.sql, cfg, body, CRED);
       expectConflict(first);
+      // The wedge is gone: a second retry answers the same way instead of
+      // throwing again, and each answer is audited as a conflict.
       const second = await handleAgentEvent(fake.sql, cfg, body, CRED);
       expectConflict(second);
       expect(second.body.request_id).not.toBe(first.body.request_id);
@@ -147,6 +155,7 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
         "idempotency_conflict",
         "idempotency_conflict",
       ]);
+      // No re-execution and no rate-budget spend on either answer.
       expect(fake.hits.filter((h) => h.bucket.startsWith("mutating:"))).toHaveLength(999);
     },
   );
@@ -186,6 +195,7 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
     const a = await handleAgentEvent(fake.sql, cfg, body, CRED);
     expect(a.status).toBe(201);
     expectReplayedBody(a, stored);
+    // Evidence untouched: a further retry replays the same fields again.
     const b = await handleAgentEvent(fake.sql, cfg, body, CRED);
     expect(b.status).toBe(201);
     expectReplayedBody(b, stored);
@@ -202,6 +212,8 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
     fake.seedReplay(GRANT_ID, "corrupt-object-001", {
       payload_digest: await digest(body),
       status: 202,
+      // Modern rows arrive from jsonb already decoded; the fake row type is
+      // string-only, so pass the object through verbatim.
       body: stored as unknown as FakeReplayRow["body"],
       event_key: EVENT_KEY,
     });
@@ -246,6 +258,12 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
     expect(retry.body.request_id).not.toBe(first.body.request_id);
   });
 });
+
+// ---------------------------------------------------------------------------
+// DB block: real transactions on the guarded disposable test database. This
+// is where "never an unhandled 500" also means the conflict audit commits
+// instead of rolling back with a throw, and the stored evidence survives.
+// ---------------------------------------------------------------------------
 
 const dbCfg: IngressConfig = { ...cfg, lockWaitMs: 5000 };
 
@@ -301,6 +319,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         WHERE grant_id = ${grantId} AND key = ${key}`;
       const events = () =>
         sql.unsafe(`SELECT * FROM ${eventTable} WHERE agent_grant_id = $1`, [grantId]);
+      // Rewrite the stored body to an arbitrary jsonb value, given as JSON
+      // text (`"123"` stores a number, `JSON.stringify("x")` a string, ...).
       const corrupt = async (key: string, jsonText: string) => {
         await sql`UPDATE agent_event_idempotency_keys SET body = ${jsonText}::text::jsonb
           WHERE grant_id = ${grantId} AND key = ${key}`;
@@ -310,9 +330,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     const CORRUPT_ROWS: Array<[string, string]> = [
+      // A jsonb string whose contents are not JSON at all.
       ["non-JSON string body", JSON.stringify("{{{ not json at all")],
       ["truncated JSON string body", JSON.stringify('{"event_key":"AAA","status":')],
       ["empty string body", JSON.stringify("")],
+      // Native jsonb values that decode to a non-object.
       ["jsonb number body", "12345"],
       ["jsonb array body", '["not","an","object"]'],
       ["jsonb null body", "null"],
@@ -333,10 +355,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
         const retry = await c.call(body);
         expectConflict(retry);
+        // Wedge gone: the next retry is answered, not thrown, in the same way.
         const retryAgain = await c.call(body);
         expectConflict(retryAgain);
         expect(retryAgain.body.request_id).not.toBe(retry.body.request_id);
 
+        // Both conflict audits committed (a rolled-back throw would leave 1).
         const rows = await c.receipts(key);
         expect(rows.map((r) => [r.result, r.reason_code])).toEqual([
           ["ok", null],
@@ -348,6 +372,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           retry.body.request_id,
           retryAgain.body.request_id,
         ]);
+        // Stored evidence and the original event are untouched: no rewrite,
+        // no delete, no re-execution.
         expect(await c.stored(key)).toEqual(corruptedRow);
         expect(await c.events()).toEqual(originalEvents);
       },
@@ -389,6 +415,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(replay.body.request_id).not.toBe(first.body.request_id);
       expect(await c.stored(key)).toEqual(saved);
 
+      // Legacy double-encoded evidence: decode for the answer, never rewrite.
       const legacyRow = await c.corrupt(key, JSON.stringify(JSON.stringify(first.body)));
       const legacyReplay = await c.call(body);
       expect(legacyReplay).toEqual({

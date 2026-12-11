@@ -84,6 +84,7 @@ function fixture() {
           : await fetchKitFeed(request, env, feed, REQUEST_ID);
       if (!response) throw new Error(`${side} declined a matched feed request`);
       expect(admit).toHaveBeenCalledExactlyOnceWith(null, `events-read:${IP}`, 60);
+      // Stores mint independent opaque renewal values.
       const setCookies = response.headers.getSetCookie();
       fixtureSide.renewal =
         setCookies.find((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`))?.split(";", 1)[0] ??

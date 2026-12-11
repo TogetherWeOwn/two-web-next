@@ -1,5 +1,11 @@
 // route-inventory: GET /events.rss
 // route-inventory: GET /events.ics
+// TOG-14932: structural validity of the feed builders from local fixtures.
+// Pure unit tests: no database, session store, clock reads or network.
+// The small independent parsers below (hand-rolled, not the production
+// encoders) prove the RSS is well-formed XML with the required channel/item
+// fields and the ICS is a well-structured VCALENDAR with required VEVENT
+// properties — the consumer contract feed readers and calendar apps rely on.
 import { describe, expect, it } from "vitest";
 import type { events } from "../src/db/admin-schema";
 import { eventIcs, eventsIcsCollection, eventsRss } from "../src/events/feeds";
@@ -44,6 +50,12 @@ const row = (overrides: Partial<EventRow> = {}): EventRow =>
     ...overrides,
   }) as EventRow;
 
+// ---------------------------------------------------------------------------
+// Independent RSS reader: a minimal well-formedness parser, not a regex over
+// the production encoder's output. Rejects mismatched/unclosed tags, stray
+// "&"/"<" in text, and undeclared entities.
+// ---------------------------------------------------------------------------
+
 type XmlNode = {
   name: string;
   attrs: Record<string, string>;
@@ -75,6 +87,7 @@ function parseRss(document: string): XmlNode {
   const body = document.slice(decl.length);
   const root: XmlNode = { name: "#root", attrs: {}, children: [], text: "" };
   const stack: XmlNode[] = [root];
+  // Tokens: comments, PIs, end tags, self-closing/empty tags, start tags, text.
   const token =
     /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/([A-Za-z_:][\w:.-]*)\s*>|<([A-Za-z_:][\w:.-]*)((?:\s+[A-Za-z_:][\w:.-]*\s*=\s*"[^"]*")*)\s*\/>|<([A-Za-z_:][\w:.-]*)((?:\s+[A-Za-z_:][\w:.-]*\s*=\s*"[^"]*")*)\s*>|([^<]+)/g;
   let match: RegExpExecArray | null;
@@ -141,6 +154,10 @@ const child = (node: XmlNode, name: string): XmlNode => {
 const children = (node: XmlNode, name: string): XmlNode[] =>
   node.children.filter((c) => c.name === name);
 
+// ---------------------------------------------------------------------------
+// Independent ICS reader: CRLF split, unfold, BEGIN/END nesting check.
+// ---------------------------------------------------------------------------
+
 type IcsBlock = { name: string; props: Map<string, string[]>; children: IcsBlock[] };
 
 function parseIcs(body: string): IcsBlock {
@@ -202,6 +219,7 @@ const prop = (block: IcsBlock, name: string): string => {
 
 const UTC_STAMP = /^\d{8}T\d{6}Z$/;
 
+/** Independent UTC-stamp reader: parses `YYYYMMDDTHHMMSSZ` without the builder. */
 function readUtcStamp(raw: string): string {
   const parsed = raw.replace(
     /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
@@ -210,6 +228,10 @@ function readUtcStamp(raw: string): string {
   expect(parsed).not.toBe(raw);
   return new Date(parsed).toISOString();
 }
+
+// ---------------------------------------------------------------------------
+// RSS validity
+// ---------------------------------------------------------------------------
 
 describe("RSS feed structural validity (fixtures)", () => {
   it("parses as well-formed XML with the required channel fields", () => {
@@ -246,6 +268,7 @@ describe("RSS feed structural validity (fixtures)", () => {
     expect(child(items[0]!, "guid").attrs.isPermaLink).toBe("true");
     expect(child(items[0]!, "pubDate").text).toBe("Wed, 15 Jul 2026 18:00:00 +0000");
     expect(child(items[0]!, "description").text).toBe("Bring stims.");
+    // No description element when the event has none; guid still points at the page.
     expect(children(items[1]!, "description")).toHaveLength(0);
     expect(child(items[1]!, "guid").text).toBe(`${APP_URL}/e/${KEY_B}`);
   });
@@ -269,6 +292,10 @@ describe("RSS feed structural validity (fixtures)", () => {
     expect(child(item!, "description").text).toBe(description);
   });
 });
+
+// ---------------------------------------------------------------------------
+// ICS validity
+// ---------------------------------------------------------------------------
 
 describe("ICS feed structural validity (fixtures)", () => {
   it("parses a per-event calendar with required calendar and VEVENT properties", () => {
@@ -316,6 +343,7 @@ describe("ICS feed structural validity (fixtures)", () => {
       expect(prop(alarm!, "TRIGGER")).toBe("-PT30M");
       expect(prop(alarm!, "ACTION")).toBe("DISPLAY");
     }
+    // UIDs are unique across the collection.
     const uids = cal.children.map((v) => prop(v, "UID"));
     expect(new Set(uids).size).toBe(2);
   });
@@ -334,7 +362,7 @@ describe("ICS feed structural validity (fixtures)", () => {
       location: "L".repeat(200),
     });
     const body = eventsIcsCollection([long, row({ eventKey: KEY_B })], APP_URL);
-    parseIcs(body);
+    parseIcs(body); // asserts CRLF-only, <=75 octets per line, balanced blocks
     expect(body.replace(/\r\n /g, "")).toContain(`DESCRIPTION:${"é".repeat(60)}`);
   });
 });

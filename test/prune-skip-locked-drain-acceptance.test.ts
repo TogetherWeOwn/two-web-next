@@ -49,6 +49,7 @@ const AGE_TABLES = [
 type AgeTable = (typeof AGE_TABLES)[number];
 type StoreName = AgeTable | "sessions";
 
+/** Per-call delete-count source: call n (1-based) deletes fn(n) rows. */
 type BatchSource = (call: number) => number;
 const seq =
   (...batches: number[]): BatchSource =>
@@ -86,6 +87,9 @@ async function runPass(stores: PruneStores) {
 
 describe("prune drain past SKIP LOCKED short batches (hermetic stubs)", () => {
   it("a short first batch with eligible rows remaining drains them same-pass or reports capped, for every store", async () => {
+    // Every age table: first candidate window returns a short 400 (the rest
+    // of the window is lock-held and skipped) while 850 unlocked eligible
+    // rows sit beyond it. Sessions: short 250 with 500 beyond.
     const { stores } = scriptedStores({
       agentEventAudits: seq(400, 600, 250),
       accessLog: seq(400, 600, 250),
@@ -99,6 +103,8 @@ describe("prune drain past SKIP LOCKED short batches (hermetic stubs)", () => {
 
     expect(reports).toHaveLength(1);
     for (const name of AGE_TABLES) {
+      // Never a short total presented as drained: either the pass deleted
+      // all 1250 unlocked rows, or it said capped.
       expect(counts[name] === 1250 || capped, `${name} drained-or-capped`).toBe(true);
       expect(counts[name]).toBeLessThanOrEqual(1250);
     }
@@ -107,6 +113,8 @@ describe("prune drain past SKIP LOCKED short batches (hermetic stubs)", () => {
   });
 
   it("a short batch midway through a drain is not proof of drainage either", async () => {
+    // One full batch, then a window almost entirely lock-held (10 deleted),
+    // with 990 unlocked rows still beyond it.
     const { stores } = scriptedStores({
       joinAttempts: seq(PRUNE_DELETE_BATCH_SIZE, 10, 990),
     });
@@ -121,6 +129,11 @@ describe("prune drain past SKIP LOCKED short batches (hermetic stubs)", () => {
   });
 
   it("perpetually short batches keep draining to the ceiling or report capped, never stop at the first short batch", async () => {
+    // Every statement deletes half a batch and more rows always remain:
+    // the pass must not mistake the first short batch for a drained table,
+    // and must stay bounded (the batch ceiling, plus at most one proving
+    // batch past it). Draining all the way to the ceiling satisfies the
+    // continue-draining arm; stopping earlier must report capped.
     const { stores, calls } = scriptedStores({ accessLog: always(500) });
     const { counts, capped } = await runPass(stores);
 
@@ -208,6 +221,9 @@ describe.skipIf(!DB)("prune drain past a lock-held first window (test Postgres)"
       const old = new Date(now.getTime() - (JOIN_ATTEMPT_RETENTION_DAYS + 1) * DAY);
       const edge = new Date(now.getTime() - JOIN_ATTEMPT_RETENTION_DAYS * DAY);
       const fresh = new Date(now.getTime() - DAY);
+      // 2.5 batches of eligible rows. The locker will hold the first
+      // candidate window (lowest PRUNE_DELETE_BATCH_SIZE ids); 1500 unlocked
+      // eligible rows sit beyond it, plus cutoff-exact/fresh controls.
       await observer`insert into join_attempts (outcome, source, request_id, discord_id, created_at)
         select 'added', 'site', ${marker} || '-' || g, '10', ${old}
         from generate_series(1, ${PRUNE_DELETE_BATCH_SIZE + 1500}) as g`;
@@ -246,6 +262,9 @@ describe.skipIf(!DB)("prune drain past a lock-held first window (test Postgres)"
       }
       if (!settledWhileHeld) counts = (await pass!) as Record<string, number>;
 
+      // The pass settles around the held window (SKIP LOCKED) and drains
+      // every unlocked eligible row beyond it in the same pass — not just
+      // the rows that fit beside the lock-held ones in one window.
       expect(settledWhileHeld).toBe(true);
       expect(counts).toMatchObject({
         agentEventAudits: 0,
@@ -260,6 +279,8 @@ describe.skipIf(!DB)("prune drain past a lock-held first window (test Postgres)"
         from join_attempts where created_at = ${old}`;
       expect(remaining[0]!.n).toBe(PRUNE_DELETE_BATCH_SIZE);
 
+      // After release the deferred window drains, then the pass runs clean;
+      // cutoff-exact and fresh controls survive every pass.
       const second = await pruneModelTables(pgPruneStores(sweeper), now);
       expect(second.joinAttempts).toBe(PRUNE_DELETE_BATCH_SIZE);
       const third = await pruneModelTables(pgPruneStores(sweeper), now);

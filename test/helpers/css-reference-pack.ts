@@ -1,3 +1,4 @@
+// Position-first reference for small fixtures; independent of the production packer.
 export function referencePack(css: string, budget?: { visits: number; exhausted: boolean }) {
   let packed = css;
   const dictionary: string[] = [];

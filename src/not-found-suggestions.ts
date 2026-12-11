@@ -9,6 +9,8 @@ import { notFoundSuggestions, type SuggestedEvent } from "./events/suggestions";
 
 export const NOT_FOUND_SUGGESTIONS_TTL_MS = 60_000;
 
+// Probes for files (`/wp-login.php`, `/favicon.ico`, `/app.js.map`) or dot
+// segments (`/.env`, `/.git/config`) never reach a page: no lookup at all.
 const ASSET_LIKE_PATH = /(?:^|\/)\.|\.[a-z0-9]{1,8}$/i;
 
 export function assetLikePath(path: string): boolean {
@@ -31,12 +33,13 @@ export async function cachedNotFoundSuggestions(env: Env, path: string): Promise
   try {
     source = (env as EnvWithAdminDb).ADMIN_DB ?? databaseUrl(env);
   } catch {
-    return [];
+    return []; // An unreadable binding cannot reach a DB either.
   }
   if (!source) return [];
   if (cache?.source === source && Date.now() < cache.expiresAt) return cache.value;
   const fill = ++nextFill;
   const value = await notFoundSuggestions(env);
+  // Only an already-published newer snapshot keeps an older fill out.
   if (fill > publishedFill) {
     publishedFill = fill;
     cache = { source, value, expiresAt: Date.now() + NOT_FOUND_SUGGESTIONS_TTL_MS };

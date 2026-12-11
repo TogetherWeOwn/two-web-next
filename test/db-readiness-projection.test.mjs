@@ -35,6 +35,7 @@ test("refuses a non-200 readiness response and cancels its unread body", async (
     return new Response(body, { status: 503 });
   });
 
+  // The refusal must settle even while the stream's cleanup is pending.
   await assert.rejects(Promise.race([result, setImmediate()]), {
     name: "AssertionError",
     message: "Readiness traffic check unavailable",

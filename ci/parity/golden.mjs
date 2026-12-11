@@ -24,6 +24,7 @@ function mapShared(record, fn) {
   return copy;
 }
 
+/** files: Map<file, {vectorId: record}> → { shared, files } with every shared field a reference. */
 export function packRecording(files) {
   const table = new Map();
   const packed = new Map();
@@ -47,6 +48,7 @@ export function packRecording(files) {
   return { shared, files: packed };
 }
 
+/** Inverse of packRecording. Fails on an inline value, a dangling key or an unused table entry. */
 export function expandRecording(files, shared) {
   const used = new Set();
   const expanded = new Map();
@@ -71,6 +73,8 @@ export function expandRecording(files, shared) {
   return expanded;
 }
 
+// One line per head field and per row: a changed vector or table entry is a
+// one-line diff.
 export function goldenJson(head, sections) {
   const line = ([name, value]) => ` ${JSON.stringify(name)}: ${JSON.stringify(value)}`;
   const parts = Object.entries(head).map(line);

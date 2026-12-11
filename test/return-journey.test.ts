@@ -123,6 +123,8 @@ describe("guarded next allowlist (login/join/event-CTA returns)", () => {
 });
 
 describe("safeNext control-byte rejection (Location-header safety)", () => {
+  // A surviving value lands in the callback's Location header, where
+  // Headers.set throws on control bytes and turns a login into a 500.
   it.each(["%00", "%01", "%1F", "%7F"])("percent-encoded control %s is rejected", (encoded) => {
     expect(safeNext(`/events${decodeURIComponent(encoded)}`)).toBeNull();
   });
@@ -148,10 +150,10 @@ describe("return destination byte bound (multibyte next)", () => {
   const EMOJI = "\u{1f600}"; // 4 UTF-8 bytes, 2 UTF-16 units
   const COOKIE_CAP_BYTES = 4096;
   const utf8Bytes = (s: string) => new TextEncoder().encode(s).byteLength;
-  const CJK_AT_BOUND = `/${CJK.repeat(170)}a`;
-  const CJK_JUST_OVER = `${CJK_AT_BOUND}a`;
-  const CJK_512_UNITS = `/${CJK.repeat(511)}`;
-  const EMOJI_512_UNITS = `/${EMOJI.repeat(255)}a`;
+  const CJK_AT_BOUND = `/${CJK.repeat(170)}a`; // 512 bytes
+  const CJK_JUST_OVER = `${CJK_AT_BOUND}a`; // 513 bytes
+  const CJK_512_UNITS = `/${CJK.repeat(511)}`; // 1534 bytes
+  const EMOJI_512_UNITS = `/${EMOJI.repeat(255)}a`; // 1022 bytes
 
   it("accepts a multibyte destination at exactly 512 UTF-8 bytes", () => {
     expect(utf8Bytes(CJK_AT_BOUND)).toBe(512);

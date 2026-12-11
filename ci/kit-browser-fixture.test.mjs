@@ -395,11 +395,13 @@ if (query.order === 'desc') rows.reverse();
     },
     async ({ page }) => {
       const origin = new URL(page.url()).origin;
+      // Keep the real href and navigation URL. The offline fixture supplies only the allowlisted SSR states.
       await page.route(`${origin}/admin/events?*`, (route) => {
         const url = new URL(route.request().url());
         url.pathname = "/__browser_fixture__";
         return route.fallback({ url: url.href });
       });
+      // The root fixture emits relative Kit stylesheet URLs. Map their new base back to the built assets.
       await page.route(`${origin}/admin/_app/immutable/assets/*.css`, (route) => {
         const url = new URL(route.request().url());
         url.pathname = url.pathname.slice("/admin".length);
@@ -432,6 +434,7 @@ if (query.order === 'desc') rows.reverse();
       async function capture(state) {
         const fixtureEvidence = process.env.KIT_CALENDAR_EVIDENCE_DIR;
         if (!fixtureEvidence) return;
+        // The existing Kit browser fixture job archives this directory.
         const directory = join(fixtureEvidence, "admin-events-sort");
         await mkdir(directory, { recursive: true });
         for (const [width, height] of [
@@ -440,6 +443,7 @@ if (query.order === 'desc') rows.reverse();
         ]) {
           await page.setViewportSize({ width, height });
           const after = await page.screenshot({ fullPage: true });
+          // Restore the previous header markup as a visual control on the same SSR page.
           await thead.evaluate((element) => {
             for (const th of element.querySelectorAll("th[aria-label]")) {
               th.removeAttribute("aria-label");
@@ -466,12 +470,14 @@ if (query.order === 'desc') rows.reverse();
           [390, 844],
         ]) {
           await page.setViewportSize({ width, height });
+          // Reveal the start column inside the table's existing scroll region.
           const revealTime = () =>
             startTime.evaluate((element) =>
               element.scrollIntoView({ block: "center", inline: "center" }),
             );
           await revealTime();
           await page.screenshot({ path: join(directory, `${width}-after.png`) });
+          // Restore the original ISO text as a visual control on the same SSR page.
           await startTime.evaluate((element) => {
             element.textContent = element.getAttribute("datetime");
           });
@@ -683,6 +689,7 @@ const data = {
           await open("");
           await tab(page.getByRole("link", { name: "Skip to content" }));
           await key("Enter");
+          // Reviews follow the game details and similar games in reading order.
           await tab(page.getByRole("link", { name: "View on IGDB.com" }));
           await tab(page.getByRole("link", { name: "Other Game", exact: true }));
           await tab(radio("1"));
@@ -797,6 +804,7 @@ const data = {
           await ratingTargets[4].click();
           assert.equal(await radio("5").isChecked(), true);
           await body.fill("Great co-op.");
+          // The entire consent label is clickable, including its wrapped text.
           await consentTarget.click();
           assert.equal(await consent.isChecked(), true);
           await capture("first");
@@ -977,6 +985,7 @@ let { data } = $props();
           if (directory) {
             const name = `${source}-index-${index}-${width}`;
             const after = await page.screenshot({ animations: "disabled" });
+            // Restore the original destination as a visual control on the same SSR page.
             await link.evaluate((element) => element.setAttribute("href", "/deals?view=games"));
             const before = await page.screenshot({ animations: "disabled" });
             await writeFile(join(directory, `${name}-before.png`), before);
@@ -1179,6 +1188,7 @@ test("Kit fixture serves the menu island only with explicit opt-in", async () =>
     }),
     /\/islands\/events-calendar\.js/,
   );
+  // The fixture's cleanup rejection can mask assertions inside the callback.
   assert.equal(calendarFetchFulfilled, false);
 });
 

@@ -77,6 +77,7 @@ const liveGrant = (overrides: Partial<FakeGrant> = {}): FakeGrant => ({
 let seq = 0;
 const key = () => `preauth-${++seq}`;
 
+/** Valid top-level envelope whose `nest` chain is `depth` objects deep. */
 const deepBody = (depth = 500) => {
   const body: Record<string, unknown> = { op: "create", idempotency_key: key(), fields: FIELDS };
   let cur = body;
@@ -88,12 +89,14 @@ const deepBody = (depth = 500) => {
   return body;
 };
 
+/** Valid envelope whose `fields` hides an over-deep array chain. */
 const deepArrayBody = () => {
   let arr: unknown[] = [];
   for (let i = 0; i < 500; i++) arr = [arr];
   return { op: "create", idempotency_key: key(), fields: arr };
 };
 
+/** Nested payload probe: counts every read/enumeration trap traversal. */
 const countingFields = () => {
   const state = { traversals: 0 };
   const fields = new Proxy(
@@ -132,14 +135,27 @@ function noFetch() {
   return fetch;
 }
 
+// Sampled-audit bound for admitted (post-`request_id`) single-hit
+// refusals. The ruling's rate is ~1%; the cap is set an order of
+// magnitude above it (10%, so 1 for a single hit) so those pins assert
+// boundedness without pinning the exact sampler. The flood pin below
+// carries the bound's teeth deterministically: it pins the rate's
+// value, stubs the sampler at the literal boundary, and asserts exact
+// zero, which a one-row-per-refusal shape fails.
 const sampledCap = (refusals: number) => Math.ceil(refusals / 10);
 
 function expectBoundedAudits(fake: ReturnType<typeof makeFakeAgentDb>, refusals: number) {
   expect(fake.audits.length).toBeGreaterThanOrEqual(0);
   expect(fake.audits.length).toBeLessThanOrEqual(sampledCap(refusals));
+  // Any sampled row that is written must correlate to its refusal.
   for (const row of fake.audits) expect(row.requestId).toBeTruthy();
 }
 
+/**
+ * Wrap the fake sql tag counting grant lookups by credential hash.
+ * `begin` hands back the wrapper itself so lookups issued inside a
+ * transaction are counted too.
+ */
 function countingGrantLookups(fake: ReturnType<typeof makeFakeAgentDb>) {
   const state = { lookups: 0 };
   type TagFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
@@ -166,6 +182,7 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
     expect(a.body).toMatchObject({ reason: "unauthenticated" });
     expect(a.body.request_id).toBeTruthy();
     expect(fake.audits).toHaveLength(0);
+    // Shield semantics unchanged: the hit is still counted.
     expect(fake.hits).toHaveLength(1);
   });
 
@@ -201,7 +218,11 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
     const a = await handleAgentEvent(fake.sql, cfg, probe.body, cred);
     expect(a.status).toBe(401);
     expect(a.body).toMatchObject({ reason: "unauthenticated" });
+    // The recursive digest enumerates and reads every nested value; grant
+    // resolution needs only the credential, so the payload stays untouched.
     expect(probe.traversals()).toBe(0);
+    // Admitted-then-grantless: a sampled audit row is allowed, an
+    // unbounded one is not. The flood pin below carries the bound's teeth.
     expectBoundedAudits(fake, 1);
   });
 
@@ -221,7 +242,9 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
       );
       expect(a.status).toBe(401);
       expect(a.body).toMatchObject({ reason: "unauthenticated" });
+      // Admitted, so the refusal carries its correlation id...
       expect(a.body.request_id).toBeTruthy();
+      // ...and may be sampled into the audit table, within the cap.
       expectBoundedAudits(fake, 1);
       expect(fake.hits).toHaveLength(1);
     },
@@ -236,6 +259,7 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
       expect(a.body).toMatchObject({ reason: "unauthenticated" });
     }
     expect(fake.audits).toHaveLength(0);
+    // Every hit still spent its own shield bucket: admission unchanged.
     expect(fake.hits).toHaveLength(10);
   });
 
@@ -243,6 +267,8 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
     noFetch();
     const fake = makeFakeAgentDb();
     const a = await handleAgentEvent(fake.sql, cfg, { idempotency_key: key() }, UNKNOWN);
+    // 401 (auth first) or 422 (envelope first) are both acceptable orders;
+    // an audit write for an unauthenticated hit is not.
     expect([401, 422]).toContain(a.status);
     expect(["unauthenticated", "validation_failed"]).toContain(a.body.reason);
     expect(fake.audits).toHaveLength(0);
@@ -271,6 +297,16 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
   });
 
   it("a spent shield bucket refuses a flood first: every 429 carries request_id, refused hits write no hit rows and reach no grant lookup, and the forced-unsampled flood writes zero audit rows", async () => {
+    // Force the shield sampler off deterministically at the literal
+    // documented boundary: `0.01 < 0.01` is false, so no refusal is
+    // sampled. Stubbing the imported constant instead would let a
+    // raised rate (1 = audit every refusal) pass silently, because
+    // the stub would rise with it; with the literal, any rate above
+    // 0.01 samples the flood and fails the exact-zero assertion
+    // below, and the value pin after it catches a lower rate too.
+    // Under the live sampler this pin was a rare flake (a flood can
+    // sample more rows than any fixed cap); forced off, the exact
+    // count is zero. Restored in afterEach.
     vi.spyOn(Math, "random").mockReturnValue(0.01);
     noFetch();
     const fake = makeFakeAgentDb();
@@ -281,6 +317,7 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
       handleAgentEvent(counting.sql, tight, { op: "create", idempotency_key: key() }, null, ip);
     expect((await spend()).status).toBe(401);
     expect((await spend()).status).toBe(401);
+    // Bucket spent. Snapshot the seams the refused hits must not touch.
     const hitsBeforeFlood = fake.hits.length;
     const lookupsBeforeFlood = counting.lookups();
     const FLOOD = 20;
@@ -291,9 +328,18 @@ describe("pre-auth refusals: no digest; zero audits grantless-deep, sampled-boun
       expect(typeof refused.body.request_id).toBe("string");
       expect((refused.body.request_id as string).length).toBeGreaterThan(0);
     }
+    // No hit row per refused hit, and the shield refuses before any
+    // grant resolution is attempted.
     expect(fake.hits).toHaveLength(hitsBeforeFlood);
     expect(counting.lookups()).toBe(lookupsBeforeFlood);
+    // Sampler forced off above, so exact zero over the whole run (the 2
+    // admitted grantless 401s write none either). This kills the
+    // one-row-per-refusal shapes: removing the sampler guard writes
+    // FLOOD rows regardless of the stub, a `<=` comparison samples at
+    // the boundary, and a rate above the literal 0.01 samples too.
     expect(fake.audits).toHaveLength(0);
+    // The literal stub cannot see a rate lowered below 0.01, so pin
+    // the documented ~1% value itself.
     expect(SHIELD_REFUSAL_AUDIT_RATE).toBe(0.01);
   });
 
@@ -342,6 +388,8 @@ describe("authenticated controls: existing behavior preserved (pass before and a
     const probe = countingFields();
     const a = await handleAgentEvent(fake.sql, cfg, probe.body, GRANTED);
     expect(a.status).toBe(201);
+    // Positive control for the grantless zero-traversal pins: the digest
+    // really does enumerate this exact payload shape when it runs.
     expect(probe.traversals()).toBeGreaterThan(0);
   });
 

@@ -10,6 +10,8 @@ export const WEB_MIGRATIONS = journal.entries.filter((entry) => /^1\d{3}_/.test(
 // switch to the reviewed artifact and verify all Kit route families are off.
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
+// These exact migrations prepare dormant features. Keep this list explicit so
+// a newly added migration cannot become optional by crossing a numeric cutoff.
 const optionalCutoverTags = new Set([
   "1034_event-echoes",
   "1035_bot-reconciliation-intents",
@@ -55,6 +57,8 @@ export function pendingWebMigrations(
   cutoverBuild = typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__ === true,
 ): number {
   const applied = new Set(appliedMigrationTimestamps(rows));
+  // In the cutover build only an unapplied suffix of the explicitly optional
+  // tags may be absent. Later web entries cannot hide a hole in the prefix.
   let requiredCount = WEB_MIGRATIONS.length;
   while (cutoverBuild && requiredCount > 0) {
     const { tag, when } = WEB_MIGRATIONS[requiredCount - 1]!;
@@ -64,6 +68,13 @@ export function pendingWebMigrations(
   return WEB_MIGRATIONS.slice(0, requiredCount).filter(({ when }) => !applied.has(when)).length;
 }
 
+// Sorted applied `created_at` set for the production deploy gate: the gate
+// proves a manually migrated production contains the target's migrations by
+// set inclusion, never by high-water mark. A max is not a proof — a newer
+// bot row (or any foreign row) would mask a missing web migration, the exact
+// comparison ci/db-migrate.mjs refuses ("edited SQL, missing history, bot
+// entries, or a newer release cannot hide work"). Shares the validated parse
+// above, so a malformed row fails both signals together.
 export function migrationLedger(rows: readonly { created_at: unknown }[]): number[] {
   return appliedMigrationTimestamps(rows).sort((a, b) => a - b);
 }

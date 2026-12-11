@@ -36,6 +36,8 @@ describe.skipIf(!process.env.DATABASE_URL)("worker pg EventStore wiring (test Po
     fixture = await createJobsFixture(process.env.DATABASE_URL!, { max: 4 });
     sql = fixture.client;
     const schemaName = fixture.schemaName;
+    // Redirect only worker-created pools into this owned schema. Every pool
+    // still has the worker's max:1 setting and must validate before connecting.
     vi.mocked(postgres).mockImplementation(((raw: string, options: postgres.Options<{}>) => {
       const url = testDatabaseUrl(raw);
       return realPostgres(url.href, {
@@ -121,6 +123,7 @@ describe.skipIf(!process.env.DATABASE_URL)("worker pg EventStore wiring (test Po
       controller(RECONCILE_CRON),
       scheduledEnv(async (body) => void sent.push(body)),
     );
+    // Close-before-resync: the ended row is past and never dispatched ...
     const statuses = Object.fromEntries(
       (
         (await sql`select event_key, status from events`) as {
@@ -130,8 +133,10 @@ describe.skipIf(!process.env.DATABASE_URL)("worker pg EventStore wiring (test Po
       ).map((r) => [r.event_key, r.status]),
     );
     expect(statuses).toMatchObject({ [finishedKey]: "past", [liveKey]: "published" });
+    // ... while the still-stale key is dispatched exactly once.
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "sync-event", eventKey: liveKey });
+    // Dispatch committed its ledger row and uniqueness lock before the send.
     const jobs = await sql`select job_id, key from queue_jobs`;
     expect(jobs).toHaveLength(1);
     expect(jobs[0]).toMatchObject({ key: uniqueKey(liveKey) });
@@ -144,10 +149,15 @@ describe.skipIf(!process.env.DATABASE_URL)("worker pg EventStore wiring (test Po
       startsAt: new Date("2026-10-01T10:00:00Z"),
       endsAt: new Date("2099-01-01T12:00:00Z"),
     });
+    // Unknown key: the real find returns null, so the message drops as done.
+    // A stubbed find would throw and retry instead.
     const dropped = carrier("no-such-event");
     await handleQueue({ messages: [dropped] } as unknown as MessageBatch, queueEnv());
     expect(dropped.acked).toBe(true);
     expect(dropped.retried).toBeUndefined();
+    // Mirrored row: the real find serves it, but the live bot client has no
+    // BOT_* configured, so it throws BotTerminalError — a terminal failure
+    // that is settled failed, logged, alerted and acked, never retried.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const mirrored = carrier(liveKey);
     await handleQueue({ messages: [mirrored] } as unknown as MessageBatch, queueEnv());

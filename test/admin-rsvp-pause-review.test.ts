@@ -1,3 +1,16 @@
+// Independent acceptance: pausing RSVPs requires a native server-rendered
+// review on both renderers; reopen stays one-click. No source-text pins.
+//
+// Contract (mirrors the terminal-action review pattern, pause-only):
+// - The pause POST lives inside exactly one initially-closed <details> review.
+//   Opening/abandoning the review makes no mutation request; only the clearly
+//   labelled final submit uses the existing POST endpoint (unchanged URL,
+//   auth, throttle, and failure semantics).
+// - The review names the escaped saved target (never a dirty draft) and states
+//   the truthful consequence: signups close and the waitlist line freezes.
+// - Reopen keeps its current direct one-click POST (no review wrapper).
+// - This is accident-prevention UI, not a server-enforced gate: no token,
+//   nonce, route, or backend confirmation state is asserted here.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ATTRIBUTE_BREAKOUT_TARGET,

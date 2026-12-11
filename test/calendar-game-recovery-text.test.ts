@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { broadeningLinks, decodedText } from "./helpers/calendar-game-recovery";
 
+// Catches cascaded entity decoding and hidden fixture content leaking into the
+// text used by recovery assertions. These helpers are not HTML sanitizers.
 describe("calendar recovery fixture text", () => {
   it.each([
     ["<p>Chess &amp; Go: &#39;night&#x27; &quot;games&quot;</p>", "Chess & Go: 'night' \"games\""],

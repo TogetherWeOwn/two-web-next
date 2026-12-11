@@ -49,6 +49,7 @@ export function summarize(lhrs, minScores) {
   ];
   const misses = [];
   for (const [route, runs] of byRoute) {
+    // The middle run by performance score stands for the route (lhci's median-run).
     runs.sort(
       (a, b) => (a.categories?.performance?.score ?? 0) - (b.categories?.performance?.score ?? 0),
     );
@@ -90,6 +91,11 @@ export function summarize(lhrs, minScores) {
   return lines.join("\n") + "\n";
 }
 
+// Fail-closed guard for missing evidence: a blank summary with no artifact is
+// indistinguishable from all-budgets-passed, so zero loaded LHRs fails unless
+// the run was explicitly marked as skipped (LIGHTHOUSE_SUMMARY_ALLOW_EMPTY=1,
+// e.g. a workflow edit that skips the collect step but still runs the summary).
+// Job-level skips (drafts, out-of-scope paths) never reach this script.
 export const ALLOW_EMPTY_ENV = "LIGHTHOUSE_SUMMARY_ALLOW_EMPTY";
 
 export function emptyResult({ allowEmpty }) {
@@ -109,6 +115,9 @@ export function emptyResult({ allowEmpty }) {
   };
 }
 
+// The main-block wiring extracted so the selftest pins it: the empty branch,
+// the ALLOW_EMPTY_ENV read, and the exit code. Callers redirect stdout to
+// $GITHUB_STEP_SUMMARY, so the ::error:: annotation must go to stderr.
 export function buildSummary({
   lhrs,
   collectedLhrs = lhrs,
@@ -172,6 +181,7 @@ async function selftest() {
   assert.match(out, /\| \/faq \| 95 \| 100 \|/);
   assert.match(out, /Contrast/);
   assert.match(out, /<a class=x>/);
+  // Fail-closed pin: reverting the guard (exit 0 on zero LHRs) fails this selftest.
   const closed = emptyResult({ allowEmpty: false });
   assert.equal(closed.exitCode, 1);
   assert.match(closed.error, /^::error::/);
@@ -180,6 +190,8 @@ async function selftest() {
   assert.equal(skipped.exitCode, 0);
   assert.equal(skipped.error, null);
   assert.match(skipped.text, /No quality reports/);
+  // Call-site wiring pin: buildSummary owns the empty branch, the env read,
+  // and the exit code, so mutants on the main block fail here.
   const wiredClosed = buildSummary({ lhrs: [], env: {}, standardsText: null });
   assert.equal(wiredClosed.exitCode, 1);
   assert.match(wiredClosed.error, /^::error::/);
@@ -205,6 +217,8 @@ async function selftest() {
   assert.equal(wiredFull.exitCode, 0);
   assert.equal(wiredFull.error, null);
   assert.match(wiredFull.text, /Lighthouse quality/);
+  // End-to-end pin: the script process itself fails closed. Kills mutants that
+  // drop process.exitCode, force allowEmpty, or bypass the length check.
   const scriptPath = process.argv[1];
   const baseEnv = { ...process.env };
   delete baseEnv[ALLOW_EMPTY_ENV];
@@ -253,6 +267,8 @@ if (process.argv.includes("--selftest")) {
   mkdirSync(".lighthouseci", { recursive: true });
   writeFileSync(".lighthouseci/quality-summary.md", result.text);
   console.log(result.text);
+  // stderr: both callers redirect stdout to $GITHUB_STEP_SUMMARY, so a
+  // console.log here would bury the annotation in the summary file.
   if (result.error) console.error(result.error);
   process.exitCode = result.exitCode;
 }

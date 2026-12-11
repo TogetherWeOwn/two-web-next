@@ -59,6 +59,7 @@ async function envelope(response) {
     headers: ["allow", "vary", "cache-control", "retry-after", "location", "content-type"].map(
       (name) => {
         const value = response.headers.get(name);
+        // Cache-Control directive order has no wire meaning. Match Allow and Vary exactly.
         return name === "cache-control" && value
           ? value
               .split(",")
@@ -190,6 +191,7 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
     assert.equal(await hide.isChecked(), false);
     assert.equal(await summary.count(), 0);
 
+    // Retry directly from a rejected document, with its retained checkbox.
     await rejectDraft();
     assert.equal(await bio.inputValue(), draft);
     assert.equal(await hide.isChecked(), true);
@@ -261,9 +263,11 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
   }
 }
 
+/** The calling runner checks the disposable database URL and starts loopback Workers. */
 export async function assertKitProfileWriteParity({ kit, steam, off, hono, databaseUrl, secret }) {
   const sql = postgres(databaseUrl, { max: 1 });
   async function readProfile() {
+    // The row version detects an update even if it would leave the same values.
     const [row] = await sql`select *, xmin::text as version from profiles where user_id = ${owner}`;
     return row;
   }
@@ -442,6 +446,7 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       assert.equal(native.headers[1], "Accept");
       assert.deepEqual(native, legacy);
     }
+    // Machine suffixes keep the JSON refusal even when Accept prefers HTML.
     const suffixInit = {
       method: "POST",
       body: "_method=PATCH",

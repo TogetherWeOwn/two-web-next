@@ -21,6 +21,9 @@ export async function readDealsHub(
       if (gda) return gdaDeals(gda, local, correlation.route, correlation.requestId);
     },
   );
+  // Any offer can expire while the read waits on the Game Data API, including a local fallback.
+  // A newer quote can also make a catalog offer paid, which only the Free view rules out.
+  // The recorded-low view is a read-only filter; a newer quote may have cleared the flag.
   const now = Date.now();
   return deals.filter(
     (deal) =>

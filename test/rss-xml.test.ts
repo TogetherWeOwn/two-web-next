@@ -1,3 +1,4 @@
+// Pure unit tests for the RSS escape helper: no database, session store or network is contacted.
 import { describe, expect, it } from "vitest";
 import { rssXml } from "../src/events/rss-xml";
 
@@ -52,6 +53,9 @@ describe("rssXml", () => {
   });
 
   it("preserves astral noncharacter pairs as the current sanitizer encodes them", () => {
+    // The sanitizer class lists only BMP U+FFFE/U+FFFF, so astral
+    // U+1FFFE/U+1FFFF/U+10FFFF pairs pass through; XML 1.0 section 2.2
+    // accepts them. Pinned so a future widening shows up here deliberately.
     for (const cp of [0x1fffe, 0x1ffff, 0x10ffff]) {
       const value = `a${String.fromCodePoint(cp)}b`;
       expect(rssXml(value)).toBe(value);

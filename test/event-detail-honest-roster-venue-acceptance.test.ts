@@ -153,7 +153,9 @@ function honoFixture(options: HonoFixtureOptions = {}) {
   const toRow = () =>
     columns.map((key) => (row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key]));
   const db = drizzle(async (sql, params) => {
+    // Waitlist line rank is empty in this fixture (position fallback).
     if (sql.includes("row_number()")) return { rows: [] };
+    // Roster projection: named going rows for the member read.
     if (
       sql.includes('from "rsvps"') &&
       sql.includes('inner join "users"') &&
@@ -163,9 +165,13 @@ function honoFixture(options: HonoFixtureOptions = {}) {
     }
     if (sql.includes('from "rsvps"')) {
       if (sql.includes("count(*)")) {
+        // Two aggregates leave the reads: the named going count joins users,
+        // seat occupancy counts every going row (nameless included). They
+        // diverge exactly when a nameless row holds a seat.
         const n = sql.includes('inner join "users"') ? goingCount : goingOccupancy;
         return { rows: [[row.id, n]] };
       }
+      // The viewer's own current answer (maybe / waitlisted / going).
       const answer = options.answer ?? null;
       if (!answer || params[0] !== row.id || String(params[1]) !== MEMBER_ID) return { rows: [] };
       const synced = answer.syncedToDiscordAt?.toISOString() ?? null;
@@ -182,6 +188,8 @@ function honoFixture(options: HonoFixtureOptions = {}) {
     if (sql.includes('"event_key" =')) return { rows: [toRow()] };
     return { rows: [] };
   });
+  // The member-read boundary audits through a transaction; pg-proxy cannot
+  // open one, so run the callback directly on the fake handle.
   Object.assign(db, {
     transaction: async (run: (tx: Db) => Promise<unknown>) => run(db as unknown as Db),
   });
@@ -408,15 +416,23 @@ async function kitHtml(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Shared copy helpers (apostrophes escape differently per twin)
+// ---------------------------------------------------------------------------
+
 /** Hono escapes `'` as `&#39;`; Svelte renders it raw. Match either. */
 const nudgeCopy = /sign in to see who(&#39;|')s in/i;
 const membersOnlyCopy = /members.only/i;
+// The roster lists named going rows only, so its empty state may describe
+// only the absence of listed going attendees — never the absence of all
+// RSVP responses, and never a first going seat that cannot be taken.
 const neutralEmptyCopy = "No one is listed as going yet.";
 const noResponsesClaim = /no rsvps(\.| yet)/i;
 const firstGoingClaim = /rsvp to start the list|sign in to be the first/i;
 const tbdCopy = /tbd|to be (decided|announced)/i;
 const stalePageCopy = "There are no more attendees on this page.";
 
+/** The roster shell's own markup, from its testid to the section close. */
 function rosterSection(html: string, testid: string): string {
   const start = html.indexOf(`data-testid="${testid}"`);
   expect(start, `roster section ${testid}`).toBeGreaterThanOrEqual(0);
@@ -431,6 +447,7 @@ function expectNeutralEmptyRoster(html: string, testid: string) {
   expect(section).not.toMatch(firstGoingClaim);
 }
 
+/** Decode the shell's actual href and apply the production auth boundary. */
 function rosterJoinDestination(html: string, testid: string, joinPath: string) {
   const section = rosterSection(html, testid);
   const match = /href="([^"]+)"/.exec(section);
@@ -449,6 +466,7 @@ function rosterJoinDestination(html: string, testid: string, joinPath: string) {
   return url;
 }
 
+/** Query order is the renderer's choice; landed context is not. */
 function rosterJoinContext(html: string, testid: string, joinPath: string) {
   const url = rosterJoinDestination(html, testid, joinPath);
   return {
@@ -466,10 +484,12 @@ describe("honest roster: guest nudge per twin (?next= preserved)", () => {
     const res = await source.request();
     expect(res.status).toBe(200);
     const html = await res.text();
+    // The lineup count still renders; the roster is named, not hidden.
     expect(html).toContain("2 of 10 going");
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
     expect(html).toMatch(nudgeCopy);
     expect(html).toContain(`href="${guestNext}"`);
+    // Member names never leak into the guest render.
     expect(html).not.toContain(">ann<");
     expect(html).not.toContain(">bob<");
     expect(html).not.toContain(ANN_ID);
@@ -572,6 +592,10 @@ describe("honest roster: member empty page-1 state per twin; page>1 unchanged", 
 });
 
 describe("correction: a full event never invites the first going RSVP", () => {
+  // Divergent counts from the going-count/roster agreement contract: one
+  // nameless going row occupies the only seat, so the named roster and
+  // goingCount are 0 while goingOccupancy is 1 at capacity 1. The adjacent
+  // action is Join the waitlist; roster copy must not offer a going seat.
   const fullByNamelessSeat = { capacity: 1, goingCount: 0, goingOccupancy: 1 } as const;
 
   it("Hono member: waitlist action beside a neutral empty roster", async () => {
@@ -635,6 +659,7 @@ describe("correction: empty named-going roster describes listed going, not respo
       const res = await source.request(await source.memberCookie());
       expect(res.status).toBe(200);
       const html = await res.text();
+      // Proof the discriminating viewer/state input really rendered.
       if (typeof stateProof === "string") expect(html).toContain(`data-testid="${stateProof}"`);
       else expect(html).toMatch(stateProof);
       expectNeutralEmptyRoster(html, "event-roster-empty");
@@ -705,6 +730,7 @@ describe("correction: roster join links keep bounded validated return context", 
         rosterJoinContext(outsiderHtml, "event-roster-members-only", "/join"),
         `non-member ${label}`,
       ).toEqual({ archive, page });
+      // Canonical/share destinations never absorb return context.
       expect(guestHtml).toContain(`rel="canonical" href="${APP_URL}${PATH}"`);
     }
   });
@@ -776,6 +802,8 @@ describe.each([
     expect(response.status).toBe(200);
     const html = await response.text();
     const destination = rosterJoinDestination(html, testid, joinPath);
+    // Inspect the actual admitted destination, not just a parser that could
+    // silently ignore raw tracking, duplicate keys or a shortened search.
     expect([...destination.searchParams.entries()].sort()).toEqual(expectedParams);
     expect(html).toContain(`rel="canonical" href="${APP_URL}${PATH}"`);
   });
@@ -853,6 +881,8 @@ describe("honest venue: Where TBD fallback + Discord pointer per twin", () => {
 
   it("Kit: venue-less list cards stay clean (no TBD, no venue row)", async () => {
     const { renderDetail } = await buildKitDetailBundle();
+    // The Kit detail with a venue-less related event renders the related link
+    // without any location text or TBD fallback (cards stay clean).
     const store = kitStore({ location: "The lobby" });
     const model = await kitResolve(store, GUEST);
     const withRelated = {

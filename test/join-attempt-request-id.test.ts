@@ -37,6 +37,8 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: MOD_ROLE,
 };
 
+// Distinct validated Ray IDs per phase: the start request's ID must never
+// leak into the callback's row, and vice versa.
 const START_RAY = "aaaa0000bbbb1111-LHR";
 const CLIENT_FORGED = "client-controlled-request-id";
 
@@ -48,6 +50,10 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
+// In-memory Sql double for the journey's statements (same shape as
+// test/join.test.ts): the throttle bucket never fills, attempts record
+// exactly the values handed to the INSERT, verbatim — undefined stays
+// undefined so a missing null normalization cannot hide.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -128,6 +134,7 @@ async function startJoin(e: Env, query = "") {
   return { state, cookie: cookiesFrom(res) };
 }
 
+/** Callback under a known validated Ray ID, plus a forged client header. */
 function callbackAs(e: Env, path: string, cookie: string, ray: string) {
   return app.request(
     path,
@@ -136,6 +143,7 @@ function callbackAs(e: Env, path: string, cookie: string, ray: string) {
   );
 }
 
+/** The persisted row carries the callback context's ID, nothing else. */
 function expectAttemptWithRequestId(fake: Fake, res: Response, expected: Fake["attempts"][number]) {
   expect(fake.attempts).toEqual([expected]);
   expect(res.headers.get("x-request-id")).toBe(expected.requestId);
@@ -286,6 +294,10 @@ describe("denied/error join attempts record the context request ID", () => {
 
 describe("missing request-ID context still records null", () => {
   it("a join mount without the request-ID middleware records null and never fails", async () => {
+    // The bare mount registers only the join routes: nothing validates a
+    // Ray ID / ULID into the context, so there is no context ID to record.
+    // Raw caller headers (cf-ray, x-request-id) must not be fabricated into
+    // one; the row records exactly null and the recovery page still renders.
     const fake = fakeSql();
     const store = createMemorySessionStore();
     let sessionsIssued = 0;
@@ -341,6 +353,7 @@ describe("missing request-ID context still records null", () => {
       requestId: null,
       discordId: null,
     });
+    // Exactly null — an unnormalized undefined must not slip through.
     expect(fake.attempts[0]!.requestId).toBeNull();
   });
 });

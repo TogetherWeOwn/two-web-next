@@ -107,6 +107,7 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
 
   it("errors from build A plus errors from build B page once, script-wide, with no build_sha", () => {
     const tracker = new AggregateTracker(() => t0);
+    // Neither build reaches the floor alone: the budget is not split.
     expect(tracker.observe(errBatch(t0, SPIKE_MIN_ERRORS - 2, shaA))).toBeNull();
     const alert = tracker.observe(errBatch(t0 + BUCKET_MS, 2, shaB));
     expect(alert).toEqual(spikeShape({ timestamp: new Date(t0 + BUCKET_MS).toISOString() }));
@@ -128,6 +129,8 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
     expect(tracker.observe(errBatch(t0, SPIKE_MIN_ERRORS - 1, shaA))).toBeNull();
     expect(tracker.observe(okBatch(t0 + BUCKET_MS, 1, shaB))).toBeNull();
     const alert = tracker.observe(errBatch(t0 + 2 * BUCKET_MS, 1, shaA));
+    // The healthy B request is part of the counted totals, so the window
+    // is mixed even though every error came from A and A triggered.
     expect(alert).toEqual(
       spikeShape({
         requests: SPIKE_MIN_ERRORS + 1,
@@ -190,6 +193,8 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
   it("positive control: healthy traffic from another build still dilutes the script-wide rate", () => {
     const tracker = new AggregateTracker(() => t0);
     expect(tracker.observe(okBatch(t0, SPIKE_MIN_ERRORS * 4, shaB))).toBeNull();
+    // 5 errors in 25 counted requests is below the rate gate, whichever
+    // build produced which share.
     expect(tracker.observe(errBatch(t0 + BUCKET_MS, SPIKE_MIN_ERRORS, shaA))).toBeNull();
   });
 
@@ -271,6 +276,8 @@ describe("restored state: legacy buckets are unknown, new provenance round-trips
       JSON.parse(JSON.stringify({ [MAIN]: { buckets: legacyBuckets, cooldownUntil: 0 } })),
     );
     const alert = tracker.observe(errBatch(t0 + BUCKET_MS, 1, shaA));
+    // Counts survive the upgrade exactly; only the claim about which
+    // build produced them is withheld.
     expect(alert).toMatchObject({ requests: SPIKE_MIN_ERRORS, errors: SPIKE_MIN_ERRORS });
     expect(alert).not.toHaveProperty("build_sha");
   });
@@ -332,6 +339,8 @@ describe("restored state: legacy buckets are unknown, new provenance round-trips
     const buckets = snapshot[MAIN]?.buckets ?? [];
     expect(buckets.length).toBeLessThanOrEqual(40);
     expect(buckets.reduce((n, b) => n + b.requests, 0)).toBe(120);
+    // No unbounded SHA collection: stored 40-hex values are bounded by
+    // the retained bucket count, however many builds were seen.
     const stored = new Set(JSON.stringify(snapshot).match(/[0-9a-f]{40}/g) ?? []);
     expect(stored.size).toBeLessThanOrEqual(40);
   });
@@ -509,6 +518,7 @@ describe("one tail invocation merging same-script traces", () => {
     return { worker, sink, contents };
   }
 
+  // tag: undefined defaults to build A; null omits the version tag entirely.
   const fetchTrace = (
     status: number,
     opts: {

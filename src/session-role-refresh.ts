@@ -50,6 +50,10 @@ export type RoleRecheckConfig = {
   qaFixturesExempt: boolean;
 };
 
+/** The bot-credentialed lookup inputs, read from the request bindings. An
+ * absent binding reads as undefined at runtime whatever the Env type
+ * promises, so normalize to empty: the refresh treats that as incomplete
+ * config and keeps the stored bits. */
 export function roleRecheckConfigFor(env: Env): RoleRecheckConfig {
   return {
     guildId: env.DISCORD_GUILD_ID ?? "",
@@ -59,6 +63,13 @@ export function roleRecheckConfigFor(env: Env): RoleRecheckConfig {
   };
 }
 
+/**
+ * Returns the row the caller must authorize with: the stored row when no
+ * recheck is due or the lookup was inconclusive, the row with re-derived
+ * bits after a definitive answer, or null when the row stopped being live
+ * during the refresh (revoked/expired between the caller's read and the
+ * apply) — the caller then follows its existing no-session path.
+ */
 export async function refreshSessionRoles(
   store: SessionStore,
   tokenHash: string,
@@ -75,11 +86,16 @@ export async function refreshSessionRoles(
   // degrades to "not exempt" instead of failing the request before the try.
   if (config?.qaFixturesExempt && isQaFixtureId(row.userId)) return row;
   try {
+    // Incomplete derivation config cannot reproduce the login derivation:
+    // no lookup, no stamp, the stored bits stand. Inside the try (and
+    // null-safe) so even a malformed config can never fail the request.
     if (!config.guildId?.trim() || !config.botToken?.trim()) return row;
     if (!store.roleRecheckDue || !store.applyRoleRecheck) return row;
     // A Postgres get() already answered both questions in its own statement.
     const facts = sessionReadFacts(row, tokenHash);
     if (!(facts ? facts.roleRecheckDue : await store.roleRecheckDue(tokenHash))) return row;
+    // get() also admits short predecessor grace; only a current bearer has a
+    // status key. Grace reads serve the stored bits for their seconds.
     if (!(facts ? facts.statusHash : await store.statusHash(tokenHash))) return row;
     const bits = await recheckGuildRoles({
       guildId: config.guildId,
@@ -89,6 +105,12 @@ export async function refreshSessionRoles(
     });
     const applied = await store.applyRoleRecheck(tokenHash, bits);
     if (!applied) {
+      // The row rotated, expired or was revoked during the lookup — or a
+      // parallel recheck landed first — so these bits were not recorded on
+      // it: re-read once and authorize from whatever is actually live (the
+      // landed verdict, a grace row, or nothing). If even that read fails,
+      // fail closed to no session: the row read before the lookup is known
+      // to no longer be live in that form, so it must never be the fallback.
       return await store.get(tokenHash).catch(() => null);
     }
     return bits ? { ...row, member: bits.member, moderator: bits.moderator } : row;

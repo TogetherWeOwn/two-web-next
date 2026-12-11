@@ -60,6 +60,7 @@ describe("member-erasure id validation (no database)", () => {
       expect(isValidDiscordId(bad), JSON.stringify(bad)).toBe(false);
       expect(() => assertDiscordId(bad)).toThrow(InvalidMemberIdError);
     }
+    // 20 digits is the 64-bit width; 21 is truncated or fabricated.
     expect(isValidDiscordId("9".repeat(20))).toBe(true);
     expect(isValidDiscordId("9".repeat(21))).toBe(false);
     expect(isValidDiscordId(undefined)).toBe(false);
@@ -131,6 +132,7 @@ describe("erase-member CLI safety (no database)", () => {
   });
 
   it("refuses a malformed id with exit 2 before opening any connection", () => {
+    // No DATABASE_URL at all: a refusal here proves no connection was opened.
     const refused = run(["--discord-id=not-an-id"], {});
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("malformed Discord id");
@@ -312,6 +314,8 @@ describe("erase target and TLS policy (no connection)", () => {
       ssl: "verify-full",
       max: 1,
     });
+    // Bounded operator waits, like revoke-sessions: finite server-enforced
+    // statement and lock budgets on this CLI's own single connection.
     expect(options.connection).toMatchObject({ statement_timeout: 10_000, lock_timeout: 5_000 });
     expect((options!.password as () => string)()).toBe("synthetic-password");
     expect(options).not.toHaveProperty("sslmode");
@@ -374,6 +378,7 @@ describe("erase target and TLS policy (no connection)", () => {
   });
 
   it("checks the live process environment for the TLS override, not only the env argument", () => {
+    // The port is closed: if the gate is missing, the run fails with exit 1, never a live connection.
     const code = `import(${JSON.stringify(pathToFileURL(script).href)}).then((m) => m.main(["--discord-id=${MEMBER_A}"], { DATABASE_URL: "postgres://fixture@127.0.0.1:1/neondb" })).then((code) => { process.exitCode = code; });`;
     const result = spawnSync(
       process.execPath,
@@ -398,6 +403,8 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
   let echoId: number;
 
   const seedMember = async (id: string, username: string) => {
+    // Bind expiry as ISO text: the driver's Date serializer is version-sensitive,
+    // and text casts to timestamptz without touching it.
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
     await fixture.client`insert into users (id, username, member) values (${id}, ${username}, true)`;
     await fixture.client`insert into profiles (user_id, bio, games, timezone)
@@ -524,12 +531,14 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       join_attempts: 1,
       event_echo_members: 1,
     });
+    // The event itself survives: erasure removes answers, never content.
     expect(
       ((await fixture.client`select count(*)::int as n from events`) as { n: number }[])[0]!.n,
     ).toBe(1);
   });
 
   it("apply hands a freed seat to the waitlist head and advances the event's sync revision", async () => {
+    // Full event: A and B hold both seats, one waiter heads the line, another waits behind.
     await fixture.client`update events set status = 'published', capacity = 2, rsvp_open = true
       where id = ${eventId}`;
     await fixture.client`insert into rsvps (event_id, user_id, status, created_at)
@@ -556,6 +565,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
   });
 
   it("apply promotes nobody when the erased answer never held a seat", async () => {
+    // A seat is open, but A's maybe never held it: erasure refills only the seats it frees.
     await fixture.client`update events set status = 'published', capacity = 2, rsvp_open = true
       where id = ${eventId}`;
     await fixture.client`update rsvps set status = 'maybe' where user_id = ${MEMBER_A}`;

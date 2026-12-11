@@ -93,6 +93,10 @@ const withRunId = <T extends object>(args: T, runId: string): T => ({ ...args, r
 type SmokeArgs = Parameters<typeof runBotSmoke>[1];
 type DrillArgs = Parameters<typeof runInternalActionDrill>[1];
 
+// ---------------------------------------------------------------------------
+// Counting fixtures
+// ---------------------------------------------------------------------------
+
 function countingSmokeClient() {
   const calls: string[] = [];
   const announcementKeys: string[] = [];
@@ -160,6 +164,10 @@ function countingDrillBot() {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Probe determinism: the same run identity replays the same carriers/bytes
+// ---------------------------------------------------------------------------
+
 describe("smoke repeat with the same run identity reuses carriers and bytes", () => {
   it("two applies of the same plan share announcement/event carriers and payload bytes", async () => {
     const first = countingSmokeClient();
@@ -169,12 +177,15 @@ describe("smoke repeat with the same run identity reuses carriers and bytes", ()
     const two = await runBotSmoke(second, args, FIXED_NOW);
     expect(one.ok).toBe(true);
     expect(two.ok).toBe(true);
+    // Within each run the retry already reuses its key; across runs the same
+    // identity must replay the same key, not mint a fresh one.
     expect(first.announcementKeys).toHaveLength(2);
     expect(second.announcementKeys).toHaveLength(2);
     expect(first.announcementKeys[0]).toBe(first.announcementKeys[1]);
     expect(second.announcementKeys[0]).toBe(first.announcementKeys[0]);
     expect(second.announcementKeys[1]).toBe(first.announcementKeys[0]);
     expect(first.announcementKeys[0]).toMatch(UUID_RE);
+    // Event carrier and payload bytes are stable too.
     expect(first.eventKeys).toHaveLength(1);
     expect(second.eventKeys).toEqual(first.eventKeys);
     expect(first.eventKeys[0]).toMatch(UUID_RE);
@@ -199,6 +210,8 @@ describe("smoke repeat with the same run identity reuses carriers and bytes", ()
       FIXED_NOW,
     );
     expect(report.ok).toBe(true);
+    // role.assign takes no key: the first call is the bare assignment, and the
+    // announcement/event carriers below are the only minted keys.
     expect(client.calls[0]).toBe("role.assign");
     expect(client.announcementKeys).toHaveLength(2);
     expect(client.eventKeys).toHaveLength(1);
@@ -239,6 +252,7 @@ describe("smoke partial-failure resume replays the announcement carrier", () => 
       ): Promise<AnnouncementResult> => {
         seenKeys.push(key);
         seenBodies.push(a.body);
+        // A stable carrier replays the original message instead of posting twice.
         const firstIndex = seenKeys.indexOf(key);
         const replayed = firstIndex !== seenKeys.length - 1;
         return {
@@ -261,6 +275,7 @@ describe("smoke partial-failure resume replays the announcement carrier", () => 
     const bodiesAfterFirst = [...seenBodies];
     const two = await runBotSmoke(flaky, args, FIXED_NOW);
     expect(two.ok).toBe(true);
+    // The resume posts nothing new: the same announcement key and bytes.
     expect(seenKeys.slice(keysAfterFirst.length)).toEqual(keysAfterFirst);
     expect(seenBodies.slice(bodiesAfterFirst.length)).toEqual(bodiesAfterFirst);
   });
@@ -371,6 +386,10 @@ describe("global producer semantics stay untouched", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Probe redaction: raw transport text never reaches the report
+// ---------------------------------------------------------------------------
+
 describe("probe reports redact raw exception text", () => {
   const MARKER = "fixture-marker-raw-text";
 
@@ -404,6 +423,10 @@ describe("probe reports redact raw exception text", () => {
     expect(JSON.stringify(report)).not.toContain(MARKER);
   });
 });
+
+// ---------------------------------------------------------------------------
+// CLI preview/apply (subprocess, synthetic configuration only)
+// ---------------------------------------------------------------------------
 
 const SECRET = "fixture-only-secret-value";
 const CLOSED_LOOPBACK_BOT = "http://127.0.0.1:1";
@@ -456,6 +479,8 @@ const DRILL_VALID = [
   `--channel-key=${VALID_DRILL.channelKey}`,
 ];
 
+// A preview succeeds without secrets and names the plan plus the explicit
+// apply next action; it never carries executed proof.
 function expectPreview(r: { code: number; out: string }): void {
   expect(r.code).toBe(0);
   expect(r.out).toMatch(/plan|preview/i);
@@ -655,6 +680,10 @@ describe("invalid inputs fail before network, queue or credentials", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Versioned JSON plan/report with stable IDs, static codes, safe next actions
+// ---------------------------------------------------------------------------
+
 type JsonCheck = { id: string; label: string; ok?: boolean; detail?: string };
 type JsonDoc = {
   version: number;
@@ -741,6 +770,7 @@ describe("versioned JSON plan and report", () => {
     expect(doc.errorCode).toMatch(CODE_RE);
     expectStableChecks(doc, 6);
     expect(JSON.stringify(doc)).not.toContain(SECRET);
+    // The same failed apply repeats the same static code.
     const again = parseJsonStdout(runCli(SMOKE, [...SMOKE_VALID, "--apply", "--json"]));
     expect(again.errorCode).toBe(doc.errorCode);
   });
@@ -763,6 +793,10 @@ describe("versioned JSON plan and report", () => {
     expect(runCli(SMOKE, [...SMOKE_VALID, "--run-id=has space", "--json"]).code).toBe(2);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Generated event-key stability across previews with the same run identity
+// ---------------------------------------------------------------------------
 
 describe("a generated event key is stable for the same run identity", () => {
   it("two previews with the same run identity plan the same generated key", () => {
@@ -796,6 +830,10 @@ describe("a generated event key is stable for the same run identity", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Preserved transport contracts and authorized-caller wiring
+// ---------------------------------------------------------------------------
+
 describe("preserved contracts that must keep holding", () => {
   it("the signed transport never follows redirects", () => {
     const transport = readFileSync("src/bot/client-transport.ts", "utf8");
@@ -803,6 +841,10 @@ describe("preserved contracts that must keep holding", () => {
     expect(transport).toContain("not followed");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Canonical short staging procedure
+// ---------------------------------------------------------------------------
 
 describe("canonical staging procedure", () => {
   it("one short doc explains preview, apply, repeat runs and the live-proof boundary", () => {

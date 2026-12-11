@@ -410,6 +410,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
   const actor = { id: MODERATOR.userId, username: MODERATOR.username };
 
   beforeAll(async () => {
+    // The lock-wait proof needs a writer, publisher and independent observer.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 3 });
     db = fixture.db;
     cookie = await cookieFor(store, MODERATOR);
@@ -427,6 +428,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       liveEnv(),
     );
   const get = (path: string) => app().request(path, { headers: { cookie } }, liveEnv());
+  // The saved_baseline the guarded edit GET renders right now.
   const tokenFor = async (path: string): Promise<string> => {
     const res = await get(path);
     expect(res.status).toBe(200);
@@ -584,6 +586,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       expect(
         (await auditDescriptions(db)).filter((d) => d.startsWith("published event")).length,
       ).toBe(1);
+      // The replay carries the now-stale stamp: it is refused, never double-published.
       const replay = await post(`/events/${row.eventKey}/publish`, form);
       expect(replay.status).toBe(303);
       expect(replay.headers.get("location")).toBe(
@@ -592,6 +595,8 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       expect(
         (await auditDescriptions(db)).filter((d) => d.startsWith("published event")).length,
       ).toBe(1);
+      // Only drafts publish: even a fresh stamp on the now-published row is a
+      // status refusal back to the review view, not an idempotent success.
       const fresh = await post(`/events/${row.eventKey}/publish`, {
         review: "1",
         reviewed_updated_at: stamp(after),
@@ -682,6 +687,8 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       ).resolves.toMatchObject({ row: { status: "cancelled" } });
     });
 
+    // Date is frozen (fake timers, Date only) at or before the stored updatedAt,
+    // modelling a skewed worker clock: a save must still advance the stamp.
     async function withFrozenClock<T>(at: Date, run: () => Promise<T>): Promise<T> {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
@@ -726,6 +733,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
           expect(stored.updatedAt.getTime()).toBe(second.updatedAt.getTime());
           expect(stored.title).toBe("Saved twice");
 
+          // The pre-save review stamp no longer matches: publication is refused untouched.
           const before = await reload(row.eventKey);
           const auditsBefore = await auditDescriptions(db);
           await expect(
@@ -803,6 +811,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
           () => "published",
           (err: unknown) => (err instanceof ValidationError ? Object.keys(err.fields) : err),
         );
+        // Wait until the publisher is blocked on the row lock before committing.
         for (let i = 0; i < 100 && !observed; i++) {
           const waiting = await db.execute(
             sql`select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database() and ${writerPid} = any(pg_blocking_pids(pid))`,
@@ -1514,6 +1523,9 @@ describe("admin guard denials (memory store, no DB)", () => {
       const res = await adminApp(store).request(path, { method, headers: { cookie } }, env);
       expect(res.status, `${method} ${path}`).toBe(403);
       const text = await res.text();
+      // POST harness paths matching the shared 403 helper's machine-only
+      // event-write shapes keep the JSON envelope; every other admin path
+      // negotiates to the branded page (as production always does).
       if (method === "POST" && (path === "/events" || path.endsWith("/publish"))) {
         expect(JSON.parse(text), `${method} ${path}`).toMatchObject({ error: "forbidden" });
       } else {

@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 
+// Model the generated local build's constant at module and request call sites;
+// it is never read from a runtime binding or request header.
 let app: typeof import("../src/index").default;
 let clock: typeof import("../src/render-clock");
 let archive: typeof import("../src/kit-past-events");

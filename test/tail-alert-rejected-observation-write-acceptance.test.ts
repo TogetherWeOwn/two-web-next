@@ -53,6 +53,10 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
+// Cloning fake DO storage with scriptable put outcomes. Directives are
+// consumed in put order: "reject" fails that put without touching the
+// store; a deferred holds that put in flight until the test settles it
+// (resolving lets the write land, rejecting makes it a late failure).
 function fakeState() {
   const store = new Map<string, unknown>();
   type Directive = { kind: "reject" } | { kind: "hold"; gate: Deferred<undefined> };
@@ -88,6 +92,7 @@ function fakeState() {
       directives.push({ kind: "hold", gate });
       return gate;
     },
+    // Resolves once put number n (1-based, across the whole test) starts.
     putStarted: (n: number) => {
       if (putCalls >= n) return Promise.resolve();
       let waiter = putWaiters.get(n);
@@ -112,6 +117,10 @@ function post(aggregator: AlertAggregator, path: string, body: unknown) {
   );
 }
 
+// A rejected observation write must surface as a failure the caller can
+// fall back from: a thrown error or a non-ok response. An ok response
+// (with or without an alert) would be a false success: the caller would
+// neither retry locally nor learn the state was never persisted.
 async function expectObservationFailure(run: () => Promise<Response>) {
   let response: Response | undefined;
   let threw = false;
@@ -178,13 +187,20 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
   it("seed below threshold, reject the threshold-crossing put, and the same instance still alerts after recovery", async () => {
     const fake = fakeState();
     const aggregator = new AlertAggregator(fake.state as never);
+    // Below-threshold errors are persisted successfully first.
     expect(await observe(aggregator, batch(SPIKE_MIN_ERRORS - 2, t0))).toBeNull();
     const persistedBefore = fake.persisted("scripts");
 
     fake.rejectNextPut();
     await expectObservationFailure(() => post(aggregator, "/observe", batch(2, t0 + 30_000)));
+    // Nothing was published: the persisted snapshot is byte-identical.
     expect(fake.persisted("scripts")).toEqual(persistedBefore);
 
+    // After storage recovers, the SAME instance must admit the qualifying
+    // observation without waiting for a stranded pending marker to age
+    // out. The rejected batch was never published, so resubmitting it
+    // counts it exactly once: the alert reports the seeded errors plus
+    // this batch, not the rejected attempt on top.
     const alert = await observe(aggregator, batch(2, t0 + 60_000));
     expect(alert).toMatchObject({
       event: "error.spike",
@@ -203,6 +219,9 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
     fake.rejectNextPut();
     await expectObservationFailure(() => post(aggregator, "/observe", batch(1, t0 + 30_000)));
 
+    // A fresh instance over the persisted store would now be one error
+    // short of the gate; the same instance must answer identically. If
+    // the rejected count lingered in memory, this batch would cross.
     expect(await observe(aggregator, batch(1, t0 + 60_000))).toBeNull();
     const alert = await observe(aggregator, batch(1, t0 + 90_000));
     expect(alert).toMatchObject({
@@ -219,6 +238,10 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
     fake.rejectNextPut();
     await expectObservationFailure(() => post(aggregator, "/observe", batch(2, t0 + 30_000)));
 
+    // The persisted state is healthy: a restarted instance admits the
+    // qualifying batch. Any same-instance suppression after recovery
+    // therefore belongs to state retained in memory past the rejected
+    // write, not to the stored snapshot or the batch shape.
     const restarted = new AlertAggregator(fake.state as never);
     const alert = await observe(restarted, batch(2, t0 + 60_000));
     expect(alert).toMatchObject({ event: "error.spike", errors: SPIKE_MIN_ERRORS });
@@ -227,8 +250,17 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
   it("a late-rejected concurrent put does not replace a successful newer update", async () => {
     const fake = fakeState();
     const aggregator = new AlertAggregator(fake.state as never);
+    // Seed one error short of the gate (put #1).
     expect(await observe(aggregator, batch(SPIKE_MIN_ERRORS - 1, t0))).toBeNull();
 
+    // Observation A (traffic only, no new errors) starts; its put (#2) is
+    // held in flight. Observation B, which crosses the threshold, starts
+    // while A is held. Two interleavings are legitimate and both must
+    // end with B published and A rejected: B may complete and return its
+    // alert before A's put rejects late, or the aggregator may serialize
+    // B behind A so B runs only after A settles. This test pins the
+    // outcome, not the interleaving: it gives B a brief chance to reach
+    // its put (#3) while A is held, and only then rejects A.
     const gateA = fake.holdNextPut();
     const aRun: Promise<Response> = post(aggregator, "/observe", batch(0, t0 + 30_000, 1)).then(
       (response) => response,
@@ -256,7 +288,12 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
     if (!bReachedPut) await readB();
     expect(bAlert).toMatchObject({ event: "error.spike", errors: SPIKE_MIN_ERRORS });
 
+    // B's published pending attempt must survive A's late failure: a
+    // stale rollback to A's pre-write state would clear it and let the
+    // next burst page a duplicate.
     expect(await observe(aggregator, batch(1, t0 + 90_000))).toBeNull();
+    // B still settles by its own attempt identity, and a delivered B
+    // arms the cooldown exactly as a normal successful admission does.
     await spikeResult(aggregator, true, bAttemptId);
     const afterCooldown = t0 + 60_000 + SPIKE_COOLDOWN_MS + 30_000;
     const again = await observe(aggregator, batch(SPIKE_MIN_ERRORS, afterCooldown));
@@ -275,14 +312,20 @@ describe("rejected spike observation writes preserve alert eligibility", () => {
       requests: SPIKE_MIN_ERRORS,
       errors: SPIKE_MIN_ERRORS,
     });
+    // The admitted attempt suppresses a duplicate while it is pending.
     expect(await observe(revived, batch(1, t0 + 60_000))).toBeNull();
 
+    // A failed delivery does not consume the cooldown: the next burst
+    // reattempts under a new attempt identity.
     await spikeResult(revived, false, alert?.attemptId);
     const reattempt = await observe(revived, batch(1, t0 + 90_000));
     expect(reattempt).toMatchObject({ event: "error.spike" });
     expect(reattempt?.attemptId).toEqual(expect.any(String));
     expect(reattempt?.attemptId).not.toBe(alert?.attemptId);
 
+    // Attempt fencing: the first attempt's stale delivered result must
+    // not settle the reattempt. Settling the reattempt as failed then
+    // still reattempts, which a wrongly armed cooldown would prevent.
     await spikeResult(revived, true, alert?.attemptId);
     await spikeResult(revived, false, reattempt?.attemptId);
     expect(await observe(revived, batch(1, t0 + 120_000))).toMatchObject({
@@ -295,6 +338,7 @@ describe("rejected health observation writes preserve alert eligibility", () => 
   it("seed a red window, reject the admission put, and the same instance still pages after recovery", async () => {
     const fake = fakeState();
     const aggregator = new AlertAggregator(fake.state as never);
+    // First red run opens (and persists) the down window.
     expect(await health(aggregator, false, t0)).toBeNull();
     const persistedBefore = fake.persisted("health");
 
@@ -304,10 +348,14 @@ describe("rejected health observation writes preserve alert eligibility", () => 
     );
     expect(fake.persisted("health")).toEqual(persistedBefore);
 
+    // After recovery the same instance pages immediately, with the down
+    // window still measured from the persisted first red run.
     const page = await health(aggregator, false, t0 + 122_000);
     expect(page).toMatchObject({ downMs: 122_000 });
     expect(page?.attemptId).toEqual(expect.any(String));
 
+    // Delivered-only cooldown and fencing still hold for the recovered
+    // admission: a failed delivery re-pages, a delivered one cools down.
     await healthResult(aggregator, false, page?.attemptId);
     const reattempt = await health(aggregator, false, t0 + 182_000);
     expect(reattempt).toMatchObject({ downMs: 182_000 });
@@ -327,6 +375,8 @@ describe("rejected health observation writes preserve alert eligibility", () => 
     await expectObservationFailure(() => post(aggregator, "/health", { ok: false, at: t0 }));
     expect(fake.persisted("health")).toBeUndefined();
 
+    // The window opens at the first persisted red run, so the page is
+    // due strictly over two minutes after t0 + 60s, measured from there.
     expect(await health(aggregator, false, t0 + 60_000)).toBeNull();
     expect(await health(aggregator, false, t0 + 180_000)).toBeNull();
     expect(await health(aggregator, false, t0 + 181_000)).toMatchObject({
@@ -342,12 +392,19 @@ describe("rejected health observation writes preserve alert eligibility", () => 
     expect(page).toMatchObject({ downMs: 121_000 });
     const persistedBefore = fake.persisted("health");
 
+    // A healthy probe whose write is rejected must leave both the
+    // persisted and the effective in-memory state untouched: the outage
+    // window and the outstanding attempt survive it.
     fake.rejectNextPut();
     await expectObservationFailure(() =>
       post(aggregator, "/health", { ok: true, at: t0 + 180_000 }),
     );
     expect(fake.persisted("health")).toEqual(persistedBefore);
 
+    // Settling the original attempt as failed re-pages on the next red
+    // run, still measured from the original first red observation. Had
+    // the rejected healthy write taken effect in memory, the window
+    // would restart here and no page would be due.
     await healthResult(aggregator, false, page?.attemptId);
     expect(await health(aggregator, false, t0 + 240_000)).toMatchObject({
       downMs: 240_000,
@@ -379,8 +436,11 @@ describe("rejected health observation writes preserve alert eligibility", () => 
     const page = await health(revived, false, t0 + 121_000);
     expect(page).toMatchObject({ downMs: 121_000 });
     expect(page?.attemptId).toEqual(expect.any(String));
+    // No duplicate page while the attempt is pending.
     expect(await health(revived, false, t0 + 181_000)).toBeNull();
 
+    // A healthy run clears the window: a later blip starts over and is
+    // not due until it has itself been red for over two minutes.
     expect(await health(revived, true, t0 + 240_000)).toBeNull();
     expect(await health(revived, false, t0 + 300_000)).toBeNull();
     expect(await health(revived, false, t0 + 421_000)).toMatchObject({

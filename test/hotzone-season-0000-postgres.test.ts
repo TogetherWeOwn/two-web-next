@@ -113,11 +113,14 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
       discordId: null,
       createdAt: first,
     });
+    // The true window [0000-01-01, 0001-01-01) excludes the year-1 rows, and
+    // so does the clamped empty range: both read empty without throwing.
     const zero = windowOf("0000");
     const joinsZero = await loadJoinsGrid(db, zero);
     expect(joinsZero.total).toBe(0);
     expect(joinsZero.eventCount).toBe(0);
     await expect(loadMemberRanking(db, zero, null)).resolves.toEqual([]);
+    // The neighboring bindable window still counts the same rows.
     const one = windowOf("0001");
     const joinsOne = await loadJoinsGrid(db, one);
     expect(joinsOne.total).toBe(1);

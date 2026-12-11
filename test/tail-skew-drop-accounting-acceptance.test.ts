@@ -69,10 +69,14 @@ const crash = (at: number, crashes = 1, script = MAIN): TraceBatch => ({
   crashes,
 });
 
+// --- log-line matching (semantic, not exact strings) ---
+
 const isSkewDropLine = (line: string) => /skew/i.test(line) && /drop/i.test(line);
 const isSkewLine = (line: string) => /skew/i.test(line);
 const isMalformedLine = (line: string) => /malformed|invalid/i.test(line) && !/skew/i.test(line);
 
+// Does this line report `n` as a dropped/skew/count figure? JSON lines
+// are read by field name; plain-text lines by the number itself.
 function reportsCount(line: string, n: number): boolean {
   try {
     const parsed: unknown = JSON.parse(line);
@@ -87,7 +91,9 @@ function reportsCount(line: string, n: number): boolean {
       walk(parsed, "");
       if (hits.length > 0) return hits.includes(n);
     }
-  } catch {}
+  } catch {
+    // Not JSON: fall through to the text check.
+  }
   return new RegExp(`\\b${n}\\b`).test(line);
 }
 
@@ -106,6 +112,8 @@ function captureConsole() {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+// --- tail-path fixture: local-fallback worker on a mutable wall clock ---
 
 function workerFixture() {
   let now = t0;
@@ -207,11 +215,14 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
 
+    // Drop semantics unchanged: no page, prior counts intact.
     expect(f.contents()).toHaveLength(0);
     expect(f.storedCrashes()).toBe(SPIKE_MIN_CRASHES - 1);
+    // Exactly one accounting line for the invocation, reporting 3.
     const lines = f.skewDropLines();
     expect(lines).toHaveLength(1);
     expect(reportsCount(lines[0]!, 3)).toBe(true);
+    // The accounting carries no trace payload data.
     expect(lines[0]).not.toMatch(/never-send|example\.test|private-queue/);
   });
 
@@ -227,6 +238,8 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
 
+    // The on-time crash is the fifth and pages with exact real counts:
+    // the skewed crash and skewed request contribute nothing.
     expect(f.contents()).toHaveLength(1);
     expect(f.contents()[0]).toMatchObject({
       event: "error.spike",
@@ -257,6 +270,8 @@ describe("tail path: future-skew drops are counted in one accounting line per in
   it("does not account a future-stamped trace from an untracked script as a skew drop", async () => {
     const f = workerFixture();
     await f.worker.tail([{ ...crashTrace(t0 + DAY_MS), scriptName: "some-other-worker" }], env);
+    // Untracked scripts never become batches, skewed or not: no
+    // positive drop count may be reported for them.
     for (const line of f.skewDropLines()) expect(reportsCount(line, 0)).toBe(true);
     expect(f.contents()).toHaveLength(0);
   });
@@ -268,6 +283,7 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
     f.setNow(t0 + 60_000);
+    // Stamped a minute ago, arriving now: late, not skewed.
     await f.worker.tail([crashTrace(t0)], env);
 
     expect(f.contents()).toHaveLength(1);
@@ -304,6 +320,7 @@ describe("aggregator /observe: the dead-batch 400 distinguishes skew from malfor
     const fresh = f.logLines.slice(loggedBefore);
     expect(fresh.filter(isSkewLine).length).toBeGreaterThanOrEqual(1);
     expect(fresh.join("\n")).not.toContain(MARKER);
+    // Nothing landed and the window survives: the next on-time crash pages.
     expect(f.storedCrashes()).toBe(SPIKE_MIN_CRASHES - 1);
     const page = await f.observe(crash(now + 1_000));
     expect(page.status).toBe(200);

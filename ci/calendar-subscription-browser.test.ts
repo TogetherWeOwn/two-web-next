@@ -94,6 +94,8 @@ async function open(
         };
       },
     });
+    // A denied browser API must not turn an unconfirmed legacy fallback into
+    // success. The real selectable URL is the fallback, not a permission grant.
     document.execCommand = () => false;
   }, mode);
   await context.route("**/*", async (route) => {
@@ -141,6 +143,7 @@ async function open(
 }
 
 async function revealHelp(page: Page) {
+  // Native details remains usable without JS. Do not inject/open it via script.
   for (const details of await page.locator("details").all()) {
     if (!/subscrib|calendar|feed/i.test((await details.textContent()) ?? "")) continue;
     if ((await details.getAttribute("open")) === null) {

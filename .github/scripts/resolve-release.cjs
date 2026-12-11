@@ -7,15 +7,27 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 
+// Tags look like `<TAG_PREFIX>v<version>`. The prefix is empty for a single-product repository and
+// names the package in a monorepo (for example `core-api-`), so each package has its own train.
 const TAG_PREFIX = "";
 const PRODUCT_NAME = "TWO web";
+// How a version is written. Keep whatever the repository's existing tags use.
+//   semver    stable vX.Y.Z (newest stable plus one patch), nightly vX.Y.Z-nightly.YYYYMMDD.RUN,
+//             preview vX.Y.Z-preview.YYYYMMDD.RUN
+//   calver    stable vYYYY.MMDD.N (N counts that day's stable releases from 0), nightly
+//             vYYYY.MMDD.N-nightly.RUN, preview vYYYY.MMDD.N-preview.YYYYMMDD.RUN
 const VERSION_SCHEME = "calver-yyyy.mmdd.n";
+// How the version is written into package files. `semver` keeps the tag's version, except that a
+// calver month below 10 drops its leading zero there (2026.0105.0 becomes 2026.105.0), because
+// semver forbids leading zeros. `pep440` writes the nightly as X.Y.Z.devNNNN, because PyPI rejects
+// `-nightly.` and the number must be an integer.
 const VERSION_STYLE = "semver";
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const PREFIX = escapeRegExp(TAG_PREFIX);
 const CORE = VERSION_SCHEME === "calver-yyyy.mmdd.n" ? "(\\d{4})\\.(\\d{4})\\.(\\d+)" : "(\\d+)\\.(\\d+)\\.(\\d+)";
 const STABLE_TAG = new RegExp(`^${PREFIX}v${CORE}$`);
+// The numbers after the version core that order builds of one channel.
 const PRERELEASE_TAG = (channel) =>
   VERSION_SCHEME === "calver-yyyy.mmdd.n" && channel === "nightly"
     ? new RegExp(`^${PREFIX}v${CORE}-nightly\\.(\\d+)$`)
@@ -40,6 +52,8 @@ const stableVersions = (tags) =>
     .map((match) => match.slice(1, 4).map(Number))
     .sort(compareNumbers);
 
+// The next stable version for a build made on `date` (YYYYMMDD). semver: the newest stable tag
+// plus one patch, or 0.0.1. calver: that day's next free counter.
 function resolveBaseVersion(tags, date) {
   if (VERSION_SCHEME === "calver-yyyy.mmdd.n") {
     if (!/^\d{8}$/.test(date ?? "")) throw new Error("calver needs the build date as YYYYMMDD.");
@@ -52,6 +66,7 @@ function resolveBaseVersion(tags, date) {
   return `${major}.${minor}.${patch + 1}`;
 }
 
+// semver forbids leading zeros, so package files get 2026.105.0 for the tag v2026.0105.0.
 const packageCore = (version) =>
   version.replace(/^(\d+)\.(\d+)\.(\d+)/, (_, a, b, c) => `${Number(a)}.${Number(b)}.${Number(c)}`);
 
@@ -75,6 +90,9 @@ function resolveReleaseMetadata({ baseVersion, channel, date, runNumber, sha }) 
   };
 }
 
+// A stable release. From a pushed tag (a hotfix, or a maintainer's manual release) the tag is the
+// version. Otherwise `version` is what the latest nightly previewed: semver ships it as is; calver
+// keeps its day and takes that day's next free counter, so a second stable that day bumps N.
 function resolveStableMetadata(tags, { version, fromTag }) {
   const raw = version.replace(/^v/, "");
   if (!/^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/.test(raw)) {
@@ -97,6 +115,8 @@ function resolveStableMetadata(tags, { version, fromTag }) {
   };
 }
 
+// The tag release notes diff against: the last stable for stable, the last build of the same
+// channel otherwise.
 function resolvePreviousTag(tags, channel, currentTag) {
   const candidates = tags.filter((tag) => tag !== currentTag);
   if (channel === "stable") {
@@ -112,6 +132,8 @@ function resolvePreviousTag(tags, channel, currentTag) {
     return older.at(-1)?.[0] ?? "";
   }
   const pattern = PRERELEASE_TAG(channel);
+  // semver builds sort by date and run; calver nightlies by day and run (the counter can move
+  // within a day when a stable release takes it).
   const order = (parts) =>
     VERSION_SCHEME === "calver-yyyy.mmdd.n" && channel === "nightly"
       ? [parts[0], parts[1], parts[3]]

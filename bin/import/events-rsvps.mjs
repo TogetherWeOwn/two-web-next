@@ -46,9 +46,16 @@ const timestampColumns = new Set([
   "updated_at",
 ]);
 
+// The single flag reference for this tool: --help prints it to stdout,
+// usage errors print it to stderr. Connection URLs are env-only, never argv.
 export const EVENTS_RSVPS_USAGE =
   "Usage: node bin/import/events-rsvps.mjs [--dry-run | --apply] [--help]. Connection URLs come only from LEGACY_DATABASE_URL and DATABASE_URL.";
 
+// Usage errors ("invoked wrong", nothing ran) are a distinct class from import
+// failures ("ran and failed", exit 1): a flag typo must print the usage line,
+// never the import-failure prose. Exit 2 is shared with reportExitCode ("ran,
+// unresolved references"); the two differ by output: a usage error prints only
+// the usage line to stderr and no JSON report to stdout (docs/import-events-rsvps.md).
 export class EventsRsvpsUsageError extends Error {
   constructor() {
     super(EVENTS_RSVPS_USAGE);
@@ -63,6 +70,7 @@ export function parseArgs(args) {
   throw new EventsRsvpsUsageError();
 }
 
+// A numeric sort is not enough: legacy parents can have higher IDs than children.
 export function parentFirst(events) {
   const byId = new Map(events.map((event) => [String(event.id), event]));
   if (
@@ -123,6 +131,7 @@ function equalRows(existing, incoming, columns) {
     const a = existing[column],
       b = incoming[column];
     if (a === null || b === null) return a === b;
+    // Timestamp projections are UTC text with all six PostgreSQL fractional digits.
     if (timestampColumns.has(column) || column === "recurrence_ends_on") return a === b;
     return String(a) === String(b);
   });
@@ -134,6 +143,7 @@ async function upsert(sql, table, columns, keys, row) {
     .map((column) => sql`${sql(column)} = excluded.${sql(column)}`);
   const sets = assignments.reduce((a, b) => sql`${a}, ${b}`);
   const conflict = keys.map((key) => sql(key)).reduce((a, b) => sql`${a}, ${b}`);
+  // Force text parameters: the driver's timestamp serializer also truncates string inputs via Date.
   const values = { ...row };
   for (const column of columns) {
     if (timestampColumns.has(column)) values[column] = sql`${row[column]}::text::timestamptz`;
@@ -175,6 +185,8 @@ class TargetSeparationError extends Error {
   }
 }
 
+// This is only an early refusal. DNS/proxy aliases and role/search_path defaults
+// are checked on the live transactions below, not inferred from hostnames.
 export function assertSeparateUrls(legacyUrl, targetUrl) {
   const endpoint = (raw) => {
     const url = new URL(raw);
@@ -202,6 +214,8 @@ async function resolvedTables(sql) {
     from (values ('events'), ('rsvps'), ('users')) as names(name)
     left join pg_catalog.pg_class c on c.oid = pg_catalog.to_regclass(names.name)
   `;
+  // Views, foreign tables and inheritance may route writes into another schema.
+  // Only ordinary, non-inherited tables have the identity this importer proves.
   if (
     rows.length !== 3 ||
     rows.some(
@@ -218,6 +232,9 @@ async function resolvedTables(sql) {
 }
 
 async function resolvedAllocators(sql) {
+  // Enumerate every live column: source allocators can hide outside id, and
+  // omitted destination columns execute their defaults even on ON CONFLICT.
+  // JSON arrays remain decoded when the CLI client disables catalog type fetching.
   const rows = await sql`
     select names.name, a.attname as column_name, a.attidentity as identity_kind,
       a.attgenerated as generated_kind, t.typtype = 'd' as domain_type,
@@ -277,13 +294,21 @@ async function resolvedAllocators(sql) {
 }
 
 function assertProvenDefault(row, requireAllocator = false) {
+  // Domains (including nested domains) may inherit executable pg_type defaults
+  // without a pg_attrdef row. Their defaults/dependencies are outside this proof;
+  // never interpret a domain's missing column default as non-allocating.
   if (row.domain_type) throw new TargetSeparationError();
+  // Pinned builtins have no pg_depend entry; custom functions do, even when
+  // pg_get_expr prints unqualified builtin-looking text. Text-to-regclass
+  // nextval has no sequence dependency and must never pass as a proven allocator.
   const direct =
     row.identity_kind === "" &&
     row.default_sequence_ids.length === 1 &&
     /^(?:pg_catalog\.)?nextval\('(?:[^']|'')+'::regclass\)$/.test(row.default_expression ?? "");
   const identity =
     row.identity_kind !== "" && row.default_expression === null && row.owned_sequence !== null;
+  // Permit simple catalog literals and builtin transaction time, including shared
+  // users' timestamp defaults. Do not evaluate expressions to prove them.
   const constant =
     row.identity_kind === "" &&
     row.default_sequence_ids.length === 0 &&
@@ -308,7 +333,12 @@ function assertProvenDefault(row, requireAllocator = false) {
 async function assertSeparateAllocators(source, destination) {
   const sourceAllocators = await resolvedAllocators(source);
   const targetAllocators = await resolvedAllocators(destination);
+  // Protect all source allocation expressions, not just statically recorded OIDs:
+  // an unowned external late-bound nextval otherwise disappears from this set.
   for (const row of sourceAllocators) assertProvenDefault(row);
+  // Protect writable source schemas and every source-owned/referenced allocator,
+  // including users, but not unrelated sequences beside a shared users table.
+  // Sequence writes survive transaction rollback.
   const sourceIds = new Set(
     sourceAllocators.flatMap((row) => [
       ...(row.name === "users" ? [] : row.schema_sequence_ids),
@@ -319,7 +349,7 @@ async function assertSeparateAllocators(source, destination) {
   );
   for (const row of targetAllocators.filter((row) => row.name !== "users")) {
     const supplied = row.name === "events" ? eventColumns : rsvpColumns;
-    if (supplied.includes(row.column_name)) continue;
+    if (supplied.includes(row.column_name)) continue; // INSERT supplies even nulls; these defaults do not run.
     assertProvenDefault(row, row.column_name === "id");
     if (
       [
@@ -338,6 +368,9 @@ export async function assertSeparateTargets(source, destination) {
     if (source === destination) throw new TargetSeparationError();
     const sourceTables = await resolvedTables(source);
     const targetTables = await resolvedTables(destination);
+    // Reuse content-funnel's database-local, transaction-scoped lock probe. It
+    // works with read-only roles and transaction pools without privileged IDs.
+    // OIDs alone are not identities across independent, same-named databases.
     const key = randomBytes(8).readBigInt64BE().toString();
     const [held] =
       await source`select pg_catalog.pg_try_advisory_xact_lock(${key}::bigint) as acquired`;
@@ -346,6 +379,9 @@ export async function assertSeparateTargets(source, destination) {
       await destination`select pg_catalog.pg_try_advisory_xact_lock(${key}::bigint) as acquired`;
     if (probe?.acquired === true) return;
     if (probe?.acquired !== false) throw new TargetSeparationError();
+    // Compare resolved tables, not current_schema(): a different leading schema
+    // can still fall back to the source. Shared read-only users are safe; neither
+    // writable target table may overlap any source table in this lock domain.
     const sourceIds = new Set(sourceTables.map((row) => row.relation_id));
     if (targetTables.some((row) => row.name !== "users" && sourceIds.has(row.relation_id))) {
       throw new TargetSeparationError();
@@ -360,6 +396,7 @@ const counts = () => ({ read: 0, inserted: 0, updated: 0, unchanged: 0, orphaned
 
 export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) {
   if (legacy === target) throw new TargetSeparationError();
+  // Laravel bookkeeping timestamps have no zone; their documented meaning is UTC.
   return legacy.begin("isolation level repeatable read read only", async (source) => {
     return target.begin(
       `isolation level repeatable read ${dryRun ? "read only" : "read write"}`,
@@ -392,6 +429,7 @@ export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) 
           agent_grant_id, proof_marker, agent_version
         from events order by id
       `;
+        // Grants are deliberately not migrated. Even a deleted grant can leave proof/version attribution.
         const unsupported = events.filter(
           (event) =>
             event.agent_grant_id !== null ||
@@ -410,6 +448,9 @@ export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) 
           await source`select id::text, discord_id from users where id in (select created_by from events)`;
         const ordered = parentFirst(events);
         for (const event of ordered) validateEvent(event);
+        // Only the table-owner cutover principal may restore legacy revisions.
+        // The lock excludes other writers until COMMIT; DDL rolls back on failure.
+        // Never disable constraints, audit triggers, or the session's replication role.
         let revisionTriggerMode;
         if (!dryRun) {
           await sql`lock table events in access exclusive mode`;
@@ -452,6 +493,7 @@ export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) 
             : equalRows(existing, row, eventColumns)
               ? "unchanged"
               : "updated";
+          // A changed imported row must also advance beyond the destination's revision.
           if (
             existing &&
             operation === "updated" &&
@@ -461,6 +503,7 @@ export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) 
           }
           report.events.read++;
           report.events[operation]++;
+          // Dry-run uses placeholders for new IDs without touching sequences.
           const id =
             !dryRun && operation !== "unchanged"
               ? await upsert(sql, "events", eventColumns, ["event_key"], row)
@@ -533,6 +576,8 @@ export function connectDatabase(raw) {
     fetch_types: false,
     connect_timeout: 10,
     onnotice: () => {},
+    // Never fall back to inherited PGHOST/PGUSER/PGPASSWORD/PGDATABASE/PGPORT settings.
+    // The driver's URL parser splits IPv6 on colons; an explicit array preserves it.
     host: [url.hostname.replace(/^\[|\]$/g, "")],
     username: decodeURIComponent(url.username),
     database: decodeURIComponent(url.pathname.slice(1)),
@@ -546,6 +591,8 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   try {
     const options = parseArgs(args);
     if (options.help) {
+      // Safe discovery: usage to stdout, exit 0, before any env validation
+      // or connection attempt.
       console.log(EVENTS_RSVPS_USAGE);
       return 0;
     }
@@ -557,6 +604,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     console.log(JSON.stringify(report));
     return reportExitCode(report);
   } catch (error) {
+    // Driver errors can carry URLs, SQL parameters, or member data. Never echo them.
     if (error instanceof EventsRsvpsUsageError) {
       console.error(EVENTS_RSVPS_USAGE);
       return 2;

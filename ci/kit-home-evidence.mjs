@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { withKitOfflineBrowser } from "./kit-offline-browser.mjs";
 
+// Keep the render clock stable without mutating Date in the shared process.
 const HOME_EVIDENCE_NOW = Date.UTC(2026, 9, 20, 12);
 const member = {
   userId: "member-1",
@@ -275,6 +276,7 @@ export async function assertHomeEvidence(page, state) {
     );
 }
 
+// One disposable build, with each state rendered as its own allowlisted SSR navigation.
 export async function withKitHomeEvidenceStates(callback) {
   const [first, ...variants] = homeEvidenceStates;
   return withKitOfflineBrowser(

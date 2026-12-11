@@ -17,6 +17,7 @@ const input: FeaturedFormInput = {
   endsAtUtc: new Date("2026-10-09T18:00:00.000Z"),
 };
 
+// createFeatured also returns the exact-text timestamp projections used by the edit form.
 function stored(row: Awaited<ReturnType<typeof createFeatured>>) {
   const {
     startsAtText: _s,
@@ -40,6 +41,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("rolls back after the feature insert when its audit fails, then retries without duplicates", async () => {
       const { db, client, schemaName } = fixture!;
+      // Only this fixture's audit table fails. The trigger checks the candidate
+      // exists before rejecting its audit; no test-owned transaction masks the bug.
       await client.unsafe(`
       CREATE FUNCTION "${schemaName}".reject_featured_create_audit()
       RETURNS trigger LANGUAGE plpgsql AS $$

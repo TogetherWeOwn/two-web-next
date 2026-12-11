@@ -6,6 +6,8 @@ import type { Db } from "../db/index";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Uses the same event -> ordered RSVPs -> ordered offers lock order as creation.
+// The caller owns the transaction and must commit or roll back all changes.
 export async function claimWaitlistOffer(
   tx: Tx,
   eventId: number,
@@ -75,6 +77,7 @@ export async function claimWaitlistOffer(
   return { ok: true as const, offer: updated!, replay: false };
 }
 
+/** Dormant member action; userId must come from the authenticated session. */
 export function declineWaitlistOffer(
   tx: Tx,
   eventId: number,
@@ -85,6 +88,7 @@ export function declineWaitlistOffer(
   return releaseWaitlistOffer(tx, eventId, rsvpId, offerId, { state: "declined", userId });
 }
 
+/** Dormant internal action; never expose this as a member mutation. */
 export function expireWaitlistOffer(tx: Tx, eventId: number, rsvpId: number, offerId: string) {
   return releaseWaitlistOffer(tx, eventId, rsvpId, offerId, { state: "expired" });
 }
@@ -102,6 +106,7 @@ async function releaseWaitlistOffer(
   );
   if (isolation?.level !== "read committed")
     throw new Error("Waitlist offers require a READ COMMITTED transaction");
+  // Same order as claim; release does not need any other RSVP or offer rows.
   const [event] = await tx
     .select({ id: events.id })
     .from(events)
@@ -121,6 +126,7 @@ async function releaseWaitlistOffer(
   if (offer.state === target.state) return { ok: true as const, offer, replay: true };
   if (offer.state !== "held") return { ok: false as const, reason: "not_held" };
 
+  // Release only the hold; event eligibility and allocation belong to the caller.
   const [clock] = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
   const now = sql`${clock!.now}::timestamptz`;
   const declining = target.state === "declined";

@@ -109,9 +109,11 @@ function parseOutcomeOptions(html: string): ParsedOption[] {
   );
 }
 
+// The full control contract for one rendered page and active outcome.
 function expectOutcomeControl(html: string, outcome: string) {
   const options = parseOutcomeOptions(html);
 
+  // Canonical options are all still there exactly once, "All" for "".
   for (const canonical of ["", ...JOIN_OUTCOMES]) {
     const matches = options.filter((o) => o.value === canonical);
     expect(matches, `one option for canonical ${JSON.stringify(canonical)}`).toHaveLength(1);
@@ -131,11 +133,15 @@ function expectOutcomeControl(html: string, outcome: string) {
   }
 
   const recognized = outcome === "" || (JOIN_OUTCOMES as readonly string[]).includes(outcome);
+  // An unrecognized outcome adds exactly one explicit option; a known or
+  // empty outcome adds none (no duplicate canonical option).
   expect(options).toHaveLength(JOIN_OUTCOMES.length + 1 + (recognized ? 0 : 1));
 }
 
 function pagingOutcome(html: string, rel: "next" | "prev"): string | null {
   const href = html.match(new RegExp(`rel="${rel}" href="([^"]+)"`))?.[1]?.replaceAll("&amp;", "&");
+  // Present whenever these helpers are called; a missing link must fail
+  // the assertion at the call site, not silently read as "no outcome".
   expect(href, `a rel="${rel}" paging link is rendered`).toBeDefined();
   return new URL(href!, env.APP_URL).searchParams.get("outcome");
 }
@@ -183,6 +189,8 @@ describe("Hono join-attempts outcome control", () => {
     },
   );
 });
+
+// --- Kit template ----------------------------------------------------------
 
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
@@ -235,6 +243,9 @@ afterAll(() => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
+// The data shape web/src/routes/admin/join-attempts/+page.server.ts returns:
+// canonical outcomes, the parsed query, prev/next URLs from the shared
+// joinAttemptsUrl helper.
 function kitHtml(outcome: string | undefined, page = 1): string {
   const query: JoinAttemptsQuery = parseJoinAttemptsQuery({
     outcome,
@@ -285,6 +296,8 @@ describe("Kit join-attempts outcome control", () => {
   );
 });
 
+// --- Shared query grammar: the fix must not normalize the filter -----------
+
 describe("join-attempts query grammar stays exact", () => {
   it.each([...JOIN_OUTCOMES, "", ...UNRECOGNIZED])(
     "parses outcome %j verbatim (no trim, no case folding, no allowlist)",
@@ -306,6 +319,8 @@ describe("join-attempts query grammar stays exact", () => {
   });
 });
 
+// --- Gates stay put (no DB) ------------------------------------------------
+
 describe("join-attempts gates with an unrecognized outcome (no DB)", () => {
   it("keeps anonymous and plain-member requests behind the moderator guard", async () => {
     const store = createMemorySessionStore();
@@ -316,6 +331,8 @@ describe("join-attempts gates with an unrecognized outcome (no DB)", () => {
     expect((await app.request(path, { headers: { cookie: memberCookie } }, env)).status).toBe(403);
   });
 });
+
+// --- Guarded DB route case: visible control matches exact results ----------
 
 describe.skipIf(!process.env.DATABASE_URL)(
   "join-attempts route with unrecognized outcomes (isolated agent-testdb / CI schema)",
@@ -377,6 +394,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expectOutcomeControl(first, UNKNOWN);
       expect(pagingOutcome(first, "next")).toBe(UNKNOWN);
 
+      // Audit stays scoped to the retrieved unrecognized rows.
       const firstLogs = await logs();
       expect(firstLogs).toHaveLength(1);
       expect(firstLogs[0]!.route).toBe("admin.join-attempts.index");

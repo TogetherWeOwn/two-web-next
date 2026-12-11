@@ -23,6 +23,7 @@ export type AccessEntry = {
   auditWithoutSubjects?: true;
 };
 
+/** Returns true when a row was written (the viewer is never their own subject). */
 export type AccessSink = (entry: AccessEntry) => Promise<boolean>;
 
 /**
@@ -50,6 +51,8 @@ export const MEMBER_ACCESS_AUDIT_TIMEOUT_MS = 5000;
  */
 export async function withAccessAuditDeadline<T>(pending: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Consume a late rejection after the deadline has won (house pattern: the
+  // race below also observes it, this guarantees no unhandled rejection).
   pending.catch(() => {});
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(

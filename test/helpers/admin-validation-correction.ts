@@ -90,6 +90,7 @@ export const featuredRow: FeaturedRow = {
   updatedAt: now,
 };
 
+// These are literal independent expectations, not computed from a validator.
 export const eventTargets = {
   title: "f-title",
   game: "f-game",
@@ -350,6 +351,7 @@ export async function rejectedHtml(
 }
 
 export function summaryFragment(html: string): string {
+  // Existing stable hook; allow a paragraph, section, div or any list layout.
   const match = /<([a-z][\w-]*)\b[^>]*\bdata-testid="form-errors"[^>]*>[\s\S]*?<\/\1>/.exec(html);
   return match?.[0] ?? "";
 }

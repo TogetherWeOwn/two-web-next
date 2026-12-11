@@ -1,3 +1,11 @@
+// Implementation-owned pin: a code bug inside the Kit activity-log load
+// emits its error.alert diagnostic naming THIS route (GET
+// /admin/activity-log). The acceptance suite
+// (test/kit-activity-log.test.ts) pins the alert count, event and level,
+// but not which route emitted the line, so a copy-pasted or drifted route
+// string would pass there. This file pins the emitter: change the route
+// in reportLoadFailure and this fails while the acceptance suite stays
+// green.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { loadActivityLogPage } from "../src/admin/kit-activity-log";

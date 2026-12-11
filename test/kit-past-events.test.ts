@@ -138,6 +138,8 @@ describe("Kit past archive response parity", () => {
       ),
       {
         begin: async (run: (tx: never) => Promise<unknown>) => run(sql as never),
+        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
+        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );
@@ -347,6 +349,9 @@ describe("past archive load helper", () => {
     const setHeadersSpy = vi.fn(setHeaders);
     const dbForFn = vi.fn(async () => fakeDb);
     const listPastFn = vi.fn(async () => ({ rows: [row], hasMore: false, totalPages: 1 }));
+    // Raw length governs admission: the blank variant normalizes to null yet
+    // must still reject, so a later cleanup cannot drop the +page.server
+    // pre-check trusting an unpinned helper.
     for (const queryParam of ["a".repeat(256), " ".repeat(256)]) {
       await expect(
         loadPastArchivePage({
@@ -660,6 +665,7 @@ describe("archive load binding", () => {
     // ignores the helper's status:503 Error property and renders a 500.
     expect(source).toContain('error(503, "Events temporarily unavailable")');
     expect(source).toMatch(/catch\s*\{[^}]*error\(503,\s*"Events temporarily unavailable"\)/s);
+    // pageParam: null pins pagination to page 1 without this.
     expect(source).toContain('pageParam: url.searchParams.get("page")');
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("listPastFn: listPast");

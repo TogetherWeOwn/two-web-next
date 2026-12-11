@@ -3,9 +3,11 @@ import type { Announcement, EventUpsert, RoleAssignment } from "../jobs/types";
 
 const charLen = (s: string): number => [...s].length;
 
+/** Map keys are short slugs (MCP event_key ≤64, src/mcp/server.ts); location ≤255 (admin event form). Characters, never bytes. */
 const KEY_MAX = 64;
 const LOCATION_MAX = 255;
 
+/** `role.assign`: discord_id is a snowflake (digits, ≤20); role_key is a key, never an ID. */
 export function validateRoleAssign(a: RoleAssignment): void {
   if (!/^\d{1,20}$/.test(a.userId))
     throw new BotTerminalError(
@@ -21,6 +23,7 @@ export function validateRoleAssign(a: RoleAssignment): void {
     );
 }
 
+/** `announcement.post`: needs an idempotency key on every call (a repeat without one posts twice). */
 export function validateAnnouncement(a: Announcement): void {
   if (a.channelKey.trim() === "")
     throw new BotTerminalError(
@@ -37,6 +40,7 @@ export function validateAnnouncement(a: Announcement): void {
     );
 }
 
+/** `event.upsert`: external events only (location, exactly one of channel_key/location — this client only sends location). */
 export function validateEventUpsert(e: EventUpsert): void {
   if (e.eventKey.trim() === "")
     throw new BotTerminalError(

@@ -20,6 +20,10 @@ test("moderator sees the created event in the activity-log viewer, plus the empt
   const stamp = Date.now();
   const title = `E2E Activity Log ${stamp}`;
 
+  // 1. An action that names a member: create a draft through the admin form.
+  // The draft stays a draft, so nothing leaks onto the public calendar; the
+  // audit write (created event <title>, causer = QA moderator) is what the
+  // viewer must render.
   await page.goto("/admin/events");
   await page.getByRole("link", { name: "New event", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill(title);
@@ -33,10 +37,14 @@ test("moderator sees the created event in the activity-log viewer, plus the empt
   await page.getByLabel("Location", { exact: true }).fill("Community voice");
   await page.getByLabel("Capacity (empty = unlimited)").fill("10");
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
+  // Create redirects to the saved-draft review, which may carry `?saved=1`;
+  // read the key from the pathname so the query never leaks into it.
   await expect(page).toHaveURL(/\/admin\/events\/[0-9A-HJKMNP-TV-Z]{26}(?:\?saved=1)?$/);
   const eventKey = new URL(page.url()).pathname.split("/").at(-1)!;
   expect(eventKey).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
 
+  // 2. The viewer renders the row: who, what, when, subject. Filter through
+  // the form so the subject-filter wiring is proven too.
   await page.goto("/admin/activity-log");
   await expect(page.getByRole("heading", { name: "Activity log", exact: true })).toBeVisible();
   await page.getByLabel("Subject", { exact: true }).fill(title);
@@ -46,12 +54,17 @@ test("moderator sees the created event in the activity-log viewer, plus the empt
   await expect(table).toBeVisible();
   const row = table.locator("tbody tr", { hasText: title });
   await expect(row).toHaveCount(1);
+  // Who: the QA moderator snowflake (src/qa.ts); what: the audit description.
   await expect(row).toContainText("900000000000001397");
   await expect(row).toContainText(`created event ${title}`);
+  // When: an ISO time element with a datetime attribute.
   await expect(row.locator("time")).toHaveAttribute("datetime", /.+/);
+  // Subject: type plus key of the created draft.
   await expect(row).toContainText("Event");
   await expect(row).toContainText(eventKey);
 
+  // 3. Nothing names a member under an unmatched filter: the filtered empty
+  // state, not a crash or a leaked row.
   await page.goto(`/admin/activity-log?subject=${encodeURIComponent(`zz-no-activity-${stamp}`)}`);
   await expect(page.getByTestId("activity-log-empty")).toContainText(
     "No activity matches these filters.",

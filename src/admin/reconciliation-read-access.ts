@@ -7,6 +7,7 @@ type Reads = ReturnType<typeof pgReconciliationReads>;
 type ReadAction = "list_open" | "list_resolved" | "view";
 type ReadReceipt = (actorId: string, action: ReadAction, key: string | null) => Promise<void>;
 
+/** Record only the access action and, for an existing row, its original key. */
 export function reconciliationReadReceipt(sql: ReturnType<typeof postgres>): ReadReceipt {
   return async (actorId, action, key) => {
     await sql.begin(async (transaction) => {
@@ -21,6 +22,7 @@ export function reconciliationReadReceipt(sql: ReturnType<typeof postgres>): Rea
   };
 }
 
+/** Do not release reconciliation data until its access receipt is recorded. */
 export function auditedReconciliationReads(reads: Reads, receipt: ReadReceipt, actorId: string) {
   return {
     async listOpen() {

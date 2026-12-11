@@ -1,3 +1,7 @@
+// Admin event-form screen: new and edit (split from event-form.tsx; zero behavior change).
+// Composes the per-concern leaves inside the admin Shell: validation notice and
+// fields, then the edit-only status and RSVP roster sections.
+
 import type { FC } from "hono/jsx";
 import type { EventRow } from "../store";
 import type { RosterEntry } from "../reads";
@@ -16,6 +20,9 @@ export const EventFormPage: FC<{
   roster?: RosterEntry[];
   rosterTotal?: number;
   rosterQuery?: RosterQuery;
+  // Refused-edit re-renders only: the roster is read solely on the audited
+  // GET, so a 422 re-render explains its absence instead of dropping the
+  // section silently. Carries no roster data of any kind.
   rosterHiddenNotice?: boolean;
   saved?: boolean;
   saveRefused?: "stale" | "unverified";

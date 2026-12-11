@@ -111,6 +111,7 @@ describe("Kit activity-log load: guard ordering", () => {
     // SvelteKit always supplies locals; the binding forwards its requestId.
     const pending = load({ parent, url: url(), locals: {}, setHeaders });
     await tick();
+    // The guard has not settled: the member-subject read must not have run.
     expect(globalThis.__kitActivityLogCalls).toHaveLength(0);
     resolveParent();
     await pending;

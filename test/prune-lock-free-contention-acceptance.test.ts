@@ -1,3 +1,7 @@
+// Test-author owned. Removing model:prune's timeout, swallowing its SQL error,
+// losing a savepoint, or restoring scoped SKIP LOCKED must fail this proof.
+// A held row defers the whole affected batch, not just that row. Healthy tables
+// commit before release, failed counts are zero, and a later flight recovers.
 import { describe, expect, it } from "vitest";
 import type postgres from "postgres";
 import { pruneModelTables, type PruneCounts } from "../src/jobs/cron";
@@ -23,6 +27,7 @@ async function seed(sql: postgres.Sql, now: Date) {
   const fresh = new Date(now.getTime() - DAY);
   const [grant] = await sql`insert into agent_event_grants
     (agent_id, company_id, guild_id, verifier_hash) values ('a','co','g','fixture-hash') returning id`;
+  // The free row precedes the held row: a partial DELETE must roll back too.
   for (const at of [old, old, edge, fresh]) {
     await sql`insert into agent_event_audits (operation, request_id, result, created_at)
       values ('create','fixture','ok',${at})`;
@@ -86,6 +91,7 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
           counts = await pruneModelTables(
             {
               ...pgPruneStores(tx),
+              // Keep the production dispatch-pool boundary for leases.
               jobUniqueLocks: pgPruneStores(observer).jobUniqueLocks,
             },
             now,
@@ -97,6 +103,7 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
         });
         void pending.catch(() => {});
         await observeLockWait(observer, name, holder!.pid);
+        // The flight remains single-flight even while one table is waiting.
         let competingRan = false;
         expect(
           await pgSingleFlight(observer)("model:prune", async () => {
@@ -106,9 +113,15 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
         expect(competingRan).toBe(false);
         expect(await within(pending, 9000)).toBe(true);
         expect(Date.now() - start).toBeLessThan(10_000);
+        // All assertions are before ROLLBACK: releasing the held row cannot
+        // manufacture a passing timeout or healthy-table commit.
         expect(reports).toHaveLength(1);
         expect(reports[0]).toHaveLength(1);
         expect(reports[0]![0]!.table).toBe(held.key);
+        // Equal 5 s lock and statement deadlines race: lock_timeout reports
+        // 55P03, statement_timeout reports 57014. Either bounded cancellation
+        // proves deferral under the witnessed held lock; the
+        // execution-budget suite pins each deadline separately.
         expect(["55P03", "57014"]).toContain((reports[0]![0]!.error as { code: string }).code);
         expect(caps).toEqual([false]);
         expect(counts).toEqual({
@@ -146,6 +159,7 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
         expect((await observer`select key from job_unique_locks`).map((r) => r.key)).toEqual([
           "live",
         ]);
+        // max:1 makes this the same backend; SET LOCAL must not leak to the pool.
         expect((await sweeper`select current_setting('lock_timeout') as timeout`)[0]!.timeout).toBe(
           baseline!.timeout,
         );
@@ -192,6 +206,9 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
         (viewer_discord_id, resource, action, subject_user_ids, subject_count)
         values ('1','members','view','[]',0)`;
       await sql`insert into activity_log (description) values ('append-control')`;
+      // The existing trigger must refuse fresh-row DELETE and every UPDATE,
+      // even for the disposable fixture owner. No SELECT/DELETE-only-role
+      // claim: this checks the trigger, not the parent's rights evidence.
       for (const table of ["agent_event_audits", "member_data_access_logs", "activity_log"]) {
         const before = await sql.unsafe(`select * from ${table} order by id`);
         await expect(sql.unsafe(`update ${table} set id = id`)).rejects.toMatchObject({

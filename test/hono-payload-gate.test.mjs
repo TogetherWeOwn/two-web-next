@@ -63,6 +63,7 @@ describe("Hono payload coverage", () => {
       {},
       {
         get(_target, key) {
+          // Promise resolution checks for then; that is not a store read.
           if (key === "then") return undefined;
           return () => {
             memberReads.push(String(key));

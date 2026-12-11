@@ -1,3 +1,8 @@
+// Frozen two-web CountsReader contract. Bot-owned views only; no migrations
+// or writes here. The views live in the bot database (BOT_DB/BOT_DATABASE_URL),
+// never in the web database: without a bot source the reads degrade to hidden.
+// Each read degrades independently so ranks can survive a
+// missing collector snapshot (and live counts can survive a missing ladder).
 import postgres from "postgres";
 import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
@@ -41,6 +46,9 @@ function liveCounts(row: Row | undefined, now: number): LiveCounts {
       : typeof raw === "string" && raw.trim()
         ? Date.parse(raw)
         : NaN;
+  // Carbon's diff is absolute: far-future snapshots are stale too. Exactly
+  // ten minutes is stale. Unlike legacy's "as of" display, this slice hides
+  // stale numerals per the homepage acceptance criterion.
   if (!Number.isFinite(updatedAt) || Math.abs(now - updatedAt) >= COUNTS_FRESH_FOR_MS) {
     return { memberCount: null, onlineCount: null };
   }
@@ -48,6 +56,11 @@ function liveCounts(row: Row | undefined, now: number): LiveCounts {
   return { memberCount, onlineCount: memberCount == null ? null : count(row?.online_count) };
 }
 
+// One settled entry per view bounds isolate memory and scopes cache reuse to
+// the DB connection. Never share pending I/O: Workers can cancel it when the
+// owning invocation ends, stranding later callers on an unresolved promise.
+// Concurrent cold requests fill independently with their own read deadlines.
+// Cache unavailable results too; there is no post-expiry stale fallback.
 function cachedRead<T, Context = undefined>(
   key: string,
   fallback: T,
@@ -81,9 +94,13 @@ function cachedRead<T, Context = undefined>(
         await sql?.end({ timeout: 1 });
       }
     })().catch((err: unknown) => {
+      // Class only (`queueExceptionClass` style): never the driver
+      // message/URL, either of which may contain credentials.
       console.warn("Counts read unavailable", { key, exception: exceptionClass(err) });
       return fallback;
     });
+    // Pending/abandoned fills do not disqualify usable completions. Only an
+    // already-published newer snapshot prevents an older fill replacing it.
     if (fill > publishedFill) {
       publishedFill = fill;
       cache = { url, value, expiresAt: Date.now() + COUNTS_CACHE_TTL_MS };
@@ -92,6 +109,9 @@ function cachedRead<T, Context = undefined>(
   };
 }
 
+// The Ember home needs the observed timestamp even after the legacy reader
+// hides stale numerals. Keep this projection separate from the frozen contract;
+// failures and invalid/future timestamps are not evidence of a snapshot.
 export type HomeCountsSnapshot = {
   memberCount: number;
   onlineCount: number | null;
@@ -103,6 +123,7 @@ type StoredHomeSnapshot = Omit<HomeCountsSnapshot, "stale">;
 
 function homeSnapshot(row: Row | undefined, now: number): StoredHomeSnapshot | null {
   const raw = row?.counts_updated_at;
+  // The view returns UTC ISO text; parsing a zone-free string would use local time.
   const updatedAt =
     raw instanceof Date
       ? raw.getTime()
@@ -143,6 +164,7 @@ const readLive = cachedRead<LiveRead, HomeReadLog>(
         }),
       );
     }
+    // Both projections capture the same settled row and fill-time clock.
     return { legacy: liveCounts(row, now), home: homeSnapshot(row, now) };
   },
 );
@@ -150,6 +172,7 @@ const readLive = cachedRead<LiveRead, HomeReadLog>(
 function currentHomeSnapshot(snapshot: StoredHomeSnapshot | null): HomeCountsSnapshot | null {
   if (!snapshot) return null;
   const age = Date.now() - Date.parse(snapshot.observedAt);
+  // Re-evaluate on every request, including cache hits and clock changes.
   if (age < 0) return null;
   return { ...snapshot, stale: age >= twoMotionPollStaleAfter };
 }
@@ -158,6 +181,11 @@ export async function readHomeCountsSnapshot(env: Env): Promise<HomeCountsSnapsh
   return currentHomeSnapshot((await readLive(botDatabaseUrl(env))).home);
 }
 
+// The bot view already aggregates highest-rank-held counts. Bound the ladder,
+// not the member population: never LIMIT member rows or substitute role totals.
+// Normal data has five rungs; allow 20, with one sentinel to detect overflow.
+// CASE keeps oversized text off the wire; inspect only 65 characters in SQL.
+// Refuse the whole ladder on overflow/malformed text, never return a truncation.
 export const RANK_ROW_CAP = 20;
 export const RANK_TEXT_MAX_CHARS = 64;
 

@@ -9,6 +9,8 @@ import { enqueueSyncEvent, handleQueue, handleScheduled } from "../src/jobs/work
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 
+// Only pool construction (to pin owned schemas) and the unwired bot transport
+// are substituted. Worker lifetime, dispatch, SQL, consumer and cron are real.
 const transport = vi.hoisted(() => ({ bot: null as BotClient | null }));
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
@@ -156,6 +158,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       transport.bot = {
         upsertEvent: vi.fn<BotClient["upsertEvent"]>(async (payload) => {
           if (payload.eventKey === firstKey) {
+            // Edit after the bot receives the immutable request; completion must
+            // acknowledge only its old revision and dispatch the dirty successor.
             await observer`update events set title = 'Later revision' where event_key = ${firstKey}`;
           }
           return { ok: true, requestId: null, discordEventId: `discord-${payload.eventKey}` };
@@ -165,7 +169,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         assignRole: vi.fn(),
       };
       const messages = sent.map(delivery);
-      pools = [];
+      pools = []; // Subsequent records are precisely this handleQueue invocation.
       return messages;
     }
     function start(batch: ReturnType<typeof delivery>[]) {
@@ -188,9 +192,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { interval: 10, timeout: 4000 },
       );
       await work;
+      // The three existing handler, ledger and cleanup pools really ended. A
+      // source-only consume test cannot detect a compensator using an ended pool.
       expect(pools.slice(0, 3)).toHaveLength(3);
       expect(pools.slice(0, 3).every(({ ended }) => ended)).toBe(true);
-      expect(background).toHaveLength(1);
+      expect(background).toHaveLength(1); // Production ctx owns the late continuation.
       expect(await observer`select state from event_sync_attempts order by event_id`).toEqual([
         { state: "succeeded" },
         { state: "succeeded" },
@@ -224,6 +230,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           sent.push(body as SyncMessage);
         },
       } as unknown as Queue;
+      // TTL expiry is legitimate recovery, not age-based ledger deletion. Also
+      // works on the red baseline whose late lock DELETE used an ended pool.
       await observer`update job_unique_locks set expires_at = clock_timestamp() - interval '1 second'
       where key = ${uniqueKey(firstKey)}`;
       const before = sent.length;
@@ -254,6 +262,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         try {
           await vi.waitFor(() => expect(successor).toBeDefined(), { timeout: 2000 });
           await expectAckAndShutdown(messages, work);
+          // AB7 producer deadline: a hung send stops racing at 2000 ms, so its
+          // lease-release pool can still be closing when the batch acks. Wait
+          // for every pool to end instead of asserting it immediately.
           await vi.waitFor(() => expect(pools.every(({ ended }) => ended)).toBe(true), {
             timeout: 5000,
           });
@@ -286,18 +297,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
             );
             await new Promise((resolve) => setTimeout(resolve, 100));
             expect(backgroundSettled).toBe(false);
-            held.reject(new Error("local late transport rejection"));
+            held.reject(new Error("local late transport rejection")); // AFTER actual pool end
             await Promise.all(background);
+            // The tail (including exact-jobId ledger compensation) rides the
+            // background lifetime: already empty here with no waitFor. A
+            // reverted wiring drains at the deadline while compensation is
+            // still in flight and fails this immediate assert.
             expect(await observer`select job_id from queue_jobs`).toEqual([]);
           } else {
             await awaitDispatchFailure();
+            // AB7 producer deadline: the dispatch can already have settled at
+            // its 2000 ms bound, so the rejection compensation below can still
+            // be in flight. Wait for it instead of asserting it immediately.
             await vi.waitFor(
               async () => expect(await observer`select job_id from queue_jobs`).toEqual([]),
               { timeout: 10_000 },
             );
           }
           expect(await pgEventStore(observer).needsSync(firstKey)).toBe(true);
-          await recover();
+          await recover(); // A clean revision must not hide the old orphan jobId.
         } finally {
           held.reject(new Error("test cleanup"));
           await Promise.allSettled([work, ...background]);
@@ -318,6 +336,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             accepted = true;
           },
         } as unknown as Queue;
+        // Control only the 30s extension callback. The consumer's actual 2s timer,
+        // native SQL, ACK and pool shutdown still run on real wall-clock time.
         let expireLifetime: (() => void) | undefined;
         const realSetTimeout = globalThis.setTimeout;
         const timers = expireGrace
@@ -332,6 +352,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         try {
           await vi.waitFor(() => expect(successor).toBeDefined(), { timeout: 2000 });
           await expectAckAndShutdown(messages, work);
+          // AB7 producer deadline: a hung send stops racing at 2000 ms, so its
+          // lease-release pool can still be closing when the batch acks. Wait
+          // for every pool to end instead of asserting it immediately.
           await vi.waitFor(() => expect(pools.every(({ ended }) => ended)).toBe(true), {
             timeout: 5000,
           });
@@ -341,7 +364,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           if (expireGrace) {
             expect(expireLifetime).toBeTypeOf("function");
             expireLifetime!();
-            await Promise.all(background);
+            await Promise.all(background); // Does not wait for the still-held send.
             expect(accepted).toBe(false);
             expect(
               warnings.mock.calls.some(
@@ -354,6 +377,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
               { job_id: successor!.jobId },
             ]);
           }
+          // AB7 producer deadline: the hung send stops racing at 2000 ms, but
+          // the expiry above can settle the lifetime race first. Wait for the
+          // deadline rejection itself before releasing the gate, so the late
+          // accept always lands after the lease is gone.
           await vi.waitFor(
             () =>
               expect(
@@ -369,6 +396,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(await observer`select job_id from queue_jobs`).toEqual([
             { job_id: successor!.jobId },
           ]);
+          // AB7 producer deadline: the lease was already released when the
+          // 2000 ms bound fired, while the late-accepted send keeps its exact
+          // tracked row until its real consumer settles it below.
           expect(await observer`select key from job_unique_locks`).toEqual([]);
           transport.bot = {
             upsertEvent: vi.fn<BotClient["upsertEvent"]>(async () => ({
@@ -400,6 +430,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ? "a native INSERT released before the ledger bound commits and dispatches the successor"
         : "a still-blocked native INSERT is cancelled server-side within the ledger bound without holding ACK or leaking its pool", async () => {
         const messages = await prepare();
+        // A server-side trigger holds only the successor INSERT, not handler SQL.
+        // Its receipt proves a COMMIT actually happened, not just a rolled back
+        // statement or a fake ledger promise returning after a timer.
         await observer`create table successor_insert_receipts (job_id uuid primary key)`;
         await observer`create function hold_successor_insert() returns trigger language plpgsql as $$
         begin
@@ -433,12 +466,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
             interval: 10,
             timeout: 2000,
           });
-          const parkedAt = Date.now();
+          const parkedAt = Date.now(); // ~INSERT start: polling began before it parked.
           if (releaseBeforeBound) {
-            held.release();
+            held.release(); // Commit inside the 2 s ledger bound (positive control).
             await holding;
             await expectAckAndShutdown(messages, work);
             await Promise.all(background);
+            // A brief sub-bound wait still commits and dispatches exactly once.
             expect(send).toHaveBeenCalledOnce();
             const successor = send.mock.calls[0]![0] as SyncMessage;
             expect(successor).toMatchObject({ kind: "sync-event", eventKey: firstKey });
@@ -482,6 +516,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           }
           await expectAckAndShutdown(messages, work);
           expect(send).not.toHaveBeenCalled();
+          // The holder never released, so only the server-side 2 s ledger bound
+          // can free the parked INSERT. 4000 ms from parking sits far under the
+          // 5 s pool statement_timeout that used to be the only cancellation.
           await vi.waitFor(async () => expect(await blocked()).toHaveLength(0), {
             interval: 50,
             timeout: 10_000,
@@ -490,11 +527,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(
             await observer`select pid from pg_locks
             where locktype = 'advisory' and pid = ${holderPid} and granted`,
-          ).toHaveLength(1);
+          ).toHaveLength(1); // Holder still holds: the bound freed the INSERT.
           await Promise.all(background);
           await vi.waitFor(() => expect(pools.every(({ ended }) => ended)).toBe(true), {
             timeout: 10_000,
           });
+          // Class-only since the successor-dispatch redaction: the error's raw
+          // message must not reach the log, only its bounded class. Which class
+          // wins is a ~50 ms race: the server lock cancel surfaces PostgresError
+          // unless the 2 s client producer deadline takes that remaining 50 ms.
           const dispatchWarns = warnings.mock.calls.filter(
             ([text]) => text === "sync successor dispatch failed; reconcile will retry",
           );
@@ -505,6 +546,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
               (detail as { exception: string }).exception,
             );
           }
+          // Cancelled before the holder released, the INSERT can never commit
+          // late: no receipt, no ledger orphan, and the lease is compensated.
           expect(await observer`select job_id from successor_insert_receipts`).toEqual([]);
           await vi.waitFor(
             async () => expect(await observer`select job_id from queue_jobs`).toEqual([]),

@@ -123,6 +123,8 @@ for (const twin of ["Hono", "Kit"] as const) {
           await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
           const applied = new URL(page.url());
           expect(applied.pathname).toBe(path);
+          // Explicit all is still accepted by the existing grammar. Its
+          // canonical URL and reset/All anchor omit redundant query state.
           expect(applied.searchParams.get("season") ?? "all").toBe(value);
           expect([...applied.searchParams.keys()].every((key) => key === "season")).toBe(true);
           await expect(input).toHaveValue(value);

@@ -1,3 +1,7 @@
+// Protected acceptance tests: production fixes must not edit this file.
+// A refusal must retain its status and side effects, offer browser recovery,
+// and never expose submitted content or an internal exception. Hermetic seams
+// replace session/profile storage only; the mounted handlers/renderers are real.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -80,6 +84,9 @@ describe("logout revocation failure stays authoritative and offers browser recov
     expect(body).not.toContain('href="/auth/discord"');
   });
 
+  // Intentional pin update: refusal correlation replaces the legacy
+  // plaintext bytes with the shared correlated JSON envelope. Status,
+  // no-cookie-clear and no-driver-detail are unchanged.
   it("JSON sign-out failure gets the correlated JSON 503 and does not clear cookies", async () => {
     const { response, revoke } = await logout("application/json");
     expect(response.status).toBe(503);

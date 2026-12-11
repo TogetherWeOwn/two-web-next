@@ -56,6 +56,7 @@ const loads = new Map();
 beforeAll(async () => {
   cookieRuntime = await bundledModule(
     "../web/node_modules/@sveltejs/kit/src/runtime/server/cookie.js",
+    // Cookie path utilities import the generated router, unused by this API.
     new Map([["<sveltekit:generated>/server.js", "export const get_hooks = async () => ({});"]]),
   );
   for (const [route, entry, modelImport] of [
@@ -85,6 +86,8 @@ beforeAll(async () => {
 
 async function bounce(route, suffix, status = "guest") {
   let storeReads = 0;
+  // Only the database factory is replaced. The signer wiring and decision
+  // model are real, so missing URL/secret propagation fails the round trip.
   globalThis.__profileLoadDeps = (env) => ({
     ...kitProfileDeps(env),
     storeFor: async () => ({

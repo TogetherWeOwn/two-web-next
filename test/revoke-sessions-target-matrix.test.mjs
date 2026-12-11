@@ -6,6 +6,9 @@ import {
 } from "../bin/revoke-sessions.mjs";
 
 const discordId = "100000000000000201";
+// Bare URLs carry no TLS parameters on purpose: remote classes prove the
+// shared floor refuses them even with a target, and each remote refusal is
+// paired with its verify-full twin to prove the target routing underneath.
 const classes = [
   { url: "postgres://fixture@agent-testdb/test", local: true, production: false },
   { url: "postgres://fixture@localhost/test", local: true, production: false },
@@ -39,6 +42,8 @@ describe("revocation target by URL class", () => {
           return;
         }
         if (!local) {
+          // Target routing passes, but the shared TLS floor refuses the bare
+          // URL; the verify-full twin proves the target itself is accepted.
           expect(validate).toThrow(TLS_REQUIRED);
           const verified = `${url}?sslmode=verify-full`;
           expect(validateRevokeEnvironment({ DATABASE_URL: verified }, target)).toEqual({

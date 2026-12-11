@@ -1,3 +1,12 @@
+// Staging regression (TOG-11700): PostgreSQL accepts finite timestamps far
+// outside the JS Date range (up to year 294276, e.g. legacy imports); the
+// driver decodes those to invalid Dates whose `toISOString()`/formatting
+// throws RangeError, which 500s /events and /e/:key even though #232's
+// `isfinite()` guard passes them (feeds don't throw — they serve corrupt
+// `NaN` instants as 200, also refused here). Served reads refuse such
+// windows the same way 404 suggestions and related links already do. The
+// write path caps years at four digits, so only imports can carry such rows.
+// Isolated test DB only.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -19,6 +28,9 @@ import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-
 const raw = process.env.DATABASE_URL;
 const url = raw ? testDatabaseUrl(raw).href : undefined;
 
+// 26-char Crockford ULIDs: the /e/:key and /events/:file.ics routes 404
+// anything shorter via KEY_RE before any read runs, which would fake the
+// single/export assertions green.
 const key = (n: number) => String(n).padStart(26, "0");
 const FINITE = key(101);
 const FAR_BOTH = key(102);
@@ -79,6 +91,8 @@ describe.skipIf(!url)("served reads refuse JS-unrepresentable windows (isolated 
     const fixture = await createMemberDataFixture(url!, { max: 2 });
     const { client, db } = fixture;
     try {
+      // Keep the end upcoming even for the BC start. Check the driver's actual
+      // decoding as well as admission, including sub-millisecond precision.
       for (const [start, end, valid] of [
         ["0001-12-31 23:59:59+00 BC", "2069-01-02T20:00:00Z", false],
         ["0001-01-01 00:00:00+00", "2069-01-02T20:00:00Z", true],
@@ -119,6 +133,8 @@ describe.skipIf(!url)("served reads refuse JS-unrepresentable windows (isolated 
       expect(feed.map((row) => row.eventKey)).toEqual([FINITE]);
       const { rows: upcoming, total } = await listUpcoming(db);
       expect(upcoming.map((row) => row.eventKey)).toEqual([FINITE]);
+      // Like the past archive, the total still counts the JS-refused rows so
+      // page boundaries stay stable while they drop out of the render.
       expect(total).toBe(3);
       const home = await listHomeUpcoming(db);
       expect(home.map((row) => row.eventKey)).toEqual([FINITE]);
@@ -172,6 +188,9 @@ describe.skipIf(!url)("served reads refuse JS-unrepresentable windows (isolated 
     const fixture = await createMemberDataFixture(url!, { max: 2 });
     const { client, db } = fixture;
     try {
+      // An ended row with an unrenderable starts_at is archived (ends_at <
+      // now) yet unrenderable — both the drawer and the archive `Card` render
+      // `startsAt` unguarded, as does the member JSON serializer.
       await client`insert into events (event_key, title, starts_at, ends_at, status)
         values
           (${FINITE}, 'Finite past', '2020-01-01T18:00:00Z', '2020-01-01T20:00:00Z', 'published'),
@@ -184,6 +203,7 @@ describe.skipIf(!url)("served reads refuse JS-unrepresentable windows (isolated 
       const json = await listJson(db, { limit: 20, offset: 0 });
       expect(json.rows.map((row) => row.eventKey)).toEqual([FINITE]);
 
+      // The pages themselves stay 200 with only the poison row archived.
       await client`delete from events where event_key = ${FINITE}`;
       const application = app();
       const env = routeEnv(db);

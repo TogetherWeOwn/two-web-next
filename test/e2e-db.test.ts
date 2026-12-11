@@ -94,6 +94,7 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
     const afterLogout = await app.request("/", { headers: { cookie: secondCookie } }, env);
     expect(await afterLogout.text()).toContain("Sign in with Discord");
 
+    // Only hashes on disk: no bearer token fragment is stored anywhere.
     const rows = await sql<{ token_hash: string }[]>`select token_hash from web_sessions`;
     for (const r of rows) expect(r.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(await hashToken("two_probe")).toMatch(/^[0-9a-f]{64}$/);

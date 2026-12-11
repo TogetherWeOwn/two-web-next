@@ -17,6 +17,8 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const START = new Date("2030-01-10T20:00:00Z");
 
+// New public fields are carried as string-keyed fixture data so this acceptance
+// suite compiles before their schema and route implementation are added.
 function fixture(over: Record<string, unknown> = {}) {
   const values: Record<string, unknown> = {
     id: 1,
@@ -179,6 +181,7 @@ describe("event public host and join-details acceptance", () => {
     );
     expect(response.status).toBe(422);
     const html = await response.text();
+    // Purpose/accessibility retention is owned by their own cards, not pinned here.
     expect(html).toContain('data-testid="form-errors"');
   });
 

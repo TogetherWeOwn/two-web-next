@@ -1,4 +1,10 @@
 // route-inventory: GET /admin/join-attempts
+// Admin pt2 tests (W12): M6 roster, M8 join viewer + funnel stats, remaining
+// M9 net (403 pins on the new routes, read-only guarantees, publish/cancel
+// parity with the W8 status machine).
+//
+// Same layering as test/admin.test.ts: guard pins run on the memory session
+// store; live suites need DATABASE_URL (agent-testdb) and skip without it.
 
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
@@ -154,9 +160,10 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
     const html = await res.text();
     expect(html).toContain("RSVPs (2)");
     expect(html).toContain("alice");
-    expect(html).toContain("Unknown member");
+    expect(html).toContain("Unknown member"); // no users row: do not expose an opaque id
     expect(html).not.toContain("10000000000000901");
     expect(html).toContain("2026-10-03T10:00:00.000Z");
+    // Newest answer first.
     expect(html.indexOf("Unknown member")).toBeLessThan(html.indexOf("alice"));
 
     const logs = await db.select().from(memberDataAccessLogs);
@@ -195,10 +202,10 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
         source: "site",
         discordId: "100000000000004",
         createdAt: at(JOIN_RETENTION_DAYS + 1),
-      },
+      }, // pruned
       { outcome: "already_member", discordId: "100000000000005", createdAt: at(2) },
       { outcome: "denied", discordId: "100000000000006", createdAt: at(3) },
-      { outcome: "denied", discordId: "100000000000007", createdAt: at(200) },
+      { outcome: "denied", discordId: "100000000000007", createdAt: at(200) }, // pruned
       { outcome: "degraded", createdAt: at(4) },
     ]);
     expect(await joinFunnelStats(db, now)).toEqual({
@@ -257,6 +264,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
     expect(denied).toContain("req-b");
     expect(denied).not.toContain("req-a");
 
+    // Exact: a member key must not match the same digits with an extra suffix.
     const exact = await (
       await app().request("/join-attempts?q=100000000000001002", { headers: { cookie } }, liveEnv())
     ).text();
@@ -269,15 +277,17 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
     expect(byReq).not.toContain("req-a");
 
     const logs = await db.select().from(memberDataAccessLogs);
+    // SQL without ORDER BY has no first-row contract. Require exactly one
+    // audit row per request and all four exact subject sets, in any row order.
     expect(logs).toHaveLength(4);
     expect(logs.every((l) => l.route === "admin.join-attempts.index")).toBe(true);
     expect(logs).toEqual(
       expect.arrayContaining(
         [
-          ["100000000000001001", "100000000000001002", "1000000000000010020"].sort(),
-          ["100000000000001002", "1000000000000010020"].sort(),
+          ["100000000000001001", "100000000000001002", "1000000000000010020"].sort(), // All attempts.
+          ["100000000000001002", "1000000000000010020"].sort(), // Outcome filter.
           ["100000000000001002"], // Exact Discord id.
-          ["1000000000000010020"],
+          ["1000000000000010020"], // Exact request id.
         ].map((subjectUserIds) => expect.objectContaining({ subjectUserIds })),
       ),
     );
@@ -307,17 +317,20 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
     const status = async (key: string) =>
       (await db.select().from(events).where(eq(events.eventKey, key)))[0]!.status;
 
+    // draft → cancelled directly is allowed and terminal.
     const d = await seedEvent("draft");
     expect((await post(`/events/${d.eventKey}/cancel`)).status).toBe(303);
     expect(await status(d.eventKey)).toBe("cancelled");
     expect((await post(`/events/${d.eventKey}/publish`)).status).toBe(422);
     expect((await post(`/events/${d.eventKey}/cancel`)).status).toBe(422);
 
+    // published cannot be published again; can be cancelled once.
     const p = await seedEvent("published");
     expect((await post(`/events/${p.eventKey}/publish`)).status).toBe(422);
     expect((await post(`/events/${p.eventKey}/cancel`)).status).toBe(303);
     expect(await status(p.eventKey)).toBe("cancelled");
 
+    // Unknown key → 404, no write.
     expect((await post("/events/01K00000000000000000000019/publish")).status).toBe(404);
   });
 });

@@ -1,3 +1,4 @@
+// Baseline controls extracted from the create-form acceptance tests.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventFormPage } from "../src/admin/pages";

@@ -1,3 +1,5 @@
+// Builder-owned boundary/accounting regressions; the paired acceptance suite stays untouched.
+// Exercise production guard/shield entry points with local SQL fixtures, never a live store.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sql } from "../src/sessions";
@@ -9,6 +11,8 @@ let now: number;
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  // A fresh isolate per case resets log tokens AND pending shed counts without
+  // exporting a production reset seam or depending on an hour-long refill.
   vi.resetModules();
   now = Date.UTC(2026, 9, 22);
   vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -53,6 +57,8 @@ async function refusalSource(source: "guard" | "shield") {
     code: "agent-events.shield.refused",
     payload: { bucket_class: "anonymous", outcome: "rate_limited" },
     call: async () => {
+      // Keep the admission budget spent even during the long idle cap probe:
+      // only the log bucket, not the SQL admission window, is under test here.
       fake.hits[0]!.at = now;
       return (await shield(
         fake.sql,
@@ -134,6 +140,7 @@ describe.each(["guard", "shield"] as const)("%s refusal log windows", (source) =
     now += 3_000;
     await refuse(2);
     expectLogs(22, [1, 81, 1]);
+    // Four pending drops stay silent even if idle time replenishes a log token.
     await refuse(4);
     expectLogs(22, [1, 81, 1]);
     now += 3_000;
@@ -212,6 +219,7 @@ describe("shield refusal telemetry follows the final audit decision", () => {
         expect(await call()).toMatchObject({ status: 503, body: { reason: "operation_busy" } });
       }
       expect(warn).not.toHaveBeenCalled();
+      // A subsequent 429 still has the entire log burst: the failed audit did not spend a token.
       vi.mocked(Math.random).mockReturnValue(0.999);
       for (let i = 0; i < 20; i++) expect((await call())!.status).toBe(429);
       expect(warn.mock.calls).toEqual(

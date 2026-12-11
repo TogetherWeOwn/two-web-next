@@ -1,3 +1,6 @@
+// Browser 500/503 pages show the same support reference as x-request-id.
+// Hermetic: local fixtures only, no database, no network. The reference is the
+// already-validated request ID from requestLog, never raw client header bytes.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { maintenanceHandler, registerErrorHandlers } from "../src/errors";

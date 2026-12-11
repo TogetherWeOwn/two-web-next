@@ -1,3 +1,16 @@
+// Acceptance-owned. Builder consumes this file unchanged; fixtures only.
+// Breaks caught: unused recorder, wrong environment/route, flattened parallel
+// timings, global request state, invented zeroes, changed awaits/cache/errors,
+// unbounded labels and a failing clock that breaks otherwise successful work.
+//
+// Minimal new seam frozen here (no production stub in the acceptance commit):
+// src/request-log.ts exports createCalendarPhaseRecorder(now: () => number),
+// returning { measure(name, work): Promise<work result>, snapshot(): object }.
+// measure invokes work exactly once, preserves its value/rejection, and records
+// only the six names below. Invalid/unavailable readings may be omitted, never
+// emitted as nonfinite/negative values. snapshot is detached from recorder state.
+// Route integration uses the real route, model, renderer, cache and requestLog;
+// only external reads/admission/session and elapsed time are controlled here.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import * as adminDb from "../src/admin/db";
@@ -27,6 +40,8 @@ type Recorder = {
 };
 
 function recorder(now: () => number): Recorder {
+  // Namespace lookup keeps baseline RED an explicit missing-behavior assertion,
+  // not a missing-module/export crash that prevents the route controls running.
   const create = Reflect.get(requestLogging, "createCalendarPhaseRecorder");
   expect(create, "missing injectable calendar phase recorder").toBeTypeOf("function");
   return create(now) as Recorder;
@@ -202,7 +217,7 @@ describe("calendar phase recorder contract", () => {
   });
 });
 
-const STAGING = "https://next.togetherweown.com";
+const STAGING = "https://next.togetherweown.com"; // Env discriminator, never fetched.
 const RELEASE = "0123456789abcdef0123456789abcdef01234567";
 const RAY_A = "0123456789abcdef-DFW";
 const RAY_B = "fedcba9876543210-DFW";
@@ -388,6 +403,8 @@ beforeEach(() => {
     capturedErrors.push(error);
     return c.text("fixture original refusal", 503, { "cache-control": "no-store" });
   });
+  // Preserve real HTML and cache code. Controlled renderer/clone settlement
+  // lets the test observe precisely which existing awaited work is measured.
   router.use("*", async (c, next) => {
     const s = forEnv(c.env);
     const html = c.html.bind(c);
@@ -420,6 +437,8 @@ beforeEach(() => {
   router.get("/other", (c) => c.text("unchanged"));
 });
 afterEach(async () => {
+  // Always release and drain peers before restoring spies, including when an
+  // assertion fails with another request or Promise.all branch still parked.
   for (const s of scenarios.values()) for (const g of Object.values(s.holds)) g.released.resolve();
   await Promise.allSettled(requests);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -589,6 +608,7 @@ describe("real calendar route to final request-log acceptance", () => {
     expect(response.status).toBe(422);
     expect(s.steps).toEqual(["render"]);
     const times = requestEntry().calendar_phase_ms;
+    // No phase was observed: omission or an empty object is valid, six zeroes are not.
     expect(times ?? {}).toEqual({});
   });
 

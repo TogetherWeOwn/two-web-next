@@ -11,15 +11,20 @@
 /** Every events fixture a staging spec creates starts with this title prefix. */
 export const FIXTURE_TITLE_PREFIX = "Staging E2E ";
 
+/** Statuses a cancel still applies to (src/admin/routes.tsx: draft|published to cancelled). */
 export const SWEEP_STATUSES = Object.freeze(["published", "draft"]);
 
+/** Re-list after cancellations to catch fixtures that remain or arrive mid-sweep. */
 export const SWEEP_MAX_PASSES = 4;
 
+/** Bound matching admin pages per status, including rejected substring lookalikes. */
 export const SWEEP_MAX_PAGES = 20;
 
+/** Shared throttle waits are separate from useful cancellation passes. */
 export const SWEEP_MAX_THROTTLE_RETRIES = 4;
 export const SWEEP_MAX_DURATION_MS = 300_000;
 
+// Crockford ULID, as in the admin routes.
 const ROW_LINK = /<a href="\/admin\/events\/([0-9A-HJKMNP-TV-Z]{26})">([^<]*)<\/a>/g;
 
 /**

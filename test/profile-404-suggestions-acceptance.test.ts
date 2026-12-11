@@ -1,3 +1,25 @@
+// Failing-first acceptance: Happening-soon suggestions on unknown-member 404s.
+//
+// T6 from the roadmap (M193): both profile-404 arms (bad snowflake + unknown
+// member) render a bare <NotFoundPage /> while events exist. The build fills
+// the Happening-soon slot via the cached session-free suggestions pattern
+// proven in the same boundary (src/events/routes-detail.tsx): one fill per
+// TTL, never one transaction per probe.
+//
+// Test files only: the sibling build card builds on this branch and never
+// edits this file. The slot/cache tests below fail on current code (bare 404,
+// no suggestions) and pass once the build threads cachedNotFoundSuggestions
+// through both arms. Controls pin what must not change: 404 status/headers,
+// empty-calendar fallback, DB-failure fail-open, no access-log row for
+// unknown ids, live profiles still 200.
+//
+// Hermetic (pg-proxy doubles), following test/event-detail-not-found-cache:
+// the proxy driver has no transactions, so a cold in-boundary fill cannot
+// return rows here. Instead an ordinary 404 warms the shared per-isolate
+// snapshot outside the boundary (where the proxy works), and the profile
+// arms must serve that same snapshot with no fresh suggestion read while it
+// is valid. Row rendering through the boundary is covered DB-backed by the
+// existing event-detail suite; local fixtures only, no network.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -18,6 +40,8 @@ const UNKNOWN_MEMBER = "/members/999999999999999999";
 type Row = { key: string; title: string };
 const row = (key: string): Row => ({ key, title: `Event ${key}` });
 
+// Each test gets its own binding, so the per-isolate cache never carries rows
+// between tests: it is keyed on the DB source.
 function suggestionsDb(initial: Row[]) {
   const state = { rows: initial };
   const query = vi.fn(async (sql: string) => ({
@@ -55,6 +79,8 @@ function harness(suggestions: Row[]) {
   return { app, sessions, accessLog, envWithDb, state, transaction, query };
 }
 
+// Ordinary 404 warms the shared snapshot outside the member-read boundary,
+// where the proxy double supports transactions. Returns the warmed rows.
 async function warmSnapshot(envWithDb: EnvWithAdminDb): Promise<string[]> {
   const res = await warmApp.request("/lost/link", {}, envWithDb);
   expect(res.status).toBe(404);
@@ -127,6 +153,7 @@ describe("unknown-member 404s fill the Happening-soon slot (failing-first)", () 
     expect(await warmSnapshot(envWithDb)).toEqual(["game-night"]);
     const alice = await cookieFor(sessions, MEMBER);
     const bob = await cookieFor(sessions, MODERATOR);
+    // Mix arms and viewers within the TTL: every 404 serves the same slot.
     const paths = [BAD_SNOWFLAKE, UNKNOWN_MEMBER, BAD_SNOWFLAKE, UNKNOWN_MEMBER];
     const cookies = [alice, bob, bob, alice];
     for (let i = 0; i < paths.length; i++) {
@@ -135,6 +162,7 @@ describe("unknown-member 404s fill the Happening-soon slot (failing-first)", () 
         "game-night",
       ]);
     }
+    // Session-free snapshot: one fill serves every viewer and every arm.
     expect(fills).toHaveBeenCalledOnce();
   });
 
@@ -145,10 +173,13 @@ describe("unknown-member 404s fill the Happening-soon slot (failing-first)", () 
     const cookie = await cookieFor(sessions, MEMBER);
     expect(suggested(await member404(app, BAD_SNOWFLAKE, cookie, envWithDb))).toEqual(["before"]);
     expect(fills).toHaveBeenCalledOnce();
+    // Past the TTL the snapshot refreshes once; both arms track the new rows.
     state.rows = [row("after")];
     vi.setSystemTime(T0 + NOT_FOUND_SUGGESTIONS_TTL_MS);
     expect(await warmSnapshot(envWithDb)).toEqual(["after"]);
     expect(fills).toHaveBeenCalledTimes(2);
+    // A fresh login past the jump: the first view rotated the original
+    // bearer, whose 10s grace cannot span the TTL.
     const fresh = await cookieFor(sessions, MEMBER);
     expect(suggested(await member404(app, UNKNOWN_MEMBER, fresh, envWithDb))).toEqual(["after"]);
     expect(suggested(await member404(app, BAD_SNOWFLAKE, fresh, envWithDb))).toEqual(["after"]);

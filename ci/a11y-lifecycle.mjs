@@ -1,8 +1,10 @@
 import { once } from "node:events";
 
+// Only the runner may exit on signals, after fixture cleanup and evidence.
 export const AUDIT_BROWSER_OPTIONS = Object.freeze({ handleSIGINT: false, handleSIGTERM: false });
 
 export async function stopChildProcess(child) {
+  // A signal-exited child has exitCode=null, but will never emit another exit.
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   const exited = once(child, "exit");
   child.kill("SIGTERM");
@@ -14,6 +16,9 @@ export async function stopChildProcess(child) {
   }
 }
 
+// All acquisitions and scratch-writing startup operations pass through this
+// owner. Cancellation seals it, drains in-flight work, then disposes in reverse
+// order. Signal handlers and finally share the same completion promise.
 export function createAuditLifecycle() {
   const pending = new Set();
   const disposers = [];
@@ -35,6 +40,7 @@ export function createAuditLifecycle() {
         return resource;
       });
     pending.add(work);
+    // Both branches handle rejection without creating an unhandled promise.
     void work.then(
       () => pending.delete(work),
       () => pending.delete(work),

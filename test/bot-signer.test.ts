@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { encodeCanonicalJson, sha256Hex, signInternalAction } from "../src/bot/signer";
 
+// Vectors carried over unmodified from two-web tests/Unit/Services/Bot/InternalActionSigner{,Reference}Test.php.
+// Produced outside both codebases (openssl / two-bot scripts/internal-actions-acceptance.ts).
 const sign = (keyId: string, secret: string, body: string, ts: number, nonce: string) =>
   signInternalAction(keyId, secret, body, ts, nonce);
 
@@ -55,6 +57,7 @@ describe("reference-implementation vectors", () => {
   const nonce = "9f1c0d3e5a7b9c1d3e5f7a9b0c2d4e6f";
   const role =
     '{"action":"role.assign","discord_id":"900000000000009999","role_key":"rocketleague"}';
+  // Carries a slash and non-ASCII: what PHP escapes by default and JSON.stringify does not.
   const announce =
     '{"action":"announcement.post","channel_key":"qa-throwaway","body":"héllo / world «ok»"}';
 

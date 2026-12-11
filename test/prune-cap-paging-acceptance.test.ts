@@ -1,3 +1,36 @@
+// Acceptance contract (acceptance-owned; the implementation change must not
+// edit this file): a model:prune pass that hits the per-table batch cap
+// pages instead of merely warning, because sustained over-cap inflow would
+// otherwise violate retention indefinitely with no page.
+//
+// Contract pinned here:
+// - A capped drain outcome (a full PRUNE_DELETE_BATCH_SIZE batch on the
+//   PRUNE_DELETE_MAX_BATCHES-th batch, for any age table or for sessions)
+//   emits exactly ONE critical scheduled-failure source line for the whole
+//   pass: a single console.error call whose only argument is one-line JSON
+//   with exactly the documented scheduled.failing fields
+//   { level: "critical", event: "scheduled.failing", job: "model:prune",
+//     exception: <identifier-shaped class>, error_class: <same class>,
+//     build_sha: <40-hex | null>, release: <same as build_sha> }.
+//   No other fields: no table names, counts, capped-table lists, messages,
+//   SQL, cron expressions or row material ever reach the page line.
+// - The pass still resolves with the same counts as today and never throws
+//   on a cap hit; it does not also console.warn about the cap.
+// - Every capped pass pages (no source-side mute across passes), matching
+//   the one-line-per-failed-invocation rule for scheduled failures.
+// - The real Tail parser accepts the captured line and fingerprints it
+//   "scheduled.failing@model:prune", which is what actually pages.
+// - Uncapped passes are unchanged: same counts, nothing at warn/error
+//   level (info-level count logging stays allowed).
+//
+// Mutations that must fail this file: keeping the cap at console.warn,
+// dropping the critical line, emitting one line per capped table instead
+// of one per pass, throwing on a cap hit, changing the returned counts,
+// paging an uncapped/short-final-batch pass, or adding any extra field
+// (table names, counts, messages) to the page line.
+//
+// Hermetic seams only: pruneModelTables with in-memory stub tables and
+// sweepers, exactly like test/prune.test.ts. No database is contacted.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRUNE_DELETE_BATCH_SIZE, PRUNE_DELETE_MAX_BATCHES } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
@@ -36,6 +69,7 @@ function emptyTables(): Record<AgeTableName, ReturnType<typeof zeroTable>> {
   };
 }
 
+/** A table whose every batch is full: draining it always hits the cap. */
 function endlessTable(counter: { n: number }) {
   return {
     async pruneOlderThan(_cutoff: Date): Promise<number> {
@@ -85,6 +119,7 @@ afterEach(() => {
   for (const spy of spies) spy.mockRestore();
 });
 
+/** Strictly parse the single expected page line, reporting any deviation. */
 function pageLines(): { raw: string; line: Record<string, unknown> }[] {
   const found: { raw: string; line: Record<string, unknown> }[] = [];
   for (const args of errorCalls) {
@@ -101,6 +136,8 @@ function pageLines(): { raw: string; line: Record<string, unknown> }[] {
 
 function expectPageLine(entry: { raw: string; line: Record<string, unknown> }): void {
   const { raw, line } = entry;
+  // Exactly the documented scheduled.failing fields, nothing more: this is
+  // what keeps table names, counts and cap detail out of the page.
   expect(Object.keys(line).sort()).toEqual([
     "build_sha",
     "error_class",
@@ -178,6 +215,7 @@ describe("prune batch-cap paging (acceptance)", () => {
     const pages = pageLines();
     expect(pages).toHaveLength(1);
     expectPageLine(pages[0]!);
+    // The raw line carries no session material or table detail.
     expect(pages[0]!.raw).not.toContain("sessions");
   });
 

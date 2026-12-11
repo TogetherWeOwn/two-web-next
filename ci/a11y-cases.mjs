@@ -1,3 +1,5 @@
+// Only non-document exclusions, dynamic fixtures and extra states live here.
+// Ordinary static HTML GETs come automatically from app.routes, including admin pages.
 const event = "01J00000000000000000000015";
 const cancelled = "01J00000000000000000000016";
 const draft = "01J00000000000000000000017";

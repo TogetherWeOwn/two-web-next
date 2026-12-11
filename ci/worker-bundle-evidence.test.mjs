@@ -101,6 +101,7 @@ function fixture({ imports = [] } = {}) {
       [`${DIR}/worker.js`]: {
         bytes: size(`${DIR}/worker.js`),
         imports,
+        // node_modules/shaken is fully tree-shaken: in inputs, absent here.
         inputs: Object.fromEntries(
           inputPaths.slice(0, 4).map((path, i) => [path, { bytesInOutput: 10 + i }]),
         ),
@@ -151,6 +152,7 @@ describe("createInventory and verifyInventory", () => {
   test("records scoped and pnpm package roots with manifest identity and version", () => {
     const inv = createInventory(fixture(), DIR, context);
     const byRoot = Object.fromEntries(inv.packages.map((p) => [p.manifest.path, p]));
+    // These versions come from fixture inventory, not installed dependency pins.
     const { version: honoVersion } = byRoot["node_modules/hono/package.json"];
     const { version: scopedVersion } = byRoot["node_modules/@scope/pkg/package.json"];
     assert.equal(honoVersion, "4.1.0");
@@ -390,6 +392,7 @@ describe("createInventory and verifyInventory", () => {
       const meta = readMeta(root);
       meta.outputs[`${DIR}/other.js`] = { bytes: 1, imports: [], inputs: {} };
       writeMeta(root, meta);
+      // other.js is also untracked on disk; remove it to isolate the metafile check.
       rmSync(join(root, DIR, "other.js"));
       assert.throws(() => createInventory(root, DIR, context), /unsupported output set/);
     });

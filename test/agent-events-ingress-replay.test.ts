@@ -78,6 +78,8 @@ describe("agent-events ingress replay (DB-free kill)", () => {
     noFetch();
     const fake = makeFakeAgentDb();
     await fake.addGrant(CRED, GRANT);
+    // Spend the mutating budgets past every allowance; the shield bucket for
+    // this credential stays empty so admission itself still passes.
     fake.prespend(`mutating:${GRANT_ID}`);
     fake.prespend("service-mutating");
 
@@ -98,6 +100,8 @@ describe("agent-events ingress replay (DB-free kill)", () => {
     noFetch();
     const fake = makeFakeAgentDb();
     await fake.addGrant(CRED, GRANT);
+    // Same spent buckets as the replay test: a fresh key has no stored
+    // replay, so the limiter must refuse before the operation runs (E4b).
     fake.prespend(`mutating:${GRANT_ID}`);
     fake.prespend("service-mutating");
 
@@ -117,6 +121,8 @@ describe("agent-events ingress replay (DB-free kill)", () => {
     await fake.addGrant(CRED, GRANT);
 
     const body = { op: "create", idempotency_key: "replay-e7-001", fields: FIELDS };
+    // The pre-lock lookup misses; the under-lock recheck finds the row a
+    // concurrent call stored while this call waited on the operation lock.
     fake.armRace(GRANT_ID, "replay-e7-001", {
       payload_digest: await digest(body),
       status: 201,

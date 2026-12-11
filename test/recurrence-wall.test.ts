@@ -1,3 +1,8 @@
+// Precise wall round-trip (TOG-12106): `src/admin/recurrence-wall.ts` keeps Date
+// precision separate from minute-only form text — fold/gap policy resolves at
+// the minute via wallToUtc, then the seed's seconds/milliseconds restore. Pure
+// unit, no DB. Fold policy itself is owned by TOG-11669; this suite pins minute
+// delegation (precise == wall + sub), so a policy change updates one expectation.
 import { describe, expect, it } from "vitest";
 import { preciseWallToUtc, utcToPreciseWall } from "../src/admin/recurrence-wall";
 import { ValidationError, wallToUtc } from "../src/admin/validation";
@@ -14,13 +19,13 @@ const fieldsOf = (fn: () => unknown): Record<string, string> => {
 
 describe("precise wall round-trip across zones", () => {
   it.each([
-    ["2026-07-15T19:00:27.125Z", "Europe/London", "2026-07-15 20:00", 27125],
-    ["2026-01-15T20:00:44.875Z", "Europe/London", "2026-01-15 20:00", 44875],
+    ["2026-07-15T19:00:27.125Z", "Europe/London", "2026-07-15 20:00", 27125], // BST
+    ["2026-01-15T20:00:44.875Z", "Europe/London", "2026-01-15 20:00", 44875], // GMT
     ["2026-07-15T20:00:00.000Z", "UTC", "2026-07-15 20:00", 0],
     ["2026-07-15T19:00:27.125Z", "America/New_York", "2026-07-15 15:00", 27125],
-    ["2026-10-04T14:15:27.125Z", "Asia/Kathmandu", "2026-10-04 20:00", 27125],
+    ["2026-10-04T14:15:27.125Z", "Asia/Kathmandu", "2026-10-04 20:00", 27125], // +5:45
     ["2026-10-04T14:15:27.125Z", "Australia/Lord_Howe", "2026-10-05 01:15", 27125],
-    ["2026-07-15T19:00:27.125Z", "Pacific/Kiritimati", "2026-07-16 09:00", 27125],
+    ["2026-07-15T19:00:27.125Z", "Pacific/Kiritimati", "2026-07-16 09:00", 27125], // +14, date rollover
   ])(
     "splits %s in %s into minute %s + %sms and restores it",
     (iso, timezone, minute, subMinuteMs) => {
@@ -56,6 +61,8 @@ describe("sub-minute millisecond restoration", () => {
 });
 
 describe("fold/gap minute delegation passthrough", () => {
+  // 2026-10-25: Europe/London falls back 02:00 BST -> 01:00 GMT, so wall 01:30
+  // names two instants. Minute text alone cannot tell them apart:
   it("renders both sides of the fold as the same minute text", () => {
     expect(utcToPreciseWall(new Date("2026-10-25T00:30:27.125Z"), "Europe/London")).toEqual({
       minute: "2026-10-25 01:30",
@@ -77,6 +84,7 @@ describe("fold/gap minute delegation passthrough", () => {
   });
 
   it("resolves the fold minute to the first (BST) occurrence under the current policy", () => {
+    // Owned by TOG-11669: if the fold decision changes, this one expectation moves with it.
     expect(
       preciseWallToUtc(
         { minute: "2026-10-25 01:30", subMinuteMs: 27125 },
@@ -86,6 +94,7 @@ describe("fold/gap minute delegation passthrough", () => {
   });
 
   it("refuses a gap minute with the wall parser's own error, whatever the sub-minute tail", () => {
+    // 2026-03-29 01:00 GMT -> 02:00 BST: local 01:00-01:59 never happened.
     for (const subMinuteMs of [0, 27125]) {
       expect(
         fieldsOf(() =>
@@ -132,6 +141,8 @@ describe("era and nonfinite-adjacent minute text", () => {
   it.each(["0000-01-01 00:00", "0001-01-01 00:00", "0099-06-15 12:00"])(
     "delegates %s to the wall parser instead of inventing an era rule",
     (minute) => {
+      // Years 0-99 hit Date.UTC's 1900-shift inside the minute resolver; the
+      // precise layer reports the parser's own verdict, byte for byte.
       expect(fieldsOf(() => preciseWallToUtc({ minute, subMinuteMs: 0 }, "UTC"))).toEqual(
         fieldsOf(() => wallToUtc(minute, "UTC")),
       );

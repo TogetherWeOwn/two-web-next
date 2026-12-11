@@ -1,3 +1,12 @@
+// Featured delete audit: full slot snapshot through the admin route (roadmap
+// acceptance, route level). POST /featured/:id/delete must leave the same
+// full-snapshot audit as the store delete; a second delete and a missing-row
+// delete answer 404 and audit nothing. Response and redirect behavior are
+// unchanged.
+//
+// FAIL-FIRST: the snapshot test below is RED until the delete audit carries
+// the full snapshot. The 404-silence tests pin unchanged behavior and pass
+// both before and after.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import type { EnvWithAdminDb } from "../src/admin/db";

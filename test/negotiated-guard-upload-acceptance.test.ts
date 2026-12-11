@@ -1,3 +1,6 @@
+// Protected acceptance tests: the paired builder changes production, not this file.
+// Catch bare browser refusals while retaining cross-origin JSON, upload status,
+// feed bytes, and the no-downstream-work boundary. No DB or network is needed.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestBodyLimit } from "../src/body-limit";
@@ -216,6 +219,7 @@ describe("unreadable uploads refuse as negotiated 400s, never route failures", (
     expect(response.status).toBe(400);
     expect(entered).not.toHaveBeenCalled();
     expect(response.headers.get("content-type")).toContain("application/json");
+    // New helper contract: the discriminator is fixed, explanatory copy is not.
     expect(await response.json()).toEqual({ error: "bad_request", message: expect.any(String) });
     privateNoStore(response);
   });

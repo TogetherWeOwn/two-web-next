@@ -18,7 +18,13 @@ let {
   menuFallbackOnly = false,
   ember = false,
 }: {
+  /** "leaderboard" also renders the member board link (see the nav below).
+    "event" marks Events as the current location on event descendants.
+    "deals" marks the Game deals link, which exists only while the deploy-wide
+    deals bit is on. */
   activeNav?: "home" | "events" | "event" | "leaderboard" | "deals";
+  /** Already-available membership from the page load (never a new read);
+    members are offered the board link away from the board. */
   member?: boolean;
   loginReturnTo?: string | null;
   accountChrome?: Snippet;
@@ -30,6 +36,8 @@ let {
   ember?: boolean;
 } = $props();
 const menuIsland = '<script src="/islands/site-header-menu.js" defer></' + "script>";
+// Deploy-wide deals bit from the root layout (the same one the footers read);
+// absent outside the layout, so the header renders as before without it.
 const dealsLinked = dealsLink();
 const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountChrome);
 </script>

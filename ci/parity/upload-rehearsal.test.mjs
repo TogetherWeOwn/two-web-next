@@ -61,6 +61,7 @@ test("dry-run multipart size and framing are bounded", async () => {
   const limit = 64 * 1024 * 1024;
   const invalid = Buffer.alloc(limit + 1);
   await assert.rejects(compareDryRun(invalid.subarray(0, 0), expected, tag), /envelope size/);
+  // At the limit the size guard must admit the bytes to the next check.
   const atLimit = invalid.subarray(0, limit);
   await assert.rejects(compareDryRun(atLimit, expected, tag), /envelope boundary/);
   await assert.rejects(compareDryRun(invalid, expected, tag), /envelope size/);

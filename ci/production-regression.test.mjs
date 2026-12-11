@@ -159,13 +159,17 @@ test("soak error rate: 1.5x production with a 1% floor; small samples cannot be 
   assert.equal(SOAK_ERROR_RATE_MARGIN, 1.5);
   assert.equal(SOAK_ERROR_RATE_FLOOR, 0.01);
   const rate = (staging, production) => evaluateSoakErrorRate({ staging, production });
+  // Production 4%: limit 6%.
   const prod = { requests: 10_000, errors: 400 };
   assert.equal(rate({ requests: 100, errors: 6 }, prod).verdict, "pass");
   assert.equal(rate({ requests: 100, errors: 7 }, prod).verdict, "fail");
+  // Production clean: the 1% floor applies.
   const clean = { requests: 10_000, errors: 0 };
   assert.equal(rate({ requests: 200, errors: 2 }, clean).verdict, "pass");
   assert.equal(rate({ requests: 200, errors: 3 }, clean).verdict, "fail");
+  // Too little production traffic: floor only.
   assert.equal(rate({ requests: 200, errors: 3 }, { requests: 5, errors: 5 }).limit, 0.01);
+  // Under 20 staging requests: insufficient, never fail.
   assert.equal(rate({ requests: 19, errors: 19 }, clean).verdict, "insufficient");
   for (const bad of [
     { requests: Number.NaN, errors: 0 },
@@ -268,6 +272,7 @@ test("regression check passes a candidate that keeps every production check gree
   const result = await regression(green, {}, analytics(10_000, 100, seen));
   assert.equal(result.verdict, "pass");
   assert.equal(result.passedOnProduction, 2);
+  // Production baseline: the whole production script over the last 24 hours.
   assert.deepEqual(seen, [
     {
       scriptName: "two-web-next-production",
@@ -286,6 +291,7 @@ test("regression check refuses a check that passes on production and failed on s
     regression({ ...green, "staging-smoke": smoke([]) }),
     /smoke \/ \(staging missing\)/,
   );
+  // Failing on both sides is not a regression.
   const bothFail = {
     ...green,
     "prod-smoke": smoke([{ check: "/", status: "fail" }]),
@@ -527,6 +533,7 @@ test("a redeployed candidate sums every tagged version, oldest first", async () 
     { versionId: older, createdOn: "2026-11-01T10:00:00Z" },
     { versionId: VERSION, createdOn: "2026-11-01T11:00:00Z" },
   ]);
+  // The singular still names the serving (newest) version.
   assert.deepEqual(
     await stagingCandidateVersion(
       { accountId: ACCOUNT, token: "fixture-only", sha: SHA },
@@ -581,6 +588,7 @@ function fetchLedgers(options, unzipSeen = {}) {
     },
     {
       fetchImpl: githubArtifacts(options),
+      // The fake archive carries the commit plus the producer's observations.
       unzip: (zip, out) => {
         unzipSeen.zip = zip;
         writeFileSync(join(out, "commit"), `${readFileSync(zip, "utf8")}\n`);
@@ -891,6 +899,9 @@ test("e2e-staging records the passive set for every promotable deploy", () => {
     job,
     /node bin\/smoke\.mjs https:\/\/next\.togetherweown\.com --ledger passive\/smoke\.json/,
   );
+  // Bare --config: a CLI --reporter flag would shadow the config reporters
+  // and the journey ledger below would never be written. The config adds
+  // the JSON reporter with this output file when the env var is set.
   assert.match(job, /npx playwright test --config playwright\.watch\.config\.ts\n/);
   assert.ok(!/--reporter/.test(job), "the passive set must not shadow the config reporters");
   assert.match(job, /PLAYWRIGHT_JSON_OUTPUT_FILE: passive\/journeys\.json/);
@@ -926,11 +937,14 @@ test("watch config writes the journey ledger only when asked", () => {
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout.trim().split("\n").pop());
   };
+  // The passive-set steps set PLAYWRIGHT_JSON_OUTPUT_FILE, so the JSON
+  // reporter writes the report journeyOutcomes() reads.
   assert.deepEqual(reporters("passive/journeys.json"), [
     ["list"],
     ["html", { open: "never" }],
     ["json", { outputFile: "passive/journeys.json" }],
   ]);
+  // The 48h watch leaves it unset and keeps list+html only.
   assert.deepEqual(reporters(undefined), [["list"], ["html", { open: "never" }]]);
 });
 
@@ -951,6 +965,9 @@ test("deploy-production runs the regression check before the deploy job", () => 
   );
   assert.match(regression, /soak_attempt: \$\{\{ needs\.staging-soak\.outputs\.attempt \}\}/);
   assert.match(regression, /environment:\n {6}name: production\n/);
+  // Least privilege: analytics reads use the read-only analytics token, so
+  // the regression check never holds the production deployment token. The
+  // Environment binding stays as the reviewer checkpoint before the deploy.
   assert.match(regression, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_READ_TOKEN \}\}/);
   assert.match(
     regression,
@@ -968,6 +985,9 @@ test("deploy-production runs the regression check before the deploy job", () => 
     regression,
     /node bin\/smoke\.mjs https:\/\/togetherweown\.com --allow-indexable --ledger "\$RUNNER_TEMP\/production\/smoke\.json"/,
   );
+  // Bare --config, like the staging side: a CLI --reporter flag would
+  // shadow the config reporters and the journey ledger would never be
+  // written, so --regression would refuse every promotion on a missing file.
   assert.match(regression, /npx playwright test --config playwright\.watch\.config\.ts\n/);
   assert.ok(
     !/--reporter/.test(regression),
@@ -985,6 +1005,7 @@ test("deploy-production runs the regression check before the deploy job", () => 
     /STAGING_SOAK_REQUESTS: \$\{\{ needs\.staging-soak\.outputs\.requests \}\}/,
   );
   assert.match(regression, /STAGING_SOAK_ERRORS: \$\{\{ needs\.staging-soak\.outputs\.errors \}\}/);
+  // The gate runs from the tip, the checkers from the candidate.
   assert.match(regression, /ref: \$\{\{ needs\.preflight\.outputs\.sha \}\}/);
   assert.match(regression, /ref: \$\{\{ github\.sha \}\}\n {10}path: gate-tip\n/);
   const deploy = job("deploy-production", "post-deploy-watch");
@@ -1081,6 +1102,7 @@ test("reviewer mode ages a staging pass approved early, and only when one exists
     ),
     { runId: 7 },
   );
+  // No run names the SHA: the reviewer's approval is the gate.
   assert.equal(await requireStagingSoakIfEvident(soakArgs, soakOpts(stagingRunsApi([]))), null);
   assert.equal(
     await requireStagingSoakIfEvident(
@@ -1091,6 +1113,7 @@ test("reviewer mode ages a staging pass approved early, and only when one exists
     ),
     null,
   );
+  // A pass from another branch or workflow is not evidence for this SHA.
   await assert.rejects(
     requireStagingSoakIfEvident(
       soakArgs,
@@ -1098,6 +1121,7 @@ test("reviewer mode ages a staging pass approved early, and only when one exists
     ),
     /revision\/branch\/workflow mismatch/,
   );
+  // An unreadable lookup fails closed, never as silent no-evidence.
   await assert.rejects(
     requireStagingSoakIfEvident(soakArgs, soakOpts(stagingRunsApi([], { status: 403 }))),
     /Staging soak lookup failed \(HTTP 403\)/,
@@ -1106,6 +1130,8 @@ test("reviewer mode ages a staging pass approved early, and only when one exists
 
 test("reviewer mode refuses a SHA whose staging went red or was re-run, never only the latest attempt", async () => {
   const old = "2026-11-01T11:00:00.000Z";
+  // The 9ee70484 case: attempt 1 failed, attempt 2 passed. The run list shows
+  // only attempt 2, so the re-run itself is the red evidence.
   for (const run_attempt of [2, 3, undefined]) {
     await assert.rejects(
       requireStagingSoakIfEvident(
@@ -1116,6 +1142,8 @@ test("reviewer mode refuses a SHA whose staging went red or was re-run, never on
       `attempt ${run_attempt}`,
     );
   }
+  // A failed run is red evidence the reviewer cannot approve past, and a newer
+  // first-attempt pass of the same SHA (a re-run deploy) does not outvote it.
   for (const conclusion of ["failure", "timed_out"]) {
     await assert.rejects(
       requireStagingSoakIfEvident(
@@ -1126,6 +1154,8 @@ test("reviewer mode refuses a SHA whose staging went red or was re-run, never on
       conclusion,
     );
   }
+  // The whole history of the SHA decides, not a window: a failed run behind
+  // 350 runs of other commits still refuses the reviewer's approval.
   const other = { display_title: `e2e-staging deploy ${"e".repeat(40)}` };
   const filler = Array.from({ length: 350 }, (_, i) => ({
     ...stagingPass(500 - i, old),
@@ -1144,6 +1174,7 @@ test("reviewer mode refuses a SHA whose staging went red or was re-run, never on
     ),
     /run 7 on [0-9a-f]{40} failed or was re-run/,
   );
+  // Positive control: a cancelled first attempt is not red, and the newer pass soaks.
   assert.deepEqual(
     await requireStagingSoakIfEvident(
       soakArgs,
@@ -1234,6 +1265,8 @@ test("a passive ledger zip read failure is refused without exposing provider dat
 test("a passive ledger zip exactly at the size limit is accepted", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "passive-ledger-limit-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Split the candidate SHA across chunks. Trailing spaces fill the exact limit
+  // and survive the stub unzip before the gate trims the commit file.
   const bytes = Buffer.from(SHA.padEnd(PASSIVE_LEDGER_MAX_BYTES));
   const split = SHA.length / 2;
   const body = new ReadableStream({
@@ -1278,6 +1311,8 @@ test("legacy staging soak requires complete bounded history across pages", async
     );
   };
   const sample = await readSoak(new Response(atLimit));
+  // Each invocation belongs to exactly one version, so one window per version
+  // never double-counts: 500 requests and 2 errors on each of the two.
   assert.deepEqual(sample, {
     versionIds: [older, VERSION],
     createdOn: "2026-11-01T10:00:00Z",

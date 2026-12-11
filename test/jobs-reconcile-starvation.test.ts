@@ -1,3 +1,7 @@
+// A full page of permanently undispatchable stale rows must not starve the
+// keys after them. The reconcile loop always skips a pending request with no
+// budget left or no deadline, so the stale selection excludes those dirty
+// rows from the page instead of counting them toward the limit.
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { reconcileEvents } from "../src/jobs/cron";

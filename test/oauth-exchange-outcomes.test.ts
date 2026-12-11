@@ -38,6 +38,8 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
+// In-memory Sql double for the join journey. Mirrors test/join.test.ts: the
+// throttle bucket never fills, attempts record the four safe columns.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -78,9 +80,11 @@ function isolated() {
   return { store, fake, create, env: e };
 }
 
+// 400 + invalid_grant: the approval was spent, replayed or timed out.
 const expiredGrant = () =>
   new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
 
+// 503 + invalid_grant body: status governs — still an outage, never expired.
 const outageGrant = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 503 });
 
 function stubTokenExchange(answer: () => Response | Promise<Response>) {
@@ -98,6 +102,7 @@ function stubTokenExchange(answer: () => Response | Promise<Response>) {
   return calls;
 }
 
+// Full success stub: token -> user -> PUT member -> GET roles.
 function stubSuccess() {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -267,6 +272,8 @@ describe("replayed code/state refused before a second exchange", () => {
     expect(create).toHaveBeenCalledTimes(1);
     const exchanges = calls.length;
 
+    // The browser honoured the state-cookie deletion, so the replay arrives
+    // without state: refused as generic failure before any second exchange.
     const replay = await app.request(`/auth/discord/callback?code=abc&state=${state}`, {}, e);
     expect(replay.status).toBe(302);
     expect(replay.headers.get("location")).toBe("/?n=signin_failed");
@@ -295,6 +302,8 @@ describe("replayed code/state refused before a second exchange", () => {
     const exchanges = calls.length;
     expect(exchanges).toBeGreaterThan(1);
 
+    // Same consumed state without the single-use cookie: the expired-link page,
+    // never a second exchange and never a second session.
     const replay = await app.request(`/join/callback?code=abc&state=${state}`, {}, e);
     expect(replay.status).toBe(200);
     const html = await replay.text();
@@ -304,6 +313,8 @@ describe("replayed code/state refused before a second exchange", () => {
     expect(html).not.toContain("Discord is unreachable");
     expect(calls).toHaveLength(exchanges);
     expect(create).toHaveBeenCalledTimes(1);
+    // The replay is logged as an error row, not a duplicate success: still
+    // exactly one added/already_member row and no new session.
     expect(
       fake.attempts.filter((a) => a.outcome === "added" || a.outcome === "already_member"),
     ).toHaveLength(1);

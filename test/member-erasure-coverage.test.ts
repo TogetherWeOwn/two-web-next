@@ -45,6 +45,9 @@ const MEMBER_KEYED_COLUMNS = new Set([
   "viewer_discord_id",
   "viewer_user_id",
   "subject_user_ids",
+  // activity_log nullableMorphs/causer shape: subject_id may reference a
+  // member, so it is treated as member-linkable; the type discriminators
+  // (subject_type, causer_type) carry no id and stay out.
   "subject_id",
   "causer_id",
   "created_by",
@@ -53,6 +56,8 @@ const MEMBER_KEYED_COLUMNS = new Set([
 const isMemberKeyed = (table: string, column: string): boolean =>
   (table === "users" && column === "id") || MEMBER_KEYED_COLUMNS.has(column);
 
+/** Retained (not erased) member-keyed columns, each named in
+ * docs/member-erasure.md with its retention reason. */
 const RETAINED = new Map<string, string>([
   ["events.created_by", "identifying authorship mark, retained with the content row"],
   ["featured_contents.created_by", "identifying authorship mark, retained with the content row"],
@@ -70,6 +75,11 @@ const ADD_COLUMN_RE =
   /ALTER TABLE\s+"?([A-Za-z0-9_]+)"?\s+ADD COLUMN\s+(?:IF NOT EXISTS\s+)?"?([A-Za-z0-9_]+)"?/gi;
 const COLUMN_DEF_RE = new RegExp(`^\\s*"?(\\w+)"?\\s+(?:${COLUMN_TYPES})\\b`, "i");
 
+/** (table, column) pairs from a CREATE TABLE body: the paren-balanced
+ * segment after the opening paren, split on top-level commas. Works whether
+ * the statement spans many lines or sits on a single line. Table-level
+ * constraints (PRIMARY KEY, FOREIGN KEY, CONSTRAINT, UNIQUE, CHECK) never
+ * match because no column type follows their first word. */
 function columnsFromCreateTable(text: string, source: string): LocatedColumn[] {
   const found: LocatedColumn[] = [];
   for (const match of text.matchAll(CREATE_TABLE_OPEN_RE)) {
@@ -117,6 +127,10 @@ function columnsFromSqlText(text: string, source: string): LocatedColumn[] {
   return found;
 }
 
+/** Per-table member key erased by eraseMember, parsed from its
+ * `delete from <table> where <column> =` statements so the proof follows the
+ * code: a member-keyed column on an erased table is covered only when it IS
+ * the table's delete key (a new key on the same table would survive). */
 function erasureDeleteKeys(): Map<string, string> {
   const text = readFileSync(join(root, "src/member-erasure.ts"), "utf8");
   const keys = new Map<string, string>();
@@ -158,6 +172,7 @@ function collectMigrationColumns(dbDir = join(srcDir, "db")): LocatedColumn[] {
     const text = readFileSync(join(drizzleDir, file), "utf8");
     found.push(...columnsFromSqlText(text, `drizzle/${file}`));
   }
+  // Runtime DDL mirrors of the same shapes (sessions store, join backstop).
   for (const rel of ["src/sessions.ts", "src/join/service.ts"]) {
     found.push(...columnsFromSqlText(readFileSync(join(root, rel), "utf8"), rel));
   }
@@ -217,6 +232,7 @@ const hasThrottlePrune = (rel: string): boolean => {
   const text = readFileSync(join(root, rel), "utf8");
   if (!/delete\s+from\s+web_throttle_hits/i.test(text)) return false;
   if (/5\s*minutes/.test(text)) return true;
+  // Shared retention constant: the prune bound must resolve to 5 minutes.
   if (!/THROTTLE_COUNTER_RETENTION_MINUTES/.test(text)) return false;
   const throttle = readFileSync(join(root, "src/http/throttle.ts"), "utf8");
   return /THROTTLE_COUNTER_RETENTION_MINUTES\s*=\s*5\b/.test(throttle);
@@ -273,6 +289,7 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
       undocumentedRetained,
       `retained columns missing from docs/member-erasure.md: ${undocumentedRetained.join(", ")}.`,
     ).toEqual([]);
+    // The erasure tables themselves must exist in the migrated schema.
     const tables = new Set(collectMigrationColumns().map((c) => c.table));
     for (const table of ERASURE_TABLES) {
       expect(tables.has(table), `erasure table "${table}" has no migrated definition`).toBe(true);
@@ -284,6 +301,7 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
     expect(docs).toContain("activity_log");
     expect(docs).toContain("retained indefinitely per CISO decision");
     expect(docs).toContain("three-year cutoff for `admin.game-reviews.decide`");
+    // The job can call the bounded routine and has no direct activity_log deleter.
     const postgresJobs = readFileSync(join(root, "src/jobs/postgres.ts"), "utf8");
     expect(postgresJobs).not.toContain("activity_log");
     const migrationsDoc = readFileSync(join(root, "docs/db-migrations.md"), "utf8");
@@ -320,6 +338,7 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
       "docs/member-erasure.md must record the 5-minute throttle-bucket retention",
     ).toBe(true);
     expect(/prune/i.test(docs), "docs/member-erasure.md must describe the prune proof").toBe(true);
+    // The profile path shares the join admission prune rather than owning one.
     expect(readFileSync(join(root, "src/profiles/routes-admission.ts"), "utf8")).toContain(
       "checkJoinThrottle",
     );

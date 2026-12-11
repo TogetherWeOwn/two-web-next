@@ -1,5 +1,6 @@
 import { ciVitestPostgresUrl } from "./ci-vitest-postgres";
 
+// Auth persistence fixtures may delete only an isolated test-container database.
 export function authTestDatabaseUrl(env = process.env): string | undefined {
   const url = env.DATABASE_URL;
   if (!url) return undefined;

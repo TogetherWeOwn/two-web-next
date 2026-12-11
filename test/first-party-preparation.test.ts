@@ -1,3 +1,5 @@
+// Exercise the named preparation commands in a disposable source tree. The
+// working checkout's generated CSS and tracked adapters must never be modified.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,

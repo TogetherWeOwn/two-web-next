@@ -38,6 +38,7 @@ import {
   type SessionStore,
 } from "../src/sessions";
 
+// RSVP route tests isolate dispatch; other suites prove the real producer.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -45,6 +46,7 @@ vi.mock("../src/jobs/worker", () => ({
   },
 }));
 
+// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const DRAFT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAB";
 const PAUSED_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAD";
@@ -54,10 +56,15 @@ const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 // Member-read boundaries require Discord-snowflake viewer ids.
 const MEMBER = "420000000000000042";
+// The one post-lock instant the double's clock read answers; before every
+// fixture event ends, so published events judge open on the database clock.
 const DB_NOW = new Date("2029-06-01T12:00:00Z");
 
 const lower = (key: string) => key.toLowerCase();
 const mixed = (key: string) => `${key.slice(0, 13).toLowerCase()}${key.slice(13)}`;
+// Hand-built %XX sequences (encodeURIComponent is the identity on this
+// alphabet), so the request line carries real percent-escapes the
+// framework must decode before admission and canonicalization.
 const encodedLower = (key: string) => lower(key).replace(/a/g, "%61").replace(/f/g, "%66");
 
 type FakeEvent = typeof events.$inferSelect;
@@ -111,6 +118,7 @@ function fakeEvent(over: Partial<FakeEvent>): FakeEvent {
 // Bound query values in order: walk drizzle SQL nesting to the Param leaves.
 function boundValues(node: unknown, out: unknown[] = []): unknown[] {
   if (typeof node !== "object" || node === null) return out;
+  // inArray binds its list as a bare chunk array of Params.
   if (Array.isArray(node)) {
     for (const item of node) boundValues(item, out);
     return out;
@@ -130,6 +138,8 @@ function boundValues(node: unknown, out: unknown[] = []): unknown[] {
   return out;
 }
 
+// SQL text of a `tx.execute(sql`...`)` argument: the literal chunks only
+// (StringChunk values, never the bound parameters).
 function executeText(arg: unknown): string {
   const chunks = (arg as { queryChunks?: unknown })?.queryChunks;
   if (!Array.isArray(chunks)) return "";
@@ -241,6 +251,8 @@ function makeCaseSensitiveStore(presetThrottleHits: number) {
 
   const runDelete = (predicate: unknown): { id: number }[] => {
     const { eventId, userId, numbers, strings } = matches(predicate);
+    // writeRsvp deletes a superseded row by its own id; withdrawRsvp
+    // deletes by (event, caller). The bound shape tells them apart.
     const byId = userId === undefined && strings.length === 0 && numbers.length === 1;
     const removed: { id: number }[] = [];
     for (let i = rsvpRows.length - 1; i >= 0; i--) {
@@ -357,6 +369,8 @@ function fixture(opts: { throttleHits?: number } = {}) {
     SYNC_EVENT_QUEUE: { send: async (m: QueueMessage) => void sent.push(m) },
   } as unknown as Env;
 
+  // Sessions rotate on authenticated views, so every request mints a fresh
+  // cookie, as in the other mounted RSVP suites.
   async function cookieFor(userId: string, member = true): Promise<string> {
     const token = newSessionToken();
     await store.create({
@@ -424,9 +438,13 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     async (_label, alias) => {
       const f = fixture();
       const res = await f.post(alias(KEY), "going", MEMBER);
+      // Not a canonical-redirect dance: the write lands in THIS request
+      // (one transaction), then the adapter 303s to the canonical page.
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(`/e/${KEY}`);
       expect(f.fake.transactions()).toBe(1);
+      // The store is case-sensitive and only holds the uppercase key, so a
+      // stored row proves the bound lookup key was the canonical form.
       expect(f.fake.boundEventKeys).toEqual([KEY]);
       expect(f.fake.rowsFor(42)).toEqual([
         expect.objectContaining({ eventId: 42, userId: MEMBER, status: "going" }),
@@ -455,6 +473,9 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
       const f = fixture();
       f.fake.seedRsvp(42, MEMBER);
       const res = await f.post(alias(KEY), "withdraw", MEMBER);
+      // The already-withdrawn convergence answers this same 303 when the
+      // lookup misses, so the redirect alone proves nothing: the seeded
+      // row must actually be gone, under the canonical lookup.
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(`/e/${KEY}`);
       expect(f.fake.boundEventKeys).toEqual([KEY]);
@@ -469,6 +490,9 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe(`/e/${KEY}`);
     expect(f.fake.boundEventKeys).toEqual([KEY]);
+    // The event row was found, so the accepted withdraw spent one budget
+    // hit even though it deleted nothing — an alias that missed the event
+    // would have returned before the charge (see the unknown-key case).
     expect(f.fake.throttleHits()).toBe(1);
     expect(f.fake.rowsFor(42)).toHaveLength(0);
   });
@@ -487,6 +511,8 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     expect(withdraw.status).toBe(303);
     expect(withdraw.headers.get("location")).toBe(`/e/${UNKNOWN_KEY}`);
 
+    // Both lookups bound the canonical form and found nothing; an
+    // unknown-event write spends no throttle budget and stores no row.
     expect(f.fake.boundEventKeys).toEqual([UNKNOWN_KEY, UNKNOWN_KEY]);
     expect(f.fake.throttleHits()).toBe(0);
     expect(f.fake.rowsFor(42)).toHaveLength(0);
@@ -501,6 +527,8 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     const canonicalRes = await f.post(DRAFT_KEY, "going", MEMBER);
     expect(canonicalRes.status).toBe(403);
     expect(await canonicalRes.text()).toContain(`href="/e/${DRAFT_KEY}"`);
+    // The draft row was found (and closed) under both spellings: no RSVP
+    // row, and a policy-refused write spends no budget.
     expect(f.fake.boundEventKeys).toEqual([DRAFT_KEY, DRAFT_KEY]);
     expect(f.fake.rowsFor(43)).toHaveLength(0);
     expect(f.fake.throttleHits()).toBe(0);
@@ -557,12 +585,14 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     const f = fixture();
     f.fake.seedRsvp(42, MEMBER);
     for (const status of ["going", "withdraw"]) {
+      // No cookie at all: the decoy answers before the session check.
       const res = await f.post(lower(KEY), status, null, { website: "filled" });
       expect(res.status, status).toBe(303);
       expect(res.headers.get("location"), status).toBe(`/e/${KEY}`);
     }
     expect(f.fake.transactions()).toBe(0);
     expect(f.fake.boundEventKeys).toEqual([]);
+    // The seeded row survives the decoy "withdraw" untouched.
     expect(f.fake.rowsFor(42)).toHaveLength(1);
     expect(f.sent).toHaveLength(0);
   });
@@ -570,6 +600,8 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
   it("invalid keys stay refused verbatim: refusal on answer, convergence on withdraw, no canonical rewrite", async () => {
     const f = fixture();
     f.fake.seedRsvp(42, MEMBER);
+    // `I` is outside the Crockford alphabet, so this 26-char near-miss is
+    // not a ULID in any letter case and must never be canonicalized.
     for (const bad of ["not-a-key", `${KEY.slice(0, 25)}I`, KEY.slice(0, 25)]) {
       const answer = await f.post(bad, "going", MEMBER);
       expect(answer.status, bad).toBe(404);
@@ -578,6 +610,8 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
       expect(withdraw.status, bad).toBe(303);
       expect(withdraw.headers.get("location"), bad).toBe(`/e/${bad}`);
     }
+    // Nothing was written or withdrawn, and no invalid spelling was ever
+    // rewritten into the canonical event's key at the store boundary.
     expect(f.fake.boundEventKeys).not.toContain(KEY);
     expect(f.fake.rowsFor(42)).toHaveLength(1);
     expect(f.sent).toHaveLength(0);

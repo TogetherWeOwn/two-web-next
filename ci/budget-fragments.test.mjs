@@ -1,3 +1,11 @@
+// Budget fragments: ci/kit-perf-budget.json and ci/bundle-budget.json were
+// single shared files whose one-line $comment decision history made almost
+// every open PR conflict with every merge. Ceilings now live one unit per
+// file under ci/budgets/<kind>/, and the checkers aggregate them at CI time
+// (ci/budget-fragments.mjs). These tests prove the aggregation reproduces
+// the exact pre-split ceilings, keeps the checkers' exit semantics
+// (Kit overages warn; bundle breaches exit 1; cannot-enforce exits 2), fails closed on broken
+// fragments, and preserves the legacy $comment history byte-for-byte.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -78,6 +86,8 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/islands/kit-public-voice.js": { maxRawBytes: 4608, maxGzipBytes: 2048 },
 };
 
+// sha256 of the frozen legacy-history archives: header + the verbatim
+// pre-split $comment. If either hash changes, decision history was edited.
 const LEGACY_HISTORY = [
   [
     "ci/budgets/decisions/kit-perf/0000-legacy-history-through-2026-10-26.md",
@@ -127,6 +137,53 @@ function kitFixture(t, fragments) {
   return root;
 }
 
+// Admitted server.js maxGzipBytes allocations. The SHIPPING_KIT_BUDGET pin
+// above (335104) is the historical baseline; 335360 is the second,
+// independently measured saved-review allocation (combined worst 335164,
+// margin 196; lower 335104 rejects by 60; the next 256B step 335616 stays
+// unsupported); 335872 is the third, independently measured allocation
+// (measured 335639, margin 233; lower 335616 rejects by 23); 336128 is the
+// fourth, independently measured allocation (combined worst 335901, margin
+// 227; lower 335872 rejects by 29; the next 256B step 336384 was
+// unsupported then); 336384 is the fifth, event-share-honesty allocation
+// (combined worst 336168, margin 216; lower 336128 rejects by 40); 336640 is
+// the sixth, unrenderable-time guard allocation (combined worst 336514, margin
+// 126; lower 336384 rejects by 130); 336896 is the seventh, featured-unpublish
+// allocation (combined worst 336801, margin 95; lower 336640 rejects by 161).
+// 337152 admits the host/join composition after featured-unpublish landed
+// (measured 337015 before a behavior-preserving URL-check size reduction).
+// 337664 admits the honest roster/venue states composed with host/join
+// (latest composition 337545; current main 337408 rejects by 137).
+// Every other pin stays exact: the oracle rejects any ceiling outside this
+// list, then deep-compares the rest of the plan.
+// 337408 admits the ongoing-night composition on statement-deadline main
+// (measured 337286; the previous 337152 ceiling rejects by 134).
+// 337920 admits GET /version on current main (measured 337718; 337664 rejects by 54)
+// and the Kit outage-header CTA composed with it (two builds 337793 and 337795).
+// 338176 admits the activity-log recovery links on current main (two builds
+// 338013 and 338012; 337920 rejects by 93 and 92).
+// 338432 admits the MCP result budget on main 004ce006 (two builds 338213
+// and 338213; 338176 rejects by 37).
+// 338688 admits the MCP truncation notice on top of it (two builds 338619;
+// 338432 rejects by 187).
+// 339200 admits the admin UTC chronology composed with current main (two builds
+// 339026 and 339026; the lower 256-byte step 338944 rejects by 82).
+// 339456 re-admits the composed stack after the review-round adapter
+// hardening (two local builds 339319 and exact-head CI 339318; 339200
+// rejects by 119).
+// 339968 admits the session role recheck on top of it (two builds 339958;
+// 338688 rejects by 1270).
+// 340224 admits the recheck review hardening on top of that (two builds
+// 340038 and 340039; 339968 rejects by 70 and 71).
+// 340736 admits the moderator row accessible names on top of that (two builds
+// 340593 and 340594; 340224 rejects by 369 and 370).
+// 341248 admits the QA-token throttle on top of that (two builds, both
+// 341055; 340736 rejects by 319).
+// 342272 is the bounded Ember allocation (frozen builds 341996 and 341995;
+// 341248 rejects by 748 and 747), not automatic 25% headroom.
+// 344320 admits the HTML wire-streaming helper on top of that (exact-head
+// CI `d020bf0e1` measured 344075, run 43343222288; the 256-step 344064
+// rejects by 11, so one further step is the least cover).
 const SHIPPING_SERVER_GZIP_ALLOCATIONS = [
   335104, 335360, 335872, 336128, 336384, 336640, 336896, 337152, 337408, 337664, 337920, 338176,
   338432, 338688, 339200, 339456, 339968, 340224, 340736, 341248, 342272, 344320,
@@ -195,6 +252,8 @@ const SHIPPING_SERVER_RAW_ALLOCATIONS = [
 const SHIPPING_CLIENT_JS_ALLOCATIONS = [
   [257024, 103168],
   [258048, 103424],
+  // Initial-base host/join allocation: 258282/103538; the latest composed
+  // build remains within this pair at 258554/103627 after URL-check simplification.
   [258560, 103680],
   // Honest roster/venue states: two merged builds 259224/103522; the lower
   // 258560 raw step rejects by 664, gzip ceiling unchanged.
@@ -663,6 +722,9 @@ test("bundle fragments aggregate to the exact pre-split ceilings", () => {
 });
 
 test("every shipping fragment carries exactly one budget unit", () => {
+  // The anti-conflict grain: a future PR must touch one small file, never a
+  // shared list. A fragment that grows a second unit reintroduces the
+  // shared-file collision this split removed.
   for (const name of readdirSync(join(repoRoot, "ci/budgets/bundle"))) {
     if (!name.endsWith(".json")) continue;
     const fragment = JSON.parse(readFileSync(join(repoRoot, "ci/budgets/bundle", name), "utf8"));
@@ -892,6 +954,10 @@ test("empty kit fragment dir cannot enforce (2)", (t) => {
 
 test("bundle fragment with an unsupported top-level key cannot enforce (2)", (t) => {
   const { root, exact } = bundleFixture(t, {});
+  // An otherwise-valid fragment carrying one real budgets entry: only the
+  // unsupported-key guard can reject it (a bare { nope: {} } fragment is
+  // rejected anyway for having no budgets object, which would leave the
+  // guard itself unprotected by this test).
   writeFile(
     root,
     "ci/budgets/bundle/example.json",
@@ -910,6 +976,11 @@ test("empty kit fragment beside valid fragments cannot enforce (2)", (t) => {
 });
 
 test("multi-unit kit fragment cannot enforce (2)", (t) => {
+  // The valid client.js and client.css units together in one fragment,
+  // with no separate css fragment: the aggregate is exactly the canonical
+  // plan, so only the one-unit-per-fragment guard can reject this tree (an
+  // invented extra unit is rejected by the plan validator anyway, which
+  // would leave the guard itself unprotected by this test).
   const root = kitFixture(t, {
     "client-js.json": {
       client: {
@@ -955,6 +1026,9 @@ test("kit fragment magic keys cannot pollute Object.prototype (2)", (t) => {
 });
 
 test("kit fragment with an unsupported empty section cannot enforce (2)", (t) => {
+  // An empty unknown section contributes no unit, so it must not be able
+  // to ride beside a valid unit and silently disappear before validation:
+  // the aggregate would otherwise look exactly canonical and fit.
   const root = kitFixture(t, {
     "startup.json": { startup: { maxMs: 30000 }, typo: {} },
   });
@@ -969,6 +1043,9 @@ test("kit fragment with an unsupported section is rejected by the loader", (t) =
 });
 
 test("kit fragment with an inherited section name cannot enforce (2)", (t) => {
+  // "toString" is not a magic key, but (budget[section] ??= {}) would find
+  // the inherited function instead of creating an own section, hiding the
+  // unit from the validator and mutating Object.prototype.toString.
   const root = kitFixture(t, {});
   writeFile(
     root,
@@ -980,6 +1057,8 @@ test("kit fragment with an inherited section name cannot enforce (2)", (t) => {
 });
 
 test("kit fragment with an empty section beside a valid unit cannot enforce (2)", (t) => {
+  // A known section with no entries defines nothing; accepting it would
+  // let committed input claim a section it never actually budgets.
   const root = kitFixture(t, {
     "client-js.json": {
       client: { js: { maxRawBytes: 999999, maxGzipBytes: 999999, maxFiles: 9 } },

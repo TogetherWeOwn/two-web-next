@@ -15,6 +15,7 @@ const env: Env = {
   SESSION_SECRET: "local-fixture-session-secret-at-least-32-bytes",
 };
 
+// The audit worker has ADMIN_DB/SESSION_STORE seams, but no normal DB binding.
 describe("local accessibility worker startup", () => {
   const runner = readFileSync(new URL("../ci/a11y.mjs", import.meta.url), "utf8");
   const path = runner.match(/readiness\.get\(`\$\{origin\}([^`]+)`/)?.[1];

@@ -10,12 +10,12 @@ const output = join(root, "src/games/subscription-catalog.json");
 const title = z.string().trim().min(1).max(250);
 const xboxId = z.string().regex(/^[A-Z0-9]{12}$/);
 const xboxPasses = new Set([
-  "CFQ7TTC0KHS0",
-  "CFQ7TTC0P85B",
-  "CFQ7TTC0K5DJ",
-  "CFQ7TTC0K6L8",
-  "CFQ7TTC0KGQ8",
-  "CFQ7TTC0K5DH",
+  "CFQ7TTC0KHS0", // Ultimate
+  "CFQ7TTC0P85B", // Premium
+  "CFQ7TTC0K5DJ", // Essential
+  "CFQ7TTC0K6L8", // Console
+  "CFQ7TTC0KGQ8", // PC
+  "CFQ7TTC0K5DH", // EA Play, included with Ultimate on Xbox
 ]);
 
 async function read(url: string | URL, init?: RequestInit): Promise<string> {
@@ -115,6 +115,8 @@ async function gamePass(now: number): Promise<string[]> {
         titles.push(product.title.replace(/\s*\((?:Windows|PC)\)$/i, ""));
     }
     continuation = page.encodedCT || undefined;
+    // Xbox can overcount the final page. Reject a missing full page or a
+    // missing continuation on a full page rather than publishing a partial sweep.
     if (
       !continuation &&
       seen.size < total &&
@@ -210,6 +212,7 @@ const ubisoftPage = z.object({
 
 async function ubisoftPlus(): Promise<string[]> {
   const store = await read("https://store.ubisoft.com/us/ubisoftplus/games?lang=en_US");
+  // The storefront publishes a read-only Algolia search key. Read it on each refresh.
   const key = /algolia-api-key="([a-f0-9]{32})" algolia-app-id="XELY3U4LOD"/.exec(store)?.[1];
   if (!key) throw new Error("Ubisoft storefront search configuration missing");
   const url = new URL(
@@ -253,6 +256,8 @@ const titleKey = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 
+// Store and IGDB names that differ beyond punctuation. Keep known same-name
+// releases out of automatic matching unless the source distinguishes them.
 const aliases: Partial<Record<string, string>> = {
   back4bloodstandardedition: "back-4-blood",
   citiesskylinesplaystation4edition: "cities-skylines",
@@ -301,6 +306,7 @@ export function matchSubscriptionTitles(
 
 async function refresh() {
   const now = new Date();
+  // Add new catalog seed migrations here when they introduce matchable slugs.
   const seed = await Promise.all(
     ["1045_launch-game-catalog", "1051_popular-game-catalog"].map((name) =>
       readFile(join(root, `drizzle/${name}.sql`), "utf8"),

@@ -85,6 +85,8 @@ describe("revoke-sessions CLI safety", () => {
     expect(options).toMatchObject({ host: ["::1"], port: [5432], ssl: false });
     createRevokeClient(capture, "postgres://fixture@localhost/test?sslrootcert=system");
     expect(options).toMatchObject({ host: ["localhost"], port: [5432], ssl: "verify-full" });
+    // The shared floor throws for remote URLs without verify-full instead of
+    // silently defaulting them; the verify-full twin below still builds.
     expect(() => createRevokeClient(capture, "postgres://fixture@db.example.test/neondb")).toThrow(
       "verify-full",
     );
@@ -207,6 +209,8 @@ describe("revoke-sessions CLI safety", () => {
         validateRevokeEnvironment({ DATABASE_URL: remote }, "production").databaseUrl,
         remote,
       ).toBe(remote);
+      // No target on a remote database: the refusal must offer staging too,
+      // not train the production assertion as the only incantation.
       expect(() => validateRevokeEnvironment({ DATABASE_URL: remote }, undefined), remote).toThrow(
         "--target staging",
       );
@@ -241,6 +245,8 @@ describe("revoke-sessions CLI safety", () => {
     });
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("--target production");
+    // A target refusal, not an argv usage error: --target staging is valid
+    // argv that this URL class rejects.
     expect(refused.stderr).not.toContain("Usage:");
     expect(refused.stdout + refused.stderr).not.toContain("synthetic-password");
     expect(refused.stdout + refused.stderr).not.toContain("postgres://");
@@ -263,6 +269,7 @@ describe("revoke-sessions CLI safety", () => {
   });
 
   it("checks the live process environment for the TLS override, not only the env argument", () => {
+    // The port is closed: if the gate is missing, the run fails with exit 1, never a live connection.
     const code = `import(${JSON.stringify(pathToFileURL(script).href)}).then((m) => m.main(["--discord-id=${MEMBER_A}"], { DATABASE_URL: "postgres://fixture@127.0.0.1:1/neondb" })).then((code) => { process.exitCode = code; });`;
     const result = spawnSync(
       process.execPath,
@@ -397,6 +404,8 @@ describe.skipIf(!url)("session revocation against isolated test Postgres", () =>
         await waitForBlocked("update web_sessions");
       });
       expect(await rotation).toBe(true);
+      // Pass count depends on the race interleaving, so pin the count plus
+      // the pass invariants rather than an exact pass array.
       const revoked = await revocation;
       expect(revoked).toMatchObject({ web_sessions: 1 });
       expect(revoked!.passes).toBe(revoked!.stampsPerPass.length);

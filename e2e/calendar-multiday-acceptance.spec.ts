@@ -54,6 +54,8 @@ async function mount(context: BrowserContext, twin: CalendarTwin, index: number)
       return route.fulfill({ contentType, body: readFileSync(asset) });
     if (url.pathname !== "/events") return route.fulfill({ status: 404, body: "No fixture" });
     served.push(url.pathname + url.search);
+    // Native document navigations and island fetches both render the current
+    // URL's view. Never serve a captured grid as the list destination.
     const html = await renderCalendar(twin, [row], {
       month: url.searchParams.get("month") ?? fixture.month,
       view: url.searchParams.get("view") === "calendar" ? "calendar" : "list",
@@ -78,6 +80,7 @@ for (const twin of ["Hono", "Kit"] as const) {
         test(`${twin} JS=${javaScriptEnabled} ${viewport.width}: ${intervalCases[index]!.name} continuation jumps`, async ({
           browser,
         }) => {
+          // The viewer zone deliberately differs from both host fixtures.
           const context = await browser.newContext({
             javaScriptEnabled,
             viewport,

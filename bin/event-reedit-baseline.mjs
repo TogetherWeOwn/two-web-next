@@ -1,4 +1,20 @@
 #!/usr/bin/env node
+// Read-only baseline report: share of published events that a moderator
+// re-edited within 60 minutes of publishing (Goal 4 success signal).
+// Definition, caveats and the recorded numbers live in
+// docs/event-reedit-baseline.md; keep the two in step.
+//
+//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=production [--json]
+//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=local --end=2026-11-01T00:00:00Z --window-days=28
+//
+// Safety shape, same as the other operator CLIs: the connection string comes
+// from the environment only, never argv or logs; the shared operator guard
+// refuses a production-looking URL without --target=production and refuses
+// remote URLs without verify-full TLS. The session runs with
+// default_transaction_read_only=on, so the database itself rejects any
+// write; the one statement is a single bounded SELECT over activity_log.
+// Output is aggregate counts only: no titles, causers or row contents.
+// Exit 0 = report printed, 1 = run failure, 2 = usage/configuration refusal.
 import { pathToFileURL } from "node:url";
 import { parseDatabaseUrl } from "./db-ping-core.mjs";
 import { validateOperatorEnvironment } from "./operator-db-core.mjs";
@@ -23,6 +39,15 @@ Environment:
 Output: aggregate counts and the share only. Exit 0 = ok, 1 = run failure,
 2 = usage or configuration refusal. See docs/event-reedit-baseline.md.`;
 
+// activity_log carries two properties shapes (docs/data-import.md): rows the
+// current app writes use {field: {before, after}}; imported legacy rows keep
+// the spatie {attributes, old} shape verbatim. A publish is a status
+// transition into "published" in either shape. A re-edit is a moderator
+// content edit: an app "updated event ..." row, or a legacy "updated" row,
+// that changed a field besides the bookkeeping ones below. The app stamps
+// updatedAt (and bumps agentVersion) on every save, so a save that changed
+// nothing else still writes a row; it is not a re-edit. Publish, cancel and
+// RSVP pause/reopen rows are never re-edits.
 const NON_CONTENT_KEYS = new Set([
   "status",
   "rsvpOpen",
@@ -57,6 +82,13 @@ const toMs = (value) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
+/**
+ * Count first publishes inside [windowStart, windowEnd) and how many of
+ * those events were re-edited in (publish, publish + 60min]. Publishes
+ * whose 60-minute observation window extends past `observedUntil` are
+ * excluded from both counts and reported as underObserved, so a run made
+ * minutes after a publish never silently dilutes the share.
+ */
 export function computeReeditShare(rows, { windowStart, windowEnd, observedUntil }) {
   const startMs = toMs(windowStart);
   const endMs = toMs(windowEnd);
@@ -101,6 +133,7 @@ export function computeReeditShare(rows, { windowStart, windowEnd, observedUntil
     published,
     reedited,
     underObserved,
+    // Null, never 0, when nothing was published: no denominator, no share.
     sharePercent: published === 0 ? null : Math.round((reedited / published) * 1000) / 10,
   };
 }
@@ -156,6 +189,10 @@ export function parseArgs(args) {
   return out;
 }
 
+// Failure lines carry the driver SQLSTATE code (for example 42P01 for a
+// missing table) so a misconfigured target is diagnosable without a second
+// run. The code names the error class only; it carries no secrets, hosts or
+// query text, so it is safe to print next to the stable refusal token.
 export function failureLine(err) {
   const raw = err && typeof err.code === "string" ? err.code : "";
   const code = /^[0-9A-Z]{5}$/.test(raw) ? raw : "UNKNOWN";
@@ -182,6 +219,8 @@ async function main() {
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));
+    // local targets may use the plain host check inside the shared guard;
+    // staging/production go through its TLS + target floor unchanged.
     validateOperatorEnvironment(process.env, opts.target === "local" ? undefined : opts.target);
   } catch (err) {
     const code = err && typeof err.code === "string" ? err.code : "REEDIT_BASELINE_CONFIG";
@@ -197,6 +236,7 @@ async function main() {
   const windowEndMs = opts.end === null ? now : toMs(opts.end);
   const windowStart = new Date(windowEndMs - opts.windowDays * 86_400_000);
   const windowEnd = new Date(windowEndMs);
+  // Edits land up to 60 minutes after the last publish in the window.
   const fetchEnd = new Date(Math.min(windowEndMs + REEDIT_WINDOW_MS, now));
   let sql;
   let code = 1;
@@ -241,6 +281,8 @@ async function main() {
     try {
       await sql.end({ timeout: 0 });
     } catch {
+      // A failed close after a printed report leaves the numbers valid but
+      // the run unhealthy: keep the report, refuse the success exit.
       process.stderr.write("REEDIT_BASELINE_CLEANUP_FAILED\n");
       code = 1;
     }

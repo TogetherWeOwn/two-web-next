@@ -29,6 +29,7 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
     },
     { store: await storeFor(), stats: (id) => statsFor(id), sessionSecret, overlapSelfStats },
   );
+  // redirect()/error() never return: after these guards the outcome is ok.
   if (outcome.kind === "redirect") {
     if (outcome.intendedCookie) {
       // Decode once: SvelteKit's cookies API encodes the signed value again.

@@ -1,3 +1,5 @@
+// Shared data-only route policy. Neither decision replay nor the authenticated
+// writer imports the build/measurement entry point.
 import assert from "node:assert/strict";
 
 export const ROUTE_BUDGET = "ci/budgets/kit-routes.json";

@@ -11,11 +11,22 @@ import { createRevokeClient } from "../bin/revoke-sessions.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";
 
+// Acceptance contract: the operator revoke-sessions CLI must bound its own
+// SQL waits with finite server-enforced statement and lock budgets, on both
+// dry-run and apply, without ever skipping a locked session or reporting
+// success while a target session stays active. A timeout is a nonzero,
+// redacted failure with every partial change rolled back. These tests drive
+// the real CLI process against a per-invocation disposable database because
+// the CLI pins search_path=public, so schema-scoped fixtures cannot reach it.
+
 const repoRoot = fileURLToPath(new URL("..", import.meta.url).href);
 const script = fileURLToPath(new URL("../bin/revoke-sessions.mjs", import.meta.url).href);
 const MEMBER_A = "100000000000000301";
 const MEMBER_B = "100000000000000302";
 const ambientUrl = process.env.DATABASE_URL;
+// The CLI must finish (or fail) well inside this wall-clock deadline even
+// when every statement it issues is stuck behind a lock. The runner kills
+// the process at the deadline so an unbounded wait fails as timedOut.
 const CLI_DEADLINE_MS = 20_000;
 
 type CliResult = {
@@ -87,10 +98,16 @@ describe("revoke-sessions bounded waits: client budget and runbook", () => {
       return {};
     };
     createRevokeClient(capture, "postgres://fixture@db.example.test/neondb?sslmode=verify-full");
+    // Server-enforced budgets travel as session settings on this CLI's own
+    // single connection, so they cover the dry-run count (no transaction)
+    // and every apply statement alike, and cannot become a client-side race
+    // that abandons a still-running statement.
     const statement = findTimeoutMs(options, "statement_timeout");
     const lock = findTimeoutMs(options, "lock_timeout");
     expect(statement, "statement_timeout must be set and finite").toBeDefined();
     expect(lock, "lock_timeout must be set and finite").toBeDefined();
+    // Wide enough for a remote round trip, small enough that an emergency
+    // revocation against a locked row fails in seconds, not minutes.
     for (const budget of [statement!, lock!]) {
       expect(budget).toBeGreaterThanOrEqual(1_000);
       expect(budget).toBeLessThanOrEqual(15_000);
@@ -98,6 +115,9 @@ describe("revoke-sessions bounded waits: client budget and runbook", () => {
   });
 
   it("never uses SKIP LOCKED in the revocation path", () => {
+    // Maintenance-style skip-locked semantics are expressly unsuitable for
+    // emergency revocation: a locked target session must wait or fail the
+    // whole operation, never be silently left active.
     for (const path of ["../src/session-revocation.ts", "../bin/revoke-sessions.mjs"]) {
       const source = readFileSync(fileURLToPath(new URL(path, import.meta.url).href), "utf8");
       expect(source).not.toMatch(/skip\s+locked/i);
@@ -114,6 +134,8 @@ describe("revoke-sessions bounded waits: client budget and runbook", () => {
     const section = runbook.slice(start, runbook.indexOf("\n## ", start + 1));
     expect(section).toMatch(/statement_timeout/);
     expect(section).toMatch(/lock_timeout/);
+    // A timed-out run revoked nothing: the operator must be told the target
+    // sessions may still be active and to verify with a dry-run.
     expect(section).toMatch(/still active|remain[s]? active|not revoked/i);
     expect(section).toMatch(/dry-run/);
     expect(section).toMatch(/re-?run|retry/i);
@@ -135,6 +157,9 @@ describe("revoke-sessions bounded waits: client budget and runbook", () => {
   }, 30_000);
 });
 
+// Per-invocation disposable database, following the established digits-only
+// guard pattern: validated ambient target first, create only a proven-absent
+// owned name, drop only the exact database this run created.
 const DB_NAME = `two_web_next_tog${Date.now()}${Math.floor(Math.abs(process.pid)) % 1_000_000}${String(randomInt(0, 1_000_000)).padStart(6, "0")}`;
 
 function derivedUrl(raw: string, name: string): string {
@@ -158,7 +183,7 @@ describe.skipIf(!ambientUrl)(
 
     beforeAll(async () => {
       expect(DB_NAME).toMatch(/^two_web_next_tog[0-9]+$/);
-      testDatabaseUrl(ambientUrl!);
+      testDatabaseUrl(ambientUrl!); // Refuse before any connection or DDL.
       admin = postgres(ambientUrl!, { max: 1, connect_timeout: 5, password, onnotice: () => {} });
       const [existing] = await admin<{ n: number }[]>`
         select count(*)::int as n from pg_database where datname = ${DB_NAME}`;
@@ -276,6 +301,8 @@ describe.skipIf(!ambientUrl)(
       });
       expect(await activeCount(MEMBER_B)).toBe(1);
 
+      // Budgets are this CLI session's own settings, never database- or
+      // role-level policy a later unrelated session would inherit.
       expect(await freshSessionSettings()).toEqual(before);
     }, 60_000);
 
@@ -289,12 +316,18 @@ describe.skipIf(!ambientUrl)(
         await waitForLockWaiters(client, DB_NAME, 1);
         result = await running;
       });
+      // Bounded server-side failure: the CLI ends itself, nonzero, instead
+      // of waiting on the lock forever or skipping the locked row and
+      // reporting success for the unlocked one.
       expect(result!.timedOut).toBe(false);
       expect(result!.status).toBe(1);
       expect(result!.stdout).not.toContain('"mode":"apply"');
+      // The lock-timeout rollback maps to its distinct retry message, not the
+      // generic failure text: pin the 55P03 marker and the retry instruction.
       expect(result!.stderr).toContain("55P03");
       expect(result!.stderr).toContain("Retry once the lock clears");
       expectRedacted(result!);
+      // All-or-nothing: the unlocked sibling session was not revoked either.
       expect(await activeCount(MEMBER_A)).toBe(2);
       expect(await activeCount(MEMBER_B)).toBe(1);
     }, 60_000);
@@ -310,6 +343,8 @@ describe.skipIf(!ambientUrl)(
       expect(result!.timedOut).toBe(false);
       expect(result!.status).toBe(1);
       expect(result!.stdout).not.toContain('"mode":"dry-run"');
+      // The lock-timeout rollback maps to its distinct retry message, not the
+      // generic failure text: pin the 55P03 marker and the retry instruction.
       expect(result!.stderr).toContain("55P03");
       expect(result!.stderr).toContain("Retry once the lock clears");
       expectRedacted(result!);
@@ -323,6 +358,8 @@ describe.skipIf(!ambientUrl)(
         await tx`select token_hash from web_sessions where token_hash = 'active-a' for update`;
         running = startCli([`--discord-id=${MEMBER_A}`, "--apply"], cliEnv());
         await waitForLockWaiters(client, DB_NAME, 1);
+        // Re-observe the waiter still queued before releasing, so the release
+        // (not CLI startup) is what unblocks it; no fixed sleep.
         await waitForLockWaiters(client, DB_NAME, 1);
       });
       const result = await running!;
@@ -368,6 +405,8 @@ describe.skipIf(!ambientUrl)(
       const result = await running!;
       expect(result.timedOut).toBe(false);
       expect(result.status).toBe(0);
+      // Pass count depends on the race interleaving, so pin the counts plus
+      // the pass invariants rather than an exact pass array.
       const parsed = JSON.parse(result.stdout) as {
         mode: string;
         counts: { web_sessions: number };

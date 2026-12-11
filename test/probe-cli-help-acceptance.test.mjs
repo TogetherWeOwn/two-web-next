@@ -21,6 +21,8 @@ function scratch() {
   return mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "probe-help-"));
 }
 
+// A --import setup module that turns any network attempt into a loud,
+// recorded failure. A clean receipt proves the CLI never probed.
 function fetchTrap(directory, receipt) {
   const setup = join(directory, "fetch-trap.mjs");
   writeFileSync(
@@ -69,6 +71,8 @@ export default function postgres() {
 const repoRoot = dirname(fileURLToPath(new URL(".", import.meta.url)));
 
 function run(script, args, { env = {}, cwd = undefined, setup = null } = {}) {
+  // Absolute script path: cases run with cwd set to a scratch directory so a
+  // stray file write is observable, which breaks relative script paths.
   const entry = join(repoRoot, script);
   const nodeArgs = setup ? ["--import", setup, entry, ...args] : [entry, ...args];
   return spawnSync(process.execPath, nodeArgs, {

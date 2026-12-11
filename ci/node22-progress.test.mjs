@@ -67,6 +67,7 @@ test("snapshots expose only numeric resources and state, exclude the sidecar, an
   ]);
   assert.equal(snapshot.truncated, true);
   assert.doesNotMatch(JSON.stringify(snapshot), new RegExp(sentinel));
+  // Oversized or malformed resource files must not be logged or parsed as rows.
   await writeFile(join(root, "101/stat"), sentinel.repeat(1000));
   assert.equal(sampleProcesses(101, { procRoot: root }), null);
 });

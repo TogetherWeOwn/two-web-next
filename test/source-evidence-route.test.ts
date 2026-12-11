@@ -61,6 +61,8 @@ function markerRow() {
 function fakeTag(strings: TemplateStringsArray, ...values: unknown[]) {
   const text = strings.join("?");
   const normalized = text.replace(/\s+/g, " ").trim();
+  // Cache-defeat fragments are interpolated, never executed: like the real
+  // driver, build them without recording a source read.
   if (text.trim().startsWith(", clock_timestamp()")) return {};
   if (
     normalized ===
@@ -69,6 +71,8 @@ function fakeTag(strings: TemplateStringsArray, ...values: unknown[]) {
   ) {
     return [{ lock_timeout: "17s", statement_timeout: "23s" }];
   }
+  // Timeout setup/restoration configures the transaction; it is not an
+  // evidence/source read. The fixture uses non-default caller settings.
   if (text.includes("set_config")) {
     const timeoutConfig =
       normalized ===
@@ -379,6 +383,7 @@ describe("evidence-only source/cache verifier admission", () => {
     ["expiry before issue", 0, -1_000],
     ["issued in the future", 120_000, 600_000],
   ])("an authorization window %s refuses", async (_label, issuedSkew, windowMs) => {
+    // Computed at request time against the live clock: no same-millisecond race.
     const issuedAt = Date.now() + issuedSkew;
     const res = await request(
       createMemorySessionStore(),
@@ -493,6 +498,7 @@ describe("evidence-only source/cache verifier admission", () => {
     ]) {
       expect(serialized).not.toContain(forbidden);
     }
+    // Exactly one guarded snapshot: a single client, a single attempt, closed once.
     expect(mocks.factory).toHaveBeenCalledTimes(1);
     expect(mocks.begins).toHaveLength(1);
     expect(String(mocks.begins[0]![0])).toContain("read only");

@@ -38,10 +38,14 @@ function dateParts(date: Date, zone: string): { month?: string; day?: string } {
     day: parts.find((p) => p.type === "day")?.value,
   };
 }
+// Time line uses the upcoming-card shape (time · zone · location), mirroring
+// Card in src/events/pages-past.tsx: zone always, location only when present.
+// (Kept here, not in the template, so the note costs zero client bytes.)
 const badge = $derived(dateParts(e.startsAt, e.timezone));
 // Same compact host line as the Hono twins: trimmed public organizer from the
 // projected row (no new read); blank/missing renders no node.
 const host = $derived((e.organizer_name ?? "").trim());
+// A stored zone Intl rejects reads as UTC, so the label matches the clock.
 const zone = $derived(effectiveZone(e.timezone));
 </script>
 

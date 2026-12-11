@@ -24,6 +24,12 @@ import { pgPruneStores, pgUniqueLock } from "../src/jobs/postgres";
 import { createJobsFixture } from "./helpers/jobs-db";
 
 const SECOND = 1000;
+// Skew geometry, all relative to one database-clock reading. The caller-ahead
+// lease holds 30s by the database clock while the caller clock sits 120s past
+// its database expiry, so only the database-clock predicate can save it. The
+// caller-behind row expires 60s before database-now but 60s after the behind
+// caller clock, so only the caller predicate can save it. Margins dwarf the
+// few statements each test runs after seeding.
 const LEASE_TTL_SECONDS = 30;
 const CALLER_AHEAD_PAST_EXPIRY = 120 * SECOND;
 const BOTH_EXPIRED = -120 * SECOND;
@@ -78,6 +84,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const [lease] = await fixture.client<{ expires_at: Date }[]>`
           select expires_at from job_unique_locks where key = ${skewKey}`;
         const expiresAt = lease!.expires_at;
+        // Sanity-pin the geometry: the lease is live by the database clock
+        // with a full TTL of margin, so the test cannot flake on timing.
         expect(expiresAt.getTime() - base.getTime()).toBeGreaterThan(25 * SECOND);
         expect(expiresAt.getTime() - base.getTime()).toBeLessThan(35 * SECOND);
 
@@ -85,11 +93,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
         const callerAhead = new Date(expiresAt.getTime() + CALLER_AHEAD_PAST_EXPIRY);
         const stores = pgPruneStores(fixture.client);
+        // Only the row expired by both clocks goes; the skew-window lease is
+        // expired by the caller clock alone and must survive untouched.
         expect(await stores.jobUniqueLocks!.sweepExpired(callerAhead)).toBe(1);
         expect(await lockKeys(fixture)).toEqual([skewKey]);
+        // The surviving lease still blocks a second acquire.
         expect(await lock.acquire(skewKey, LEASE_TTL_SECONDS)).toBeNull();
+        // Skipping is stable: a re-run at the same caller clock is a no-op.
         expect(await stores.jobUniqueLocks!.sweepExpired(callerAhead)).toBe(0);
         expect(await lockKeys(fixture)).toEqual([skewKey]);
+        // The control row is really gone: its key is immediately reusable.
         expect(await lock.acquire(controlKey, LEASE_TTL_SECONDS)).toEqual(expect.any(String));
       });
     });
@@ -103,11 +116,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await seedLock(fixture, "behind-live", at(LIVE));
 
         const stores = pgPruneStores(fixture.client);
+        // Only the row expired by both clocks goes; the database-expired row
+        // the behind caller still counts live must survive (AND semantics).
         expect(await stores.jobUniqueLocks!.sweepExpired(at(BEHIND_CALLER_NOW))).toBe(1);
         expect(await lockKeys(fixture)).toEqual(["behind-caller-live", "behind-live"]);
         expect(await stores.jobUniqueLocks!.sweepExpired(at(BEHIND_CALLER_NOW))).toBe(0);
         expect(await lockKeys(fixture)).toEqual(["behind-caller-live", "behind-live"]);
 
+        // The caller-live row is real: once the caller clock also passes its
+        // expiry, the same sweeper removes it and leaves only the live lease.
         expect(await stores.jobUniqueLocks!.sweepExpired(at(-BEHIND_CALLER_LIVE))).toBe(1);
         expect(await lockKeys(fixture)).toEqual(["behind-live"]);
       });

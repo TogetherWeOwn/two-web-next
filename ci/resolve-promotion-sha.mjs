@@ -1,3 +1,16 @@
+// Choose the commit deploy-production promotes when no sha input is given:
+// the newest commit whose post-deploy staging journeys passed.
+//
+// deploy.yml and e2e-staging.yml run on workflow_run, so the API head_sha of
+// either run is main's tip when it was triggered, not the deployed commit.
+// Their run-names carry the deployed SHA instead:
+//   deploy.yml      run-name: deploy <ci head_sha>
+//   e2e-staging.yml run-name: e2e-staging <deploy run-name>
+// so an e2e-staging display_title ends in the commit its journeys exercised.
+// The newest post-deploy run for a commit decides it: a later unfinished, failed
+// or skipped run is not outvoted by an older pass of the same commit. A commit
+// with any failed run, or any run past its first attempt, is never promoted:
+// staging that went red is fixed forward on a new commit (isRedStagingRun).
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stagingQualityJob, stagingQualitySteps } from "./production-deploy-gate.mjs";
@@ -5,6 +18,10 @@ import { stagingQualityJob, stagingQualitySteps } from "./production-deploy-gate
 const shaPattern = /^[0-9a-f]{40}$/;
 const titleSha = /^e2e-staging deploy ([0-9a-f]{40})$/;
 
+// Automatic promotion safety: a staging green must soak before it can ride
+// to production, and a newer red staging run blocks every older candidate.
+// Soak window and red conclusions are pinned here so the workflow, the gate
+// and the tests share one definition.
 export const PROMOTION_SOAK_MS = 30 * 60 * 1000;
 export const STAGING_COVERAGE_NOTICE =
   "::warning::actual staging coverage: UNKNOWN/INSUFFICIENT - no identity-bound interval receipt; legacy age/journey checks are not coverage proof; retain release holds";
@@ -27,6 +44,7 @@ export function isRedStagingRun(run) {
   return run.status === "completed" && RED_CONCLUSIONS.has(run.conclusion);
 }
 
+// Run-names (see the workflow headers): the deployed commit is the title's SHA.
 export const deployTitle = (sha) => `deploy ${sha}`;
 export const e2eTitle = (sha) => `e2e-staging deploy ${sha}`;
 
@@ -109,6 +127,9 @@ export async function resolvePromotionSha({
     if (!response.ok) throw new Error(`Promotion lookup failed (HTTP ${response.status})`);
     return response.json();
   }
+  // Every page is read before deciding: an older red run of a commit (a
+  // re-run deploy starts a fresh e2e-staging run) must disqualify its newer
+  // green. Older history past this window is read per candidate below.
   const runs = [];
   for (let page = 1; page <= pages; page += 1) {
     const query = new URLSearchParams({
@@ -126,6 +147,8 @@ export async function resolvePromotionSha({
   const titleShaOf = (run) => titleSha.exec(run.display_title ?? "")?.[1];
   const redShas = new Set(runs.filter(isRedStagingRun).map(titleShaOf).filter(Boolean));
   const decided = new Set();
+  // Newest-first: any red run blocks every older candidate, so automatic
+  // promotion never rides an older green while staging is currently red.
   let seenNewerRed = false;
   for (const run of runs) {
     if (isRedStagingRun(run)) seenNewerRed = true;
@@ -133,11 +156,23 @@ export async function resolvePromotionSha({
     if (!sha || decided.has(sha)) continue;
     decided.add(sha);
     if (run.status !== "completed" || run.conclusion !== "success") continue;
+    // A newer red staging run blocks this older green: staging is not
+    // currently healthy, so there is nothing safe to promote automatically.
     if (seenNewerRed) continue;
+    // A commit with any red or re-run staging verdict is never evidence.
     if (redShas.has(sha)) continue;
+    // Soak: the green must be at least 30 minutes old, so a just-passed
+    // staging has time to reveal a flake before it rides to production.
+    // A missing or unparsable timestamp fails closed (not promotable).
     const completedAt = runCompletedAtMs(run);
     if (!Number.isFinite(completedAt) || nowMs - completedAt < PROMOTION_SOAK_MS) continue;
     const { jobs = [] } = await get(`/actions/runs/${run.id}/jobs?per_page=100`);
+    // Both gates must have passed on this deploy: journeys and the web quality gate.
+    // The quality evidence must match the production gate exactly: one
+    // stagingQualityJob whose web standards step executed successfully.
+    // A green job with skipped/failed/missing standards is ineligible
+    // evidence, like any other valid ineligibility, and falls through to an
+    // older eligible SHA (or null) instead of refusing the whole selection.
     const journeysOk = jobs.some(
       (job) =>
         (job.name === "staging-journeys" || job.name.startsWith("staging-journeys / ")) &&
@@ -152,6 +187,8 @@ export async function resolvePromotionSha({
       (quality.steps ?? []).some((step) => step.name === name && step.conclusion === "success"),
     );
     if (!executed) continue;
+    // The window above can miss an older red run of this commit; its whole
+    // history decides (stagingRunsSinceCommit).
     const history = await stagingRunsSinceCommit({ get, sha });
     if (history.some((past) => titleShaOf(past) === sha && isRedStagingRun(past))) continue;
     return sha;
@@ -177,6 +214,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         token: process.env.GITHUB_TOKEN,
       }));
     if (!shaPattern.test(sha ?? "")) {
+      // Automatic triggers (workflow_run, schedule) run daily even when
+      // there is nothing soaked and green to promote: exit cleanly with an
+      // empty sha so the workflow skips the deploy instead of going red.
+      // A manual dispatch with no candidate is still an error.
       if (!input && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
         reportPromotionSkip(
           "no-soaked-green",

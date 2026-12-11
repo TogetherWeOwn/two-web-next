@@ -12,6 +12,15 @@ import type {
   UniqueLock,
 } from "../src/jobs/types";
 
+// Acceptance: a stalled bot body read on the sync-event path must retry on
+// budget instead of wedging the serial batch. The internal-action handler
+// already races its bot calls against the shared independent deadline; the
+// sync-event handler must race BOTH of its bot calls (upsert and cancel)
+// against that same deadline. Expiry must surface exactly like a transport
+// loss — the existing retry/backoff disposition, with its budget accounting
+// untouched — never as a terminal or definitive-refusal reclassification.
+// A bot promise that settles after the deadline is the race loser: it must
+// not change the disposed outcome, settle the attempt, or leak a rejection.
 const clock = 1_000_000;
 const eventKey = "evt-deadline-acceptance";
 const idempotencyKey = "sync-deadline-request-key";
@@ -82,6 +91,7 @@ const refusal = (over: Partial<BotFailure> = {}): BotFailure => ({
   ...over,
 });
 
+/** A manually settled promise standing in for a stalled bot call. */
 function deferred() {
   let resolve!: (value: unknown) => void;
   let reject!: (reason?: unknown) => void;
@@ -92,6 +102,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+/** Capture a promise's settlement without ever leaving it unhandled. */
 function capture<T>(p: Promise<T>) {
   const box: { settled: boolean; value?: T; error?: unknown } = { settled: false };
   const done = p.then(
@@ -123,23 +134,31 @@ describe("sync-event bot calls are bounded by the shared deadline", () => {
     const d = fixture(makeAttempt(0, "event.upsert"));
     const { box, done } = capture(handleSyncEvent({ eventKey, idempotencyKey }, 1, { ...d, bot }));
 
+    // Not before the deadline: the wait is the deadline's, not a shortcut.
     await vi.advanceTimersByTimeAsync(INTERNAL_ACTION_DEADLINE_MS - 1);
     expect(box.settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1_001);
     const settledOnBudget = box.settled;
 
+    // Release the stalled bot so no handler outlives the test; on the fixed
+    // path this late success is the race loser and changes nothing.
     gate.resolve(okAnswer);
     await done;
 
     expect(settledOnBudget).toBe(true);
     expect(box.error).toBeUndefined();
+    // First rung of the sync backoff ladder: max(carrier 1, request 1) -> 10s.
     expect(box.value).toEqual({ retryInSeconds: 10 });
+    // Expiry classifies as transport loss for observability, with the same
+    // counters a bot-down throw would produce.
     expect(d.onRetryDiagnostic).toHaveBeenCalledExactlyOnceWith({
       sync_retry_class: "BotTransportError",
       queue_carrier_attempts: 1,
       sync_request_attempts: 1,
       sync_snapshot_age_at_claim_seconds: 12,
     });
+    // Budget accounting unchanged: one claim, one bot call with the original
+    // payload and request identity, one deferral at the backoff instant.
     expect(d.events.claimSync).toHaveBeenCalledOnce();
     expect(d.attempt.requestAttempts).toBe(1);
     expect(bot.upsertEvent).toHaveBeenCalledExactlyOnceWith(d.attempt.payload, idempotencyKey);
@@ -168,6 +187,7 @@ describe("sync-event bot calls are bounded by the shared deadline", () => {
 
     expect(settledOnBudget).toBe(true);
     expect(box.error).toBeUndefined();
+    // Second rung: max(carrier 1, request 2) -> 60s.
     expect(box.value).toEqual({ retryInSeconds: 60 });
     expect(d.onRetryDiagnostic).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -187,6 +207,9 @@ describe("sync-event bot calls are bounded by the shared deadline", () => {
     vi.useFakeTimers();
     const gate = deferred();
     const bot = { upsertEvent: vi.fn(() => gate.promise) } as unknown as BotClient;
+    // The claim spends the last request try; a transport expiry must take the
+    // exhausted-carrier path (null next attempt, identity retained), not the
+    // definitive-refusal settlement.
     const d = fixture(makeAttempt(5, "event.upsert"));
     const { box, done } = capture(handleSyncEvent({ eventKey, idempotencyKey }, 1, { ...d, bot }));
 
@@ -272,6 +295,7 @@ describe("sync-event bot calls are bounded by the shared deadline", () => {
 
     expect(batchSettledOnBudget).toBe(true);
     expect(box.error).toBeUndefined();
+    // The stalled message waits on its backoff rung; the sibling completes.
     expect(first.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 10 });
     expect(first.ack).not.toHaveBeenCalled();
     expect(second.ack).toHaveBeenCalledOnce();
@@ -316,6 +340,7 @@ describe("a bot settlement after expiry cannot change the disposed outcome", () 
       const gate = deferred();
       const bot = { upsertEvent: vi.fn(() => gate.promise) } as unknown as BotClient;
       const d = fixture(makeAttempt(0, "event.upsert"));
+      // Carrier attempt 2, first request claim: max(2, 1) -> 60s rung.
       const { box, done } = capture(
         handleSyncEvent({ eventKey, idempotencyKey }, 2, { ...d, bot }),
       );
@@ -327,12 +352,15 @@ describe("a bot settlement after expiry cannot change the disposed outcome", () 
       settle(gate);
       await vi.advanceTimersByTimeAsync(1_000);
       await done;
+      // Yield event-loop turns under the fake clock (setImmediate is faked
+      // and would never fire) so any unhandled-rejection checkpoint runs.
       for (let round = 0; round < 5; round++) await vi.advanceTimersByTimeAsync(0);
 
       expect(settledOnBudget).toBe(true);
       expect(disposed).toEqual({ retryInSeconds: 60 });
       expect(box.value).toEqual({ retryInSeconds: 60 });
       expect(box.error).toBeUndefined();
+      // The race loser performs no settlement and no second accounting write.
       expect(bot.upsertEvent).toHaveBeenCalledOnce();
       expect(d.events.deferSync).toHaveBeenCalledExactlyOnceWith(
         d.attempt,

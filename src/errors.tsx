@@ -1,3 +1,6 @@
+// Re-export barrel: branded pages live in ./error-pages, response builders and
+// handlers in ./error-responses, app wiring in ./error-registration. Existing
+// imports stay supported alongside the shared negotiation helpers.
 export {
   BadRequestPage,
   ForbiddenPage,

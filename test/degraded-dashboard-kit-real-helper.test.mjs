@@ -68,6 +68,7 @@ const RAY_X = "fedcba9876543210-CDG";
 const actor = { id: "100000000000000111", username: "mod" };
 const parent = async () => ({ actor });
 
+/** Funnel cancels through the real helper; the zero-search read stays healthy. */
 function cancellingFunnelDb() {
   let calls = 0;
   vi.stubGlobal("__kitDashboardLogDb", {
@@ -78,6 +79,7 @@ function cancellingFunnelDb() {
   });
 }
 
+/** The funnel read stays healthy; zero-search fails ordinarily through the real helper. */
 function failingZeroSearchDb() {
   let calls = 0;
   vi.stubGlobal("__kitDashboardLogDb", {
@@ -139,6 +141,11 @@ describe("degraded Kit dashboard widgets resolve undefined through the real help
   });
 
   it("an ordinary zero-search failure logs one zero-search line and omits only that widget", async () => {
+    // Real helpers, no mocks: an ordinary (non-outage, non-cancellation)
+    // error resolves undefined out of topZeroResultSearches, and the load
+    // omits the section with one correlated line carrying no error text.
+    // Promise.allSettled evaluates the funnel read first, so its transaction
+    // is always call 1 and the zero-search read is call 2.
     failingZeroSearchDb();
     const data = await load(event({ "cf-ray": RAY, "x-request-id": RAY }, RAY), {});
     expect(data.funnel).toEqual([]);

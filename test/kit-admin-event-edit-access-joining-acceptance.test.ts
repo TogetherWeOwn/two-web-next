@@ -55,6 +55,7 @@ const CORE = [
   "capacity",
 ] as const;
 
+// Stored row spellings: camel accessibilityNotes, snake joining trio.
 const storedRow = {
   eventKey: KEY,
   title: "Acceptance night",
@@ -231,6 +232,7 @@ describe("full-form round trip through the shared parser", () => {
     expect(input.organizer_name).toBe("Jordan");
     expect(input.join_url).toBe("https://example.com/lobby");
     expect(input.join_instructions).toBe("Ask for the community table on level two");
+    // The second resolver pass shows exactly what the first one did.
     expect(view.values).toEqual((await viewOf(storedRow)).values);
   });
 

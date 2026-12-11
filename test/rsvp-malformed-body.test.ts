@@ -1,3 +1,7 @@
+// Malformed multipart bodies must answer 4xx (never an alerting 500).
+// No database: every assertion below returns before the RSVP store read
+// (decoy check -> session check -> status check), so the guard is proven
+// without touching the disposable test database.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -108,6 +112,7 @@ describe("rsvp malformed body", () => {
       },
       env,
     );
+    // The HTML adapter maps the JSON 401 to its normal login redirect.
     expect(guest.status).toBe(303);
     expect(guest.headers.get("location")).toContain("/join/discord");
 

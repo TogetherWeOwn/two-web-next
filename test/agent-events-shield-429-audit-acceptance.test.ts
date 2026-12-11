@@ -72,6 +72,10 @@ type Recording = {
   counts: { statements: number; hitInserts: number; auditInserts: number; grantLookups: number };
 };
 
+// Record every statement offered to the fake, mapping each audit INSERT's
+// values to the column names in its own column list. Column-name mapping
+// (not fixed positions) is what lets the builder choose which existing
+// column carries the bucket class.
 function recordingSql(fake: FakeAgentDb, opts: { failAdvisoryLock?: boolean } = {}): Recording {
   const rows: AuditRow[] = [];
   const counts = { statements: 0, hitInserts: 0, auditInserts: 0, grantLookups: 0 };
@@ -132,10 +136,22 @@ function setup(routePerMinute: number, opts: { failAdvisoryLock?: boolean } = {}
 
 const shieldRows = (rec: Recording) => rec.rows.filter((r) => r.reason_code === "rate_limited");
 
+// Forced-sampler determinism. Sampling (~1%) under live Math.random is flaky
+// by construction: most floods write no rows, so privacy loops run vacuous,
+// and the cap flakes the other way. Shape/privacy tests force the sample on
+// (Math.random -> 0: exactly one row per refusal) and boundedness tests force
+// it off (Math.random -> SHIELD_REFUSAL_AUDIT_RATE: `rate < rate` is false, so
+// exact zero rows). The bound itself is the rate constant plus at-most-one
+// insert per refusal, both pinned exactly below.
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * Assert an exact sampled-shield row count under a forced sampler: the count
+ * is exact, and every row keeps the pre-auth shape and correlates to one of
+ * the refused envelopes (never to an admitted hit).
+ */
 function expectExactShieldRows(
   rows: AuditRow[],
   expected: number,
@@ -174,6 +190,7 @@ function expectNoValueContains(rec: Recording, needles: string[]) {
 
 describe("outer-shield 429 audit rows (sampled-bounded)", () => {
   it("a flood of anonymous over-budget refusals writes exactly one denied/rate_limited row per refusal with its own request_id", async () => {
+    // Forced sample: every refusal audits, so the shape pins are exact.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { fake, rec, call } = setup(2);
     const ip = "198.51.100.20";
@@ -187,6 +204,7 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
       secondAdmitted.body.request_id,
       ...rec.rows.map((r) => r.request_id),
     ]);
+    // Bucket spent. Snapshot the seams the refused hits must not touch.
     const lookupsBeforeFlood = rec.counts.grantLookups;
 
     const FLOOD = 20;
@@ -198,12 +216,16 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
       expect(envelopeIds.has(refused.body.request_id)).toBe(false);
       envelopeIds.add(refused.body.request_id);
     }
+    // Forced sample: exactly one row per refusal, each keeping the shape and
+    // correlating to its refused envelope.
     expectExactShieldRows(shieldRows(rec), FLOOD, envelopeIds, admittedIds);
+    // No refused hit wrote a hit row or reached a grant lookup.
     expect(fake.hits).toHaveLength(2);
     expect(rec.counts.grantLookups).toBe(lookupsBeforeFlood);
   });
 
   it("a flood of credentialed over-budget refusals writes exactly one row per refusal, never carrying the raw credential", async () => {
+    // Forced sample: every refusal audits, so the no-credential pin is exact.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { rec, call } = setup(2);
     const credential = "shield-audit-credential-alpha";
@@ -227,6 +249,8 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
   });
 
   it("sampled rows record bucket class: anonymous rows are address-independent, credentialed rows differ only by class or credential hash", async () => {
+    // Forced sample: every segment contributes exactly FLOOD rows, so the
+    // class comparisons below are non-vacuous.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const { rec, call } = setup(1);
     const credA = "shield-audit-credential-one";
@@ -234,6 +258,8 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
     const ipA = "198.51.100.30";
     const ipB = "203.0.113.31";
 
+    // One admission spends each bucket of 1; a flood on it is then refused.
+    // Rows are attributed to a bucket by the segment they were sampled in.
     const FLOOD = 20;
     const floodBucket = async (credential: string | null, ip: string) => {
       expect((await call(credential, ip)).status).toBe(401);
@@ -255,16 +281,22 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
     const credRowsA = await floodBucket(credA, ipA);
     const credRowsB = await floodBucket(credB, ipB);
 
+    // Forced sample: all four floods audited every refusal.
     expect(shieldRows(rec)).toHaveLength(4 * FLOOD);
     expect(anonA).toHaveLength(FLOOD);
     expect(anonB).toHaveLength(FLOOD);
 
+    // Same class, different addresses: identical rows. This is what proves
+    // no IP bytes (raw, normalised, or bucketed) reached the audit row.
     for (const rowB of anonB) {
       for (const rowA of anonA) expect(rowB).toEqual(rowA);
     }
+    // Different class: the rows must be distinguishable somewhere.
     for (const credRow of [...credRowsA, ...credRowsB]) {
       for (const anonRow of [...anonA, ...anonB]) expect(credRow).not.toEqual(anonRow);
     }
+    // Two credentials: identical (pure class marker) or differing only in
+    // values carrying each credential's own sha256 hash.
     const [hashA, hashB] = [await sha256Hex(credA), await sha256Hex(credB)];
     for (const credRowA of credRowsA) {
       for (const credRowB of credRowsB) {
@@ -279,6 +311,7 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
   });
 
   it("storm volume stays bounded: forced-unsampled flood writes zero rows, a forced-sampled refusal writes exactly one, admission unharmed afterwards", async () => {
+    // Forced off: `rate < rate` is false, so the flood audits nothing.
     const random = vi.spyOn(Math, "random").mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
     const { rec, call } = setup(1);
     const ip = "198.51.100.40";
@@ -292,9 +325,13 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
       expect(refused.body.request_id).toMatch(ULID);
       envelopeIds.add(refused.body.request_id);
     }
+    // 25 refusals, sampler forced off: exact zero rows, never above any cap.
     expectExactShieldRows(shieldRows(rec), 0, envelopeIds);
     expect(rec.counts.grantLookups).toBe(lookupsBeforeStorm);
 
+    // The 26th refusal, measured with the sampler forced on: exactly one
+    // audit write (at most one per refusal either way), no hit write, no
+    // grant lookup, bounded statements.
     random.mockReturnValue(0);
     const before = { ...rec.counts };
     const sampled = await call(null, ip);
@@ -306,10 +343,12 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
     expect(shieldRows(rec)).toHaveLength(1);
     expect(shieldRows(rec)[0]!.request_id).toBe(sampled.body.request_id);
 
+    // A fresh bucket is still admitted after the storm.
     expect((await call(null, "198.51.100.41")).status).toBe(401);
   });
 
   it("refusals at the mounted route audit nothing with the sampler forced off", async () => {
+    // Boundedness at the route boundary: sampler forced off, exact zero rows.
     vi.spyOn(Math, "random").mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
     const fake = makeFakeAgentDb();
     const rec = recordingSql(fake);
@@ -346,6 +385,7 @@ describe("outer-shield 429 audit rows (sampled-bounded)", () => {
       envelopeIds.add(body.request_id);
     }
     expectExactShieldRows(shieldRows(rec), 0, envelopeIds);
+    // Only the one admitted hit wrote a hit row.
     expect(fake.hits).toHaveLength(1);
   });
 });
@@ -358,6 +398,9 @@ describe("outer-shield 429 audit controls", () => {
     expect(answer.status).toBe(401);
     expect(answer.body.reason).toBe("unauthenticated");
     expect(answer.body.request_id).toMatch(ULID);
+    // Grant-first pre-auth refusal: zero audit INSERTs by contract (the
+    // grantless-deep pins demand exact zero). The envelope still carries the
+    // admission request_id the caller was answered with.
     expect(rec.rows).toHaveLength(0);
     expect(shieldRows(rec)).toHaveLength(0);
     expect(fake.hits.map((hit) => hit.bucket)).toEqual(["shield:ip:198.51.100.60"]);

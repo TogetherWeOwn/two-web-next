@@ -1,3 +1,9 @@
+// Builder-owned companion to test/degraded-dashboard-logging-acceptance.test.ts
+// (which the Test Author owns and this card must not edit): the real widget
+// helpers resolve undefined — not rejection — on cancellations, ordinary
+// failures and deadline timeouts, so the route must log the omitted section
+// for fulfilled-undefined settlements too. These tests drive the real helpers
+// through the real route with no module mocks.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
 import { Hono } from "hono";
@@ -71,6 +77,7 @@ async function cookieFor(store: ReturnType<typeof createMemorySessionStore>) {
   return s.split(";")[0]!;
 }
 
+/** The production mount runs requestLog ahead of the admin routes. */
 function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
   const router = new Hono<{ Bindings: Env }>();
   router.use("*", requestLog);
@@ -78,6 +85,7 @@ function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
   return router;
 }
 
+/** Serialized console.warn/console.info lines mentioning the widget. */
 function widgetLines(pattern: RegExp): string[] {
   const out: string[] = [];
   for (const spy of [vi.mocked(console.warn), vi.mocked(console.info)]) {
@@ -107,6 +115,10 @@ describe("degraded dashboard widgets resolve undefined through the real helpers"
   afterEach(() => vi.restoreAllMocks());
 
   it("a funnel statement cancellation logs one funnel line and omits only the funnel", async () => {
+    // Real helpers, no mocks: the funnel SELECT hits its statement timeout,
+    // dashboardJoinFunnel resolves undefined, and the route omits the section
+    // at 200 with one correlated line. Promise.allSettled evaluates the
+    // funnel read first, so its transaction is always call 1.
     const store = createMemorySessionStore();
     const { db, session } = aggregateDb(7);
     let calls = 0;
@@ -132,6 +144,9 @@ describe("degraded dashboard widgets resolve undefined through the real helpers"
   });
 
   it("an ordinary zero-search failure logs one zero-search line and omits only that widget", async () => {
+    // Real helpers, no mocks: an ordinary (non-outage, non-cancellation)
+    // error resolves undefined out of topZeroResultSearches, and the route
+    // omits the section at 200 with one correlated line carrying no error text.
     const store = createMemorySessionStore();
     const { db, session } = aggregateDb(7);
     let calls = 0;

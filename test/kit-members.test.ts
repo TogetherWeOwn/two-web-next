@@ -63,6 +63,10 @@ describe("Kit member-board load parity", () => {
   });
 
   it("serves the pre-ranked relative window and marks the viewer", async () => {
+    // The relative read centers the window in SQL and returns BoardRows, so
+    // the load passes the window through and only marks the viewer: no
+    // re-slicing here (the window shape is pinned through the real read by
+    // the relative-board acceptance suites).
     const queueBoardViewFn = vi.fn(() => {});
     const window = [
       { userId: "u-a", username: "Ana", count: 5, rank: 1 },
@@ -235,6 +239,7 @@ describe("Kit member-board load parity", () => {
 
   it("serves the unavailable board with no rows when no database is configured", async () => {
     const queueBoardViewFn = vi.fn(() => {});
+    // No loadRankingFn stub: the real ranking read returns [] for a null db.
     const data = await loadMembersBoardData(
       args({ dbForFn: async () => null, queueBoardViewFn, loadRankingFn: undefined }),
     );
@@ -266,6 +271,7 @@ describe("Kit member-board load parity", () => {
       undefined,
       undefined,
     );
+    // The stash is consumed: a second release record writes nothing more.
     await recordQueuedMembersBoardView(locals, 200, recordBoardViewFn);
     expect(recordBoardViewFn).toHaveBeenCalledTimes(1);
   });

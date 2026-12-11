@@ -5,12 +5,22 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+// Builder-owned supplement to the probe-cli --help acceptance suite: pins the
+// json-smoke --ledger --help flag-value case, where --help arrives in the
+// --ledger value slot. Help wins over ledger parsing (exit 0, usage on
+// stdout, zero effects) instead of being consumed as a path. Kept in this
+// file because the acceptance suite is Test-Author-owned and builders never
+// edit it. Every case runs offline in a subprocess with a scrubbed
+// environment: no inherited DATABASE_URL, QA_AUTH_TOKEN or PG* settings.
+
 const syntheticToken = "fixture-qa-token";
 
 function scratch() {
   return mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "probe-help-ledger-"));
 }
 
+// A --import setup module that turns any network attempt into a loud,
+// recorded failure. A clean receipt proves the CLI never probed.
 function fetchTrap(directory, receipt) {
   const setup = join(directory, "fetch-trap.mjs");
   writeFileSync(
@@ -28,6 +38,8 @@ globalThis.fetch = async (input) => {
 const repoRoot = dirname(fileURLToPath(new URL(".", import.meta.url)));
 
 function run(script, args, { env = {}, cwd = undefined, setup = null } = {}) {
+  // Absolute script path: cases run with cwd set to a scratch directory so a
+  // stray file write is observable, which breaks relative script paths.
   const entry = join(repoRoot, script);
   const nodeArgs = setup ? ["--import", setup, entry, ...args] : [entry, ...args];
   return spawnSync(process.execPath, nodeArgs, {

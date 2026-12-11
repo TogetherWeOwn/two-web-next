@@ -71,6 +71,8 @@ async function rehearseDistinctGrantor(owner, login, migrationRole, capture, run
   }
 }
 
+// Both callers inject their own disposable database connection. Traffic and
+// version lookups use fixture responses even when the caller supplies real /up data.
 export async function prepareServingIsolation({
   owner,
   login,
@@ -168,6 +170,7 @@ export async function prepareServingIsolation({
   return { capture, run, version, health, plan, assertDuplicateRefused };
 }
 
+// The existing bridge rehearsal owns the databases, roles and Worker builds.
 export async function rehearseServingIsolation({
   owner,
   reader,

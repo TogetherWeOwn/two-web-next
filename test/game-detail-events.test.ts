@@ -128,14 +128,17 @@ describe("game page upcoming events read", () => {
     expect(read!.sql).toContain('"events"."status" = $');
     expect(read!.sql).toMatch(/"events"."game" = \(select "name" from "games"/);
     expect(read!.sql).toMatch(/order by "events"."starts_at" asc/);
+    // The exact name resolves from the allowlisted catalog row for this slug, in the same statement.
     expect(read!.sql).toContain('from "games"');
     expect(read!.params).toContain("example-game");
     expect(read!.params).toContain("published");
     expect(read!.params).toContain(3);
+    // No aggregate or member column joins the public game page.
     expect(read!.sql).not.toMatch(/rsvps|"users"|organizer_name|created_by/);
   });
 
   it("issues the events read beside the catalog read: one extra query, no serial round trip", async () => {
+    // Hold the catalog statement; the events read must still be issued.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     useDb(
@@ -200,6 +203,7 @@ describe("game page upcoming events markup", () => {
       expect(html).toContain("Example Game night");
       expect(html).toContain('datetime="2099-07-04T23:30:00.000Z"');
       expect(html).toMatch(/Jul 4, 2099, 11:30 PM UTC/);
+      // The sidebar join link stays the only conversion path without events.
       const empty = renderPage({ ...base, upcomingEvents: [] });
       expect(empty).not.toContain("game-events");
       expect(empty).toContain("/join?source=seo_game_example-game");

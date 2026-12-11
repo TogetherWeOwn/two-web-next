@@ -6,6 +6,7 @@ export const CONTENT_STORE_CONTROL = "public, max-age=60, must-revalidate";
 const bypassHeader =
   /^(?:authorization|cache-control|cloudflare-workers-version-overrides|cookie|origin|pragma|proxy-authorization|purpose|range|sec-gpc|sec-purpose|upgrade|x-moz|x-two-island|if-.*|x-sveltekit-.*|cf-access-.*)$/;
 
+// Exact anonymous HTML navigations only; every other request keeps the apex path.
 export function isCleanContentDocument(request: Request, appUrl: string): boolean {
   if (
     request.method !== "GET" ||
@@ -14,6 +15,7 @@ export function isCleanContentDocument(request: Request, appUrl: string): boolea
   )
     return false;
   const { headers } = request;
+  // The exact URL match above is the host check; this only refuses a conflicting Host.
   const host = headers.get("host");
   if (host !== null && host.toLowerCase() !== new URL(appUrl).host) return false;
   const destination = headers.get("sec-fetch-dest");

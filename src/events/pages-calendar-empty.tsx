@@ -1,3 +1,4 @@
+// Calendar empty states: never scheduled, gap, read error, and the search miss.
 import type { FC } from "hono/jsx";
 import {
   DISCORD_JOIN_TESTID,
@@ -22,6 +23,7 @@ import {
 import type { PublicEvent } from "./reads";
 import { rowZone } from "./pages-calendar-row";
 
+/** The never-scheduled empty state: invite-first, no "0 events" framing. */
 export const EmptyNever: FC<{ inviteUrl: string }> = ({ inviteUrl }) => (
   <div data-testid={EVENTS_EMPTY_NEVER_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.neverTitle}</h2>
@@ -34,6 +36,7 @@ export const EmptyNever: FC<{ inviteUrl: string }> = ({ inviteUrl }) => (
   </div>
 );
 
+/** Upcoming is empty but the schedule has history. Show recent past cards when readable. */
 export const EmptyGap: FC<{ past: PublicEvent[]; zone: string }> = ({ past, zone }) => (
   <div data-testid={EVENTS_EMPTY_GAP_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.gapTitle}</h2>
@@ -43,6 +46,8 @@ export const EmptyGap: FC<{ past: PublicEvent[]; zone: string }> = ({ past, zone
         <ul data-testid={EVENTS_EMPTY_GAP_LIST_TESTID}>
           {past.slice(0, EVENTS_GAP_LIST_LIMIT).map((e) => (
             <li data-testid={EVENTS_EMPTY_GAP_ITEM_TESTID}>
+              {/* Same dead-anchor rule as the card title: cancelled detail pages
+                  answer 410, so the gap list keeps the title as plain text. */}
               {e.status === "cancelled" ? e.title : <a href={`/e/${e.eventKey}`}>{e.title}</a>}{" "}
               <time datetime={e.startsAt.toISOString()}>
                 {cardTimeLabel(e.startsAt, rowZone(e, zone))}
@@ -58,6 +63,7 @@ export const EmptyGap: FC<{ past: PublicEvent[]; zone: string }> = ({ past, zone
   </div>
 );
 
+/** A read failed: Retry re-issues the same URL; the join link is the human fallback. */
 export const EmptyError: FC<{ url: string; inviteUrl: string }> = ({ url, inviteUrl }) => (
   <div data-testid={EVENTS_EMPTY_ERROR_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.errorTitle}</h2>
@@ -73,6 +79,8 @@ export const EmptyError: FC<{ url: string; inviteUrl: string }> = ({ url, invite
   </div>
 );
 
+/** Partial source: healthy rows stay visible beside this notice.
+ * Retry re-issues the same URL; the join link is the human fallback. */
 export const PartialSourceNotice: FC<{ url: string; inviteUrl: string }> = ({ url, inviteUrl }) => (
   <div data-testid={EVENTS_PARTIAL_TESTID}>
     <p>{EVENTS_PARTIAL_COPY.notice}</p>
@@ -87,6 +95,7 @@ export const PartialSourceNotice: FC<{ url: string; inviteUrl: string }> = ({ ur
   </div>
 );
 
+/** Complete filtered miss: name the effective scope and broaden only what the link promises. */
 export const SearchMiss: FC<{ state: CalendarState; gameFilter?: string | null }> = ({
   state,
   gameFilter = null,

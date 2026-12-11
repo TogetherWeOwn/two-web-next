@@ -1,5 +1,9 @@
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: GET /events/:key
+// One canonical key form per event on the sibling per-key routes, mirroring
+// /e/:key: a ULID in another letter case 301s to the canonical uppercase URL
+// before any session/DB read. Seed/demo keys and unparsable keys keep their
+// current paths; forged keys still refuse, unknown keys still 404.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -16,6 +20,7 @@ import {
 } from "../src/sessions";
 
 const APP_URL = "https://next.example.test";
+// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MISSING = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -66,6 +71,8 @@ function fixture() {
       const wanted = (params as unknown[]).at(-1);
       return { rows: wanted === KEY ? [values] : [] };
     }
+    // going-count aggregate and the waitlist-position read: empty line.
+    // (waitlistPosition issues raw SQL with an unquoted `from rsvps`.)
     if (sql.includes('from "rsvps"') || sql.includes("from rsvps")) return { rows: [] };
     throw new Error(`Unexpected fixture query: ${sql}`);
   });
@@ -173,6 +180,7 @@ describe("per-key canonical letter case (fixture-only)", () => {
 });
 
 describe("per-key canonical edge cases (fixture-only)", () => {
+  // Alternating letter case, not just all-lowercase: still one hop to canonical.
   const mixedCase = KEY.split("")
     .map((ch, i) => (i % 2 ? ch.toLowerCase() : ch))
     .join("");
@@ -182,6 +190,7 @@ describe("per-key canonical edge cases (fixture-only)", () => {
     .split("")
     .map((ch) => `%${ch.charCodeAt(0).toString(16)}`)
     .join("");
+  // 26 chars but outside the ULID alphabet (I is excluded): garbage, not canonical.
   const badAlphabet = `${KEY.slice(0, 25)}I`;
 
   it("301s a mixed-case ULID .ics to the canonical URL, without a DB read", async () => {
@@ -200,6 +209,8 @@ describe("per-key canonical edge cases (fixture-only)", () => {
     expect(moved.status).toBe(301);
     expect(moved.headers.get("location")).toBe(`/events/${KEY}.ics`);
     expect(f.queryCount()).toBe(0);
+    // The redirect target is the canonical URL itself: following it serves,
+    // never re-redirects.
     const served = await f.request(moved.headers.get("location")!);
     expect(served.status).toBe(200);
     expect(await served.text()).toContain("BEGIN:VEVENT");

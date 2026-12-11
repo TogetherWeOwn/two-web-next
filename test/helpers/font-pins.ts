@@ -1,3 +1,5 @@
+// Immutable font bytes must change filenames when their hashes change.
+// See public/fonts/OFL-SOURCES.txt for provenance and reproduction.
 export const FONT_PINS = {
   "ember-home-sans-v1.woff2": "0cf78eae67fe4dc569f428a70f64320cb8453343a51faf4f36ca2b7fc125a60c",
   "fragment-mono-latin-400.woff2":

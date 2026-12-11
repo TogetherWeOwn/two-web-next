@@ -11,6 +11,7 @@ const tokenShape = /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.(0|\d{13})\.
 const sign = (secret: string, purpose: Purpose, id: string, expiry: number) =>
   hmacSha256Hex(secret, `two:price-alert-email:v1:${purpose}:${id}:${expiry}`);
 
+/** The token carries only a random registration ID. Zero is reserved for unsubscribe. */
 export async function alertEmailToken(secret: string, id: string, expires?: Date) {
   const expiry = expires?.getTime() ?? 0;
   const mac = await sign(secret, expires ? "confirm" : "unsubscribe", id, expiry);
@@ -73,6 +74,7 @@ export function alertEmailStore(db: Db) {
         );
         return row ? (row.confirmedAt ? "confirmed" : "pending") : "off";
       } catch (error) {
+        // A pre-1055 schema supports game lists but cannot hold a registration.
         const failure = error as { code?: string; cause?: { code?: string } } | undefined;
         if (failure?.code === "42P01" || failure?.cause?.code === "42P01") return "unavailable";
         throw new Error("Price alert email store failed");
@@ -99,6 +101,7 @@ export function alertEmailStore(db: Db) {
             })
             .returning({ id: emails.id, expiresAt: emails.expiresAt });
           if (!row) return null;
+          // Existing dormant email selections were made without a confirmed address.
           await clearEmailAlerts(tx, memberId);
           return row;
         }),

@@ -20,6 +20,8 @@ export function documentedCodes(doc) {
   return [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
 }
 
+// Read all three literal forms: only the matching, unescaped delimiter ends
+// the value. Other quote characters are content, not a reason to skip it.
 const ERROR_LITERAL =
   /\berror:\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|`((?:\\[\s\S]|[^`\\])*)`)\s*[,}]/g;
 

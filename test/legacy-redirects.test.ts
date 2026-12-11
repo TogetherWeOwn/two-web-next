@@ -85,6 +85,7 @@ async function cookieFor(store: SessionStore, moderator: boolean): Promise<strin
 const request = (path: string, env: Env, init: RequestInit = {}) =>
   app.request(`${APP_URL}${path}`, init, env);
 
+/** The minted bearer inside a `name=signed` cookie pair (unsigned half). */
 function bearerOf(pair: string): string {
   const signed = decodeURIComponent(pair.slice(pair.indexOf("=") + 1).split(";")[0]!);
   return signed.slice(0, signed.lastIndexOf("."));

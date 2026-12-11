@@ -26,6 +26,7 @@ function decode(raw: unknown): TopicFrame<PublicVoiceCount> {
   return { kind: type, seq, value: parseCount(value) };
 }
 
+/** The caller supplies an independently authorized, projected same-origin fallback. */
 export function createBrowserLiveTopic(
   initial: PublicVoiceCount | null,
   poll?: (signal: AbortSignal) => Promise<unknown>,

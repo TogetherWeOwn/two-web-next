@@ -1,4 +1,6 @@
 // route-inventory: GET /e/:key
+// Author-owned AP controls: execute actual SQL on a disposable schema. No fake
+// preselects neighbors or filters statuses; renderer work must add zero reads.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
@@ -125,6 +127,8 @@ function expectPreview(anchor: string, instant: string, formatted: string, venue
 }
 
 it("AP15 RED: Hono preserves an imported global neighbor with an unrepresentable instant", async () => {
+  // The three earlier published rows fill related events, keeping this global
+  // next neighbor out of the unrelated related-card toISOString path.
   await fixture.client`
     insert into events (id, event_key, title, starts_at, ends_at, timezone, location, status)
     values
@@ -173,6 +177,8 @@ for (const twin of ["Hono", "Kit"] as const) {
       expect(target(html, "event-next")).toBe(`/e/${adjacentKey(25)}`);
       expect(target(html, "event-series-previous")).toBe(`/e/${adjacentKey(10)}`);
       expect(target(html, "event-series-next")).toBe(`/e/${adjacentKey(30)}`);
+      // Each rail selects different rows. Borrowing the other rail's metadata
+      // must fail even when the title and destination href remain correct.
       for (const [id, instant, honoLabel, kitLabel, venue] of [
         [
           "event-previous",
@@ -208,7 +214,7 @@ for (const twin of ["Hono", "Kit"] as const) {
       expect(html).not.toMatch(/Hidden draft|Hidden cancelled|Hidden venue|Ended event/);
       expect(headers["cache-control"]).toBe("private, no-store");
       expect(headers["vary"]).toBe("Cookie");
-      expect(traces).toHaveLength(7);
+      expect(traces).toHaveLength(7); // detail + two aggregates + two neighbors + related + series
       expect(traces.filter((q) => q.sql.includes('"event_key" ='))).toHaveLength(1);
       expect(traces.filter((q) => /member_data_access_logs|from "users"/.test(q.sql))).toHaveLength(
         0,

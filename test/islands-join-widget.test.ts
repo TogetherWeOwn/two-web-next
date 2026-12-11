@@ -55,6 +55,8 @@ function page(opts: { missing?: boolean; orphan?: boolean; noInvite?: boolean } 
       focus: ReturnType<typeof vi.fn>;
     }>;
   };
+  // No replaceChildren on purpose: the island appends beside the snapshot,
+  // so a regression to replacing the preview slot's children throws here.
   const preview = {
     children: [] as Array<unknown>,
     appendChild: vi.fn((node: unknown) => {
@@ -95,6 +97,10 @@ function page(opts: { missing?: boolean; orphan?: boolean; noInvite?: boolean } 
     createdEls.push(el);
     return el;
   });
+  // After the strap hides the clicked link, a real browser drops focus to
+  // <body>. `active` models document.activeElement so the suite can
+  // pin the steal-guard: focus moves in only when the visitor hasn't moved
+  // elsewhere since the click.
   const body = {};
   let active: unknown = body;
   let onClick: (e: Click) => void = () => {};
@@ -177,6 +183,7 @@ describe("join-widget island", () => {
     expect(p.frame.attrs["data-testid"]).toBe("join-widget");
     expect(p.preview.appendChild).toHaveBeenCalledWith(p.frame);
     expect(p.preview.children).toEqual([p.frame]);
+    // Focus waits for the frame to prove it rendered.
     expect(p.frame.focus).not.toHaveBeenCalled();
   });
 
@@ -188,6 +195,9 @@ describe("join-widget island", () => {
     expect(p.preview.children).toEqual([p.frame]);
   });
 
+  // Hiding the strap drops focus to <body> in a real browser, but not where
+  // the strap is missing (append without hide) or focus stays on the control:
+  // resting on the clicked control still means "hasn't moved".
   it("moves focus into the frame on load while focus still rests on the clicked control", async () => {
     const p = page();
     await p.click();
@@ -204,6 +214,13 @@ describe("join-widget island", () => {
     expect(p.frame.focus).not.toHaveBeenCalled();
   });
 
+  // Scope note: the failure paths below exercise the observable signals —
+  // a signaled `error` event and the bounded load timeout. A blocked
+  // navigation that commits an error page fires `load` instead, which is
+  // indistinguishable from a real render cross-origin; that case is covered
+  // by test/islands-join-widget-blocked-load-acceptance.test.ts (the timer
+  // survives `load` and announces beside-frame guidance without moving
+  // focus).
   it("moves focus to the invite fallback when the frame signals error", async () => {
     const p = page();
     await p.click();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
+// Route only the migration runner's driver import to a synthetic client.
 const migrationModule = new URL("../db-migrate.mjs", import.meta.url).href;
 const driver = encodeURIComponent(
   "export default (...args) => globalThis.isolationClient(...args)",

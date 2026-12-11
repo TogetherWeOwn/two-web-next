@@ -106,6 +106,9 @@ async function honoHtml(row: EventRow): Promise<{ status: number; html: string }
       return sql.includes("count(*)") ? { rows: [[row.id, 0]] } : { rows: [] };
     }
     if (sql.includes('from "events"')) {
+      // Predicate dispatch, not bare column names: the single-row lookup
+      // selects every column, so only the key predicate without a status
+      // predicate identifies it.
       if (sql.includes('"event_key" =') && !sql.includes('"status" =')) {
         if (!Array.isArray(params) || !params.includes(KEY)) return { rows: [] };
         return {
@@ -130,6 +133,8 @@ async function honoHtml(row: EventRow): Promise<{ status: number; html: string }
 
 const GUEST: KitRequestSession = { status: "guest", session: null };
 
+// Shared Kit model for the same event row, through the same resolver the Kit
+// presentation binds to. No session, cookie or viewer flows through any seam.
 function kitStore(event: PublicEvent): KitEventDetailStore {
   return {
     dbForFn: async () => ({}) as Db,
@@ -282,6 +287,8 @@ function venueText(html: string): string | null {
   return match ? unescapeHtml(match[1] ?? "") : null;
 }
 
+// The pinned maps shape: the documented Google Maps Universal URL with exactly
+// the api version and the venue query — no tracking params beyond the query.
 function expectDirectionsUrl(href: string, venue: string): void {
   const url = new URL(href);
   expect(url.origin).toBe("https://www.google.com");
@@ -292,6 +299,8 @@ function expectDirectionsUrl(href: string, venue: string): void {
   expect(href).not.toMatch(/utm_|fbclid|gclid|msclkid/);
 }
 
+// A plain server-rendered anchor carries no-JS support by construction: it is
+// a link tag with an absolute href, not a scripted control.
 function expectPlainAnchor(anchor: DirectionsAnchor): void {
   expect(anchor.tag.startsWith("<a")).toBe(true);
   expect(anchor.href.startsWith("https://")).toBe(true);
@@ -324,7 +333,11 @@ describe("Hono directions link (RED: missing until the build lands)", () => {
     expect(status).toBe(200);
     const anchors = directionsAnchors(html);
     expect(anchors).toHaveLength(1);
+    // The query round-trips byte-for-byte: quotes, ampersand and unicode all
+    // survive the encode/decode pair.
     expectDirectionsUrl(anchors[0]!.href, HOSTILE_VENUE);
+    // The ampersand is entity-escaped in the served bytes, never a raw
+    // parameter separator; the unicode stays readable, not mojibake.
     expect(html).toContain("&amp;");
     expect(venueText(html)).toBe(HOSTILE_VENUE);
     expect(html).toContain("東京");
@@ -439,6 +452,8 @@ describe("absent venue (CONTROL: Where TBD block, no directions artifacts)", () 
     const { status, html } = await honoHtml(row);
     expect(status).toBe(200);
     expectNoDirectionsArtifacts(html);
+    // The fixture is live and the join surface is untouched: the online-only
+    // event keeps its public joining link and gains no directions link.
     expect(html).toContain('data-testid="event-public-join-link"');
     expect(html).toContain("How to join");
     const kit = await kitHtml(row);

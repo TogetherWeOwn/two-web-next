@@ -65,6 +65,7 @@ export type LoadRanking = (
 
 export type { BoardViewEntry, QueueBoardView, RecordBoardView };
 
+/** Queue the anonymous board view for the post-release record (src/hotzones/board-log.ts). An optional request id rides along to the record call; nothing queued means nothing carried. */
 export function queueMembersBoardView(
   locals: unknown,
   db: Db | null,
@@ -74,6 +75,7 @@ export function queueMembersBoardView(
   queueBoardView(locals, db, entry, requestId);
 }
 
+/** Record the queued board view after a released 200 (src/hotzones/board-log.ts). */
 export async function recordQueuedMembersBoardView(
   locals: unknown,
   status: number,
@@ -94,7 +96,13 @@ export interface MembersBoardArgs {
   loadRankingFn?: LoadRanking;
   loadSparksRankingFn?: typeof loadSparksRanking;
   queueBoardViewFn?: QueueBoardView;
+  /** Full request URL (url.href from the binding): the guest bounce records
+   * its pathname+search as the signed return destination. Optional: a legacy
+   * call without it resolves the plain branded 302. */
   url?: string;
+  /** Validated dispatch id: the failure alert and the queued board view
+   * both carry it (the record re-validates and omits it when invalid);
+   * absent in legacy calls. */
   requestId?: string | null;
 }
 
@@ -123,6 +131,15 @@ const intendedCookieOpts = {
   sameSite: "Lax",
 } as const;
 
+/**
+ * Signed return destination for the guest bounce (bounceToLogin parity).
+ * A safe pathname+search becomes the live login_intended cookie; a rejected
+ * (hostile, oversized), unparseable or unsignable destination clears stale
+ * intended state so the callback cannot honor another journey's return. Only
+ * pathname+search is ever recorded — a foreign-origin url contributes its
+ * rooted path+search, never its host. No url, or no signer secret, resolves
+ * undefined for the plain branded 302 (no signing attempt, no crash).
+ */
 async function guestIntendedCookie(
   url: string | undefined,
   secret: unknown,
@@ -142,7 +159,9 @@ async function guestIntendedCookie(
         ...intendedCookieOpts,
         maxAge: JOURNEY_TTL_SECONDS,
       });
-    } catch {}
+    } catch {
+      // Signing must never crash the bounce; fall through to clearing.
+    }
   }
   return clearIntendedCookie();
 }
@@ -172,14 +191,17 @@ function clearIntendedCookie(): string {
   return cleared;
 }
 
+/** Signed-in non-member: the binding maps this to error(403). */
 export function membersForbidden(): Error & { status: number } {
   return branded("Forbidden", 403);
 }
 
+/** Unreadable session: an outage, never a guest bounce or a board. */
 export function membersSessionUnknown(): Error & { status: number } {
   return branded("Member data is temporarily unavailable.", 503);
 }
 
+/** Branded outage marker for a failed board read: the binding maps it to error(503). */
 export function membersBoardUnavailable(): Error & { status: number } {
   return branded("Member data is temporarily unavailable.", 503);
 }
@@ -263,6 +285,8 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
   } catch (err) {
     reportBoardFailure(err, args);
   }
+  // The relative read already returns its SQL-numbered window (BoardRow):
+  // only the overall ranking still needs numbering from the full list.
   const windowed: BoardRow[] =
     ranked === null
       ? []
@@ -291,7 +315,9 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
       },
       args.requestId,
     );
-  } catch {}
+  } catch {
+    // A logging failure never blocks or breaks the board.
+  }
   args.setHeaders({ "cache-control": "private, no-store" });
   return {
     sparks,

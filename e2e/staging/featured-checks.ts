@@ -1,5 +1,7 @@
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 
+// An absent section on HTTP 200 is a valid empty snapshot. A failed load is
+// distinct, so an error page can never prove that the fixture disappeared.
 async function homeHeadlines(guest: Page): Promise<string[] | null> {
   try {
     const response = await guest.goto("/", { waitUntil: "domcontentloaded", timeout: 5_000 });
@@ -14,6 +16,8 @@ async function homeHeadlines(guest: Page): Promise<string[] | null> {
   }
 }
 
+// expect.poll retries a returned mismatch; neither presence nor absence may
+// pass without a successful snapshot. The caller owns the finite poll budget.
 export async function homeHasHeadline(
   guest: Page,
   headline: string,
@@ -23,6 +27,9 @@ export async function homeHasHeadline(
   return headlines !== null && headlines.includes(headline) === present;
 }
 
+// The request API avoids opening a cleanup page and supplies the Origin the
+// same-origin guard requires. 303 = deleted, 404 = already gone. A request
+// error can contain cookies, so annotations expose only the id and status.
 export async function cleanupFeaturedFixture(
   request: APIRequestContext,
   id: string,

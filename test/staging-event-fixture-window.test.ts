@@ -30,6 +30,7 @@ describe("staging event fixture window", () => {
     expect(parsed.endsAtUtc.getTime() - parsed.startsAtUtc.getTime()).toBe(2 * 3_600_000);
     expect(parsed.startsAtUtc.getTime()).toBeGreaterThan(now + 2 * DAY_MS - MINUTE_MS);
     expect(parsed.startsAtUtc.getTime()).toBeLessThanOrEqual(now + 2 * DAY_MS);
+    // Feed scope is ends_at >= now, including cancellation; the fixture ages out itself.
     expect(parsed.endsAtUtc.getTime()).toBeLessThan(now + 3 * DAY_MS);
   });
 

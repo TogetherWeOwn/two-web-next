@@ -121,9 +121,11 @@ describe("game review API", () => {
     expect(await post(save, "https://x.test")).toEqual(back("403"));
     expect(await post(save, null)).toEqual(back("403"));
     expect(await post({})).toEqual(back("400"));
+    // The 32 KiB form cap: "action=delete&pad=" is 18 bytes.
     expect(await post({ action: "delete", pad: "x".repeat(32_769 - 18) })).toEqual(back("400"));
     expect(deps.principal).toHaveBeenCalledTimes(1);
     expect(await post({ action: "delete", pad: "x".repeat(32_768 - 18) })).toEqual(back("deleted"));
+    // Textareas send CRLF: 2,000 characters with one line break still fit.
     const text = (n: number) => `a\r\n${"b".repeat(n)}`;
     expect(await post({ ...save, body: text(1998) })).toEqual(back("saved"));
     expect(store.save).toHaveBeenLastCalledWith("member-1", "hades", {

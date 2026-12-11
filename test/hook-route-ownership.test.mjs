@@ -68,6 +68,10 @@ it("serves the Kit-only picker on the Ember apex with legacy public-tool routing
   expect(allOff.honoFetch).toHaveBeenCalledOnce();
 });
 
+// Explicit Kit-owned view of the archive page for tests: the shipped manifest
+// now assigns it to Kit, but these cases pass an override so they pin the
+// dispatch behavior without depending on the shipped default. Production
+// wiring never passes a manifest and always uses the shipped default.
 const KIT_MANIFEST = [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }];
 
 function eventFor(appUrl, path, host) {
@@ -284,12 +288,14 @@ describe("hooks.server route ownership wiring", () => {
     const response = await dispatchHookRequest(event, d);
     expect(d.honoFetch).toHaveBeenCalledOnce();
     expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    // Awaiting text()/json() before forwarding would mark the body used here.
     expect(usedAtHandoff).toBe(false);
     expect(d.resolve).not.toHaveBeenCalled();
     expect(await response.text()).toBe("hono-post");
   });
 
   it("routes a POST on a Kit-enabled GET path to Hono, body unread", async () => {
+    // Kills the hard-coded-GET mutant: the method must come from the Request.
     const body = JSON.stringify({ title: "Seed swap" });
     const request = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
@@ -315,6 +321,7 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("routes a path outside the manifest to Hono even when another path is Kit-enabled", async () => {
+    // Kills the hard-coded-path mutant: /nope must not follow /events/past.
     const event = trustedEvent("/nope");
     const d = deps({ manifest: KIT_MANIFEST });
 
@@ -365,6 +372,7 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("keeps the query string on a Kit-owned dispatch without changing the owner", async () => {
+    // Kills the path+search mutant: the query must not enter the decision.
     const event = trustedEvent("/events/past?page=2");
     const d = deps({
       manifest: KIT_MANIFEST,
@@ -379,6 +387,10 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("passes the zero-stylesheet transform on Kit-owned content leaves only", async () => {
+    // Kills two mutants: dropping the transform (or gating it on the URL
+    // instead of the manifest path) serves the layout stylesheet on /about
+    // while every unit pin stays green; passing it for every route reshapes
+    // non-content pages the leaf contract does not own.
     const manifest = [
       { method: "GET", path: "/about", enabled: true, reads: "public" },
       { method: "GET", path: "/", enabled: true, reads: "public" },
@@ -459,6 +471,8 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("answers an untrusted URL host via Hono even for a Kit-owned GET", async () => {
+    // GET variant of the URL-host pin: no body involved, purely the trust
+    // guard. Header-only checking would resolve this in Kit.
     const request = new Request("https://evil.example/events/past", {
       headers: { host: "example.com" },
     });
@@ -487,6 +501,7 @@ describe("hooks.server route ownership wiring", () => {
     expect(response.headers.get("Content-Security-Policy")).toMatch(/default-src 'self'/);
     // Kit sends a bare text/html; the core names the charset like Hono.
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
+    // example.com is not the production apex, so staging noindex applies.
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
   });
 
@@ -554,6 +569,7 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("answers untrusted hosts via Hono before the ownership decision", async () => {
+    // Even a Kit-enabled manifest must not matter: the trust guard runs first.
     const event = trustedEvent("/events/past", "evil.example");
     const d = deps({ manifest: KIT_MANIFEST });
 
@@ -584,22 +600,41 @@ describe("hooks.server route ownership wiring", () => {
 
   it("wires hooks.server.ts as a pure env binding with no owner seam", async () => {
     const source = readFileSync(new URL("../web/src/hooks.server.ts", import.meta.url), "utf8");
+    // Delegates to the core with env, fetch, resolve and the archive binding.
     expect(source).toContain("dispatchHookRequest");
     expect(source).toContain("dispatchPastArchiveRequest");
+    // Whole binding: deleting the pastArchive line must fail. The looser
+    // pins above stay green without it (the import carries
+    // dispatchPastArchiveRequest and the comment carries pastArchive).
     expect(source).toContain(
       "pastArchive: (request, render, requestId) =>\n      dispatchPastArchiveRequest(request, env, render, undefined, undefined, requestId)",
     );
+    // Whole binding: deleting the eventDetail line silently drops the detail
+    // read throttle (the dispatch treats it as optional), so the exact line
+    // must fail. The import and comments alone carry the name.
     expect(source).toContain(
       "eventDetail: (request, render, requestId) =>\n      dispatchEventDetailRequest(request, env, render, undefined, requestId)",
     );
+    // Whole binding: deleting the hotzones line silently drops the hot-zone
+    // read throttle (the dispatch treats it as optional), so the exact line
+    // must fail. The import and comments alone carry the name.
     expect(source).toContain(
       "hotzones: (request, render, requestId) =>\n      dispatchHotzonesRequest(request, env, render, undefined, requestId)",
     );
+    // Whole binding: the member board's post-release view log lives on this
+    // closure. Making it a no-op or passing a fixed status instead of
+    // response.status silently drops every Kit board view, so the exact call
+    // must fail (mirrors the pastArchive/eventDetail pins above).
     expect(source).toContain(
       "recordQueuedBoardView(event.locals, response.status, recordBoardView)",
     );
     expect(source).toContain('fixtureMemberBoard: env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true"');
     expect(source).toContain('fixtureEventDetail: env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true"');
+    // Same pin on the other half of the wiring: the members load binding
+    // hands the queue to locals. Deleting that line queues nothing, so the
+    // hook above records nothing and every Kit board view is dropped.
+    // Dropping the requestId argument keeps the queue but loses the
+    // request join, so the exact forward must fail too.
     const membersLoad = readFileSync(
       new URL("../web/src/routes/leaderboards/members/+page.server.ts", import.meta.url),
       "utf8",
@@ -607,6 +642,9 @@ describe("hooks.server route ownership wiring", () => {
     expect(membersLoad).toContain(
       "queueBoardViewFn: (db, entry, requestId) =>\n        queueMembersBoardView(locals, db, entry, requestId)",
     );
+    // The list binding carries the same shape plus its read-only session and
+    // flash peeks: deleting any of these lines must fail, and the hook still
+    // carries no session logic of its own (readers live in kit-session.ts).
     expect(source).toContain("dispatchEventsRequest");
     expect(source).toContain("eventsPage: (request, render, requestId) =>");
     expect(source).toContain("kitEventsSessionFor(env)");
@@ -615,9 +653,18 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain(
       "honoFetch: (request) => {\n      honoOwned = true;\n      return honoFetch(request);",
     );
+    // The content-leaf zero-stylesheet strip travels as a resolve option:
+    // the hook must forward it untouched. Dropping the second argument
+    // serves the layout stylesheet on /about and /faq while every dispatch
+    // pin stays green (the core passes the option; only the hook can lose
+    // it on the way to Kit's resolve).
     expect(source).toContain("opts as Parameters<typeof resolve>[1]");
     expect(source).toContain("featuredImageHosts: env.FEATURED_IMAGE_HOSTS");
     expect(source).toContain("appUrl: env.APP_URL");
+    // Whole binding: swapping these two staging rollout lines (or deleting
+    // either) keeps every dispatch pin green — the rollout tests construct
+    // HookDispatchDeps directly — while silently disabling the archive stage
+    // on staging (static requires archive). The exact lines must fail.
     expect(source).toContain("kitRouteArchive: env.KIT_ROUTE_ARCHIVE");
     expect(source).toContain("kitRouteStatic: env.KIT_ROUTE_STATIC");
     expect(source).toContain("kitRouteEvents: env.KIT_ROUTE_EVENTS");
@@ -625,6 +672,8 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain("kitRouteJoin: env.KIT_ROUTE_JOIN");
     expect(source).toContain("sessionFor: kitSessionBridge(env)");
     expect(source).toContain("authStatusCookieFor: kitAuthStatusCookieFor(env)");
+    // Dispatch tests inject these callbacks; pin the Worker bindings so that
+    // dropping either one also fails a test.
     expect(source).toContain("homePanelsFor: (request) => prepareKitHomePanels(env, request)");
     expect(source).toContain("homeRenewalFor: kitDocumentRotationFor(env)");
     expect(source.match(/dispatchHookRequest\(event,/g)?.length).toBe(1);
@@ -633,12 +682,24 @@ describe("hooks.server route ownership wiring", () => {
       "flag: env.KIT_ROUTE_FEEDS,\n        routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],",
     );
     expect(source).toContain("{ flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES }");
+    // Production session composition lives in kitSessionBridge
+    // (src/kit-session.ts), pinned by test/kit-session.test.ts: the hook must
+    // not carry any session logic to mutate. Each of these mutants stays green
+    // without this pin (an empty journey secret, unknown remapped to guest, a
+    // forced memory store).
     expect(source).not.toContain("resolveRequestSession");
     expect(source).not.toContain("readReturnJourney");
     expect(source).not.toContain("storeForEnv");
     expect(source).toContain("sessionSecret: env.SESSION_SECRET");
     expect(source.match(/env\.SESSION_SECRET/g)?.length).toBe(1);
     expect(source).not.toContain("Promise.all");
+    // Production trust and ownership live in the core (imported, not
+    // injected): the hook must not carry any owner logic to mutate. Each of
+    // these mutants stays green without this pin (force kit via an injected
+    // owner, a manifest override, or a hard-coded string). The archive
+    // guard/cache branch lives in dispatchHookRequest too: changing the
+    // route id so the archive is never wrapped stays green without these
+    // pins (no throttle, no cache).
     expect(source).not.toContain("/events/past");
     expect(source).not.toContain("route?.id");
     expect(source).not.toContain("route.id");
@@ -663,6 +724,7 @@ describe("dormant Kit queue preview dispatch", () => {
   const routeId = "/admin/queue/failed/[id]/preview";
 
   function setup(url, { method, previewFlag = "true", adminFlag = "false" } = {}) {
+    // Give even aliases the native route ID so the original URL must decide ownership.
     const event = apiEvent(url, { appUrl: STAGING_APP_URL, routeId, method });
     const d = deps({
       appUrl: STAGING_APP_URL,
@@ -831,6 +893,7 @@ describe("dormant API family admission", () => {
     ]) {
       const event = apiEvent(pathname);
       const d = deps({
+        // The active rollout may omit /admin, but the shipped manifest still reserves it.
         manifest: pathname === "/admin" ? [] : [overlap],
         apiFamilies: [{ flag: "true", routes: [{ ...read, path: pathname }] }],
       });

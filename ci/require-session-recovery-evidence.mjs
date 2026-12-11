@@ -1,3 +1,18 @@
+// Fails unless the session-recovery browser run left real evidence behind:
+// the evidence directory must exist and be non-empty, and result.json must
+// exist, be non-empty, parse as JSON, record result "PASS", carry the shared
+// schema version, record exactly the ten stable check IDs (no numeric
+// placeholders, duplicates, missing or substituted entries), and record a
+// numeric unauthorizedWrites of 0 (the suite writes result.json last, so
+// PASS proves it ran to completion). The ci.yml upload step additionally
+// uses if-no-files-found: error, so an empty directory fails there too; this
+// assertion names the missing evidence instead of failing on the upload.
+//
+// Every failure throws a machine-readable Error: a stable code, the fixture
+// suite to rerun in the message and nextAction, and the missing/offending
+// IDs for check-set failures. The validator is read-only and idempotent.
+//
+// Usage: node ci/require-session-recovery-evidence.mjs [artifacts/session-recovery]
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,6 +40,9 @@ function evidenceStat(path) {
   try {
     return statSync(path);
   } catch (error) {
+    // Only a missing path means "the suite wrote nothing". Any other stat
+    // failure (EACCES, ELOOP, ...) must surface as unreadable at the call
+    // site so the validator never misreports a permission error as missing.
     if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null;
     throw error;
   }

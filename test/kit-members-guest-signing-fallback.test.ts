@@ -1,3 +1,7 @@
+// Signing-outage arm of the Kit member-board guest bounce
+// (src/kit-members.ts guestIntendedCookie): when the cookie signer throws,
+// the bounce clears stale intended state instead of crashing. Hermetic: the
+// signer module is stubbed, no database, no network, no clock.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("hono/utils/cookie", async (importOriginal) => ({

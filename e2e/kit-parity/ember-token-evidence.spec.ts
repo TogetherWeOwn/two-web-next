@@ -5,6 +5,8 @@ import { textContrast } from "../../ci/a11y-interactions.mjs";
 import { HONO_ORIGIN, KIT_ORIGIN, PARITY_VIEWPORTS } from "../kit-parity";
 import { withKitOfflineBrowser } from "../../ci/kit-offline-browser.mjs";
 
+// Real-app viewport evidence, not visual-regression baseline acceptance.
+// CI runs this read-only capture before journeys mutate the disposable seed.
 const targets = [
   { name: "hono", origin: HONO_ORIGIN, path: "/" },
   { name: "kit", origin: KIT_ORIGIN, path: "/events/past" },
@@ -33,6 +35,8 @@ const onAccent = "rgb(29, 11, 0)";
 
 test("games and member profile consume the shared Ember palette and control states", async ({}, testInfo) => {
   test.setTimeout(180_000);
+  // Both route components are exercised with synthetic records. The browse
+  // rollout flag and private member reads are independent of this CSS.
   await withKitOfflineBrowser(
     {
       source: process.cwd(),
@@ -135,6 +139,7 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
   const reference = "0123456789abcdef";
   const withReference = "?reference=fixture";
   const amber = "rgb(255, 156, 54)";
+  // Ground 4 is lighter than the Kit canvas and its low-opacity glow.
   const backdropBound = "rgb(62, 50, 44)";
   const model = {
     title: "Your session expired",
@@ -234,6 +239,7 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
                 expect(outline).toBe(amber);
                 expect(textContrast(outline, backdropBound)).toBeGreaterThanOrEqual(3);
               } else {
+                // The shared forced-colors focus rule must resolve to the system Highlight.
                 const highlight = await page.evaluate(() => {
                   const probe = document.createElement("span");
                   probe.style.outlineColor = "Highlight";
@@ -255,6 +261,7 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
           }
         }
 
+        // The links work with the same JavaScript-disabled document regardless of palette.
         await open("");
         for (const [link, destination] of [
           [retry, retryUrl],
@@ -271,6 +278,8 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
   );
 });
 
+// The row has no production consumer yet. Render the actual component in a
+// disposable Kit route; this capture does not claim consumer-page parity.
 test("captures structured-time row states in Kit without JavaScript", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const fixture = `<script>import StructuredTime from '#lib/StructuredTime.svelte';</script>
@@ -309,6 +318,7 @@ test("captures structured-time row states in Kit without JavaScript", async ({},
       }
     },
   );
+  // Axe injects scripts, so run it in a separate JavaScript-enabled context.
   await withKitOfflineBrowser(
     { source: process.cwd(), page: fixture, javaScriptEnabled: true },
     async ({ page }: { page: any }) => {
@@ -431,6 +441,7 @@ for (const target of targets) {
               fontFamily: style.fontFamily,
               fontSize: style.fontSize,
               lineHeight: style.lineHeight,
+              // Probe the role consumed by shared button transitions, not an unused alias.
               motionBase: Number.parseFloat(style.getPropertyValue("--motion-duration-base")),
               overflow: browser.document.documentElement.scrollWidth > browser.innerWidth,
               outlineWidth: focus.outlineWidth,

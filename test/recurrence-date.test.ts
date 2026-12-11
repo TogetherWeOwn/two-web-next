@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseRecurrenceDate } from "../src/admin/recurrence-date";
 
+// Pure unit fixtures: no store imports, DB, clock or timezone conversion.
 describe("parseRecurrenceDate", () => {
   it("accepts a plain YYYY-MM-DD date at UTC midnight", () => {
     expect(parseRecurrenceDate("2026-10-11")?.toISOString()).toBe("2026-10-11T00:00:00.000Z");

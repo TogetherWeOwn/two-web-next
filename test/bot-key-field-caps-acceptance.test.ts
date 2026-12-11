@@ -12,6 +12,32 @@ import { handleSyncEvent } from "../src/jobs/sync-event";
 import { BotTerminalError } from "../src/jobs/types";
 import type { BotClient, EventStore, EventUpsert, SyncAttempt } from "../src/jobs/types";
 
+// Acceptance: oversized bot key fields are rejected before they reach a
+// signed body.
+//
+// The sibling fields already carry caps (announcement body 2000, event name
+// 100, description 1000 in src/bot/client-validation.ts and
+// src/bot/actions.ts), but the map keys — role_key, channel_key, event_key —
+// and the event location are checked for blankness only, so an unbounded
+// value is serialized into the canonical body and signed.
+//
+// Locked caps (characters, counted like the sibling caps, never bytes):
+// - role_key / channel_key / event_key: at most 64. Event keys are ULIDs
+//   (26 characters, src/events/keys.ts) and the MCP surface already bounds
+//   event_key at 64 (src/mcp/server.ts); role/channel keys are short map
+//   slugs such as "rocketleague" / "qa-throwaway".
+// - location: at most 255, the bound the admin event form already enforces
+//   on the producing side (src/admin/validation-event-form.ts).
+//
+// Both validation layers carry the caps: the payload constructors
+// (src/bot/actions.ts, InvalidActionRequestError) and the live client
+// (src/bot/client-validation.ts + the event.cancel check in
+// src/bot/client-factory.ts, BotTerminalError). Rejection happens before
+// sign/send — signing lives inside the transport the fetch stub stands in
+// for, so zero fetch calls proves nothing was signed or sent. Error
+// messages carry lengths only, never the rejected value. The queue
+// handlers map the terminal rejection to a non-retryable failure.
+
 const KEY_CAP = 64;
 const LOCATION_CAP = 255;
 
@@ -302,6 +328,7 @@ describe("queue handlers map the rejection to a non-retryable terminal", () => {
       1,
       client as unknown as BotClient,
     );
+    // Class-only terminal reason, no retryInSeconds: never a retry storm.
     expect(outcome).toEqual({ failed: "BotTerminalError" });
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -372,6 +399,7 @@ describe("queue handlers map the rejection to a non-retryable terminal", () => {
       state: "pending",
       requestAttempts: 0,
       nextAttemptAt: new Date(0),
+      // Mirrored before, so the handler takes the bot path, not local settle.
       discordEventId: "d1",
       action: "event.cancel",
       payload: { eventKey: overKeyCap },

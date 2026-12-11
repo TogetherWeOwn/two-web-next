@@ -50,23 +50,29 @@ describe("error-alert:probe drill", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const f = errorProbeFixture();
 
+    // First sighting alerts.
     expect(f.emit("/drill-probe", new DrillBoomError("private SQL values"))).toBe(true);
     expect(f.lines).toHaveLength(1);
 
+    // Same fingerprint inside the window stays silent.
     expect(f.emit("/drill-probe", new DrillBoomError("private SQL values"))).toBe(false);
     expect(f.lines).toHaveLength(1);
 
+    // A different fingerprint is independent.
     expect(f.emit("/drill-probe-other", new DrillBoomError("private SQL values"))).toBe(true);
     expect(f.lines).toHaveLength(2);
 
+    // Still muted just before the window closes.
     f.advance(ALERT_WINDOW_MS - 1);
     expect(f.emit("/drill-probe", new DrillBoomError("again"))).toBe(false);
     expect(f.lines).toHaveLength(2);
 
+    // Re-alerts at the exact window boundary.
     f.advance(1);
     expect(f.emit("/drill-probe", new DrillBoomError("again"))).toBe(true);
     expect(f.lines).toHaveLength(3);
 
+    // The drill writes to the fixture sink, never to the real console.
     expect(err).not.toHaveBeenCalled();
   });
 
@@ -100,10 +106,14 @@ describe("error-alert:probe drill", () => {
       false,
     );
     expect(f.lines).toHaveLength(0);
+    // A reportable error on the same route still alerts: silenced probes never
+    // occupied the fingerprint.
     expect(f.emit("/drill-probe", new DrillBoomError("x"))).toBe(true);
     expect(f.lines).toHaveLength(1);
   });
 });
+
+// --- queue:poison-probe drill fixtures (in-memory only) ---------------------
 
 const LEASE = "11111111-1111-4111-8111-111111111111";
 
@@ -191,6 +201,8 @@ describe("queue:poison-probe drill", () => {
 
     await consume({ messages: [poison, ordinary] }, { bot, events: memStore(), lock, ledger });
 
+    // Poison discarded alone: acked, never retried, no ledger row, no lock, no
+    // handler error. The fixed warning carries no attacker-controlled payload.
     expect(poison.acked).toBe(true);
     expect(poison.retried).toBeUndefined();
     expect(rows.has("poison-job")).toBe(false);
@@ -198,6 +210,7 @@ describe("queue:poison-probe drill", () => {
     expect(warn.mock.calls[0]![0]).not.toContain("private-poison");
     expect(err).not.toHaveBeenCalled();
 
+    // Ordinary sibling completes in the same batch: acked, ledger dequeued.
     expect(ordinary.acked).toBe(true);
     expect(ordinary.retried).toBeUndefined();
     expect(rows.has("ordinary-job")).toBe(false);
@@ -243,11 +256,13 @@ describe("queue:poison-probe drill", () => {
     };
     await consume({ messages: [poison, ordinary] }, deps);
 
+    // Both reach a terminal ack; only the poison lands in the failed ledger.
     expect(poison.acked).toBe(true);
     expect(ordinary.acked).toBe(true);
     expect(rows.get("poison-job")?.state).toBe("failed");
     expect(rows.has("ordinary-job")).toBe(false);
 
+    // One queue.failing line for the poison, none for the ordinary sibling.
     const failing = err.mock.calls
       .map((c) => String(c[0]))
       .filter((l) => l.includes('"queue.failing"'))
@@ -302,6 +317,8 @@ describe("queue:poison-probe drill", () => {
 
     await consume({ messages: [poison, ordinary] }, { bot, events, lock, ledger });
 
+    // Poison at the tries cap acks terminally, lands failed, and frees its lock;
+    // the ordinary sibling still mirrors and dequeues in the same batch.
     expect(poison.acked).toBe(true);
     expect(poison.retried).toBeUndefined();
     expect(rows.get("poison-job")?.state).toBe("failed");

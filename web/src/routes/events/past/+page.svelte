@@ -27,6 +27,8 @@ import { SUBSCRIPTION_GUIDANCE } from "../../../../../src/events/subscription-co
 import { canonicalUrl } from "../../../../../src/seo";
 import type { PageProps } from "./$types";
 
+// Markup contract of PastEventsPage (src/events/pages.tsx): the island
+// script, test ids and copy are shared, so the existing E2E and island apply.
 let { data }: PageProps = $props();
 const { rows, page, hasMore, totalPages, appUrl, q = "" } = $derived(data);
 const destination = $derived(pastEventsUrl(page, q));
@@ -78,6 +80,9 @@ const islands =
       <p role="status" aria-atomic="true" data-copy-toast data-testid="subscription-copy-status"></p>
       <p>{SUBSCRIPTION_GUIDANCE[2]}</p>
     </details>
+    <!-- Plain GET navigation outside the binder's swapped zones: submitting
+        starts from page 1 with JS off, and fragment turns never swallow it.
+        Same shape as the calendar search form. -->
     <form method="get" action="/events/past" role="search">
       <label class="sr-only" for="past-events-search-input">Search past events</label>
       <input id="past-events-search-input" type="search" name="q" value={q} placeholder="Search past events" />
@@ -109,6 +114,7 @@ const islands =
 <!-- The archive cards are server-only; include their presentation in the
      route stylesheet so it is available to the browser. -->
 <style>
+  /* Match the archive markup even when the island replaces the pager links. */
   :global {
     .base-theme [data-testid="past-events"] {
       .subscription-help {

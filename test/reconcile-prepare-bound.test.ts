@@ -33,6 +33,8 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("reconcile prepare bound (hermetic)", () => {
   it("keeps the prepare budget on the file's 5s statement precedent", () => {
+    // successorSql opens with connection: { statement_timeout: 5000 }; the
+    // prepare transaction names that same 5s order once for both budgets.
     expect(RECONCILE_PREPARE_DB_TIMEOUT_MS).toBe(5000);
   });
 
@@ -70,6 +72,8 @@ describe("reconcile prepare bound (hermetic)", () => {
 
     expect(result).toEqual({ closed: 1, materialized: 2, stale: ["k"] });
     expect(began).toBe(true);
+    // Nothing runs on the pool outside the transaction: session settings leak
+    // to the next holder of a pooled connection otherwise.
     expect(poolCalls).toEqual([]);
     expect(seen).toEqual(["function", "function", "function"]);
     expect(txCalls).toHaveLength(2);
@@ -82,6 +86,9 @@ describe("reconcile prepare bound (hermetic)", () => {
 });
 
 const DB = process.env.DATABASE_URL;
+// The lock budget is 5s; the pass must settle (by failing) well inside this
+// wall-clock deadline even when its UPDATE is stuck behind a held row lock.
+// An unbounded wait loses this race and fails as the wrong error below.
 const SETTLE_DEADLINE_MS = 15_000;
 const SCHEDULER_APP = "reconcile_prepare_bound";
 
@@ -119,6 +126,10 @@ describe.skipIf(!DB)("reconcile prepare bound (test Postgres)", () => {
     fixture = await createJobsFixture(DB!, { max: 4 });
     sql = fixture.client;
     const schemaName = fixture.schemaName;
+    // Redirect only worker-created pools into this owned schema. Every pool
+    // still has the worker's max:1 setting and must validate before connecting.
+    // An explicit caller application_name survives (locker/observer roles keep
+    // theirs); worker pools take the scheduler name the observer matches on.
     vi.mocked(postgres).mockImplementation(((raw: string, options: postgres.Options<{}>) => {
       const url = testDatabaseUrl(raw);
       const incoming = (options.connection ?? {}) as Record<string, unknown>;
@@ -176,10 +187,14 @@ describe.skipIf(!DB)("reconcile prepare bound (test Postgres)", () => {
                current_setting('lock_timeout') as lock`,
       ).toEqual([{ statement: "5s", lock: "5s" }]);
     });
+    // Transaction-local (SET LOCAL): a later session on the same pool sees the
+    // database defaults, never the prepare budgets.
     expect(await settings()).toEqual(before);
   });
 
   it("cancels a slow statement inside the prepare transaction", async () => {
+    // With the bound this rejects at ~5s with 57014; without it pg_sleep(6)
+    // completes and the rejection assertion fails instead.
     await expect(
       sql.begin(async (tx) => {
         await setReconcilePrepareTimeouts(tx as unknown as TxClient);
@@ -207,6 +222,8 @@ describe.skipIf(!DB)("reconcile prepare bound (test Postgres)", () => {
           () => ({ ok: true as const }),
           (error: unknown) => ({ ok: false as const, error }),
         );
+        // The prepare UPDATE must reach the held lock before the verdict: no
+        // fixed sleep, and a pass that fails before touching the row fails here.
         await waitForPrepareWaiter();
         const deadline = delay(SETTLE_DEADLINE_MS).then(() => ({
           ok: false as const,
@@ -216,14 +233,24 @@ describe.skipIf(!DB)("reconcile prepare bound (test Postgres)", () => {
         elapsedMs = Date.now() - started;
       });
       expect(elapsedMs).toBeLessThan(SETTLE_DEADLINE_MS);
+      // Deterministic RED without the bound: the UPDATE waits forever, the
+      // deadline wins, and the code pin below fails on the plain timeout
+      // error. GREEN: the bound cancels the UPDATE at ~5s. Equal 5s budgets
+      // race: whichever timer fires first cancels the lock-waiting UPDATE,
+      // so the code is 55P03 or 57014. Either proves server-side cancellation
+      // within the bound; the scheduled path pages both identically and the
+      // next pass retries.
       expect(first!.ok).toBe(false);
       expect(["55P03", "57014"]).toContain(
         (first!.error as { code?: unknown } | null | undefined)?.code,
       );
+      // The prepare rolled back: the finished row is still published.
       const [after] = await sql<
         { status: string }[]
       >`select status from events where id = ${eventId}`;
       expect(after!.status).toBe("published");
+      // One redacted page, the same shape as the total-outage path: job plus
+      // exception class, never the statement or its bound values.
       const lines = errorCalls
         .filter((args) => args.length === 1 && typeof args[0] === "string")
         .map((args) => JSON.parse(args[0] as string) as Record<string, unknown>)
@@ -245,6 +272,9 @@ describe.skipIf(!DB)("reconcile prepare bound (test Postgres)", () => {
       await locker.begin(async (tx) => {
         await tx`select id from events where id = ${eventId} for update`;
         running = handleScheduled(controller(), envFor());
+        // Releasing (not startup timing) unblocks the waiter: it was observed
+        // queued on the held lock first. This control passes with and without
+        // the bound; it guards the fixture, not the budget.
         await waitForPrepareWaiter();
       });
       await expect(running!).resolves.toBeUndefined();

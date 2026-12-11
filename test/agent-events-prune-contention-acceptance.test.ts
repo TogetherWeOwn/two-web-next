@@ -1,3 +1,6 @@
+// Test-author owned. Cleanup may defer a whole batch but may never change an
+// already decided admission/refusal. Exercise real transactions and lock
+// handshakes, not a fake SQL driver or a timer as a proxy for admission.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { rateLimit } from "../src/agent-events/rate-limit";
@@ -13,6 +16,8 @@ vi.mock("../src/agent-events/prune-hits", async (importOriginal) => {
   return {
     ...actual,
     async pruneAgentEventHits(sql: postgres.Sql) {
+      // Pause only at the cleanup boundary; all admission SQL and the eventual
+      // cleanup are real. This lets a peer inspect locks BEFORE cleanup ends.
       await cleanupGate.pause?.();
       await actual.pruneAgentEventHits(sql);
     },
@@ -123,6 +128,8 @@ describe.skipIf(!DB)("agent-event housekeeping contention (test Postgres, accept
     );
     expect(await count("service-read")).toBe(verdict === "inner-admit" ? 1 : 0);
     expect(await count(shieldBucket)).toBe(verdict.startsWith("shield") ? 1 : 0);
+    // A separate backend can take the admission locks before cleanup's holder
+    // releases. This catches cleanup accidentally retaining the bucket tx.
     const buckets = verdict.startsWith("shield") ? [shieldBucket] : [`read:${grant.id}`];
     if (verdict !== "inner-busy") buckets.push("service-read");
     for (const bucket of buckets) {
@@ -154,6 +161,8 @@ describe.skipIf(!DB)("agent-event housekeeping contention (test Postgres, accept
       await prepare(verdict);
       pending = call(verdict);
       await within(entry, 2500);
+      // Cleanup is still parked, so checking physical committed hits and
+      // peer-acquirable advisory locks here proves the transaction boundary.
       await assertAdmissionCommitted(verdict);
       expect(await count("stale")).toBe(1005);
       release();
@@ -196,12 +205,15 @@ describe.skipIf(!DB)("agent-event housekeeping contention (test Postgres, accept
         await prepare(verdict);
         pending = call(verdict);
         await assertVerdict(verdict, await within(pending, 2500));
+        // The entire capped batch rolls back, including the free first row.
         expect(await count("stale")).toBe(1005);
         expect(await count("fresh")).toBe(1);
       } finally {
         await holder.unsafe("ROLLBACK");
         await pending?.catch(() => {});
       }
+      // Refused-only inner traffic proves a real later pass drains one capped
+      // batch, then the tail. Existing recent bucket charges stay untouched.
       await sql`insert into agent_event_hits (bucket, at) values ('read:denied-recovery',now())`;
       const deniedGrant = { ...grant, id: "denied-recovery" };
       expect((await rateLimit(sql, config, deniedGrant, "read"))?.status).toBe(429);
@@ -214,6 +226,8 @@ describe.skipIf(!DB)("agent-event housekeeping contention (test Postgres, accept
 
   it("shield-only refusals drain capped oldest-first batches without authenticating", async () => {
     await sql`insert into agent_event_hits (bucket, at) values (${shieldBucket},now())`;
+    // Insert newer expired rows first. An id-ordered regression deletes them
+    // instead of the strictly older rows inserted later.
     await sql`insert into agent_event_hits (bucket, at)
       select 'newer-expired', now() - interval '6 minutes' from generate_series(1,5)`;
     await sql`insert into agent_event_hits (bucket, at)

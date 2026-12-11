@@ -61,6 +61,7 @@ async function projectObservation(response: Response) {
   vi.spyOn(Date, "now").mockReturnValue(1_794_087_000_123);
   const result = await read(event.eventKey);
 
+  // Assert outside the reader so a signing regression cannot pass a refusal case.
   const body = JSON.stringify(request);
   expect(fetcher).toHaveBeenCalledExactlyOnceWith(
     "https://bot.example.test/internal/actions",
@@ -99,6 +100,8 @@ it("publishes only frozen attendance counts and room names from a finalized Bot 
     thresholdMinutes: 10,
   });
   if (!publicEcho) throw new Error("Expected a public Echo for the finalized observation");
+  // Extra properties on a structural input must stay out of Kit load data
+  // as well as the HTML. Keep the deliberately wider value out of the fixture page.
   const widerEcho = {
     ...publicEcho,
     headline: "Unrendered headline",
@@ -131,6 +134,7 @@ it("publishes no Echo for a provisional observation even with populated member a
 });
 
 it("publishes no Echo when the Bot suppresses the record", async () => {
+  // two-bot-next#2407 shows that suppression of the only member yields NotFound.
   const response = Response.json(
     { ok: false, error: { code: results.not_found.outcome, message: "Not found" } },
     { status: 404 },

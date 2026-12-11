@@ -17,20 +17,34 @@ import { rsvpPageReturnPath } from "./attendee-paths";
 export interface RsvpRefusalModel {
   title: string;
   message: string;
+  /** Rooted return destination, e.g. `/e/<key>`: never an echoed body value. */
   returnPath: string;
 }
 
+/** Non-throttle refusal copy: the served page's generic message, verbatim. */
 export const RSVP_REFUSAL_GENERIC_MESSAGE =
   "Nothing changed. Return to the event to check availability and try again.";
 
 export interface RsvpRefusalInput {
+  /** Refusal status from the JSON controller (403 closed, 429 limited, 503 outage). */
   status: number;
+  /** Raw Retry-After header from the refusal, when the controller set one. */
   retryAfter: string | null;
+  /** Raw :key param, exactly as routed. */
   eventKey: string;
+  /** Normalized native attendee page (1 stays bare). */
   attendeePage?: number;
 }
 
+/**
+ * Map one refused write onto the refusal model. A throttled write names the
+ * announced wait (the served throttle copy with the controller's seconds, or
+ * its moment fallback when the header is missing); every other refusal keeps
+ * the generic message so error detail never leaks into the page.
+ */
 export function rsvpRefusalModelFor(input: RsvpRefusalInput): RsvpRefusalModel {
+  // Same truthiness rule as the served adapter: an absent or empty header
+  // selects the moment fallback instead of a number.
   const message =
     input.status === 429
       ? throttleWaitCopy(input.retryAfter ? Number(input.retryAfter) : null)
@@ -48,6 +62,14 @@ export interface RsvpRefusalOutcomeOptions {
   headers?: Record<string, string>;
 }
 
+/**
+ * Build one refusal outcome for the injected renderer. Status stays 200
+ * unless the caller overrides it; headers carry only what the caller passes
+ * (the controller's Retry-After). The private no-store cache posture and the
+ * throttle's Vary already ride the context presets the JSON controller set
+ * before refusing, so the outcome adds none of its own — forcing a default
+ * here would reorder the served directives without changing their meaning.
+ */
 export function rsvpRefusalOutcome(
   model: RsvpRefusalModel,
   renderer: HtmlOutcomeRenderer<RsvpRefusalModel>,

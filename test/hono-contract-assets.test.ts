@@ -106,6 +106,8 @@ describe("Hono static asset passthrough contracts", () => {
     "%s on a known static path never calls ASSETS",
     async (method) => {
       const { fetch, env } = fixture(new Response(bytes, { headers: fontHeaders }));
+      // Admit unsafe verbs through sameOrigin so this proves the fallback's
+      // method gate rather than stopping at an unrelated 403.
       const request = requestFor("/fonts/fixture.woff2", method, { origin: baseEnv.APP_URL });
       const res = await app.fetch(request, env);
 

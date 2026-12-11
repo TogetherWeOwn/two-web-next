@@ -44,6 +44,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event-detail miss suggestions (agent
 
   beforeEach(async () => {
     await fixture.reset();
+    // Same DB source every test, so jump past the TTL for a cold snapshot.
     clock += 1;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T0 + clock * (NOT_FOUND_SUGGESTIONS_TTL_MS + 1_000));

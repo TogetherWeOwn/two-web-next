@@ -9,6 +9,7 @@ import { RECONCILE_CRON } from "../src/jobs/constants";
 const SRC_DIR = "src";
 const DOCS_PATH = "docs/runbook-logs.md";
 
+/** Recursively collect all .ts and .tsx files under a directory. */
 function collectSourceFiles(dir: string): string[] {
   const entries = readdirSync(dir);
   const files: string[] = [];
@@ -24,6 +25,7 @@ function collectSourceFiles(dir: string): string[] {
   return files;
 }
 
+/** Extract the first argument of console.error("...") calls as a literal string. */
 function extractConsoleErrorLiterals(
   filePath: string,
 ): Array<{ literal: string; line: number; index: number }> {
@@ -34,6 +36,7 @@ function extractConsoleErrorLiterals(
   // multiple lines. The literal itself stays on one line.
   const re = /console\.error\(\s*(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g;
   for (const m of content.matchAll(re)) {
+    // m[2] is the literal content (second capture group)
     const g2: string | undefined = m[2];
     if (typeof g2 === "string" && typeof m.index === "number") {
       const line = content.slice(0, m.index).split("\n").length;
@@ -43,6 +46,7 @@ function extractConsoleErrorLiterals(
   return results;
 }
 
+/** Every console.error( call site, literal or not, with its line number. */
 function extractAllConsoleErrorCalls(filePath: string): Array<{ line: number; index: number }> {
   const content = readFileSync(filePath, "utf8");
   const results: Array<{ line: number; index: number }> = [];
@@ -55,15 +59,20 @@ function extractAllConsoleErrorCalls(filePath: string): Array<{ line: number; in
   return results;
 }
 
+/** Extract documented prefixes from the Failure log lines table in docs/runbook-logs.md. */
 function extractDocumentedPrefixes(docsPath: string): Set<string> {
   const content = readFileSync(docsPath, "utf8");
   const prefixes = new Set<string>();
+  // Find the Failure log lines section and its table
   const sectionMatch = content.match(/## Failure log lines([\s\S]*?)(?=\n## |$)/);
   if (!sectionMatch) return prefixes;
   const section = sectionMatch[1];
   if (typeof section !== "string") return prefixes;
+  // Table rows are | prefix | ... |; the prefix cell may contain backticks
   const rowRe = /^\|\s*`?([^`|]+?)`?\s*\|/gm;
+  // matchAll yields RegExpStringIterator; each match has capture groups as strings when matched
   for (const m of section.matchAll(rowRe)) {
+    // m[1] is the prefix cell content
     const g1: string | undefined = m[1];
     if (typeof g1 === "string") {
       const trimmed = g1.trim();
@@ -91,9 +100,16 @@ describe("runbook log lines coverage", () => {
         }
       }
 
+      // A console.error( call the literal matcher did not cover (template
+      // literal, variable, or member first argument) must be explicitly
+      // allowlisted, otherwise the catalogue silently stops covering it.
+      // Match by call index, not line: two calls can share one line.
       const calls = extractAllConsoleErrorCalls(file);
       const literalIndexes = new Set(literals.map((l) => l.index));
       const uncovered = calls.filter((call) => !literalIndexes.has(call.index));
+      // src/alerts.ts is the shared sink that forwards an already-shaped
+      // line; it takes no message literal by design. Allow exactly that call
+      // (`console.error(line)`): any other uncovered call still fails.
       const content = readFileSync(file, "utf8");
       for (const call of uncovered) {
         const text = content.slice(call.index, call.index + 20);
@@ -124,6 +140,7 @@ describe("missing sync-queue binding warning docs", () => {
   const WARNING = "event write-back due but SYNC_EVENT_QUEUE is not bound";
   const HEADING = "### Missing sync-queue binding warning";
 
+  /** The new runbook subsection, up to (not including) the next heading. */
   function warningSection(): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(HEADING);
@@ -150,17 +167,21 @@ describe("missing sync-queue binding warning docs", () => {
 
   it("states reconcile recovery, the real request_id gap, and per-env bindings", () => {
     const section = warningSection();
+    // Delayed, not lost: reconcile re-dispatches, unless jobs also lacks the binding.
     expect(section).toContain("late, not lost");
     expect(section).toContain("reconcileEvents");
     expect(section).toContain("every 10");
     expect(section).not.toContain("lost its carrier");
+    // Read-only per-event sync-state check, mirroring the enqueue-failed row.
     expect(section).toContain(
       "SELECT * FROM event_sync_attempts JOIN events ON events.id = event_sync_attempts.event_id WHERE events.event_key = '<eventKey>'",
     );
     expect(section).toContain("sync_revision, synced_revision");
+    // request_id is absent via the agent-events ingress, not scheduled/reconcile.
     expect(section).toContain("POST /api/agent-events");
     expect(section).toContain("agent_event_audits");
     expect(section).not.toContain("absent for scheduled, reconcile");
+    // Top-level producers are staging; production declares its own block.
     expect(section).toContain("env.production.queues.producers");
     expect(section).toContain("two-web-next-production-sync-event");
     expect(section).toContain("two-sync-event");
@@ -203,6 +224,7 @@ describe("analytics write-degradation warning docs", () => {
   const BOARD_WARNING = "Board view unavailable for logging; serving results without recording.";
   const HEADING = "### Analytics write-degradation warnings";
 
+  /** The new runbook subsection, up to (not including) the next heading. */
   function warningSection(): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(HEADING);
@@ -265,6 +287,8 @@ describe("analytics write-degradation warning docs", () => {
       const call = `console.warn("${message}"`;
       const start = source.indexOf(call);
       expect(start, `missing ${call} in ${file}`).toBeGreaterThanOrEqual(0);
+      // The warn payload carries the exception class plus the validated
+      // request id only: no query, board key, or member identity travels.
       const payload = source.slice(start, source.indexOf("});", start));
       expect(payload).toContain("exception");
       expect(payload).toContain("request_id");
@@ -283,6 +307,7 @@ describe("silent read-leg warnings docs", () => {
   const ANALYTICS_HEADING = "### Analytics write-degradation warnings";
   const OPTIONAL_HEADING = "### Optional-content degradation warnings";
 
+  /** A runbook subsection, up to (not including) the next heading. */
   function runbookSection(heading: string): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(heading);
@@ -301,6 +326,8 @@ describe("silent read-leg warnings docs", () => {
 
   it("documents the read leg's silent paths next to the warning", () => {
     const section = runbookSection(ANALYTICS_HEADING);
+    // A slow read and a down database look different from a broken one: only
+    // the ordinary rejection warns.
     expect(section).toContain("omits silently");
     expect(section).toContain("503 boundary");
   });
@@ -351,6 +378,7 @@ describe("kit session-store outage warning docs", () => {
   const KIT_EVENTS_DOWN = "kit events session store unavailable";
   const HEADING = "### Kit session-store outage warnings";
 
+  /** The new runbook subsection, up to (not including) the next heading. */
   function warningSection(): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(HEADING);
@@ -400,6 +428,9 @@ describe("kit session-store outage warning docs", () => {
       const call = `console.warn("${message}"`;
       const start = source.indexOf(call);
       expect(start, `missing ${call} in ${file}`).toBeGreaterThanOrEqual(0);
+      // The warn payload carries the exception class plus, on the status probe
+      // leg only, the validated request id: no message, token, cookie, or
+      // member identity travels on any leg.
       const payload = source.slice(start, source.indexOf("});", start));
       expect(payload).toContain("exception");
       if (requestId) {
@@ -413,11 +444,13 @@ describe("kit session-store outage warning docs", () => {
   it("links the new lines from the bridge and login-start triage rows", () => {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const link = "[Kit session-store outage warnings](#kit-session-store-outage-warnings)";
+    // The Kit bridge triage row points at the new section for store-outage warns.
     const bridgeRow = docs
       .split("\n")
       .find((l) => l.startsWith("| `kit session bridge unavailable; rendering without locals.` |"));
     expect(bridgeRow, "missing Kit bridge triage row").toBeDefined();
     expect(bridgeRow as string).toContain(link);
+    // The login-start section points at the new section for the sibling probe leg.
     const loginStart = docs.indexOf("### Login-start store failures and logout revocation");
     expect(loginStart, "missing login-start section").toBeGreaterThanOrEqual(0);
     const loginSection = docs.slice(loginStart, docs.indexOf("### Analytics", loginStart));
@@ -429,6 +462,7 @@ describe("queue ledger runbook row cites", () => {
   const CONSUMER_PATH = "src/jobs/consumer.ts";
   const HEADING = "### Queue ledger, lock and malformed-carrier warnings";
 
+  /** The queue-ledger table section, up to (not including) the next heading. */
   function ledgerSection(): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(HEADING);
@@ -438,6 +472,7 @@ describe("queue ledger runbook row cites", () => {
     return next === -1 ? rest : rest.slice(0, next);
   }
 
+  /** The table row whose first cell is exactly the backticked message. */
   function rowFor(message: string): string {
     const row = ledgerSection()
       .split("\n")
@@ -446,6 +481,7 @@ describe("queue ledger runbook row cites", () => {
     return row as string;
   }
 
+  /** 1-based line number of the console.warn emitting the literal message. */
   function warnLineFor(message: string): number {
     const lines = readFileSync(CONSUMER_PATH, "utf8").split("\n");
     const idx = lines.findIndex((l) => l.includes("console.warn") && l.includes(message));
@@ -453,6 +489,7 @@ describe("queue ledger runbook row cites", () => {
     return idx + 1;
   }
 
+  /** 1-based line number of the templated `queue ledger ${what} failed` warn. */
   function ledgerWarnLine(): number {
     const lines = readFileSync(CONSUMER_PATH, "utf8").split("\n");
     const idx = lines.findIndex(
@@ -462,6 +499,7 @@ describe("queue ledger runbook row cites", () => {
     return idx + 1;
   }
 
+  /** The single `src/jobs/consumer.ts:N` cite in the row (not a range or list). */
   function singleCite(row: string): number {
     const m = row.match(/src\/jobs\/consumer\.ts:(\d+)(?![\d,-])/);
     expect(m, `row carries a single ${CONSUMER_PATH}:N cite`).not.toBeNull();
@@ -471,19 +509,23 @@ describe("queue ledger runbook row cites", () => {
   }
 
   it("pins each warn-line cite to the source line emitting that row's message", () => {
+    // Ledger template row: `<op>` documents the `${what}` parameter.
     expect(singleCite(rowFor("queue ledger <op> failed"))).toBe(ledgerWarnLine());
+    // Lock pair.
     expect(singleCite(rowFor("queue lock release timed out"))).toBe(
       warnLineFor("queue lock release timed out"),
     );
     expect(singleCite(rowFor("queue lock release failed"))).toBe(
       warnLineFor("queue lock release failed"),
     );
+    // Successor pair.
     expect(singleCite(rowFor("sync successor dispatch timed out; reconcile will retry"))).toBe(
       warnLineFor("sync successor dispatch timed out; reconcile will retry"),
     );
     expect(singleCite(rowFor("sync successor dispatch failed; reconcile will retry"))).toBe(
       warnLineFor("sync successor dispatch failed; reconcile will retry"),
     );
+    // Terminal-claim reopen failure (single cite).
     expect(singleCite(rowFor("sync terminal claim reopen failed"))).toBe(
       warnLineFor("sync terminal claim reopen failed"),
     );
@@ -523,6 +565,7 @@ describe("refused-write and invite-config warning docs", () => {
   const OLD_INVITE =
     "services.discord.invite_url is unusable; serving the hardcoded fallback invite.";
 
+  /** The new runbook section, up to (not including) the next ## heading. */
   function warningSection(): string {
     const docs = readFileSync(DOCS_PATH, "utf8");
     const start = docs.indexOf(HEADING);
@@ -549,9 +592,11 @@ describe("refused-write and invite-config warning docs", () => {
     expect(section).toContain("3 seconds");
     expect(section).toContain("per isolate");
     expect(section).toContain("createRateLimitedWarn");
+    // Only malformed bodies fire.
     expect(section).toContain("415s");
     expect(section).toContain("validation 422s");
     expect(section).toContain("stay silent");
+    // Leak boundary: class-only, never request content.
     expect(section).toContain("never body bytes");
     expect(section).toContain("never the configured value");
   });
@@ -563,6 +608,7 @@ describe("refused-write and invite-config warning docs", () => {
     expect(section).toContain("five minutes");
     expect(section).toContain("runbook-alerts.md#source-lines");
     expect(section).toContain("http.request");
+    // The profile-save triage row points at the new section.
     const docs = readFileSync(DOCS_PATH, "utf8");
     expect(docs).toContain(
       "[Refused-write and invite-config warnings](#refused-write-and-invite-config-warnings)",
@@ -594,6 +640,7 @@ describe("refused-write and invite-config warning docs", () => {
       expect(source).toContain(`shedLine: "${shed}"`);
       expect(source).toContain("exception");
     }
+    // The write legs carry the refused content-type; the helper sheds counts only.
     expect(readFileSync("src/profiles/routes-writes.tsx", "utf8")).toContain("content_type");
     expect(readFileSync("src/events/routes-writes.ts", "utf8")).toContain("content_type");
     const budget = readFileSync("src/log-budget.ts", "utf8");
@@ -616,6 +663,8 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
   const PROBE = "kit auth-status probe unavailable; rendering without probe cookie.";
   const ROTATION = "kit document rotation unavailable; rendering without renewal.";
   const ADMIN = "kit admin renewal unavailable; rendering without renewal.";
+  // Emitted by the fallback-document style-hash read, not a session leg: no row
+  // in this section (a separate rowing decision), but it must stay named here.
   const FALLBACK_STYLE_PROBE =
     "kit fallback style probe unreadable; serving without the style hash.";
 
@@ -640,6 +689,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     return readFileSync(file, "utf8").split("\n");
   }
 
+  /** 1-based line of the console.warn emitting the literal message. */
   function warnLine(file: string, message: string): number {
     const idx = sourceLines(file).findIndex(
       (l) => l.includes("console.warn") && l.includes(`"${message}"`),
@@ -648,6 +698,11 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     return idx + 1;
   }
 
+  /**
+   * `file:start-end` of the construct opening at the first line matching
+   * `open` (a line offset back handles a multi-line `if (`) and closing at the
+   * first later line equal to `close` (the construct's own indentation).
+   */
   function span(file: string, open: RegExp, close: string, backOffset = 0): string {
     const lines = sourceLines(file);
     const at = lines.findIndex((l) => open.test(l));
@@ -658,6 +713,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     return `${file}:${start + 1}-${end + 1}`;
   }
 
+  /** Every `src/<any file>.ts:N` or `:N-M` source cite anywhere in the row. */
   function cites(row: string): string[] {
     return [...row.matchAll(/src\/[\w./-]+\.ts:\d+(?:-\d+)?/g)].map((m) => m[0]);
   }
@@ -681,10 +737,12 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     signer: () => span(KIT_SESSION, /^export function kitAuthStatusCookieFor\(/, "}"),
   };
 
+  /** The row names the span (a `file:N-M` string) computed from the source now. */
   function expectCited(row: string, cite: string): void {
     expect(row, `row cites ${cite}`).toContain(cite);
   }
 
+  /** The cite's line range holds the emitting console.warn. */
   function expectContainsWarn(cite: string, file: string, message: string): void {
     const [, start, end] = cite.match(/:(\d+)-(\d+)$/) as RegExpMatchArray;
     const at = warnLine(file, message);
@@ -698,6 +756,8 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     const body = section();
     expect(body).toContain("Four `console.warn` lines from the Kit hook dispatch");
     for (const message of [BRIDGE, PROBE, ROTATION, ADMIN]) rowFor(message);
+    // Every `kit ...` warn in the dispatch module is either rowed here or
+    // named as known-unrowed, so a fifth (any phrasing) cannot land silently.
     const source = readFileSync(ROUTE_OWNERSHIP, "utf8");
     const emitted = [...source.matchAll(/console\.warn\(\s*"(kit [^"]+)"/g)].map((m) => m[1]);
     expect([...emitted].sort()).toEqual(
@@ -795,6 +855,8 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
       const start = source.indexOf(`console.warn("${message}"`);
       expect(start, `missing warn "${message}"`).toBeGreaterThanOrEqual(0);
       const payload = source.slice(start, source.indexOf("});", start) + 3);
+      // Pin the complete call, including the closing delimiters: a safe
+      // exception alongside an added field or argument is not class-only.
       expect(payload).toBe(
         `console.warn("${message}", {\n        exception: (err as Error)?.constructor?.name ?? "unknown",\n      });`,
       );
@@ -865,6 +927,8 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
           expect(reject).toHaveBeenCalledTimes(1);
           expect(response.status).toBe(200);
           expect(response.headers.getSetCookie()).toEqual([]);
+          // Compare all calls and every argument, not just one safe field in an
+          // otherwise unrestricted payload (or a second, secret-bearing call).
           expect(warn.mock.calls).toEqual([[message, { exception }]]);
         } finally {
           warn.mockRestore();

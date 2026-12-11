@@ -101,6 +101,8 @@ const env: Env = {
   SESSION_SECRET,
 };
 
+// The wished-for seam, expressed as intersections so this file typechecks
+// both before and after the Builder adds the fields for real.
 type ArgsWithUrl = MembersBoardArgs & { url?: string };
 type GuestError = Error & { status: number; intendedCookie?: string };
 
@@ -130,6 +132,8 @@ function args(overrides: Record<string, unknown> = {}): ArgsWithUrl {
   } as ArgsWithUrl;
 }
 
+// Run the helper expecting a branded throw; return the error plus the
+// spies that prove the gate fired before any read or header write.
 async function bounce(overrides: Record<string, unknown> = {}) {
   const a = args(overrides);
   let err: GuestError | undefined;
@@ -227,6 +231,7 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const done = await consume(jar);
     expect(await done.text()).toBe(BOARD);
+    // Terminal consume clears both journey cookies (existing contract).
     const cleared = done.headers.getSetCookie().join("\n");
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
@@ -248,6 +253,9 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
   });
 
   it("query spelling is recorded as requested, not re-normalized", async () => {
+    // The raw search rides through: percent-encoding and parameter order
+    // are the guest's exact deep link, whatever the grammar would make
+    // of them after sign-in (the gate runs before any grammar).
     const dest = `${BOARD}?activity=deep%20rock&scope=overall`;
     const { err } = await guestBounce(`${APP}${dest}`);
     expect(err.intendedCookie).toBeTruthy();
@@ -295,6 +303,9 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
     expect(err.intendedCookie).toBeTruthy();
     const jar = applySetCookie({}, err.intendedCookie!);
     const value = jar[LOGIN_INTENDED_COOKIE]!;
+    // The raw destination must not ride unsigned, and flipping the
+    // signature tail must destroy verification (a plaintext value
+    // would survive this).
     expect(decodeURIComponent(value)).not.toBe(BOARD);
     jar[LOGIN_INTENDED_COOKIE] = `${value.slice(0, -1)}${value.endsWith("A") ? "B" : "A"}`;
     const done = await consume(jar);
@@ -323,6 +334,7 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
   ])(
     "rejected %s: still a 302 bounce, records no live cookie, clears stale intended state",
     async (_label, dest) => {
+      // A stale live intended cookie from an abandoned earlier journey.
       const jar = await signedJar(LOGIN_INTENDED_COOKIE, "/events?stale=1");
       const { err, a } = await guestBounce(`${APP}${dest}`);
       expect(err.status).toBe(302);
@@ -406,6 +418,8 @@ describe("Hono parity differential: same URL, same bounce contract", () => {
     expect(honoRes.status).toBe(302);
     expect(honoRes.headers.get("location")).toBe("/auth/discord");
 
+    // Same recorded state: identical signed value (or identical
+    // clearing), same cookie attributes and TTL.
     expect(err.intendedCookie, "Kit bounce must carry the intended cookie").toBeTruthy();
     const kit = parseSetCookie(err.intendedCookie!);
     const honoCookie = honoRes.headers
@@ -423,6 +437,7 @@ describe("Hono parity differential: same URL, same bounce contract", () => {
     expect(kit.attrs.has("httponly")).toBe(honoParsed.attrs.has("httponly"));
     expect(kit.attrs.has("secure")).toBe(honoParsed.attrs.has("secure"));
 
+    // Same journey outcome through the real callback consumer.
     const kitJar = applySetCookie({}, err.intendedCookie!);
     const honoJar = jarFromResponse(honoRes);
     expect(await (await consume(kitJar)).text()).toBe(await (await consume(honoJar)).text());
@@ -577,6 +592,7 @@ describe("bindings thread the request through (source pins)", () => {
     const src = read(bindingPath);
     const bindingEmits =
       src.includes("intendedCookie") && /(cookies\.|set-cookie|setHeaders)/i.test(src);
+    // Equivalent placement: the hook layer appends it to the 302 instead.
     const hookEmits = /intendedCookie/.test(
       `${read("web/src/hooks.server.ts")}\n${read("src/route-ownership.ts")}`,
     );

@@ -1,3 +1,7 @@
+// Offline guards in src/agent-events/payload.ts. timingSafeEqualHex decides
+// an idempotency replay conflict (409), so a digest that is only a prefix of
+// the stored one must never compare equal. validateFields refuses non-object
+// bodies, non-string text and non-string wall times without throwing.
 import { describe, expect, it } from "vitest";
 import { timingSafeEqualHex, validateFields } from "../src/agent-events/payload";
 

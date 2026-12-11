@@ -211,6 +211,8 @@ async function fetchFromOpenDocument(page, path) {
       (response) => response.url() === url && response.request().resourceType() === "fetch",
     ),
     page.evaluate(async (asset) => {
+      // Force the original URL to the current Worker even if the old browser
+      // cache entry is still fresh. Leave the document itself open.
       const response = await fetch(asset, {
         cache: "no-store",
         redirect: "error",
@@ -310,8 +312,11 @@ export async function verifyEmberCutoverJourney({
   try {
     browser = await chromium.launch({
       args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+      // Route all browser traffic to the loopback listener. It permits only
+      // fixture document and asset GETs and rejects CONNECT.
       proxy: { server: proxy.origin, bypass: "<-loopback>" },
     });
+    // Exercise the asset transition before the signed-in journey adds fixture state.
     await verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, honoUndoOrigin });
     const context = await browser.newContext({
       baseURL: proxy.origin,
@@ -337,6 +342,8 @@ export async function verifyEmberCutoverJourney({
     assert.equal(proxy.eventReads, 2, "Chromium fetched the private Ember guest document again");
     await page.goto("/");
 
+    // A signed-in non-member exposes a synthetic account label on both
+    // renderers without adding a user or membership row.
     await sql`insert into web_sessions (token_hash, status_hash, user_id, username, member, expires_at, roles_checked_at)
       values (${ref}, ${ref}, ${viewerId}, ${viewer}, false, now() + interval '1 hour', now())`;
     await context.addCookies([

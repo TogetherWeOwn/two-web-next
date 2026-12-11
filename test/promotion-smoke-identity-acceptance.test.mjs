@@ -15,6 +15,8 @@ test("promotion runbook distinguishes target identity from healthy content", asy
   assert.match(section, /absent or malformed|missing or malformed/i, section);
   assert.match(section, /restoration target|PREV_VERSION/i, section);
   assert.match(section, /healthy/i, section);
+  // The restore after a failed verification is the auto-rollback job,
+  // through the rollback workflow, never an inline rollback in this step.
   assert.match(section, /auto-rollback/, section);
   assert.match(section, /rollback-production|this workflow/, section);
 });

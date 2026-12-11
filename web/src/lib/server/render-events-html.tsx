@@ -37,6 +37,7 @@ export function renderEventsHtml(
 
     const { head, body } = await render(EventsDocument, {
       props: { canonical: data.canonical, robots: data.robots, session: data.session, screen },
+      // This document skips the root layout, so hand it the deploy-wide deals bit.
       context: dealsLinkContext(dealsLinked),
     });
     return (

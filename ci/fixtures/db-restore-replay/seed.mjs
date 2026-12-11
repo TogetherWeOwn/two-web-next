@@ -26,6 +26,8 @@ export const owners = inventory.map(([name]) =>
   name === "public.agent_event_grants" ? otherOwner : executor,
 );
 
+// DDL requires a literal. Passwords are run-generated hex and never passed
+// through an assertion, subprocess argument, or unsanitized error.
 export const setPassword = (sql, role, password) =>
   sql`alter role ${sql(role)} password ${sql.unsafe(`'${password}'`)}`;
 
@@ -45,6 +47,8 @@ export async function seed(cluster, sourcePasswords, source) {
       await sql`select current_setting('server_version_num')::int / 10000 as major`;
     assert.equal(major, 18);
     for (const role of names) {
+      // The clone keeps LOGIN. Its retained Web roles start with no password
+      // and no incoming grants.
       await sql`create role ${sql(role)} login`;
       if (source || !webRoles.includes(role)) await setPassword(sql, role, credentials[role]);
     }

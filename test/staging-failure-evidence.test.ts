@@ -23,6 +23,7 @@ function fixture(
     const execute = async (statement: string) => {
       statements.push(statement);
       if (statement.startsWith("CREATE SCHEMA")) {
+        // A duplicate-schema refusal means the requested name already exists.
         if (code !== "42501" || failAt !== "CREATE SCHEMA") schemas.add(statement.split(" ")[2]!);
       }
       if (

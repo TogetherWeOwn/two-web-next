@@ -14,6 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { events, rsvps } from "./admin-schema";
 
+// Offers remain dormant until the RSVP lifecycle is integrated. The RSVP owns
+// each row, so withdrawal and erasure cascade without storing another member ID.
 export const waitlistOffers = pgTable(
   "waitlist_offers",
   {
@@ -42,17 +44,25 @@ export const eventEchoes = pgTable(
   "event_echoes",
   {
     id: serial("id").primaryKey(),
+    // One Echo per event; re-pulls before publication replace the row, never
+    // append a second one. Cascade keeps erasure of an event total.
     eventId: integer("event_id")
       .notNull()
       .unique()
       .references(() => events.id, { onDelete: "cascade" }),
     eventKey: text("event_key").notNull(),
+    // Bot-observed window the payload was stamped with (event window ±15 min).
     windowStartsAt: timestamp("window_starts_at", { withTimezone: true }).notNull(),
     windowEndsAt: timestamp("window_ends_at", { withTimezone: true }).notNull(),
+    // Attendance threshold carried in the payload (≥N minutes = attended).
+    // Stored so a future threshold change never silently rewrites old Echoes.
     thresholdMinutes: integer("threshold_minutes").notNull(),
+    // Frozen bot-owned facts: peak concurrent (bots/AFK excluded), attended
+    // count (minutes ≥ threshold), rooms as [{channel_id, name_at_close}].
     peakConcurrent: integer("peak_concurrent").notNull(),
     attendedCount: integer("attended_count").notNull(),
     rooms: jsonb("rooms").notNull().$type<{ channel_id: string; name_at_close: string }[]>(),
+    // The one host-editable field. Null renders the generated counts line.
     headline: text("headline"),
     // Discord thread-post outcome: set when the announcement.post retry
     // succeeds. The Echo stands on the site even when the post is pending.
@@ -72,6 +82,7 @@ export const eventEchoes = pgTable(
   ],
 );
 
+// Durable send fence for the announcement carrier, separate from queue delivery attempts.
 export const announcementSendClaims = pgTable(
   "announcement_send_claims",
   {
@@ -131,6 +142,8 @@ export const botReconciliationIntents = pgTable(
   ],
 );
 
+// Dormant per-member attendance storage. Feature activation must provide
+// access controls and member erasure before any personal data is written.
 export const eventEchoMembers = pgTable(
   "event_echo_members",
   {

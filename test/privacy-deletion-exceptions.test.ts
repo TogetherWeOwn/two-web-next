@@ -37,9 +37,11 @@ describe("deletion-exception inventory", () => {
   it("names creator marks and residual counters without an exhaustive two-record claim", () => {
     const deletion = deletionSection(POLICY_MARKDOWN);
     expect(deletion).not.toContain("Two records are the exception");
+    // Creator identifiers: named as identifying data with a row-scoped end.
     expect(deletion).toMatch(/authorship mark/);
     expect(deletion).toMatch(/identifying data/);
     expect(deletion).toMatch(/lasts as long as the content row does/);
+    // Throttle buckets: cross-referenced to the lifecycle above, lazily cleaned.
     expect(deletion).toMatch(/Residual rate-limit counters keyed to\s+your Discord ID/i);
     expect(deletion).toMatch(/\(described above\)/);
     expect(deletion).toMatch(/cleaned up lazily when a later request that runs cleanup arrives/);

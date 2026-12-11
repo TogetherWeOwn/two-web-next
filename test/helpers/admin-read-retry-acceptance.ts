@@ -1,3 +1,5 @@
+// Real Kit boundaries, with only the request-local $app/state replaced.
+// No implementation helper is imported into the expected-value side.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -92,6 +94,7 @@ export function renderBoundary(boundary, page) {
     format: "esm",
     write: false,
     metafile: true,
+    // This fixture replaces Kit's state module and needs no generated config.
     tsconfigRaw: { compilerOptions: {} },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
@@ -148,6 +151,7 @@ function decodeHtml(value: string): string {
 
 export async function anchors(html: string) {
   const matches = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+  // Extract serialized text tokens, not regex-rewritten HTML; decode once below.
   const parser = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,

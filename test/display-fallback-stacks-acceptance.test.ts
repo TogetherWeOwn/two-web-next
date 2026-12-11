@@ -2,6 +2,18 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
+// Typography acceptance: every Mona Sans stack in the four theme sheets
+// carries the metric-matched 'Mona Sans Fallback' directly after Mona Sans
+// (the theme.css position), every --font-display token definition carries the
+// fallback too (including the content-theme override, which carries 'Mona Sans
+// Content' first with the fallback second, and the generated
+// web/src/ember-theme.css; exactness against the vendored kit is gated by
+// ci/check-ember-token-sync.mjs), and no hardcoded hex lives in theme rules
+// outside the generated base role block.
+// theme.css is generated and minified: its display text rules use the shared
+// --font-display hook, which is expanded here so the stack counts still pin
+// the real family chain. Static pins only: no app, no database, no network.
+
 const THEME_SHEETS = [
   "theme.css",
   "event-theme.css",
@@ -22,11 +34,15 @@ const kitAppCss = (): string =>
   readFileSync(new URL("../web/src/app.css", import.meta.url), "utf8");
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
+// @font-face blocks declare families; they are not stacks.
 const stripFontFace = (css: string): string => css.replace(/@font-face\s*\{[^}]*\}/g, "");
 
 const FONT_DECLARATION = /(?:font-family|font)\s*:[^;{}]+(?:;|(?=\}))/g;
+// Bare Mona Sans: neither the quoted 'Mona Sans Fallback' family nor font-display.
 const BARE_MONA = /(?<!['"-\w])Mona Sans(?!['"-\w])/;
+// theme.css position: the fallback sits directly after Mona Sans.
 const UNIFIED_STACK = /Mona Sans["']?,\s*["']Mona Sans Fallback["']/;
+// The fallback sits directly after Mona Sans or after Mona Sans Content.
 const UNIFIED_STACK_OR_CONTENT =
   /(?:Mona Sans Content["']?|Mona Sans["']?),\s*["']Mona Sans Fallback["']/;
 const HEX_LITERAL = /#[0-9a-fA-F]{3,8}\b/g;
@@ -40,6 +56,9 @@ const tokenDefinitions = (): string[] =>
     (css) => stripComments(css).match(TOKEN_DECLARATION) ?? [],
   );
 
+// The served hook value every var(--font-display) usage resolves to is the
+// base definition; the content-theme override re-points the same hook at the
+// optional content face, so it is read separately below.
 const hookDefinitions = (): string[] =>
   stripComments(sheet("theme.css")).match(TOKEN_DECLARATION) ?? [];
 
@@ -57,6 +76,11 @@ const contentHookValue = (): string => {
   return tokenValue(override!);
 };
 
+// Declarations that resolve to a Mona Sans stack: literal stacks plus usages
+// of the shared hook, expanded to the stack they resolve to. Counted per
+// declaration occurrence: once the content guards are gone the minifier merges
+// the text targets sharing `font-family: var(--font-display)` into one rule,
+// so the pinned counts below drop by one with no target lost.
 const displayStacks = (css: string): string[] => {
   const hook = hookValue();
   return (stripFontFace(stripComments(css)).match(FONT_DECLARATION) ?? [])
@@ -77,6 +101,10 @@ describe("unified Mona Sans fallback stacks", () => {
     expect(violations).toEqual([]);
   });
 
+  // theme.css drops one declaration because the minifier merges the text
+  // targets that share `font-family: var(--font-display)` once the content
+  // guards are gone; all eight targets still paint through the hook (see the
+  // per-target pin in test/content-leaf-no-webfont.test.ts).
   it.each([
     ["theme.css", 6],
     ["event-theme.css", 4],
@@ -92,6 +120,7 @@ describe("unified Mona Sans fallback stacks", () => {
       (count, entry) => count + displayStacks(sheet(entry)).length,
       0,
     );
+    // 15, not 16, for the same minifier merge as the theme.css count above.
     expect(total).toBeGreaterThanOrEqual(15);
   });
 });
@@ -102,6 +131,11 @@ describe("--font-display token", () => {
   });
 
   it("carries the kit family and the local fallback in every definition", () => {
+    // The hook is the kit literal plus the measured local fallback, inserted
+    // by the generator; ci/check-ember-token-sync.mjs fails on any drift. A
+    // definition without the fallback would swap to unadjusted system sans.
+    // The content-theme override carries the content face instead, with the
+    // same fallback second.
     for (const definition of tokenDefinitions()) {
       expect(definition).toMatch(UNIFIED_STACK_OR_CONTENT);
     }
@@ -141,6 +175,9 @@ describe("--font-display token", () => {
 });
 
 describe("no hardcoded hex in theme sheets", () => {
+  // public/theme.css leads with the consumed generated font/motion roles,
+  // followed by the minified authored sheet. The generated block's exactness
+  // and consumer-driven role selection are gated separately.
   const GENERATED_ROLE_BLOCK =
     /^\.base-theme\{[^{}]*\}@media\(prefers-reduced-motion:reduce\)\{\.base-theme\{[^{}]*\}\}/;
 

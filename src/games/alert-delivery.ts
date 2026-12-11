@@ -5,6 +5,11 @@ import { memberAlertEmails, memberGameLists, users } from "../db/schema";
 import { MAX_ALERT_CENTS } from "./account-lists";
 import type { GdaClient } from "./gda";
 
+// Price alert matching for delivery (flag-off; src/games/alert-send.ts sends).
+// Each member's matched alerts are sent and their channel is cleared in one
+// transaction, so an alert fires once per channel and no send history is kept.
+
+/** GDA serves a priced quote for up to 72 hours after its last check. */
 const QUOTE_TTL_MS = 72 * 3_600_000;
 const MAX_DM_CHARS = 2_000;
 
@@ -20,6 +25,8 @@ export type Fired = {
 
 const lists = memberGameLists;
 const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
+// Active = a current member's alert on a wishlist entry, set after the
+// row's last list change (the stale-alert rule from #3255).
 const activeAlert = sql`l.list = 'wishlist'
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
@@ -32,6 +39,7 @@ const matching = (quotes: Quote[], where: SQL) => sql`
   )}) AS q(igdb_id, app_id, cents) ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
   WHERE ${published} AND l.alert_below_cents >= q.cents AND ${where}`;
 
+// Driver errors carry bound parameters (member IDs, games); callers get a bare error.
 async function redacted<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
@@ -66,6 +74,7 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
       );
     },
 
+    /** In random order, so members a run skips can't hold back the rest. */
     async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
       if (quotes.length === 0) return [];
       const rows = await redacted(() =>
@@ -105,6 +114,7 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
           const [claim] = await tx.execute<{ got: boolean }>(sql`
           SELECT pg_try_advisory_xact_lock(hashtextextended(${`price-alert:${memberId}`}, 0)) AS got`);
           if (!claim?.got) return 0;
+          // A withdrawal either wins before this read or waits for this send.
           const [recipient] =
             channel === "email"
               ? await tx.execute<Recipient>(sql`
@@ -118,6 +128,7 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
             ${matching(quotes, sql`${active} AND l.member_id = ${memberId}`)}
           ORDER BY l.igdb_id FOR SHARE OF g SKIP LOCKED`);
           if (rows.length === 0) return 0;
+          // Snapshot what was read: `send` gets copies and cannot widen the clear.
           const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
           const fired = rows.map(({ setAt: _, ...f }) => f);
           const asRead = (pairs: [number, string][]) =>
@@ -139,6 +150,7 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
           );
           const used = [...read].filter(([id]) => sent.has(id));
           if (used.length === 0) return null;
+          // Only the channel that sent is used up.
           const cleared = await tx.execute(sql`
           UPDATE ${lists} AS l SET ${sendColumn} = false,
             alert_below_cents = CASE WHEN l.${keepColumn} THEN l.alert_below_cents END,
@@ -163,10 +175,12 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
   return usable && fresh ? finalMinor : null;
 }
 
+// Direction overrides and isolates: a title can't reorder the price text after it.
 const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** One bounded line of text that keeps catalog URLs from autolinking. */
 const plainTitle = (name: string) =>
-  [...name.replace(/\s+/g, " ").replace(BIDI, "")]
+  [...name.replace(/\s+/g, " ").replace(BIDI, "")] // code points, so a cut never splits a character
     .slice(0, 80)
     .join("")
     .replace(/:\/\//g, ":\u200b//");

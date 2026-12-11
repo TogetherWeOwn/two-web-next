@@ -18,6 +18,7 @@ export interface ArchiveContext {
   q: string;
 }
 
+/** Only normalized archive state travels with a detail/roster link, never a return URL. */
 export function archiveEventHref(
   eventKey: string,
   archive: ArchiveContext | null | undefined,
@@ -41,6 +42,8 @@ export function rsvpPageReturnPath(eventKey: string, page: number): string {
   return Number.isSafeInteger(page) && page > 1 ? `${base}?attendees=${page}` : base;
 }
 
+/** Native RSVP form action: the /rsvp suffix stays BEFORE the page query so
+ * the POST route still matches with page context attached. */
 export function rsvpActionHref(eventKey: string, page: number): string {
   const base = `/e/${encodeURIComponent(eventKey)}/rsvp`;
   return Number.isSafeInteger(page) && page > 1 ? `${base}?attendees=${page}` : base;

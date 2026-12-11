@@ -1,3 +1,6 @@
+// Per-app profile store, stats and access-log sink resolvers. Split out of
+// src/profiles/routes.tsx: each prefers the injected dep and otherwise
+// builds from the request env.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type { AccessSink } from "../access-log";
@@ -24,6 +27,7 @@ export function profileStores(deps: ProfileDeps) {
     memberStatsWithBudget(
       deps.stats ??
         (async (memberId, signal) => {
+          // Injected fixtures/clients are borrowed, never shut down by this request.
           const injected = (c.env as EnvWithAdminDb).ADMIN_DB;
           if (injected) return readMemberStats(injected, memberId, signal, c.get("requestId"));
           // Bot-owned `web_v1` views live in the bot database, never the
@@ -32,6 +36,7 @@ export function profileStores(deps: ProfileDeps) {
           const url = botDatabaseUrl(c.env);
           if (!url) return null;
           signal.throwIfAborted();
+          // Also bound server-side execution if the connection disappears mid-query.
           const client = postgres(url, {
             ...databaseOptions,
             connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },

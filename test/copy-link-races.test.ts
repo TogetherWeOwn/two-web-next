@@ -3,6 +3,8 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
+// Executes the shipped island binder against a fake DOM, then lets each test
+// resolve or reject deferred Clipboard.writeText promises in any order.
 const binder = readFileSync(new NodeURL("../public/islands/copy-link.js", import.meta.url), "utf8");
 const canonical = "https://next.example.test/e/01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const feedCanonical = "https://next.example.test/events.ics";
@@ -22,6 +24,7 @@ function deferred(): Deferred {
   return { promise, resolve, reject };
 }
 
+// Enough microtask turns for a settled writeText to run the whole copy() tail.
 async function settle() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
@@ -102,43 +105,43 @@ function browser(opts: { copied?: boolean; feed?: boolean; clipboard?: boolean }
 describe("Copy-link attempt ordering", () => {
   it("keeps the newer success when the older pending writeText rejects afterwards", async () => {
     const b = browser();
-    b.click();
-    b.click();
+    b.click(); // attempt 1, pending
+    b.click(); // attempt 2, pending
     expect(b.writeText).toHaveBeenCalledTimes(2);
 
-    b.writes[1]!.resolve();
+    b.writes[1]!.resolve(); // newer attempt succeeds first
     await settle();
     expect(b.toast.textContent).toBe(copiedText);
     expect(b.timers.size).toBe(1);
 
-    b.writes[0]!.reject(new Error("denied"));
+    b.writes[0]!.reject(new Error("denied")); // stale attempt fails late
     await settle();
     expect(b.toast.textContent).toBe(copiedText);
-    expect(b.exec).not.toHaveBeenCalled();
+    expect(b.exec).not.toHaveBeenCalled(); // stale failure never ran the fallback
     expect(b.field.remove).not.toHaveBeenCalled();
     expect(b.active.focus).not.toHaveBeenCalled();
-    expect(b.timers.size).toBe(1);
+    expect(b.timers.size).toBe(1); // no extra reset timer armed over the newer toast
     expect(b.clearTimeout).toHaveBeenCalledTimes(3);
 
-    b.timers.values().next().value!();
+    b.timers.values().next().value!(); // surviving timer belongs to attempt 2
     await settle();
     expect(b.toast.textContent).toBe("");
   });
 
   it("keeps the newer failure when the older pending writeText resolves afterwards", async () => {
     const b = browser({ copied: false });
-    b.click();
-    b.click();
+    b.click(); // attempt 1, pending
+    b.click(); // attempt 2, pending
 
-    b.writes[1]!.reject(new Error("denied"));
+    b.writes[1]!.reject(new Error("denied")); // newer attempt fails first
     await settle();
-    expect(b.exec).toHaveBeenCalledTimes(1);
+    expect(b.exec).toHaveBeenCalledTimes(1); // latest attempt owns the fallback
     expect(b.toast.textContent).toBe(failedText);
     expect(b.timers.size).toBe(1);
 
-    b.writes[0]!.resolve();
+    b.writes[0]!.resolve(); // stale attempt succeeds late
     await settle();
-    expect(b.toast.textContent).toBe(failedText);
+    expect(b.toast.textContent).toBe(failedText); // stale success must not overwrite
     expect(b.timers.size).toBe(1);
     expect(b.clearTimeout).toHaveBeenCalledTimes(3);
     expect(b.setTimeout).toHaveBeenCalledTimes(3);
@@ -150,12 +153,12 @@ describe("Copy-link attempt ordering", () => {
     b.click();
     b.click();
 
-    b.writes[2]!.resolve();
+    b.writes[2]!.resolve(); // newest first
     await settle();
     expect(b.toast.textContent).toBe(copiedText);
 
-    b.writes[0]!.resolve();
-    b.writes[1]!.reject(new Error("denied"));
+    b.writes[0]!.resolve(); // then oldest
+    b.writes[1]!.reject(new Error("denied")); // then the middle fails
     await settle();
     expect(b.toast.textContent).toBe(copiedText);
     expect(b.exec).not.toHaveBeenCalled();
@@ -175,11 +178,11 @@ describe("Copy-link attempt ordering", () => {
       const [priorTimer, priorReset] = b.timers.entries().next().value!;
       const fallbackCalls = b.exec.mock.calls.length;
 
-      b.click();
+      b.click(); // new owner remains pending beyond the previous toast's lifetime
       expect(b.toast.textContent).toBe("");
       expect(b.clearTimeout).toHaveBeenLastCalledWith(priorTimer);
-      expect(b.timers.size).toBe(1);
-      priorReset();
+      expect(b.timers.size).toBe(1); // only the new owner's deadline is live
+      priorReset(); // even an already-queued old callback may not write feedback
       await settle();
       expect(b.toast.textContent).toBe("");
       expect(b.exec).toHaveBeenCalledTimes(fallbackCalls);
@@ -190,7 +193,7 @@ describe("Copy-link attempt ordering", () => {
       const latestText = outcome === "success" ? failedText : copiedText;
       expect(b.toast.textContent).toBe(latestText);
       expect(b.timers.size).toBe(1);
-      priorReset();
+      priorReset(); // the old callback cannot clear the new owner's eventual result
       expect(b.toast.textContent).toBe(latestText);
       b.timers.values().next().value!();
       expect(b.toast.textContent).toBe("");
@@ -199,11 +202,11 @@ describe("Copy-link attempt ordering", () => {
 
   it("lets a still-current failed attempt report honestly", async () => {
     const b = browser({ copied: false });
-    b.click();
+    b.click(); // only attempt: its failure is current, not stale
     b.writes[0]!.reject(new Error("denied"));
     await settle();
     expect(b.exec).toHaveBeenCalledTimes(1);
-    expect(b.field.remove).toHaveBeenCalled();
+    expect(b.field.remove).toHaveBeenCalled(); // fallback still cleans up
     expect(b.active.focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(b.toast.textContent).toBe(failedText);
     expect(b.timers.size).toBe(1);
@@ -221,7 +224,7 @@ describe("Copy-link pending attempts", () => {
     expect(deadlineMs).toBeGreaterThan(0);
     expect(deadlineMs).toBeLessThanOrEqual(10_000);
 
-    b.runTimer(0);
+    b.runTimer(0); // writeText is still pending when the deadline elapses
     expect(b.toast.textContent).toBe(unconfirmedText);
     expect(b.writeText).toHaveBeenCalledTimes(1);
     expect(b.exec).not.toHaveBeenCalled();
@@ -259,7 +262,7 @@ describe("Copy-link pending attempts", () => {
       const reported = outcome === "success" ? copiedText : failedText;
       expect(b.toast.textContent).toBe(reported);
 
-      b.runTimer(0);
+      b.runTimer(0); // this attempt's deadline, now stale
       expect(b.toast.textContent).toBe(reported);
       expect(b.writeText).toHaveBeenCalledTimes(1);
     },
@@ -269,11 +272,11 @@ describe("Copy-link pending attempts", () => {
     const b = browser();
     b.click();
     b.runTimer(0);
-    b.click();
+    b.click(); // explicit retry
     expect(b.writeText).toHaveBeenCalledTimes(2);
     expect(b.toast.textContent).toBe("");
 
-    b.writes[0]!.reject(new Error("denied"));
+    b.writes[0]!.reject(new Error("denied")); // expired attempt settles late
     await settle();
     expect(b.exec).not.toHaveBeenCalled();
     expect(b.toast.textContent).toBe("");
@@ -285,9 +288,9 @@ describe("Copy-link pending attempts", () => {
 
   it("ignores a superseded attempt's deadline so the newer attempt keeps ownership", async () => {
     const b = browser();
-    b.click();
-    b.click();
-    b.runTimer(0);
+    b.click(); // attempt 1
+    b.click(); // attempt 2 supersedes attempt 1
+    b.runTimer(0); // attempt 1's deadline arrives late
     expect(b.toast.textContent).toBe("");
     expect(b.writeText).toHaveBeenCalledTimes(2);
 
@@ -319,7 +322,7 @@ describe("Copy-link feed copies", () => {
     expect(deadlineMs).toBeGreaterThan(0);
     expect(deadlineMs).toBeLessThanOrEqual(10_000);
 
-    b.runTimer(0);
+    b.runTimer(0); // writeText is still pending when the deadline elapses
     expect(b.toast.textContent).toBe(feedManualText);
     expect(b.writeText).toHaveBeenCalledTimes(1);
     expect(b.writeText).toHaveBeenCalledWith(feedCanonical);
@@ -327,7 +330,7 @@ describe("Copy-link feed copies", () => {
   });
 
   it("never runs the execCommand fallback for a rejected feed write", async () => {
-    const b = browser({ feed: true, copied: true });
+    const b = browser({ feed: true, copied: true }); // execCommand would claim success
     b.click();
     b.writes[0]!.reject(new Error("denied"));
     await settle();

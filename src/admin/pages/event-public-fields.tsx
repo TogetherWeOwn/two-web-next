@@ -6,6 +6,7 @@ import { Field, val } from "./shell";
 
 type Props = { values: Record<string, unknown>; errors: Record<string, string> };
 
+// Return a native element so Field can attach its hint and error attributes.
 export function eventTextControl(
   id: string,
   name: string,

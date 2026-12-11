@@ -20,6 +20,8 @@ const KIT_QA_AUTH_ROUTE = {
   reads: "public",
   dynamic: {
     id: "/auth/qa/[identity]",
+    // Match the path shape without inspecting the identity or token. The shared
+    // handler returns the same 404 for guesses and unknown fixture names.
     matches: (raw: string, decoded: string) => raw === decoded && /^\/auth\/qa\/[^/%]+$/.test(raw),
   },
 } as const;

@@ -1,8 +1,21 @@
+// Closed diagnosticCode vocabulary pins.
+//
+// `diagnosticCode` classifies untrusted provider codes into a closed
+// vocabulary shared by transport logs and queue failure diagnostics.
+// Provider strings can echo secrets, so unknown values collapse to the
+// fixed literal "unknown": never cleaned, truncated, or alphabet-filtered,
+// and the output carries nothing derived from its input.
+//
+// Hermetic: a pure function plus a local read of its source. No live bot, no
+// database, synthetic canaries only.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { diagnosticCode } from "../src/bot/diagnostic-code";
 
+// DIAGNOSTIC_CODES stays module-private: an export would let any importer
+// reach, and past the ReadonlySet type mutate, the closed vocabulary. The pin
+// reads the Set literal from source instead, as sync-retry-cause-docs does.
 const source = readFileSync(new URL("../src/bot/diagnostic-code.ts", import.meta.url), "utf8");
 
 function productionVocabulary(): string[] {
@@ -10,6 +23,7 @@ function productionVocabulary(): string[] {
     /const DIAGNOSTIC_CODES\b[^=]*=\s*new Set(?:<[^>]*>)?\(\[([^\]]*)\]\)/,
   )?.[1];
   expect(block, "DIAGNOSTIC_CODES Set literal in src/bot/diagnostic-code.ts").toBeDefined();
+  // Fail closed: a spread, constant or template member would hide from the pin.
   const rest = block!.replace(/"[^"\\\n]*"\s*,?/g, "").trim();
   expect(rest, "DIAGNOSTIC_CODES holds only plain string literals").toBe("");
   return [...block!.matchAll(/"([^"\\\n]*)"/g)].map((m) => m[1]!);
@@ -33,19 +47,23 @@ const MEMBERS = [
 const CANARY = "CANARY-DIAGNOSTIC-CODE-7q2m8z4t";
 
 const NEAR_MISSES = [
+  // Case variants.
   "Malformed",
   "MALFORMED",
   "Rate_Limited",
   "RATE_LIMITED",
   "Internal",
   "UNKNOWN",
+  // The fallback literal itself is not a member: it collapses by fallback.
   "unknown",
+  // Whitespace and control affixes.
   " malformed",
   "malformed ",
   "malformed\n",
   "\tmalformed",
   "rate_limited ",
   " internal",
+  // Truncations and affixes.
   "malforme",
   "alformed",
   "malformedx",
@@ -54,6 +72,7 @@ const NEAR_MISSES = [
   "unauthorize",
   "internals",
   "replay",
+  // Separator swaps.
   "stale-request",
   "stale request",
   "staleRequest",
@@ -76,6 +95,7 @@ const NEAR_MISSES = [
   "needsReconciliation",
   "needs_reconciliatio",
   "xneeds_reconciliation",
+  // Lookalikes.
   "unauthorised",
   "re-played",
 ];
@@ -96,12 +116,14 @@ const SECRET_BEARING = [
 ];
 
 const HOSTILE_STRINGS = [
+  // Object-prototype lookups must not pass: membership is a Set, not a map.
   "__proto__",
   "constructor",
   "prototype",
   "toString",
   "hasOwnProperty",
   "valueOf",
+  // Stringified primitives are not members.
   "0",
   "123",
   "true",
@@ -155,6 +177,8 @@ describe("diagnosticCode round-trips the closed 12-member vocabulary", () => {
   });
 
   it("collapses every other string literal in the module to unknown", () => {
+    // A second membership path (e.g. `|| code === "x"`) would bypass the Set
+    // pin above, so no literal outside MEMBERS may classify as itself.
     const others = [...source.matchAll(/"([^"\\\n]*)"/g)]
       .map((m) => m[1]!)
       .filter((literal) => !MEMBERS.includes(literal));
@@ -189,6 +213,10 @@ describe("diagnosticCode collapses unknown inputs to exactly unknown", () => {
   });
 
   it("collapses every distinct unknown input to one identical fixed string", () => {
+    // The no-substring property is input-independence: the fallback literal
+    // can coincide with an input substring (e.g. the input "unknown"), so
+    // disjointness is unprovable and the wrong property. Identical output
+    // across distinct inputs proves nothing input-derived survives.
     const outputs = new Set(UNKNOWN_STRINGS.map((code) => diagnosticCode(code)));
     expect(outputs).toEqual(new Set(["unknown"]));
   });
@@ -200,6 +228,9 @@ describe("diagnosticCode collapses unknown inputs to exactly unknown", () => {
   });
 
   it("keeps the unknown corpus genuinely outside the vocabulary", () => {
+    // Corpus hygiene: a member typed into the unknown lists would still fail
+    // loudly against this implementation, but would pass vacuously against a
+    // fallback-for-everything regression. Pin the corpus against the list.
     expect(UNKNOWN_STRINGS.length).toBeGreaterThan(0);
     for (const code of UNKNOWN_STRINGS) {
       expect(MEMBERS).not.toContain(code);

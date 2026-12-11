@@ -59,6 +59,7 @@ describe("IGDB multiquery", () => {
 
   it("stops and cancels oversized, deeply nested and failed bodies", async () => {
     const cancelled: string[] = [];
+    // Bodies that never end unless cancelled, so a missing cancel is visible.
     const streamed = (label: string, text: string | Uint8Array, status = 200) => {
       const bytes = typeof text === "string" ? new TextEncoder().encode(text) : text;
       const padding = new TextEncoder().encode(" ".repeat(64 * 1024));
@@ -90,6 +91,7 @@ describe("IGDB multiquery", () => {
       .mockResolvedValueOnce(streamed("failed", "{}", 503));
     const games = createIgdbClient("client", "fixture", fetcher);
     await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
+    // A lone oversized record is reported missing, so the queue retries it later.
     await expect(games([1])).resolves.toEqual({ games: [] });
     await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");
     await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");

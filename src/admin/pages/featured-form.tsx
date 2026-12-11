@@ -1,3 +1,5 @@
+// Admin featured-form screen: new and edit (split from pages.tsx; zero behavior change).
+
 import { raw } from "hono/html";
 import type { FC } from "hono/jsx";
 import { safeStoredLink } from "../../featured";

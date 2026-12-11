@@ -25,8 +25,8 @@ merge groups can use Boat during overflow. Other runs use GitHub-hosted
 The vitest defaults detect hangs; they are not performance budgets. Prefer the
 default to a per-test limit. Add a per-test limit only when the limit is the
 behavior under test, and list it below. `ci/check-test-timeout-ledger.mjs`
-checks the list (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`);
-CI does not run it:
+enforces the list in `npm run check` and the always-selected CI `docs-links`
+job (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`):
 
 - Scope: every Vitest config (`vitest.config.*`, `vitest.<name>.config.*`, a
   `vite.config.*` with a `test` block, and any `vitest --config` target in the

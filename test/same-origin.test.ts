@@ -30,6 +30,9 @@ function assertGuarded(router: typeof app) {
   expect(guards).toHaveLength(1);
   expect(guards[0]).toMatchObject({ method: "ALL", path: "/*" });
   const guardIndex = router.routes.indexOf(guards[0]!);
+  // Only the wire-encoding stream wrapper, the security-header wrapper and
+  // TrustHosts may precede it. Pin all three registrations: do not filter
+  // away an extra wildcard handler.
   expect(guardIndex).toBe(3);
   expect(router.routes[0]).toMatchObject({ method: "ALL", path: "/*" });
   expect(router.routes[1]).toMatchObject({ method: "ALL", path: "/*" });
@@ -74,6 +77,7 @@ describe("mounted route same-origin audit", () => {
       { method: "POST", path: "/mcp" },
     ]);
     expect(guarded.length).toBeGreaterThan(0);
+    // The QA alert probe is a guarded write, not a machine-ingress exemption.
     expect(guarded).toContainEqual({ method: "POST", path: "/__probe/alert" });
   });
 
@@ -100,6 +104,7 @@ describe("mounted route same-origin audit", () => {
       const create = vi.spyOn(store, "create");
       const revoke = vi.spyOn(store, "revoke");
       const concrete = path.replace(/:[a-z]+/g, "123456789012345678");
+      // Filled honeypots must not shortcut the outer guard either.
       const res = await app.request(
         `https://two.test${concrete}`,
         {
@@ -107,6 +112,7 @@ describe("mounted route same-origin audit", () => {
           headers: {
             cookie,
             origin: "https://evil.test",
+            // Pin the unchanged machine envelope; browser refusals now negotiate.
             accept: "application/json",
             "content-type": "application/json",
           },
@@ -132,7 +138,7 @@ describe("mounted route same-origin audit", () => {
         { method: "POST", headers },
         env,
       );
-      expect(ingress.status).toBe(404);
+      expect(ingress.status).toBe(404); // Disabled machine ingress, not a CSRF denial.
       expect(await ingress.json()).toMatchObject({ reason: "ingress_disabled" });
       const csp = await app.request(
         new URL("/csp-reports", env.APP_URL),

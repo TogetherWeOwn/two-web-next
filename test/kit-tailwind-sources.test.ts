@@ -41,6 +41,8 @@ const excluded = [
 ];
 const targets = excluded.map((name) => [name, targetMatcher(name)] as const);
 
+// Only literal attributes are certified here. Dynamic output and forwarding
+// remain unresolved until the symbolic analysis supports them.
 const metadataStyle = '{@html leafCss ? `<style>${leafCss}</style>` : ""}';
 const classUses = (source: string, limits = defaults, allowMetadataStyle = false) => {
   if (Buffer.byteLength(source, "utf8") > limits.bytes) throw new Error("source byte limit");

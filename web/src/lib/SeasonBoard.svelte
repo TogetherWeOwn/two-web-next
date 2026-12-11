@@ -24,6 +24,8 @@ const activity = $derived(signups?.activity ?? null);
 const activityInput = $derived(activity === null ? null : (signups?.activityInput ?? activity));
 const frozenResult = $derived(frozen?.result.status === "ready" ? frozen.result : null);
 const available = $derived(signups?.available ?? frozenResult !== null);
+// Withhold an inconsistent ranking as a whole. Removing a stale viewer row
+// alone could leave positions or ties that still reveal the hidden entry.
 const rows = $derived(
   signups?.rows ??
     (frozenResult &&
@@ -82,6 +84,7 @@ const seasonTiming = $derived.by(() => {
   };
 });
 
+// Label only visible equal counts; keep the reader's positions at both window edges.
 const ties = $derived(
   rows.map((row, i) => rows[i - 1]?.count === row.count || rows[i + 1]?.count === row.count),
 );

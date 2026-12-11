@@ -154,6 +154,9 @@ export const FAQS: Array<{
   },
 ];
 
+// The Kit page renders this shape server-side: the questions, answer
+// semantics and section anchors stay byte-identical across renderers because
+// every renderer reads this module, never a pasted copy.
 export type FaqPageData = {
   appUrl: string;
   faqs: typeof FAQS;

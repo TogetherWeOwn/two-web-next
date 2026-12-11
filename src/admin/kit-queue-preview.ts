@@ -7,6 +7,7 @@ import { queuePreviewAdmission, type QueuePreviewVars, respondQueuePreview } fro
 
 const admitModerator = adminGuard(undefined, KIT_QUEUE_PREVIEW_ROUTE.path);
 
+/** The mounted Kit endpoint supplies the matched selector and the hook's request ID. */
 export async function fetchKitQueuePreview(
   request: Request,
   env: Env,

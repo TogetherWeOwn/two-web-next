@@ -101,10 +101,16 @@ const row = (overrides: Partial<EventRow> = {}): EventRow =>
 
 const trimmed = (v: string): string => v.trim();
 
+/** Mirror of the builder CN normalization: trim, `"` to `'`, control runs to one space. */
 const normalizedCn = (v: string): string =>
   trimmed(v)
     .replace(/"/g, "'")
     .replace(/[\u0000-\u001F\u007F]+/g, " ");
+
+// ---------------------------------------------------------------------------
+// Independent ICS reader: CRLF split, unfold, BEGIN/END nesting, ORGANIZER
+// params+value extraction. Hand-rolled, not the production encoder.
+// ---------------------------------------------------------------------------
 
 type IcsProp = { params: Map<string, string>; value: string };
 type IcsBlock = { name: string; props: Map<string, IcsProp[]>; children: IcsBlock[] };
@@ -113,6 +119,8 @@ function decodeCnParam(raw: string): string {
   if (!(raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')))
     throw new Error(`CN param must be quoted: ${JSON.stringify(raw)}`);
   const inner = raw.slice(1, -1);
+  // Strict literal extractor: QSAFE-CHAR excludes DQUOTE and controls and the
+  // grammar defines no backslash escape, so neither may appear. No decoding.
   if (/["\u0000-\u001F\u007F]/.test(inner))
     throw new Error(`CN param holds a forbidden char: ${JSON.stringify(raw)}`);
   return inner;
@@ -121,12 +129,15 @@ function decodeCnParam(raw: string): string {
 function parseIcsParams(raw: string): Map<string, string> {
   const params = new Map<string, string>();
   if (!raw) return params;
+  // Split on unquoted semicolons; CN is always quoted so commas/colons inside survive.
   const parts: string[] = [];
   let cur = "";
   let quoted = false;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]!;
     if (ch === '"') {
+      // A DQUOTE while quoted closes the value, so it must end the params or
+      // precede the next `;`-param; anything else is a stray quote.
       if (quoted && i + 1 < raw.length && raw[i + 1] !== ";")
         throw new Error(`Stray DQUOTE in ICS params: ${JSON.stringify(raw)}`);
       quoted = !quoted;
@@ -161,6 +172,8 @@ function parseIcs(body: string): IcsBlock {
   const root: IcsBlock = { name: "#root", props: new Map(), children: [] };
   const stack: IcsBlock[] = [root];
   for (const line of logical) {
+    // The value colon is the first `:` outside quoted params, so a colon
+    // inside a quoted CN (e.g. `A:B`) never splits the property early.
     let colon = -1;
     let inQuotes = false;
     for (let i = 0; i < line.length; i++) {
@@ -204,6 +217,10 @@ const vevents = (cal: IcsBlock): IcsBlock[] => cal.children.filter((c) => c.name
 function organizerOf(vevent: IcsBlock): IcsProp | undefined {
   return vevent.props.get("ORGANIZER")?.[0];
 }
+
+// ---------------------------------------------------------------------------
+// Independent RSS reader: minimal well-formedness XML parser (not regex).
+// ---------------------------------------------------------------------------
 
 type XmlNode = {
   name: string;
@@ -299,6 +316,10 @@ const rssItems = (rss: XmlNode): XmlNode[] => {
 const authorOf = (item: XmlNode): XmlNode | undefined =>
   item.children.find((c) => c.name === "author");
 
+// ---------------------------------------------------------------------------
+// Builder-level: ICS ORGANIZER via the real parser
+// ---------------------------------------------------------------------------
+
 describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () => {
   it("emits one ORGANIZER per VEVENT for a non-blank host in per-event and collection bytes", () => {
     for (const body of [
@@ -310,9 +331,11 @@ describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () =
       const events = vevents(cal);
       expect(events).toHaveLength(1);
       const org = organizerOf(events[0]!);
+      // RED on unpatched head: no ORGANIZER property is emitted.
       expect(org, "VEVENT must carry ORGANIZER for a non-blank host").toBeDefined();
       expect(org!.value).toBe(ICS_PLACEHOLDER);
       expect(decodeCnParam(org!.params.get("CN") ?? "")).toBe(normalizedCn(PLAIN));
+      // UID keeps its host suffix; ORGANIZER is the only mailto:.
       expect(events[0]!.props.get("UID")?.[0]?.value.endsWith(HOST_SUFFIX)).toBe(true);
       expect(body.split(ICS_PLACEHOLDER).length - 1).toBe(1);
       expect(body.split("mailto:").length - 1).toBe(1);
@@ -355,12 +378,13 @@ describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () =
     "round-trips %s organizer through the parser (CN quoted, value placeholder)",
     (_label, name) => {
       const body = eventIcs(row({ organizer_name: name }), APP_URL);
-      const cal = parseIcs(body);
+      const cal = parseIcs(body); // asserts CRLF-only and <=75 octets per line
       const [vevent] = vevents(cal);
       const org = organizerOf(vevent!);
       expect(org, `ORGANIZER missing for ${_label}`).toBeDefined();
       expect(org!.value).toBe(ICS_PLACEHOLDER);
       expect(decodeCnParam(org!.params.get("CN") ?? "")).toBe(normalizedCn(name));
+      // Always quoted so commas/semicolons/colons survive param parsing.
       const unfolded = body.replace(/\r\n[ \t]/g, "");
       const line = unfolded.split("\r\n").find((l) => l.startsWith("ORGANIZER"))!;
       expect(line.startsWith('ORGANIZER;CN="')).toBe(true);
@@ -395,6 +419,8 @@ describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () =
     const org = organizerOf(vevent!);
     expect(org, `ORGANIZER missing for ${_label}`).toBeDefined();
     expect(decodeCnParam(org!.params.get("CN") ?? "")).toBe(expected);
+    // Raw-byte check on the unfolded ORGANIZER line: the CN section holds no
+    // DQUOTE beyond its delimiters and no control characters.
     const unfolded = body.replace(/\r\n[ \t]/g, "");
     const line = unfolded.split("\r\n").find((l) => l.startsWith("ORGANIZER"))!;
     expect(line.startsWith('ORGANIZER;CN="')).toBe(true);
@@ -429,6 +455,7 @@ describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () =
     expect(third, "ORGANIZER missing for third mixed host").toBeDefined();
     expect(decodeCnParam(third!.params.get("CN") ?? "")).toBe(normalizedCn(UNICODE));
     expect(third!.value).toBe(ICS_PLACEHOLDER);
+    // Unfold first: folded long hosts split the placeholder across lines.
     const unfoldedMixed = body.replace(/\r\n[ \t]/g, "");
     expect(unfoldedMixed.split(ICS_PLACEHOLDER).length - 1).toBe(2);
   });
@@ -440,16 +467,22 @@ describe("feed host: ICS ORGANIZER from organizer_name (parser-validated)", () =
     );
     const cal = parseIcs(body);
     for (const vevent of vevents(cal)) {
+      // Even when the display name looks like an email, the address stays fixed.
       const org = organizerOf(vevent);
       expect(org, "ORGANIZER missing for placeholder-only check").toBeDefined();
       expect(org!.value).toBe(ICS_PLACEHOLDER);
     }
+    // Unfold first: folding can split "mailto:" across lines by alignment.
     const unfoldedOnly = body.replace(/\r\n[ \t]/g, "");
     expect(unfoldedOnly.split("mailto:").length - 1).toBe(2);
     expect(body.includes("@togetherweown")).toBe(false);
-    expect(body.includes("@example.com")).toBe(true);
+    expect(body.includes("@example.com")).toBe(true); // display text only, inside quoted CN
   });
 });
+
+// ---------------------------------------------------------------------------
+// Builder-level: RSS author via the real parser
+// ---------------------------------------------------------------------------
 
 describe("feed host: RSS author from organizer_name (parser-validated)", () => {
   const lastBuild = new Date("2026-07-01T12:00:00Z");
@@ -459,6 +492,7 @@ describe("feed host: RSS author from organizer_name (parser-validated)", () => {
     const items = rssItems(parseRss(body));
     expect(items).toHaveLength(1);
     const author = authorOf(items[0]!);
+    // RED on unpatched head: no author element is emitted.
     expect(author, "RSS item must carry author for a non-blank host").toBeDefined();
     expect(author!.text).toBe(`${RSS_PLACEHOLDER} (${PLAIN})`);
     expect(body.split(RSS_PLACEHOLDER).length - 1).toBe(1);
@@ -504,6 +538,7 @@ describe("feed host: RSS author from organizer_name (parser-validated)", () => {
     const author = authorOf(items[0]!);
     expect(author, "author missing for HTML-shaped host").toBeDefined();
     expect(author!.text).toBe(`${RSS_PLACEHOLDER} (${HTML_SHAPED})`);
+    // Escaped on the wire: no raw tag survives.
     expect(body.includes("<b>Host</b>")).toBe(false);
     expect(body.includes("&lt;b&gt;Host&lt;/b&gt;")).toBe(true);
     expect(body.includes("&amp;")).toBe(true);
@@ -526,6 +561,7 @@ describe("feed host: RSS author from organizer_name (parser-validated)", () => {
     expect(firstAuthor, "author missing for first mixed item").toBeDefined();
     expect(firstAuthor!.text).toBe(`${RSS_PLACEHOLDER} (${PLAIN})`);
     expect(authorOf(items[1]!)).toBeUndefined();
+    // The at-shaped display name stays inside the placeholder wrapper.
     const thirdAuthor = authorOf(items[2]!);
     expect(thirdAuthor, "author missing for at-shaped item").toBeDefined();
     expect(thirdAuthor!.text).toBe(`${RSS_PLACEHOLDER} (${AT_NAME})`);
@@ -533,6 +569,10 @@ describe("feed host: RSS author from organizer_name (parser-validated)", () => {
     expect(body.includes("@togetherweown")).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Route-level: pg-proxy fixtures, real app/reads/builders, no DB or network.
+// ---------------------------------------------------------------------------
 
 function routeFixture(rows: EventRow[]) {
   const query = vi.fn(async (sql: string, params: unknown[]) => {
@@ -669,10 +709,12 @@ describe("feed host: routes carry the host (pg-proxy, parser-validated)", () => 
       const f = routeFixture(rows);
       const res = await f.request(path);
       expect(res.status).toBe(200);
+      // One listFeed select no matter how many hosts render.
       expect(f.query).toHaveBeenCalledTimes(1);
       const body = await res.text();
       if (path.endsWith(".ics")) {
         expect(vevents(parseIcs(body))).toHaveLength(rows.length);
+        // Unfold first: folded long hosts split the placeholder across lines.
         const unfoldedFeed = body.replace(/\r\n[ \t]/g, "");
         expect(unfoldedFeed.split(ICS_PLACEHOLDER).length - 1).toBe(rows.length);
       } else {
@@ -710,6 +752,7 @@ describe("feed host: routes carry the host (pg-proxy, parser-validated)", () => 
     const withQuery = await f.request(`/events/${KEY_A.toLowerCase()}.ics?download=1`);
     expect(withQuery.status).toBe(301);
     expect(withQuery.headers.get("location")).toBe(`/events/${KEY_A}.ics?download=1`);
+    // The canonical target serves the host; forged and unknown keys still 404.
     const served = await f.request(`/events/${KEY_A}.ics`);
     expect(served.status).toBe(200);
     const org = organizerOf(vevents(parseIcs(await served.text()))[0]!);

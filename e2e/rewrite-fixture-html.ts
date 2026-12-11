@@ -1,3 +1,4 @@
+// The browser fixture rewrites virtual-origin HTML and returns identity bytes.
 export async function rewriteFixtureHtml(response: Response, from: string, to: string) {
   const raw = response.body;
   const document =

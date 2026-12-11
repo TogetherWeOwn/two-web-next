@@ -19,6 +19,8 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "fold-roundtrip-test-secret-at-least-32-bytes";
+// 2026-10-25: Europe/London falls back 02:00 BST -> 01:00 GMT, so wall 01:30
+// names two instants: 00:30Z (first, BST) and 01:30Z (second, GMT).
 const WALL = "2026-10-25 01:30";
 const FIRST_OCCURRENCE = "2026-10-25T00:30:00.000Z";
 const SECOND_OCCURRENCE = "2026-10-25T01:30:00.000Z";
@@ -115,6 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("fold edit-route round-trip (isolated
       env,
     );
 
+  // The saved_baseline the guarded edit GET renders right now.
   const editToken = async (key: string): Promise<string> => {
     const page = await app.request(APP_URL + `/admin/events/${key}`, { headers: { cookie } }, env);
     expect(page.status).toBe(200);
@@ -123,6 +126,8 @@ describe.skipIf(!process.env.DATABASE_URL)("fold edit-route round-trip (isolated
     return token;
   };
 
+  // GET the real edit page, resubmit its rendered wall text unchanged: the
+  // stored instant must survive byte-for-byte on either side of the fold.
   for (const [side, stored] of [
     ["first (BST)", FIRST_OCCURRENCE],
     ["second (GMT)", SECOND_OCCURRENCE],
@@ -188,6 +193,9 @@ describe.skipIf(!process.env.DATABASE_URL)("fold edit-route round-trip (isolated
   });
 
   it("a deliberate wall-time edit drops the carrier and re-parses under second-occurrence policy", async () => {
+    // Stored on the BST side; the moderator moves 01:30 -> 01:45 inside the
+    // fold. The wall text no longer matches the rendered carrier minute, so
+    // the save takes the fresh-parse second (GMT) occurrence, not the stored side.
     await seed("01K00000000000000000000028", FIRST_OCCURRENCE, "2026-10-25T03:00:00.000Z");
     const res = await post("01K00000000000000000000028", {
       ...FORM,

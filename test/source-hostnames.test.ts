@@ -1,3 +1,16 @@
+// TOG-12552: our own hostnames appear in src/ only as reviewed pins.
+//
+// Ports legacy two-web NoHardcodedHostnamesTest. A stray production or staging
+// hostname is how a staging build ends up calling production, or how a
+// host-pinned allowlist drifts from configuration. Every src/ line that names
+// one of our hosts must equal a reviewed entry in REVIEWED_PINS, and every
+// entry must still match exactly one line, so a removed pin takes its entry
+// with it.
+//
+// The scan reads raw text, comments included. A tokenizer that skipped comments
+// could also skip a literal it misparsed, and this guard must fail closed. A
+// host split across concatenated literals still evades it; catching that is the
+// reviewer's job, not something a text scan can prove.
 import { readdirSync, readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,11 +20,16 @@ const root = new URL("../", import.meta.url);
 const THIS_FILE = "test/source-hostnames.test.ts";
 const policyMarkdown = readFileSync(new URL("content/privacy-policy-v15.md", root), "utf8");
 
+// Hosts are case-insensitive, and the optional backslash catches the escaped
+// form a RegExp would carry. `togetherweown.com` also covers every subdomain,
+// next.togetherweown.com included.
 const HOSTNAME_PATTERNS = [/togetherweown\\?\.com/i, /discord\\?\.gg\\?\//i];
 
 type Pin = { file: string; line: string; reason: string };
 type Hit = { file: string; lineNo: number; line: string };
 
+// `line` is the whole source line, trimmed. Editing a pinned line needs a new
+// review, so the entry has to change with it.
 const REVIEWED_PINS: Pin[] = [
   {
     file: "src/qa.ts",

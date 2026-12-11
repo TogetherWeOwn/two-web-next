@@ -33,6 +33,10 @@ import CalendarGrid from "./CalendarGrid.svelte";
 import CalendarList from "./CalendarList.svelte";
 import CalendarPastDrawer from "./CalendarPastDrawer.svelte";
 
+// The caller supplies public, already-filtered presentation data and computes
+// the empty/miss/month flags using the same snapshot as the rows and grid.
+// gapPast is a public preview with each event's effective display timezone;
+// past and upcoming follow the separately projected calendar-list contracts.
 let {
   state,
   appUrl,

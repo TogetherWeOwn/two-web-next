@@ -14,6 +14,7 @@ export function parseHttpDateMs(header: string, now: number): number {
         const latest = new Date(now);
         latest.setUTCFullYear(latest.getUTCFullYear() + 50);
         let year = Math.floor(latest.getUTCFullYear() / 100) * 100 + Number(shortYear);
+        // An obsolete two-digit year more than 50 years in the future refers to the past century.
         if (Date.parse(`${day} ${month} ${year} ${time} GMT`) > latest.getTime()) year -= 100;
         return `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`;
       },
@@ -25,5 +26,6 @@ export function parseHttpDateMs(header: string, now: number): number {
     );
   if (!IMF_FIXDATE.test(canonical)) return NaN;
   const date = new Date(canonical);
+  // Round-trip rejects normalized invalid dates, including mismatched weekdays.
   return date.toUTCString() === canonical ? date.getTime() : NaN;
 }

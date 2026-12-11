@@ -97,6 +97,7 @@ function fixture(kind: Kind) {
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort("blockedbyclient");
       if (url.pathname === "/auth/status") {
+        // Intercepted transport, real signed-cookie handler and revocable memory store.
         const response = await auth.request(url.href, { headers: { cookie } }, env);
         return route.fulfill({
           status: response.status,
@@ -271,6 +272,8 @@ for (const kind of ["event", "featured"] as const) {
       expect(await submit(winner, kind)).toBe(303);
       page.on("dialog", (dialog) => dialog.accept());
       await page.reload();
+      // Record the actual post-reload state without filling or evaluating
+      // old values into the controls after reload.
       const observed = {
         title: await page.locator('[name="title"]').inputValue(),
         token: await page.locator('[name="saved_baseline"]').inputValue(),

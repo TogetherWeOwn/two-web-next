@@ -31,6 +31,7 @@ for (const size of [
     expect(fallback.fontSize).toBeCloseTo(fallback.parentSize * 0.875, 2);
     expect(fallback.overflowWrap).toBe("anywhere");
     expect(fallback.pageWidth).toBeLessThanOrEqual(size.width);
+    // Mark the actual first code element uniquely for CDP.
     await code.evaluate((node) => node.setAttribute("data-font-evidence", ""));
     const coldFonts = await renderedPlatformFonts(page, evidenceSelector);
     expect(coldFonts.some((font) => font.isCustomFont && font.familyName === "Fragment Mono")).toBe(
@@ -166,6 +167,7 @@ for (const size of [
         await primer.evaluate(async () => {
           await document.fonts.load('14px "Fragment Mono"', "__Host-two_session");
         });
+        // Navigate the primed page again so its renderer can reuse the loaded resource.
         returning = true;
         expect((await warmPage.goto(`${localOrigin}/privacy`))?.status()).toBe(200);
         await warmPage.evaluate(() => document.fonts.ready);

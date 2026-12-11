@@ -6,6 +6,7 @@ function varyWithAccept(vary: string | null): string {
   return dimensions.includes("accept") ? vary : `${vary}, Accept`;
 }
 
+/** Response policy for an explicitly registered, Accept-varying 405. The router supplies Allow. */
 export function explicitMethodRefusal(input: {
   allow: string;
   accept: string | null | undefined;

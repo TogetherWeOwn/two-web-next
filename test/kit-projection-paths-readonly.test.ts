@@ -25,6 +25,7 @@ vi.mock("node:fs", async (importOriginal) => ({
 describe("pathname inspection capability boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Distinct names can refer to the same object through a mount alias.
     io.lstat.mockReturnValue({ dev: 1, ino: 7, isSymbolicLink: () => false });
     io.realpath.mockImplementation((path: string) => path);
   });

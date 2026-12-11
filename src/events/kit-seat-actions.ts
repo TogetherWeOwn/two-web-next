@@ -30,6 +30,7 @@ function hasSeat(model: SeatSnapshot): boolean {
 export function kitOpenSeat(model: SeatSnapshot): string | null {
   if (!upcoming(model) || !model.viewerMember || !model.rsvpOpen || model.answer || !hasSeat(model))
     return null;
+  // Occupancy includes unnamed going rows and is the same count used to admit a seat.
   return model.capacity === null
     ? `${model.goingCount} going`
     : `${model.goingOccupancy} of ${model.capacity} in`;

@@ -1,3 +1,6 @@
+// Builder-owned pins for the schedule cancellation presentation chosen by this
+// slice: the acceptance suite allows omission-or-description, and these pin the
+// description variant plus the grid name/visible relationship.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { jsx } from "hono/jsx/jsx-runtime";
@@ -50,6 +53,10 @@ describe("cancelled schedule copy", () => {
   });
 
   it("suppresses the Full marker on a cancelled card at capacity", async () => {
+    // Pins the !cancelled guard on the occupancy verdict: capacity is
+    // meaningless after cancellation, so only the existing-responses line
+    // shows. isPast is false so the guard-dropping mutant would print the
+    // marker — the red-green proof for this pin.
     const html = await jsx(CalCard, {
       e: cancellationEvent({ goingCount: 100, goingOccupancy: 100 }),
       zone: ZONE,
@@ -104,8 +111,11 @@ describe("cancelled schedule copy", () => {
     }).toString();
     const link = /<a[^>]*data-cal-jump[^>]*aria-label="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
     expect(link).not.toBeNull();
+    // Compare rendered text as well as the helper, including escaped title bytes.
     expect(renderedText(link![1]!).startsWith(renderedText(link![2]!))).toBe(true);
     expect(html).not.toContain("<script>");
+    // Both published and cancelled clocks identify their host zone. Long titles
+    // still keep the truncated visible form first, then the full title.
     const time = wallTimeHm(e.startsAt, ZONE);
     const day = cardDayLabel(e.startsAt, ZONE);
     const truncated = gridTitle(e.title);
@@ -128,6 +138,9 @@ describe("cancelled schedule copy", () => {
   });
 
   it("names a cancelled continuation with both words, badge included", async () => {
+    // Unreachable through today's reads — upcoming cancelled rows leave the
+    // grid and past rows plot start-day-only — but the merged renderer must
+    // still name the combination truthfully if admission ever changes.
     const e = cancellationEvent({ title: "Game night spectacular raid evening alpha Hobbiton" });
     const dayIso = "2099-01-16";
     const visible = `Continues ${gridTitle(e.title)} ${GRID_CANCELLED_COPY}`;
@@ -146,6 +159,7 @@ describe("cancelled schedule copy", () => {
     expect(renderedText(link![2]!)).toContain(`Continues ${gridTitle(e.title)}`);
     expect(link![2]).toContain(`<span class="schedule-badge">${GRID_CANCELLED_COPY}</span>`);
     expect(renderedText(link![1]!).startsWith(renderedText(link![2]!))).toBe(true);
+    // The published continuation shape is untouched by the new flag default.
     const truncated = gridTitle(e.title);
     const day = calendarDayLongLabel(dayIso);
     expect(gridContinuationAccessibleName(e.title, dayIso)).toBe(

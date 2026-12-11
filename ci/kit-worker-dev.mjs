@@ -153,6 +153,7 @@ writeFileSync(
       KIT_PARITY_FIXTURE_MEMBER_BOARD: "true",
       KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
       KIT_ROUTE_EVENT_WRITES: "true",
+      // Join and recovery use the shipped manifest, not a fixture override.
       ...(process.env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true"
         ? { KIT_PARITY_FIXTURE_ADMIN_DASHBOARD: "true" }
         : {}),

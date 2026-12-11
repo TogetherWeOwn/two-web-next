@@ -144,6 +144,7 @@ describe("Discord scheduled-events invalid-filter, sanitized-log and failure-res
       const source = liveDiscordEventsSource(scoped);
       expect(await source.upcoming(NOW)).toEqual([]);
       expect(source.lastReadFailed()).toBe(true);
+      // The plant reached the transport, so absence from the log is meaningful.
       expect(String(seen.url)).toContain(guild);
       expect(JSON.stringify((seen.init?.headers as Record<string, string>) ?? {})).toContain(token);
       expect(warn).toHaveBeenCalledTimes(1);

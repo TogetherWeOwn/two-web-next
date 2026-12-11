@@ -118,6 +118,7 @@ function page(opts: { snapshot?: boolean } = {}) {
   const replaceChildrenCalls: Array<{ el: El; nodes: El[] }> = [];
 
   function matchesOne(el: El, sel: string): boolean {
+    // Minimal selector support: tag, .class, [attr], [attr="v"] compounds.
     let rest = sel.trim();
     if (!rest) return false;
     const tag = rest.match(/^[a-zA-Z][\w-]*/);
@@ -304,6 +305,9 @@ function page(opts: { snapshot?: boolean } = {}) {
         if (typeof prop === "function") prop({ type: kind, ...event });
       },
     };
+    // Real textContent semantics: reading is deep, writing replaces all
+    // children. ownText holds this node's own text for deepText() walks via
+    // the getter's first segment.
     Object.defineProperty(el, "textContent", {
       get() {
         return ownText;
@@ -347,6 +351,8 @@ function page(opts: { snapshot?: boolean } = {}) {
     syncFocus();
   }
 
+  // A real browser drops focus to <body> when the focused node leaves the
+  // document; the island's steal guard reads exactly that state.
   function syncFocus() {
     if (!activeElement || activeElement === body) return;
     let node: El | null = activeElement;
@@ -356,6 +362,8 @@ function page(opts: { snapshot?: boolean } = {}) {
 
   const body = makeEl("body");
 
+  // Page-level join panel invite (data-testid="join-invite"), outside the
+  // preview region — the island's guidance links here.
   const panel = makeEl("div");
   panel.className = "join-panel";
   const panelInvite = makeEl("a");
@@ -364,6 +372,7 @@ function page(opts: { snapshot?: boolean } = {}) {
   panelInvite.textContent = "Join with an invite link instead";
   panel.appendChild(panelInvite);
 
+  // The preview region both twins render.
   const preview = makeEl("div");
   preview.className = "join-preview";
 
@@ -381,6 +390,7 @@ function page(opts: { snapshot?: boolean } = {}) {
     online.setAttribute("data-testid", "join-widget-online");
     const count = makeEl("strong");
     count.textContent = "42";
+    // Write own text first: the textContent setter clears children.
     online.textContent = " members online";
     online.appendChild(count);
     const inviteWrap = makeEl("p");
@@ -539,6 +549,7 @@ function page(opts: { snapshot?: boolean } = {}) {
     snapshotIntact,
     noSnapshotContainerReplace,
     click(control: El, extra: Record<string, unknown> = {}) {
+      // A real click focuses the link first (mousedown), then dispatches.
       control.focus();
       const event: Record<string, unknown> = {
         type: "click",
@@ -574,6 +585,7 @@ describe("join preview acceptance: the presence snapshot survives the live previ
     const p = page();
     p.snapshotIntact();
     p.click(p.link);
+    // Still loading — no load event yet: snapshot must already still be there.
     p.snapshotIntact();
     expect(p.framesInDom(), "one preview frame is loading").toHaveLength(1);
     p.framesCreated()[0]?.fire("load");
@@ -596,6 +608,7 @@ describe("join preview acceptance: the presence snapshot survives the live previ
     expect(restored, "the load control is restored after a failed load").not.toBeNull();
     expect(restored?.getAttribute("href")).toBe(WIDGET);
     p.noSnapshotContainerReplace();
+    // The restored control actually retries.
     p.click(restored!);
     p.snapshotIntact();
     expect(p.framesInDom(), "retry loads exactly one new frame").toHaveLength(1);
@@ -676,6 +689,7 @@ describe("join preview acceptance: the presence snapshot survives the live previ
 
   it("focus that was on the load control is not stranded when the load fails", () => {
     const p = page();
+    // Keyboard path: focus rests on the control when it is activated.
     p.link.focus();
     expect(p.document.activeElement).toBe(p.link);
     p.click(p.link);
@@ -753,6 +767,9 @@ describe("join preview acceptance: structural pins", () => {
   ] as const) {
     it(`${label}: no replaceChildren on a snapshot-container binding`, () => {
       const bound = new Set<string>();
+      // The span between `=` and the hook call may not cross a comma or a
+      // second `=`: minified multi-declarations would otherwise bind the
+      // first declarator instead of the hook's own variable.
       const assignRe = new RegExp(
         String.raw`([A-Za-z_$][\w$]*)\s*=\s*[^;{},=]*?(?:closest|querySelector)\(\s*["'][^"']*${hookPattern}`,
         "g",

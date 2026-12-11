@@ -25,6 +25,8 @@ import {
 import { assertDenialThrows } from "./helpers/assert-denial";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
+// Every injection below runs through an EXISTING mounted admin handler. The
+// real adapter, owner columns and INSERT are used, not fabricated audit rows.
 describe.skipIf(!process.env.DATABASE_URL)(
   "mounted keyed admin reads (isolated real Postgres)",
   () => {
@@ -83,6 +85,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         throw failure;
       });
       const listRoster = reads.listRoster;
+      // Inject after dbFor's observation clone, retaining the real count read
+      // and listRoster control flow before its raw page statement rejects.
       vi.spyOn(reads, "listRoster").mockImplementationOnce((db, key, query) =>
         listRoster(
           new Proxy(db, {
@@ -576,6 +580,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           const diagnostics = JSON.stringify(calls);
           expect(diagnostics).toContain("DrizzleQueryError");
+          // "request_id" appears as the validated correlation-ID key above; the
+          // dropped-column SQL/message must not leak around it.
           for (const token of [
             ...PERSONAL_STRINGS,
             SUBJECT.userId,
@@ -640,6 +646,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const bindings = { ...env, ADMIN_DB: fixture.db, SESSION_STORE: sessions };
         const gateRoster = { arrived: deferred(), release: deferred() };
         const gateJoin = { arrived: deferred(), release: deferred() };
+        // Park each handler after its distinct sensitive read, while its
+        // capture is still open and before its buffered response releases.
         const originalRoster = reads.listRoster;
         const originalJoin = reads.listJoinAttempts;
         const rosterSpy = vi
@@ -683,6 +691,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           },
         );
         try {
+          // Both sensitive reads completed and both handlers are parked:
+          // neither buffered response has been released yet.
           await withTimeout(
             Promise.all([gateRoster.arrived.promise, gateJoin.arrived.promise]),
             5000,
@@ -741,6 +751,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
               [MEMBER.userId, "admin.join-attempts.index", [SUBJECT.userId]],
             ].sort(),
           );
+          // No leftover receipt: sequential empty screens serve without
+          // writing another audit row.
           for (const path of ["/", "/events/new", "/featured/new"])
             expect((await request(path)).status, `${path} (first=${first})`).toBe(200);
           expect(await logs()).toHaveLength(2);

@@ -76,6 +76,7 @@ export function withLoginRum(request: Request, response: Response, env: RumBindi
   return new HTMLRewriter()
     .on("template[data-mailflare-signed-out]", {
       element(marker) {
+        // Only the successfully rendered sign-in page can supply this marker.
         if (inserted) return;
         inserted = true;
         marker.after(loader(token), { html: true });

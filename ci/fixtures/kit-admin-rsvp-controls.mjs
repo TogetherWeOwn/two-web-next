@@ -169,6 +169,7 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
   }
 
   async function renderedFormAction(worker, pagePath, target, action) {
+    // Admin GETs can rotate the bearer. Use a separate session for the render.
     const { text } = await send(worker, pagePath, 200, {
       method: "GET",
       headers: { cookie: await session(moderatorId, true) },
@@ -303,6 +304,7 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       assert.deepEqual(withdrawn.answers, before.answers.slice(1));
       assert.deepEqual(withdrawn.audits, pausedState.audits);
       assert.deepEqual(withdrawn.jobs, pausedState.jobs, "pending sync coalesces the withdrawal");
+      // Simulate settlement of this fixture's queued job without running the consumer.
       await settleJob(jobKey);
       await send(worker, pause, 303, moderator);
       assert.deepEqual(
@@ -356,6 +358,7 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     }
   } finally {
     try {
+      // Audit rows are append-only. The hosted job discards the database.
       if (keys.length) {
         const jobKeys = keys.map((key) => `sync-event:${key}`);
         await sql`delete from queue_jobs where key in ${sql(jobKeys)}`;

@@ -1,3 +1,4 @@
+// Route fixtures share test-owned completed bytes only. Production never uses this store.
 import { beforeEach, vi } from "vitest";
 import { memoryDiscordBacking, memoryDiscordStore } from "./helpers/discord-snapshot-store";
 

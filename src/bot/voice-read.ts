@@ -41,9 +41,11 @@ export type VoiceSnapshot = z.infer<typeof shape>;
 export type VoiceReader = () => Promise<VoiceSnapshot | null>;
 
 function cancel(body?: { cancel(): Promise<void> } | null): void {
+  // An abort-ignoring source may never settle cancellation either.
   void body?.cancel().catch(() => undefined);
 }
 
+/** Server only: one signed attempt; callers never receive provider errors or text. */
 export function signedVoiceReader(cfg: EventReadConfig, send = fetch): VoiceReader {
   return async () => {
     const { baseUrl, keyId, secret } = cfg;

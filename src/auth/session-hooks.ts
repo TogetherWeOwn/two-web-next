@@ -24,5 +24,7 @@ export async function issueSession(
     store,
     row,
   );
+  // authStatusScript injects the probe only when this flag is set. The flag is
+  // untyped context state, as in prepareAuthStatus.
   if (statusCookie) (c as Context<any>).set("authStatusEnabled", true);
 }

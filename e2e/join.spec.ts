@@ -12,6 +12,7 @@ test("the one-click Join locator rejects an aria-hidden anchor", async ({ page }
   const oneclick = landmark.getByTestId("join-oneclick");
   const accessibleLink = accessibleJoinOneclick(landmark);
 
+  // The old checks pass, and the other accessible link cannot stand in for this anchor.
   await expect(oneclick).toBeVisible();
   await expect(oneclick).toHaveAttribute("href", "/join/discord");
   await expect(accessibleLink).toHaveCount(0);

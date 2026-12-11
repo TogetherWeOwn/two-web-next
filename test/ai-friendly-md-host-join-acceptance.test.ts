@@ -66,6 +66,12 @@ const JOIN_URL = "https://meet.example.test/room-9";
 const JOIN_TEXT = "Use the public lobby.";
 const HOST_NAME = "Riley";
 
+// ---------------------------------------------------------------------------
+// Row fixtures. MdEvent gains organizer/join columns in the builder PR; until
+// then the extra keys ride along via cast so this file compiles on the
+// unpatched head while the builders ignore them at runtime (the RED mechanism).
+// ---------------------------------------------------------------------------
+
 type HostJoinExtra = {
   organizer_name?: string | null;
   join_url?: string | null;
@@ -132,6 +138,11 @@ const hostLineOf = (body: string): string | undefined =>
 const joinLineOf = (body: string): string | undefined =>
   body.split("\n").find((l) => l.startsWith("- Join:"));
 
+// ---------------------------------------------------------------------------
+// Route fixture: real mounted app, only the event-read boundary mocked.
+// Any unmocked database operation fails locally instead of reaching a real DB.
+// ---------------------------------------------------------------------------
+
 const offlineDb = new Proxy(
   {},
   {
@@ -158,6 +169,7 @@ const get = (
   database = true,
 ) => requestApp(path, { headers }, env(appUrl, database));
 
+// Independent byte oracle, not etagFor from production.
 const etagOf = (bytes: Uint8Array): string => `"${createHash("sha1").update(bytes).digest("hex")}"`;
 const bodyBytes = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 
@@ -272,6 +284,10 @@ function authorControlledNodes(doc: string): InertNode[] {
   return bad;
 }
 
+// ---------------------------------------------------------------------------
+// Pure builders: detail Host
+// ---------------------------------------------------------------------------
+
 describe("detail builder: Host line", () => {
   it("renders the non-blank organizer under a stable Host label", () => {
     const body = mdEvent(APP_URL, mdRow({ organizer_name: HOST_NAME }));
@@ -304,6 +320,10 @@ describe("detail builder: Host line", () => {
     expect(body.match(/^- Host: /gm)).toHaveLength(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Pure builders: list Host
+// ---------------------------------------------------------------------------
 
 describe("List builder: compact Host lines", () => {
   it("renders one Host line per event with a non-blank organizer", () => {
@@ -342,6 +362,10 @@ describe("List builder: compact Host lines", () => {
     expect(body).not.toContain(JOIN_TEXT);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Pure builders: detail Join
+// ---------------------------------------------------------------------------
 
 describe("Detail builder: Join line", () => {
   it("renders the join URL as a link under a stable Join label", () => {
@@ -390,6 +414,10 @@ describe("Detail builder: Join line", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Routes: detail Host + Join
+// ---------------------------------------------------------------------------
+
 describe("Detail route: /e/:key.md carries Host and Join", () => {
   it("renders Host and Join lines from the stored public fields", async () => {
     vi.mocked(getPublicEvent).mockResolvedValue(
@@ -429,6 +457,10 @@ describe("Detail route: /e/:key.md carries Host and Join", () => {
     expect(await withCookie.text(), "viewer-independent bytes").toBe(plainBody);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Routes: list Host
+// ---------------------------------------------------------------------------
 
 describe("List route: /events.md carries compact Host lines", () => {
   it("renders one Host line per event with a stored organizer", async () => {
@@ -474,6 +506,10 @@ describe("List route: /events.md carries compact Host lines", () => {
     expect(await withCookie.text(), "viewer-independent bytes").toBe(plainBody);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Validators: Host/Join bytes participate in ETag revalidation
+// ---------------------------------------------------------------------------
 
 describe("Markdown validators cover Host and Join bytes", () => {
   it("detail emits a strong byte validator and 304s on match (guard)", async () => {
@@ -540,6 +576,10 @@ describe("Markdown validators cover Host and Join bytes", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Cache TTL + robots parity (guards: the feature changes bytes, not headers)
+// ---------------------------------------------------------------------------
+
 describe("Cache TTL and robots parity (guards)", () => {
   it("keeps the feed TTL and no prod robots tag on both event documents", async () => {
     vi.mocked(listFeed).mockResolvedValue([{ ...publicRow({ organizer_name: HOST_NAME }) }]);
@@ -564,6 +604,10 @@ describe("Cache TTL and robots parity (guards)", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Markdown envelopes unchanged (guards)
+// ---------------------------------------------------------------------------
 
 describe("Markdown error envelopes unchanged (guards)", () => {
   it("draft detail still refuses 403 Markdown without ETag", async () => {
@@ -619,6 +663,10 @@ describe("Markdown error envelopes unchanged (guards)", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// HTML-detail visibility diff: same public values, nothing more
+// ---------------------------------------------------------------------------
 
 describe("HTML-detail visibility diff", () => {
   const renderHtml = (e: PublicEvent): Promise<string> =>

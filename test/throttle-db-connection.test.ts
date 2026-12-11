@@ -1,3 +1,4 @@
+// Exercise runtime binding resolution without a live database or injected throttle store.
 import type { Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +29,7 @@ const sql = Object.assign(
   },
   {
     unsafe: vi.fn(async (_statement: string) => []),
+    // Transaction seam for atomic admission: single-threaded double, run inline.
     begin: (run: (tx: unknown) => Promise<unknown>) => run(sql),
   },
 );
@@ -56,6 +58,10 @@ describe("throttle runtime connection wiring", () => {
   });
 
   it("installs the statement bound inside the admission transaction", async () => {
+    // Every throttle builder (throttleStore, joinStore, profile admission)
+    // funnels through checkJoinThrottle, so the bound lives here, not on
+    // the client options: lock waits still refuse first (2 s), executing
+    // statements cancel at the shared 5 s bound.
     expect(await checkJoinThrottle(sql as unknown as Sql, "probe:anon", 10)).toEqual({
       limited: false,
     });

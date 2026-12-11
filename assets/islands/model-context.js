@@ -58,6 +58,8 @@
     return err;
   }
 
+  // Bounded Retry-After guidance: whole seconds, 1s..24h. Malformed values
+  // yield undefined and absurd values cap at 24h; never reflects raw text.
   function retryAfterSeconds(res) {
     var headers = res && res.headers;
     var raw = headers && headers.get && headers.get("retry-after");
@@ -80,7 +82,9 @@
         if (ctrl) {
           try {
             ctrl.abort();
-          } catch (_settleAbortIgnored) {}
+          } catch (_settleAbortIgnored) {
+            // Cleanup must not throw; the fence drops what follows.
+          }
         }
         if (release) release();
         if (ok) resolve(value);
@@ -123,7 +127,9 @@
         function cancelReader() {
           try {
             reader.cancel();
-          } catch (_cancelIgnored) {}
+          } catch (_cancelIgnored) {
+            // Best-effort: abort below already stopped the fetch.
+          }
         }
         function pump() {
           if (settled) {
@@ -169,13 +175,17 @@
       }
       try {
         ctrl = new AbortController();
-      } catch (_readAbortConstructIgnored) {}
+      } catch (_readAbortConstructIgnored) {
+        // ctrl stays null; the read still issues and the deadline guards it.
+      }
       // The forwarder is named so settle can remove it: settled calls release
       // their queue entry and listener instead of waiting for pagehide.
       function forwardAbort() {
         try {
           ctrl.abort();
-        } catch (_forwardAbortIgnored) {}
+        } catch (_forwardAbortIgnored) {
+          // Already aborted; the settled fence drops what follows.
+        }
       }
       var pageSignal = ctrl && pageFetches ? pageFetches.signal : null;
       pendingReads.push(failGone);
@@ -186,7 +196,9 @@
         if (pageSignal) {
           try {
             pageSignal.removeEventListener("abort", forwardAbort);
-          } catch (_releaseAbortIgnored) {}
+          } catch (_releaseAbortIgnored) {
+            // Listener removal is best-effort.
+          }
         }
       };
       var init = { headers: { accept: "application/json" }, redirect: "manual" };
@@ -219,6 +231,9 @@
     });
   }
 
+  // Mirrors parsePublicEventId in src/public-data/contracts.ts: the stored
+  // uppercase ULID, never the database row id. Junk keys fail closed here so
+  // no request leaves the page.
   var EVENT_KEY = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
   function clampInt(value, fallback, min, max) {
@@ -229,6 +244,7 @@
     return n;
   }
 
+  // T1: paged published events. Bounds mirror the API caps (20 rows max).
   function searchEvents(input) {
     var args = input && typeof input === "object" ? input : {};
     var page = clampInt(args.page, 1, 1, 1000000);
@@ -236,12 +252,14 @@
     return readJson("/api/public/events?page=" + page + "&per_page=" + perPage);
   }
 
+  // T2: one published event by key.
   function getEvent(input) {
     var key = input && typeof input.event_key === "string" ? input.event_key : "";
     if (!EVENT_KEY.test(key)) throw toolError("invalid_request", "That event key is not valid.");
     return readJson("/api/public/events/" + encodeURIComponent(key));
   }
 
+  // T3: live community snapshot (unavailable collectors read as null).
   function getCommunity() {
     return readJson("/api/public/community");
   }
@@ -318,23 +336,34 @@
     for (var j = 0; j < registrations.length; j++) {
       try {
         registrations[j].abort();
-      } catch {}
+      } catch {
+        // Aborting twice is harmless; never break navigation cleanup.
+      }
     }
+    // Settle in-flight reads even when their fetch ignores abort: the page is
+    // going away, so every pending call fails closed with a stable code while
+    // the settled fence drops whatever the stranded fetch does next.
     while (pendingReads.length) pendingReads.pop()();
     if (pageFetches) {
       try {
         pageFetches.abort();
-      } catch {}
+      } catch {
+        // Same: cleanup must not throw.
+      }
     }
     if (!hasRegister && typeof context.clearContext === "function") {
       try {
         context.clearContext();
-      } catch {}
+      } catch {
+        // Legacy cleanup is best-effort.
+      }
     }
   }
 
   var scope = typeof window !== "undefined" ? window : doc;
   if (scope && typeof scope.addEventListener === "function") {
+    // No once: leaving again after a back-forward-cache restore must tear
+    // down the re-registered tools too. Teardown stays idempotent.
     scope.addEventListener("pagehide", teardown);
     scope.addEventListener("pageshow", function (event) {
       if (event && event.persisted) register();

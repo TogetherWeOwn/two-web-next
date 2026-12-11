@@ -25,6 +25,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
   const sponsored = url.searchParams.has("out");
+  // A store page stands alone: never mix it with a redirect or the directory.
   if (
     storeParam !== undefined &&
     (!store || repeatStore !== undefined || sponsored || url.searchParams.has("view"))
@@ -73,8 +74,11 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     freeOnly,
     lowOnly,
   );
+  // Filtered views and empty store pages stay out of the index.
   if (freeOnly || lowOnly || (store && !deals.length))
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  // Only the edge fill for the bare hub or one store page is stored; the edge
+  // drops any response whose own headers (cookies, robots, vary) are not public.
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null

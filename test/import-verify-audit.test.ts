@@ -1,3 +1,7 @@
+// Chains the real audit importer into the verifier on synthetic fixtures: the five
+// audit tables must compare every column the importer preserves, with no mapping gaps.
+// Mismatches are injected on the legacy side after a clean import; the audit tables
+// on the Next side are append-only, so the legacy snapshot is the one that drifts.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { URL } from "node:url";
@@ -16,6 +20,7 @@ import { IDEMPOTENCY_RETENTION_DAYS, importAudit } from "../bin/import/audit.mjs
 
 const databaseUrl = process.env.DATABASE_URL;
 const now = new Date("2026-09-30T00:00:00Z");
+// The importer's retention window; verify must share it as its fixed cutoff.
 const cutoff = new Date(now.getTime() - IDEMPOTENCY_RETENTION_DAYS * 86400000).toISOString();
 const names = [
   "member_data_access_logs",
@@ -29,6 +34,8 @@ type AuditName = (typeof names)[number];
 const grantA = "22222222-2222-4222-8222-222222222222";
 const grantB = "33333333-3333-4333-8333-333333333333";
 const hashA = "a".repeat(64);
+// Extra synthetic rows on top of test/fixtures/legacy/audit.sql: an out-of-order
+// subject array, and replay keys on both sides of the retention window.
 const extraRows = (schema: string) => `
   INSERT INTO "${schema}".member_data_access_logs VALUES
     (92003, '100000000000000002', 91001, 'member', 'list', '[91002, 91001]', 2, NULL,
@@ -46,7 +53,7 @@ describe.skipIf(!databaseUrl)("importer output verifies clean for the audit tabl
   let schema: string;
 
   beforeAll(async () => {
-    const url = testDatabaseUrl(databaseUrl!);
+    const url = testDatabaseUrl(databaseUrl!); // Refuse before creating a driver or schema.
     fixture = await createMemberDataFixture(url.href);
     // Raw drivers like the CLIs; the fixture's Drizzle client overrides serializers.
     const config = { max: 1, port: 5432, password: () => url.password, onnotice: () => {} };
@@ -115,6 +122,7 @@ describe.skipIf(!databaseUrl)("importer output verifies clean for the audit tabl
 
   it("reports zero diffs and no mapping gaps for every audit table after a real import", async () => {
     const counts = await importAll();
+    // Three of the five fixture keys sit outside the window: old, NULL clock, infinity.
     expect(counts.tables.agent_event_idempotency_keys).toMatchObject({
       read: 5,
       inserted: 2,
@@ -218,6 +226,7 @@ describe.skipIf(!databaseUrl)("importer output verifies clean for the audit tabl
     expect(table(await verifyAudit(), "activity_log")).toMatchObject({ mismatchCount: 0 });
   });
 
+  // Every column the importer preserves, drifted on the legacy side after a clean import.
   const drifts: [AuditName, string, string, string][] = [
     ["member_data_access_logs", "viewer_user_id", "viewer_user_id = NULL", "92001"],
     ["member_data_access_logs", "subject_user_ids", "subject_user_ids = '[91001, 91002]'", "92003"],
@@ -279,6 +288,8 @@ describe.skipIf(!databaseUrl)("importer output verifies clean for the audit tabl
   it("selects replay keys exactly as the importer does", async () => {
     const report = await importedClean();
     const keys = table(report, "agent_event_idempotency_keys");
+    // 94001 (recent) and 94005 (exactly at the cutoff) survive; the old, NULL-clock
+    // and infinite keys are counted expired by the importer and absent from both sides.
     expect(keys).toMatchObject({ legacyCount: 2, nextCount: 2, missingCount: 0, extraCount: 0 });
     const rows = await target.unsafe(
       `SELECT id::text FROM "${fixture.schemaName}".agent_event_idempotency_keys ORDER BY id`,

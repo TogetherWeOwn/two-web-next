@@ -1,3 +1,8 @@
+// Chains the real users/profiles and events/RSVPs importers into the baseline
+// verification map. Fixture proof for each tool alone never showed that the
+// verifier can certify what the importers wrote; this file does, per table.
+// Assertions are per-table (counts, diffs, gaps), never the global exit code:
+// the remaining map entries belong to other import slices.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { URL } from "node:url";
@@ -34,7 +39,7 @@ describe.skipIf(!databaseUrl)("importer output verified by the baseline map", ()
   let slice: TableMapping[];
 
   beforeAll(async () => {
-    const safe = testDatabaseUrl(databaseUrl!);
+    const safe = testDatabaseUrl(databaseUrl!); // Refuse before any driver or DDL.
     destination = await createMemberDataFixture(safe.href);
     legacySchema = `verify_imp_${randomUUID().replaceAll("-", "")}`;
     ({ legacy, target } = createImportFixtureClients(
@@ -113,6 +118,7 @@ describe.skipIf(!databaseUrl)("importer output verified by the baseline map", ()
 
   it("reports zero diffs and zero gaps for what the real importers wrote", async () => {
     await importSlice();
+    // Guard against a vacuous match: the new projections see non-trivial data.
     expect(await target`select id from users where member order by id`).toEqual([
       { id: one },
       { id: three },
@@ -127,6 +133,7 @@ describe.skipIf(!databaseUrl)("importer output verified by the baseline map", ()
     expect(tables.profiles).toMatchObject({ legacyCount: 2, nextCount: 2 });
     expect(tables.events).toMatchObject({ legacyCount: 3, nextCount: 3 });
     expect(tables.rsvps).toMatchObject({ legacyCount: 2, nextCount: 2 });
+    // A replay of both importers leaves the certification unchanged.
     await importSlice();
     for (const name of sliceTables)
       expect(clean((await verifySlice())[name]!), name).toEqual(noDiff);
@@ -140,6 +147,7 @@ describe.skipIf(!databaseUrl)("importer output verified by the baseline map", ()
     for (const name of ["profiles", "events", "rsvps"] as const)
       expect(clean(flippedNext[name]!), name).toEqual(noDiff);
     await target`update users set member = not member where id = ${two}`;
+    // Legacy evidence withdrawn after the import: Next still says member.
     await legacy`update users set discord_joined_at = NULL where discord_id = ${one}`;
     const flippedLegacy = await verifySlice();
     expect(flippedLegacy.users).toMatchObject({ mismatchCount: 1, mismatchKeys: [[one]] });
@@ -207,6 +215,8 @@ describe.skipIf(!databaseUrl)("importer output verified by the baseline map", ()
     await expect(importEventsRsvps(legacy, target, { dryRun: false })).rejects.toThrow(
       /Unsupported legacy agent ownership/,
     );
+    // Nothing from the refused batch reached Next: every legacy event, the
+    // attributed one included, is reported missing rather than excluded.
     expect(await target`select event_key from events`).toEqual([]);
     const tables = await verifySlice();
     expect(clean(tables.users!)).toEqual(noDiff);

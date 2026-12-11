@@ -18,11 +18,18 @@ const utf8 = new TextEncoder();
 const PLAIN = /^(?:"events"\.)?"([a-z_]+)"$/;
 const ADMITTED =
   /^case when octet_length\((?:"events"\.)?"([a-z_]+)"\) <= \$(\d+) then (?:"events"\.)?"([a-z_]+)" end$/;
+// The feed's whole-row marker: `(octet_length(a) > $1 or ...) is not true`.
 const FITS = /^\((.+)\) is not true$/;
 const OVER = /^octet_length\((?:"events"\.)?"([a-z_]+)"\) > \$(\d+)$/;
 
+/** True when `sql` selects an explicit projection rather than every column. */
 export const isEventProjection = (sql: string) => sql.includes("octet_length(");
 
+/**
+ * Encode one stored row as the value array PostgreSQL would return for `sql`
+ * with its bound `params`. `encodeValue` keeps the fixture's own scalar
+ * convention (for example how a stored Date is spelled).
+ */
 export function projectEventRow(
   sql: string,
   params: readonly unknown[],
@@ -33,6 +40,7 @@ export function projectEventRow(
   const valueOf = (dbName: string) => {
     const property = propertyByDbName.get(dbName);
     if (!property) throw new Error(`Unknown events column in projection: ${dbName}`);
+    // An absent fixture property is a NULL column, as PostgreSQL returns it.
     return source[property] ?? null;
   };
   const list = sql.slice("select ".length, sql.search(/ from "events"/));
@@ -60,6 +68,7 @@ export function projectEventRow(
 
 const allColumns = Object.keys(getTableColumns(events));
 
+/** `projectEventRow` for an explicit projection, every column in order otherwise. */
 export function encodeEventRow(
   sql: string,
   params: readonly unknown[],

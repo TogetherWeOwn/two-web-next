@@ -21,11 +21,15 @@ const inputs = [
   "public/theme-tokens.css",
   "public/theme.css",
 ];
+// Read by later generators (a revision's generator may or may not need them);
+// copied only when that revision has them, so every revision finds its inputs.
 const optionalInputs = [
   "assets/leaf-only.css",
   "web/src/lib/site-header.css",
   "ci/css-dictionary.mjs",
 ];
+// Only these optional inputs are CSS; the dictionary module is generator code
+// that must be copied for a revision to run, never a candidate source.
 const optionalCssInputs = new Map([
   ["assets/leaf-only.css", "four"],
   ["web/src/lib/site-header.css", "four-header"],
@@ -54,6 +58,7 @@ function snapshot(sha) {
     };
     for (const input of inputs) copyBlob(input);
     for (const input of optionalInputs) {
+      // A successful tree lookup distinguishes a genuinely absent seam from a Git failure.
       const entry = execFileSync(
         "git",
         ["ls-tree", "--full-tree", "-z", sha, "--", input],
@@ -84,6 +89,7 @@ function snapshot(sha) {
       }
     }
     mkdirSync(join(dir, "src"));
+    // Use that revision's actual generator, not a duplicate concatenation rule.
     execFileSync(process.execPath, [join(dir, "ci/build-leaf-css.mjs")], {
       ...options,
       cwd: dir,

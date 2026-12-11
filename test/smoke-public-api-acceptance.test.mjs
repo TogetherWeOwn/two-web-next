@@ -9,6 +9,62 @@ import { SMOKE_PROBE_KEY, SMOKE_SECURITY_TXT_EXPIRES, smoke } from "../bin/smoke
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Acceptance contract: deploy smoke covers the session-free public API.
+//
+// bin/smoke.mjs probes HTML leaves, feeds, the sitemap, robots.txt and
+// redirects, but nothing on the public read API, although
+// /api/public/events and /openapi.json are anonymous by construction
+// (src/public-data/routes.ts). A deploy that breaks the public envelope
+// or the discovery document therefore smokes green today.
+//
+// Locked builder contract (this file is acceptance-owned; do not edit it
+// to make an implementation pass):
+// - Deploy smoke additionally probes exactly five session-free routes,
+//   with no auth, no cookies and no new CLI flags:
+//   - GET /api/public/events expects HTTP 200, Content-Type
+//     application/json, and a collection envelope in the body: a `data`
+//     array (empty or populated), numeric `page` and `limit`, and a
+//     `meta` object with numeric current_page, per_page, total and
+//     last_page (src/public-data/contracts.ts). An error envelope, a
+//     missing or truncated envelope, non-numeric paging fields, or a
+//     non-JSON body served with HTTP 200 must fail this entry.
+//   - GET /api/public/events/<SMOKE_PROBE_KEY> expects HTTP
+//     404, Content-Type application/json, and the missing-event error
+//     envelope: an `error` object with code "not_found" and a non-empty
+//     message (src/public-data/routes.ts). The fixed probe key is a valid
+//     PUBLIC_EVENT_ID carried by no migration, seed or src row, so no
+//     database has it and the real handler answers not_found; the probe
+//     asserts that real contract, not a success body. A 200 success body,
+//     an empty object, a collection array, a wrong error code, a missing
+//     message, or a non-JSON body served with HTTP 404 must fail this
+//     entry.
+//   - GET /api/public/community expects HTTP 200, Content-Type
+//     application/json, and the community snapshot: member_count and
+//     online_count each null (collectors down, never 0) or finite
+//     numbers, plus a ranks array of key/label/member_count rows. An
+//     error envelope, an empty object, wrong-typed counts, or a
+//     non-JSON body served with HTTP 200 must fail this entry.
+//   - GET /api/public/join expects HTTP 200, Content-Type
+//     application/json, and the join handoff: a non-empty intro plus
+//     the public HTTPS invite_url. An error envelope, an empty object,
+//     a missing or non-HTTPS invite, or a non-JSON body served with
+//     HTTP 200 must fail this entry.
+//   - GET /openapi.json expects HTTP 200, Content-Type application/json,
+//     and the OpenAPI version marker in the body. A body without the
+//     marker (or not JSON at all) served with HTTP 200 must fail it.
+// - No other route is added. In particular the session-gated
+//   /events.json stays out of deploy smoke.
+// - A broken public entry fails only its own route: every existing
+//   entry keeps its current assertions and pass/fail behaviour.
+// - No application code, envelope schema or workflow changes: this is a
+//   probe-only addition mirroring the existing route-entry shape.
+// - Wire this file into the test:smoke script in package.json, and
+//   update the existing smoke selftest fixtures and route counts
+//   (20 -> 23) in the builder-owned test files.
+//
+// Hermetic only: every probe below talks to a loopback stub. No live
+// host, no workflow dispatch.
+
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 
 const healthyUp = JSON.stringify({
@@ -18,6 +74,8 @@ const healthyUp = JSON.stringify({
   queue: { status: "unknown", warn_at: 20, critical_at: 100 },
 });
 
+// Canonical serializer order (src/public-data/routes.ts
+// serializeEventCollection): data, page, limit, then the meta block.
 const healthyCollection = JSON.stringify({
   data: [],
   page: 1,
@@ -50,6 +108,8 @@ const populatedCollection = JSON.stringify({
   meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 },
 });
 
+// The fixed probe key exists in no database, so like the real handler
+// (src/public-data/routes.ts) the stub answers 404 not_found.
 const missingSingle = JSON.stringify({
   error: { code: "not_found", message: "No published event with that key." },
 });
@@ -118,6 +178,9 @@ const fixtures = {
   "/api/public/community": [200, "application/json", healthyCommunity],
   "/api/public/join": [200, "application/json", healthyJoin],
   "/openapi.json": [200, "application/json", healthyOpenApi],
+  // Single-event HTML detail (GET /e/:key): the fixed probe key exists in
+  // no database, so like the real handler's notFound() the stub answers the
+  // branded missing-event page.
   [`/e/${SMOKE_PROBE_KEY}`]: [
     404,
     "text/html",
@@ -218,6 +281,8 @@ function cli(args) {
   });
 }
 
+// --- Positive controls: these pass at the current base and must keep passing.
+
 test("positive control: a healthy stub passes the existing smoke probes", async (t) => {
   const { url } = await stub(t);
   const result = await run(url);
@@ -257,6 +322,8 @@ test("positive control: no probe sends a cookie or authorization header, and the
   );
 });
 
+// --- Failing-first: the public API probes do not exist yet.
+
 test("healthy stub: all five public API entries are probed exactly once and pass, as plain anonymous GETs", async (t) => {
   const { url, requests } = await stub(t);
   const result = await run(url);
@@ -271,6 +338,8 @@ test("healthy stub: all five public API entries are probed exactly once and pass
   assert.match(result.output, /^PASS \/api\/public\/join$/m, result.output);
   assert.match(result.output, /^PASS \/openapi\.json$/m, result.output);
   assert.match(result.output, /smoke: 24 routes, 0 failed assertions/, result.output);
+  // Exactly the five additions: no session-gated route, no query string,
+  // no duplicate probe.
   assert.deepEqual(requests.map((r) => r.path).sort(), EXPECTED_PATHS, JSON.stringify(requests));
   for (const path of [
     "/api/public/events",
@@ -302,22 +371,29 @@ test("a populated collection envelope passes (the envelope check must not requir
 
 test("a broken public collection envelope served with HTTP 200 fails only the events entry", async (t) => {
   const brokenBodies = [
+    // The public error envelope, mis-served as a success.
     JSON.stringify({ error: { code: "unavailable", message: "Event data is unavailable." } }),
+    // Empty object: no envelope at all.
     "{}",
+    // data is not an array.
     JSON.stringify({
       data: {},
       page: 1,
       limit: 20,
       meta: { current_page: 1, per_page: 20, total: 0, last_page: 1 },
     }),
+    // Truncated envelope: paging and meta missing.
     JSON.stringify({ data: [] }),
+    // Meta present but empty.
     JSON.stringify({ data: [], page: 1, limit: 20, meta: {} }),
+    // Paging fields with the wrong types.
     JSON.stringify({
       data: [],
       page: "1",
       limit: 20,
       meta: { current_page: 1, per_page: 20, total: "0", last_page: 1 },
     }),
+    // Not JSON at all.
     "events are temporarily unavailable",
   ];
   for (const body of brokenBodies) {
@@ -329,6 +405,7 @@ test("a broken public collection envelope served with HTTP 200 fails only the ev
     );
     const result = await run(url);
     assertOnlyRouteFails(result, "/api/public/events");
+    // The other new entry and the existing entries are untouched.
     assert.match(result.output, /^PASS \/openapi\.json$/m, `${body}\n${result.output}`);
     assert.match(result.output, /^PASS \/up$/m, `${body}\n${result.output}`);
   }
@@ -394,6 +471,7 @@ test("a non-200 or non-JSON discovery response fails only the openapi entry", as
 
 test("a broken single-event error envelope served with HTTP 404 fails only that entry", async (t) => {
   const brokenBodies = [
+    // A success envelope where the missing-event error belongs.
     JSON.stringify({
       event_key: SMOKE_PROBE_KEY,
       title: "Fixture game night",
@@ -532,6 +610,8 @@ test("a broken join handoff served with HTTP 200 fails only that entry", async (
   }
 });
 
+// --- CLI surface the deploy workflows call (no new flags).
+
 test("CLI passes a healthy stub and reports all five public entries, with no extra flags", async (t) => {
   const { url } = await stub(t);
   const result = await cli([url]);
@@ -559,6 +639,8 @@ test("CLI exits 1 when the stub serves a broken public envelope", async (t) => {
   assert.equal(result.code, 1, result.output);
   assert.match(result.output, /^FAIL \/api\/public\/events:/m, result.output);
 });
+
+// --- Wiring: the suite runs under the smoke gate.
 
 test("this acceptance file is wired into the test:smoke script", async () => {
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));

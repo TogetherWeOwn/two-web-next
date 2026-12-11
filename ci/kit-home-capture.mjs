@@ -1,3 +1,5 @@
+// Capture the real home page with the independently reviewed offline fixture.
+// Run from the workspace containing tooling, before and after checkouts.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -47,6 +49,7 @@ for (const tree of ["before", "after"]) {
       },
       async ({ page, html }) => {
         if (compareMember) {
+          // Compare the authored Home markup, not Kit's build-dependent asset URLs.
           const start = html.indexOf('<div class="base-theme homepage-theme ember-home"');
           const end = html.indexOf("</footer>", start);
           assert.ok(start >= 0 && end > start, "member Home wrapper or footer missing");

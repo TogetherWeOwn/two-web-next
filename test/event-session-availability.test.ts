@@ -1,3 +1,4 @@
+// Mounted guest pages must not depend on session DDL. All persistence is mocked.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -75,6 +76,7 @@ const request = (cookie?: string) =>
       ...env,
       ADMIN_DB: {},
       DB: { connectionString: "postgres://unused.invalid/session-fixture" },
+      // Count session connections separately from public event admission.
       THROTTLE_STORE: throttleStore,
     },
   );
@@ -82,6 +84,8 @@ const request = (cookie?: string) =>
 beforeEach(() => {
   vi.clearAllMocks();
   ddl.mockRejectedValue(new Error("session DDL unavailable"));
+  // No runtime DDL: the request path reads the session row instead of
+  // migrating, so storage failure arrives as a rejected query, not DDL.
   query.mockRejectedValue(new Error("session storage unavailable"));
   connect.mockReturnValue(Object.assign(query, { unsafe: ddl }));
   vi.mocked(getPublicEvent).mockResolvedValue(event);
@@ -118,6 +122,8 @@ describe("guest event pages with unavailable session storage", () => {
       vi.mocked(getPublicEvent).mockResolvedValue({ ...event, status: "draft" });
       const draft = await request(cookie);
       expect(draft.status).toBe(403);
+      // Same draft-denial line as a signed-in non-moderator: the branded
+      // page, which invites a sign-in retry instead of bare text.
       const draftBody = await draft.text();
       expect(draftBody).toContain("You do not have access to this");
       expect(draftBody).toContain('data-testid="error-home"');
@@ -130,11 +136,13 @@ describe("guest event pages with unavailable session storage", () => {
 
   it("a usable signed token still resolves storage and fails closed on session storage failure", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    // Well-formed bearer (two_ + 43 base64url); malformed bearers stay guests (200) with zero store reads.
     const res = await request(await signedCookie(`two_${"A".repeat(43)}`));
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain(SUBJECT.username);
     expect(connect).toHaveBeenCalledTimes(1);
     expect(query).toHaveBeenCalled();
+    // The request path never issues schema DDL, even when storage is down.
     expect(ddl).not.toHaveBeenCalled();
     expect(throttleStore).toHaveBeenCalledTimes(1);
     expect(listGoingAttendees).not.toHaveBeenCalled();

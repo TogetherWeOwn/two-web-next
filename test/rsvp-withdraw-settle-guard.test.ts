@@ -40,6 +40,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       db.select().from(rsvps).where(eq(rsvps.eventId, eventId)).orderBy(rsvps.id);
 
     it("deletes a waitlisted attendee past the end without settling the line under a frozen pre-end worker clock", async () => {
+      // The database clock is years after this event ended; only the frozen
+      // worker clock still sees it as live. A vacant seat beside the line
+      // means a worker-clock promotion would visibly move the second waiter.
       const [ev] = await db
         .insert(events)
         .values({
@@ -65,7 +68,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       const result = await withdrawRsvp(db, event.eventKey, "head", () => preEnd);
 
+      // The attendee's own row is gone ...
       expect(result).toEqual({ limited: false, deleted: true, status: "published" });
+      // ... but the guard refused to settle the line on the database clock.
       const after = await rows(event.id);
       expect(after.map((r) => [r.userId, r.status])).toEqual([["second", "waitlisted"]]);
       expect(after[0]!.syncedToDiscordAt).toEqual(SYNCED_STAMP);

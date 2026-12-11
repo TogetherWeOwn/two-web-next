@@ -1,3 +1,8 @@
+// Throttle bucket inventory: pins every human-route throttle bucket name to
+// its registration files so a move without a docs+test update fails loudly.
+// Static scan only, DB-free. Covers stale file pointers in
+// docs/throttling.md (logout/event-write/qa-login), the missing admin-write
+// row, the RSVP contracts move, and the MCP cap-before-throttle order.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +29,11 @@ function srcFiles(): string[] {
 }
 
 function stripComments(text: string, filename = ""): string {
+  // Parse comment ranges so wildcard strings, templates, regexes and JSX cannot
+  // swallow registrations. Blank only comments; preserve tokens and line breaks.
+  // Pick TSX mode only for .tsx files: Babel 8 reads a bare generic arrow
+  // (`<T>(...) => ...`) in a plain .ts file as a JSX tag when JSX is enabled.
+  // Filename-less fixtures may carry JSX, so retry those in TSX mode.
   const tsx = filename.endsWith("x");
   const parseIn = (tsxMode: boolean) =>
     parse(text, {
@@ -90,6 +100,8 @@ function mcpAdmissionOffsets(source: string): { capAt: number; admitAt: number }
   if (callback?.type !== "ArrowFunctionExpression" || callback.body.type !== "BlockStatement") {
     throw new Error("Expected an inline POST /mcp callback");
   }
+  // Inspect executed initializers in this callback, not an earlier helper
+  // declaration, comment, string or an uncalled nested function.
   const admission = callback.body.body
     .flatMap((node) =>
       node.type === "VariableDeclaration" ? node.declarations.map((decl) => decl.init) : [],
@@ -106,6 +118,8 @@ function mcpAdmissionOffsets(source: string): { capAt: number; admitAt: number }
   return { capAt: cap?.start ?? -1, admitAt: admission?.start ?? -1 };
 }
 
+// Middleware registrations: throttle("bucket", N). Excludes src/throttle.ts
+// itself (definition + doc comment example).
 function middlewareBuckets(): Map<string, { file: string; count: number }[]> {
   const byBucket = new Map<string, Map<string, number>>();
   for (const full of srcFiles()) {
@@ -131,6 +145,7 @@ function middlewareBuckets(): Map<string, { file: string; count: number }[]> {
   return out;
 }
 
+// In-handler guards and the shared native public-read guard.
 const literalGuard =
   /\b(?:throttleGuard\(\s*c|checkRequestThrottle\(\s*request\s*,\s*env)\s*,\s*"([^"]+)"\s*,/;
 
@@ -150,6 +165,13 @@ function guardBuckets(): Map<string, string[]> {
   return out;
 }
 
+// Call sites the literal scanners above cannot see: every throttle(/throttleGuard(
+// occurrence whose bucket is not a string literal (or whose guard context is not
+// `c`). A const-form or renamed-context registration lands here and fails the
+// pins test until it is hand-pinned with a dedicated assertion, so new buckets
+// cannot silently escape the inventory (precedent: JOIN_THROTTLE_BUCKET in
+// src/join/service.ts). src/throttle.ts is excluded: it holds the definitions
+// and the middleware's internal throttleGuard(c, name, max) delegation.
 function nonLiteralThrottleSites(): Map<string, number> {
   const counts = new Map<string, number>();
   for (const full of srcFiles()) {
@@ -370,6 +392,9 @@ describe("throttle bucket inventory", () => {
   });
 
   it("documents every bucket in docs/throttling.md with live file pointers", () => {
+    // Discovered buckets: a new registration whose pins were updated but whose
+    // docs row was forgotten fails here. The hard-coded list below stays as the
+    // canonical inventory of documented buckets.
     for (const bucket of [
       ...middlewareBuckets().keys(),
       ...guardBuckets().keys(),
@@ -412,9 +437,11 @@ describe("throttle bucket inventory", () => {
     ]) {
       expect(throttlingDoc, `docs point at ${file}`).toContain(file);
     }
+    // Stale pointers from the pre-split layout must not return.
     expect(throttlingDoc).not.toContain("src/index.tsx");
     expect(throttlingDoc).not.toContain("src/events/routes.tsx");
     expect(throttlingDoc).not.toContain("src/islands/contracts.ts");
+    // Admin-write row lists its routes and the shared-budget implication.
     expect(throttlingDoc).toContain("POST /admin/featured");
     expect(throttlingDoc).toContain("POST /admin/events");
     expect(throttlingDoc).toContain("POST /admin/queue/failed/:id/redispatch");
@@ -424,6 +451,11 @@ describe("throttle bucket inventory", () => {
   });
 
   it("pins each bucket to its registration file in its own table row", () => {
+    // Row-scoped association: whole-document co-occurrence would let any row
+    // point at any already-mentioned file, so each bucket's table row must name
+    // the file holding that bucket's registration. Expected files come from the
+    // same scanned maps as the pins tests (plus the hand-pinned buckets) so
+    // code, pins and docs cannot drift in pairs.
     const bucketFiles = new Map<string, string[]>([
       ["join", ["src/join/service.ts", "src/join/route-shared.ts"]],
       ["profile-write", ["src/profiles/routes-admission.ts", "src/profiles/routes-writes.tsx"]],
@@ -448,6 +480,9 @@ describe("throttle bucket inventory", () => {
         }
       }
     }
+    // Multi-bucket rows need clause-level pins: the Auth and Write rows each
+    // name multiple registration files, so row scope alone cannot say which bucket
+    // belongs to which file.
     for (const clause of [
       "`login-redirect` (`GET /auth/discord`) in [`src/auth/discord-login.ts`](../src/auth/discord-login.ts)",
       "`login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/auth/qa-login.ts`](../src/auth/qa-login.ts)",

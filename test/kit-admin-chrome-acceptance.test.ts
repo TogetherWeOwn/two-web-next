@@ -94,10 +94,13 @@ type AdminRoute = {
   path: string;
   /** SvelteKit route id handed to the stubbed page. */
   routeId: string;
+  /** ROUTE_MANIFEST path for the hook release pins. */
   manifestPath: string;
+  /** Nearest-first boundary candidates covering this route. */
   candidates: readonly string[];
   /** Hono-matching 404 heading, or null when the load never 404s. */
   missingHeading: string | null;
+  /** List back link, or null when the route is not an edit form. */
   listLink: ListLink | null;
 };
 
@@ -203,6 +206,9 @@ function requireBoundary(route: AdminRoute): Boundary {
   return found;
 }
 
+// Every public-recovery token the root ErrorShell can render. The href
+// pins use the closing quote so /admin/join-attempts never false-positives
+// on a "/join" prefix.
 const PUBLIC_RECOVERY_TOKENS = [
   "ErrorShell",
   "error-join",
@@ -307,6 +313,8 @@ describe("acceptance: the rendered boundaries keep moderators in admin chrome", 
       try {
         distinct.set(requireBoundary(route).path, route.id);
       } catch (error) {
+        // Stored, not thrown: each render test rethrows it so the missing
+        // boundary reads as explicit failures, never silent skips.
         resolveErrors.set(route.id, error);
       }
     }
@@ -374,6 +382,8 @@ export function renderBoundary(status, message, url, routeId) {
               namespace: "kit-admin-chrome-acceptance",
             }));
             plugin.onLoad({ filter: /.*/, namespace: "kit-admin-chrome-acceptance" }, () => ({
+              // Live getters: each render sets the stub page before rendering,
+              // so status/error/url/route follow the case under test.
               contents: `export const page = {
                 get status() { return globalThis.__kitAdminChromePage.status; },
                 get error() { return globalThis.__kitAdminChromePage.error; },
@@ -406,6 +416,7 @@ export function renderBoundary(status, message, url, routeId) {
   const renderUrl = (route: AdminRoute): string => new URL(route.path, APP_URL).href;
 
   function dashboardLinkPattern(link: ListLink): RegExp {
+    // Scoped styles may add a class after href; href and label stay exact.
     return new RegExp(`<a href="${link.href}"(?:\\s[^>]*)?>\\s*${link.label}\\s*</a>`);
   }
 
@@ -620,6 +631,8 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
+    // The throttled-admin-write way back and the served support reference
+    // both survive the merge; non-admin paths keep the public recovery links.
     expect(page).toContain(
       "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
@@ -735,6 +748,8 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
   });
 });
 
+// Any property access is a store read/write the fixture must never perform
+// (the getEvent spy above is the only sanctioned store seam).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });

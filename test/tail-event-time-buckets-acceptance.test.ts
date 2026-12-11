@@ -41,6 +41,8 @@ import {
 
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const BUCKET_MS = 30_000;
+// Six minutes after t0: one full bucket past the five-minute spike window
+// plus its edge, so counts at t0 are unambiguously expired as of T.
 const T = t0 + SPIKE_WINDOW_MS + 60_000;
 const MAIN = "two-web-next";
 const JOBS = "two-web-jobs";
@@ -77,6 +79,8 @@ const fetchTrace = (status: number, at: number, tag: string = shaA) => ({
 const crashes = (n: number, at: number, tag: string = shaA, scriptName: string = MAIN): Trace[] =>
   Array.from({ length: n }, () => crashTrace(at, tag, scriptName));
 
+// Local-path worker: no ALERT_AGGREGATOR binding, so the per-isolate
+// tracker decides. The clock starts at the newest trace time.
 function localFixture(nowStart = T) {
   let now = nowStart;
   const send = vi.fn(async () => new Response(null, { status: 200 }));
@@ -337,11 +341,14 @@ describe("mixed-age traces in one invocation keep their event-time buckets (aggr
       f.aggEnv as never,
     );
     expect(f.contents()).toEqual([]);
+    // Coalesced by bucket (not per trace, not one merged batch) and fed
+    // chronologically despite the reversed input.
     expect(f.observed).toHaveLength(2);
     expect(f.observed.map((b) => Math.floor(b.at / BUCKET_MS) * BUCKET_MS)).toEqual([t0, T]);
     expect(f.observed.map((b) => b.crashes)).toEqual([SPIKE_MIN_CRASHES - 1, 1]);
     expect(f.storedBuckets()).toEqual([{ at: T, requests: 0, errors: 0, crashes: 1 }]);
 
+    // The surviving new crash counts toward a genuine later spike.
     f.setNow(T + BUCKET_MS);
     await f.worker.tail(crashes(SPIKE_MIN_CRASHES - 1, T + BUCKET_MS), f.aggEnv as never);
     expect(f.contents()).toHaveLength(1);

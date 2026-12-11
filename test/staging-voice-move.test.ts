@@ -130,6 +130,7 @@ it("preserves a lease expiry refusal at handoff and requires a new request after
   let leaseUntil = 1_000;
   let room = source;
 
+  // The staging receiver owns the lease. The Web request carries no deadline.
   const receiveMove: typeof fetch = async (_url, init) => {
     if (receiverNow >= leaseUntil) {
       return Response.json(

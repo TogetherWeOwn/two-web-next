@@ -12,6 +12,7 @@ import {
   renderedText,
 } from "../rendered-page.mjs";
 
+// Use the same origin class as the hosted cutover so the preview manifest cannot answer.
 const appUrl = "https://two-web-kit-cutover-proof-1-1.member-board-fixture.workers.dev";
 const eligible = { id: "900000000000090820", name: "Synthetic Eligible Board Member" };
 const optedOut = { id: "900000000000090821", name: "Synthetic Opted Out Board Member" };
@@ -19,6 +20,7 @@ const season = "2097-11";
 const activity = "synthetic leaderboard privacy";
 const boardPath = `/leaderboards/members?${new URLSearchParams({ scope: "overall", season, activity })}`;
 
+/** Run with the installed Worker runner's admitted loopback database and scratch directory. */
 export async function assertMemberBoardRollback({
   databaseUrl,
   scratch,
@@ -144,9 +146,11 @@ export default {
         await sql.begin(async (tx) => {
           await tx`delete from web_session_grace where status_hash = ${ref}`;
           await tx`delete from web_sessions where status_hash = ${ref}`;
+          // The only expected row is the viewer, who is excluded from audit subjects.
+          // The disposable database teardown removes any append-only audit from a failed read.
           await tx`delete from board_view_logs
             where normalized_board_key = 'members' and scope = 'overall' and season = ${season}`;
-          await tx`delete from events where id = ${eventId}`;
+          await tx`delete from events where id = ${eventId}`; // Cascades to both going RSVPs.
           await tx`delete from profiles where user_id in ${tx(ids)}`;
           await tx`delete from users where id in ${tx(ids)}`;
         });

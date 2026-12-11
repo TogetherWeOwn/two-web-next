@@ -1,3 +1,4 @@
+// Test-only entry: never referenced by the deployment config.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { auditDatabaseOptions, auditDatabaseUrl } from "./a11y-policy.mjs";

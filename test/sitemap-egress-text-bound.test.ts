@@ -28,6 +28,8 @@ const stored = (eventKey: string, i = 0, over: Partial<StoredRow> = {}): StoredR
   ...over,
 });
 
+// Answers only the sitemap read: published rows in order, capped by the
+// emitted LIMIT, encoded in the emitted projection order.
 function fixture(rows: StoredRow[]) {
   const seen: { sql: string; params: unknown[] }[] = [];
   const db = drizzle(async (sql, params) => {
@@ -37,6 +39,7 @@ function fixture(rows: StoredRow[]) {
     return {
       rows: capped.map((row) =>
         projectEventRow(sql, params, row, (v) =>
+          // A finite PostgreSQL year that decodes to an invalid JS Date.
           v instanceof Date
             ? Number.isNaN(v.getTime())
               ? "280000-01-01 00:00:00+00"
@@ -107,6 +110,8 @@ describe("sitemap key admission (hermetic)", () => {
   });
 
   it("bounds the rendered sitemap with every row at the worst-escaping maximal key", async () => {
+    // `"` is the widest escape (&quot;, 6 bytes), so this is the largest
+    // admitted key once rendered. Oversized siblings add nothing.
     const worst = '"'.repeat(EGRESS_EVENT_KEY_MAX_BYTES);
     const rows = Array.from({ length: FEED_EGRESS_LIMIT }, (_, i) =>
       stored(i % 2 ? worst : "x".repeat(1 << 20), i),

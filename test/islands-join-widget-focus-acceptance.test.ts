@@ -177,11 +177,13 @@ function page() {
   function deepNodes(el: El): El[] {
     return [el, ...el.children.flatMap(deepNodes)];
   }
+  /** Visible guidance in the preview slot pointing at the invite fallback. */
   function guidance(): boolean {
     const f = frame();
     const nodes = deepNodes(preview).filter((n) => n !== preview && n !== f && n !== link);
     const texts = nodes.map(deepText).join(" ");
     if (/invite|discord\.gg/i.test(texts)) return true;
+    // Guidance set directly on the preview slot itself.
     if (/invite|discord\.gg/i.test(preview.textContent)) return true;
     return nodes.some((n) => {
       const href = n.href ?? n.attrs.href ?? "";

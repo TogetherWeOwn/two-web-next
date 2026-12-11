@@ -32,6 +32,7 @@ const context = {
 } as unknown as ExecutionContext;
 
 async function request(path: string, method = "GET") {
+  // The wrapper must not trust/inherit even a mistakenly injected live binding.
   return worker.fetch(
     new Request(`http://127.0.0.1:8787${path}`, { method }),
     {
@@ -56,6 +57,9 @@ describe("performance CI", () => {
         expect(response.headers.get("content-type"), path).toContain("text/html");
         const html = await response.text();
         if (["/", "/about", "/faq", "/rules", "/privacy"].includes(path)) {
+          // Inline-critical pages carry the stylesheets in a style block
+          // instead of a link: the homepage reuses the leaf bundle (hero
+          // rules), the leaves carry the content rules.
           expect(html, path).toContain("<style>");
           expect(html, path).toContain(path === "/" ? ".hero h1" : ".content-page");
           expect(html, path).not.toContain('rel="stylesheet"');
@@ -194,6 +198,7 @@ describe("performance CI", () => {
         throw failure;
       }),
     ).rejects.toBe(failure);
+    // A rejected callback has no mutable state to leak to the next read.
     expect(await listHomeUpcoming(db, now)).toEqual(home);
     await expect(db.transaction((tx) => tx.transaction(async () => undefined))).rejects.toThrow(
       "Unsupported Lighthouse fixture transaction",
@@ -242,6 +247,7 @@ describe("performance CI", () => {
     ],
   ])("fails closed on %s SQL", async (_label, statement, params) => {
     const db = fixtureEnvForRequest(Date.now()).ADMIN_DB as Db;
+    // Retain bound parameters while testing complete-statement admission.
     const parts = statement.split(/\$\d+/);
     const query = sql.join(
       parts.flatMap((part, index) =>
@@ -356,6 +362,11 @@ describe("performance CI", () => {
       "Detail missing end",
       `/e/${fixtureKey}`,
       (html: string) => {
+        // Pin the production count guard via assertFixtureContent: stripping
+        // the Ends cell must throw here. Without the count, one in-window
+        // start satisfies the remaining checks and a regressed page would be
+        // admitted. Complements the owned helper's unit negatives, which run
+        // outside the production admission function.
         let seen = 0;
         return html.replace(/<time\b[^>]*datetime="[^"]+"[^>]*>[\s\S]*?<\/time>/g, (match) =>
           ++seen === 2 ? "" : match,
@@ -488,6 +499,7 @@ describe("performance CI", () => {
         instants: ["1970-01-08T00:00:00.000Z", "1970-01-08T02:00:00.000Z"],
       },
     ])("rejects $name", ({ instants }) => {
+      // Controls prove the body remains admissible; only the endpoints change.
       expect(() =>
         assertFixtureContent(path, response, withTimes([start, end]), before, after),
       ).not.toThrow();
@@ -648,6 +660,7 @@ describe("performance CI", () => {
   it("pins legacy public thresholds, median sampling and the phone profile", () => {
     expect(config.collect.url).toEqual(auditPaths.map((path) => `http://127.0.0.1:8787${path}`));
     expect(config.collect.numberOfRuns).toBe(3);
+    // The mobile performance category floor is the owner-approved web quality gate (ci/quality-budget.json).
     expect(config.assert.assertions).toEqual({
       "categories:performance": [
         "warn",
@@ -693,11 +706,13 @@ describe("performance CI", () => {
       );
       audits[audit] = { numericValue };
       const report = join(root, "report.json");
+      // Give categories:performance a passing score so only the intended audit misses.
       const categories = { performance: { score: 1 } };
       writeFileSync(
         report,
         JSON.stringify({ finalUrl: "http://127.0.0.1:8787/events", audits, categories }),
       );
+      // Real assertion command and production thresholds; no collection/network.
       const assertion = spawnSync(
         process.execPath,
         [
@@ -742,6 +757,7 @@ describe("performance CI", () => {
       "chrome-launcher": "1.2.2",
       uuid: "11.1.1",
     });
+    // GHSA-c475-qrg2-pj4r: LHCI's real proxy chain still needs patched FTP.
     expect(pkg.overrides["get-uri"]).toEqual({ "basic-ftp": "6.2.4" });
     expect(pkg.overrides).not.toHaveProperty("basic-ftp");
     // The verified Node floor supports the browser helper's ESM entry point.
@@ -759,6 +775,7 @@ describe("performance CI", () => {
   });
 
   it("loads the pinned Lighthouse toolchain with patched transitive dependencies", () => {
+    // Resolve from each real consumer, not an unrelated hoisted root package.
     const loaded = spawnSync(
       process.execPath,
       [

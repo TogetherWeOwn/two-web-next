@@ -69,6 +69,8 @@ export async function assertResponseContracts({ hono, off, on }) {
     assert.equal(responses[2], responses[0], `${method} ${path}: native Kit body`);
   }
 
+  // Cross the request and response media types to catch treating Content-Type
+  // as Accept. The same-origin refusal runs before either body is parsed.
   await check({
     accept: html,
     contentType: json,
@@ -86,6 +88,8 @@ export async function assertResponseContracts({ hono, off, on }) {
     expected: { error: "cross_origin" },
   });
 
+  // The action cap rejects these writes before session admission. The form
+  // route negotiates its answer while the machine route always returns JSON.
   await check({
     accept: html,
     contentType: formType,

@@ -1,3 +1,11 @@
+// Policy pin for Parity §6 SyncEventToDiscord (TOG-11768).
+//
+// The queue binding and worker wiring belong to W13/PR #7 + TOG-10815; this
+// file pins only the policy numbers the single tracked producer applies — 10 s
+// debounce, 6 tries over the 10/60/300/900/3600 ladder, per-eventKey
+// uniqueness and the terminal mirror-stamp contract — asserted against the
+// `src/jobs/*` constants with a fake clock. Change a number here only
+// together with a deliberate, reviewed parity decision.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isMirrored } from "../src/admin/validation";
 import { buildSyncMessage } from "../src/events/sync";
@@ -33,6 +41,7 @@ const fail = (o: Partial<BotFailure>): BotFailure => ({
   ...o,
 });
 
+/** TTL-aware lock: a held key absorbs redispatch until its expiry, like pgUniqueLock. */
 function timeAwareLock(): UniqueLock & { rows: Map<string, { token: string; expiresAt: number }> } {
   const rows = new Map<string, { token: string; expiresAt: number }>();
   return {
@@ -63,6 +72,7 @@ function memLedger(): QueueLedger & { rows: Map<string, { state: string; availab
   };
 }
 
+/** Request ledger double: `priorAttempts` request tries already spent before this carrier. */
 function store(over: Partial<EventStore> = {}, priorAttempts = 0) {
   const stamped: { eventKey: string; discordEventId: string | null; mirroredAt: Date }[] = [];
   const events: EventStore = {
@@ -138,19 +148,23 @@ describe("debounce window (fake clock)", () => {
     );
 
     expect(await dispatchSyncEvent(queue, lock, "e1")).toBe(true);
-    expect(await dispatchSyncEvent(queue, lock, "e1")).toBe(false);
+    expect(await dispatchSyncEvent(queue, lock, "e1")).toBe(false); // absorbed
     expect(sent).toHaveLength(1);
     expect(sent[0]!.opts).toEqual({ delaySeconds: 10 });
 
+    // The uniqueness lease spans the full window from dispatch time.
     expect(lock.rows.get(uniqueKey("e1"))!.expiresAt - Date.now()).toBe(
       SYNC_EVENT.uniqueForSeconds * 1000,
     );
+    // The ledger availability carries the same debounce delay.
     const jobId = sent[0]!.body.jobId as string;
     expect(ledger.rows.get(jobId)?.availableAt).toEqual(new Date(Date.now() + 10_000));
 
+    // A different event is independent.
     expect(await dispatchSyncEvent(queue, lock, "e2")).toBe(true);
     expect(sent).toHaveLength(2);
 
+    // Past the window the same key is admitted again.
     vi.advanceTimersByTime(SYNC_EVENT.uniqueForSeconds * 1000 + 1);
     expect(await dispatchSyncEvent(queue, lock, "e1")).toBe(true);
     expect(sent).toHaveLength(3);
@@ -163,6 +177,7 @@ describe("debounce window (fake clock)", () => {
     };
     for (const status of ["published", "cancelled"] as const) {
       const message = buildSyncMessage("e1", status)!;
+      // Fresh lock per status: the debounce, not uniqueness, is under test here.
       expect(
         await dispatchSyncEvent(queue, timeAwareLock(), message.eventKey, message.idempotencyKey),
       ).toBe(true);
@@ -193,15 +208,16 @@ describe("retry count and backoff ladder", () => {
         events: s.events,
       });
       expect(outcome).toEqual({ retryInSeconds: delay });
+      // The request ledger carries the same deadline the carrier waits for.
       expect(deferred).toEqual([new Date(Date.now() + delay * 1000)]);
-      expect(s.stamped).toHaveLength(0);
+      expect(s.stamped).toHaveLength(0); // a wait stamps nothing
     }
     const deferred: (Date | null)[] = [];
     const s = store({ deferSync: async (_a, at) => void deferred.push(at) }, 5);
     await expect(
       handleSyncEvent({ eventKey: "e1", idempotencyKey: "k" }, 6, { bot, events: s.events }),
     ).resolves.toEqual({ failed: "carrier exhausted; unresolved identity retained" });
-    expect(deferred).toEqual([null]);
+    expect(deferred).toEqual([null]); // exhausted: no further deadline
     expect(s.stamped).toHaveLength(0);
   });
 
@@ -221,6 +237,8 @@ describe("retry count and backoff ladder", () => {
       failed: expect.stringContaining("action_not_allowed"),
     });
 
+    // Class-only (#233): a terminal throw fails with its class, never the
+    // message (which can carry secrets) — so this pins "BotTerminalError".
     const terminal = {
       upsertEvent: async () => {
         throw new BotTerminalError("missing secret");
@@ -265,6 +283,7 @@ describe("mirrored recheck and terminal stamp", () => {
   it("re-reads the row on every attempt: deleted, unmirrored or obsolete rows drop without a bot call or stamp", async () => {
     const upsertEvent = vi.fn(async () => ({ ok: true, requestId: null, discordEventId: "d1" }));
     const bot = { upsertEvent } as unknown as BotClient;
+    // The store answers null for a deleted row and for a draft/past row alike.
     const prepareSync = vi.fn(async () => null);
     const gone = store({ prepareSync });
     await expect(
@@ -274,6 +293,7 @@ describe("mirrored recheck and terminal stamp", () => {
     expect(upsertEvent).not.toHaveBeenCalled();
     expect(gone.stamped).toHaveLength(0);
 
+    // A snapshot retired by a newer revision on its first claim never calls out.
     const obsolete = store({
       claimSync: async (attempt: SyncAttempt) => ({ ...attempt, state: "obsolete" as const }),
     });

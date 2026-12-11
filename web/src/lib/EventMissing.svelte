@@ -2,6 +2,12 @@
 import Shell from "#lib/Shell.svelte";
 import type { EventMissingModel } from "../../../src/kit-event-states";
 
+// Missing-event presentation for GET /e/:key (card 24/43): the branded 404
+// with the same recovery contract as NotFoundPage (src/error-pages.tsx) —
+// the "Happening soon" suggestions section below is its markup twin, so the
+// section comparison in test/kit-event-states.test.ts holds. Recovery stays
+// available with an empty calendar or a failed lookup: the model carries the
+// fallback, never the database.
 let { model }: { model: EventMissingModel } = $props();
 </script>
 

@@ -1,3 +1,7 @@
+// Real-persistence half of the event NUL acceptance suite (see
+// test/event-nul-rejection.test.ts for the hermetic parser/route half and the
+// pre-fix probe summary). No store mocks here: writes go to the guarded
+// disposable test DB via the real admin form handlers.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
@@ -11,6 +15,9 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 
 const FIELDS = ["title", "game", "description", "location"] as const;
 
+// Real persistence against the guarded disposable test DB: pre-fix the game
+// cases surface the database NUL failure (500); post-fix they are the same
+// field-named 422 the other fields already return, with no row and no audit.
 describe.skipIf(!process.env.DATABASE_URL)(
   "admin event form NUL rejection (isolated test DB)",
   () => {
@@ -90,6 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         env,
       );
 
+    // The saved_baseline the guarded edit GET renders right now.
     const editToken = async (): Promise<string> => {
       const res = await app.request(
         APP_URL + `/admin/events/${FORM_KEY}`,

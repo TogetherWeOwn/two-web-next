@@ -48,6 +48,9 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MEMBER_ID = "100000000000000001";
 const PATH = `/e/${KEY}`;
 const pad = (n: number) => String(n).padStart(3, "0");
+// One full page plus the lookahead row, so a next page exists wherever the
+// fake store is asked: pager controls below then prove the paging surface
+// itself did not move while the refresh href is pinned.
 const ATTENDEES: EventAttendee[] = Array.from({ length: 101 }, (_, i) => ({
   id: `500000000000000${pad(i)}`,
   name: `refresh-attendee-${pad(i)}`,
@@ -211,6 +214,8 @@ async function renderMember(search: string, store?: KitEventDetailStore) {
   return { model, html: renderDetail(model) };
 }
 
+// Every rendered refresh anchor's href, in document order. Attribute order
+// is deliberately not assumed.
 function refreshHrefs(html: string): (string | null)[] {
   const hrefs: (string | null)[] = [];
   for (const m of html.matchAll(/<a\b[^>]*>/g)) {
@@ -234,6 +239,7 @@ describe("Kit roster refresh link keeps the attendee page", () => {
     expect(hrefs).toHaveLength(1);
     expect(hrefs[0]).toBe(`${PATH}?attendees=${page}`);
     expect(attendeePageOf(hrefs[0] ?? null)).toBe(String(page));
+    // Same-origin, same event: never an absolute or protocol-relative URL.
     expect(hrefs[0]).not.toMatch(/^(?:[a-z][a-z0-9+.-]*:)?\/\//i);
   });
 
@@ -297,7 +303,7 @@ describe("Kit roster refresh link keeps the attendee page", () => {
     expect(html).toContain('data-testid="event-attendees-prev"');
     expect(html).toContain('data-testid="event-attendees-next"');
     expect(html).toContain(`href="${PATH}?attendees=3"`);
-    expect(html).not.toContain("refresh-attendee-100");
+    expect(html).not.toContain("refresh-attendee-100"); // lookahead never rendered
   });
 
   it.each([

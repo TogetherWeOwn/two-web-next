@@ -69,6 +69,7 @@ import {
 const APP_URL = "https://schedule.example.test";
 const INVITE = "https://discord.gg/example";
 
+// New-hook contract (string literals on purpose — the constants do not exist yet).
 const GAME_FILTER_TESTID = "events-game-filter";
 const GAME_PARAM = "game";
 const ALL_GAMES_LABEL = "All games";
@@ -130,6 +131,13 @@ function discordSource(
 
 const norm = (s: string): string => s.trim().toLowerCase();
 
+// pg-proxy fake routing every calendar read by its SQL shape, plus the new
+// distinct-games read (select distinct ... game ...) answered from the
+// published-only fixture games. Game filtering applies only when the WHERE
+// clause names "game": on base HEAD no such predicate exists (game ignored,
+// unfiltered rows) so filtering assertions fail RED; with a correct Builder
+// the predicate binds the game and the fixture filters exactly (unknown/blank
+// correctly degrade by binding nothing).
 function gameScheduleFixture(args: {
   upcoming?: (typeof events.$inferSelect)[];
   monthRows?: (typeof events.$inferSelect)[];
@@ -164,6 +172,11 @@ function gameScheduleFixture(args: {
           (r.description ?? "").toLowerCase().includes(term),
       );
     }
+    // Game filtering applies only when the WHERE clause names the game column:
+    // the SELECT list always projects "game", so a full-SQL match would filter
+    // every read. Timestamp bounds (Date objects or ISO strings) are never game
+    // bindings. On base HEAD no game predicate exists, so rows pass through
+    // unfiltered and filtering assertions fail RED.
     const wherePart = sql
       .split(/from "events"/i)
       .slice(1)
@@ -193,6 +206,9 @@ function gameScheduleFixture(args: {
           .map((r) => [r.discordEventId]),
       };
     }
+    // The Builder's distinct-games list. Answered published-only by
+    // construction; the tests additionally pin `published` + `limit` in the
+    // issued SQL so a Builder that selects drafts or omits the bound fails.
     if (/select\s+distinct/i.test(sql) && /game/i.test(sql)) {
       const games = [
         ...new Set(
@@ -206,6 +222,7 @@ function gameScheduleFixture(args: {
       const bounded = Number.isSafeInteger(limit) ? games.slice(0, Math.max(0, limit)) : games;
       return { rows: bounded.map((g) => [g]) };
     }
+    // The month-grid read is the only one with a bound starts_at upper bound.
     if (sql.includes('"starts_at" < $')) {
       const filtered = applyFilters(monthRows, sql, params);
       const hasLimit = sql.includes("limit");
@@ -215,6 +232,8 @@ function gameScheduleFixture(args: {
     }
     let rows = /"ends_at" </.test(sql) ? past : upcoming;
     rows = applyFilters(rows, sql, params);
+    // Explicit day jumps first load a keyed anchor, then count rows before its
+    // stored start/id. Keep those reads distinct from the ordinary page total.
     if (/"event_key" = \$/.test(sql)) {
       rows = rows.filter((row) => params.includes(row.eventKey));
     }
@@ -277,6 +296,8 @@ function optionsOf(selectHtml: string): { value: string; label: string; selected
   return [...selectHtml.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/g)].map((m) => {
     const attrs = m[1] ?? "";
     const value = /value="([^"]*)"/.exec(attrs)?.[1] ?? "";
+    // Decode JSX entities once, preserving literal entity text in stored names.
+    // Raw-HTML assertions below still pin escaping.
     const label = (m[2] ?? "")
       .replace(/&(?:amp|lt|gt|quot|#x27);/g, (entity) => entities[entity] ?? entity)
       .trim();
@@ -284,6 +305,10 @@ function optionsOf(selectHtml: string): { value: string; label: string; selected
   });
 }
 
+// Complete native heading/link text of every rendered card, in order. A
+// search match may wrap title segments in <mark>, which breaks the raw-HTML
+// substring a plain title check looks for; the parsed link text is the title
+// a reader sees, so searched-card title assertions inspect it instead.
 function cardTitleTexts(html: string): string[] {
   return testId(document(html), EVENT_CARD_TESTID).map((card) =>
     text(tag(tag(card, "h3")[0]!, "a")[0]!),
@@ -383,8 +408,10 @@ describe("Hono list: game select", () => {
     expect(labels.map((l) => norm(l))).toContain("chess");
     expect(labels.map((l) => norm(l))).toContain("go");
     expect(labels.map((l) => norm(l))).not.toContain("draftgame");
+    // Unfiltered: All selected, nothing else selected.
     const selected = options.filter((o) => o.selected);
     expect(selected.map((o) => o.label)).toEqual([ALL_GAMES_LABEL]);
+    // The control lives in the existing GET search form next to `q`.
     expect(html).toContain(`data-testid="${EVENTS_SEARCH_TESTID}"`);
     expect(html).toContain('<form method="get" action="/events"');
   });
@@ -490,11 +517,13 @@ describe("Hono list: filtering", () => {
     const res = await src.request("/events?game=Chess&q=Paged");
     expect(res.status).toBe(200);
     const html = await res.text();
+    // Filtered total (21 Chess) pages as 2, not the unfiltered 3.
     expect(html).toContain("Page 1 of 2.");
     expect(html).toContain(`data-testid="${EVENTS_PAGER_TESTID}"`);
     expect(gameParamOf(hrefFor(html, EVENTS_VIEW_LIST_TESTID))).toBe("Chess");
     expect(gameParamOf(hrefFor(html, EVENTS_VIEW_CALENDAR_TESTID))).toBe("Chess");
     expect(gameParamOf(hrefFor(html, EVENTS_PAGER_NEXT_TESTID))).toBe("Chess");
+    // The form still carries the text query alongside the game select.
     expect(html).toContain('name="q"');
     expect(selectFor(html)).not.toBeNull();
 
@@ -525,6 +554,7 @@ describe("Hono list: unknown and blank degrade to unfiltered", () => {
         .filter((o) => o.selected)
         .map((o) => o.label),
     ).toEqual([ALL_GAMES_LABEL]);
+    // No search: the status region stays empty, like an unfiltered render.
     expect((statusInner(html, EVENTS_SEARCH_STATUS_TESTID) ?? "").trim()).toBe("");
   });
 
@@ -573,6 +603,7 @@ describe("Hono list: hostile game strings", () => {
     expect(html).toContain("Go Night Gamma");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain(hostile);
+    // The filter still rides in navigation, URL-encoded rather than raw.
     expect(gameParamOf(hrefFor(html, EVENTS_VIEW_LIST_TESTID))).toBe(hostile);
     expect(gameParamOf(hrefFor(html, EVENTS_VIEW_CALENDAR_TESTID))).toBe(hostile);
     const select = selectFor(html);
@@ -651,6 +682,7 @@ describe("Hono calendar: game filtering", () => {
     const selected = optionsOf(select!).filter((o) => o.selected);
     expect(selected).toHaveLength(1);
     expect(norm(selected[0]!.label)).toBe("chess");
+    // Month steps and the list toggle keep the filter.
     const prevTag = /<a\b[^>]*aria-label="Previous month"[^>]*>/.exec(html)?.[0];
     const prev = prevTag && /href="([^"]+)"/.exec(prevTag)?.[1];
     const nextTag = /<a\b[^>]*aria-label="Next month"[^>]*>/.exec(html)?.[0];
@@ -939,6 +971,7 @@ for (const adapter of ["Hono", "Kit"] as const) {
       },
     );
 
+    // Break: listCalendarPast(..., { ...opts, game: null }) leaks other games.
     it.each([
       { query: "past=1", titles: ["Archive Chess Match", "Unrelated Chess Result"] },
       { query: "q=Archive", titles: ["Archive Chess Match"] },
@@ -953,6 +986,8 @@ for (const adapter of ["Hono", "Kit"] as const) {
         startsAt: new Date("2000-07-15T19:00:00Z"),
         endsAt: new Date("2000-07-15T21:00:00Z"),
       }));
+      // A nonempty upcoming schedule keeps explicit past=1 on the real drawer
+      // path instead of the no-upcoming gap summary (which renders no cards).
       const future = eventRow({ title: "Upcoming Fixture", game: "Chess" });
       const fixture = () => gameScheduleFixture({ past, upcoming: [future], monthRows: [future] });
       const control = await htmlFor("/events?past=1", fixture());
@@ -963,6 +998,8 @@ for (const adapter of ["Hono", "Kit"] as const) {
         filtered,
       )?.[0];
       expect(drawer).toBeDefined();
+      // Assert exact drawer card identities, not game names in the select or
+      // the separate upcoming list (which must not count as a past result).
       const cards = [
         ...drawer!.matchAll(/<article\b[^>]*data-testid="event-card"[^>]*>[\s\S]*?<\/article>/g),
       ];
@@ -976,6 +1013,8 @@ for (const adapter of ["Hono", "Kit"] as const) {
       }
     });
 
+    // Break: the actual grid event link omits state.game. Interleaving makes
+    // target rank 20 (page 2/2) with Chess, but 41 (page 3/3) without the facet.
     it("follows a rendered grid day-jump to the filtered page and target card", async () => {
       const upcoming = Array.from({ length: 21 }, (_, i) => [
         eventRow({
@@ -1011,6 +1050,8 @@ for (const adapter of ["Hono", "Kit"] as const) {
       expect(control).toContain(`id="event-${target.eventKey}"`);
     });
 
+    // Break: returning raw.trim() instead of the stored canonical game leaves
+    // lowercase/uppercase requests with no selected option and misleading copy.
     for (const view of ["list", "calendar"]) {
       it.each(["chess", "CHESS", "  Chess  "])(
         `selects and announces canonical Chess for %j (${view})`,

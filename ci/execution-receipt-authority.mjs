@@ -20,6 +20,8 @@ export const RECEIPT_DIAG_BYTES_MAX = 4096;
 export const RECEIPT_ID_LENGTH_MAX = 256;
 export const RECEIPT_SUITE_DISPLAY_MAX = 256;
 
+// Canonical case outcomes. Adapters map format statuses onto these before
+// admission; anything unmapped is refused as malformed by the adapter.
 export const RECEIPT_STATUSES = ["passed", "failed", "skipped", "todo", "cancelled"];
 
 export class ReceiptFailure extends Error {
@@ -55,6 +57,9 @@ export function validateMinimum(raw) {
   return value;
 }
 
+// Validates argv of shape [report, suite, min, ...rest]. Rest must be empty
+// (human output) or exactly ["--format", "json"]. Throws before any caller
+// IO so invalid invocations never open the report or touch the summary.
 export function parseCliArgs(argv) {
   if (argv.length < 3)
     throw new ReceiptFailure(
@@ -93,6 +98,9 @@ function countBy(cases, status) {
   return cases.filter((entry) => entry.status === status).length;
 }
 
+// Shared admission: distinct identities, every matched case passed, at least
+// the minimum ran. Cases carry adapter-built {id, status} pairs with canonical
+// statuses; ids must already be distinct-safe (hashes), never raw names.
 export function admitCases(suite, min, cases) {
   const ids = cases.map((entry) => entry.id);
   if (new Set(ids).size !== ids.length)
@@ -132,6 +140,8 @@ export function passReceipt({ suiteId, caseIds, count }) {
   };
 }
 
+// Refusals admit nothing, so failure counts stay zero: the verdict and the
+// fixed code carry the outcome, never report-derived numbers or text.
 export function failReceipt(suiteId) {
   return {
     version: RECEIPT_VERSION,
@@ -167,6 +177,8 @@ export function emitSuccess({ suite, count, min, format, receipt }) {
   const output = `${format === "json" ? JSON.stringify(receipt) : line}\n`;
   if (Buffer.byteLength(output, "utf8") > RECEIPT_STDOUT_BYTES_MAX)
     throw new ReceiptFailure("execution receipt refused (receipt-output-too-large)");
+  // Append the CI summary before emitting stdout: if the append fails, the
+  // refusal must not follow an already-written pass receipt or success line.
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
     try {

@@ -27,6 +27,7 @@ export async function within<T>(pending: PromiseLike<T>, ms: number): Promise<T>
   }
 }
 
+// Observe a real wait edge, not a sleep-based guess that the DELETE started.
 export async function observeLockWait(observer: postgres.Sql, name: string, holderPid: number) {
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {

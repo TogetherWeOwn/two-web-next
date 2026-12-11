@@ -353,10 +353,12 @@ describe("GDA read path", () => {
       regularPrice: null,
       percentOff: null,
     });
+    // Free offers keep their text; a sub-half-percent gap is not a usable discount.
     expect(await serve({ finalMinor: 0 })).toMatchObject({ regularPrice: null, percentOff: null });
     expect(await serve({ initialMinor: 1250, finalMinor: 1249 })).toMatchObject({
       percentOff: null,
     });
+    // Without a usable quote the offer is served untouched, with no new fields.
     const stale = steam("1145360");
     const { game: kept } = await gdaGamePage(
       client(() => "down").gda,
@@ -368,6 +370,7 @@ describe("GDA read path", () => {
     expect(kept.deals[0]).not.toHaveProperty("regularPrice");
     const other = await serve({ currency: "EUR" });
     expect(other).toBe(offer);
+    // Stale and exponent-mismatched quotes also keep the same object.
     const old = await gdaDeals(
       client(() => priced({}, "2026-12-01T00:00:00.000Z")).gda,
       [offer],
@@ -389,6 +392,7 @@ describe("GDA read path", () => {
       regularPrice: "USD\u00a02.99",
       percentOff: 99,
     });
+    // The hub path serves the same fields as the game page.
     expect(await serve({})).toMatchObject({ regularPrice: "USD\u00a024.99", percentOff: 50 });
   });
 });

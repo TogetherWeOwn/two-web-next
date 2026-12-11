@@ -16,6 +16,9 @@ import {
 // @ts-expect-error JSONC comment/trailing-comma stripper has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
+// Scheduled runs on a five-minute boundary also probe the synthetic main
+// flows; health fixtures answer those paths healthily so only /up drives
+// the assertions. Returns null for the /up probe itself.
 const healthySynthetic = (target: string): Response | null => {
   const path = new URL(target).pathname;
   if (path === "/up") return null;
@@ -53,6 +56,7 @@ const crashTrace = (at = t0, scriptName = "two-web-next") => ({
   logs: [],
 });
 
+// A runtime-killed fetch invocation: no exceptions entry and no response.
 const killedFetchTrace = (outcome: string, at = t0) => ({
   scriptName: "two-web-next",
   scriptVersion: { tag: sha },
@@ -188,6 +192,8 @@ describe("aggregate 5xx/error-rate spike alert", () => {
           timestamp: t0,
           message: [
             JSON.stringify({ event: "http.request", build_sha: "manual-never-send" }),
+            // A 40-hex build_sha without the app's equal release pair is
+            // not an app release line and must not be trusted either.
             JSON.stringify({ event: "http.request", build_sha: sha, release: "f".repeat(40) }),
           ],
         },
@@ -201,10 +207,12 @@ describe("aggregate 5xx/error-rate spike alert", () => {
 
   it("omits build_sha when the triggering batch has no valid tag, instead of blaming the previous build", async () => {
     const f = fixture();
+    // Below-threshold errors from a tagged build record its SHA...
     await f.worker.tail(
       Array.from({ length: SPIKE_MIN_ERRORS - 1 }, () => fetchTrace(500)),
       env,
     );
+    // ...then a redeploy without a valid version tag crosses the threshold.
     await f.worker.tail([fetchTrace(500, t0, "two-web-next", "manual-tag")], env);
     expect(f.contents()).toHaveLength(1);
     expect(f.contents()[0]).not.toHaveProperty("build_sha");
@@ -431,6 +439,7 @@ describe("health red for more than two minutes", () => {
     const content = JSON.parse(JSON.parse(f.posts()[0]![1].body as string).content);
     expect(content).toMatchObject({ event: "uptime.down", status: 503 });
     expect(content.down_seconds).toBeGreaterThanOrEqual(120);
+    // Still down one minute later: no re-page inside the cooldown.
     f.advance(60_000);
     await f.worker.scheduled(event, upEnv);
     expect(f.posts()).toHaveLength(1);
@@ -626,7 +635,7 @@ describe("durable aggregator (Durable Object)", () => {
     now += 61_000;
     await worker.scheduled(event, flappy as never);
     now += 60_000;
-    await worker.scheduled(event, flappy as never);
+    await worker.scheduled(event, flappy as never); // 121 s red: page attempt, POST 500.
     now += 60_000;
     await worker.scheduled(event, flappy as never);
     const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
@@ -716,7 +725,7 @@ describe("durable aggregator (Durable Object)", () => {
     now += 61_000;
     await worker.scheduled(event, aggEnv as never);
     now += 60_000;
-    await worker.scheduled(event, aggEnv as never);
+    await worker.scheduled(event, aggEnv as never); // 121 s red: page attempt, POST 500.
     now += 60_000;
     await worker.scheduled(event, aggEnv as never);
     const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
@@ -784,7 +793,7 @@ describe("delivery-failure and boundary semantics", () => {
     f.advance(61_000);
     await f.worker.scheduled(event, upEnv);
     f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
+    await f.worker.scheduled(event, upEnv); // 121 s red: page attempt, POST 500.
     expect(f.receipts()).toMatchObject([
       { event: "uptime.down", delivery: "ops.alert.delivery_failed" },
     ]);
@@ -806,7 +815,7 @@ describe("delivery-failure and boundary semantics", () => {
     await f.worker.scheduled(event, upEnv);
     f.advance(60_000);
     await f.worker.scheduled(event, upEnv);
-    f.advance(60_000);
+    f.advance(60_000); // Exactly 120 s red.
     await f.worker.scheduled(event, upEnv);
     expect(f.receipts()).toEqual([]);
     f.advance(1_000);
@@ -821,7 +830,9 @@ describe("health pending age-out", () => {
     expect(health.observe(false, t0)).toBeNull();
     const due = t0 + HEALTH_DOWN_MS + 1_000;
     expect(health.observe(false, due)).toBe(HEALTH_DOWN_MS + 1_000);
+    // Result never arrives (lost RPC): still blocked while the attempt is fresh...
     expect(health.observe(false, due + 60_000)).toBeNull();
+    // ...but after one cooldown the stale pending ages out and a page is due again.
     expect(health.observe(false, due + HEALTH_COOLDOWN_MS + 1_000)).toBe(
       HEALTH_DOWN_MS + HEALTH_COOLDOWN_MS + 2_000,
     );

@@ -8,6 +8,10 @@ import {
   createTailWorker,
 } from "../tail/worker";
 
+// Independent acceptance contract: later invocations cannot rewind a script's
+// retained event-time window. The existing 30-second bucket overlaps its cutoff
+// while bucket.end > endpoint - five minutes; equal timestamps remain additive.
+// Only the clock, storage and webhook transport are fakes. No live resources.
 const NOW = Date.parse("2026-10-20T12:00:00.000Z");
 const MINUTE = 60_000;
 const BUCKET = 30_000;
@@ -259,6 +263,7 @@ describe("acceptance: per-script retained event-time windows", () => {
   it("does not let stale insertions fill the cap and evict still-live error counts", () => {
     const tracker = new AggregateTracker();
     expect(tracker.observe(batch(NOW, 0, { requests: 4, errors: 4 }))).toBeNull();
+    // More than the existing 40-bucket cap, arriving in descending event time.
     for (let i = 0; i < 80; i++) {
       expect(
         tracker.observe(batch(NOW - 6 * MINUTE - i * BUCKET, 0, { requests: 100 })),
@@ -336,6 +341,8 @@ describe("acceptance: durable endpoint migration, rollback and settlement", () =
   it.each(["old-first", "recent-first"] as const)(
     "derives a safe legacy endpoint from the newest retained bucket (%s)",
     async (order) => {
+      // No new endpoint field is assumed. Compatible old counts/cooldown survive;
+      // legacy provenance remains unknown. Array order is not the event-time order.
       const recent = { at: NOW, requests: 0, errors: 0, crashes: 4 };
       const old = { at: NOW - 6 * MINUTE, requests: 100, errors: 0, crashes: 0 };
       const fixture = durableFixture({
@@ -416,6 +423,8 @@ describe("acceptance: durable endpoint migration, rollback and settlement", () =
       await expectWriteFailure(fixture.post("/observe", batch(Date.now(), 5)));
       expect(fixture.snapshot()).toEqual(committed);
       if (restart) fixture.restart();
+      // The failed observation never committed its future endpoint or pending
+      // attempt; the original window must still accept this late fifth crash.
       expect(await fixture.observe(batch(NOW - MINUTE, 1))).toMatchObject({
         crashes: 5,
         build_sha: SHA,

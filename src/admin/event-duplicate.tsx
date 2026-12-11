@@ -16,11 +16,13 @@ export async function submitEventDuplicate(
   if (!db) return writeUnavailable(c);
   if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
   try {
+    // The store commits the copy and audit together. Drafts have no write-back.
     const { row } = await duplicateEvent(db, c.get("adminActor"), key);
     return c.redirect(`/admin/events/${row.eventKey}`, 303);
   } catch (err) {
     if (err instanceof NotFoundError) return eventNotFound(c);
     if (!(err instanceof ValidationError)) throw err;
+    // Let the moderator repair the stored fields in the source editor.
     return await eventEditorRefused(c, db, key, err.fields, renderRefusal);
   }
 }

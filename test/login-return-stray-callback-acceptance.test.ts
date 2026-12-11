@@ -34,6 +34,8 @@ import type { Env } from "../src/env";
 import { LOGIN_INTENDED_COOKIE, LOGIN_NEXT_COOKIE } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
+// Not exported by the auth routes; the literal is the pending journey's
+// third cookie and is asserted by name like the session cookie elsewhere.
 const STATE_COOKIE = "__Host-two_oauth_state";
 const SESSION_COOKIE = "__Host-two_session";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -41,6 +43,7 @@ const APP_URL = "https://next.example.test";
 const TARGET = "/e/sunday-squad-01";
 const INTENDED = "/profile";
 const USER_ID = "420000000000000042";
+// Comfortably above the inbound code/state bound, far below any URL limit.
 const OVERSIZED = "x".repeat(3000);
 
 const baseEnv: Env = {
@@ -53,6 +56,8 @@ const baseEnv: Env = {
   SESSION_SECRET,
 };
 
+// In-memory Sql double for the throttle statements — same shape as
+// test/login-return.test.ts.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const head = strings[0] ?? "";
@@ -158,6 +163,9 @@ const callback = (env: Env, query: string, jar: Jar) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("stray callback hits keep the stored return target", () => {
+  // Each stray is a hit that must NOT be admitted: it cannot name the
+  // pending journey's state (or, for the oversized-code case, it is
+  // refused before admission despite naming it).
   const strays: [string, (state: string) => string][] = [
     ["a mismatched state", () => "code=abc&state=not-the-issued-state"],
     ["a bare hit with no params at all", () => ""],
@@ -178,10 +186,16 @@ describe("stray callback hits keep the stored return target", () => {
 
       const stray = await callback(env, strayQuery(state), jar);
 
+      // The stray's visible answer is unchanged: the generic failure
+      // landing (an unadmitted denial is a failed sign-in, not the
+      // cancelled-consent copy), no session, no code exchange.
       expect(stray.status).toBe(302);
       expect(stray.headers.get("location")).toBe("/?n=signin_failed");
       expect(calls.exchange).toBe(0);
 
+      // But the pending journey survives it untouched: the response
+      // clears neither return cookie nor the state cookie, so the jar
+      // a browser would send next still carries all three.
       expect(clears(stray, LOGIN_NEXT_COOKIE)).toBe(false);
       expect(clears(stray, LOGIN_INTENDED_COOKIE)).toBe(false);
       expect(clears(stray, STATE_COOKIE)).toBe(false);
@@ -191,6 +205,9 @@ describe("stray callback hits keep the stored return target", () => {
       expect(jar[STATE_COOKIE]).toBeTruthy();
       expect(jar[SESSION_COOKIE]).toBeUndefined();
 
+      // The real hit on the same jar is admitted and returns the member
+      // to the stored target (explicit next beats intended), then the
+      // journey is consumed: both return cookies cleared.
       const real = await callback(env, `code=abc&state=${state}`, jar);
       expect(real.status).toBe(302);
       expect(real.headers.get("location")).toBe(TARGET);
@@ -263,6 +280,8 @@ describe("terminal callback paths still clear the return journey", () => {
     expect(jar[LOGIN_NEXT_COOKIE]).toBeUndefined();
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeUndefined();
 
+    // No sticky reuse: a later sign-in from the same jar (no explicit
+    // next this time) lands on the default notice, not the old target.
     const second = await pendingJourney(env, { intended: false, next: null });
     Object.assign(jar, second.jar);
     const again = await callback(env, `code=abc&state=${second.state}`, jar);

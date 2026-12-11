@@ -28,6 +28,8 @@ const delivery = (body: SyncMessage, attempts = 1) => ({
   retry: vi.fn(),
 });
 
+// Native SQL and canonically migrated, owned schemas only. The bot/queue are
+// local doubles; preparation, settlement, claims, ledger and recovery are real.
 describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native PostgreSQL)", () => {
   let fixture: MemberDataFixture | undefined;
   let sql: postgres.Sql;
@@ -166,6 +168,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       try {
         originalConsumption = consume({ messages: [first] }, deps(bot, originalStore));
         await vi.waitFor(() => expect(holdingPid).toBeGreaterThan(0), { timeout: 2000 });
+        // Expire only this fixture's carrier lock, allowing a distinct carrier/key
+        // while the original identity still owns the pending partial unique slot.
         await sql`update job_unique_locks set expires_at = clock_timestamp() - interval '1 second'`;
         const newMessage = await dispatch();
         expect(newMessage.idempotencyKey).not.toBe(original.idempotencyKey);
@@ -189,6 +193,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
         release();
         await Promise.allSettled([originalConsumption, redundantConsumption]);
       }
+      // The waiting INSERT really did return an old dirty snapshot, not a null
+      // or conflict result. Its first claim must recheck all current eligibility.
       expect(staleSnapshot).toMatchObject({
         idempotencyKey: redundant!.body.idempotencyKey,
         state: "pending",
@@ -228,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       expect(await sql`select job_id from queue_failed_jobs`).toHaveLength(
         settlement === "refusal" ? 1 : 0,
       );
-      expect(sent).toHaveLength(2);
+      expect(sent).toHaveLength(2); // retirement never creates another successor
       await consume({ messages: [delivery(redundant!.body, 2)] }, deps(bot));
       expect(bot.upsertEvent).toHaveBeenCalledOnce();
     });
@@ -262,6 +268,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       if (eligibility === "synchronized") {
         await sql`update events set synced_revision = sync_revision, discord_event_id = 'discord-1'`;
       } else {
+        // Definitive current-revision suppression must not erase ambiguity of
+        // an identity already attempted (for example, retained legacy state).
         await sql`insert into event_sync_attempts
           (idempotency_key, event_id, revision, action, payload, mirrored_at, state, request_attempts)
           select ${crypto.randomUUID()}::uuid, event_id, revision, action, payload, mirrored_at, 'failed', 1
@@ -299,6 +307,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       const cancellation = control === "closed cancellation";
       const ended = control === "closed upsert" || cancellation;
       await seed(cancellation ? "cancelled" : "published", ended);
+      // The recovery path needs a mirrored cancel (bot I/O). A never-mirrored
+      // cancel completes locally with no bot call, so seed the
+      // mirror id here; the hermetic suite pins the local path.
       if (cancellation) await sql`update events set discord_event_id = 'discord-1'`;
       const original = await dispatch();
       const bot = botDouble();
@@ -317,6 +328,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
         idempotencyKey: original.idempotencyKey,
         action: cancellation ? "event.cancel" : "event.upsert",
       });
+      // Exhaust the still-early carrier, not the request's remaining five tries.
       const exhaustedCarrier = delivery(original, 6);
       await consume({ messages: [exhaustedCarrier] }, frozenDeps);
       expect(exhaustedCarrier.ack).toHaveBeenCalledOnce();
@@ -324,6 +336,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       expect(action).toHaveBeenCalledOnce();
       expect(await sql`select job_id from queue_jobs`).toEqual([]);
       expect(await sql`select job_id from queue_failed_jobs`).toHaveLength(1);
+      // A changed title/status must not change the original request's action or
+      // payload. A cancelled request can also outlive a later publication/close.
       await sql`update events set title = 'Newer title must not replace snapshot',
         status = ${control === "draft upsert" ? "draft" : "published"}`;
       await makeDue();
@@ -355,9 +369,10 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
       if (ended || control === "draft upsert") {
         expect(await events.needsSync(eventKey)).toBe(false);
         expect(await events.staleEventKeys()).toEqual([]);
-        expect(sent).toHaveLength(2);
+        expect(sent).toHaveLength(2); // no fresh past upsert after immutable replay
         expect(await sql`select job_id from queue_jobs`).toEqual([]);
       } else {
+        // The live published control still dispatches its newer revision.
         expect(sent).toHaveLength(3);
         expect(sent[2]!.idempotencyKey).not.toBe(original.idempotencyKey);
         await consume({ messages: [delivery(sent[2]!)] }, deps(bot));
@@ -387,6 +402,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
         failed: 0,
         deferred: 0,
       });
+      // Candidate selection is clock-free; reconciliation owns the exact due
+      // check (including injected scheduler clocks). NULL/capped requests have
+      // no automatic recovery eligibility at all.
       expect(await events.needsSync(eventKey)).toBe(blocked === "future deadline");
       expect(await events.staleEventKeys()).toEqual(
         blocked === "future deadline" ? [eventKey] : [],
@@ -401,6 +419,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
         requestAttempts: blocked === "six requests" ? 6 : 1,
       });
       if (blocked === "future deadline") {
+        // The scheduler's injected clock, not database now(), owns the exact
+        // due boundary. No rewrite of the durable deadline is needed to recover.
         expect(
           await reconcileEvents({
             events,

@@ -32,6 +32,8 @@ const baseEnv: Env = {
   SESSION_SECRET,
 };
 
+// In-memory Sql double for the throttle statements — same shape as
+// test/login-return.test.ts.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const head = strings[0] ?? "";
@@ -60,6 +62,7 @@ function isolated(mode: BotTokenMode) {
   return { store, env: raw as unknown as Env };
 }
 
+/** Capture the session rows issueSession writes, to prove member/moderator. */
 function captureIssuedSessions(store: SessionStore) {
   const created: { userId: string; member: boolean; moderator: boolean }[] = [];
   const origCreate = store.create.bind(store);
@@ -130,6 +133,7 @@ const sendJar = (j: Jar) =>
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
 
+/** Run the full ordinary-login round trip against one env double. */
 async function loginRoundTrip(env: Env) {
   const start = await app.request("/auth/discord", {}, env);
   expect(start.status).toBe(302);
@@ -179,6 +183,8 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
       const calls = mockDiscord();
       const { store, env } = isolated(mode);
       if (mode === "unset") {
+        // Fixture self-check: the double really carries no token binding,
+        // the way an unset Workers variable presents to the callback.
         expect("DISCORD_BOT_TOKEN" in (env as unknown as Record<string, unknown>)).toBe(false);
       }
       const created = captureIssuedSessions(store);
@@ -186,6 +192,9 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
       try {
         const { cb, jar } = await loginRoundTrip(env);
 
+        // Sign-in succeeds: never a 500, a real session is issued, and the
+        // landing is the join-failed recovery (not a failure or success
+        // notice) so the member hears why and gets the invite fallback.
         expect(cb.status).toBe(302);
         expect(cb.headers.get("location")).toBe("/?n=join_failed");
         expect(created).toEqual([{ userId: USER_ID, member: false, moderator: false }]);
@@ -202,6 +211,8 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
           calls.some((c) => c.url.includes("/members/") || c.authorization?.startsWith("Bot ")),
         ).toBe(false);
 
+        // The landing actually offers the invite fallback to this signed-in
+        // non-member, and nothing token-shaped appears in what they see.
         const landing = await app.request(
           "/?n=join_failed",
           { headers: { cookie: sendJar(jar) } },
@@ -219,6 +230,9 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
         logs.restore();
       }
 
+      // No token value, access token, or env-var presence probe in any log
+      // line the round trip produced (the expected bounded warn may name
+      // the failure, never the credential or the binding).
       const stream = logs.text();
       expect(stream).not.toContain(BOT_TOKEN_SENTINEL);
       expect(stream).not.toContain(ACCESS_TOKEN_SENTINEL);
@@ -234,6 +248,10 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
 
     const { cb } = await loginRoundTrip(env);
 
+    // The present-token path is untouched by the missing-token hardening:
+    // the bot adds the member, the moderator role is honored, and the
+    // landing is the joined notice. A fix that always fails closed (or that
+    // skips the bot calls when a token exists) breaks this control.
     expect(cb.status).toBe(302);
     expect(cb.headers.get("location")).toBe("/?n=joined");
     expect(created).toEqual([{ userId: USER_ID, member: true, moderator: true }]);

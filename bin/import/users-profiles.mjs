@@ -17,7 +17,7 @@ function avatarHash(id, avatar) {
     url.pathname,
   );
   if (!match || match[1] !== id) throw new Error("Invalid legacy avatar");
-  return match[2];
+  return match[2]; // Image query parameters are not part of the stored hash.
 }
 
 export function createImportClient(url) {
@@ -51,6 +51,7 @@ export function createImportClient(url) {
     debug: false,
     connection: { timezone: "UTC", client_encoding: "UTF8" },
     onnotice: () => {},
+    // URL/default port and empty password must never inherit PGPORT/PGPASSWORD.
     port: Number(parsed.port || 5432),
     password: () => decodeURIComponent(parsed.password),
   });
@@ -60,7 +61,10 @@ export function createImportClient(url) {
 // session, OAuth credential or moderator field is ever read from legacy.
 export async function importUsersProfiles(legacy, next, { dryRun = true } = {}) {
   return legacy.begin("isolation level repeatable read read only", async (source) => {
+    // The driver always decodes UTF8; a LATIN1 session corrupts non-ASCII
+    // names/bio/games on the wire. Re-pin caller-supplied clients before reads.
     await source`set local client_encoding = 'UTF8'`;
+    // Timestamp text must be unambiguous even with caller/server DateStyle overrides.
     await source`set local datestyle = 'ISO, YMD'`;
     const users = await source`
       select discord_id, coalesce(nullif(display_name, ''), username) as username,
@@ -73,6 +77,8 @@ export async function importUsersProfiles(legacy, next, { dryRun = true } = {}) 
       from profiles p left join users u on u.id = p.user_id order by p.id`;
 
     for (const row of [...users, ...profiles]) {
+      // Keep the Date serializer's finite-date boundary for Next's readers,
+      // but retain the original timestamp text for microsecond-exact binding.
       if (
         typeof row.discord_id !== "string" ||
         !/^\d{1,20}$/.test(row.discord_id) ||
@@ -92,6 +98,8 @@ export async function importUsersProfiles(legacy, next, { dryRun = true } = {}) 
     return next.begin(dryRun ? "read only" : "", async (target) => {
       await target`set local client_encoding = 'UTF8'`;
       await target`set local datestyle = 'ISO, YMD'`;
+      // Bind timestamp parameters as text first: the driver's timestamp
+      // serializer goes through Date and would discard historical microseconds.
       const counts = {
         users: { read: users.length, changed: 0, unchanged: 0, written: 0 },
         profiles: { read: profiles.length, changed: 0, unchanged: 0, written: 0 },
@@ -176,6 +184,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   let legacy;
   let next;
   try {
+    // Laravel timestamps are UTC wall times, independent of the client/server zone.
     legacy = createImportClient(env.LEGACY_DATABASE_URL);
     next = createImportClient(env.DATABASE_URL);
     const result = await importUsersProfiles(legacy, next, { dryRun: args[0] !== "--apply" });
@@ -183,6 +192,8 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     console.log(JSON.stringify({ table: "profiles", dryRun: result.dryRun, ...result.profiles }));
     return 0;
   } catch {
+    // Driver messages/details can include credentials, connection URLs and member
+    // contents. Print none of them, even on malformed URLs or constraint failures.
     console.error(
       "users-profiles: import failed; check connections, migrations and source data privately before retrying.",
     );

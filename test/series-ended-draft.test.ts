@@ -1,3 +1,10 @@
+// W15 series-child variant: legacy Integration/EndedDraftSeriesPublicationTest.
+// A1 (TOG-10813) proved ended-draft refusal for ordinary events in
+// test/event-mutation-invariants.test.ts; this suite proves the same
+// transitionEvent guard covers series parents and series children through the
+// identical path: publish of an ended-draft series parent refuses with the
+// exact legacy reason, never materialises or announces children, and
+// cancellation stays legal. Test-only: no src change expected.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
@@ -65,6 +72,7 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
     realPostgres = (await vi.importActual<{ default: typeof postgres }>("postgres")).default;
     vi.mocked(postgres).mockImplementation(realPostgres);
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 5 });
+    // The tracked producer's ledger/lock client must stay inside the owned schema and test-URL guard.
     vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}> = {}) => {
       const safe = testDatabaseUrl(raw);
       return realPostgres(safe.href, {
@@ -146,6 +154,7 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
       env,
     );
   }
+  /** An ended-draft weekly series parent with no children yet (index 1). */
   async function seedParent(over: Partial<typeof events.$inferInsert> = {}) {
     const [row] = await fixture.db
       .insert(events)
@@ -168,6 +177,7 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
       .returning();
     return row!;
   }
+  /** An ended-draft child of the given parent (index 2). */
   async function seedChild(
     parent: typeof events.$inferSelect,
     over: Partial<typeof events.$inferInsert> = {},
@@ -209,6 +219,8 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
       fields: { ends_at: ENDED },
       request_id: response.headers.get("x-request-id"),
     });
+    // No mutation, no announcement, no write-back: the parent stays a draft and
+    // the refused publish materialises no child rows of its own.
     expect(await state(parent.eventKey)).toEqual(before);
     expect(await childrenOf(parent.id)).toEqual([]);
     expect(sent).toEqual([]);
@@ -257,6 +269,7 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
       fields: { ends_at: ENDED },
       request_id: response.headers.get("x-request-id"),
     });
+    // Neither the child nor its parent moves, and nothing is announced.
     expect(await state(child.eventKey)).toEqual(beforeChild);
     expect(await state(parent.eventKey)).toEqual(beforeParent);
     expect(sent).toEqual([]);

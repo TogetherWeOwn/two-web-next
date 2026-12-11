@@ -29,6 +29,7 @@ export async function stopCompletedWorkers(workers, keep) {
 
 export async function cleanUpWorkers(workers, scratch, failed) {
   await Promise.all(workers.map(stopWorker));
+  // Redact output for all rollback attempts, including collisions retried without markers.
   if (failed) {
     for (const { name, log, suppressFailureLog } of workers) {
       if (!suppressFailureLog) process.stderr.write(`${name} Worker output:\n${tail(log)}\n`);
@@ -73,6 +74,7 @@ export async function withPublicVoiceBrowserWorkers({
     async () => {
       for (const start of [startOff, startEnabled]) {
         const worker = await start();
+        // Track allocation before readiness can fail.
         workers.push(worker);
         await waitForWorker(worker);
       }

@@ -1,3 +1,7 @@
+// Session gate, member-access-log boundary and failure handler for the profile
+// routes. Split out of src/profiles/routes.tsx; the posture they enforce is
+// recorded in that file's header. registerGate must run before any profile
+// route is registered: the middleware only covers routes added after it.
 import type { Next } from "hono";
 import { generateSignedCookie, getSignedCookie } from "hono/cookie";
 import { sessionStoreFor } from "../admin/guard";
@@ -30,10 +34,17 @@ export function profileError(error: Error, c: Ctx) {
     exception: error.constructor.name,
     request_id: safeRequestId(c.get("requestId")),
   });
+  // Writes have no read boundary: a classified outage gets the shared
+  // envelope here. Reads are replaced by the boundary either way.
   if (isDatabaseUnavailable(error)) return databaseUnavailable(c);
   return bufferedMemberText(c, "Member data is temporarily unavailable.", 503);
 }
 
+/** Write bypass: PATCH/POST /members/:user (single segment) enforce the body
+ * cap before any session work. The global gate skips only that exact write
+ * shape here; the write routes run the same gate explicitly after their body
+ * limiter. Deeper (/members/:user/extra), trailing-slash and bare /members/
+ * writes keep the global gate. Reads keep the global gate. */
 export function isProfileWriteRequest(c: Pick<Ctx, "req">): boolean {
   const method = c.req.method;
   if (method !== "PATCH" && method !== "POST") return false;
@@ -63,12 +74,20 @@ export function memberGate(deps: ProfileDeps) {
       if (!sessions) throw new Error("no session store");
       const tokenHash = await hashToken(token);
       let row = await sessions.get(tokenHash);
+      // Mid-session role recheck before the member decision
+      // (src/session-role-refresh.ts): refreshed bits authorize below, and
+      // a row that stopped being live during the refresh reads as guest.
       if (row)
         row = await refreshSessionRoles(sessions, tokenHash, row, roleRecheckConfigFor(c.env));
       if (row) {
         if (row.member && c.req.method === "GET") {
+          // get() also admits short predecessor grace; only a current bearer
+          // has a status key and can rotate. Grace reads never mint or refresh.
           const statusKey = await sessions.statusHash(tokenHash);
           if (statusKey) {
+            // Every authenticated page view mints a fresh bearer, mirroring
+            // readSession: the old row is deleted and the predecessor stays
+            // grace-valid for 10s so the member's other tab keeps working.
             const replacement = newSessionToken();
             const replacementHash = await hashToken(replacement);
             const rotated = await sessions.rotate(tokenHash, {
@@ -81,11 +100,17 @@ export function memberGate(deps: ProfileDeps) {
               expiresAt,
             });
             if (!rotated) {
+              // Rotation lost a race (revoked/rotated/expired between the
+              // reads): re-read once, mirroring readSession's lost-race
+              // fallback. A grace-valid bearer serves without rotation or
+              // cookies (a thrown re-read fails closed below); revoked/expired
+              // still bounces.
               const graceRow = await sessions.get(tokenHash);
               if (!graceRow) return bounceToLogin(c);
               row = graceRow;
             } else {
               const attachStatus = await prepareAuthStatus(c, sessions, replacementHash, statusKey);
+              // Sign before the route's read deadline; attach only after revalidating below.
               const sessionCookie = await generateSignedCookie(
                 SESSION_COOKIE,
                 replacement,
@@ -115,18 +140,25 @@ export function memberGate(deps: ProfileDeps) {
         };
       }
     } catch (err) {
+      // Bounded like every other session-failure log: class name only — driver
+      // messages can carry DSN fragments (TOG-10355).
       console.error("profiles could not resolve the session; refusing.", {
         exception: err instanceof Error ? err.constructor.name : "unknown",
       });
+      // Same private cache policy as every other response from this slice.
       c.res = await databaseUnavailable(c);
       c.header("cache-control", "private, no-store");
       return c.res;
     }
+    // A cookie whose row is gone (revoked/expired/rotated) is a guest — same
+    // intended-page bounce so the round trip lands them back here.
     if (!viewer) return bounceToLogin(c);
     if (!viewer.member) return forbidden(c);
     c.set("viewerId", viewer.id);
     c.set("viewer", viewer);
     await next();
+    // Another tab may rotate the fresh bearer while the route is rendering.
+    // Never let a slower response restore a token that is no longer live.
     if (rotatedSession) {
       try {
         if (
@@ -161,6 +193,10 @@ export function registerGate(app: ProfileApp, deps: ProfileDeps, { sinkFor }: Pr
   app.get("/members", (c) => c.notFound());
   app.get("/members/", (c) => c.notFound());
 
+  // Scoped to this slice's paths: the app is mounted at "/", so a "*" here
+  // would gate every route in the worker. Profile writes bypass the global
+  // gate so their body cap runs first; registerWriteRoutes runs this same
+  // gate explicitly after its limiter.
   for (const path of ["/profile", "/members/*"]) {
     app.use(path, async (c, next) => {
       if (isProfileWriteRequest(c)) return next();
@@ -184,6 +220,7 @@ export function registerGate(app: ProfileApp, deps: ProfileDeps, { sinkFor }: Pr
         next,
         databaseUnavailable,
       );
+      // Refused contents must leave the one-shot confirmation pending.
       if (c.res.status === 200) await takeJoinResult(c);
     });
   }

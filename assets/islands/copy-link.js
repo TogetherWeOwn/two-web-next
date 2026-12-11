@@ -1,3 +1,4 @@
+// SSR leaves a selectable URL. Reveal copying only when the control and status exist.
 (() => {
   const q = (s) => document.querySelector(s);
   let link = q("[data-copy-link]");
@@ -6,9 +7,11 @@
   const feed = link.getAttribute("data-copy-feed") != null;
   link.hidden = false;
   const manual = "Select the feed URL and copy it manually in your calendar app.";
+  // Unsettled clipboard promises get truthful feedback at 5 s; the feedback contract caps this at 10 s.
   const feedbackDeadlineMs = 5000;
   const resetMs = 4000;
   let timer;
+  // Monotonic attempt token: only the newest click may touch the toast or timer.
   let latest = 0;
 
   function fallback(text) {
@@ -42,6 +45,7 @@
 
   async function copy() {
     const mine = ++latest;
+    // Drop the previous owner's feedback even if this attempt remains pending.
     clearTimeout(timer);
     toast.textContent = "";
     const text = link.getAttribute("data-copy-link");
@@ -66,6 +70,7 @@
           await navigator.clipboard.writeText(text);
           copied = true;
         } catch {
+          // A newer click or an expired deadline owns feedback; never fall back for it.
           if (!owns()) return;
           copied = !feed && fallback(text);
         }
@@ -90,6 +95,8 @@
     }, resetMs);
   }
 
+  // Event controls stay links: plain activation copies, modified clicks and
+  // keys keep native navigation. Feed controls use native button activation.
   function onClick(event) {
     if (
       event.defaultPrevented ||
@@ -118,7 +125,14 @@
     void copy();
   }
   link.addEventListener("click", onClick);
+  // Native buttons already synthesize one click for Enter/Space.
   if (!feed) link.addEventListener("keydown", onKey);
+  // Calendar fragment swaps replace the feed button node: rebind the newest
+  // node when it changes so the copy action follows the committed scope.
+  // Pages without swaps (event, past archive) and hosts without observers
+  // keep the single binding above. Only the calendar feed button swaps, so
+  // only click rebinds: putting the event link in a swapped zone must also
+  // rebind keydown (Space) there.
   if (window.MutationObserver) {
     new MutationObserver(() => {
       const now = q("[data-copy-link]");

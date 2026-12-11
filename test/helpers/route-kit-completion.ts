@@ -20,6 +20,7 @@ type Obligation = {
 type Evidence = {
   expected: Context;
   execution: Context;
+  // Candidates are independently derived from reviewed inventory, not from the manifest.
   candidates: { claim: string; row: number; id: string; branch: string }[];
   obligations: Obligation[];
   cases: { selector: string; obligation: string; branch: string; status: string }[];
@@ -72,6 +73,7 @@ function assertCaseEvidence(claim: string, row: number, evidence?: Evidence) {
   }
 }
 
+// Empty declarations mean no completion is claimed, not that any route is complete.
 export function assertCompletionDeclarations(
   root: string,
   rows: Row[],
@@ -110,5 +112,6 @@ export function assertCompletionDeclarations(
   };
   select(value.apiSlices, apiSlices, "slice");
   select(value.sources, sources, "source");
+  // Retirement additionally needs independent zero-registration and dependency scans.
   if (value.api10) throw new Error("Completion requires audited case-level evidence");
 }

@@ -122,6 +122,8 @@ let { model }: { model: EventGoneModel } = $props();
   .record-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
   .record-head h2 { margin: 0; font-size: var(--text-title); font-weight: var(--font-weight-semibold); line-height: var(--leading-title); }
   .record p { margin: var(--space-inset-tight) 0; font-size: var(--text-small); color: var(--color-t2); }
+  /* Keep the full-width ghost pill in the cancelled view's stylesheet.
+     The outline uses the Ember control line (3:1 on the record and on hover). */
   .next-date-link {
     display: inline-flex;
     vertical-align: middle;
@@ -159,6 +161,7 @@ let { model }: { model: EventGoneModel } = $props();
   .event-facts dl > div + div { border-top: 1px solid var(--color-hair1); }
   .event-facts dt { color: var(--color-t3); font: var(--text-label) / var(--leading-label) var(--font-data); letter-spacing: var(--tracking-label); text-transform: uppercase; }
   .event-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: right; }
+  /* Kit breakpoint.compact-max, layout.rail.seat, and layout.sticky-offset. */
   @media (min-width: 821px) {
     .event-layout { grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "head rail" "recovery rail"; column-gap: var(--space-9); align-items: start; }
     .event-rail { position: sticky; top: 92px; }

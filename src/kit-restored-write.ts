@@ -2,6 +2,9 @@ import { parseSigned } from "hono/utils/cookie";
 import { safeNext } from "./join/service";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 
+// A browser fetch can request a full HTML page but discard its shell. Islands
+// must mark those reads explicitly: Fetch Metadata also distinguishes them from
+// navigations when present, but older clients may omit it. Accept is not proof.
 export function isKitNoticeDocument(request: Request, isDataRequest = false): boolean {
   if (request.method !== "GET" || isDataRequest) return false;
   const headers = request.headers;
@@ -21,6 +24,9 @@ export function isKitNoticeDocument(request: Request, isDataRequest = false): bo
   return !/^\/auth(?:\/|$)/.test(path) && !/\/__data\.json$/.test(path);
 }
 
+// Separate from the session bridge: public documents need only a signature
+// check, never a session-store read. Expose a boolean, not the signed destination,
+// through root layout data. Pending/tampered/unsafe values remain invisible.
 export async function readKitRestoredWrite(
   request: Request,
   sessionSecret: string | undefined,

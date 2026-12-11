@@ -45,6 +45,8 @@ const textareaBody = (html: string, name: string): string => {
     new RegExp(`<textarea\\b[^>]*\\bname="${name}"[^>]*>([\\s\\S]*?)<\\/textarea>`),
   );
   expect(match, `${name} textarea renders`).not.toBeNull();
+  // Group 1 always participates when the match succeeds; the ?? only
+  // satisfies noUncheckedIndexedAccess, it never masks a missing textarea.
   return match?.[1] ?? "";
 };
 

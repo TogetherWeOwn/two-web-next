@@ -11,6 +11,7 @@ import {
 import CalendarCard from "./CalendarCard.svelte";
 import type { CalendarPastDrawerProps } from "./calendar-list";
 
+// Search forces the preview open, so only a manual preview offers Hide.
 let { state, past, showPast, member, inviteUrl, loginReturnTo }: CalendarPastDrawerProps = $props();
 </script>
 

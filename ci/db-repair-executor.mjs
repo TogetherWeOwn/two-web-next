@@ -161,6 +161,7 @@ export async function runExecutorAuthority(operation, env, connect = migrationCl
       closeFailed = true;
     }
   }
+  // Only reached when begin() acknowledged the checked transaction.
   if (closeFailed) {
     throw new ExecutorCloseError("Executor connection cleanup failed after acknowledgement.");
   }
@@ -173,6 +174,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch (error) {
     process.exitCode = 1;
     if (error instanceof ExecutorCloseError) {
+      // Use statuses outside Node's runtime exit codes.
       process.exitCode = operation.endsWith("provision") ? 20 : 21;
     }
   }

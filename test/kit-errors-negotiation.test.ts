@@ -1,3 +1,7 @@
+// Negotiation edges of the Kit error boundary (src/kit-errors.ts):
+// quality/specificity/order tie-breaks, malformed q values, data-suffix and
+// trailing-slash normalization, write-method machine contracts, and feed
+// paths. Pure function pins: no network, no database, no clock.
 import { describe, expect, it } from "vitest";
 import { isFeedPath, negotiateKitError } from "../src/kit-errors";
 
@@ -13,7 +17,9 @@ describe("negotiateKitError quality and specificity", () => {
     expect(negotiateKitError(req("/gone", accept("text/html;q=0.9, application/json;q=0.5")))).toBe(
       "html",
     );
+    // Quality beats specificity across keys: q=1 range outranks q=0.5 exact.
     expect(negotiateKitError(req("/gone", accept("text/html;q=0.5, application/*")))).toBe("json");
+    // Exact beats range beats star on a quality tie.
     expect(negotiateKitError(req("/gone", accept("text/*, application/json")))).toBe("json");
     expect(negotiateKitError(req("/gone", accept("text/html, application/*")))).toBe("html");
     expect(negotiateKitError(req("/gone", accept("*/*")))).toBe("html");
@@ -75,6 +81,7 @@ describe("negotiateKitError machine contracts", () => {
         req("/events/01ARZ3NDEKTSV4RRFFQ69G5FAV/rsvp", { method: "DELETE", ...html }),
       ),
     ).toBe("json");
+    // Unknown event write paths still negotiate instead of forcing JSON.
     expect(
       negotiateKitError(
         req("/events/01ARZ3NDEKTSV4RRFFQ69G5FAV/rename", { method: "POST", ...html }),

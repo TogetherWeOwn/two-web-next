@@ -42,6 +42,7 @@ const env = {
   DISCORD_INVITE_URL: PARTIAL_INVITE,
   ADMIN_DB: db,
   DISCORD_EVENTS: discord,
+  // Synthetic sentinels must never appear in a rendered failure notice.
   DISCORD_BOT_TOKEN: "fixture-provider-secret-not-for-output",
 } as unknown as Env;
 const app = new Hono<{ Bindings: Env }>();
@@ -241,6 +242,7 @@ describe("partial-source calendar rendering", () => {
       env,
     );
     const nextHtml = await next.text();
+    // Anonymous fragments remain public, but occupy a separate shared key.
     expect(next.headers.get("cache-control")).toBe("public, max-age=60");
     expect(next.headers.get("set-cookie")).toBeNull();
     expect(nextHtml).toContain("Local chess night 2");

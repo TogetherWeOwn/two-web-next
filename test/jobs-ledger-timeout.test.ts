@@ -4,6 +4,15 @@ import { SYNC_EVENT } from "../src/jobs/constants";
 import { consume } from "../src/jobs/consumer";
 import type { BotClient, EventStore, QueueLedger, UniqueLock } from "../src/jobs/types";
 
+// Regression matrix for the independently-bounded ledger transitions in
+// src/jobs/consumer.ts (released / failed / dequeued share the LEDGER_TIMEOUT_MS
+// posture with reserved, but test/jobs.test.ts only hangs reserved()). Each case
+// hangs exactly one transition for the first carrier with a never-settling
+// deferred promise, proves the serial batch still reaches its disposition after
+// the existing timeout, and proves the late settlement creates no second
+// disposition and no unhandled rejection. Definitive failSync outcomes are
+// deliberately excluded (separate owners).
+
 const payload = {
   eventKey: "e1",
   name: "n",
@@ -108,6 +117,8 @@ function expectSanitizedTimeoutWarn(warn: ReturnType<typeof vi.spyOn>, what: str
   const calls = ledgerWarns(warn, what);
   expect(calls.length).toBeGreaterThanOrEqual(1);
   for (const c of calls) {
+    // Class-only diagnostic: the timeout is classified as "Error", never the
+    // raw message (which can carry bound values or secrets on real failures).
     expect(c[1]).toEqual({ exception: "Error" });
     expect(JSON.stringify(c)).not.toContain("timed out");
   }
@@ -150,12 +161,14 @@ describe("queue ledger timeout guards (released / failed / dequeued)", () => {
       const p = consume({ messages: [m1, m2] }, { bot, events: store(), lock: memLock(), ledger });
       await vi.advanceTimersByTimeAsync(5000);
       await p;
+      // First carrier retried with the admitted delay; the batch continued.
       expect(m1.retried).toBe(42);
       expect(m1.acked).toBe(false);
       expect(m2.retried).toBe(42);
       expect(m2.acked).toBe(false);
       expect(releasedFor).toEqual(["j1"]);
       expectSanitizedTimeoutWarn(warn, "released");
+      // Late resolve creates no second disposition and no extra warning.
       const ledgerWarnsBefore = ledgerWarns(warn, "released").length;
       resolveGate();
       await vi.advanceTimersByTimeAsync(0);
@@ -164,6 +177,7 @@ describe("queue ledger timeout guards (released / failed / dequeued)", () => {
       expect(m1.acked).toBe(false);
       expect(ledgerWarns(warn, "released").length).toBe(ledgerWarnsBefore);
     } finally {
+      // Gate is always settled above before timers are restored.
       warn.mockRestore();
       vi.useRealTimers();
     }
@@ -211,6 +225,8 @@ describe("queue ledger timeout guards (released / failed / dequeued)", () => {
       expect(m1.acked).toBe(false);
       expect(m2.retried).toBe("now");
       expectSanitizedTimeoutWarn(warn, "released");
+      // Late rejection is caught by the bounded wrapper (second sanitized
+      // warn), never a second retry and never an unhandled rejection.
       rejectGate(new Error("late boom"));
       await vi.advanceTimersByTimeAsync(0);
       expect(m1Retries).toBe(1);

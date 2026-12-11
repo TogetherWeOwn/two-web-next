@@ -45,6 +45,8 @@ describe("unpublish route registration", () => {
     );
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.some((r) => isThrottleMiddleware(r.handler))).toBe(true);
+    // Sibling sanity: the delete action this route sits alongside is
+    // registered the same way today, so the pin above names a real pattern.
     const sibling = app.routes.filter(
       (r) => r.method === "POST" && r.path === "/featured/:id/delete",
     );

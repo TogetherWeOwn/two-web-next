@@ -48,6 +48,7 @@ async function openFixture(
     } else if (new URL(request.url()).pathname === "/islands/admin-event-editor.js") {
       await route.fulfill({ contentType: "text/javascript", body: editor });
     } else {
+      // Fonts and approved image URLs never leave the intercepted fixture context.
       await route.fulfill({ status: 404, body: "" });
     }
   });

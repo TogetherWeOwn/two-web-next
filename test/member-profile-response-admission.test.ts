@@ -27,6 +27,8 @@ const ack = () => ({
 });
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+// Only the DOM surface used by the shipped binder. Network and reset timers
+// are explicitly completed by each test; no browser, clock or live DB needed.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;
@@ -53,6 +55,7 @@ class Element {
   }
   set defaultValue(next: string) {
     this.initial = next;
+    // Like a browser, a field the member has not edited follows its default.
     if (!this.dirty) this.raw = next;
   }
   get textContent(): string {
@@ -273,6 +276,7 @@ describe("member-profile response admission", () => {
     expect(failed?.getAttribute("role")).toBe("alert");
     expect(failed?.textContent).toContain("Could not save");
     expect(f.document.activeElement).toBe(failed);
+    // Retry stays usable after the settled failure.
     f.form.dispatch("submit");
     expect(f.fetch).toHaveBeenCalledTimes(2);
     f.requests[1]!.resolve(ack());
@@ -344,8 +348,10 @@ describe("member-profile response admission", () => {
     expect(alert).not.toBeNull();
     const items = alert!.querySelectorAll("li").map((li) => li.textContent);
     expect(items).toHaveLength(2);
+    // Bounded: no single rendered error blows up the DOM.
     for (const text of items) expect([...text].length).toBeLessThanOrEqual(500);
     expect(items[0]).toBe("x".repeat(500));
+    // Literal: markup is text, never an element.
     expect(items[1]).toBe(html);
     expect(alert!.querySelector("img")).toBeNull();
     expect(f.form.elements.bio!.value).toBe("Keep this draft");

@@ -53,6 +53,7 @@ function persistedCard(
   };
 }
 
+/** Allowlist the calendar body inputs; never give the component DB rows or viewer credentials. */
 export function projectEventsCalendar(data: KitEventsLoadData) {
   const { state, zone, now } = data;
   const { weeks, showPast, hasVisibleResults, outOfRange, pageUnreadable, searchMiss, monthEmpty } =

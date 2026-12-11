@@ -1,3 +1,9 @@
+// Builder-owned: exception-class hardening for the X3 fallback warns.
+// The throttle and moderator classifiers are name-derived (sibling
+// queueExceptionClass precedent); these pin the two bounds that keep a
+// hostile error name out of log shape: line breaks collapse to "_" and the
+// value is capped at 100 chars, with empty falling back to "unknown".
+// Hermetic: throwing store double + stubbed fetch, no database, no network.
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recomputeModerator } from "../src/roles";

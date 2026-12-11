@@ -20,6 +20,8 @@ export async function discordFixtureResponse(request: Request): Promise<Response
     return Response.json({ access_token: "e2e-member-token" });
   }
   if (request.method === "GET" && url.pathname === "/api/v10/users/@me") {
+    // fetchUser rejects a missing global_name (TOG-206 hardening); mirror
+    // the auth-worker fixture shape exactly.
     return Response.json({
       id: "900000000000001398",
       username: "E2E Discord Member",
@@ -31,10 +33,16 @@ export async function discordFixtureResponse(request: Request): Promise<Response
     request.method === "GET" &&
     url.pathname === "/api/v10/guilds/326474832151838730/widget.json"
   ) {
+    // Join-preview health probe: the /join leaf reads the verdict without
+    // awaiting it, so the click-to-load link renders on a cold isolate and
+    // the background re-probe must not count as forbidden upstream traffic.
     return Response.json({ id: "326474832151838730" });
   }
   if (url.pathname === "/api/v10/guilds/326474832151838730/members/900000000000001398") {
     if (request.method === "PUT") {
+      // The blocked-join marker token is refused like a real bot refusal
+      // (banned user / missing permission): the callback must degrade to
+      // the blocked recovery page instead of signing in.
       let blocked = false;
       try {
         const body = (await request.clone().json()) as { access_token?: unknown };

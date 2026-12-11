@@ -20,6 +20,7 @@ export const LOCAL_FIXTURE_TITLE_PREFIXES = Object.freeze([
 ]);
 export const LOCAL_SWEEP_STATUSES = Object.freeze(["published", "draft"]);
 
+/** True when a title belongs to the local browser fixtures (never the seeded event). */
 export function isLocalFixtureTitle(title) {
   return LOCAL_FIXTURE_TITLE_PREFIXES.some((prefix) => title.startsWith(prefix));
 }

@@ -39,6 +39,7 @@ const env: Env = {
 const MOD = { userId: "100000000000000111", username: "mod", moderator: true };
 const MEMBER = { userId: "100000000000000222", username: "pleb", moderator: false };
 
+/** Mint a bearer cookie for a session row seeded directly in the store. */
 async function cookieFor(
   store: SessionStore,
   row: { userId: string; username: string; moderator: boolean },
@@ -62,6 +63,7 @@ async function cookieFor(
   return serialized.split(";")[0]!;
 }
 
+/** A bearer with a valid signature but no live row: an expired guest. */
 async function expiredCookie(): Promise<string> {
   const serialized = await serializeSigned(
     "__Host-two_session",
@@ -88,8 +90,21 @@ function failingStore(): SessionStore {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Admin panel: the guard-behind GET surface (dashboard, list, form, detail
+// and legacy-alias reads). The moderator bit arrives via the seeded session
+// row; the pure allowlist behind it (parseModeratorRoleIds/isModerator) is
+// pinned by fast-check in request-validation.property.test.ts.
+// ---------------------------------------------------------------------------
+
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
+// GET routes behind adminGuard whose authorization the matrix pins: guest
+// bounces, member 403s, expired bounces. The queue preview route is absent
+// here on purpose: its operator admission runs before the guard and refuses
+// every role without staging settings (pinned separately below). POSTs are
+// covered by the guest-write rows below; the write envelope (throttle, body
+// limit, origin check) has its own suites.
 const ADMIN_GET_ROUTES = [
   "/",
   "/events",
@@ -229,6 +244,10 @@ describe("tier-0 admin guard matrix", () => {
     expect(res.status).toBe(303);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Session-gated event routes: JSON collection, RSVP verbs, moderator writes.
+// ---------------------------------------------------------------------------
 
 const memberSession = (moderator: boolean, member = true): Session => ({
   id: "100000000000000222",
@@ -398,6 +417,10 @@ describe("tier-0 event session-gate matrix", () => {
     expect(res.status).toBe(503);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Auth-status probe: the tab-sync liveness cookie.
+// ---------------------------------------------------------------------------
 
 function statusApp(store: SessionStore) {
   const app = new Hono<{ Bindings: Env }>();

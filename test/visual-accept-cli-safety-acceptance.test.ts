@@ -1,3 +1,46 @@
+// Offline acceptance: visual-accept CLI safety for both suites.
+//
+// Owned by the acceptance card; the builder builds on this branch and never
+// edits this file. Corrections return to the acceptance card.
+//
+// Contract for ci/visual-accept.mjs (tool "visual-accept") and
+// ci/kit-visual-accept.mjs (tool "kit-visual-accept"):
+// - Valid invocation: node <script> [--dry-run] [--format json] <artifact-dir>
+//   Flags may appear before or after the positional, in any order. Only
+//   --dry-run and --format json are valid. --format requires the value "json";
+//   a missing value or any other value is UNKNOWN_FLAG. Single-dash,
+//   misspelled, or unknown --flags are UNKNOWN_FLAG. Zero positionals is
+//   MISSING_ARG. More than one positional is EXTRA_ARGS. A missing path or a
+//   file where a directory belongs is ARTIFACT_NOT_FOUND. Flag validation runs
+//   before positional checks, which run before artifact reads, which run before
+//   any baseline write.
+// - Human usage errors (exit 2): stdout empty, stderr carries a usage line plus
+//   code=<CODE> and next_action=<concrete hint>. Human refusals (exit 1:
+//   COLLISION, STALE_COPY_CONFLICT) carry code + next_action on stderr and name
+//   the destination. Success (exit 0, code OK) keeps the compatible "accepted"
+//   line. Empty artifacts stay exit 1 with code NO_CANDIDATES and write nothing.
+// - --dry-run is read-only: it prints the full plan (destinations, sources,
+//   skipped-with-reason, collision verdict), writes nothing (directory snapshot
+//   identical, destination directory never created), and exits as the real run
+//   would (0 accept, 1 refuse/no-op). Two identical dry runs print byte-identical
+//   output.
+// - --format json replaces human output: stdout is a single versioned JSON
+//   verdict { version: 1, tool, mode: "accept" | "dry-run", ok, code,
+//   next_action, destinations: number, sources: number } plus a dry-run plan
+//   { destinations: string[], skipped: { item: string, reason: string }[],
+//   verdict: string } when mode is dry-run. stderr stays empty. Human output is
+//   unchanged when --format is absent.
+// - Stable codes: UNKNOWN_FLAG, EXTRA_ARGS, MISSING_ARG, ARTIFACT_NOT_FOUND,
+//   COLLISION, STALE_COPY_CONFLICT, OK, NO_CANDIDATES. next_action is non-empty
+//   prose naming the fix (artifact path, flag spelling, or reviewed actual).
+// - No output (human or JSON, stdout or stderr) prints absolute checkout paths,
+//   artifact file bytes, or raw stacks. Diagnostics name destinations by
+//   filename only.
+//
+// Offline only: synthetic text "png" bytes in temp dirs, PATH-only env, no
+// network, no database, no staging. Every spawn targets a scratch workspace as
+// cwd so the relative e2e destination stays inside scratch.
+
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -295,6 +338,7 @@ for (const suite of SUITES) {
     });
 
     it("rejects extra positionals and checks flags before positionals, reads, and collisions", () => {
+      // Extra positional with otherwise valid flags.
       {
         const { workspace, artifact } = makeRoot("cli-extra-");
         const validBytes = writeValidArtifact(suite, artifact, "EXTRA");
@@ -304,6 +348,7 @@ for (const suite of SUITES) {
         expectNoLeaks(result.stderr, workspace, [validBytes], `${suite.tool} extra positional`);
         expect(snapshotWorkspace(workspace), "extra positional writes nothing").toEqual(before);
       }
+      // Unknown flag wins over a missing positional.
       {
         const { workspace } = makeRoot("cli-order-missing-");
         const before = snapshotWorkspace(workspace);
@@ -318,6 +363,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Unknown flag wins over a missing directory read.
       {
         const { workspace } = makeRoot("cli-order-nodir-");
         const missing = join(workspace, "does-not-exist");
@@ -333,6 +379,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Unknown flag wins over a collision verdict.
       {
         const { workspace, artifact } = makeRoot("cli-order-collision-");
         const { bytesA, bytesB } = writeCollidingArtifact(suite, artifact, "ORDER");
@@ -354,6 +401,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Unknown flag wins over extra-positional detection.
       {
         const { workspace, artifact } = makeRoot("cli-order-extra-");
         writeValidArtifact(suite, artifact, "ORDER-EXTRA");
@@ -389,6 +437,7 @@ for (const suite of SUITES) {
       expectHumanUsageError(result, workspace, "ARTIFACT_NOT_FOUND", `${suite.tool} missing dir`);
       expect(snapshotWorkspace(workspace), "missing dir writes nothing").toEqual(before);
 
+      // A file where a directory belongs is the same refusal.
       const { workspace: workspace2 } = makeRoot("cli-file-as-dir-");
       const filePath = join(workspace2, "not-a-dir.txt");
       writeBytes(filePath, "i-am-a-file");
@@ -508,6 +557,7 @@ for (const suite of SUITES) {
       );
       writeBytes(join(artifact, suite.otherSnapshotsRel, "past-desktop.png"), otherBaselineBytes);
       if (suite.parityActualsRel) {
+        // Kit owns both visual and parity actuals; parity is own-suite here.
         writeBytes(
           join(artifact, suite.parityActualsRel, "past", "parity-actual.png"),
           "PARITY-OWN-BYTES-2F3A",
@@ -571,6 +621,7 @@ for (const suite of SUITES) {
       for (const order of orders) {
         const { workspace, artifact } = makeRoot("cli-dryrun-");
         const validBytes = writeValidArtifact(suite, artifact, `DRYRUN-${order.join("-")}`);
+        // A stale copy superseded by the actual exercises skipped-with-reason.
         writeBytes(join(artifact, suite.snapshotsRel, "home.png"), "STALE-HOME-BYTES-3E4F");
         const before = snapshotWorkspace(workspace);
         const destDir = join(workspace, suite.destRel);
@@ -598,6 +649,7 @@ for (const suite of SUITES) {
     });
 
     it("--dry-run reports collisions and empty artifacts without writing (exit 1)", () => {
+      // Colliding plan: would-refuse verdict, names the destination.
       {
         const { workspace, artifact } = makeRoot("cli-dryrun-collision-");
         const { bytesA, bytesB } = writeCollidingArtifact(suite, artifact, "DRYRUN");
@@ -621,6 +673,7 @@ for (const suite of SUITES) {
           `${suite.tool} dry-run collision writes nothing`,
         ).toEqual(before);
       }
+      // Empty plan: no-op verdict, writes nothing.
       {
         const { workspace, artifact } = makeRoot("cli-dryrun-empty-");
         const before = snapshotWorkspace(workspace);
@@ -659,12 +712,14 @@ for (const suite of SUITES) {
         expect(result.stdout, `${context}: names the destination`).toMatch(/home\.png/);
         expect(result.stdout, `${context}: no workspace leak`).not.toContain(workspace);
         expect(result.stdout, `${context}: no file-bytes leak`).not.toContain(validBytes);
+        // --format changes output only: the baseline is still written.
         const destDir = join(workspace, suite.destRel);
         expect(readFileSync(join(destDir, "home.png"), "utf8")).toBe(validBytes);
       }
     });
 
     it("--format json pins error verdicts (collision exit 1, unknown exit 2, empty exit 1)", () => {
+      // Collision as JSON: exit 1, code COLLISION, counts present, writes nothing.
       {
         const { workspace, artifact } = makeRoot("cli-json-collision-");
         const { bytesA, bytesB } = writeCollidingArtifact(suite, artifact, "JSON");
@@ -687,6 +742,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Unknown flag as JSON: exit 2, code UNKNOWN_FLAG, writes nothing.
       {
         const { workspace, artifact } = makeRoot("cli-json-unknown-");
         const validBytes = writeValidArtifact(suite, artifact, "JSON-UNKNOWN");
@@ -705,6 +761,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Empty artifact as JSON: exit 1, code NO_CANDIDATES, zero counts.
       {
         const { workspace, artifact } = makeRoot("cli-json-empty-");
         const before = snapshotWorkspace(workspace);
@@ -722,6 +779,7 @@ for (const suite of SUITES) {
           before,
         );
       }
+      // Missing directory as JSON: exit 2, code ARTIFACT_NOT_FOUND.
       {
         const { workspace } = makeRoot("cli-json-missing-");
         const missing = join(workspace, "does-not-exist");
@@ -782,6 +840,7 @@ for (const suite of SUITES) {
     });
 
     it("never prints absolute paths, file bytes, or stacks (success and refusal)", () => {
+      // Success output is clean.
       {
         const { workspace, artifact } = makeRoot("cli-leak-ok-");
         const validBytes = writeValidArtifact(suite, artifact, "LEAK-OK");
@@ -794,6 +853,7 @@ for (const suite of SUITES) {
           `${suite.tool} success output`,
         );
       }
+      // Collision output names the dest by filename only.
       {
         const { workspace, artifact } = makeRoot("cli-leak-collision-");
         const { bytesA, bytesB } = writeCollidingArtifact(suite, artifact, "LEAK");

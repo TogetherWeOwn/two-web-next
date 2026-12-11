@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { hashToken, type Sql } from "../src/sessions";
 import { verifyCaptureSession } from "./helpers/ember-capture-session";
 
+// A different canonical TTL detects a copied two-hour literal in the verifier.
 vi.mock("../src/sessions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/sessions")>()),
   SESSION_TTL_SECONDS: 37,

@@ -1,3 +1,20 @@
+// Independent acceptance, fixture-only: node --test ci/patch-coverage-acceptance.test.mjs
+// A2.1 hunk numbering; A2.2 evidence admission; A2.3 unchanged coverage policy;
+// A2.4 JSON/errors/bounds; A2.5 help and hermetic selftest.
+//
+// JSON v1 contract (additive --json, stdout is one object, no annotations):
+// schema_version: 1; floor: 80; total/hit/pct: existing score semantics;
+// added/missed/skipped: sorted repo-relative "file:line" IDs (numeric line order);
+// verdict: PASS | WARN | FAIL | ERROR; error_code: null or a fixed code;
+// next_action: none | add_tests | fix_coverage_report | generate_coverage |
+//              fix_arguments | check_base.
+// ERROR uses null counts and empty line arrays, never a successful-looking 100%.
+// Codes: invalid_coverage, missing_report, invalid_arguments, git_failed.
+// Human errors name the same code, retain ::error::, never echo report data/stacks.
+// WARN keeps ::warning:: and exit 0; strict low coverage exits 1.
+// These are the test-author-owned expectations, not values derived from the scorer.
+// Builder: consume this file unchanged, register this command in the existing CI
+// check, and update docs/quality-gates.md. Do not merge the intentionally RED branch.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -36,6 +53,10 @@ const env = {
   GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
 };
 
+// Boundary instrumentation only: real filesystem, real git, real shipped CLI.
+// No credentials are inherited. All network and non-read-only child commands are
+// denied; audit counts survive failures. No timers/retries or fixture writes are
+// allowed by the subject. A synchronous subprocess has a 5s/64KiB hard stop.
 const guard = String.raw`
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -126,6 +147,7 @@ function fixture(t, { before = {}, after = {}, report = {} } = {}) {
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "coverage-acceptance-"),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  // Copy the CLI's local module tree so extracting a helper does not break the harness.
   cpSync(join(repo, "ci"), join(root, "ci"), { recursive: true });
   writeFileSync(join(root, "boundary-guard.mjs"), guard);
   const put = (name, value) => {
@@ -312,6 +334,8 @@ test("A2.1 CONTROL: ordinary headers and mixed changes keep new-side numbers", (
   assert.deepEqual([...parseDiff(diff).get("src/ordinary.ts")], [3, 4]);
 });
 
+// A2.1: stripping +++/--- in a hunk loses increment statements and shifts the
+// replacement line after a removed decrement. Hand-calculated new-side IDs.
 for (const [name, body, expected] of [
   ["increment addition is not a file header", "@@ -0,0 +1 @@\n+++counter;", [1]],
   ["removed decrement consumes no new-side line", "@@ -1 +1 @@\n---counter;\n+work();", [1]],
@@ -422,6 +446,8 @@ test("A2.1/A2.4 CLI: multi-hunk/file IDs are stable, numerically sorted, and inc
   assert.equal(f.run(["--json"]).stdout, first.stdout, "identical reruns must be byte-identical");
 });
 
+// A2.2: every malformed fixture retains one valid covered statement, wherever
+// possible. Rejecting only wholly-bad reports would silently erase bad records.
 const invalidReports = [
   ["null report", () => null],
   ["array report", () => []],

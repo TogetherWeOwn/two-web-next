@@ -1,3 +1,8 @@
+// Hot-zone HTML pages.
+//
+// Aggregates only: 7x24 grids of counts, weekday names, no per-user rows, no
+// timestamps, no discord_id/created_at strings. Voice/games grids always carry
+// an estimate label until bot event-store calibration.
 import type { FC } from "hono/jsx";
 import { Layout, RecoveryShell, SiteFooter, SiteHeader } from "../pages";
 import { SupportReference } from "../error-pages";
@@ -9,7 +14,19 @@ import { utcPeriodShortcuts } from "./season";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
+// The 7x24 grid keeps its 42rem floor (public/schedule-theme.css) for the
+// desktop presentation; the scroll wrapper contains it so the 390px viewport
+// scrolls inside the region instead of overflowing the page. The table tag
+// stays bare: ci/kit-parity-gates.mjs pins a literal "<table>" in the HTML.
+// The region mirrors the calendar scroll wrapper (focusable with a label) so
+// keyboard users can pan the grid. Both renderers share this markup through
+// renderHotzoneGrid.
 const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
+  // The day and hour axes bucket in UTC (aggregates.ts), so say so where the
+  // hours are read: one labelled string serves as the visible caption and
+  // the scroll region's accessible name, and the corner header carries the
+  // same UTC marking at the axis origin (the first thing a panning mobile
+  // reader sees), on every grid and both renderers.
   const labelled = `${caption} (hours in UTC)`;
   return (
     <div data-hotzone-scroll role="region" aria-label={labelled} tabindex={0}>
@@ -38,6 +55,8 @@ const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
   );
 };
 
+// Kit's server-only loaders reuse this escaped JSX, rather than shipping a
+// second table renderer in the client bundle. Never accept pre-rendered input.
 export const renderHotzoneGrid = (cells: HeatGrid, caption: string) =>
   (<Grid cells={cells} caption={caption} />).toString();
 
@@ -75,6 +94,8 @@ const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }
   );
 };
 
+// Kit's server-only loaders reuse this escaped JSX string for the identical
+// picker, rather than shipping a second renderer in the client bundle.
 export const renderPeriodPicker = (action: string, season: string) =>
   (<PeriodPicker action={action} season={season} />).toString();
 
@@ -88,6 +109,8 @@ export const HotzonesIndexPage: FC<{
   games: HeatGrid;
   retentionNote?: string | null;
 }> = ({ appUrl, season, joins, joinsTotal, eventCount, voice, games, retentionNote }) => {
+  // Every signal link keeps the selected season; absent/all stays canonical
+  // with no query, matching the canonical URL and login return-to.
   const qs = season === "all" ? "" : `?season=${season}`;
   return (
     <Layout
@@ -225,6 +248,9 @@ export const HotzoneSignalPage: FC<{
 
 const capitalize = (signal: HotzoneSignal) => signal.charAt(0).toUpperCase() + signal.slice(1);
 
+// In-context hotzone recovery, shared by the bad-season 400 and the
+// unknown-signal 404: the index plus every signal, each pinned by test id.
+// The signal list is the shared HOTZONE_SIGNALS vocabulary, never a fork.
 const HotzoneRecoveryNav: FC = () => (
   <nav aria-label="Hot zone signals">
     <ul>
@@ -250,6 +276,11 @@ const HotzoneRecoveryActions: FC = () => (
   </p>
 );
 
+// Bad-season 400 with a hotzone way forward. Keeps the branded shell and the
+// twin-agreed 400 title (the bad-season acceptance pins the heading
+// byte-equal to kitErrorCopy(400)); the lead names the season grammar and the
+// recovery nav links the index plus all three signals. Served before any
+// throttle spend, DB open or board-view insert.
 export const HotzoneBadSeasonPage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <RecoveryShell
     code="400"
@@ -267,6 +298,9 @@ export const HotzoneBadSeasonPage: FC<{ supportReference?: string }> = ({ suppor
   </RecoveryShell>
 );
 
+// Unknown-signal 404 with a hotzone way forward. Names joins, voice and games
+// with links plus the index link; the season grammar is still checked first,
+// so a bad season on an unknown signal answers 400, never here.
 export const HotzoneSignalNotFoundPage: FC<{ supportReference?: string }> = ({
   supportReference,
 }) => (

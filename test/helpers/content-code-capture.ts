@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 type Json = Record<string, unknown>;
 const now = () => Math.round(performance.now());
 
+/** Persist each case step and screenshot as soon as it exists. */
 export function recorder(out: string, name: string) {
   const dir = join(out, name);
   mkdirSync(dir, { recursive: true });
@@ -37,6 +38,7 @@ export function watchFont(page: Page) {
   return log;
 }
 
+/** Geometry only: document plus every selected element and its line boxes. */
 export const readGeometry = (page: Page, selector: string) =>
   page.evaluate((selector) => {
     type Box = { x: number; y: number; width: number; height: number };
@@ -101,6 +103,7 @@ export async function viewportPng(page: Page) {
   }
 }
 
+/** Hold a routed font request until released, then fulfill or abort it. */
 export async function holdFont(page: Page, glob: string, bytes: Buffer | null) {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));

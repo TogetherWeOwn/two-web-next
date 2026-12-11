@@ -12,8 +12,10 @@ function decodePath(value: string, decode: (value: string) => string): string {
   }
 }
 
+/** Decode the routing path while keeping encoded separators and percent signs. */
 export const decodeRoutePath = (path: string): string =>
   decodePath(path.replaceAll("%25", "%2525"), decodeURI);
 
+/** Decode one captured route parameter, including reserved characters. */
 export const decodeRouteParameter = (parameter: string): string =>
   decodePath(parameter, decodeURIComponent);

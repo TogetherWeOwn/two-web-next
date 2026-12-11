@@ -115,6 +115,7 @@ beforeEach(() => {
     vi.mocked(getPublicEvent).mockResolvedValue({ ...updated, goingCount: 0, goingOccupancy: 0 });
     return { row: updated, writeBack: null, childWriteBacks: [] };
   });
+  // PATCH merges through the real pure seam against the fixture row (no SQL).
   vi.mocked(patchEvent).mockImplementation(async (_db, _actor, _key, patch) => {
     const updated = saved(mergePatchInput(row, patch));
     vi.mocked(getPublicEvent).mockResolvedValue({ ...updated, goingCount: 0, goingOccupancy: 0 });
@@ -263,10 +264,12 @@ describe("moderator event Unicode boundaries", () => {
   }
 });
 
+// Real moderator JSON handlers, synthetic identity/reads/writes; no SQL or network.
 for (const method of ["POST", "PATCH"] as const) {
   describe(`${method} moderator event text boundaries`, () => {
     const path = method === "POST" ? "/events" : `/events/${KEY}`;
     async function request(field: string, value: string): Promise<Response> {
+      // A one-field PATCH must retain all the stored defaults and UTC carriers.
       const data = method === "POST" ? { ...base, [field]: value } : { [field]: value };
       return app.request(
         path,
@@ -294,6 +297,8 @@ for (const method of ["POST", "PATCH"] as const) {
             expect(patchEvent).not.toHaveBeenCalled();
             expect(updateEvent).not.toHaveBeenCalled();
           } else {
+            // PATCH carries the raw one-field edit; the merge happens inside
+            // the store seam against the locked row.
             expect(patchEvent).toHaveBeenCalledTimes(1);
             expect(vi.mocked(patchEvent).mock.calls[0]!.at(-1)).toEqual({ [field]: value });
             expect(createEvent).not.toHaveBeenCalled();

@@ -111,6 +111,8 @@ const CANCELLED_CASES: ({ name: string } & DetailCounts)[] = [
 type DetailStatus = "past" | "cancelled" | "published" | "draft";
 
 function detailRow(status: DetailStatus, capacity: number | null): typeof events.$inferSelect {
+  // Past uses elapsed dates; cancelled stays future-dated so the 410 proves
+  // cancellation, not elapsed time, drives the rendering.
   const start =
     status === "past" ? new Date("2020-01-10T20:00:00Z") : new Date("2030-01-10T20:00:00Z");
   const end = new Date(start.getTime() + 2 * 3600_000);
@@ -354,6 +356,9 @@ async function kitDetailHtml(status: DetailStatus, counts: DetailCounts): Promis
   return renderers.renderDetail(outcome.model as unknown as Record<string, unknown>);
 }
 
+// Visible copy only: head metadata, JSON-LD and scripts are not attendance.
+// Parse HTML rather than filtering tags with regexes. A second pass reads only
+// surviving text, including the separators inserted around adjacent elements.
 let textParser: Miniflare | undefined;
 afterAll(async () => {
   await textParser?.dispose();
@@ -419,6 +424,7 @@ async function expectCancelledLineup(html: string, counts: DetailCounts): Promis
   expect(text).not.toMatch(/spots left/i);
   expect(text).not.toMatch(/\bFull\b/);
   expect(text).not.toMatch(/\bof \d+ going\b/);
+  // Capacity is meaningless after cancellation: no "of M" anywhere.
   if (counts.capacity !== null) expect(text).not.toMatch(new RegExp(`\\bof ${counts.capacity}\\b`));
 }
 
@@ -458,6 +464,10 @@ describe("Kit cancelled detail (RED: existing responses, no capacity)", () => {
   });
 });
 
+// A published row can outlive its end before reconciliation changes status.
+// The server's RSVP verdict, not a background status update or viewer clock,
+// must close the invitation. A draft keeps its own notice and preview badge.
+// These cases catch status-only spots guards and an endsAt < now boundary bug.
 describe("server-time closure for still-published detail", () => {
   const NOW = new Date("2030-01-10T22:00:00.000Z");
   const counts: DetailCounts = { going: 9, occupancy: 9, capacity: 10 };
@@ -586,6 +596,9 @@ describe("server-time closure for still-published detail", () => {
   });
 });
 
+// Named responses and occupied seats can diverge (for example after a user
+// disappears). Cancellation is retained response history, not seat occupancy.
+// Each resolver must carry the nonzero count to its real SSR consumer.
 describe("cancelled divergent named-response history (CONTROL)", () => {
   const counts: DetailCounts = { going: 1, occupancy: 2, capacity: 10 };
 
@@ -623,6 +636,9 @@ describe("cancelled divergent named-response history (CONTROL)", () => {
   });
 });
 
+// Shipped-binder harness over real SSR markup (same shape as the
+// going-count-ssr-binder suite): the real public/islands/going-count.js source
+// evaluates against the mount the page actually emits, with stubbed fetch only.
 const binder = readFileSync(
   new NodeURL("../public/islands/going-count.js", import.meta.url),
   "utf8",
@@ -766,6 +782,7 @@ describe("island refresh keeps the closed-event rendering (RED: no spots node ap
     const html = await (await honoFixture("cancelled", cancelledNearlyFull).request()).text();
     expect(await visibleText(html)).toContain(existingResponsesText(cancelledNearlyFull.going));
     if (!html.includes(`data-testid="${GOING_COUNT_TESTID}"`)) {
+      // Static rendering is trivially refresh-safe: no island, no spots node.
       expect(html).not.toContain(`data-testid="${SPOTS_LEFT_TESTID}"`);
       return;
     }
@@ -872,12 +889,15 @@ describe("keyboard and no-JS detail journeys (CONTROL: green before and after)",
   const full = CASES[0]!;
 
   async function expectPastJourney(html: string, kit = false): Promise<void> {
+    // The closure notice or sign-up record replaces the form without JS.
     expect(html).toContain(
       kit ? 'aria-labelledby="signup-record-heading"' : `data-testid="${RSVP_CLOSED_TESTID}"`,
     );
     expect(await visibleText(html)).toContain(kit ? "Sign-up record" : rsvpClosedCopy("past"));
     expect(html).not.toContain("data-rsvp-form");
     expect(html).not.toContain('data-testid="rsvp-going"');
+    // The device-timezone action ships hidden with an empty live region; the
+    // island unhides it only after it binds.
     expect(html).toContain('data-testid="event-device-timezone-starts-button"');
     expect(html).toContain('<button type="button" hidden');
     expect(html).toContain(

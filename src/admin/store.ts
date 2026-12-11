@@ -1,3 +1,11 @@
+// Admin store barrel (structural split; zero behavior change). One module per
+// concern lives beside this file: event writes behind the event-row FOR UPDATE
+// lock in ./store-event-writes, event counts/reads in ./store-event-reads,
+// the member-data access log in ./store-access, featured leaves in
+// ./store-featured, shared audit helpers in ./store-shared. This file
+// re-exports the historic public names so existing importers keep working
+// untouched.
+
 export {
   createFeatured,
   deleteFeatured,

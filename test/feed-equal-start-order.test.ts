@@ -1,3 +1,9 @@
+// TOG-11464: `listFeed` ordered by `startsAt` only, so tied events fell
+// back to physical row order and subscription bytes/ETags could shift without
+// a content change. It now orders by `(startsAt, id)` like `listUpcoming`
+// already does (TOG-12440). Equal-start seed asserts stable id order plus
+// byte/ETag stability across a heap rewrite, with projection, visibility and
+// shape unchanged under the egress cap. Isolated test DB only.
 import { createHash } from "node:crypto";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
@@ -19,6 +25,9 @@ const url = raw ? testDatabaseUrl(raw).href : undefined;
 
 const NOW = new Date("2030-01-10T20:00:00Z");
 const TIED_ENDS = new Date("2030-01-10T22:00:00Z");
+// 26-char zero-padded ids: long enough for the /e/:key KEY_RE gate, and the
+// reversed key order keeps keys/titles opposed to id order so only the
+// (startsAt, id) tiebreak can produce ascending ids.
 const key = (id: number) => String(1000 - id).padStart(26, "0");
 type EventRow = typeof events.$inferSelect;
 const row = (
@@ -69,6 +78,7 @@ describe.skipIf(!url)("equal-start subscription feeds (isolated test DB)", () =>
 
   beforeAll(async () => {
     fixture = await createMemberDataFixture(url!, { max: 2 });
+    // CLUSTER rewrites only this schema's heap; it does not edit event values.
     await fixture.client`create index feed_order_ascending on events (id asc)`;
     await fixture.client`create index feed_order_descending on events (id desc)`;
     env = {
@@ -90,6 +100,7 @@ describe.skipIf(!url)("equal-start subscription feeds (isolated test DB)", () =>
     vi.setSystemTime(NOW);
     readSession.mockClear();
     await fixture.reset();
+    // Non-key insertion order, and keys/titles intentionally oppose id order.
     await fixture.db.insert(events).values([
       row(30),
       row(10),
@@ -126,6 +137,7 @@ describe.skipIf(!url)("equal-start subscription feeds (isolated test DB)", () =>
       const before = await request(path);
       const beforeBody = await before.text();
       expect(before.status).toBe(200);
+      // Both collections include the cancelled tie (id 5) in (startsAt, id) order.
       const expectedIds = [99, 5, 9, 10, 20, 30, 1];
       expect.soft(feedKeys(path, beforeBody)).toEqual(expectedIds.map((id) => key(id)));
       expect(before.headers.get("etag")).toBe(etagFor(beforeBody));

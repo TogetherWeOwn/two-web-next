@@ -6,7 +6,7 @@ import profilesMigration from "../../drizzle/1003_profiles.sql?raw";
 import { testDatabaseUrl } from "./member-data-db";
 
 export async function createUsersProfilesFixture(raw: string) {
-  const url = testDatabaseUrl(raw);
+  const url = testDatabaseUrl(raw); // Refuse query overrides before constructing a driver or running DDL.
   const suffix = randomUUID().replaceAll("-", "");
   const legacySchema = `legacy_up_${suffix}`;
   const nextSchema = `next_up_${suffix}`;
@@ -49,6 +49,7 @@ export async function createUsersProfilesFixture(raw: string) {
   }
   const reset = async () => {
     if (disposed) throw new Error("Import fixture is disposed");
+    // Keep the fixture DDL stable; reset only rows and serial identities between tests.
     await legacy.begin(async (sql) => {
       await sql`delete from profiles`;
       await sql`delete from users`;
@@ -64,6 +65,7 @@ export async function createUsersProfilesFixture(raw: string) {
   const scopedUrl = (schema: string) => {
     const scoped = new URL(url.href);
     scoped.searchParams.set("search_path", schema);
+    // Prove UTC preservation independently of the caller's connection timezone.
     scoped.searchParams.set("timezone", "Pacific/Honolulu");
     return scoped.toString();
   };

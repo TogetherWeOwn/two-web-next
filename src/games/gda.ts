@@ -3,8 +3,15 @@ import type { Env } from "../env";
 import { parseHttpDateMs } from "../http-date";
 import type { SubscriptionService } from "./subscription-services";
 
+// Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
+// is an ordinary keyed customer: no code imports and no shared database. Types
+// are hand-written from the fields TWO web reads in GDA's published OpenAPI 3.1
+// contract (`GET /v1/openapi.json`); re-check them when its `info.version` moves.
+// No edge cache: GDA marks every response `no-store`, and a cached hit would
+// skip its per-request key revocation check.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
+// `GET /v1/prices/{store}?ids=` takes at most this many distinct ids per call.
 export const GDA_BATCH_MAX = 100;
 export const GDA_HISTORY_LIMIT = 8;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -48,6 +55,7 @@ export type GdaPrice = GdaChecked &
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
 type GdaHistoryChange = z.infer<typeof historyChange>;
+// App id -> its prices, or null when GDA tracks no price for it in the region.
 export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
 type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
 
@@ -62,6 +70,7 @@ export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
+  /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
   subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult>;
 };
@@ -110,6 +119,8 @@ const isSubscriptionPageFor =
         Number(row.igdb_id) <= 2_147_483_647,
     );
 
+// Checks every field the return type promises, and that the game is the one
+// requested, so a malformed or mismatched 200 is `invalid`.
 const isGameFor =
   (igdbId: number) =>
   (value: unknown): value is GdaGame => {
@@ -131,6 +142,7 @@ const isGameFor =
     ) {
       return false;
     }
+    // Unix seconds that a Date can represent, so callers can format them safely.
     const release = meta.first_release_date;
     return (
       release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
@@ -196,6 +208,7 @@ const isUsHistoryFor =
   (value: unknown): value is { changes: GdaHistoryChange[] } => {
     const result = historyPage.safeParse(value);
     if (!result.success || result.data.productId !== appId) return false;
+    // The contract is newest-first, with an exclusive timestamp cursor.
     let before = Infinity;
     for (const { observedAt } of result.data.changes) {
       const at = Date.parse(observedAt);
@@ -205,6 +218,9 @@ const isUsHistoryFor =
     return true;
   };
 
+// Ids are already distinct and valid, so every item must be the requested id, in
+// order, and an unpriced one may only be `not_tracked`. A priced item carries no
+// `error`, and a listing body (`next`) is not a batch.
 const isSteamBatchFor =
   (appIds: string[], region: GdaRegion) =>
   (value: unknown): value is { items: BatchItem[] } => {
@@ -240,6 +256,7 @@ function cooldownDelayMs(header: string | null, now: number): number {
   return delay > 0 ? Math.min(delay, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
 }
 
+// Counts bytes as they arrive; cancellation is started, never awaited.
 async function readCapped(response: Response): Promise<string | null> {
   const reader = response.body?.getReader();
   if (!reader) return null;
@@ -262,6 +279,11 @@ async function readCapped(response: Response): Promise<string | null> {
   return new TextDecoder().decode(bytes);
 }
 
+/**
+ * Returns null, and so makes no request, unless `GDA_ENABLED` is exactly `true`
+ * and both `GDA_API_URL` (https) and the `GDA_API_KEY` secret are set. Results
+ * never throw, never carry the key, and settle within the timeout.
+ */
 export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null {
   if (env.GDA_ENABLED !== "true" || !env.GDA_API_KEY || !env.GDA_API_URL) return null;
   const base = URL.parse(env.GDA_API_URL);
@@ -289,6 +311,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         if (response.status === 429 && cooldown) {
           const now = Date.now();
           const until = now + cooldownDelayMs(response.headers.get("retry-after"), now);
+          // A shorter concurrent 429 must leave a longer hold in place.
           cooldown.until = Math.max(cooldown.until, until);
         }
         response.body?.cancel().catch(() => {});
@@ -296,6 +319,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       }
       text = await readCapped(response);
     } catch {
+      // Runtime errors can carry request details. Surface only a fixed label.
       return { ok: false, reason: "network" };
     }
     try {
@@ -307,6 +331,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     }
   }
 
+  // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
   async function withinDeadline<T>(
     run: (signal: AbortSignal) => Promise<GdaResult<T>>,
     requestTimeoutMs = timeoutMs,
@@ -350,6 +375,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     const hit = cache.get(service);
     if (hit?.scope === scope && start < hit.expiresAt) return hit.result;
 
+    // Return busy because Worker requests cannot await I/O owned by another request.
     const pending: SubscriptionCache = {
       scope,
       expiresAt: start + timeoutMs,

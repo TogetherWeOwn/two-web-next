@@ -19,6 +19,7 @@ describe("Past-filter fixture backend selection", () => {
       await expect(
         fixture.db.transaction(async (tx) => {
           await tx.execute(sql`select 1`);
+          // A stored-past write inside the failed transaction must not survive it.
           await fixture.seed([
             {
               eventKey: "rolled-back",

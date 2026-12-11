@@ -1,4 +1,6 @@
 // route-inventory: GET /events/:file{.+\.ics}
+// Per-event ICS 404 parity: bad-key and missing-row .ics use the branded 404
+// (suggestions + noindex), never bare plaintext; draft 403 stays unchanged.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it } from "vitest";
@@ -8,6 +10,7 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 
 const APP_URL = "https://next.example.test";
+// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MISSING = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
@@ -76,6 +79,7 @@ async function expectBranded404(response: Response) {
   const html = await response.text();
   expect(html).toContain("We cannot find that page");
   expect(html).toContain('name="robots" content="noindex, nofollow"');
+  // .ics paths are asset-like, so the shared handler skips the DB lookup.
   expect(html).toContain('data-testid="error-events-empty"');
   expect(html).not.toContain("BEGIN:VCALENDAR");
   return html;

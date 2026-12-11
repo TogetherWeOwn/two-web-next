@@ -34,6 +34,7 @@ const GROUP_ORDER: { key: TeaserGroupKey; label: string }[] = [
 
 const MS_PER_DAY = 86_400_000;
 
+/** Whole wall days since the epoch for `instant` in `zone` (UTC fallback). */
 function wallDayNumber(instant: Date, zone: string): number {
   return wallDayStart(wallDateIso(instant, zone)) / MS_PER_DAY;
 }
@@ -44,6 +45,11 @@ function bucketFor(dayDiff: number): TeaserGroupKey {
   return "later";
 }
 
+/**
+ * Group teaser rows into tonight / this-week / later, in that order, omitting
+ * empty groups. Input order is preserved inside each bucket; `now` is the
+ * render instant both renderers freeze in tests and read live in production.
+ */
 export function groupTeaserEvents<Row extends TeaserRowInput>(
   rows: readonly Row[],
   now: Date,

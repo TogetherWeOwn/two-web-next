@@ -343,6 +343,6 @@ production/staging-host configurations; no live database or network is used.
    its mapping or intentional divergence. Remove obsolete test-reference comments
    on route deletion. If no behavioral test exists, file the gap separately;
    a reference is not an assertion of executed behavioral coverage.
-5. Run `env -u DATABASE_URL make check` for fixtures only, or set
+5. Run `env -u DATABASE_URL npm run check` for fixtures only, or set
    `DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next` for the
    authorized disposable test DB. Never run tests against staging or production.

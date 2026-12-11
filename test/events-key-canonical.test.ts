@@ -1,3 +1,7 @@
+// Event-key letter case: one canonical key form per event. ULIDs are stored
+// uppercase, so a lowercase ULID 301-redirects to the canonical URL instead
+// of 404ing on the case-sensitive lookup. Seed/demo keys are already
+// lowercase and unaffected; unknown keys still render the branded 404.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it } from "vitest";
@@ -7,6 +11,7 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 
 const APP_URL = "https://next.example.test";
+// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -51,6 +56,8 @@ function fixture(over: Partial<typeof events.$inferSelect> = {}) {
   const db = drizzle(async (sql, params) => {
     queries.push({ sql, params });
     if (sql.includes('from "rsvps"') && sql.includes('inner join "users"')) return { rows: [] };
+    // The going-count aggregate reads two positional columns; the viewer
+    // answer read selects its own row and is empty in this fixture.
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, 3]] } : { rows: [] };
     if (sql.includes('"event_key" =')) {

@@ -78,6 +78,7 @@ it("times out during HMAC verification after reading the body", async () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await Promise.race([verifying, result]);
     expect(verify).toHaveBeenCalledOnce();
+    // Body reading and HMAC verification share the deadline from request start.
     await vi.advanceTimersByTimeAsync(1_499);
     expect(await Promise.race([result, Promise.resolve("pending")])).toBe("pending");
     await vi.advanceTimersByTimeAsync(1);

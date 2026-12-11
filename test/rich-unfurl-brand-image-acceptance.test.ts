@@ -53,9 +53,12 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
+// Allowlisted synthetic fixture ULID only (see .gitleaks.toml).
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const EVENT_PATH = `/e/${EVENT_KEY}`;
 const MEMBER_ID = "100000000000000001";
+// Distinctive session username: any leak of it into a <head> is member data
+// in the share surface, and "headcanary" collides with no template literal.
 const HEAD_CANARY = "headcanary";
 const SITE_NAME = "Together We Own";
 
@@ -81,6 +84,8 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
     eventKey: EVENT_KEY,
     title: "Chess night",
     game: "Chess",
+    // Plain ASCII on purpose: both serializers must agree byte-for-byte on
+    // the extracted share values, so the parity pins use no escapable chars.
     description: "Bring a friend and a board.",
     startsAt: start,
     endsAt: new Date("2030-01-10T22:00:00Z"),
@@ -163,6 +168,10 @@ function eventHarness(over: Partial<EventRow> = {}, appUrl = APP_URL) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Head extraction + share-contract assertions (both renderers, one grammar)
+// ---------------------------------------------------------------------------
+
 function headOf(html: string): string {
   const match = html.match(/<head>([\s\S]*?)<\/head>/);
   if (!match) throw new Error("no <head> block in render");
@@ -228,6 +237,8 @@ function shareCopyOf(html: string): ShareCopy {
   };
 }
 
+// The full rich-unfurl contract for one shareable page: the pre-existing tag
+// set stays intact and exactly one og:image + og:image:alt joins it.
 const LEAF_DESCRIPTIONS = {
   about:
     "Together We Own is an 18+ voice-first adult gaming community. No application or interview — turn up in voice and play.",
@@ -238,6 +249,8 @@ const LEAF_DESCRIPTIONS = {
     "Plain-English privacy policy for togetherweown.com: Discord sign-in only, no ads or ad trackers, cookieless speed metrics, and how deletion works.",
 } as const;
 
+// A null description pins the absence of social descriptions. Returns the
+// og:image URL for the single-asset and served-asset checks.
 function expectRichUnfurl(
   html: string,
   expected: { canonical: string; description: string | null; page: string },
@@ -319,6 +332,7 @@ async function expectBrandAssetServed(imageUrl: string, canonical: string) {
   // answers its branded 404, so in production the platform static file wins.
   const shadowed = await app.request(image.pathname, {}, leafEnv);
   expect(shadowed.status, `${image.pathname} is static-served, not routed`).toBe(404);
+  // Through the ASSETS branch the Worker passes the bytes + image type along.
   const env = {
     ...leafEnv,
     ASSETS: {
@@ -512,6 +526,8 @@ function kitLeafData(): Record<string, Record<string, unknown>> {
       appUrl: APP_URL,
       leafCss: LEAF_CRITICAL_CSS,
     },
+    // Static join view: no presence snapshot, no widget URL (the page renders
+    // its fallback copy), no flash. Mirrors the Kit load's return shape.
     join: {
       inviteUrl: "https://discord.gg/configured",
       joinCopy: { HOME_JOIN_RESULT_COPY, JOIN_INTRO },
@@ -524,6 +540,8 @@ function kitLeafData(): Record<string, Record<string, unknown>> {
   };
 }
 
+// Hermetic Kit event store: the same seams the Kit load binds, backed by the
+// one fixture row. Published by default; override per case.
 function kitStore(over: Partial<{ event: PublicEvent | null }> = {}): KitEventDetailStore {
   const event = { ...eventRow(), goingCount: 3 } as PublicEvent;
   return {
@@ -667,6 +685,10 @@ describe("Hono unfurl URLs stay absolute on the canonical host", () => {
     expect(eventImage, "event image has no double slash").not.toContain("//icons/");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Kit: the same leaves, the same one brand asset
+// ---------------------------------------------------------------------------
 
 describe("Kit leaves emit the same brand unfurl image", () => {
   let kit: KitBundle;
@@ -822,6 +844,10 @@ describe("one static brand asset across every leaf and renderer", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Parity + absence + anonymity guards (green before and after the build)
+// ---------------------------------------------------------------------------
+
 describe("event share copy is identical Hono vs Kit", () => {
   let kit: KitBundle;
 
@@ -907,6 +933,9 @@ describe("gone and draft states emit no share tags", () => {
       });
       expect(outcome.kind).toBe("forbidden");
     }
+    // The route error wrapper only adds a robots meta for non-branded states
+    // (pinned at source: no canonical/og/twitter may join it), so rendering
+    // the shared 403 shell directly covers the served 403 surface.
     const wrapper = readFileSync(
       new URL("../web/src/routes/e/[key]/+error.svelte", import.meta.url),
       "utf8",
@@ -933,6 +962,7 @@ describe("anonymous and member heads are identical", () => {
     const source = eventHarness();
     const guestHtml = await (await source.request()).text();
     const memberHtml = await (await source.request(await source.cookie())).text();
+    // The sessions really differ (proves the head comparison is not vacuous).
     expect(guestHtml).toContain('data-testid="event-join-pitch"');
     expect(memberHtml).not.toContain('data-testid="event-join-pitch"');
     expect(memberHtml).toContain(HEAD_CANARY);

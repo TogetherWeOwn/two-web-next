@@ -1,3 +1,10 @@
+// Test-only fetch stub for CLI spawn tests (never imported by shipped code).
+// Activated with `node --import ./ci/test-fetch-stub.mjs <script>`, it replaces
+// the global fetch with canned responses from FETCH_STUB_JSON, a JSON array of
+// `{ match, status, headers, body, chunks, fail, sequence }`. The first entry whose `match`
+// substring appears in the request URL wins; `sequence` serves one entry per
+// call in order (for retry tests); `fail: true` rejects like a transport
+// error. Anything unmatched rejects so a test never touches the network.
 import { appendFileSync } from "node:fs";
 
 const stubs = JSON.parse(process.env.FETCH_STUB_JSON ?? "[]");

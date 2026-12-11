@@ -1,3 +1,4 @@
+// A bounded language of known class text and unresolved output barriers.
 export type Output =
   | { kind: "text"; text: string }
   | { kind: "sequence"; children: Output[] }
@@ -43,6 +44,7 @@ export function budget(limit = 2_000_000) {
   };
 }
 
+// Each relation has at most size² pairs, regardless of the output language size.
 export function matches(root: Output, matcher: Matcher, charge = budget()): boolean {
   const { size } = matcher;
   const memo = new WeakMap<Output, Set<number>[]>();

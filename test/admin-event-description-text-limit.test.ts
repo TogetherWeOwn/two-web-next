@@ -1,3 +1,9 @@
+// Acceptance contract: the event description textarea gets the same live
+// code-point length feedback as the title/game/location inputs. The server
+// rejects a description over 1000 code points ("Keep the description to
+// 1000 characters."); before this contract the textarea carried no
+// data-event-text-limit and the island binder only selected <input>
+// controls, so an over-limit description was only caught on submit.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { fileURLToPath, URL } from "node:url";
@@ -85,6 +91,8 @@ describe("event description text limit templates", () => {
   );
 });
 
+// The served binder is the minified build output; load it the same way as
+// test/admin-event-native-unicode.test.ts.
 const source = readFileSync(
   new URL("../public/islands/admin-event-text-limits.js", import.meta.url),
   "utf8",
@@ -146,6 +154,10 @@ function controlFixture(tagName: "INPUT" | "TEXTAREA", name: string, max: number
 
 type Fixture = ReturnType<typeof controlFixture>;
 
+// Unlike a fixture that returns every control for any selector, this root
+// honours the binder's selector (tag and [data-event-text-limit] parts), so
+// a binder that never selects textareas leaves the textarea unbound here
+// exactly as it would in a browser.
 function rootFixture(fixtures: Fixture[]) {
   const controls = fixtures.map((fixture) => fixture.control);
   return {

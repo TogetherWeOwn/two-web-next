@@ -146,6 +146,9 @@ test("font-swap acceptance detects a deliberately incorrect fallback metric", as
   const { html, csp } = await homepageFixture();
   const style = html.match(/<style>([\s\S]*?)<\/style>/);
   expect(style).not.toBeNull();
+  // Break whatever metric the fallback ships with, rather than pinning one
+  // tuned value. Use a large mismatch: 100% is almost correct for Mona,
+  // so that former Display mutation no longer proves detector sensitivity.
   const fallbackMetric = /size-adjust:\s*[\d.]+%/;
   expect(style![1], "inline CSS should carry a size-adjust fallback metric to break").toMatch(
     fallbackMetric,

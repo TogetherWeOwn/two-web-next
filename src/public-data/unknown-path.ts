@@ -1,3 +1,5 @@
+// Keep the error envelope independent of database and event-read imports so
+// global error handlers can use it without importing the read routes.
 import type { Context } from "hono";
 import type { Env } from "../env";
 import type { EventReadWire } from "../events/read-request";

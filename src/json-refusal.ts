@@ -2,6 +2,14 @@ import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { safeRequestId } from "./request-log";
 
+// The one JSON refusal envelope for write surfaces (RSVP, event writes,
+// profile saves, expired-write recovery, same-origin guard):
+//   { error, request_id?, ...extra }
+// `error` is a fixed lowercase code from REFUSAL_CODES (documented in
+// docs/machine-errors.md; ci/check-refusal-vocabulary.mjs keeps the two in
+// step). `request_id` is the validated log id requestLog put on the context,
+// never raw client header bytes, and is omitted only when there is no
+// requestLog context (a bare mount has no correlation id to carry).
 export const REFUSAL_CODES = [
   "cross_origin",
   "forbidden",

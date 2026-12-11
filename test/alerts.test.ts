@@ -51,6 +51,8 @@ describe("exceptionClass", () => {
       Object.defineProperty(NamedError, "name", { value: name });
       return new NamedError();
     };
+    // An empty class name falls back to the instance name, so the result
+    // is still a non-empty, safe class label.
     expect(exceptionClass(named(""))).toBe("Error");
     const atLimit = "E".repeat(100);
     expect(exceptionClass(named(atLimit))).toBe(atLimit);
@@ -207,6 +209,8 @@ describe("queue.failing", () => {
 
   it("logs connection/queue/job/attempts/exception on a terminal failure", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Class-only (TOG-11627): the terminal message can carry secrets, so the
+    // alert carries the error class, never its text.
     const bot = {
       postAnnouncement: async () => {
         throw new BotTerminalError("missing secret");

@@ -28,6 +28,8 @@ import {
 } from "./helpers/diagnostic-stream";
 
 const driver = vi.hoisted(() => ({ sql: undefined as unknown, builds: 0 }));
+// Only the external driver is replaced. Profile admission and checkJoinThrottle
+// execute; deps.throttle is deliberately NOT supplied.
 vi.mock("postgres", () => ({
   default: () => {
     driver.builds += 1;
@@ -71,6 +73,8 @@ const headers = {
   accept: "application/json",
 };
 
+// Native transaction surface, with exact statement admission and hit accounting.
+// This is a storage fixture, not a replacement for any verdict/logger function.
 function sqlFixture(
   opts: { error?: unknown; fail?: "begin" | "statement"; count?: number; busy?: boolean } = {},
 ) {
@@ -277,6 +281,8 @@ describe("join degradation warnings", () => {
   );
 
   it("callback admission warns before its unchanged invalid-state recovery", async () => {
+    // Callback resolves the store again for best-effort attempt recording; only
+    // throttle statements fail, leaving that independent work healthy.
     const fixture = sqlFixture({ fail: "statement", error: failure() });
     const response = await join(
       "/join/callback?code=private-query-marker",
@@ -300,6 +306,7 @@ describe("join degradation warnings", () => {
       exception: "TypeError",
       request_id: RAY,
     });
+    // Its existing InvalidState warning is separate, not a second store warning.
     expect(warns()).toHaveLength(2);
   });
 

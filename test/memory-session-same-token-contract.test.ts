@@ -81,6 +81,8 @@ describe("memory same-token rotation contract", () => {
     expect(await store.get(original.tokenHash)).toBeNull();
   });
 
+  // createdAt is not exposed by SessionStore.get; a no-op must not copy even
+  // extra proposed metadata into the memory row via object spread.
   it.each(["createdAt", "expiresAt"])(
     "does not read proposed %s during an active no-op",
     async (field) => {

@@ -1,3 +1,18 @@
+// Acceptance: a definitive sync failure whose settlement (`events.failSync`)
+// throws must fail open without hiding the stuck message from the ledger.
+//
+// The consumer stamps the ledger row `reserved` before it runs the job. The
+// ready-wait probe only ages rows that are not reserved, so a settlement
+// outage that retries the carrier while leaving the row `reserved` inflates
+// the reserved count behind a healthy age signal. The settlement-failure
+// retry must therefore stamp `ledger.released` (bounded, best-effort, like
+// every other ledger write) before it calls `message.retry()` — the same
+// order the ordinary redelivery paths already use. It must still never ack:
+// the attempt remains unsettled and keeps blocking future revisions until a
+// later delivery settles it.
+//
+// Hermetic: in-memory event store, ledger, lock and bot doubles only. No
+// database, queue or network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consume } from "../src/jobs/consumer";
 import { BotTerminalError, BotTransportError } from "../src/jobs/types";
@@ -200,19 +215,28 @@ describe("settlement failure on a definitive sync failure", () => {
 
       await consume({ messages: [m] }, s.deps);
 
+      // Settlement was attempted exactly once, for this carrier's key.
       expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
+      // Fail open: the carrier goes back on the queue undelayed, never acked
+      // while its attempt still blocks future revisions.
       expect(m.retry).toHaveBeenCalledExactlyOnceWith();
       expect(m.ack).not.toHaveBeenCalled();
+      // The ledger row must not stay `reserved`: released is stamped with the
+      // consumer's clock (the retry carries no delay), and nothing buries or
+      // dequeues the row.
       expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, NOW);
       expect(s.ledger.failed).not.toHaveBeenCalled();
       expect(s.ledger.dequeued).not.toHaveBeenCalled();
       expect(s.rows.get(JOB_ID)).toEqual({ state: "released", availableAt: NOW });
+      // Exact call order: released lands before the retry is signalled.
       expect(s.order).toEqual([
         "ledger.reserved",
         "events.failSync",
         "ledger.released",
         "message.retry",
       ]);
+      // Not a terminal failure yet: no queue.failing alert, lock stays held
+      // for the redelivery.
       expect(failingAlerts()).toEqual([]);
       expect(s.lock.release).not.toHaveBeenCalled();
       expect(s.completeSync).not.toHaveBeenCalled();
@@ -234,6 +258,8 @@ describe("settlement failure on a definitive sync failure", () => {
       "ledger.released",
       "message.retry",
     ]);
+    // The stamp itself failed, so the visible row is unchanged — but the
+    // carrier was still retried rather than held hostage to the ledger.
     expect(s.rows.get(JOB_ID)?.state).toBe("reserved");
   });
 

@@ -18,6 +18,14 @@ import {
   spotsLeftText,
 } from "../src/islands/contracts";
 
+/**
+ * TOG-9689 slice 1: GoingCount island drift tests.
+ *
+ * Each test pins one legacy behavior (two-web `app/Livewire/GoingCount.php`,
+ * `going-count.blade.php`, `GoingCountTest.php`) re-expressed against the
+ * islands contract: which requests fire, which states render.
+ */
+
 describe("going-count island contract", () => {
   it("renders the count against the cap", () => {
     const html = renderGoingCount("ulid-1", {

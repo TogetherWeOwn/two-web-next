@@ -6,6 +6,9 @@ import { createMemorySessionStore, hashToken } from "../src/sessions";
 
 const TOKEN = "test-only-qa-identity-token-32-plus";
 const NOW = Date.UTC(2026, 9, 1);
+// One Ray ID gives every compared response the same echoed x-request-id, so
+// the full header comparison still proves wrong-method misses match unknown
+// identities (same pattern as test/db-ping.test.ts).
 const RAY = "0123456789abcdef-LHR";
 const SESSION_COOKIE = "__Host-two_session";
 const env: Env = {
@@ -31,12 +34,15 @@ const PERSISTENCE = [
   "INTERNAL_ACTION_QUEUE",
 ];
 
+// No DB bindings or live credentials: even persistence selection is observable.
 function isolated(overrides: Partial<Env> = {}) {
   const store = createMemorySessionStore(() => NOW);
   const create = vi.spyOn(store, "create");
   const selectSessionStore = vi.fn(() => store);
   const selectRosterStore = vi.fn(() => null);
   const selectPersistence = vi.fn(() => undefined);
+  // Every 404 page reads upcoming events (src/events/suggestions.ts) through
+  // ADMIN_DB; a failing seam keeps that read apart and the suggestions empty.
   const readSuggestions = vi.fn(async () => {
     throw new Error("no suggestions in this fixture");
   });
@@ -209,11 +215,17 @@ describe("QA identity admission before session issuance", () => {
   );
 });
 
+// The seam is mounted with `app.post` only. Any other method, even with the
+// valid token for a real identity on the staging host, is the router's plain
+// 404: byte-identical to an unknown identity, and decided before a session
+// store, throttle counter or join_attempts writer is even selected. The only
+// persistence it touches is the 404 page's own event-suggestion read.
 describe("QA seam accepts POST only", () => {
   const rows = ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"].flatMap((method) =>
     ["qa-member", "qa-moderator"].map((identity) => [method, identity] as const),
   );
 
+  // Same headers for the baseline and the probe: only method and identity differ.
   const send = (bindings: Env, method: string, identity: string) =>
     app.request(
       `/auth/qa/${identity}`,
@@ -229,6 +241,7 @@ describe("QA seam accepts POST only", () => {
     async (method, identity) => {
       const unknown = isolated();
       const baseline = await send(unknown.bindings, "POST", "not-a-qa-identity");
+      // Production serves GET/HEAD misses from static assets before the 404 page.
       const assets = { fetch: vi.fn(async () => new Response("no such asset", { status: 404 })) };
       const fixture = isolated({ ASSETS: assets });
       const response = await send(fixture.bindings, method, identity);

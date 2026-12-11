@@ -141,6 +141,7 @@ export function boardPeriodHarness(
     if (options.failAudit && sql.includes('insert into "member_data_access_logs"'))
       throw new Error("Fixture audit refusal");
     if (!/from rsvps/i.test(sql) || options.state === "empty") return { rows: [] };
+    // Raw execute() maps keyed aliases, not positional SELECT projections.
     if (/select ranked\.user_id as user_id, ranked\.rank as rank/.test(sql)) {
       return { rows: [{ user_id: VIEWER, rank: 7 }] as unknown as unknown[][] };
     }
@@ -236,6 +237,7 @@ export function boardPeriodHarness(
 }
 
 function decode(value: string) {
+  // Match only original entities; decoded ampersands are never scanned again.
   return value.replace(/&(?:amp|quot|#39|#[xX]27);/g, (entity) => {
     if (entity === "&amp;") return "&";
     if (entity === "&quot;") return '"';

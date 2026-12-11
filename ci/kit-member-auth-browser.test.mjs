@@ -76,6 +76,8 @@ after(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
+// Instrumentation observes the real controller. It never installs TwoAuth or
+// adds a controller tag to a document whose renderer omitted it.
 const trace = () => {
   window.authTrace = { broadcasts: [], logoutPosts: 0, statusRequests: [] };
   if (window.BroadcastChannel) {
@@ -305,6 +307,7 @@ async function restoredShot(page, state, width) {
     });
 }
 
+// Named suite: the executed-count verifier admits only cases under this title.
 describe("Kit member auth in Chromium", () => {
   for (const path of [BOARD, SELF, OTHER_PROFILE]) {
     test(`Kit ${path} emits and executes the single shipped controller`, async (t) => {
@@ -367,9 +370,11 @@ describe("Kit member auth in Chromium", () => {
     });
   }
 
+  // Public leaves are cacheable for an hour. A warm clean copy must never hide
+  // the notice, and a fetch that discards its shell must never consume it.
   async function warmPublic(t, path) {
     const f = await fixture(t, "kit", false, true);
-    await f.context.clearCookies();
+    await f.context.clearCookies(); // a session cookie would make the page uncacheable
     const page = await f.page(path);
     const link = (to) =>
       Promise.all([
@@ -470,6 +475,8 @@ describe("Kit member auth in Chromium", () => {
       await a.waitForFunction(() => window.authTrace.statusRequests.length >= 2);
       await a.clock.runFor(1100);
       await received;
+      // A response event means headers arrived, not that the controller consumed JSON.
+      // Drain its in-flight check before installing the next fault response.
       assert.equal(await a.evaluate(() => window.TwoAuth.check()), true);
       for (const reply of [
         { status: 503, body: '{"authenticated":false}' },

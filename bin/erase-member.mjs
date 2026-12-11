@@ -81,6 +81,7 @@ export function parseEraseArgs(args) {
       discordId = arg.slice("--discord-id=".length);
       continue;
     }
+    // Refuse URL-shaped argv without ever reflecting it in the diagnostic.
     if (arg.includes("://") || arg.startsWith("postgres")) throw new OperatorCliError("E_URL_ARG");
     if (arg.startsWith("-")) throw new OperatorCliError("E_UNKNOWN_FLAG");
     if (hasDiscordId) throw new OperatorCliError("E_DUPLICATE_FLAG");
@@ -89,6 +90,7 @@ export function parseEraseArgs(args) {
   }
   if (target !== undefined && target !== "production" && target !== "staging")
     throw new OperatorCliError("E_TARGET");
+  // Malformed ids are refused here, before any connection is opened.
   try {
     assertDiscordId(discordId);
   } catch {
@@ -97,6 +99,7 @@ export function parseEraseArgs(args) {
   return { discordId, mode, target, confirm };
 }
 
+/** Production-looking connection strings need `--target production`. */
 export function isProductionDatabaseUrl(raw) {
   return sharedIsProductionDatabaseUrl(raw);
 }
@@ -109,6 +112,7 @@ export function createEraseClient(postgres, raw) {
   return createOperatorClient(postgres, raw, "erase-member");
 }
 
+/** The URL host for a non-local target, else undefined. Called after validation. */
 function remoteDatabaseHost(raw) {
   if (LOCAL_HOSTS.has(parseDatabaseUrl(raw).host[0].toLowerCase().replace(/\.$/, "")))
     return undefined;
@@ -128,18 +132,23 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
   let target;
   try {
+    // Node reads the live process environment at connect time, not the `env` argument.
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0")
       throw new OperatorCliError("E_TLS_OVERRIDE");
     target = validateEraseEnvironment(env, parsed.target);
   } catch (error) {
     return writeOperatorError(error instanceof OperatorCliError ? error.code : "E_DATABASE_URL");
   }
+  // Remote targets: the typed host must equal the DATABASE_URL host exactly.
+  // Decided from the environment alone, so a refusal precedes any connection.
   const remoteHost = remoteDatabaseHost(env.DATABASE_URL);
   if (remoteHost !== undefined && parsed.mode === "apply" && parsed.confirm !== remoteHost)
     return writeOperatorError("E_CONFIRM");
   // This standalone process owns its environment. Discard ambient libpq
   // settings before driver construction, including PGAPPNAME/PGSSLMODE.
   for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
+  // The driver prints some protocol errors straight to the console; the only
+  // permitted output is the one JSON result below.
   for (const method of ["log", "info", "warn", "error", "debug", "trace"])
     console[method] = () => {};
   let sql;
@@ -149,6 +158,9 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     const result = await eraseMember(sql, parsed.discordId, {
       dryRun: parsed.mode === "dry-run",
     });
+    // Counts only: never row contents, never the connection string. counts
+    // keeps one key per table; passes and deletesPerPass report the
+    // session-chase forensics next to it.
     const { passes, deletesPerPass, ...counts } = result;
     const remoteDryRun = remoteHost !== undefined && parsed.mode === "dry-run";
     process.stdout.write(
@@ -158,6 +170,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
         counts,
         passes,
         deletesPerPass,
+        // Dry-run only: the already-visible host, and the apply requirement.
         ...(remoteDryRun ? { targetHost: remoteHost } : {}),
         ...(remoteDryRun && parsed.confirm === undefined ? { confirmHint: CONFIRM_HINT } : {}),
       })}\n`,

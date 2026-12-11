@@ -64,6 +64,8 @@ const state = vi.hoisted(() => ({
   schema: "",
   clients: [] as { end: () => Promise<void> }[],
 }));
+// Keep the real mounted route, driver and SQL. Only pin request connections to
+// the fixture's schema and the explicitly authorized empty test password.
 vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -81,6 +83,8 @@ vi.mock("postgres", async (importOriginal) => {
   };
 });
 
+// Representatives of every class the sibling fields refuse. Embedded mid-word
+// so the character itself — never trimming or length — decides the verdict.
 const FORBIDDEN = [
   { label: "NUL U+0000", char: "\u0000" },
   { label: "BEL U+0007", char: "\u0007" },
@@ -192,6 +196,7 @@ describe("machine ingress: game control characters (pure)", () => {
   });
 });
 
+// The two parsers must agree on game, so neither path can be fixed alone.
 describe("human/machine parity on game (pure)", () => {
   it.each([
     ...FORBIDDEN.map(({ label, char }) => ({ label, value: forbiddenGame(char), refused: true })),
@@ -210,6 +215,8 @@ describe("human/machine parity on game (pure)", () => {
   });
 });
 
+// Real moderator JSON handlers over a stubbed store; a refused request must
+// never reach the write seam, an accepted one must carry game verbatim.
 const KEY = "01J0000000000000000000ABCD";
 const storedRow = {
   id: 1,
@@ -306,6 +313,8 @@ for (const method of ["POST", "PATCH"] as const) {
         });
         return { row: updated, writeBack: null, childWriteBacks: [] };
       });
+      // PATCH merges through the real pure seam against the fixture row (no
+      // SQL): invalid patches throw before any write, like the live store.
       vi.mocked(patchEvent).mockImplementation(async (_db, _actor, _key, patch) => {
         const updated = saved(mergePatchInput(storedRow, patch));
         vi.mocked(getPublicEvent).mockResolvedValue({
@@ -349,6 +358,8 @@ for (const method of ["POST", "PATCH"] as const) {
         expect(patchEvent).not.toHaveBeenCalled();
         expect(updateEvent).not.toHaveBeenCalled();
       } else {
+        // PATCH carries the raw one-field edit; the merge happens inside the
+        // store seam against the locked row.
         expect(patchEvent).toHaveBeenCalledTimes(1);
         expect(vi.mocked(patchEvent).mock.calls[0]!.at(-1)).toEqual({ game: value });
         expect(createEvent).not.toHaveBeenCalled();
@@ -358,6 +369,8 @@ for (const method of ["POST", "PATCH"] as const) {
   });
 }
 
+// Mounted agent route against real SQL in an owned schema: a refused game
+// leaves the events table untouched and does not burn the idempotency key.
 describe.skipIf(!process.env.DATABASE_URL)(
   "agent events: game control characters (mounted route / SQL)",
   () => {

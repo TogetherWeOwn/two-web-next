@@ -1,3 +1,19 @@
+// Acceptance: a code bug inside a Kit admin read must never look like a
+// downstream outage. Each of the five read legs across the four Kit admin
+// read models (featured list, featured edit, event edit get, event edit
+// roster, join-attempt detail) emits exactly one leak-free `error.alert`
+// diagnostic (critical JSON on console.error, exception class only, stable
+// route per load) before rethrowing a non-outage error, mirroring the
+// activity-log sibling's reportLoadFailure. A classified
+// database-unavailable failure keeps the silent `{ kind: "unavailable" }` —
+// no over-alerting. Each classify expectation is paired after an alerting
+// one in the same case, so a leg that never alerts fails every case.
+//
+// Fail-first on the pre-fix code: the five alert tests, the five classify
+// tests and the shared-route test are red (the legs rethrow with zero
+// alerting); the null-database silence pin and the framework-free pin are
+// already green and must stay green. Test files only — the paired build
+// changes the read models, never this file.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +36,8 @@ const MARKER = "acceptance-probe-secret-marker";
 const EVENT_KEY = "EVTPAST01";
 const FEATURED_ID = "4242";
 const ATTEMPT_ID = "424242";
+// Row content in scope when the roster leg throws: the alert must never
+// carry it, only the exception class.
 const ROSTER_ROW_SECRET = "roster-probe-event-title-must-not-alert";
 
 const codeBug = () => new TypeError(`${MARKER}: cannot read properties of undefined`);
@@ -49,6 +67,7 @@ type ParsedAlert = {
   request_id?: unknown;
 };
 
+/** Exactly one class-only line for this load's stable route, with no leaked content. */
 function expectExactlyOneAlert(expectedRoute: string, expectedClass = "TypeError") {
   const lines = alertLines();
   expect(lines, "expected exactly one error.alert diagnostic").toHaveLength(1);
@@ -60,6 +79,10 @@ function expectExactlyOneAlert(expectedRoute: string, expectedClass = "TypeError
   expect(parsed.fingerprint).toBe(`${expectedClass}@${expectedRoute}`);
   expect(parsed.exception).toBe(expectedClass);
   expect(parsed.error_class).toBe(expectedClass);
+  // Leak assertions: the exception message, any request/trace identifier,
+  // filter or cookie material, and row content stay out of the alert. These
+  // resolvers carry no request context, so no request_id key is emitted at
+  // all (JSON drops the undefined value), exactly like the sibling.
   expect(parsed.request_id).toBeUndefined();
   for (const secret of [
     MARKER,
@@ -250,6 +273,8 @@ describe("Kit admin read code-bug alerts: event edit (acceptance)", () => {
     await expect(
       resolveKitEventEdit(EVENT_KEY, {}, eventDeps({ get: () => Promise.reject(codeBug()) })),
     ).rejects.toBeInstanceOf(TypeError);
+    // The shared route means a shared fingerprint: clear the 5-minute mute
+    // so the second leg's emission is asserted, not the mute.
     __resetAlertRateLimitForTests();
     await expect(
       resolveKitEventEdit(EVENT_KEY, {}, eventDeps({ list: () => Promise.reject(codeBug()) })),

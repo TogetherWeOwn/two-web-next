@@ -36,6 +36,8 @@ const success = () => ({
 });
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+// Only the DOM surface used by the shipped binder. Network and reset timers
+// are explicitly completed by each test; no browser, clock or live DB needed.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;
@@ -519,7 +521,9 @@ describe("shipped member-profile edit lifecycle", () => {
     const status = f.notice(PROFILE_PENDING_TESTID);
     expect(status?.getAttribute("role")).toBe("status");
     expect(status?.textContent).toBe(PROFILE_COPY.saving);
+    // Just after the form: next to Save, outside the busy form, and Save does not move.
     expect(f.root.children.indexOf(status!)).toBe(f.root.children.indexOf(f.form) + 1);
+    // The first press never scrolls, so a quick second click still lands on Save.
     expect(status?.scrolls).toEqual([]);
     expect(f.document.activeElement).toBe(f.form.elements.bio);
     f.requests[0]!.resolve(success());
@@ -543,10 +547,13 @@ describe("shipped member-profile edit lifecycle", () => {
     expect(status?.getAttribute("role")).toBe("status");
     expect(status?.textContent).toBe(PROFILE_COPY.stillSaving);
     expect(f.root.children.indexOf(status!)).toBe(f.root.children.indexOf(f.form) + 1);
+    // A repeat press brings the whole line into view without moving focus.
     expect(status?.scrolls).toEqual([{ block: "nearest" }]);
     expect(f.form.getAttribute("aria-busy")).toBe("true");
     expect(f.document.activeElement).toBe(f.form.elements.bio);
     expect(f.form.elements.bio!.value).toBe("B");
+    // Cancel keeps the unsettled write's busy state; only settlement clears it.
+    // The draft is gone, so the line no longer says the changes are kept.
     f.cancel();
     expect(f.form.getAttribute("aria-busy")).toBe("true");
     expect(f.notice(PROFILE_PENDING_TESTID)?.textContent).toBe(PROFILE_COPY.saving);
@@ -774,6 +781,7 @@ describe("shipped member-profile edit lifecycle", () => {
     };
     f.enter(draft);
     const event = new Event("two:session-expired", { cancelable: true });
+    // Native dispatch returns false when this island handles the global notice.
     expect(f.window.dispatchEvent(event)).toBe(false);
     expect(event.defaultPrevented).toBe(true);
     const expired = f.notice("profile-session-expired")!;
@@ -843,6 +851,8 @@ describe("shipped member-profile edit lifecycle", () => {
       /<form method="post" action="\/members\/100000000000000001" data-testid="profile-form">/,
     );
     expect(html).toContain('name="_method" value="PATCH"');
+    // Hide the unstyled wrapper: .btn's display:inline-flex overrides the
+    // browser's hidden rule if hidden is put on the styled button itself.
     expect(html).toMatch(
       /<div data-testid="profile-edit-control" hidden=""><button class="btn" type="button" data-testid="profile-edit-again">/,
     );

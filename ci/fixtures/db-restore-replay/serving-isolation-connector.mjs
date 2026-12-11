@@ -1,3 +1,4 @@
+// Both serving logins deliberately have the same ACLs in the same database.
 export function servingIsolationFixture({ owners, ledger, executor }) {
   const tx = async ([query]) => {
     if (query.startsWith("set local ")) return [];
@@ -20,6 +21,7 @@ export function servingIsolationFixture({ owners, ledger, executor }) {
   return { tx, begin: async (_, work) => work(tx), end: async () => {} };
 }
 
+// The CLI subprocess supplies only synthetic rows. Never open a socket.
 export default function fixturePostgres() {
   return servingIsolationFixture(JSON.parse(process.env.FIXTURE_SERVING_ISOLATION_CATALOG));
 }

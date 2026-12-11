@@ -46,6 +46,13 @@ export function disabled(el: Element): boolean {
   return false;
 }
 
+/**
+ * Input/textarea fixture subset without a submitter. A document supplies its
+ * first form. Textareas use native urlencoded CRLF and text inputs drop breaks.
+ * Not a browser: no selects, external form owners, duplicate-name lists, live
+ * edits, constraint validation, or complete input-type sanitization/encoding.
+ * Use actual browser requests for wire-fidelity claims.
+ */
 export function submittedFields(source: string | Element): Record<string, string> {
   const out: Record<string, string> = {};
   const form = typeof source === "string" ? firstForm(source) : source;

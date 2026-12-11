@@ -14,6 +14,11 @@ const now = new Date("2026-10-02T12:00:00Z");
 const before = new Date(now.getTime() - 1000);
 const after = new Date(now.getTime() + 1000);
 
+// Deleting featured content is safe (src/admin/routes.tsx:20: nothing refers
+// to it), but only double-delete was covered. This proves the delete also
+// removes the row from the store's visible reads — the same featured_contents
+// table the homepage renders — leaves no orphan row, and keeps the
+// second-delete NotFound contract. Store-level only: no route/page edits.
 describe.skipIf(!process.env.DATABASE_URL)(
   "featured safe delete removes the homepage row (isolated test Postgres)",
   () => {
@@ -51,17 +56,20 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const id = deleted!.id;
 
+      // Visible before the delete through the store's reads.
       expect(await getFeatured(db, id)).toMatchObject({ id, title: "Doomed feature" });
       expect((await listFeatured(db, { published: true })).map((row) => row.id)).toContain(id);
 
       await deleteFeatured(db, actor, id);
 
+      // Visible reads drop the row; the untouched control row still lists.
       expect(await getFeatured(db, id)).toBeNull();
       expect((await listFeatured(db, { published: true })).map((row) => row.title)).toEqual([
         "Surviving feature",
       ]);
       expect((await listFeatured(db, {})).map((row) => row.id)).toEqual([control!.id]);
 
+      // No orphan row remains, and the delete left exactly one audit.
       expect(await db.select().from(featuredContents)).toHaveLength(1);
       const audits = await db.select().from(activityLog);
       expect(audits).toHaveLength(1);
@@ -79,6 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
       });
 
+      // A second delete follows the existing not-found contract and audits nothing.
       await expect(deleteFeatured(db, actor, id)).rejects.toBeInstanceOf(NotFoundError);
       await expect(deleteFeatured(db, actor, id)).rejects.toMatchObject({
         message: "featured content not found",

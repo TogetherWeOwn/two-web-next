@@ -15,6 +15,7 @@ const fieldsOf = (data: Record<string, unknown>) => {
 const weekly = { recurrence_frequency: "weekly" };
 const invalidDate = { recurrence_ends_on: "The repeat-until date is not a date." };
 
+// Pure form fixtures: no store imports, DB, clock or timezone conversion.
 describe("repeat-until date carriers", () => {
   it("refuses an impossible legacy datetime with the repeat-until field error", () => {
     expect(fieldsOf({ ...weekly, recurrence_ends_on: "2026-10-11T99:99:99" })).toEqual(invalidDate);
@@ -33,6 +34,7 @@ describe("repeat-until date carriers", () => {
     ]) {
       const carrier = `2026-10-11${separator}${time}`;
       expect(fieldsOf({ ...weekly, recurrence_ends_on: carrier }), carrier).toEqual(invalidDate);
+      // A valid count must not hide a malformed repeat-until date.
       expect(
         fieldsOf({ ...weekly, recurrence_count: "4", recurrence_ends_on: carrier }),
         carrier,

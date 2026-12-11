@@ -183,6 +183,7 @@ test("audit artifacts omit Wrangler's synthetic session and DB configuration val
 test("the required ci-ok gate runs after a non-green audit and rejects every non-success result", async () => {
   const workflow = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const check = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0];
+  // check waits on dependency admission, not the accessibility audit.
   assert.match(check, /\n    needs: \[scope, dependency-admission\]\n/);
   const ciOk = workflow.split("\n  ci-ok:\n")[1];
   const needs = ciOk.match(/\n    needs:\s*\[([^\]]*)\]/)?.[1];
@@ -239,10 +240,13 @@ test("the required CI job fails first when scope did not succeed, before any gua
   const check = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0];
   assert(check, "Required check job must exist");
   const steps = check.split("\n    steps:\n")[1] ?? "";
+  // First step, unconditional: no `if:` between its name and its env.
   const guard = steps.match(
     /^      - name: Require successful scope\n        env:\n          SCOPE_RESULT: \$\{\{ needs\.scope\.result \}\}\n        run: ([^\n]+)\n/,
   );
   assert(guard, "Scope guard must be the first, unconditional step of check");
+  // `scope` is not a required check; empty outputs would otherwise read as
+  // unselected areas and let `check` pass on a skipped audit.
   for (const [result, expected] of [
     ["success", 0],
     ["failure", 1],
@@ -345,13 +349,22 @@ test("the required CI job has a bounded coverage allowance without relaxing its 
     const step = steps.find(
       (entry) =>
         entry.split("\n").includes(`        run: ${command}`) ||
+        // Migration fetch auth is command-scoped, not persisted by checkout.
+        // Keep the real gate as the final command of a fail-fast run block.
         (command === "bash ci/check-migration-numbers.sh" &&
           /\n        run: \|\n          set -euo pipefail\n/.test(entry) &&
           entry.trimEnd().endsWith(`\n            ${command} "\${migration_args[@]}"`)),
     );
     assert(step, `Required gate missing: ${command}`);
+    // The docs-only/draft scope gate (TOG-11811/TOG-14880) is the one sanctioned
+    // bypass: the fast-pass step keeps `check` green while every gate keeps
+    // its command.
     for (const line of step.split("\n")) {
       if (/^        (?:if|continue-on-error):/.test(line)) {
+        // Sanctioned forms: the plain docs/draft gate, that gate plus an
+        // area selection (Kit, dry-runs, probes, numbering), and the perf
+        // gate (always() plus an app selection). Anything else — including
+        // continue-on-error — bypasses a required gate.
         assert.match(
           line,
           /^        if: (always\(\) && )?\(needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true'\)( && \(needs\.scope\.outputs\.full == 'true'[^)]*\))?$/,

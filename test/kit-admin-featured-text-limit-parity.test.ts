@@ -52,6 +52,8 @@ const envBase: Env = {
   SESSION_SECRET,
 };
 
+// --- Kit path derivation ---------------------------------------------------
+
 function kitSource(rel: string): string {
   return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");
 }
@@ -59,6 +61,11 @@ function kitSource(rel: string): string {
 const newSource = kitSource("../web/src/routes/admin/featured/new/+page.svelte");
 const editSource = kitSource("../web/src/routes/admin/featured/[id]/+page.svelte");
 
+// Walk the source token by token, skipping `<!--...-->` comment tokens, and
+// yield each span of live markup between them. A comment ends at the first
+// `-->`, so skipping its token ignores commented-out markup without ever
+// building a rewritten copy of the source (no replace-based stripping).
+// An unterminated comment swallows the rest of the source.
 function* liveSpans(source: string): Generator<string> {
   let index = 0;
   while (index < source.length) {
@@ -74,6 +81,7 @@ function* liveSpans(source: string): Generator<string> {
   }
 }
 
+/** First match of `pattern` in live (non-comment) markup, or null. */
 function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
   for (const span of liveSpans(source)) {
     const found = span.match(pattern);
@@ -82,6 +90,7 @@ function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
   return null;
 }
 
+/** First plain-POST form action in the Kit page (the save form). */
 function saveFormAction(source: string): string {
   const plain = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
   if (plain) return plain;
@@ -99,6 +108,7 @@ function kitEditAction(id: number): string {
   return resolved;
 }
 
+/** Map a public /admin/... destination onto the adminApp test mount. */
 function appPath(publicPath: string): string {
   expect(publicPath, "Kit featured form must post under /admin").toMatch(/^\/admin\//);
   return publicPath.slice("/admin".length);
@@ -109,6 +119,8 @@ function kitInputTag(source: string, name: string): string {
   expect(tag, `expected Kit input[name="${name}"]`).toBeDefined();
   return tag!;
 }
+
+// --- Oracle ----------------------------------------------------------------
 
 /** Field errors the Hono validator returns for the same submitted fields. */
 function oracleErrors(fields: Record<string, string>): Record<string, string> {
@@ -125,6 +137,8 @@ function oracleErrors(fields: Record<string, string>): Record<string, string> {
 function oracleAdmits(fields: Record<string, string>) {
   return parseFeaturedForm(fields);
 }
+
+// --- Fixtures --------------------------------------------------------------
 
 const ascii = (count: number) => "x".repeat(count);
 const astral = (count: number) => "😀".repeat(count);
@@ -170,10 +184,13 @@ const admittingFixtures: { label: string; fields: Fields }[] = [
     fields: { title: "Game night", image_url: IMAGE_URL, image_alt: astral(255), position: "0" },
   },
   {
+    // The oracle trims before counting: 257 raw units, 255 after trim.
     label: "a headline that is 255 code points after trimming",
     fields: { title: ` ${ascii(255)} `, position: "0" },
   },
 ];
+
+// --- Kit-side non-truncation pins (no DB) -----------------------------------
 
 describe("Kit featured forms carry no native length gate", () => {
   for (const [mode, source] of [
@@ -184,6 +201,8 @@ describe("Kit featured forms carry no native length gate", () => {
       for (const name of ["title", "image_alt"]) {
         expect(kitInputTag(source, name)).not.toMatch(/\bmaxlength\s*=/i);
       }
+      // Page-wide on purpose: a native length gate anywhere on the page
+      // (not just on the two named inputs) still fails this pin.
       expect(matchLive(source, /\bmaxlength\s*=/i)).toBeNull();
     });
 
@@ -194,6 +213,8 @@ describe("Kit featured forms carry no native length gate", () => {
     });
   }
 });
+
+// --- Route-level parity proof (disposable DB only) --------------------------
 
 async function cookieFor(
   store: ReturnType<typeof createMemorySessionStore>,
@@ -227,6 +248,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let cookie = "";
     const liveEnv = () => ({ ...envBase, ADMIN_DB: db }) as Env;
     const app = () => adminApp({ sessionStore: store, db });
+    // Edit saves carry the token the guarded edit GET renders right now.
     const editToken = async (path: string): Promise<Record<string, string>> => {
       if (!/^\/featured\/\d+$/.test(path)) return {};
       const page = await app().request(path, { headers: { cookie } }, liveEnv());
@@ -292,6 +314,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const html = await res.text();
       expect(html).toContain('data-testid="form-errors"');
       expect(html).toContain(oracle[refusedKey]!);
+      // The overlong draft is handed back whole, not truncated to the cap.
       expect(html).toContain(fields[refusedKey]!);
     }
 

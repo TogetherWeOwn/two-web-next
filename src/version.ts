@@ -8,6 +8,7 @@
 // always describes the code that answered. No database read, no member data.
 import { buildShaFromTag } from "./release-tag";
 
+// Admitted by the Kit API family and exercised by the installed Worker ops fixture.
 export const KIT_VERSION_ROUTE = {
   method: "GET",
   path: "/version",
@@ -24,6 +25,7 @@ export function versionBody({
   tag?: unknown;
   timestamp?: unknown;
 } = {}): VersionBody {
+  // NaN (unparseable or empty), false (not a string) and the epoch read as unknown.
   const ms = typeof t === "string" && Date.parse(t);
   return { sha: buildShaFromTag(tag), deployedAt: ms ? new Date(ms).toISOString() : null };
 }

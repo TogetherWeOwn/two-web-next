@@ -42,8 +42,8 @@ const baseEnv: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "",
 };
 
-const AT_CAP_ID = "12345678901234567890";
-const TYPICAL_ID = "100000000000000042";
+const AT_CAP_ID = "12345678901234567890"; // exactly 20 digits
+const TYPICAL_ID = "100000000000000042"; // 18 digits
 const SHORT_ID = "42";
 const NORMAL = "fixturemember";
 
@@ -113,6 +113,9 @@ function mockDiscord(id: string) {
       if (url.endsWith("/oauth2/token"))
         return Response.json({ access_token: "fixture-access-token" });
       if (url.endsWith("/users/@me")) return Response.json(profile);
+      // Any guild-member call is served generically, so an implementation
+      // that lets a hostile id through completes the sign-in and fails the
+      // write assertions below instead of erroring in the fixture.
       if (url.includes("/members/") && init?.method === "PUT")
         return new Response(null, { status: 204 });
       if (url.includes("/members/"))
@@ -123,6 +126,8 @@ function mockDiscord(id: string) {
   return calls;
 }
 
+// In-memory Sql double for the roster upsert. Understands exactly the
+// statement the roster write emits; anything else is a test bug.
 function fakeRoster() {
   const rows = new Map<
     string,
@@ -174,6 +179,7 @@ function fixture() {
   return { env, store, roster, joinValues, create, replace };
 }
 
+/** Capture every console line the flows emit, serialized for marker scans. */
 function captureLogs() {
   const lines: string[] = [];
   const serialize = (args: unknown[]) =>
@@ -211,6 +217,7 @@ async function runCallback(flow: Flow, id: string) {
   return { f, calls, res, logs };
 }
 
+/** The existing provider-reject surface each flow already uses. */
 async function expectGenericFailure(flow: Flow, res: Response) {
   expect(sessionCookie(res)).toBeUndefined();
   const body = await res.text();
@@ -231,6 +238,7 @@ async function sessionRowFor(f: ReturnType<typeof fixture>, res: Response) {
   return f.store.get(await hashToken(signed.split(".")[0]!));
 }
 
+/** Every write-side value the fixture observed, serialized for one scan. */
 function capturedWrites(f: ReturnType<typeof fixture>) {
   return JSON.stringify({
     rosterValues: f.roster.values,
@@ -256,10 +264,14 @@ describe("Discord provider identity ids are snowflake-bound before any write", (
         expect(f.replace).not.toHaveBeenCalled();
         expect(f.roster.rows.size).toBe(0);
         expect(f.roster.statements).toEqual([]);
+        // No captured write of any kind may carry the hostile value.
         expect(capturedWrites(f)).not.toContain(marker);
+        // Identity is rejected at the profile read: no guild-member lookup
+        // or join mutation may follow it.
         expect(calls).toHaveLength(2);
         expect(calls[0]).toMatch(/\/oauth2\/token$/);
         expect(calls[1]).toMatch(/\/users\/@me$/);
+        // No provider bytes or tokens on any observable surface.
         const captured = logs();
         for (const forbidden of [marker, ...FORBIDDEN_CREDENTIALS]) {
           expect(captured).not.toContain(forbidden);

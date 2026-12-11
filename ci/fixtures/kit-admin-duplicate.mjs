@@ -249,6 +249,7 @@ export async function assertAdminDuplicateServing({
             (link) => renderedAttribute(link, "href") === "/styles.css",
           ),
         );
+        // The two shells differ. Compare the entire shared editor form.
         parityBody = serializeOuter(saveForm);
       }
       refusals.push({

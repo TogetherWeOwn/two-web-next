@@ -198,6 +198,8 @@ async function verifyRefusedRetries(sql, sockets, first, checkUncached, count, r
   }
 
   await assertRefusal(first);
+  // With the disposable session table locked, a fresh read times out with
+  // 503. The same browser bearer must still receive 401 on each retry.
   await sql.begin(async (tx) => {
     await tx`set local lock_timeout = '2s'`;
     await tx`set local idle_in_transaction_session_timeout = '20s'`;
@@ -282,6 +284,7 @@ export async function verifyKitPublicVoice(offOrigin, liveOrigin, databaseUrl, s
     const publicBaseline = { ...frames.initial, value: { count: 5 } };
     assert.deepEqual(memberSockets[0].received.at(-1), publicBaseline);
 
+    // Revoke all synthetic rows for this viewer, including any document rotation.
     await sql`update web_sessions set revoked_at = clock_timestamp() where user_id = ${memberId}`;
     await source(102, 6);
     assert.equal(await ingest(liveOrigin, 102, upsert("106")), 204);
@@ -306,7 +309,9 @@ export async function verifyKitPublicVoice(offOrigin, liveOrigin, databaseUrl, s
     });
     await member.close();
 
+    // A producer gap withdraws the old value before the covering source is available.
     const heading = await page.locator("#home-heading").textContent();
+    // Keep the clock running through the initial socket handshake.
     await page.clock.pauseAt(Date.now() + 60_000);
     await source(104, 5, true);
     assert.equal(await ingest(liveOrigin, 104, upsert("106")), 409);
@@ -324,6 +329,8 @@ export async function verifyKitPublicVoice(offOrigin, liveOrigin, databaseUrl, s
     assert.deepEqual(sockets[0].sent, [subscribe, resync]);
     assert.deepEqual(sockets[0].received.at(-1), frames.covering);
 
+    // Deliver the events of a persisted traversal explicitly so browser cache
+    // eligibility does not determine whether these handlers are exercised.
     await page.evaluate(() =>
       window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
     );
@@ -367,6 +374,7 @@ export async function verifyKitPublicVoice(offOrigin, liveOrigin, databaseUrl, s
     try {
       await verifyEventVoice(browser, offOrigin, liveOrigin, source, mintSession);
 
+      // Keep the status published to exercise the elapsed time boundary.
       await sql`update events set starts_at = '2020-01-01T18:00:00Z',
         ends_at = '2020-01-01T20:00:00Z' where event_key = ${eventKey}`;
       const ended = await browser.newPage();

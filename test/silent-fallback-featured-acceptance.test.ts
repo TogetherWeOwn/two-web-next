@@ -35,6 +35,7 @@ vi.mock("postgres", () => ({
 }));
 
 const NOW = new Date("2030-07-04T18:00:00Z");
+// Allowlisted synthetic ULID (see .gitleaks.toml).
 const RID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const FEATURED_WARN = "Home featured unavailable; serving the fallback.";
 
@@ -48,6 +49,9 @@ const baseEnv: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
+// The Builder adds this trailing requestId param; the cast keeps this file
+// typechecking before and after (extra JS args are ignored today, honored
+// after the build).
 const cachedFeaturedWithRequestId = cachedFeatured as unknown as (
   env: Env,
   openDb: () => Promise<Db | null>,
@@ -56,6 +60,8 @@ const cachedFeaturedWithRequestId = cachedFeatured as unknown as (
   requestId?: string,
 ) => Promise<VisibleFeatured[]>;
 
+// Positional projection: id, title, body, url, imageUrl, imageAlt, startsAt,
+// endsAt. Null bounds stay visible at every instant.
 const FEATURED_ROW = [1, "Community news", "Featured body", null, null, null, null, null];
 
 function featuredDb(rows: unknown[][]): Db {

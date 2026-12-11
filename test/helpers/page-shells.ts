@@ -44,8 +44,13 @@ export const HTML_READS = [
   "/admin/join-attempts/:id",
 ];
 
+// Bearer-only operational HTML needs a precise local upstream fixture, not the
+// moderator-cookie fixture. Its success/empty/unavailable shells are exercised
+// separately in page-shells.test.ts; this is not a non-HTML exemption.
 export const OPERATIONAL_HTML_READS = ["/admin/ops-overrides"];
 
+// Redirects, feeds and machine endpoints have no HTML success page. Their branded
+// error responses are covered separately; new GET routes must be classified here.
 export const NON_HTML_READS = [
   "/discord",
   "/join/discord",
@@ -53,30 +58,30 @@ export const NON_HTML_READS = [
   "/auth/discord/callback",
   "/auth/discord/redirect",
   "/login", // Vanity sign-in alias: 302 to /auth/discord, never an HTML page.
-  "/community",
-  "/admin/affiliate-programs",
+  "/community", // Vanity lobby alias: 302 to /, never an HTML page.
+  "/admin/affiliate-programs", // Moderator list is buffered JSON.
   "/admin/events/create",
   "/admin/events/:key/edit",
   "/admin/featured-contents",
   "/admin/featured-contents/create",
   "/admin/featured-contents/:id/edit",
-  "/admin/queue/failed/:id/preview",
-  "/admin/queue/source-evidence/:id",
-  "/sitemap.xml",
+  "/admin/queue/failed/:id/preview", // Operational advice is buffered JSON, never HTML.
+  "/admin/queue/source-evidence/:id", // Evidence-only proof is JSON, never HTML.
+  "/sitemap.xml", // Permanent redirect to the XML sitemap.
   "/sitemap_index.xml",
   "/robots.txt",
   "/.well-known/security.txt", // Plain-text RFC 9116 disclosure file, never an HTML document.
   "/up",
-  "/version",
-  "/auth/status",
-  "/members",
-  "/members/",
+  "/version", // Deploy commit JSON, never an HTML document.
+  "/auth/status", // Bool-only JSON, never an HTML document.
+  "/members", // Retired bare path: branded 404, never a member index.
+  "/members/", // Trailing-slash form of the same retired path.
   "/events.json",
   "/events/:key",
   "/events.ics",
   "/events.rss",
   "/events/:file{.+\\.ics}",
-  "/llms.txt",
+  "/llms.txt", // Assistant index of the Markdown alternates, never an HTML document.
   "/about.md",
   "/faq.md",
   "/rules.md",
@@ -86,12 +91,12 @@ export const NON_HTML_READS = [
   "/tools/crossplay-checker.md",
   "/tools/timezone-planner.md",
   "/events.md",
-  "/e/:file{.+\\.md}",
-  "/api/public/events",
+  "/e/:file{.+\\.md}", // Per-event Markdown alternate; cancelled 410, draft 403, never HTML.
+  "/api/public/events", // Bounded session-free JSON, never an HTML page.
   "/api/public/events/:key",
   "/api/public/community",
   "/api/public/join",
-  "/openapi.json",
+  "/openapi.json", // Static OpenAPI document, never an HTML page.
 ];
 
 export const concretePath = (pattern: string) =>
@@ -190,13 +195,15 @@ export function pageShellFixture(status = "published") {
       };
     }
     if (sql.includes('from "events"')) {
-      if (sql.includes('"events"."id" <>')) return { rows: [] };
+      if (sql.includes('"events"."id" <>')) return { rows: [] }; // No neighboring/related fixture rows.
       if (sql.includes("count(*)")) return { rows: [[1]] };
       if (sql.includes('"event_key" =') && !params.includes(EVENT_KEY)) return { rows: [] };
       return { rows: [encode(getTableColumns(events), event)] };
     }
     if (sql.includes('from "featured_contents"')) {
       if (sql.includes('"id" =') && !params.includes(1)) return { rows: [] };
+      // listVisibleFeatured selects an explicit 6-column projection without
+      // legacy_id so it stays readable on pre-1012 shapes; SELECT * includes it.
       if (!sql.includes("legacy_id")) {
         return {
           rows: [
@@ -239,6 +246,9 @@ export function pageShellFixture(status = "published") {
       sql.includes("from rsvps")
     )
       return { rows: [] };
+    // The activity-log viewer selects an explicit 7-column projection that
+    // never includes `properties`; one null-causer system row keeps the page
+    // shell covered without inventing an access-log subject.
     if (sql.includes('from "activity_log"'))
       return {
         rows: [[1, "Fixture activity", "event", "1", null, "created", now.toISOString()]],
@@ -253,6 +263,8 @@ export function pageShellFixture(status = "published") {
       return { rows: [] };
     throw new Error(`Unexpected page-shell fixture query: ${sql}`);
   });
+  // pg-proxy has no transactions. Shim its session, not only db.transaction,
+  // so the member-read observer's cloned adapter keeps inventory reads local.
   const session = (
     db as unknown as {
       session: { transaction: (fn: (tx: Db) => Promise<unknown>) => Promise<unknown> };

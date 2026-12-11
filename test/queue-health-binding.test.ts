@@ -5,6 +5,7 @@ import type { Env, JobsEnv } from "../src/env";
 import { handleQueue } from "../src/jobs/worker";
 import { healthSql } from "./helpers/up";
 
+// Constructor/route proof only: neither sentinel backend ever connects.
 vi.mock("postgres", () => ({ default: vi.fn() }));
 
 const explicit = "postgres://explicit.invalid/db";
@@ -12,6 +13,7 @@ const bound = "postgres://bound.invalid/db";
 const environment = (sources: Record<string, unknown>) =>
   ({
     APP_URL: "https://next.example.test",
+    // Required Worker secrets: readiness fails closed without them.
     DISCORD_CLIENT_SECRET: "test-client-secret",
     DISCORD_BOT_TOKEN: "test-bot-token",
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",

@@ -15,6 +15,7 @@ export async function upBody(
   sql: Sql | null = null,
   config: ConfigReadiness = {},
 ): Promise<UpBody> {
+  // Parallel deadlines keep a hung DB + hung queue inside one 3 s window.
   const [queue, database] = await Promise.all([queueBody(measure), databaseReadiness(sql)]);
   const ready = { ...database, ...config };
   return {

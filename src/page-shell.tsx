@@ -22,6 +22,7 @@ export const Layout: FC<
     shareDescription?: string | null;
     robots?: string;
     theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | "recovery";
+    /** Rooted path of the curated Markdown alternate (A2), e.g. `/about.md`. */
     markdownAlternate?: string;
     head?: Child;
     /**
@@ -49,6 +50,12 @@ export const Layout: FC<
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {theme && theme !== "content" ? (
+          // First network hint: the Mona Sans LCP text must be discovered
+          // with the first document chunk, not after the ~19 KB inlined style
+          // block below. Late discovery left the simulated font completion at
+          // the paint boundary and flipped `/` mobile LCP between FCP and
+          // FCP + ~450 ms across staging runs. Mona Sans is the only
+          // preloaded family (kit §2); serif and mono are display-optional.
           <link
             rel="preload"
             href="/fonts/mona-sans-latin-wght.woff2"
@@ -100,6 +107,17 @@ export const Layout: FC<
           />
         ) : null}
         {inlineCriticalCss ? (
+          // Content leaves inline the three stylesheets: the mobile audit
+          // measured ~150 ms of render-blocking savings on /rules, while
+          // preload hints for the same files measured zero. The homepage
+          // reuses the exact same bundle: its hero paints at first paint
+          // (LCP equals FCP every staging run), so removing the three external
+          // stylesheet requests is the primary FCP improvement. The Mona Sans
+          // preload stays at the top of the head (above this block) for an early
+          // font fetch; the metric-matched 'Mona Sans Fallback' reduces
+          // delayed-font layout shift (the preload alone cannot close the
+          // FCP/font gap on cold mobile). The block is allowlisted by hash
+          // in style-src (no unsafe-inline).
           <style dangerouslySetInnerHTML={{ __html: LEAF_CRITICAL_CSS }} />
         ) : (
           <link rel="stylesheet" href="/styles.css" />
@@ -149,6 +167,8 @@ const signInUrl = (returnTo: string | null) =>
 // guests and non-members cannot open the board, so they are not offered it.
 export const SiteHeader: FC<
   PropsWithChildren<{
+    // HeaderSession is type-only: the header reads .member and .username,
+    // both present, so narrow crossings render identically to full sessions.
     session?: Session | HeaderSession | null;
     active?: "home" | "events" | "event" | "leaderboard";
     loginReturnTo?: string | null;
@@ -281,6 +301,8 @@ export type Notice =
   | "signin_unavailable"
   | null;
 
+// Notice sentences live in ./home-copy (shared with the Kit home route);
+// this re-export keeps every existing importer untouched.
 export const NOTICES: Record<Exclude<Notice, null>, string> = HOME_NOTICES;
 
 // One-shot join confirmation (legacy join_result flash → data-testid="join-result",
@@ -307,6 +329,9 @@ export const JoinResultBanner: FC<{ result: JoinResult }> = ({ result }) => (
 // directly so the re-export list stays exactly the previous export list.
 export const JOIN_HREF = "/join";
 
+// The .md alternate sits next to the leaf path by construction (A2: one media
+// type per route, so the alternate is the same path plus `.md`). Derived here
+// so the four leaf screens cannot ship a mismatched pair.
 const leafMarkdownAlternate = (canonical: string): string | undefined => {
   try {
     return `${new URL(canonical).pathname}.md`;

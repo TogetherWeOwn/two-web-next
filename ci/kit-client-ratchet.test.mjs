@@ -88,8 +88,8 @@ test("only raw/gzip client ceilings lower with measured headroom and strict step
   assertLowerOnly(files, p.files);
   assert.equal(p.files[CLIENT_FILES[0]].client.js.maxFiles, 5);
   assert.equal(files[CLIENT_FILES[0]].client.js.maxRawBytes, 4096);
-  files[CLIENT_FILES[0]].client.js.maxRawBytes = 2048;
-  files[CLIENT_FILES[0]].client.js.maxGzipBytes = 1024;
+  files[CLIENT_FILES[0]].client.js.maxRawBytes = 2048; // exactly one 512 step above 1536
+  files[CLIENT_FILES[0]].client.js.maxGzipBytes = 1024; // exactly one 256 step above 768
   let x = propose(report, files).files[CLIENT_FILES[0]].client.js;
   assert.equal(x.maxRawBytes, 2048);
   assert.equal(x.maxGzipBytes, 1024);
@@ -192,6 +192,7 @@ function server(options = {}) {
   const initial = propose(report, files);
   const previous = initial.files;
   const savedDecision = measuredDecision(structuredClone(report), files, initial);
+  // A second run can lower further while preserving earlier decreases.
   if (options.existing)
     for (const r of [report.measurement.aggregate, report.measurement.routes["/"]])
       for (const kind of ["js", "css"]) {
@@ -431,7 +432,7 @@ test("metadata changed after the final read is reported after the commit, never 
   });
   await assert.rejects(publish(s), /ready PR/);
   assert.equal(s.calls.filter((c) => c.method !== "GET").length, 1);
-  assert.equal(s.pr.head.sha, next);
+  assert.equal(s.pr.head.sha, next); // Post-write detection is not an atomic metadata lock.
 });
 
 test("promotion hold is durable: in-flight commit settles and later writers refuse the edited body", async () => {
@@ -466,6 +467,7 @@ function shippingFixture(smallCss = false) {
   const files = Object.fromEntries(
     CLIENT_FILES.map((path) => [path, JSON.parse(readFileSync(join(repo, path), "utf8"))]),
   );
+  // Pin the pre-ratchet anchor even when this test runs in a generated PR.
   files[CLIENT_FILES[0]].client.js = structuredClone(INITIAL_CLIENT_BUDGET.js);
   files[CLIENT_FILES[1]].client.css = structuredClone(INITIAL_CLIENT_BUDGET.css);
   files[ROUTE_BUDGET] = initialRouteBudget(repo);
@@ -754,6 +756,7 @@ test("decision oracle replays successive lowerings and refuses a re-raise or mis
   saveDecision(root, second);
   const expected = propose(second.report, second.files).files[CLIENT_FILES[0]].client.js;
   assert.deepEqual(approvedClientBudget(root).js, expected);
+  // Fork from the old anchor, including one axis above an already lowered cap.
   const reraised = structuredClone(f);
   reraised.report.sha = next;
   reraised.report.measurement.aggregate.js.rawBytes = 190000;

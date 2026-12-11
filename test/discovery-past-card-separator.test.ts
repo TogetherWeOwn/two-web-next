@@ -1,4 +1,11 @@
 // route-inventory: GET /events/past
+// Builder-owned companion to test/discovery-search-scope-past-card-acceptance.test.ts
+// (Test Author owned; never edited here). Pins the missing-location contract on
+// the stripped TIME PARAGRAPH itself: the acceptance suite asserts the trailing
+// separator against whole-card text that ends with the attendance span, so a
+// dangling separator inside the time line survives it green on both twins.
+// These tests fail if either twin renders an unconditional separator outside
+// the location guard, or drops the venue separator entirely.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import {
@@ -39,12 +46,14 @@ const stripTags = (html: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+// The <li> card block for one event key (same root on both twins).
 function cardBlock(html: string, key: string): string {
   const anchor = html.indexOf(`data-event-key="${key}"`);
   expect(anchor, `card for ${key} is rendered`).toBeGreaterThan(-1);
   return html.slice(html.lastIndexOf("<li", anchor), html.indexOf("</li>", anchor));
 }
 
+// First paragraph of the card: the time line on both twins.
 function timeParagraph(card: string): string {
   const match = card.match(/<p>([\s\S]*?)<\/p>/);
   expect(match, "card carries a time paragraph").not.toBeNull();

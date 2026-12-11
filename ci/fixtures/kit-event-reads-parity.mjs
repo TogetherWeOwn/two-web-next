@@ -420,6 +420,7 @@ export async function assertEventReadsParity({
         );
       }
     }
+    // Four requests per event route, five per snapshot. Discovery is budget-free.
     assert.deepEqual(
       await hitCounts(),
       beforePublic.map(({ bucket, hits }) => ({ bucket, hits: hits + 18 })),
@@ -459,6 +460,8 @@ export async function assertEventReadsParity({
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("x-two-renderer"), "kit");
 
+    // Fill the real shared window. Cached JSON and correct validators cannot
+    // bypass admission, and refusals must leave the bucket unchanged.
     await sql`delete from web_throttle_hits where bucket in ${sql(buckets)}`;
     for (const bucket of buckets) {
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 60)`;
@@ -476,6 +479,7 @@ export async function assertEventReadsParity({
       headers: { accept: "text/html", cookie: moderator.cookie },
       cache: "no-store, private",
     });
+    // Warm public API entries still admit first and answer JSON for HTML clients.
     await compare(publicEvent(published), 429, {
       headers: { accept: "text/html", cookie: moderator.cookie, "if-none-match": "*" },
       cache: "no-store, private",

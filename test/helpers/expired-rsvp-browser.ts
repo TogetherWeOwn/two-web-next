@@ -10,6 +10,8 @@ const binder = readFileSync(
 );
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
+// A local DOM double for the shipped binder. Markup comes from the real SSR
+// component; neither the actions nor the recovery notice are preconstructed.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;

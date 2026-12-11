@@ -9,6 +9,9 @@ import {
   memberReadResponse,
 } from "../src/member-reads";
 
+// Hermetic: the DB adapter's contract, reduced to its observable effects. A
+// permitted read consumes exactly one query and declares the owners it
+// retrieved; the real adapter (src/db/member-reads.ts) does the same from rows.
 const VIEWER = "100000000000000101";
 const SUBJECT = "100000000000000102";
 const OTHER = "100000000000000103";
@@ -304,6 +307,8 @@ describe("memberReadResponse (Kit boundary)", () => {
 
   it("reads a streamed body to completion inside the boundary, including deferred member reads", async () => {
     const { entries, sink } = recorder();
+    // Built inside render, as Kit builds its SSR stream: a stream constructed
+    // outside the boundary would pull outside the request's async context.
     const res = await memberReadResponse(meta, declared(), sink, async () => {
       const parts = [async () => "first|", () => readOwners([SUBJECT], "second")];
       let index = 0;
@@ -420,15 +425,23 @@ describe("memberReadResponse (Kit boundary)", () => {
       });
       const both = Promise.all([clean, dirty]);
       try {
+        // Rendezvous: both sensitive reads have begun and are still pending.
         await cleanEntered.promise;
         await dirtyEntered.promise;
         await cleanParked.promise;
         await dirtyParked.promise;
+        // Pin the refusal while the late read is still parked. The dirty
+        // render already returned, so its boundary decides here (pending read
+        // -> 503) in both orders, before either read completes. Without this
+        // pin, releasing the dirty gate first lets the late read land before
+        // the boundary decides (200 instead of 503 on Node 22 scheduling).
         const dirtyRes = await dirty;
         let cleanRes: Response;
         if (order === "clean-first") {
           cleanRelease.resolve();
           await cleanDeclared.promise;
+          // Force the clean boundary to decide while the dirty read is still
+          // parked: a pending read in another capture must not refuse it.
           cleanRes = await clean;
           dirtyRelease.resolve();
           await dirtyDeclared.promise;

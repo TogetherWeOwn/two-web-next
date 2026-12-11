@@ -3,6 +3,7 @@ import { WEB_MIGRATIONS } from "../../src/up";
 
 type Result = Record<string, unknown>[] | Error | (() => Promise<Record<string, unknown>[]>);
 
+// Query-aware double: a healthy queue cannot stand in for a DB ping or ledger.
 export function healthSql(
   options: {
     ping?: Result;

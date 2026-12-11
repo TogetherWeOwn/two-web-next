@@ -29,6 +29,10 @@ const VOICE_PROBE_FILE = "src/probes/staging-voice-move.ts";
 const VOICE_MOVE = "voice.move_member";
 const PREFERENCE_FILE = "src/profiles/leaderboard-preference.ts";
 
+// Web entry surface: the card's named files plus the sibling families a
+// future route could hide dispatch in. src/env.ts is deliberately excluded:
+// it declares the INTERNAL_ACTION_QUEUE binding type (not a dispatch site);
+// the send-site test below pins the only sender.
 const WEB_ROOT_FILES = [
   "src/index.tsx",
   "src/worker.ts",
@@ -71,6 +75,12 @@ function srcFiles(): string[] {
   return out.sort();
 }
 
+// Every way a web route could reach the internal-action path: the queued
+// producers + consumer, the bot transport that speaks POST /internal/actions,
+// the queue/job identity, and the action/kind literals a hand-built carrier
+// would need. INTERNAL_ACTION_QUEUE itself is handled separately (the probe
+// allowlist below); the quoted announcement kind is quoted on purpose so the
+// GoingCount `announcement: null` prop in src/events/pages.tsx never matches.
 const DISPATCH_TOKENS = [
   "dispatchAnnouncement",
   "dispatchRoleAssign",
@@ -162,6 +172,7 @@ describe("CallInternalAction is never web-dispatched (TOG-12678)", () => {
 
   it("INTERNAL_ACTION_QUEUE is sent only by the staging alert probe, as alert-probe only", () => {
     const senders = srcFiles().filter((file) => read(file).includes("INTERNAL_ACTION_QUEUE"));
+    // src/env.ts declares the binding type; src/alert-probe.ts is the send site.
     expect(senders).toEqual(["src/alert-probe.ts", "src/env.ts"]);
     const probe = read("src/alert-probe.ts");
     expect(probe).toContain('kind: "alert-probe"');
@@ -214,6 +225,7 @@ describe("web queue behavior (fixture-only)", () => {
       ...staging,
       INTERNAL_ACTION_QUEUE: { send } as unknown as Queue,
     });
+    // The probe intentionally reaches the real 500 handler after the queue accepts.
     expect(res.status).toBe(500);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ kind: "alert-probe" });

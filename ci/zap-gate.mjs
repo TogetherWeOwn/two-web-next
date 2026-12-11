@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+// OWASP ZAP baseline gate (docs/zap-baseline.md).
+//   node ci/zap-gate.mjs <report.json> [budget.json] [--format json|markdown]
+// High is never exemptible. Budgets only ratchet down; raising one is its own PR.
+// Only validated structured evidence decides the gate and one-rescan eligibility.
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { OPEN_LOBBY_EXAMPLE, PLANNER_PATH, planSquad } from "../src/timezone-planner.ts";
@@ -17,6 +21,7 @@ import {
 
 const RISK = { 3: "High", 2: "Medium", 1: "Low", 0: "Informational" };
 const STAGING_ORIGIN = "https://next.togetherweown.com";
+// Cover the staging scan job's 20-minute limit and the planner's five-minute cache.
 const PLANNER_SCAN_WINDOW_MS = 25 * 60_000;
 const MAX_PLANNER_QUERIES = 128;
 
@@ -143,11 +148,12 @@ export function summarize(report, budget) {
       const row = {
         alert_id: `zap-${pluginId}`,
         plugin_id: pluginId,
-        pluginId,
+        pluginId, // Existing programmatic summarizer consumers.
         name: publicLabel(pluginId),
         risk,
         count,
       };
+      // High alerts are never ignorable: scoped or unscoped ignores do not apply.
       if (risk === 3) {
         alerts.push(row);
         continue;
@@ -157,6 +163,7 @@ export function summarize(report, budget) {
         entries.some((entry) => !entry.uriPrefix && !entry.getUri && !entry.publicPlannerTimestamps)
       )
         continue;
+      // Preserve the same-origin, pathname and complete declared-count proofs.
       if (entries.length > 0 && instances?.length > 0) {
         if (count !== instances.length) {
           invalid(
@@ -290,6 +297,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
     } catch {
       if (exit !== 2) {
+        // Rebuild from named fields instead of `...result`: a self-spread
+        // rebinds the same keys here, but the static timeout-ledger check
+        // cannot resolve a variable spread into its own rebinding.
         const prior = result;
         result = {
           ...createVerdict(
@@ -311,5 +321,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const jsonRequested =
     format === "json" || args.some((arg, i) => arg === "--format" && args[i + 1] === "json");
   console.log(jsonRequested ? JSON.stringify(publicVerdict(result)) : md);
+  // Let asynchronous pipe writes drain before preserving the gate's exit status.
   process.exitCode = exit;
 }

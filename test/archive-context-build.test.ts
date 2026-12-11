@@ -11,6 +11,7 @@ it("retains archive refusal and Unicode normalization after production tree-shak
     platform: "node",
   });
   try {
+    // Same conservative minification as the Kit SSR build, including tree-shaking.
     const { output } = await bundle.generate({
       format: "esm",
       minify: { compress: false, mangle: false, codegen: true },

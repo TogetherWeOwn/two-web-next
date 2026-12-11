@@ -362,6 +362,7 @@ describe("Kit staging route rollout", () => {
         {},
         path.replace(/p|r/, (letter) => `%${letter.charCodeAt(0).toString(16)}`),
       ],
+      // Kit strips the data suffix from event.url before invoking the hook.
       [ARCHIVE_STATIC, { pagePath: path }, `${path}/__data.json`],
     ] as const) {
       const { deps, response } = await dispatchAt(requestPath, flags, options);
@@ -392,6 +393,9 @@ describe("Kit staging route rollout", () => {
   });
 
   it("enables exactly the reviewed families per flag combination at manifest level", () => {
+    // Kills family-widening mutants (for example matching /events or
+    // /leaderboards/members under archive): the restrictive manifest is the
+    // boundary that keeps unreviewed Kit routes off staging.
     const enabledPaths = (manifest: ReturnType<typeof stagingManifestFor>) =>
       (manifest ?? [])
         .filter((entry) => entry.enabled)
@@ -426,6 +430,8 @@ describe("Kit staging route rollout", () => {
   ] as const)(
     "keeps every unselected Kit route on Hono under %s",
     async (name, flags, kitPaths) => {
+      // Exhaustive flags-on negative coverage: the flags-off loop above plus
+      // one sampled sibling per stage left widening mutants green.
       const kitEnabled = rolloutCandidates;
       expect(kitEnabled.length).toBeGreaterThan(0);
       for (const route of kitEnabled) {
@@ -495,6 +501,7 @@ describe("staging home and join opt-ins", () => {
     }
   });
 
+  // Use enabled fixture entries to exercise opt-in before the page PRs land.
   const pages = ["/", "/join", "/events", "/events/past", "/about"];
   const excluded = ["/join/discord", "/join/callback", "/auth/recover", "/e/:key"];
   const routes: typeof ROUTE_MANIFEST = [
@@ -590,6 +597,7 @@ describe("Kit staging Wrangler config", () => {
     expect(KIT_RUN_WORKER_FIRST).toBe(false);
     // Hono stays Worker-first so its host guard covers public/ there.
     expect(main.assets?.run_worker_first).toBe(true);
+    // No public/ file may answer a Worker route or be HTML.
     expect(() => assertCheckoutEdgeAssets()).not.toThrow();
     const inventory = JSON.parse(readFileSync("test/fixtures/route-inventory.json", "utf8"));
     const refuse = (path: string, message: RegExp) =>
@@ -623,6 +631,7 @@ describe("Kit production route selection", () => {
   const archiveStatic = [archive, "/about", "/faq"];
   const ember = { emberPages: "true" };
   const emberPaths = ["/", "/events", "/join"];
+  // Try even staging-only opt-ins, to catch accidental reuse of its admission rules.
   const allOn = { archive: "true", static: "true", events: "true", home: "true", join: "true" };
 
   function productionEvent(path: string, method = "GET", origin = apex) {

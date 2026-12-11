@@ -87,6 +87,7 @@ export async function fetchTwitchStreams(
       expires: Date.now() + (parsed.data.expires_in - 60) * 1_000,
     };
   }
+  // Each refresh keeps its own bearer, and a 401 clears only that token.
   const bearer = token.value;
   const helix = async (path: string) => {
     const headers = { "Client-Id": id, Authorization: `Bearer ${bearer}` };
@@ -165,6 +166,7 @@ export async function refreshTwitchStreams(
   return true;
 }
 
+/** Cached live streams for a catalog game. Schedules a refresh when missing or due. Null while the flag is off. */
 export async function liveTwitchStreams(
   sql: Sql,
   env: TwitchEnv,

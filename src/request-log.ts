@@ -22,6 +22,7 @@ export type CalendarPhaseRecorder = {
   snapshot(): Partial<Record<Phase, number>>;
 };
 
+/** Request-local wall times: overlapping branches are not additive. */
 export function createCalendarPhaseRecorder(now: () => number): CalendarPhaseRecorder {
   const times: Partial<Record<Phase, number>> = {};
   const reading = () => {
@@ -29,6 +30,7 @@ export function createCalendarPhaseRecorder(now: () => number): CalendarPhaseRec
       const value = now();
       return Number.isFinite(value) ? value : undefined;
     } catch {
+      // Diagnostics must not replace a work result or its original rejection.
       return undefined;
     }
   };
@@ -57,7 +59,9 @@ declare module "hono" {
   }
 }
 
+/** Registered patterns include mount prefixes, but never resolved params. */
 export function requestRoute(c: Context): string {
+  // The current handler can differ from the first match when it calls next().
   return selectRouteLabel(
     matchedRoutes(c).map((route) => route.path),
     c.req.routeIndex,
@@ -86,6 +90,8 @@ async function logHono(c: Context, next: Next): Promise<Response> {
       createCalendarPhaseRecorder(() => performance.now()),
     );
   }
+  // Seed the per-isolate release identity before any downstream alert can
+  // fire, so error lines from this request carry the same build SHA.
   setReleaseMetadata(
     (c.env as { CF_VERSION_METADATA?: { tag?: unknown } } | undefined)?.CF_VERSION_METADATA,
   );
@@ -105,6 +111,7 @@ async function logHono(c: Context, next: Next): Promise<Response> {
   return c.res;
 }
 
+/** Emit completion for a registered route. The caller supplies its trusted route label. */
 export function writeHttpRequestLog(
   request: Request,
   requestId: string,
@@ -124,6 +131,7 @@ export function writeHttpRequestLog(
       status,
       duration_ms: Math.max(0, Math.round((performance.now() - started) * 100) / 100),
       colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
+      // Same fields on every structured line: this record has no error.
       error_class: null,
       ...currentReleaseFields(),
       ...(phases ? { calendar_phase_ms: phases.snapshot() } : {}),

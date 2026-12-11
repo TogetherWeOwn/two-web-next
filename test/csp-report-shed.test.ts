@@ -81,6 +81,7 @@ const expectedViolation = {
 
 let now = Date.now();
 beforeEach(() => {
+  // Refill the isolate budget between independent cases, never within a flood.
   now += 60_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
   waitUntilCalls.length = 0;
@@ -113,6 +114,7 @@ describe("CSP sink shed signal", () => {
     for (const call of violations) {
       expect(call).toEqual(["csp.report.violation", expectedViolation]);
     }
+    // Fresh isolate: the first shed carries exactly this burst's first drop.
     expect(shedCalls(warn)).toEqual([["csp.report.shed", { dropped: 1 }]]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(MARKER);
   });
@@ -140,6 +142,7 @@ describe("CSP sink shed signal", () => {
     await expectFunnel(await post(validBody()));
     const sheds = shedCalls(warn);
     expect(sheds).toHaveLength(2);
+    // 4 drops left from the first batch, 25 from the second, plus the trigger.
     expect(sheds[1]).toEqual(["csp.report.shed", { dropped: 30 }]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(MARKER);
   });

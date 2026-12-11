@@ -14,6 +14,8 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
+// Substitute only pool construction and the unwired bot transport. In particular,
+// prepare/claim/complete, consume, reconciliation, locks and ledger are all real.
 const transport = vi.hoisted(() => ({ bot: null as BotClient | null }));
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
@@ -65,6 +67,8 @@ function botDouble() {
 }
 const controller = () => ({ cron: RECONCILE_CRON, scheduledTime: Date.now(), noRetry() {} });
 
+// As in event-writeback, opt into actual PostgreSQL explicitly; never fall back
+// to a developer, staging or production database, or to mocked SQL.
 describe.skipIf(!process.env.DATABASE_URL)(
   "job connection isolation (owned PostgreSQL schema)",
   () => {
@@ -78,6 +82,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let bot: ReturnType<typeof botDouble>;
     let env: JobsEnv;
 
+    // Attach a rejection handler immediately to concurrent work, but preserve the
+    // original promise for assertions and for allSettled in each test's finally.
     function start<T>(promise: Promise<T>) {
       void promise.catch(() => {});
       return promise;
@@ -134,6 +140,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     afterEach(async () => {
       transport.bot = null;
       if (realPostgres) vi.mocked(postgres).mockImplementation(realPostgres);
+      // Also dispose worker pools if an assertion made the worker exit early.
       try {
         await Promise.all((workerPools ?? []).map((pool) => pool.end({ timeout: 1 })));
       } finally {
@@ -168,6 +175,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         endsOn: new Date("2099-01-18T00:00:00Z"),
       });
       if (missing) {
+        // Canonical overlap fixture: a date edit shifts the existing child and
+        // makes index 3 eligible, but only reconciliation fills that missing row.
         await updateEvent(fixture!.db, actor, parent.eventKey, {
           ...input,
           startsAtUtc: new Date("2099-01-04T18:00:00Z"),
@@ -227,6 +236,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         consuming = start(
           handleQueue({ messages: [first, second] } as unknown as MessageBatch<unknown>, env),
         );
+        // Inspect the server, not a timer assumption or a mocked lock promise.
         await vi.waitFor(
           async () => {
             const rows = await observer`select pid from pg_stat_activity
@@ -239,8 +249,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { interval: 10, timeout: 2000 },
         );
         expect(first.ack).not.toHaveBeenCalled();
+        // Still parked behind the holder, before ANY ack and before the 2 s
+        // ledger bound can fire: the cleanup DELETE is genuinely blocked.
         const [parked] = await observer`select pg_blocking_pids(${cleanupPid}) as blockers`;
         expect(parked!.blockers).toContain(holderPid);
+        // Real 2s release + 2s successor bounds run for each message. A max:1
+        // handler contaminated by that DELETE cannot reach this second ACK.
         await vi.waitFor(
           () => {
             expect(second.ack).toHaveBeenCalledOnce();
@@ -260,11 +274,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
             body.idempotencyKey,
           ]),
         );
+        // The holder never released, so the parked DELETE was freed by the
+        // server-side ledger bound, not by a late commit of the first lock row.
         const [wait] = await observer`select pg_blocking_pids(${cleanupPid}) as blockers`;
         expect(wait!.blockers).toEqual([]);
         expect(await observer`select state from pg_stat_activity where pid = ${holderPid}`).toEqual(
           [{ state: "idle in transaction" }],
-        );
+        ); // Holder still holds.
+        // The cancelled DELETE never landed: the first lease row survives until
+        // its TTL (bot ran twice, so the queued second DELETE cannot be hidden
+        // behind it), while second's own release settles.
         expect(await observer`select key from job_unique_locks`).toEqual([
           { key: uniqueKey(firstKey) },
         ]);
@@ -331,7 +350,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           }),
         );
         await vi.waitFor(() => expect(edited).toBe(true), { interval: 10, timeout: 2000 });
-        expect(sendHeld).toBe(true);
+        expect(sendHeld).toBe(true); // UPDATE finished without releasing queue I/O
+        // Both the new occurrence and its audit must already be committed while
+        // the external send is held, not merely visible to the write transaction.
         const [child] = await observer`select event_key, starts_at, status from events
         where parent_event_id = ${missing.id} and recurrence_index = 3`;
         expect(child).toMatchObject({
@@ -355,6 +376,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             skipped = true;
           }),
         );
+        // Keep the moderator's parent row locked too. A second pass that actually
+        // reconciled (rather than skipping single flight) would block on it.
         await vi.waitFor(() => expect(skipped).toBe(true), { interval: 10, timeout: 2000 });
         expect(send).toHaveBeenCalledOnce();
         expect(sendHeld).toBe(true);
@@ -386,6 +409,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await control`update events set starts_at = '2020-01-01T18:00:00Z', ends_at = '2020-01-01T19:00:00Z'
       where event_key = ${firstKey}`;
       const before = await control`select id from activity_log order by id`;
+      // An actual database failure after inserting the missing child, not an
+      // EventStore mock: its creation audit must fail in that same transaction.
       await control`create function reject_reconcile_audit() returns trigger language plpgsql as $$
       begin
         if new.causer_id is null and new.description like 'created event %' then

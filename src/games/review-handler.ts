@@ -8,6 +8,7 @@ import {
 } from "./reviews";
 import { dealsHubLinked } from "./routes";
 
+/** Exact `true` for both flags; the 1033 compat packet (maybe without migration 1049) stays off. */
 export const gameReviewsEnabled = (env: Pick<Env, "GAME_REVIEWS_ENABLED" | "IGDB_GAMES_ENABLED">) =>
   dealsHubLinked(env.GAME_REVIEWS_ENABLED) && env.IGDB_GAMES_ENABLED === "true";
 
@@ -19,7 +20,7 @@ function route(method: string, path: string, id: string) {
     method,
     path,
     enabled: true,
-    reads: "public",
+    reads: "public", // The handler checks Origin and the body before resolving the session.
     dynamic: {
       id,
       matches: (raw: string, decoded: string) => {
@@ -44,6 +45,7 @@ type Dependencies = {
   limitRequest: () => Promise<Response | null>;
 };
 
+/** Only a current-bearer member writes; `lineage` is null for a grace-window predecessor cookie. */
 export async function reviewWriter(auth: {
   session: { userId: string; member: boolean };
   lineage: () => Promise<string | null>;
@@ -75,7 +77,7 @@ function parseReport(value: unknown): { review: string; reason: ReviewReportReas
     : null;
 }
 
-const FORM_BYTES = 32_768;
+const FORM_BYTES = 32_768; // Fits 2,000 percent-encoded four-byte code points.
 const FORM_OUTCOMES = { save: "saved", delete: "deleted", report: "reported" } as const;
 const FORM_WRITES: Record<
   keyof typeof FORM_OUTCOMES,
@@ -99,6 +101,11 @@ const FORM_WRITES: Record<
   ],
 };
 
+/**
+ * The no-JavaScript form on /games/<slug>. Each action replays as the JSON write
+ * above, so the same Origin, input, session and throttle checks run, then it
+ * redirects back to the page with the outcome.
+ */
 async function handleForm(request: Request, slug: string, env: ReviewEnv, deps: Dependencies) {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const raw =
@@ -122,6 +129,7 @@ async function handleForm(request: Request, slug: string, env: ReviewEnv, deps: 
 
 type ReviewEnv = Pick<Env, "APP_URL" | "GAME_REVIEWS_ENABLED" | "IGDB_GAMES_ENABLED">;
 
+/** The public review read and member writes for one game. */
 export async function handleGameReviewRequest(
   request: Request,
   env: ReviewEnv,
@@ -137,6 +145,7 @@ export async function handleGameReviewRequest(
   const method = request.method;
   if (!(reporting ? ["POST"] : ["GET", "HEAD", "PUT", "DELETE"]).includes(method))
     return reply(405);
+  // The public read: visible reviews and the score only, with no author or session lookup.
   if (method === "GET" || method === "HEAD") {
     const read = Response.json(await (await deps.store()).publicReviews(slug), { headers });
     return method === "HEAD" ? new Response(null, read) : read;
@@ -153,6 +162,7 @@ export async function handleGameReviewRequest(
   const limited = await deps.limitRequest();
   if (limited) return limited;
   const store = await deps.store();
+  // Always 204: the answer must not reveal a review's status beyond the public feed.
   if (report)
     return store.report(memberId, slug, report.review, report.reason).then(() => reply(204));
   if (review) {

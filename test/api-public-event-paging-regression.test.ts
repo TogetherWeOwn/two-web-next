@@ -1,4 +1,6 @@
 // route-inventory: GET /api/public/events
+// Review regressions alongside the protected paging acceptance suite. Real
+// routes/cache/serialization, mutable read snapshots, fake clock, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -78,6 +80,7 @@ function fixture(initialTotal: number) {
   const app = new Hono<{ Bindings: Env }>();
   registerPublicApiRoutes(app);
   return {
+    // Models a publish in another isolate: this isolate's entries retain TTL.
     setTotal: (next: number) => {
       total = next;
     },
@@ -128,6 +131,8 @@ describe("public event paging review regressions (offline)", () => {
     ]);
     expect(list).toHaveBeenCalledExactlyOnceWith(expect.anything(), { limit: 2, offset: 6 });
 
+    // No cached entry is the last page yet. Read it once, then replay only
+    // that self-consistent final-page snapshot for other out-of-range aliases.
     list.mockClear();
     const last = await get("?per_page=2&page=70");
     expect(last.status).toBe(200);

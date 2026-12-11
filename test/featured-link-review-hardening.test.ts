@@ -1,3 +1,7 @@
+// Review hardening for deceptive featured links (builder-owned; the
+// acceptance files stay untouched). Pins two gaps Paperclip Review found:
+// noncanonical scheme slashes smuggling userinfo past the raw "://" check,
+// and the stored protocol-relative exclusion in the shared read mapper.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
@@ -76,6 +80,10 @@ describe("featured link review hardening: readers null unsafe stored links", () 
   });
 });
 
+// Admin Homepage previews judge their preview copy with the same stored-link
+// policy as the public readers: a row stored before the policy keeps its
+// title and body but loses its anchor in both previews, while form values
+// stay raw so the moderator can correct the link.
 const PREVIEW_NOW = new Date("2026-09-30T20:00:00Z");
 const PREVIEW_APP_URL = "https://next.example.test";
 

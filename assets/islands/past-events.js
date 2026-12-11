@@ -1,3 +1,10 @@
+// PastEvents: SSR-first archive; page-turn reads only, never a polling loop.
+//
+// One owned read deadline (READ_DEADLINE_MS, at most 10 seconds) spans response
+// headers plus HTML body settlement. On expiry the read is aborted where
+// possible, busy/loading is released and accessible failure recovery is shown,
+// even when abort is ignored. Late or superseded completions never commit
+// content, history or metadata and never clear a newer read. No repeat read.
 (function () {
   "use strict";
   var root = document.querySelector('[data-island="past-events"]');
@@ -18,7 +25,11 @@
     return;
   var active = null;
   var deadlineTimer = null;
+  // Path and query of the rendered page; a fragment does not change the page.
   var renderedAddress = pageAddress(new URL(window.location.href));
+  // Owned read deadline for one page turn: fetch plus response-body completion.
+  // One shot per read, never a repeat; superseded timers are disarmed and an
+  // obsolete timer that still fires cannot touch a newer read.
   var READ_DEADLINE_MS = 10000;
 
   // Finite HTML byte cap for one discovery read (mirrors
@@ -53,6 +64,8 @@
     }
     return html + decoder.decode();
   }
+  // The deadline needs both timer globals; harnesses without a fake clock keep
+  // the pre-deadline admission behavior.
   var canTimeout = typeof setTimeout !== "undefined" && typeof clearTimeout !== "undefined";
 
   function pageAddress(url) {
@@ -67,15 +80,21 @@
   }
 
   function expire(controller, push) {
+    // Only the current read owns failure recovery: a superseded timer that
+    // fires during a newer read changes nothing.
     if (active !== controller) return;
     deadlineTimer = null;
     try {
       controller.abort();
     } catch {}
     active = null;
+    // Release this read's focus tracking now: an abort-ignoring fetch or body
+    // would otherwise keep the listener until its promise settles.
     controller.release();
     root.removeAttribute("aria-busy");
     feedback.textContent = root.dataset.loadError;
+    // Same reconciliation as an ordinary failure: a click that never pushed its
+    // target stays inline, a Back/forward read reloads the SSR document.
     if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
       window.location.assign(window.location.href);
   }
@@ -137,19 +156,28 @@
 
   async function load(url, push) {
     if (active) {
+      // Supersession: abort the old read and drop its focus tracking at once.
       active.abort();
       active.release();
     }
     clearDeadline();
     var controller = new AbortController();
+    // Back/forward reads must not be skipped by the fragment-only popstate rule.
     controller.fromHistory = !push;
     active = controller;
+    // Focus ownership: an uninterrupted page turn lands on the archive heading,
+    // but a member who deliberately tabs to a stable header/footer control while
+    // the read is pending keeps that control. Any focusin to another target
+    // marks movement, so moving away and back is remembered explicitly rather
+    // than guessed from the final active element.
     var focusAtStart = document.activeElement;
     var focusMoved = false;
     var trackFocus = function (event) {
       if (event && event.target !== focusAtStart) focusMoved = true;
     };
     document.addEventListener("focusin", trackFocus);
+    // One idempotent, per-read cleanup: success, failure, timeout and
+    // supersession all call it, and it only ever removes this read's listener.
     var released = false;
     controller.release = function () {
       if (released) return;
@@ -159,6 +187,9 @@
     root.setAttribute("aria-busy", "true");
     var response;
     feedback.textContent = "Loading past events…";
+    // The owned deadline covers the whole read: headers plus body. On expiry
+    // the read no longer owns content, history or metadata — late completions
+    // are dropped by the active guard. No automatic repeat read.
     if (canTimeout) {
       deadlineTimer = setTimeout(function () {
         expire(controller, push);
@@ -212,6 +243,7 @@
       ) {
         throw new Error("Invalid archive page");
       }
+      // Resolve and import everything before the first last-good DOM mutation.
       var swaps = sources.map(function (source, i) {
         return {
           target: targets[i],
@@ -222,6 +254,10 @@
         };
       });
       if (active !== controller || controller.signal.aborted) return;
+      // Decide focus before the swap detaches the activating pager link: an
+      // uninterrupted turn owns focus and lands on the heading, while deliberate
+      // movement preserves the member's control unless it lives inside a zone
+      // about to be replaced (then the heading avoids a body fallback).
       var currentFocus = document.activeElement;
       var ownsFocus = !focusMoved && currentFocus === focusAtStart;
       var focusInsideSwap =
@@ -247,10 +283,13 @@
       var headers = response?.headers;
       var id = headers?.get?.("x-request-id") ?? headers?.get?.("cf-ray");
       feedback.textContent = root.dataset.loadError + (id ? " Reference: " + id : "");
+      // A click may have aborted a Back/forward read after the address changed.
       if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
         window.location.assign(window.location.href);
     } finally {
       controller.release();
+      // Settlement owns the deadline only while still current: an expired or
+      // superseded read has already released both, and a newer read owns them.
       if (active === controller) {
         clearDeadline();
         root.removeAttribute("aria-busy");
@@ -283,7 +322,11 @@
     load(url, true);
   });
   window.addEventListener("popstate", function () {
+    // Entry URLs may include tracking parameters, noncanonical pages or fragments.
     var url = archiveUrl(window.location.href, true);
+    // A fragment-only navigation (the skip link to #main) also fires popstate
+    // with the rendered path and query: nothing to restore, so no request.
+    // An in-flight Back/forward read still owns the zones and must be replaced.
     if (url && pageAddress(url) === renderedAddress && !(active && active.fromHistory)) return;
     if (url) load(url, false);
     else window.location.assign(window.location.href);

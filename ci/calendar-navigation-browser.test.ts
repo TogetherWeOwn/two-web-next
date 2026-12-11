@@ -229,6 +229,7 @@ describe("Kit: Calendar list semantics in Chromium", () => {
           `${await upcoming.ariaSnapshot()}\n${await past.ariaSnapshot()}\n`,
         );
         const after = await page.screenshot({ path: resolve(evidence, `${width}-open-after.png`) });
+        // Recreate the base markup on the same fixture, including its focused link.
         await past.evaluate((list) => {
           list.removeAttribute("role");
           list.removeAttribute("aria-labelledby");
@@ -342,6 +343,7 @@ for (const twin of ["Hono", "Kit"] as const) {
           await page.screenshot({ path: resolve(dir, `${name}-after.png`) });
           await badges.evaluateAll((nodes) => {
             for (const badge of nodes as HTMLElement[]) {
+              // Recreate the old inherited wrap and padding on the same rendered page.
               badge.style.overflowWrap = "inherit";
               badge.style.maxInlineSize = "none";
               badge.style.fontSize = "inherit";
@@ -563,6 +565,8 @@ for (const twin of ["Hono", "Kit"] as const) {
       const { page } = journey;
       const hide = page.getByRole("link", { name: hidePastName });
       expect(await hide.count()).toBe(1);
+      // Hold the consumed body and ignore abort for this single response. This
+      // exercises the shipped binder's stale-generation guard, not fetch abort.
       await page.evaluate(`(() => {
         const original = window.fetch.bind(window); let held = false;
         window.fetch = async (url, init) => {

@@ -48,6 +48,8 @@ describe("CSP sink logging acceptance", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    // Refill the per-isolate token bucket between independent cases, never
+    // within a flood: mirrors the shed-suite clock discipline.
     now += 60_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -63,6 +65,8 @@ describe("CSP sink logging acceptance", () => {
     const res = await post(malformed, { ...baseEnv, CSP_REPORT_SAMPLE_RATE: "1" });
     await expectAlways204(res);
     const keys = warnKeys(warn);
+    // Either a dedicated malformed warn reusing the bucket, or shed accounting
+    // for the drop: silence is the failure this acceptance pins.
     expect(
       keys.some((k) => k === "csp.report.malformed" || k === "csp.report.shed"),
       `expected malformed accounting, saw keys: ${JSON.stringify(keys)}`,
@@ -110,6 +114,8 @@ describe("CSP sink logging acceptance", () => {
       await expectAlways204(await post(malformed, { ...baseEnv, CSP_REPORT_SAMPLE_RATE: "1" }));
     }
     const keys = warnKeys(warn);
+    // Bounded accounting: at least one line proves the flood was seen, and the
+    // shared 20-token bucket plus one shed per window bounds the total.
     expect(keys.length, "malformed flood must not stay silent").toBeGreaterThan(0);
     expect(
       keys.length,
@@ -136,6 +142,8 @@ describe("CSP sink logging acceptance", () => {
   it("empty bodies stay 204 with no new payload content", async () => {
     const res = await post(null, { ...baseEnv, CSP_REPORT_SAMPLE_RATE: "1" });
     await expectAlways204(res);
+    // Empty is the heartbeat of a quiet sink: it may account like malformed or
+    // stay silent, but it must never log a body, URI or identity.
     const logged = loggedText(warn);
     expect(logged).not.toContain(BODY_PROBE);
     expect(logged).not.toContain("/csp-reports");

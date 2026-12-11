@@ -57,6 +57,7 @@ async function closeFailedSetup(sql, setupError) {
   try {
     await sql.end({ timeout: 0 });
   } catch {
+    // The setup error takes precedence over a close failure.
     throw setupError;
   }
   throw setupError;
@@ -72,6 +73,7 @@ export async function createFixture(url, names, claim) {
       FROM pg_database WHERE datname = current_database()`;
     assert.ok(owned && !(await exists(control, names)), "fixture resources are not fresh");
     await claim();
+    // This control database and its project are dedicated to synthetic work.
     await control`REVOKE CONNECT ON DATABASE two_web_cutover FROM PUBLIC`;
     await control`CREATE DATABASE ${control(db)} TEMPLATE template0`;
     await control`REVOKE CONNECT ON DATABASE ${control(db)} FROM PUBLIC`;

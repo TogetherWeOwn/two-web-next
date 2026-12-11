@@ -16,11 +16,13 @@ async function attachReviewScreenshot(page: Page, name: string) {
 test("capture Worker recovery states for review", async ({ page, context }) => {
   await context.setExtraHTTPHeaders({ "x-e2e-discord-read": "failed" });
   const states = [
+    // Keep the partial response separate from the healthy month in the anonymous cache.
     [
       "partial",
       "/events?view=calendar&month=2099-05&e2e-recovery=partial",
       "events-partial-source",
     ],
+    // A deliberately unmatched search leaves no canonical rows for the error state.
     ["error", "/events?q=e2e-no-matching-event-7319", "events-empty-error"],
   ] as const;
   for (const [state, url, testId] of states) {
@@ -48,11 +50,16 @@ test("capture Worker recovery states for review", async ({ page, context }) => {
 // Isolation comes from ./fixtures (local-origin route blocking + Worker
 // outbound guard): only https://localhost:8787 is ever touched.
 test("calendar month view shows the chosen month and hides the other month", async ({ page }) => {
+  // The journey: drive the non-default month directly in a real browser. The
+  // seeded E2E fixture opens the default month on 2099-01, so 2099-05 is a
+  // non-default month.
   await page.goto("/events?view=calendar&month=2099-05");
   await expect(page.getByTestId("calendar-month")).toHaveText("May 2099");
   await expect(page.getByTestId("events-calendar")).toHaveAttribute("data-month", "2099-05");
   const grid = page.getByTestId("events-calendar-grid");
   await expect(grid).toBeVisible();
+  // State first: the chosen month renders, the other month does not. No
+  // screenshot or axe step runs before these assertions.
   await expect(grid).toContainText("E2E Calendar May");
   await expect(grid).not.toContainText("E2E Calendar June");
 
@@ -69,6 +76,7 @@ test("calendar month view shows the chosen month and hides the other month", asy
   }
   if (originalViewport) await page.setViewportSize(originalViewport);
 
+  // The month param drives the render in both directions.
   await page.goto("/events?view=calendar&month=2099-06");
   await expect(page.getByTestId("calendar-month")).toHaveText("June 2099");
   await expect(page.getByTestId("events-calendar")).toHaveAttribute("data-month", "2099-06");

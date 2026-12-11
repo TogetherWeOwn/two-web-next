@@ -2,6 +2,8 @@ import { createBrowserLiveTopic } from "../../src/live/browser-topic";
 
 const count = document.querySelector("#home-public-voice, [data-public-voice-count]");
 if (count) {
+  // Event detail leaves the rail alone while a public count is unavailable.
+  // Neither page has an independently projected HTTP count to poll.
   const panel = count.closest("[data-public-voice-panel]");
   const unavailable = count.textContent;
   const topic = createBrowserLiveTopic(null);

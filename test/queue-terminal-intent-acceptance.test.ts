@@ -1,3 +1,19 @@
+// Acceptance: terminal-intent marker and settlement-only redelivery.
+//
+// A definitive sync failure first records a terminal-intent marker on the
+// pending attempt (`terminal_reason`, state stays pending), then runs the
+// existing bounded `failSync` race unchanged. Settlement committing takes
+// today's terminal path; settlement wedged or rejected takes today's
+// released-only path. A redelivery that still finds the attempt pending with
+// intent set skips the bot flow and re-runs bounded `failSync`: settling
+// reaches the terminal path, a still-wedged settlement backs off, and an
+// exhausted carrier still backs off instead of burying the row. Intent
+// carriers never stamp `failed`, alert, or ack before `failSync` commits,
+// and the marker holds class/code only, never provider text.
+//
+// Hermetic: in-memory event store, ledger, lock and bot doubles only. No
+// database, queue or network. The store contract at the bottom pins the
+// bounded `UPDATE ... WHERE terminal_reason IS NULL` shape with fake clients.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNC_EVENT, backoffFor } from "../src/jobs/constants";
 import { consume } from "../src/jobs/consumer";
@@ -61,6 +77,9 @@ function attemptFor(
     },
   };
   if (over.intentReason !== undefined && over.intentReason !== null) {
+    // The pending row carries the marker; the builder maps the
+    // `terminal_reason` column onto this field. Both spellings are set so
+    // the redelivery skip works whichever the builder reads.
     return {
       ...base,
       ...({
@@ -83,6 +102,7 @@ function carrier(over: Record<string, unknown> = {}) {
   };
 }
 
+// Reports how `p` ends, or "pending" if it has not settled within `ms`.
 function outcomeWithin(
   p: Promise<unknown>,
   ms: number,
@@ -239,9 +259,11 @@ describe("definitive intent marking", () => {
 
       await consume({ messages: [m] }, s.deps);
 
+      // Intent is recorded before the existing settlement race runs.
       expect(s.noteTerminalIntent).toHaveBeenCalledTimes(1);
       expect(s.noteTerminalIntent).toHaveBeenCalledWith(IDEMPOTENCY_KEY, expect.any(String));
       expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
+      // Today's terminal path, exactly once each.
       expect(s.ledger.failed).toHaveBeenCalledTimes(1);
       expect(failingAlerts()).toHaveLength(1);
       expect(m.ack).toHaveBeenCalledExactlyOnceWith();
@@ -276,11 +298,13 @@ describe("definitive intent marking", () => {
 
       expect(outcome).toBe("resolved");
       expect(elapsed).toBeGreaterThanOrEqual(MIN_BOUND_MS);
+      // Intent is still recorded even though settlement never commits.
       expect(s.noteTerminalIntent).toHaveBeenCalledExactlyOnceWith(
         IDEMPOTENCY_KEY,
         expect.any(String),
       );
       expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
+      // Today's released-only path: released + undelayed retry, never terminal.
       expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, NOW);
       expect(m.retry).toHaveBeenCalledExactlyOnceWith();
       expect(m.ack).not.toHaveBeenCalled();
@@ -309,9 +333,11 @@ describe("settlement-only redelivery", () => {
 
     await consume({ messages: [m] }, s.deps);
 
+    // The bot flow is skipped: no second bot call, no local completion.
     expect(s.upsertEvent).not.toHaveBeenCalled();
     expect(s.completeSync).not.toHaveBeenCalled();
     expect(s.deferSync).not.toHaveBeenCalled();
+    // Settlement runs again and commits to today's terminal path.
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
     expect(s.ledger.failed).toHaveBeenCalledTimes(1);
     expect(failingAlerts()).toHaveLength(1);
@@ -333,6 +359,7 @@ describe("settlement-only redelivery", () => {
 
     expect(s.upsertEvent).not.toHaveBeenCalled();
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
+    // Backoff retry, still silent: no failed stamp, alert, or ack before commit.
     expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, expectedAt);
     expect(m.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: expectedDelay });
     expect(m.ack).not.toHaveBeenCalled();
@@ -345,6 +372,9 @@ describe("settlement-only redelivery", () => {
 
   it("exhausted intent carrier with wedged settlement still backs off instead of failing", async () => {
     const intent = terminalFailureReason();
+    // Carrier attempts exhausted (6 of 6) while the request keeps one attempt
+    // spare: both back off to the held last value, so the expectation holds
+    // whichever count the redelivery delay is keyed on.
     const s = setup({
       botMode: "throw",
       failSyncMode: "reject",
@@ -358,6 +388,8 @@ describe("settlement-only redelivery", () => {
     const expectedDelay = backoffFor(SYNC_EVENT.backoffSeconds, SYNC_EVENT.tries);
     const expectedAt = new Date(NOW.getTime() + expectedDelay * 1000);
 
+    // Exhaustion must not bury the row or ack it: the attempt is still
+    // unsettled, so the carrier goes back on the queue with a backoff delay.
     expect(s.upsertEvent).not.toHaveBeenCalled();
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
     expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, expectedAt);
@@ -382,6 +414,8 @@ describe("terminal reason hygiene", () => {
     expect(typeof reason).toBe("string");
     expect(reason).toContain("action_not_allowed");
     expect(reason).not.toContain("flag off with provider-only detail");
+    // The helper output is the contract: class/code only. The job scope may
+    // include the event key, so pin the shape, not the exact scope string.
     expect(reason.startsWith("The bot refused")).toBe(true);
     expect(reason).toContain(botRefusalReason("x", "action_not_allowed").split("`")[1] as string);
   });

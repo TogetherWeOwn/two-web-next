@@ -1,4 +1,12 @@
 // route-inventory: POST /admin/queue/failed/:id/redispatch
+// Acceptance: the two I/O-free redispatch refusals (non-operator 403,
+// malformed-id/query 422) are decided before the shared admin-write
+// throttle. Under an exhausted budget they still refuse 403/422 with zero
+// throttle spend — never 429. The wire cap still runs first (413 before any
+// spend); operator dispatch, dedupe, refusal receipts and the operator's
+// exhausted-budget 429 are unchanged. Hermetic: in-memory sessions, a
+// counting throttle Sql double, redispatch-deps spies, a mocked audit
+// client and a fail-if-touched Db double; no DATABASE_URL is connected.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import { recordAccess } from "../src/admin/store";

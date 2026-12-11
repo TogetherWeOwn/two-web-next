@@ -61,6 +61,7 @@ async function grantEnv(): Promise<Env> {
   return { ...baseEnv, AGENT_EVENT_SQL: fake.sql } as unknown as Env;
 }
 
+/** Delegate every statement to the fake except the grant lookup, which throws. */
 function sabotageGrantLookup(fakeSql: postgres.Sql, err: Error): postgres.Sql {
   const run = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const head = strings[0] ?? "";
@@ -77,6 +78,7 @@ function sabotageGrantLookup(fakeSql: postgres.Sql, err: Error): postgres.Sql {
       fakeSql as unknown as Record<string, unknown>
     )[key];
   }
+  // Keep fault injection on the grant lookup inside its bounded transaction.
   (run as unknown as { begin: unknown }).begin = async (
     fn: (tx: postgres.Sql) => Promise<unknown>,
   ) => fn(run);

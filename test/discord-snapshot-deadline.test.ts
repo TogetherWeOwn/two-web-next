@@ -31,12 +31,14 @@ function liveBodyAtByteLimit(over: number) {
   const json = JSON.stringify([event]);
   const bytes = new TextEncoder().encode(json);
   expect(bytes.byteLength).toBe(limit);
+  // The prefix is ASCII. Split after the first byte of the four-byte emoji.
   const split = json.indexOf("🚀") + 1;
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       c.enqueue(bytes.subarray(0, split));
       c.enqueue(bytes.subarray(split));
+      // Oversize must reject without waiting for EOF.
       if (over === 0) c.close();
     },
     cancel,
@@ -174,6 +176,8 @@ describe("request-owned snapshot I/O deadlines", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
   it.each([
+    // Fractions ceil under the shared Retry-After parser: a 35.25s header
+    // holds the cache 36s and reports retryAfter 36, never sooner.
     [429, "35.25", 36_000],
     [429, "soon", 10_000],
     [429, "0x20", 10_000],

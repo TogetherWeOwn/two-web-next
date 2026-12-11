@@ -75,5 +75,6 @@ export function renderDetail(model) {
       rmSync(scratch, { recursive: true, force: true });
     }
   }
+  // Series overrides change the metadata leaf, so rebuild it as the resolver does.
   return cachedRender!(withEventDetailHtml(model as unknown as DetailLeavesModel));
 }

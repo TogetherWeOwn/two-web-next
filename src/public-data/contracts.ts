@@ -1,3 +1,4 @@
+/** Shared, intentionally allowlisted contract for public data reads. */
 export const PUBLIC_EVENT_STATUS = "published" as const;
 
 export const PUBLIC_DATA_BOUNDS = {
@@ -5,6 +6,14 @@ export const PUBLIC_DATA_BOUNDS = {
   maxPageSize: 100,
 } as const;
 
+/**
+ * A3 bounds for the session-free `/api/public/*` surface. The collection is
+ * capped at 20 rows (tighter than the session-gated `/events.json` 100) and
+ * every JSON body must fit 32 KiB so AI pollers stay cheap to serve. Raw page
+ * numbers cap at 1000 (20,000 events at 20/page, far beyond any real community
+ * calendar) so offsets stay safe integers and cache keys stay bounded; the
+ * database still clamps to the last page within that ceiling.
+ */
 export const API_PUBLIC_BOUNDS = {
   defaultPageSize: 20,
   maxPageSize: 20,
@@ -12,10 +21,20 @@ export const API_PUBLIC_BOUNDS = {
   maxPage: 1000,
 } as const;
 
+/**
+ * Longest accepted `?game=` value on the public events feed (after trimming,
+ * in code points, counted before lowercasing — exactly as the event form
+ * counts). Aligned to the event-form saved-game max
+ * (src/admin/validation-event-form.ts) and the leaderboard `?activity=` bound:
+ * every game name the form can save is admitted by the filter. Longer values
+ * degrade to the empty page, never a 422.
+ */
 export const PUBLIC_API_GAME_MAX_LENGTH = 100;
 
+/** One published event as the public API serves it. `going_count` is null — never 0 — when the RSVP aggregate cannot be read. */
 export interface PublicApiEventDto extends Omit<PublicEventDto, "going_count" | "going_occupancy"> {
   going_count: number | null;
+  /** Seat occupancy for spots/full; null when the rollup is unavailable. */
   going_occupancy: number | null;
 }
 
@@ -37,6 +56,7 @@ export interface CommunityRankDto {
   member_count: number | null;
 }
 
+/** Live community snapshot. Unavailable collectors read as null, never 0: an unknown community size must not present as empty. */
 export interface CommunitySnapshotDto {
   member_count: number | null;
   online_count: number | null;
@@ -77,8 +97,14 @@ export const COMMUNITY_SNAPSHOT_FIELDS = ["member_count", "online_count", "ranks
 
 export const COMMUNITY_RANK_FIELDS = ["key", "label", "member_count"] as const;
 
+/**
+ * Collection envelope keys, in serializer order. The OpenAPI collection
+ * schema and the MCP list_events output schema both require exactly these,
+ * so the envelope cannot drift between surfaces.
+ */
 export const PUBLIC_API_COLLECTION_FIELDS = ["data", "page", "limit", "meta"] as const;
 
+/** Paging cursor keys, in serializer order. Required by both the OpenAPI meta schema and the MCP output schema. */
 export const PUBLIC_API_META_FIELDS = ["current_page", "per_page", "total", "last_page"] as const;
 
 export const JOIN_HANDOFF_FIELDS = ["intro", "invite_url"] as const;
@@ -87,6 +113,7 @@ export type PublicEventId = string & { readonly __brand: "PublicEventId" };
 
 const PUBLIC_EVENT_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
+/** Public event IDs use the stored uppercase ULID, never the database row ID. */
 export function parsePublicEventId(value: string): PublicEventId | null {
   return PUBLIC_EVENT_ID.test(value) ? (value as PublicEventId) : null;
 }
@@ -104,6 +131,8 @@ export interface PublicEventDto {
   location: string | null;
   capacity: number | null;
   going_count: number;
+  /** Seat occupancy for spots/full; aggregate only. Optional so older fakes
+   * still typecheck; the serializer always emits it. */
   going_occupancy?: number;
   status: typeof PUBLIC_EVENT_STATUS;
   rsvp_open: boolean;
@@ -139,15 +168,22 @@ export type PublicDataErrorCode = (typeof PUBLIC_DATA_ERROR_CODES)[number];
  */
 export const PUBLIC_DATA_INTERNAL_MESSAGE = "Event data could not be read.";
 
+/** New routes use this envelope; existing event routes retain legacy errors for compatibility. */
 export interface PublicDataErrorDto {
   error: {
     code: PublicDataErrorCode;
     message: string;
+    /** Matches the x-request-id response header, for correlation. */
     request_id: string;
+    /** One safe next action for the caller. */
     next: string;
   };
 }
 
+/**
+ * The one safe next action per public-data error code. Static strings, so
+ * agents can match on them; see docs/machine-errors.md, the single source.
+ */
 export const PUBLIC_DATA_ERROR_NEXT: Record<PublicDataErrorCode, string> = {
   internal: "Retry the read shortly.",
   invalid_request: "Fix the request and retry.",
@@ -156,6 +192,7 @@ export const PUBLIC_DATA_ERROR_NEXT: Record<PublicDataErrorCode, string> = {
   unavailable: "Retry the read shortly.",
 };
 
+/** Exclusions are part of the public contract, not fields callers can opt into. */
 export const PUBLIC_DATA_EXCLUSIONS = [
   "draft events",
   "attendee identities and RSVP records",

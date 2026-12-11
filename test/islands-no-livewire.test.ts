@@ -51,7 +51,7 @@ describe("no Livewire wire-protocol dependency", () => {
             },
           ).trim();
         } catch {
-          out = "";
+          out = ""; // grep exits 1 when nothing matches.
         }
         if (out) hits.push(`${dir}: ${marker} in ${out.split("\n").join(", ")}`);
       }
@@ -60,6 +60,9 @@ describe("no Livewire wire-protocol dependency", () => {
   });
 
   it("documents the allowed legacy vocabulary", () => {
+    // Words like "Livewire" may appear in comments/docs naming the migration
+    // source (e.g. this file, contracts.ts headers). The protocol markers
+    // above — not the word itself — are what this gate pins.
     expect(PROTOCOL_MARKERS.length).toBeGreaterThan(5);
   });
 });

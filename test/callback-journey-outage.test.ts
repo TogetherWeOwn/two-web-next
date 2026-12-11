@@ -1,3 +1,6 @@
+// Restoring either consume catch's unconditional false must fail that flow's
+// matching-state outage cases. Keep the real mounted error/header boundaries;
+// only persistence and outbound network are replaced by offline fixtures.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -84,6 +87,11 @@ function assertNoSessionWork(f: Fixture, res: Response) {
 }
 
 function assertCookies(flow: Flow, res: Response) {
+  // Every path covered here is unadmitted (outage, lost, replayed, or
+  // unclassified consume failure), and only an admitted callback owns the
+  // jar: the journey cookies stay in place so a retry or a newer tab's
+  // journey survives (`src/join/route-callback.ts` clears only after
+  // one-use admission; the auth callback likewise keeps return intent).
   const cookies = res.headers.getSetCookie();
   for (const name of cookieNames(flow))
     expect(cookies.some((c) => c.startsWith(`${name}=`))).toBe(false);
@@ -223,6 +231,7 @@ it("hands Hono OAuth state through the shared cookie helper to the callback", as
   expect(refused.headers.getSetCookie()).toEqual([]);
   assertNoSessionWork(f, refused);
 
+  // The redirect alone would also pass for a replayed denial.
   const res = await denyWithCookie(env.SESSION_SECRET);
   expect(res.status).toBe(302);
   expect(res.headers.get("location")).toBe("/?n=signin_denied");

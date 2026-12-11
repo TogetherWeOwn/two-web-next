@@ -126,6 +126,7 @@ async function request(
   const sessions = createMemorySessionStore();
   const identity = options.actor === undefined ? MODERATOR : options.actor;
   const cookie = identity ? await cookieFor(sessions, identity) : "";
+  // The edit POST carries the token of the row the mocked getFeatured displays.
   const savedBaseline = await featuredSaveBaseline({
     ...row,
     id: Number(id),
@@ -163,6 +164,7 @@ describe("canonical PostgreSQL serial record ID", () => {
 
 for (const route of routes) {
   describe(`${route.method} featured/:id${route.suffix} (synthetic stores)`, () => {
+    // An empty path is the collection route, not a malformed record ID.
     it.each(invalidIds.filter((id) => id !== ""))(
       "404s %j before any record lookup or activity write",
       async (id) => {
@@ -245,6 +247,7 @@ for (const route of routes) {
         });
         expect(res.status).toBe(429);
         expect(res.headers.get("retry-after")).toBe("17");
+        // Count + age-only prune per refused request; still no admission work.
         expect(sql).toHaveBeenCalledTimes(2);
         expect(sql.mock.calls[0]![1]).toBe("admin-write:anon");
         expectNoRecordAccess();

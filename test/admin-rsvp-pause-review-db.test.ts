@@ -1,3 +1,10 @@
+// Independent acceptance (DB-gated): a reviewed pause alone mutates no
+// waitlist row, and activity-log entries keep the existing shape.
+//
+// These are preserved-behavior controls: the review step is UI-only and the
+// pause endpoint keeps calling setRsvpOpen ordered under the same event lock.
+// They run only with DATABASE_URL on the disposable agent-testdb fixtures and
+// must stay GREEN on the unmodified tree.
 import { describe, expect, it, beforeAll, afterAll, beforeEach } from "vitest";
 import { setRsvpOpen } from "../src/admin/store";
 import { newEventKey } from "../src/admin/validation";

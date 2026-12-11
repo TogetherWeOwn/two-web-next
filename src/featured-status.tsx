@@ -8,6 +8,7 @@ export type FeaturedWindow = {
 
 export type FeaturedStatus = "live" | "scheduled" | "expired" | "unpublished";
 
+/** Match listVisibleFeatured: start inclusive, end exclusive, in UTC. */
 export function featuredStatus(row: FeaturedWindow, now: Date = new Date()): FeaturedStatus {
   if (!row.isPublished) return "unpublished";
   if (row.startsAt && row.startsAt > now) return "scheduled";

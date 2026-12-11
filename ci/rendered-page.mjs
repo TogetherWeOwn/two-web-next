@@ -29,6 +29,7 @@ const DISPLAY_INSIDE = new Set(["flow", "flow-root", "table", "flex", "grid", "r
 
 // Resolve literal inline display declarations. Playwright checks computed visibility.
 function hasInlineDisplayNone(style) {
+  // Keep declaration separators inside comments and strings out of the scan.
   const source = style.replace(CSS_COMMENT_OR_STRING, (part) =>
     part.startsWith("/*") ? " " : '""',
   );

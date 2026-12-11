@@ -1,3 +1,7 @@
+// A pending optional roster write must not withhold mandatory sign-in. The 5s
+// observer is the existing optional analytics safety envelope, not a latency SLO.
+// The real-DB companion proves SQL cancellation and scoped settings; this seam
+// deliberately cannot make progress on its own (driver/transport stall).
 import { setTimeout as realSleep } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
@@ -24,6 +28,7 @@ function rosterFixture(mode: "held" | "healthy" | "reject") {
   let cancelled = false;
   if (mode === "healthy") gate.resolve();
   if (mode === "reject") gate.reject(new Error(ERROR_PROBE));
+  // Observe even a pre-rejected fixture before the route reaches it.
   void gate.promise.catch(() => {});
   const query = (text: string, values: unknown[] = []) => {
     if (/insert\s+into\s+users\b/i.test(text)) {
@@ -93,6 +98,7 @@ describe.each(CALLERS)("%s optional roster issuance", (caller) => {
     try {
       await roster.entered.promise;
       await vi.advanceTimersByTimeAsync(MAX_OPTIONAL_WAIT_MS);
+      // Token hashing and cookie signing run on real WebCrypto, not the clock.
       for (let i = 0; i < 20 && !observed; i++) await realSleep(5);
       expect(
         observed,
@@ -110,6 +116,7 @@ describe.each(CALLERS)("%s optional roster issuance", (caller) => {
       expect(JSON.stringify(warn.mock.calls)).not.toContain(ERROR_PROBE);
       expect(calls).toHaveLength(caller === "qa" ? 0 : 4);
       const callsAtResponse = [...calls];
+      // A late failure is observed, not retried and not a second issuance.
       roster.gate.reject(new Error(ERROR_PROBE));
       await realSleep(10);
       expect(calls).toEqual(callsAtResponse);
@@ -117,6 +124,7 @@ describe.each(CALLERS)("%s optional roster issuance", (caller) => {
       expect(JSON.stringify(warn.mock.calls)).not.toContain(ERROR_PROBE);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
+      // Settle the original work even on RED; no orphan crosses fake-clock tests.
       roster.gate.resolve();
       vi.useRealTimers();
       await response;

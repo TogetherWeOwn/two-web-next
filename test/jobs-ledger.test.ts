@@ -6,6 +6,8 @@ import { pgQueueDepth, pgQueueLedger } from "../src/jobs/postgres";
 // erasing live ledger history). A disposable schema owns the ledger tables;
 // the fixture is dropped at the end. Skipped when DATABASE_URL is unset.
 import { createLedgerFixture } from "./helpers/queue-ledger-fixture";
+// N3 (TOG-9895): proves the ledger's bucket semantics are the legacy `jobs`/`failed_jobs`
+// ones that GET /up counts — pending/delayed/reserved/total/failed/oldest-pending-age.
 describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;
   let sql: Awaited<ReturnType<typeof createLedgerFixture>>["sql"];
@@ -25,6 +27,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
     const past = new Date(Date.now() - 60_000);
     const future = new Date(Date.now() + 60_000);
 
+    // 2 pending (available, unclaimed), 1 delayed (future), 1 reserved, 1 failed.
     const p1 = crypto.randomUUID(),
       p2 = crypto.randomUUID();
     const d1 = crypto.randomUUID(),
@@ -94,6 +97,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
   });
 
   it("two live dispatches of the same key keep one row each", async () => {
+    // A retry delay (up to 3600s) outlives the 300s uniqueness lock, so a
+    // second dispatch can land while the first message is still live
+    // (delayed or reserved). Each accepted message gets its own row: the
+    // earlier message's transitions must keep matching afterwards.
     const ledger = pgQueueLedger(sql);
     const first = crypto.randomUUID(),
       second = crypto.randomUUID();
@@ -113,6 +120,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
     expect(depth.pending).toBe(1);
     expect(depth.delayed).toBe(1);
     expect(depth.total).toBe(2);
+    // The first row still tracks the first message: completing the second must
+    // not disturb it, and completing the first removes exactly its row.
     await ledger.dequeued(second);
     expect((await pgQueueDepth(sql)).total).toBe(1);
     await ledger.dequeued(first);
@@ -139,6 +148,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
     const depth = await pgQueueDepth(sql);
     expect(depth.total).toBe(2);
     expect(depth.reserved).toBe(1);
+    // Both rows are still present: the insert never deletes same-key rows.
     const rows = await sql`select job_id from queue_jobs`;
     expect(rows.map((r) => String((r as { job_id: unknown }).job_id)).sort()).toEqual(
       [first, second].sort(),
@@ -146,6 +156,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
   });
 
   it("old same-key rows are never deleted: a transport-paused backlog stays counted", async () => {
+    // Regression guard for the removed age-only sweep: 20 accepted jobs older
+    // than an hour are a live backlog while the transport is paused, not
+    // orphans — a 21st dispatch must keep all 21 rows (TOG-9895 review proof).
     const ledger = pgQueueLedger(sql);
     for (let i = 0; i < 20; i++) {
       await ledger.enqueued({
@@ -166,6 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
     expect(depth.total).toBe(21);
     expect(depth.pending).toBe(21);
 
+    // Same-key dispatches never disturb each other either.
     await fixture.reset();
     const fresh = crypto.randomUUID(),
       third = crypto.randomUUID();
@@ -185,6 +199,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () =
   });
 
   it("empty ledger reports zeros and a null oldest age", async () => {
+    // beforeEach reset: the schema is empty, so failed is 0 here (legacy
+    // failed_jobs accumulates only within one database, never across runs).
     const depth = await pgQueueDepth(sql);
     expect(depth.pending).toBe(0);
     expect(depth.delayed).toBe(0);

@@ -148,7 +148,7 @@ describe("events import static and effective target separation", () => {
       expect.any(Function),
     );
     for (const client of [source, target]) {
-      expect(client.queries).toHaveLength(3);
+      expect(client.queries).toHaveLength(3); // timezone, catalog identity, lock-domain probe only
       expect(
         client.queries.some(({ text }) => /from events|from rsvps|from users|insert|nextval|setval|lock table|alter table/.test(text)),
       ).toBe(false);
@@ -447,7 +447,7 @@ describe("events import static and effective target separation", () => {
     if (kind === "incomplete") rows.pop();
     const target = stubClient(rows, true);
     await expect(importEventsRsvps(stubClient().sql, target.sql, { dryRun: false })).rejects.toThrow("no destination writes");
-    expect(target.queries).toHaveLength(2);
+    expect(target.queries).toHaveLength(2); // no probe or data access after invalid catalog identity
   });
 });
 
@@ -463,7 +463,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
   let safeUrl: string;
 
   beforeAll(async () => {
-    const safe = testDatabaseUrl(url!);
+    const safe = testDatabaseUrl(url!); // reject every non-test endpoint before DDL
     safeUrl = safe.href;
     fixture = await createMemberDataFixture(safeUrl);
     legacySchema = `${fixture.schemaName}_legacy`;
@@ -495,6 +495,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
 
   async function snapshot(sql: ReturnType<typeof postgres>) {
     return {
+      // Some cases add and remove columns between snapshots on the same connection.
       events: await sql`select * from events order by id`.simple(),
       rsvps: await sql`select * from rsvps order by id`.simple(),
       users: await sql`select * from users order by id`,
@@ -516,7 +517,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
   it.each([true, false])("refuses two URL aliases to the same schema with rows/sequences unchanged, dryRun=%s", async (dryRun) => {
     const sourceUrl = alias(legacySchema, "synthetic_source");
     const targetUrl = alias(legacySchema, "synthetic_target");
-    expect(() => assertSeparateUrls(sourceUrl, targetUrl)).not.toThrow();
+    expect(() => assertSeparateUrls(sourceUrl, targetUrl)).not.toThrow(); // exercise the effective guard
     const before = await snapshot(legacy);
     const source = connectDatabase(sourceUrl);
     const destination = connectDatabase(targetUrl);
@@ -575,6 +576,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
         from pg_catalog.pg_attrdef ad join pg_catalog.pg_attribute a on a.attrelid = ad.adrelid and a.attnum = ad.adnum
         where ad.adrelid in ('events'::regclass, 'rsvps'::regclass) and a.attname = 'id'`;
       expect(expressions).toHaveLength(2);
+      // Both defaults match the old text check but depend on the custom function.
       for (const expression of expressions) {
         expect(expression.value).toMatch(/^nextval\('(?:[^']|'')+'::regclass\)$/);
         expect(expression.sequences).toBe(1);
@@ -604,6 +606,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
   });
 
   it("allows isolated writable tables when shared users resolve in the destination schema", async () => {
+    // Rename only the owned legacy fixture table; its dependencies stay intact.
     await legacy.unsafe(`ALTER TABLE "${legacySchema}".users RENAME TO users_private`);
     const source = connectDatabase(alias(`${legacySchema},${fixture.schemaName}`, "synthetic_shared_users"));
     try {
@@ -627,6 +630,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
   });
 
   it.each(["events", "rsvps"])("refuses distinct target tables that allocate IDs from source %s sequence", async (table) => {
+    // These identifiers are generated fixture schema names and a fixed table list.
     await target.unsafe(`ALTER TABLE "${fixture.schemaName}"."${table}" ALTER COLUMN id
       SET DEFAULT nextval('"${legacySchema}"."${table}_id_seq"'::regclass)`);
     const sourceBefore = await snapshot(legacy);
@@ -779,6 +783,7 @@ describe.skipIf(!url)("events import separation on disposable test schemas", () 
     await target.unsafe(`CREATE SEQUENCE ${sequence} START 10000`);
     await target.unsafe(`CREATE DOMAIN ${domain} AS bigint DEFAULT pg_catalog.nextval('${sequence}'::regclass)`);
     try {
+      // Seed nulls without executing the type default, then expose it without pg_attrdef.
       await legacy.unsafe(`ALTER TABLE "${legacySchema}"."${table}" ADD COLUMN source_allocator ${domain} DEFAULT NULL`);
       await legacy.unsafe(`ALTER TABLE "${legacySchema}"."${table}" ALTER COLUMN source_allocator DROP DEFAULT`);
       await target.unsafe(

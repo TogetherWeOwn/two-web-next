@@ -77,6 +77,7 @@ const keepCandidate: FailedJobReplayCandidate = {
   eventKey: "01ARZ3NDEKTSV4RRFFQ69G5FAA",
 };
 
+/** Healthy in-memory throttle store: admits everything, prunes cleanly, never warns. */
 function healthyThrottleSql(): Sql {
   const sql = Object.assign(
     async (strings: TemplateStringsArray, ..._values: unknown[]) => {

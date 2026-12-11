@@ -11,6 +11,8 @@ let {
 }: {
   code: KitErrorStatus;
   inviteUrl: string;
+  // Validated request id from page data. Optional: without one the shell
+  // omits the reference block blank-safe, exactly as before.
   supportReference?: string;
   adminBack?: { href: string; label: string } | null;
   offerUnavailable?: boolean;
@@ -87,6 +89,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a class="btn" href="/deals">Browse current deals</a>
       </p>
     {:else if code === 404}
+      <!-- 404 -->
       <p class="recovery-actions">
         <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -96,10 +99,12 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         loader, session or database reads — suggestions stay Hono-only. -->
       {@render eventSearch()}
     {:else if code === 400 || code === 410}
+      <!-- 400/410 share recovery links; each keeps its status-specific copy. -->
       <p class="recovery-actions">
         <a class="btn" href="/events" data-testid="error-events">Browse all events</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
+      <!-- Same static search form as the 404 block above. -->
       {@render eventSearch()}
     {:else if code === 422}
       <!-- 422: an overlong search renders the Hono notice copy, never outage
@@ -109,6 +114,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else if code === 403}
+      <!-- 403 names the join-to-unlock path; re-signing in cannot mint the member bit. -->
       <p class="recovery-actions">
         <a class="btn" href="/join" data-testid="error-join-unlock">Join to unlock member pages</a>
         <a href={inviteUrl} data-testid="error-invite" rel="noopener">
@@ -117,6 +123,8 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else if code === 429 || code === 500}
+      <!-- These statuses share invite recovery, not their headings or lead copy.
+           A throttled admin write additionally names the refused form. -->
       {#if adminBack}
         <p class="admin-back-note">Your submission was not saved. Reopen the form and try again.</p>
       {/if}
@@ -130,6 +138,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else}
+      <!-- 503: We will be right back -->
       <p class="recovery-actions">
         <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
           Use the Discord invite instead

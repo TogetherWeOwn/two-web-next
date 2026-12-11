@@ -1,3 +1,5 @@
+// The failure-stream oracle must read every channel and field it claims to inspect.
+// These negative controls plant the leaks it must catch and the benign shapes it must accept.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   captureDiagnosticStream,
@@ -11,6 +13,7 @@ const MARK = "***synthetic-marker-9q2w***";
 const MARKERS = [MARK];
 const ROUTE = "/fixture/callback";
 
+/** The line the request middleware writes; the oracle counts only lines shaped like this. */
 const requestLine = (route: string) =>
   JSON.stringify({ event: "http.request", route, status: 302 });
 
@@ -31,6 +34,8 @@ Object.defineProperty(AccessorMessageError.prototype, "message", {
   get: () => MARK,
 });
 
+// Local fixtures only: subclasses whose prototype carries a formatter that
+// Node's %s / util.inspect would print, but own-state reads would miss.
 class PrototypeToStringError extends Error {
   toString(): string {
     return MARK;
@@ -76,6 +81,8 @@ Object.defineProperty(PrototypeDataMap.prototype, "detail", {
   configurable: true,
 });
 
+// Two-level chains: the walk must flag prototype state on any intermediate
+// prototype, not just the first or last level.
 class GrandparentToStringMap extends Map<string, string> {
   toString(): string {
     return MARK;

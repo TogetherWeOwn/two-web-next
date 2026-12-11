@@ -54,6 +54,8 @@ function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
   };
 }
 
+// Inner HTML of the POST form for one action, so the name is pinned to the
+// row it submits for — a rename that swaps two rows' targets fails here.
 function formInner(html: string, action: string): string | null {
   const m = html.match(new RegExp(`<form[^>]*action="${action}"[^>]*>([\\s\\S]*?)</form>`));
   return m ? m[1]! : null;
@@ -100,6 +102,7 @@ describe("ux-spec §4a: named row actions (no DB)", () => {
     expect(formInner(html, "/admin/events/k2/publish")).toContain(
       `aria-label="Publish Same Draft (${D2})"`,
     );
+    // A unique title takes no suffix even when its instant matches a twin's.
     expect(formInner(html, "/admin/events/k3/publish")).toContain(
       'aria-label="Publish Solo Draft"',
     );

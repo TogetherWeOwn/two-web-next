@@ -11,6 +11,7 @@ import { admitAgentEvent, type Answer, DEFAULT_CONFIG, type IngressConfig } from
 
 export const AGENT_EVENTS_PATH = "/api/agent-events";
 
+// In-process fixture seam only; deployed ingress uses its own binding, then the shared DB.
 export type EnvWithAgentStore = Env & { AGENT_EVENT_SQL?: postgres.Sql };
 
 export function ingressConfig(env: Env): IngressConfig {
@@ -43,6 +44,8 @@ function answer(body: Answer["body"], status: number, headers?: Answer["headers"
   return Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
 }
 
+// Both entry points cap and buffer the upload before opening a pool or charging
+// the shield. The bound handler parses only after admission and spends no second shield hit.
 export async function handleAgentEvents(
   request: Request,
   env: EnvWithAgentStore,
@@ -61,6 +64,7 @@ export async function handleAgentEvents(
     );
   }
   const injected = env.AGENT_EVENT_SQL;
+  // The dedicated binding wins where configured; otherwise act on the shared event rows.
   const url = injected ? undefined : (env.AGENT_DB?.connectionString ?? databaseUrl(env));
   if (!injected && !url)
     return answer(
@@ -70,6 +74,7 @@ export async function handleAgentEvents(
 
   const sql = injected ?? postgres(url!, databaseOptions);
   try {
+    // The edge IP wins. Off-edge, use the first forwarded hop if present.
     const ip =
       request.headers.get("cf-connecting-ip") ??
       (request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null);
@@ -89,6 +94,7 @@ export async function handleAgentEvents(
     );
     if (!("handle" in admitted)) return answer(admitted.body, admitted.status, admitted.headers);
 
+    // The service audits malformed JSON as a 422 for the admitted grant.
     const body: unknown = await request.json().catch(() => null);
     const result = await admitted.handle(body);
     return answer(result.body, result.status, result.headers);
@@ -111,6 +117,12 @@ export async function handleAgentEvents(
       500,
     );
   } finally {
-    if (!injected) waitUntil(sql.end({ timeout: 2 }).catch(() => {}));
+    // The fixture owns its client. Close the request-owned pool even on refusal or error.
+    if (!injected)
+      waitUntil(
+        sql.end({ timeout: 2 }).catch(() => {
+          // A failed close must not reject the scheduled work or replace the response.
+        }),
+      );
   }
 }

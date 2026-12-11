@@ -18,14 +18,17 @@ import {
 } from "./runner.ts";
 
 const STARTUP_TIMEOUT_S = Math.ceil(STARTUP_TIMEOUT_MS / 1000);
+// Keep the full one-shot run inside the shell wrapper's process-group budget.
 const SHELL_TIMEOUT_S = 600;
 
+// unstable_dev's fetch helper cannot address port 0; allocate a concrete port.
 const socket = createServer();
 await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
 const port = socket.address().port;
 await new Promise((resolve, reject) =>
   socket.close((error) => (error ? reject(error) : resolve())),
 );
+// Local driver defaults must not inherit alternate credentials or connection options.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("PG")) delete process.env[key];
 }

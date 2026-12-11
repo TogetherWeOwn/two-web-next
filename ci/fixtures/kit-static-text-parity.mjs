@@ -25,6 +25,8 @@ const stableHeaders = [
   "x-robots-tag",
 ];
 
+// The fetch callback is supplied by the generated fixture Worker or by a
+// database-free local harness. Request URLs never leave the in-process seam.
 export async function assertStaticTextParity(fetchWorker) {
   const send = async (
     path,

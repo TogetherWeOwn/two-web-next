@@ -1,3 +1,9 @@
+// A throwing expiry prune must never change a decided throttle verdict.
+// Regression cover for the refused-path prune: without best-effort handling,
+// a DELETE failure after a refusal rejects checkJoinThrottle, and the generic
+// middleware catch turns that into an admission (fail-open), while the direct
+// join path (no catch) turns a 429 into a 500. Hermetic: an in-memory SQL
+// double with a throwing DELETE, no database required.
 import { describe, expect, it, vi } from "vitest";
 import { checkWebThrottle } from "../src/http/throttle";
 import { checkJoinThrottle } from "../src/join/service";
@@ -34,6 +40,7 @@ describe("throttle prune failure keeps the decided verdict", () => {
     hits.push(bucket, bucket);
     const verdict = await checkJoinThrottle(sql, bucket, 2);
     expect(verdict).toEqual({ limited: true, retryAfter: 30 });
+    // No hit recorded for the refusal, even though pruning failed.
     expect(hits).toEqual([bucket, bucket]);
 
     const failure = new PruneBoomError("fixture prune failure");
@@ -116,6 +123,7 @@ describe("throttle prune failure keeps the decided verdict", () => {
     const first = warns[0]!;
     expect(first[0]).toBe("Join throttle prune failed; keeping the decided verdict.");
     expect(first[1]).toMatchObject({ exception: "PruneBoomError" });
+    // The DB error text (which can quote statement bindings) never reaches the log.
     expect(JSON.stringify(first)).not.toContain("prune boom detail");
   });
 
@@ -142,6 +150,7 @@ describe("throttle prune failure keeps the decided verdict", () => {
       const first = warns[0]!;
       expect(first[0]).toBe("Join throttle prune failed; keeping the decided verdict.");
       expect(first[1]).toMatchObject({ exception });
+      // The thrown value itself never reaches the log.
       expect(JSON.stringify(first)).not.toContain(leaked);
     }
   });

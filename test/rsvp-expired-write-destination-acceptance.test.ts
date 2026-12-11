@@ -9,6 +9,8 @@ const env = {
   SESSION_SECRET: "local-fixture-secret-at-least-32-bytes-long",
 };
 
+// Exercise the shared response boundary rather than a second destination parser.
+// Losing the event key must fail even when the route correctly returns a 401.
 const app = new Hono();
 app.all("*", (c) => expiredWriteBounce(c, true));
 

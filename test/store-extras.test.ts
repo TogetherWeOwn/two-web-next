@@ -203,6 +203,7 @@ describe("Postgres extras cache", () => {
     expect(row?.backoff).toBe(true);
   });
 
+  // Any app id gets store data; listed ids answer 429, and every call is recorded.
   function steamFor(limited: number[] = []) {
     const apps: number[] = [];
     const fetcher = (async (input: RequestInfo | URL) => {
@@ -215,6 +216,7 @@ describe("Postgres extras cache", () => {
     }) as typeof fetch;
     return { fetcher, apps };
   }
+  // Each budget test starts with no budget row and only its own catalog apps.
   const resetBudget = () =>
     fixture.client.unsafe(`delete from steam_api_budget;
       update games set allowlisted = false where igdb_id >= 900000`);
@@ -227,6 +229,7 @@ describe("Postgres extras cache", () => {
   it("refreshes due allowlisted apps one at a time from the shared Steam budget", async () => {
     const sql = fixture.client;
     await resetBudget();
+    // IGDB ids sit above the seeded catalog (migration 1051).
     await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
       (900500, 'five-hundred', true, 500), (900501, 'five-oh-one', true, 501),
       (900502, 'five-oh-one-dup', true, 501), (900503, 'hidden', false, 503)`;
@@ -243,6 +246,7 @@ describe("Postgres extras cache", () => {
     expect([steam.apps, wait.mock.calls]).toEqual([[500, 501], [[1_000]]]);
     expect(await budget()).toEqual({ calls: 4, blocked: false });
     expect(await steamStoreExtras(sql, on, 501)).toMatchObject({ achievements: 42 });
+    // Fresh rows spend no calls and no budget on the next run.
     expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toMatchObject({
       status: "no_due_work",
       due: 0,
@@ -285,6 +289,7 @@ describe("Postgres extras cache", () => {
     await resetBudget();
     await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
       values (900520, 'over-budget', true, 520)`;
+    // Keep the reservation in the current budget hour even across a clock boundary.
     await sql`insert into steam_api_budget (hour, calls)
       values (floor(extract(epoch from now()) / 3600)::int + 1, ${STEAM_CALLS_PER_UTC_HOUR})`;
     const steam = steamFor();
@@ -313,9 +318,11 @@ describe("Postgres extras cache", () => {
     });
     expect(limited.apps).toEqual([600, 601]);
     expect(await budget()).toEqual({ calls: 2 * STORE_APPS_PER_RUN, blocked: true });
+    // The 429 writes nothing to the row; its claim lapses on its own.
     const [row] = await sql`select details is null and refresh_after < now() + interval '2 minutes'
       as released from game_steam_store_details where app_id = 601`;
     expect(row?.released).toBe(true);
+    // Blocked: no claim, no call, no budget.
     const steam = steamFor();
     expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toMatchObject({
       status: "rate_limited",
@@ -338,6 +345,7 @@ describe("Postgres extras cache", () => {
     await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
       values (900700, 'app-700', true, 700), (900701, 'app-701', true, 701)`;
     const calls: string[] = [];
+    // The first appdetails answer lands just as another job's 429 blocks the budget.
     const fetcher = (async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
@@ -351,6 +359,7 @@ describe("Postgres extras cache", () => {
       written: 0,
       rate_limited: 1,
     });
+    // No Deck call after the block, no later app, and no hour-long delay for the refused app.
     expect(calls).toEqual([expect.stringContaining("appdetails?appids=700&")]);
     const [row] = await sql`select details is null and refresh_after < now() + interval '2 minutes'
       as released from game_steam_store_details where app_id = 700`;

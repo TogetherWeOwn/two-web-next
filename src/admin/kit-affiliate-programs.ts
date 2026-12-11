@@ -15,6 +15,7 @@ const index = "/admin/affiliate-programs";
 const update = "/admin/affiliate-programs/:store";
 const literalStorePath = /^\/admin\/affiliate-programs\/([A-Za-z0-9_-]+)$/;
 
+// These endpoints own moderator admission and the read-audit boundary.
 export const KIT_AFFILIATE_PROGRAM_ROUTES = [
   { method: "GET", path: index, enabled: true, reads: "public" },
   {
@@ -31,6 +32,7 @@ export const KIT_AFFILIATE_PROGRAM_ROUTES = [
 
 const admitModerator = adminGuard(undefined, index);
 
+// The dispatcher checked origin and path. Both owners use the same moderator guard.
 export async function fetchKitAffiliatePrograms(request: Request, env: Env, requestId: string) {
   const path = new URL(request.url).pathname;
   const read = path === index && (request.method === "GET" || request.method === "HEAD");

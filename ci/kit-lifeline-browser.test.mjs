@@ -45,6 +45,7 @@ function existingControls(page) {
     .evaluateAll((elements) => elements.map((el) => el.outerHTML));
 }
 
+// Expected clock (empty for an untimed plan) | actor and state | title | optional detail.
 const opened = "18:00|Bot · Recorded|Sign-ups opened";
 const seat = "18:23|You, on this site · Recorded|Your seat is saved";
 const plannedSeat = "|Site · Planned|Save a seat while sign-ups are open";
@@ -263,6 +264,8 @@ test("EventDetail places the read-only Lifeline after the seat rail and preserve
     props = fixtureProps;
     return page.goto(`${origin}${eventPath}`);
   };
+  // Axe needs a script-enabled context and a second page for results. Keep
+  // application scripts out of that context and the fixture itself no-JS.
   const auditContext = await browser.newContext();
   const auditPage = await auditContext.newPage();
   await stubRequests(auditPage, origin);

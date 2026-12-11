@@ -1,3 +1,8 @@
+// Admin event-form fields and validation notice (split from event-form.tsx; zero behavior change).
+// The <form> element: title/game/description/schedule/location/capacity fields,
+// the create-only recurrence fieldset or the edit-only series note, and the
+// save/cancel actions. Field errors render through the shared Field helper.
+
 import { raw } from "hono/html";
 import type { FC } from "hono/jsx";
 import { adminSaveStatus } from "../save-status";

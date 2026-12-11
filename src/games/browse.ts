@@ -13,10 +13,12 @@ import { COMMUNITY_TIERS, rankText } from "./rank-display";
 
 export const GAMES_INDEX_PAGE_SIZE = 24;
 export const GAMES_INDEX_SORTS = ["popular", "release", "name"] as const;
+// Community sorts order by the published tier, so the order shows no more than the tag.
 const communityTierSql = sql`CASE ${sql.raw(
   COMMUNITY_TIERS.map((tier) => `WHEN stat.value <= ${tier} THEN ${tier}`).join(" "),
 )} END`;
 
+// Each rank sort orders by one precomputed rank of its scope.
 export const GAMES_RANK_SORTS = {
   "most-played": { label: "Most played", scope: "global", metric: "rank_steam_peak_players" },
   // Steam's own daily chart position, read from the jobs Worker's snapshot.
@@ -32,11 +34,14 @@ export type GamesIndexSort =
 type SortKey = readonly [SQL, ("DESC NULLS LAST" | "ASC NULLS LAST")?];
 const last = "DESC NULLS LAST";
 const first = "ASC NULLS LAST";
+// Popularity orders by the published, rounded count only, so ranks never
+// reveal a count below the small-count threshold. Name and slug break ties.
 const sortKeys = {
   popular: [[sql`(community->>'owned')::bigint`, last]],
   release: [[sql`game.release_date`, last]],
   name: [],
   critic: [[criticScore, last]],
+  // Upcoming releases first, soonest first, then past releases, newest first.
   soonest: [[sql`game.release_date <= current_date`], [sql`abs(game.release_date - current_date)`]],
   price: [[sql`offer.usd_price`, first]],
   "most-played": [[sql`ranked.rank`, first]],
@@ -80,6 +85,7 @@ function gamesIndexMatch(
     sort === "price" || priceMinCents !== undefined || priceMaxCents !== undefined || historicalLow;
   if (priceMinCents !== undefined) where.push(sql`offer.usd_price >= ${priceMinCents}`);
   if (priceMaxCents !== undefined || historicalLow) where.push(sql`offer.usd_price IS NOT NULL`);
+  // A pre-order can be in any currency and can be a different offer from the USD minimum.
   if (preorder) {
     where.push(
       deals
@@ -88,10 +94,14 @@ function gamesIndexMatch(
         : sql`false`,
     );
   }
+  // The maximum can narrow the offer scan before taking the minimum. The
+  // floor needs the true minimum, including any cheaper offer that disqualifies the game.
   const usdOffers = sql`FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
     WHERE d.currency = 'USD' AND ${liveOffer}
       ${historicalLow ? sql`AND d.is_historical_low` : sql``}
       ${priceMaxCents !== undefined ? sql`AND d.price_minor <= ${priceMaxCents}` : sql``}`;
+  // Browse the full catalog with one grouped scan. Keep the lookup keyed by
+  // game for filtered browse and unsorted existence probes.
   const offer =
     !deals || !needsUsdPrice
       ? sql`CROSS JOIN LATERAL (SELECT NULL::int AS usd_price) offer`
@@ -125,6 +135,8 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
+  // The stats primary key gives each game at most one row for this scope and metric.
+  // Community ranks stay unread where members cannot manage their opt-out.
   const rankJoin =
     rankSort && (rankSort.scope === "global" || community)
       ? sql`LEFT JOIN (
@@ -143,12 +155,16 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
   const card = sql`slug, name, cover_url, genres, platforms`;
   const releaseDate = sql`to_char(game.release_date, 'YYYY-MM-DD') AS release_date`;
+  // OFFSET still evaluates the projection for every skipped row, so card offers
+  // are read only for the rows of the page. The page carries its sort keys, so
+  // the catalog keeps its bounded top-N sort and the page reuses that order.
   const pageKeys = includeCardPrices
     ? sql`, game.igdb_id, ${sql.join(
         keys.map(([expr], i) => sql`${expr} AS ${sql.raw(`sort_${i}`)}`),
         sql`, `,
       )}`
     : sql``;
+  // These sorts can page before reading counts. The extra row only signals the next page.
   const pageCounts = community && (sort === "name" || sort === "release");
   const query = pageCounts
     ? sql`

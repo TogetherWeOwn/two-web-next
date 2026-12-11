@@ -23,6 +23,7 @@ const qualityBudget = JSON.parse(
   mobilePerformance: number;
   categories: Record<string, number>;
 };
+// Comma-grouped thousands ("1,500 ms") and plain ("1500 ms") are the same bound.
 const flat = doc.replace(/,/g, "");
 const lineFor = (label: RegExp): string => {
   const line = flat.split("\n").find((line) => label.test(line));
@@ -30,6 +31,7 @@ const lineFor = (label: RegExp): string => {
   return line!;
 };
 const rowFor = lineFor;
+// Whole-number match: "500 ms" must not match inside "1500 ms".
 const num = (ms: number): RegExp => new RegExp(`(^|\\D)${ms} ms`);
 
 describe("performance budgets snapshot path", () => {
@@ -85,6 +87,7 @@ describe("performance budgets snapshot path", () => {
         audit === "cumulative-layout-shift"
           ? String(assertion.maxNumericValue)
           : `${assertion.maxNumericValue} ms`;
+      // Exact cell match: a substring check cannot tell "200 ms" from "1200 ms".
       expect(cells[2], `threshold cell for ${label}`).toBe(ceiling);
       expect(cells[3], `severity cell for ${label}`).toBe(
         severity === "warn" ? "warning" : severity,

@@ -128,6 +128,8 @@ const memberSession = (userId = MEMBER_ID, moderator = false): KitRequestSession
   session: { userId, username: "member", avatar: null, member: true, moderator },
 });
 
+// Hermetic store: in-memory fakes behind the same seams the Kit load binds to
+// the real reads. Published by default; override per case.
 function fakeStore(
   over: Partial<{
     event: PublicEvent | null;
@@ -155,6 +157,8 @@ function fakeStore(
     neighborsFn: async () => over.neighbors ?? NEIGHBORS,
     relatedFn: async () => over.related ?? RELATED,
     attendeesFn: async () => over.attendees ?? ATTENDEES,
+    // Explicit null is "no answer" (a member who never answered); only an
+    // absent key falls back to the default going answer.
     viewerRsvpFn: async () => (over.answer !== undefined ? over.answer : ANSWER),
     waitlistFn: async () => over.waitlist ?? null,
     suggestionsFn: async () => over.suggestions ?? SUGGESTIONS,
@@ -209,18 +213,27 @@ describe("event-detail route ownership", () => {
       new URL("../web/src/routes/e/[key]/+layout.server.ts", import.meta.url),
       "utf8",
     );
+    // Anchored: a commented-out export must fail too.
     expect(layout).toMatch(/^export const csr = false;/m);
   });
 
   it("disables hydration at the event page so navigation loads a fresh document", () => {
+    // The device-timezone comparison is document-scoped island state: with
+    // csr=false every /e/:key navigation is a full document load, so a
+    // previous event's converted time can never linger under the next event's
+    // host schedule. Re-enabling hydration must fail here, not ship silently.
     const page = readFileSync(
       new URL("../web/src/routes/e/[key]/+page.server.ts", import.meta.url),
       "utf8",
     );
+    // Anchored: a commented-out export must fail too.
     expect(page).toMatch(/^export const csr = false;/m);
   });
 
   it("wires the load through the branded error payloads and the flash rule", () => {
+    // Deleting the error-payload mapping or the flash delete must fail: a
+    // refactor back to a bare error(410, "...") or a dropped delete would
+    // otherwise go unnoticed.
     const load = readFileSync(
       new URL("../web/src/routes/e/[key]/+page.server.ts", import.meta.url),
       "utf8",
@@ -483,6 +496,9 @@ describe("event-detail gate order", () => {
   });
 
   it("refuses an indeterminate session as unavailable after the public lookup", async () => {
+    // Mirrors the served handler: the event read and the cancelled branch run
+    // before the session read, so an outage there is a 503, never a logout
+    // and never a guest render of member state.
     const store = fakeStore();
     const getEventFn = vi.fn(store.getEventFn);
     const attendeesFn = vi.fn(store.attendeesFn);
@@ -552,18 +568,22 @@ describe("event-detail guest reads", () => {
     expect(model.robots).toBeNull();
     expect(model.markdownAlternate).toBe(`/e/${KEY}.md`);
     expect(model.icsUrl).toBe(`/events/${KEY}.ics`);
+    // Member-only projections never reach an anonymous model.
     expect(model.attendees).toEqual([]);
     expect(model.answer).toBeNull();
     expect(model.waitlistPosition).toBeNull();
     expect(attendeesFn).not.toHaveBeenCalled();
     expect(viewerRsvpFn).not.toHaveBeenCalled();
     expect(waitlistFn).not.toHaveBeenCalled();
+    // Guest-only join pitch with this page as the return destination.
     expect(model.showJoinPitch).toBe(true);
     expect(model.joinReturnTo).toBe(`/e/${KEY}`);
     expect(model.joinResult).toBe("added");
+    // Discovery + share surface.
     expect(model.related).toHaveLength(1);
     expect(model.related[0]).toMatchObject({ key: RELATED[0]!.eventKey, title: "Chess finals" });
     expect(model.related[0]!.whenText).toBe("Fri 1 Feb, 19:00 UTC");
+    // The sign-in return preserves the query string, as served.
     const queried = await resolve(KEY, fakeStore(), GUEST, null, "?tab=about");
     expect(queried.outcome.kind).toBe("ok");
     if (queried.outcome.kind !== "ok") throw new Error("unreachable");
@@ -572,6 +592,7 @@ describe("event-detail guest reads", () => {
     expect(model.copyLink).toBe(`${APP_URL}/e/${KEY}`);
     expect(model.jsonLd).toContain("https://schema.org/EventScheduled");
     expect(model.siteJsonLd).toContain("Together We Own");
+    // Private, cookie-varying HTML: never a public cache entry.
     expect(outcome.headers["cache-control"]).toBe("private, no-store");
     expect(outcome.headers["vary"]).toBe("Cookie");
     expect(outcome.headers["x-robots-tag"]).toBeUndefined();
@@ -744,6 +765,8 @@ describe("event-detail member reads", () => {
       async () => {
         const { outcome } = await resolve(KEY, fakeStore(), memberSession());
         if (outcome.kind !== "ok") throw new Error("unreachable");
+        // The model is fully buffered before the boundary decides, exactly as
+        // the served page buffers its HTML before the audit releases it.
         return new Response(JSON.stringify(outcome.model), {
           headers: { "content-type": "application/json" },
         });
@@ -753,6 +776,8 @@ describe("event-detail member reads", () => {
   });
 
   it("links a page far past the end back to page one, never to another empty page", async () => {
+    // An empty page read two or more pages past the last real page must return
+    // to the bare page-one URL: page N-1 (?attendees=9) is empty too.
     const { outcome } = await resolve(
       KEY,
       fakeStore({ attendees: [] }),
@@ -779,6 +804,8 @@ describe("event-detail metadata safety", () => {
     );
     expect(outcome.kind).toBe("ok");
     if (outcome.kind !== "ok") throw new Error("unreachable");
+    // The fallback feeds meta/share tags only: the body keeps the raw null
+    // so no About section renders, exactly as served.
     expect(outcome.model.description).toBeNull();
     expect(outcome.model.shareDescription).toBe("An event at Together We Own.");
     const { renderDetail } = await buildKitEventDetailBundle();
@@ -800,6 +827,8 @@ describe("event-detail metadata safety", () => {
     expect(outcome.model.title).toBe(hostile);
     expect(outcome.model.jsonLd).not.toContain("</script");
     expect(outcome.model.jsonLd).not.toContain("<!--");
+    // Every replacement stays a valid JSON string escape: parsing recovers
+    // the original title byte-for-byte.
     expect(JSON.parse(outcome.model.jsonLd).name).toBe(hostile);
   });
 
@@ -1070,6 +1099,11 @@ describe("Kit detail presentation", () => {
   });
 
   it("serves the device-timezone action hidden with an empty result region", async () => {
+    // A fresh server render never shows a focusable dead button (no-JS keeps
+    // the host presentation) and never carries a previous event's conversion:
+    // the island unhides the action only after it binds, and fills the result
+    // only on activation. Removing `hidden` or pre-filling the region must
+    // fail here.
     const html = await guestHtml();
     const mount = html.slice(html.indexOf("data-event-device-timezone"));
     expect(mount).toMatch(
@@ -1099,6 +1133,7 @@ describe("Kit detail presentation", () => {
     expect(html).not.toContain('data-testid="event-attendees"');
     expect(html).not.toContain(">ann<");
     expect(html).not.toContain(">bob<");
+    // Published rows carry no robots restriction.
     expect(html).not.toContain('name="robots"');
   });
 
@@ -1130,10 +1165,13 @@ describe("Kit detail presentation", () => {
     const { renderDetail } = await buildKitEventDetailBundle();
     const html = renderDetail(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
+    // The roster lists named going rows only: an empty list never claims
+    // there are no RSVP responses, and never promises a first going seat.
     expect(html).toContain("No one is listed as going yet.");
     expect(html).not.toMatch(/No RSVPs(\.| yet)/);
     expect(html).not.toContain("sign in to be the first");
     expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(`/e/${KEY}`)}"`);
+    // The old nudge line is gone; the lineup's "0 of 10 going" stays.
     expect(html).not.toContain("0 going —");
   });
 
@@ -1190,6 +1228,8 @@ describe("Kit detail presentation", () => {
     "renders a plain guest zero-named-going line on %s, never a be-the-first nudge",
     async (_label, over, rsvpCopy) => {
       if (_label === "paused RSVPs") freezeRosterClock();
+      // Drafts 403 for non-moderators, so the draft guest has no roster
+      // surface to pin.
       const { outcome } = await resolve(
         KEY,
         fakeStore({
@@ -1264,6 +1304,7 @@ describe("Kit detail presentation", () => {
     expect(html).toContain('data-full="true"');
     expect(html).toContain('data-testid="waitlist-join"');
     expect(html).not.toContain('data-testid="rsvp-going"');
+    // The lineup spots line reads occupancy too, not the named count.
     expect(html).toContain('data-testid="event-spots-left"');
     expect(html).toContain(">Full<");
   });
@@ -1275,6 +1316,9 @@ describe("Kit detail presentation", () => {
     "member with a current %s answer and no listed going sees no listed going, never 'no RSVPs'",
     async (_label, status, answerCopy) => {
       freezeRosterClock();
+      // Correction: the roster lists named going rows only, so an existing
+      // maybe/waitlisted answer beside an empty roster must not be
+      // contradicted by a "no RSVP responses" claim.
       const { outcome } = await resolve(
         KEY,
         fakeStore({
@@ -1298,6 +1342,10 @@ describe("Kit detail presentation", () => {
 
   it("full by a nameless seat: waitlist CTA beside a neutral empty roster, never a first-going invite", async () => {
     freezeRosterClock();
+    // Correction: capacity 1, goingOccupancy 1, named goingCount 0 and an
+    // empty named roster — the divergent fixture shape from the
+    // going-count/roster agreement contract. The page offers only the
+    // waitlist, so roster copy must not invite a going RSVP.
     const { outcome } = await resolve(
       KEY,
       fakeStore({
@@ -1341,6 +1389,7 @@ describe("Kit detail presentation", () => {
     const pastHtml = renderDetail(past.outcome.model as unknown as Record<string, unknown>);
     expect(pastHtml).toContain('data-testid="event-past"');
     expect(pastHtml).toContain("text/markdown");
+    // An ended past row still closes RSVP for members, but shows the sign-up record.
     const pastMember = await resolve(
       KEY,
       fakeStore({
@@ -1364,6 +1413,10 @@ describe("Kit detail presentation", () => {
     expect(pastMemberHtml).not.toContain("Next one:");
   });
 
+  // The host/join fields are independently optional, so each one renders on
+  // its own: Hosted-by never waits on a joining link, and How-to-join opens
+  // for instructions alone. Rendering all three together (the acceptance
+  // fixtures) cannot catch a gate narrowed to a single field.
   it("renders Hosted by for an organizer with no joining details", async () => {
     const { outcome } = await resolve(
       KEY,
@@ -1478,6 +1531,7 @@ describe("Kit detail presentation", () => {
     expect(html).toContain(`action="/e/${KEY}/rsvp"`);
     expect(html).toContain('data-testid="rsvp-confirmed"');
     expect(html).toContain('data-testid="rsvp-withdraw"');
+    // Progressive enhancement only: the islands load after the form works.
     expect(html).toContain("/islands/rsvp-button.js");
     expect(html).toContain("/islands/copy-link.js");
     expect(html).toContain("/islands/going-count.js");
@@ -1543,6 +1597,8 @@ describe("Kit detail presentation", () => {
       }
       return { rows: [] };
     });
+    // pg-proxy cannot open transactions. Keep the real audit recorder on the
+    // local SQL fixture, including its transaction-scoped timeout setup.
     const transaction = vi.fn(async (run: (tx: Db) => Promise<unknown>) =>
       run(db as unknown as Db),
     );
@@ -1683,6 +1739,7 @@ describe("event-detail gone presentation", () => {
     expect(model.jsonLd).toContain("https://schema.org/EventCancelled");
     expect(model.jsonLd).toContain("Chess night");
     expect(model.siteJsonLd).toContain("Together We Own");
+    // Viewer-independent: no session-gated read runs for the static page.
     expect(attendeesFn).not.toHaveBeenCalled();
     expect(viewerRsvpFn).not.toHaveBeenCalled();
   });
@@ -1791,10 +1848,14 @@ describe("event-detail join flash consumption", () => {
   it("deletes the cookie only on the GET that renders the banner", async () => {
     const flashed = await resolve(KEY, fakeStore(), GUEST, "added");
     if (flashed.outcome.kind !== "ok") throw new Error("unreachable");
+    // The banner renders, so this GET consumes the one-shot flash.
     expect(eventDetailConsumesFlash(flashed.outcome, "GET")).toBe(true);
+    // A repeat navigation no longer renders the banner: the bridge peek finds
+    // no cookie, so the model carries no flash and nothing is consumed again.
     const replayed = await resolve(KEY, fakeStore(), GUEST, null);
     if (replayed.outcome.kind !== "ok") throw new Error("unreachable");
     expect(eventDetailConsumesFlash(replayed.outcome, "GET")).toBe(false);
+    // Non-rendering requests never consume, even with a pending flash.
     expect(eventDetailConsumesFlash(flashed.outcome, "HEAD")).toBe(false);
     expect(eventDetailConsumesFlash(flashed.outcome, "POST")).toBe(false);
   });
@@ -2011,8 +2072,11 @@ describe("Kit event facts list (C6)", () => {
       expect(box).not.toMatch(/<dt\b[^>]*>Repeats<\/dt>/);
       expect(box).not.toMatch(/<dt\b[^>]*>Talk<\/dt>/);
       expect(box).not.toMatch(/<dt\b[^>]*>Share<\/dt>/);
+      // Host appears once: the metadata list no longer renders its own row.
       expect(html.match(/data-testid="event-organizer"/g)).toHaveLength(1);
       expect(html).not.toContain("<dt>Hosted by</dt>");
+      // The box sits in the rail ahead of the shared share leaf, which keeps the
+      // only copy-link/share hooks.
       expect(html.indexOf('data-testid="kit-event-facts"')).toBeLessThan(
         html.indexOf('data-testid="event-link-url"'),
       );

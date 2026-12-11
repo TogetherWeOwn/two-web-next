@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 type Client = { end: () => Promise<void> };
 
+// A timed-out test can leave its request running while the next test starts.
+// Cleanup must only end the clients created by that request's async context.
 export class RequestClients {
   private readonly owners = new AsyncLocalStorage<Client[]>();
   private readonly pending = new Set<Promise<unknown>>();

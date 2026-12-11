@@ -15,6 +15,8 @@ async function readHtml(response) {
 
 export async function readEvents(origin, headers = {}) {
   const response = await new Promise((resolve, reject) => {
+    // Undici fetch adds Sec-Fetch-Mode: cors. This probe uses the same
+    // unsigned document request as the production curl measurement.
     get(new URL("/events", origin), { headers, signal: AbortSignal.timeout(10_000) }, resolve).once(
       "error",
       reject,
@@ -24,6 +26,7 @@ export async function readEvents(origin, headers = {}) {
   assert.equal(response.headers["x-two-renderer"], "kit");
   assert.match(response.headers["content-type"] ?? "", /^text\/html(?:;|$)/i);
   const html = await readHtml(response);
+  // Avoid putting response bytes in an assertion failure.
   assert.ok(html.includes('id="events-heading"'), "events heading missing");
   return { headers: response.headers, html };
 }

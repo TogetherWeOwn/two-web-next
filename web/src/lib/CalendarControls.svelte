@@ -87,6 +87,7 @@ let searchStatus = $derived.by(() => {
 <p role="status" class="sr-only" data-testid={CALENDAR_MONTH_STATUS_TESTID}>{state.view === "calendar" ? calendarMonthLabel(state.month) : ""}</p>
 
 <div data-cal-zone="head">
+  <!-- Older tabs may predate both the control sheet and its schedule token aliases. -->
   <link rel="stylesheet" href="/kit-events-controls.css" />
   {#if island}<link rel="stylesheet" href="/theme-tokens.css?kit-events-controls" />{/if}
   <link rel="stylesheet" href="/kit-events-schedule.css" />

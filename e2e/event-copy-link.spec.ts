@@ -16,6 +16,11 @@ interface CopyProbe {
   fieldValue: string | null;
 }
 
+// Serialized into the page before its scripts run (no DOM globals here: the
+// e2e project has no DOM lib). Denies the Clipboard API the way a permission
+// denial surfaces, then pins the fallback deterministically: the execCommand
+// call and the selectable field value are recorded, and success is reported
+// without depending on headless clipboard permissions.
 const DENY_CLIPBOARD = `
   window.__copyProbe = { writes: [], execs: [], fieldValue: null };
   Object.defineProperty(navigator, "clipboard", {
@@ -40,6 +45,8 @@ test("clipboard-denied copy falls back to the selectable canonical URL with no c
 }) => {
   const consoleNoise: string[] = [];
   page.on("console", (message) => {
+    // Resource-load failures are browser reports, not page logging; the pin
+    // is that the binder leaks nothing via console.error/warn.
     if (message.text().startsWith("Failed to load resource")) return;
     if (message.type() === "error" || message.type() === "warning") {
       consoleNoise.push(`${message.type()}: ${message.text()}`);
@@ -67,6 +74,8 @@ test("clipboard-denied copy falls back to the selectable canonical URL with no c
   const probe = (await page.evaluate(
     "window.__copyProbe ?? { writes: [], execs: [], fieldValue: null }",
   )) as unknown as CopyProbe;
+  // The Clipboard API was attempted once with the exact page canonical, then
+  // the fallback carried that same canonical as selectable text.
   expect(probe.writes).toEqual([canonical]);
   expect(probe.execs).toEqual(["copy"]);
   expect(probe.fieldValue).toBe(canonical);

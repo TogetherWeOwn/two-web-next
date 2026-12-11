@@ -1,3 +1,13 @@
+// Member leaderboard self-serve opt-out: the owner flips
+// `leaderboard_opt_out` from the profile form; nobody else can.
+// - owner PATCH (JSON or form) writes true/false, creating the profile row
+//   when the roster row has none yet (upsert-safe);
+// - an absent key preserves the stored choice (old clients never silently
+//   opt a member back in);
+// - garbage values 422 with nothing written;
+// - cross-member writes (even a moderator's) stay 403;
+// - the edit form renders the switch with its stored state;
+// - the privacy policy names the profile switch.
 import { readFileSync } from "node:fs";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -65,6 +75,7 @@ type Backend = {
   seed: () => Promise<Seeded>;
 };
 
+// Alice and Bob have profile rows; Carol is a roster row with none yet.
 const CAROL = { userId: "326474832151838734", username: "carol" };
 
 const memoryBackend: Backend = {
@@ -177,6 +188,8 @@ describe("profile validation accepts the leaderboard opt-out", () => {
   });
 
   it("reads the browser's hidden-fallback pair as one choice", () => {
+    // The no-JS form pairs a hidden 0 with the checkbox, so a ticked switch
+    // arrives as ["0", "1"] and an unticked one as ["0"].
     expect(validateProfile({ ...FULL_JSON, leaderboard_opt_out: ["0", "1"] })).toMatchObject({
       ok: true,
       attrs: { leaderboardOptOut: true },
@@ -282,6 +295,7 @@ describe.each(backends)("owner-only leaderboard opt-out ($name)", (backend) => {
     ).toBe(200);
     expect(await seeded.store.find(BOB.userId)).toMatchObject({ leaderboardOptOut: true });
 
+    // An old client that never sends the key must not opt the member back in.
     const legacy = await send(`/members/${BOB.userId}`, jsonPatch(cookie, { ...FULL_JSON }));
     expect(legacy.status).toBe(200);
     expect(await seeded.store.find(BOB.userId)).toMatchObject({ leaderboardOptOut: true });

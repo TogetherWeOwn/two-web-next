@@ -316,6 +316,9 @@ test("CI resolves PR base and push-before SHA, not checked-out HEAD", (t) => {
   git(f.root, "add", ".");
   git(f.root, "commit", "-qm", "candidate");
   const eventPath = join(f.root, "event.json");
+  // Each event gets a payload with ONLY its own real field, so a branch that
+  // reads the wrong field resolves undefined and fails closed instead of
+  // accidentally passing on a shared fixture SHA.
   const payloads = {
     pull_request: { pull_request: { base: { sha: f.base } } },
     push: { before: f.base },
@@ -332,6 +335,7 @@ test("CI resolves PR base and push-before SHA, not checked-out HEAD", (t) => {
       f.base,
     );
   }
+  // A merge_group payload without base_sha fails closed, not silently main.
   put(f.root, "event.json", "{}");
   assert.throws(
     () =>
@@ -418,7 +422,9 @@ for (const defaultBranch of ["main", "master"]) {
     );
     assert.equal(resolveBaseline(clone, { ...env, GITHUB_EVENT_NAME: "pull_request" }), f.base);
     assert.deepEqual(checkMigrations(clone, f.base), { total: 5, historical: 4 });
+    // Dispatch needs the candidate's ancestry, not only the fetched base object.
     git(clone, "fetch", "--unshallow", "origin");
+    // The full-run schedule in ci.yml has no event base either.
     for (const name of ["workflow_dispatch", "schedule"]) {
       assert.equal(resolveBaseline(clone, { ...env, GITHUB_EVENT_NAME: name }), f.base);
     }

@@ -28,6 +28,7 @@ export type StagingResult = SchemaState & {
   failedStage?: Stage;
   teardownFailures: Stage[];
 };
+// The driver implements simple, but 3.4.9's UnsafeQueryOptions omits its type.
 const preparedQueryOptions = { prepare: true, simple: false };
 export const query = (
   client: Pick<Sql, "unsafe">,
@@ -72,6 +73,7 @@ export async function runFixedStagingChecks(
       const [server] = await admin`SELECT version() AS version`;
       if (!server) throw new Error("missing_server_version");
       serverVersion = String(server.version);
+      // Persist identity before CREATE: a lost acknowledgement is not proof of refusal.
       stage = "create_schema";
       created = "not_verified";
       cleaned = "not_verified";
@@ -79,6 +81,7 @@ export async function runFixedStagingChecks(
       try {
         await query(admin, `CREATE SCHEMA ${schema}`);
       } catch (err) {
+        // Only explicit server refusals establish that this invocation created nothing.
         if (["42P06", "42501"].includes((err as { code?: string }).code ?? "")) {
           created = false;
           cleaned = true;
@@ -126,6 +129,7 @@ export async function runFixedStagingChecks(
         VALUES ('evt-cap1', 'published', 1, now(), now() + interval '1 hour')`,
       );
 
+      // (a) Establish holder first; a bounded SQL timeout proves actual contention.
       stage = "a";
       const a = connect();
       const b = connect();
@@ -166,6 +170,7 @@ export async function runFixedStagingChecks(
             [event.id],
           );
           await ra`COMMIT`;
+          // Retry under the same event lock and execute the capacity decision.
           await rb`BEGIN`;
           const [capacity] = await query(
             rb,
@@ -195,6 +200,7 @@ export async function runFixedStagingChecks(
             detail: `blocked_55P03=${blocked} second_seat_refused=${refused} going=${count.n}`,
           });
 
+          // (b) Transaction-scoped single-flight. No session-lock pooler claim.
           stage = "b";
           await ra`BEGIN`;
           const [key] = await ra`SELECT pg_backend_pid() AS id, random()`;
@@ -226,6 +232,7 @@ export async function runFixedStagingChecks(
         }
       }
 
+      // (c) Native containment and planner index use, not a forced index plan.
       stage = "c";
       await query(
         admin,
@@ -264,6 +271,8 @@ export async function runFixedStagingChecks(
     } catch {
       recordFailure();
     } finally {
+      // An unacknowledged CREATE does not establish ownership: retain its exact name
+      // for recovery, but never DROP an uncertain or explicitly pre-existing schema.
       if (created === true) {
         stage = "cleanup";
         await query(admin, `DROP SCHEMA ${schema} CASCADE`);
@@ -277,6 +286,7 @@ export async function runFixedStagingChecks(
   } catch {
     recordFailure();
   } finally {
+    // Attempt every close even when one connection refuses to terminate.
     const closed = await Promise.allSettled(
       clients.map(async (client) => client.end({ timeout: 2 })),
     );

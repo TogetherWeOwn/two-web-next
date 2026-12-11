@@ -59,6 +59,9 @@ function sourceColumns(sql, table) {
       if (column === "created_by") return sql`u.discord_id as created_by`;
       const value =
         column === "updated_at" ? sql`coalesce(l.updated_at, l.created_at)` : sql`l.${sql(column)}`;
+      // Laravel timestamps have no zone and are UTC. Text preserves microseconds.
+      // Both sessions pin ISO, YMD DateStyle below, so the text round-trip is
+      // independent of server or role DateStyle defaults.
       return table.timestamps.includes(column)
         ? sql`(${value} at time zone 'UTC')::text as ${sql(column)}`
         : sql`${value} as ${sql(column)}`;
@@ -76,6 +79,12 @@ function targetColumns(sql, table) {
     .reduce((a, b) => sql`${a}, ${b}`);
 }
 
+// Advisory locks are database-local, available to read-only roles and tied to
+// these transactions (including behind a transaction-pooling proxy). Unlike
+// database names or privileged pg_control_system(), they distinguish independent
+// same-named servers without requiring an extra source grant. Random keys avoid
+// contending with application locks; any collision/denial fails closed. Both
+// transaction locks release automatically on commit, rollback or disconnect.
 async function assertSeparateDatabase(source, destination) {
   const key = randomBytes(8).readBigInt64BE().toString();
   const [held] = await source`select pg_try_advisory_xact_lock(${key}::bigint) as acquired`;
@@ -86,6 +95,7 @@ async function assertSeparateDatabase(source, destination) {
     throw new Error("Source and target resolve to the same database and schema");
 }
 
+/** Pin UTC, UTF8 and a deterministic DateStyle inside each transaction. Dry-run performs no DML or sequence writes. */
 export async function importContentFunnel({
   legacy,
   target,
@@ -102,13 +112,26 @@ export async function importContentFunnel({
   return legacy.begin("isolation level repeatable read read only", async (source) =>
     target.begin(dryRun ? "isolation level repeatable read read only" : "", async (destination) => {
       await source`set local time zone 'UTC'`;
+      // Text crosses the wire in the session encoding while the driver always
+      // decodes UTF8: a LATIN1 session mis-decodes non-ASCII bytes (Café ->
+      // Caf�) and the corruption persists on commit. Pin UTF8 before any reads
+      // so rows and replay comparisons are byte-exact regardless of session
+      // defaults on connections built outside the static URL guard.
       await source`set local client_encoding to 'UTF8'`;
+      // Timestamps cross the wire as text. Without a pinned style a DMY/SQL
+      // source silently corrupts ambiguous dates on an MDY destination (July 9
+      // imports as September 7) and aborts day>12 rows with 22008, while
+      // formatting drift marks every unchanged row for update on replay.
       await source`set local datestyle to 'ISO, YMD'`;
       await destination`set local time zone 'UTC'`;
       await destination`set local client_encoding to 'UTF8'`;
       await destination`set local datestyle to 'ISO, YMD'`;
+      // Static endpoints cannot detect DNS aliases or proxy routing. Check the
+      // same live sessions used for data, after encoding pins and before reads.
       if (legacySchema === targetSchema) await assertSeparateDatabase(source, destination);
       if (!dryRun) {
+        // Serialize importers AND native writes while counts/upserts are computed.
+        // All three tables commit or roll back together; only the target is locked.
         const names = tables
           .map((t) => qualified(destination, targetSchema, t.name))
           .reduce((a, b) => destination`${a}, ${b}`);
@@ -146,6 +169,7 @@ export async function importContentFunnel({
           select ${sourceColumns(source, table)} from ${sourceTable} l ${creator}
           where ${clock} is not null and ${window} order by l.id
         `.cursor(BATCH_SIZE);
+        // The async iterator awaits work on the final partial batch too.
         for await (const rows of cursor) {
           const existing = await destination`
             select ${targetColumns(destination, table)} from ${targetTable}
@@ -176,7 +200,9 @@ export async function importContentFunnel({
               const fields = table.columns
                 .map((column) =>
                   table.timestamps.includes(column)
-                    ? destination`${destination.typed(row[column], 25)}::timestamptz`
+                    ? // Explicit text -> timestamp cast avoids the driver's Date serializer,
+                      // which would silently truncate historical microseconds to milliseconds.
+                      destination`${destination.typed(row[column], 25)}::timestamptz`
                     : destination`${row[column]}`,
                 )
                 .reduce((a, b) => destination`${a}, ${b}`);
@@ -266,7 +292,11 @@ export function connectionSettings(env, dryRun) {
     max: 1,
     port: Number(url.port || 5432),
     connect_timeout: 10,
+    // Pin even an empty password; never inherit PGPASSWORD as a substitute.
     password: () => decodeURIComponent(url.password),
+    // Pin the startup encoding alongside the timezone: the driver always
+    // decodes UTF8, so a non-UTF8 session would mis-decode non-ASCII bytes.
+    // In-transaction SET LOCAL re-pins it for sessions built outside this guard.
     connection: {
       timezone: "UTC",
       client_encoding: "UTF8",
@@ -301,6 +331,7 @@ async function main() {
     const report = await importContentFunnel({ legacy, target, ...settings, dryRun: args.dryRun });
     for (const row of report) console.log(JSON.stringify(row));
   } catch (error) {
+    // Driver errors can contain URLs, query parameters and row data. Print none.
     const code =
       typeof error?.code === "string" && /^[A-Z0-9_]{1,40}$/.test(error.code)
         ? error.code

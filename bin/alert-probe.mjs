@@ -38,9 +38,12 @@ export function tailObjects(text, after = 0) {
     } else if (c === '"') quoted = true;
     else if (c === "{") depth++;
     else if (c === "}" && --depth === 0) {
+      // Scan from the file start for framing, but exclude even partial baseline objects.
       try {
         if (start >= after) objects.push(JSON.parse(text.slice(start, i + 1)));
-      } catch {}
+      } catch {
+        /* Ignore CLI banners. */
+      }
       start = -1;
     }
   }
@@ -114,7 +117,7 @@ export async function runProbe({
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 300_000)
     throw new Error("Timeout must be 1–300000 ms");
   if (typeof probeId !== "string" || !PROBE_ID.test(probeId)) throw new Error("Invalid probe ID");
-  const baseline = await read(receiptFile, "utf8");
+  const baseline = await read(receiptFile, "utf8"); // Fail before sending if the stream is inaccessible.
   const since = now();
   const response = await send(`${baseUrl}/__probe/alert`, {
     method: "POST",
@@ -129,9 +132,13 @@ export async function runProbe({
   try {
     const disposal = response.body?.cancel();
     if (disposal && typeof disposal.then === "function") {
-      disposal.then(undefined, () => {});
+      disposal.then(undefined, () => {
+        // Swallow disposal rejections, including late ones.
+      });
     }
-  } catch {}
+  } catch {
+    // Swallow synchronous disposal throws; the verdict below decides.
+  }
   if (response.status !== 500)
     throw new Error(`Probe refused or unavailable (HTTP ${response.status}); no delivery claimed`);
   while (now() - since < timeoutMs) {
@@ -253,6 +260,7 @@ export async function main({
     });
     console.log(JSON.stringify(result, null, 2));
   } catch {
+    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(`${FAILURE_LINE} code=delivery_failed`);
     process.exitCode = 1;
   }

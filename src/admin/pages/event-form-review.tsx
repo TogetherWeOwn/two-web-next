@@ -28,6 +28,7 @@ export function renderEventPublishedNoticeHtml(): string {
 
 type ReviewPart = "banner" | "actions" | "rsvp";
 
+// Kit consumes escaped server-rendered leaves; member content stays in its detail renderer.
 export function renderSavedEventReviewHtml(
   review: SavedEventReview,
   part: ReviewPart = "banner",

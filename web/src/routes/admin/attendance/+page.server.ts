@@ -3,6 +3,7 @@ import { formatAdminTime } from "../../../../../src/admin/chronology";
 import { buildFrozenEcho } from "../../../../../src/events/echoes";
 import type { PageServerLoad } from "./$types";
 
+// Fixed example of a finalized Echo. There is no reader or event lookup on this route.
 const fixtureEvent = { id: 7, eventKey: "test-raid-night-1", status: "past" };
 
 export const load: PageServerLoad = async ({ parent }) => {

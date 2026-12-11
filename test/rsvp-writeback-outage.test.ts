@@ -1,4 +1,16 @@
 // route-inventory: PUT /events/:key/rsvp
+// TOG-11670: RSVP write-back outage proof. Joins the three partial seams
+// (successful enqueue in test/rsvp.test.ts, enqueue-failure pin in
+// test/events.test.ts, mocked retries in test/jobs.test.ts, pending/synced
+// copy in test/islands-rsvp-button.test.ts) into one same-row chain: a
+// failing bot transport still commits the seat with a null sync stamp and a
+// pending member view, then the same row retried through the real
+// handleSyncEvent stamps the event mirror + RSVP and flips the view to
+// synced. Uses the tracked SYNC_EVENT_QUEUE producer (TOG-10815);
+// routing (TOG-10815), commit-before-dispatch (:140) and real-mirror timing
+// (:141) stay out of scope.
+// Live against agent-testdb (skipped without DATABASE_URL). Never point this
+// at anything but a test container.
 import { serializeSigned } from "hono/utils/cookie";
 import { and, eq } from "drizzle-orm";
 import postgres from "postgres";
@@ -35,6 +47,9 @@ vi.mock("postgres", async () => {
 
 const APP_URL = "https://next.example.test";
 
+// Member-visible sync state derives from the persisted stamp, never from the
+// transport: null means "saved, syncing" (pending), a stamp means synced. A
+// save failure would be a non-2xx PUT with no row, never this copy.
 const memberSyncView = (syncedToDiscordAt: Date | null) =>
   syncedToDiscordAt
     ? { copy: RSVP_COPY.synced, testid: RSVP_SYNCED_TESTID }
@@ -61,6 +76,8 @@ async function cookieFor(store: SessionStore, userId: string): Promise<string> {
   ).split(";")[0]!;
 }
 
+// Static containment pin: the guard this file wires below refuses non-test
+// URLs before any driver exists. Always runs, needs no database.
 describe("rsvp write-back outage containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -70,6 +87,10 @@ describe("rsvp write-back outage containment", () => {
 });
 
 describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb)", () => {
+  // Owned disposable schema (W15 fixture): every pool and driver below resolves
+  // unqualified names inside `w15_<uuid>`, so nothing here can reach the
+  // caller's tables. The guard runs before any driver exists and dispose()
+  // drops the schema.
   let fixture: MemberDataFixture;
   let db: MemberDataFixture["db"];
   const store = createMemorySessionStore();
@@ -94,6 +115,10 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb
     DB: { connectionString: "" },
     SYNC_EVENT_QUEUE: { send: okSend },
   } as unknown as Env;
+  // Queue-down variant: enqueue throws, so the write must still commit and the
+  // reconcile pass owns the redispatch (enqueue never throws by contract).
+  // Getter, not a spread value: env.ADMIN_DB is assigned in beforeAll, after
+  // this object is built.
   const failingQueueEnv = {
     APP_URL,
     DISCORD_CLIENT_ID: "client-id",
@@ -129,6 +154,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb
     (env as unknown as { DB: { connectionString: string } }).DB.connectionString = url.href;
     (failingQueueEnv as unknown as { DB: { connectionString: string } }).DB.connectionString =
       url.href;
+    // Producer pools go to the same disposable schema as the fixture.
     vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}>) => {
       testDatabaseUrl(raw);
       return realPostgres(raw, { ...opts, ...options });
@@ -219,19 +245,24 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb
     } as unknown as BotClient;
     const store = realStore();
 
+    // Phase 1 — outage: the member write still commits.
     const res = await put(ev.key, "member-1", "going");
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({
       data: { status: "going", synced_to_discord_at: null, waitlist_position: null },
     });
+    // The write-back was still dispatched; the outage lives consumer-side.
     expect(sent.map((m) => m.kind)).toEqual(["sync-event"]);
     const produced = sent[0] as Extract<QueueMessage, { kind: "sync-event" }>;
     expect(produced.eventKey).toBe(ev.key);
 
+    // Seat persisted, no stamp anywhere: no false mirror.
     const saved = await rsvpRow(ev.id, "member-1");
     expect(saved).toMatchObject({ status: "going", syncedToDiscordAt: null });
     expect((await eventRow(ev.key)).discordEventId).toBeNull();
 
+    // Phase 2 — member view while the retry is outstanding: confirmed seat,
+    // pending sync, never a save failure.
     expect(memberSyncView(saved!.syncedToDiscordAt)).toEqual({
       copy: RSVP_COPY.syncing,
       testid: RSVP_SYNCING_TESTID,
@@ -246,6 +277,8 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb
     expect((await rsvpRow(ev.id, "member-1"))!.syncedToDiscordAt).toBeNull();
     expect((await eventRow(ev.key)).discordEventId).toBeNull();
 
+    // Phase 3 — recovery: the same row retried through the handler stamps the
+    // event mirror and the RSVP, and the member view flips to synced.
     botUp = true;
     expect(
       await handleSyncEvent(produced, 2, {
@@ -275,6 +308,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp write-back outage (agent-testdb
     const saved = await rsvpRow(ev.id, "member-2");
     expect(saved).toMatchObject({ status: "going", syncedToDiscordAt: null });
     expect((await eventRow(ev.key)).discordEventId).toBeNull();
+    // Pending without any retry outstanding: still "syncing", never the save-failure copy.
     expect(memberSyncView(saved!.syncedToDiscordAt)).toEqual({
       copy: RSVP_COPY.syncing,
       testid: RSVP_SYNCING_TESTID,

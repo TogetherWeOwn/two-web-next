@@ -48,6 +48,7 @@ const WORKTREE = fileURLToPath(new URL("../", import.meta.url));
 const VIEWS = ["Hono", "Kit"] as const;
 type View = (typeof VIEWS)[number];
 
+// Literal expectations are independently calculated, not produced by app date helpers.
 const CASES = [
   {
     name: "London summer to New York",
@@ -587,6 +588,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const assertNoEffects = await guardSideEffects(page);
           const button = page.getByTestId("event-device-timezone-starts-button");
           const canActivate = (await button.count()) === 1 && (await button.isEnabled());
+          // Early capability detection may disable/hide the action and give guidance
+          // immediately. Otherwise the actual keyboard activation must surface it.
           if (canActivate) await activate(page);
           const guidance = async () =>
             canActivate

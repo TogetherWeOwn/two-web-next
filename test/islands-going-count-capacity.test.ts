@@ -88,6 +88,9 @@ function deferred<T>() {
 type Detail = { eventKey?: string; viewerState?: string };
 type PendingRead = ReturnType<typeof deferred<ReadResponse>>;
 
+// Same hermetic VM harness as the ownership/admission suites: the shipped
+// source evaluates against fixture mounts with deferred fetches only — no
+// network, database or shared document.
 function browser(...badges: Badge[]) {
   const listeners: ((event: { detail: Detail }) => void)[] = [];
   const requests: { url: string; init: { headers: Record<string, string> }; read: PendingRead }[] =
@@ -109,6 +112,8 @@ function browser(...badges: Badge[]) {
           expect(type).toBe(EVENT);
           listeners.push(listener);
         },
+        // The merged binder restores the refreshed broadcast the rsvp-button
+        // island consumes; the stub lets that path execute without asserting it.
         dispatchEvent() {
           return true;
         },
@@ -138,6 +143,8 @@ function browser(...badges: Badge[]) {
   };
 }
 
+// A task boundary drains the entire fetch -> JSON -> DOM promise chain,
+// including promises created in the VM, without sleeps or timed polling.
 async function settle() {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -160,6 +167,8 @@ describe("GoingCount capacity refresh from the admitted snapshot", () => {
     await b.respond(0, [{ event_key: "a", going_count: 4, capacity: null }]);
     expect(badge.count.textContent).toBe("4 going");
     expect(badge.count.writes).toEqual(["4 going"]);
+    // The stale spots line is removed and the mount binding follows the cap,
+    // so a later read cannot compute against the retired number.
     expect(badge.spots!.removed).toBe(true);
     expect(badge.getAttribute("data-capacity")).toBe("");
     expect(badge.announcement.writes).toEqual(["RSVP removed. "]);
@@ -210,6 +219,7 @@ describe("GoingCount capacity refresh from the admitted snapshot", () => {
       expect(badge.count.writes).toEqual([]);
       expect(badge.spots!.writes).toEqual([]);
       expect(badge.announcement.writes).toEqual([]);
+      // A later valid snapshot still recovers.
       b.broadcast({ eventKey: "a", viewerState: "none" });
       await b.respond(1, { data: [{ event_key: "a", going_count: 1, capacity: 10 }] });
       expect(badge.count.textContent).toBe("1 of 10 going");

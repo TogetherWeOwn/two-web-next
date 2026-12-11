@@ -271,6 +271,7 @@ describe("agent-events statement-timeout review follow-up", () => {
     expect(isIngressBusy(new Error("plain"))).toBe(false);
     expect(isIngressBusy(null)).toBe(false);
     expect(isIngressBusy({ code: "57014" })).toBe(true);
+    // Cyclic causes terminate instead of hanging the ingress.
     const cyclic = Object.assign(new Error("cycle"), { code: "nope" }) as Error & {
       cause: unknown;
     };
@@ -307,6 +308,8 @@ describe("agent-events statement-timeout review follow-up", () => {
     );
     const answer = await f.call();
     expectBusyEnvelope(answer);
+    // The stale grant id never reaches the receipt: the busy audit observed the
+    // deletion and attributed null instead of raising 23503.
     expect(f.db.audits).toEqual([
       {
         grantId: null,
@@ -320,6 +323,7 @@ describe("agent-events statement-timeout review follow-up", () => {
 
   it("busy audit attributes a vanished grant as null without masking other errors", async () => {
     const db = makeFakeAgentDb();
+    // Grant never provisioned: the liveness check observes the absence.
     const outcome = await auditOperationBusy(
       db.sql,
       37.8,

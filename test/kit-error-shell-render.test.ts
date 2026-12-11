@@ -118,6 +118,10 @@ const CASES: Array<{ code: KitErrorStatus; links: ExpectedLink[]; searchForm?: b
   },
 ];
 
+// The static EventMissing search form rendered in the 400/404/410 shells, in
+// DOM order: visible text lines are the label then the submit button (the
+// input holds no text and its placeholder is not innerText); tab stops are
+// the input then the submit.
 const SEARCH_FORM_TEXT_LINES = ["Search events", "Search events"];
 const SEARCH_FORM_TAB_ORDER = ["error-events-search", "error-events-search-submit"];
 
@@ -143,6 +147,7 @@ describe.skipIf(process.env.KIT_ERROR_SHELL_BROWSER_TESTS !== "true")(
       servedCss = ["public/styles.css", "public/theme.css"]
         .map((path) => readFileSync(join(worktree, path), "utf8"))
         .join("\n");
+      // Inlining is only safe while the served sheets cannot close the style tag.
       expect(servedCss).not.toContain("</style");
 
       const scratch = mkdtempSync(join(tmpdir(), "kit-error-shell-"));
@@ -205,6 +210,9 @@ export function renderErrorShell(code, adminBack) {
           }
         }
       }
+      // The admin way-back markup renders outside CASES; fold one 429 render
+      // with it into the candidates so the compiled stylesheet covers the note
+      // and link exactly as the Kit build generates them.
       {
         const { head, body } = renderErrorShell(429, ADMIN_BACK);
         for (const match of `${head}\n${body}`.matchAll(/class="([^"]+)"/g)) {
@@ -218,6 +226,7 @@ export function renderErrorShell(code, adminBack) {
         { base: join(worktree, "web/src"), onDependency: () => {} },
       );
       const kitCss = kitCompiler.build([...candidates]);
+      // Inlining is only safe while the compiled sheet cannot close the style tag.
       expect(kitCss).not.toContain("</style");
       servedCss = `${servedCss}\n${kitCss}`;
 
@@ -237,6 +246,8 @@ export function renderErrorShell(code, adminBack) {
       code: KitErrorStatus,
       adminBack?: { href: string; label: string } | null,
     ): Promise<void> {
+      // The shell offers recovery with no session, DB or network reads: rendering
+      // must succeed with fetch refusing every call, and never invoke it.
       const fetchSpy = vi.fn(() => {
         throw new Error("kit error shell fixtures must remain offline");
       });
@@ -265,6 +276,9 @@ export function renderErrorShell(code, adminBack) {
           expect(await page.getByTestId("error-retry").count()).toBe(0);
         }
 
+        // String evaluate (the featured-native-length pattern): the root
+        // tsconfig has no DOM lib, so the callback runs untyped in the page
+        // and its shape is declared here.
         const dom = await page.evaluate<{
           title: string;
           robots: string | null | undefined;
@@ -305,6 +319,8 @@ export function renderErrorShell(code, adminBack) {
         };
       })()`);
 
+        // Exactly one heading in the whole rendered page, and it is the
+        // section's accessible label.
         expect(dom.headings).toEqual([{ tag: "H1", id: "error-heading", text: copy.title }]);
         expect(dom.labelledBy).toBe("error-heading");
         expect(dom.labelTargetTag).toBe("H1");
@@ -316,18 +332,27 @@ export function renderErrorShell(code, adminBack) {
         expect(dom.bodyBackground).toBe(`rgb(${surfaceChannels.join(", ")})`);
         expect(dom.title).toBe(`${copy.title} — Together We Own`);
         expect(dom.robots).toBe("noindex, nofollow");
+        // The big status numeral is decorative: visible, but out of the a11y tree.
         expect(dom.recoveryCodeHidden).toBe("true");
         expect(dom.recoveryCodeText).toBe(copy.code);
 
+        // Recovery links: exact set, hrefs and visible text, in DOM order.
         expect(dom.mainLinks).toEqual(
           links.map((link) => ({ testid: link.testid, href: link.href, text: link.name })),
         );
+        // Each link's accessible name (as computed for assistive tech) is its
+        // expected name and resolves to exactly that link.
         for (const link of links) {
           const byRole = page.getByRole("link", { name: link.name, exact: true });
           expect(await byRole.count()).toBe(1);
           expect(await byRole.getAttribute("data-testid")).toBe(link.testid);
         }
 
+        // No echoed failure: the section's visible text is exactly the static
+        // code, title, lead, link names and — on the search-form statuses —
+        // the form's label and submit text. Nothing else can be leaking in.
+        // innerText reflects the CSS text-transform, so compare case-folded;
+        // exact-case copy is already pinned via textContent above.
         expect(
           dom.sectionText
             .split("\n")
@@ -343,6 +368,9 @@ export function renderErrorShell(code, adminBack) {
           ].map((line) => line.toLowerCase()),
         );
 
+        // Focus order: tabbing through the page reaches the recovery links —
+        // then the search form's input and submit on the search-form
+        // statuses — in the same order they are read.
         await page.evaluate("document.activeElement?.blur()");
         const expectedTabOrder = [
           ...links.map((link) => link.testid),
@@ -367,6 +395,9 @@ export function renderErrorShell(code, adminBack) {
       await loadShell(429, ADMIN_BACK);
       const copy = kitErrorCopy(429);
 
+      // String evaluate (the featured-native-length pattern): the root
+      // tsconfig has no DOM lib, so the callback runs untyped in the page
+      // and its shape is declared here.
       const dom = await page.evaluate<{
         note: string | null;
         mainLinks: Array<{ testid: string | null; href: string | null; text: string }>;
@@ -384,16 +415,22 @@ export function renderErrorShell(code, adminBack) {
         };
       })()`);
 
+      // The note names the loss honestly, and the way-back link carries the
+      // pinned testid, the form href and its label, ahead of invite/home.
       expect(dom.note).toBe(ADMIN_BACK_NOTE);
       expect(dom.mainLinks).toEqual([
         { testid: "error-admin-back", href: ADMIN_BACK.href, text: ADMIN_BACK.label },
         { testid: INVITE_LINK.testid, href: INVITE_LINK.href, text: INVITE_LINK.name },
         { testid: HOME.testid, href: HOME.href, text: HOME.name },
       ]);
+      // The label resolves as an accessible name to exactly that link.
       const byRole = page.getByRole("link", { name: ADMIN_BACK.label, exact: true });
       expect(await byRole.count()).toBe(1);
       expect(await byRole.getAttribute("data-testid")).toBe("error-admin-back");
 
+      // No echoed failure: the section's visible text is exactly the static
+      // code, title, lead, note and link names — nothing else can leak in.
+      // innerText reflects the CSS text-transform, so compare case-folded.
       expect(
         dom.sectionText
           .split("\n")
@@ -410,6 +447,7 @@ export function renderErrorShell(code, adminBack) {
         ].map((line) => line.toLowerCase()),
       );
 
+      // Focus order: tabbing reaches the way-back link first.
       await page.evaluate("document.activeElement?.blur()");
       const tabbed: string[] = [];
       for (let i = 0; i < 20 && tabbed.length < 3; i++) {

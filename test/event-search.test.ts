@@ -1,3 +1,5 @@
+// Event search logging + TopZeroResultSearches (ports legacy EventSearchLogTest, TOG-8400).
+// Unit parts need no DB; the round-trip runs on agent-testdb (skipped without DATABASE_URL).
 import { serializeSigned } from "hono/utils/cookie";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import postgres from "postgres";
@@ -71,6 +73,7 @@ describe("normalizeQuery (legacy EventSearchLogger::normalize)", () => {
 });
 
 describe("recordSearch is fail-open", () => {
+  // Fake Db whose transaction runs the callback against a fake tx (execute is a no-op, insert is the given values fn).
   const fakeDb = (values: (v: unknown) => unknown) =>
     ({
       transaction: async (fn: (tx: unknown) => Promise<void>) =>
@@ -83,6 +86,8 @@ describe("recordSearch is fail-open", () => {
   it("never throws and never logs the driver message", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(recordSearch(failingDb, "helldiv", 1)).resolves.toBeUndefined();
+    // Emission proof: the redaction assert below is vacuous when nothing is
+    // logged, so pin the expected warn first (silencing the logger fails here).
     expect(warn).toHaveBeenCalledWith(
       "Event search unavailable for logging; serving results without recording.",
       { exception: "Error" },
@@ -172,6 +177,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
   let fixture: MemberDataFixture;
   let db: MemberDataFixture["db"];
   beforeAll(async () => {
+    // Replay every canonical migration into a guarded, owned schema (never public).
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     db = fixture.db;
   });
@@ -279,6 +285,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
       ["helldiv", 1],
       ["chess", 1],
     ]);
+    // Row shape carries no member identifier; legacyId is only a source row PK.
     expect(Object.keys(rows[0]!).sort()).toEqual([
       "id",
       "legacyId",
@@ -324,6 +331,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
   });
 
   it("serves /admin 200 with the widget omitted while the search-log table is locked", async () => {
+    // P2: the optional widget SELECT must be cancelled DB-side so the
+    // dashboard never waits on an analytics-only lock (no Promise.race-only fix).
     const locker = lockClient();
     try {
       await locker.begin(async (tx) => {
@@ -350,7 +359,12 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
   });
 
   it("serves /admin 200 when a loaded host delays the widget transactions before their DB-side caps (TOG-12177)", async () => {
+    // CI flake on shared runners: the dashboard's two optional reads share one pooled
+    // connection, so a slow funnel transaction pushed the lock-blocked search SELECT past
+    // the client deadline; the still-pending read then made the member-read boundary
+    // refuse the whole dashboard. Delay each transaction's start as a loaded host would.
     const slow = createDb(process.env.DATABASE_URL!);
+    // memberReadDb rebuilds the database from this session, so delay it here.
     const session = (
       slow as unknown as { session: { transaction: (...args: unknown[]) => Promise<unknown> } }
     ).session;

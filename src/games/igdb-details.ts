@@ -93,6 +93,7 @@ const timeToBeat = z.object({
   completely: seconds,
   count,
 });
+// IGDB's documented popularity type IDs. The first four are indices.
 export const IGDB_POPULARITY_LABELS = {
   1: "Visit index",
   2: "Want-to-play index",

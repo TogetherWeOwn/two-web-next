@@ -5,6 +5,7 @@ const scheduled = String.raw`Next game night: \S(?:.*\S)?\. Come play with us\.`
 const rsvp = String.raw`Your next RSVP: \S(?:.*\S)?\. You're (?:going|on the waitlist)\.`;
 
 export async function signOutToHome(page: Page, homeUrl: string): Promise<Response> {
+  // Wait for the committed GET, not the transient 303 from the form POST.
   const [guestHome] = await Promise.all([
     page.waitForResponse(
       (response) =>

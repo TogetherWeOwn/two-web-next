@@ -14,7 +14,7 @@ import type {
   UniqueLock,
 } from "../src/jobs/types";
 
-const FALLBACK = 5;
+const FALLBACK = 5; // backoffFor(CALL_INTERNAL_ACTION.backoffSeconds, 1)
 
 const fail = (retryAfterSeconds: unknown): BotFailure => ({
   ok: false,
@@ -160,6 +160,8 @@ describe("handleCallInternalAction retry admission", () => {
       announcementReconciliation: announcementStore(),
     };
     await consume({ messages: [m] }, deps);
+    // Same admitted fallback in both sinks: consumer retries with it and the
+    // ledger availability Date is built from it.
     expect(m.retried).toBe(FALLBACK);
     const at = rows.get("j1")?.availableAt?.getTime() ?? NaN;
     expect(at).toBeGreaterThanOrEqual(before + FALLBACK * 1000);
@@ -168,6 +170,7 @@ describe("handleCallInternalAction retry admission", () => {
 
   it("leaves terminal caps, idempotency keys and backoff constants unchanged", async () => {
     expect(CALL_INTERNAL_ACTION).toEqual({ tries: 5, backoffSeconds: [5, 15, 60, 180] });
+    // Attempt 5 with a poisoned delay still fails terminally, not retries.
     const outcome = await handleCallInternalAction({ ...ann }, 5, botWith(NaN));
     expect("failed" in outcome).toBe(true);
   });
@@ -177,7 +180,7 @@ describe("handleSyncEvent retry admission", () => {
   const clock = Date.parse("2026-10-11T12:00:00Z");
   const now = () => new Date(clock);
   const msg = { eventKey: "event-key", idempotencyKey: "00000000-0000-4000-8000-000000000001" };
-  const SYNC_BACKOFF = 10;
+  const SYNC_BACKOFF = 10; // backoffFor(SYNC_EVENT.backoffSeconds, 1)
 
   const attempt = (): SyncAttempt => ({
     eventKey: "event-key",

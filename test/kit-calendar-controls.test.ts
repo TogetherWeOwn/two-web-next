@@ -76,6 +76,7 @@ export const bodies = Object.fromEntries(${JSON.stringify(SCENARIOS)}.map((scena
       bodies: Record<string, string>;
     };
 
+    // Default: list view, unscoped feed, hooks, no search, past closed.
     const d = b.default!;
     expect(tag(d, "events-view-list")).toContain('aria-current="page"');
     expect(href(d, "events-view-calendar")).toBe("/events?view=calendar&month=2026-03");
@@ -102,6 +103,7 @@ export const bodies = Object.fromEntries(${JSON.stringify(SCENARIOS)}.map((scena
     expect(tag(d, "events-game-filter")).toContain('name="game"');
     expect(d).toMatch(/<option value="" selected[^>]*>All games<\/option>/);
 
+    // Calendar view with past open.
     const c = b.calendar!;
     expect(tag(c, "events-view-calendar")).toContain('aria-current="page"');
     expect(text(c, "events-view-status")).toBe("Showing events as a calendar.");
@@ -109,6 +111,7 @@ export const bodies = Object.fromEntries(${JSON.stringify(SCENARIOS)}.map((scena
     expect(text(c, "events-past-status")).toBe("Showing past events.");
     expect(c).toMatch(/<input type="hidden" name="past" value="1"/);
 
+    // Search + game: escaping across links, value, labels and selection.
     const h = b.hit!;
     expect(href(h, "events-view-list")).toBe(`/events?${Q}&${G}&past=1`);
     expect(href(h, "events-view-calendar")).toBe(
@@ -125,6 +128,7 @@ export const bodies = Object.fromEntries(${JSON.stringify(SCENARIOS)}.map((scena
     expect(h).toMatch(/<option value="Rock &amp; Roll" selected/);
     expect(h).not.toMatch(/<option value="" selected/);
 
+    // Search statuses.
     const S = '“Tom &amp; "Jerry" +é”';
     const T = "“Rock &amp; Roll”";
     expect(text(h, "events-search-status")).toBe(`Results for ${S} in ${T}.`);
@@ -133,6 +137,7 @@ export const bodies = Object.fromEntries(${JSON.stringify(SCENARIOS)}.map((scena
     expect(text(b.plainSearch!, "events-search-status")).toBe(`Results for ${S}`);
     expect(href(b.plainSearch!, "events-search-clear")).toBe("/events?past=1");
 
+    // Game only, and the error state.
     expect(text(b.gameOnly!, "events-search-status")).toBe(`Showing events for ${T}.`);
     expect(b.gameOnly).not.toContain("events-search-clear");
     expect(href(b.gameOnly!, "events-subscribe")).toBe(`webcal://${FEED.slice(8)}`);

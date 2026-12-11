@@ -1,6 +1,10 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+// Startup sanity check, not qualification evidence: the real request must
+// still pass every build/runtime/origin guard and carry the response marker.
+// The adapter entry is only a wrapper; inspect the generated SSR modules,
+// excluding source maps and client assets that can retain dead source text.
 export function requireCaptureArtifact(server) {
   const files = statSync(server).isFile()
     ? [server]

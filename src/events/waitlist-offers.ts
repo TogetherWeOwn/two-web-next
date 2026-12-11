@@ -13,6 +13,7 @@ export {
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/** Dormant member action. userId must come from the authenticated session. */
 export function declineAndAdvanceWaitlistOffer(
   tx: Tx,
   eventId: number,
@@ -25,6 +26,7 @@ export function declineAndAdvanceWaitlistOffer(
   );
 }
 
+/** Dormant scheduler action. Never expose expiry as a member mutation. */
 export function expireAndAdvanceWaitlistOffer(
   tx: Tx,
   eventId: number,
@@ -40,16 +42,22 @@ async function releaseAndAdvance(
   release: () => ReturnType<typeof expireWaitlistOffer>,
 ) {
   await requireReadCommitted(tx);
+  // Acquire all allocation locks before releasing the target. This preserves
+  // event -> sorted RSVPs -> sorted offers, even when advancing past the target.
   const locked = await lockWaitlistRows(tx, eventId);
   if (!locked) return { transition: { ok: false as const, reason: "not_found" }, newOffers: [] };
   const transition = await release();
+  // Caller owns the transaction. Do not expose newOffers to members or use
+  // them for delivery until after a successful commit.
   const newOffers =
     transition.ok && !transition.replay ? await offerLockedSeats(tx, locked, "replace") : [];
   return { transition, newOffers };
 }
 
+/** Dormant helper: replay a live hold or offer a seat only to the eligible FIFO head. */
 export async function createWaitlistOffer(tx: Tx, rsvpId: number) {
   await requireReadCommitted(tx);
+  // Discover the event without locking the RSVP ahead of it.
   const [candidate] = await tx
     .select({ eventId: rsvps.eventId })
     .from(rsvps)
@@ -58,12 +66,14 @@ export async function createWaitlistOffer(tx: Tx, rsvpId: number) {
   return (await offerWaitlistSeats(tx, candidate.eventId, rsvpId))[0] ?? null;
 }
 
+/** Dormant FIFO pass. Returns only new holds, in queue order, for post-commit delivery. */
 export async function allocateWaitlistOffers(tx: Tx, eventId: number) {
   await requireReadCommitted(tx);
   return offerWaitlistSeats(tx, eventId);
 }
 
 async function requireReadCommitted(tx: Tx) {
+  // A transaction-wide snapshot can miss a hold committed while acquiring locks.
   const [isolation] = await tx.execute<{ level: string }>(
     sql`select current_setting('transaction_isolation') as level`,
   );
@@ -105,11 +115,14 @@ async function offerLockedSeats(
 ) {
   const eventId = event.id;
   const rsvpId = target?.id;
+  // Preserve the database's microseconds across every comparison and stamp.
+  // Transaction-start now() could precede a long row-lock wait.
   const [clock] = await tx
     .select({ now: sql<string>`clock_timestamp()::text` })
     .from(events)
     .where(eq(events.id, event.id));
   const now = sql`${clock!.now}::timestamptz`;
+  // A targeted release leaves other holds reserved until separately settled.
   if (mode === "reconcile") {
     await tx
       .update(waitlistOffers)

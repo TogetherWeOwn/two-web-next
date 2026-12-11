@@ -9,6 +9,9 @@ const key = (route: Pick<RouteInventoryEntry, "method" | "path">) =>
 
 type Router = { routes: { method: string; path: string }[] };
 
+// Reviewed policy labels, not an auth-enforcement detector. The existing role,
+// owner, bearer and QA tests prove enforcement. Scoped ALL registrations are
+// included: they are middleware on some paths and the RSVP 405 handler on another.
 export function routeInventory(router: Router): RouteInventoryEntry[] {
   const registrations = new Map(router.routes.map((route) => [key(route), route]));
   return [...registrations.keys()].sort().map((name) => {
@@ -24,6 +27,7 @@ export function routeInventory(router: Router): RouteInventoryEntry[] {
     else if (path === "/profile" && registrations.has("ALL /profile")) auth = "member";
     else if (path === "/leaderboards/members" && registrations.has("ALL /leaderboards/members"))
       auth = "member";
+    // Retired index reads stop before the scoped member middleware.
     else if (method === "GET" && (path === "/members" || path === "/members/")) auth = "public";
     else if (path.startsWith("/members/") && registrations.has("ALL /members/*")) {
       auth = method === "PATCH" || method === "POST" ? "member-owner" : "member";
@@ -31,6 +35,8 @@ export function routeInventory(router: Router): RouteInventoryEntry[] {
       auth = "session";
     else if (path === "/e/:key" || path === "/events/:file{.+\\.ics}")
       auth = "public-draft-moderator";
+    // A2 machine alternate: session-free by construction, so drafts refuse for
+    // every viewer (no moderator bypass) while cancelled answers 410 like HTML.
     else if (path === "/e/:file{.+\\.md}") auth = "public-draft-403";
     else if (
       (path === "/events/:key/rsvp" && (method === "PUT" || method === "DELETE")) ||

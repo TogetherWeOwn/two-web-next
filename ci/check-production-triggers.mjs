@@ -51,6 +51,9 @@ function expectedSettings(consumer) {
   };
 }
 
+// Parse the reviewed configs into the expected live topology. Every field the
+// probe asserts is pinned literally here; an unexpected config shape fails
+// closed instead of probing against a half-read expectation.
 export function readExpectedTopology({ webConfig, jobsConfig }) {
   const fail = (reason) => {
     throw new Error(`Could not derive expected production triggers: ${reason}`);
@@ -106,6 +109,7 @@ async function getJson({ accountId, token, path, fetchImpl }) {
     }
     text += decoder.decode();
   } catch (error) {
+    // Cancellation must not delay or replace the probe failure.
     void reader.cancel().catch(() => undefined);
     throw error;
   } finally {
@@ -120,6 +124,11 @@ async function getJson({ accountId, token, path, fetchImpl }) {
   return { status: response.status, data };
 }
 
+// Read-only live trigger state. `schedules[script]` is the sorted cron list,
+// [] when the script holds no schedules, or null when the script has no
+// schedules endpoint (not deployed). `consumers[queue]` is the live consumer
+// list, or null when the queue itself is missing. Anything else unreadable
+// throws: an unreadable probe never reports clean.
 export async function fetchLiveState({
   accountId,
   token,
@@ -161,6 +170,8 @@ export async function fetchLiveState({
   if (queueData?.success !== true || !Array.isArray(queueData.result)) {
     throw new Error(`queue list unreadable: ${JSON.stringify(queueData?.errors ?? queueData)}`);
   }
+  // One bounded page must cover the account: a truncated list could miss a
+  // production queue and misreport it as missing live.
   const total = queueData.result_info?.total_count;
   if (Number.isInteger(total) && queueData.result.length < total) {
     throw new Error(`queue list truncated: ${queueData.result.length} of ${total} read`);
@@ -203,6 +214,11 @@ export async function fetchLiveState({
   return live;
 }
 
+// Pure drift detection: every divergence between the reviewed expectation and
+// the live read-back becomes one human-readable line. Empty means the live
+// triggers exactly match the reviewed topology. Extra live settings outside
+// the three pinned consumer fields are ignored; a missing queue, a missing
+// script endpoint, a wrong owner, a doubled consumer or a stale cron all fail.
 export function detectTriggerDrift(expected, live) {
   const drift = [];
   for (const [script, want] of Object.entries(expected.scripts)) {

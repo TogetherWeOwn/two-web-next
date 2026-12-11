@@ -1,3 +1,45 @@
+// Acceptance suite: one reconcile pass redispatches a bounded page of stale
+// events, in key order, and logs how many stale rows it deferred.
+//
+// Locked contract for the builder (this file is acceptance-owned; the builder
+// must not edit it):
+//
+// 1. `src/jobs/constants.ts` exports `RECONCILE_REDISPATCH_PAGE_SIZE = 200`,
+//    documented where it is defined.
+// 2. `EventStore.staleEventKeys(limit?: number)` resolves
+//    `{ keys: string[], deferred: number }`:
+//    - `keys` are stale event keys in ascending `event_key` order (the real
+//      store does this in SQL: `ORDER BY event_key` + `LIMIT`), at most
+//      `limit` of them when a positive limit is passed;
+//    - `deferred` is how many stale keys matched but were NOT returned
+//      (total stale - keys.length), so it is 0 exactly when the page drained
+//      the backlog. A window count in the same statement is one way to get
+//      it; the shape is what is pinned, not the SQL spelling.
+//    The single-key eligibility path (`needsSync`, `prepareSync`) keeps its
+//    current semantics; only the page selection above is new.
+// 3. `reconcileEvents` asks the store for exactly one page per pass: it calls
+//    `staleEventKeys(RECONCILE_REDISPATCH_PAGE_SIZE)` once, dispatches at most
+//    that many keys, in the order the store returned them, and resolves
+//    `{ closed, materialized, resynced, absorbed, failed, deferred }` where
+//    `resynced` counts only transport-accepted dispatches, `absorbed` counts
+//    unique-lock absorptions and `failed` counts throwing keys (the counting
+//    semantics already on main, passed through unchanged, page-scoped), and
+//    `deferred` is the store's remainder. Keys deferred by a pass stay
+//    stale: nothing in the pass marks, skips or reorders them, so the next
+//    pass picks them up once earlier keys have synced.
+// 4. Logging volume is unchanged: at most the one existing
+//    "Event reconcile pass completed." info line per pass, now carrying
+//    `deferred` next to the other counts, and emitted when any of
+//    closed/materialized/resynced/absorbed/failed/deferred is non-zero (a
+//    pass that only deferred must still be visible). No per-key log lines.
+// 5. Pass cadence, dispatch semantics (unique lock, pending recovery,
+//    close-before-sync ordering) and retention are unchanged.
+//
+// Hermetic fakes below return a dual-shaped page (an array that also carries
+// `keys`/`deferred`) so the positive controls run against today's array
+// return and still run once the builder lands the `{keys, deferred}` shape.
+// Controls assert with `toMatchObject`/`objectContaining` for the same
+// reason: they pin behaviour that exists today and must survive.
 import type postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as jobConstants from "../src/jobs/constants";
@@ -17,6 +59,13 @@ type Page = string[] & { keys: string[]; deferred: number };
 const dualPage = (keys: string[], deferred: number): Page =>
   Object.assign([...keys], { keys: [...keys], deferred });
 
+/**
+ * Stateful in-memory store. `stale` holds the not-yet-synced keys in
+ * insertion order; like the real store under the new contract, a page
+ * request with an explicit limit answers in ascending key order and reports
+ * the deferred remainder. Without a limit it answers everything, as today's
+ * store does.
+ */
 function fakeEvents(stale: string[]) {
   const pending = new Set(stale);
   const calls: string[] = [];
@@ -117,6 +166,8 @@ describe("reconcile redispatch bound — new behaviour", () => {
   it("one pass over a >page backlog dispatches exactly one page in key order and logs the remainder", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const total = EXPECTED_PAGE_SIZE + 5;
+    // Insertion order is reversed: key order must come from the selection,
+    // not from the order rows happened to be stored in.
     const events = fakeEvents(keysUpTo(total).reverse());
     const queue = fakeQueue();
 
@@ -135,6 +186,7 @@ describe("reconcile redispatch bound — new behaviour", () => {
       "Event reconcile pass completed.",
       expect.objectContaining({ resynced: EXPECTED_PAGE_SIZE, deferred: 5 }),
     );
+    // The remainder was neither dispatched nor consumed: it is still stale.
     expect(events.staleLeft()).toEqual(keysUpTo(total));
     expect(queue.sent).not.toContain(keyAt(total - 1));
   });
@@ -146,6 +198,8 @@ describe("reconcile redispatch bound — new behaviour", () => {
     const queue = fakeQueue();
 
     await reconcileEvents({ events, queue, lock: fakeLock() });
+    // The consumer synced the first page between passes; dispatch alone
+    // never clears staleness, so model that explicitly.
     events.markClean(queue.sent);
     queue.sent.length = 0;
 
@@ -206,6 +260,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ${new Date("2026-10-01T10:00:00Z")}, ${new Date("2026-10-01T14:00:00Z")},
         'Europe/London', 'hall', 'published', null, null, null, null, null)`;
     }
+    // A synced row: mirrored id present (unique per event) and the revision
+    // pair acknowledged.
     async function markCleanKeys(keys: string[]): Promise<void> {
       for (const k of keys)
         await sql`update events set discord_event_id = 'discord-' || event_key,

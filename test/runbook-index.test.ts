@@ -55,6 +55,7 @@ describe("runbook first-responder index", () => {
   it("resolves every index anchor to an existing heading with GitHub slug rules", () => {
     const anchors = indexAnchors(indexBlock);
     expect(anchors.length).toBeGreaterThan(0);
+    // Spot-check the punctuation-heavy slugs the table relies on.
     expect(h2Slugs).toContain("read-up-without-mistaking-liveness-for-readiness");
     expect(h2Slugs).toContain("neon--hyperdrive-outage-behavior");
     expect(h2Slugs).toContain("secret-rotation-pointer-procedure-only");
@@ -99,6 +100,7 @@ describe("runbook first-responder index", () => {
     );
     expect(uptimeRow, "missing uptime.down row in first-responder index").toBeDefined();
 
+    // Verify destination anchor in runbook-alerts.md
     const targetLink = uptimeRow![2] ?? "";
     const match = targetLink.match(/\[(.*?)\]\((runbook-alerts\.md#(.*?))\)/);
     expect(match, "uptime.down row must link to runbook-alerts.md with an anchor").not.toBeNull();
@@ -111,13 +113,18 @@ describe("runbook first-responder index", () => {
       `destination anchor #${anchor} has no matching heading in runbook-alerts.md`,
     ).toContain(anchor);
 
+    // Verify diagnostic step semantics
     const diagnostic = uptimeRow![3] ?? "";
     expect(diagnostic).toMatch(/no corresponding app critical-log line/i);
     expect(diagnostic).toMatch(/status zero means transport\/timeout/i);
     expect(diagnostic).toMatch(/not proof of a database failure/i);
+    // Explicit staging/production separation; does not direct operator to staging targets for prod
     expect(diagnostic).toMatch(/staging vs production/i);
+    // Prober requires HTTP 200 plus x-two-origin and never follows redirects:
+    // a 200 page means the wrong origin served /up, a 3xx page means a redirect.
     expect(diagnostic).toMatch(/status 200.*x-two-origin/i);
     expect(diagnostic).toMatch(/3xx.*redirect/i);
+    // Header-checking probe and unambiguous page-source identification.
     expect(diagnostic).toMatch(/-D -/);
     expect(diagnostic).toMatch(/check.*x-two-origin/i);
     expect(diagnostic).toMatch(/two-web-next-alerts-production/);
@@ -140,12 +147,16 @@ describe("runbook first-responder index", () => {
   });
 
   it("scopes staging targets and keeps guarded diagnostics honest", () => {
+    // Staging bindings must not triage production: the scope note names the
+    // production path, and the backup row must not claim existence-only
+    // (check re-downloads every manifest archive locally).
     expect(indexBlock).toContain("cutover-rollback.md");
     expect(indexBlock).toMatch(/staging \(pre-cutover\)/i);
     expect(indexBlock).not.toMatch(/existence only/i);
     const backupLine = indexBlock.split("\n").find((line) => line.includes("Backup and restore"))!;
     expect(backupLine).toMatch(/separate approval/);
     expect(backupLine).toMatch(/EU custody/);
+    // rate_limited is a bot sync refusal under backoff, not a DB outage.
     const rateLimitLine = indexBlock.split("\n").find((line) => line.includes("rate_limited"))!;
     expect(rateLimitLine).toContain("queue-containment-drain-and-failed-job-replay");
     expect(rateLimitLine).not.toContain("neon--hyperdrive-outage-behavior");

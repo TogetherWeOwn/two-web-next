@@ -29,18 +29,24 @@ function harness(transport: Transport) {
   return {
     calls,
     warn,
+    // One verdict read with a background carrier, then settle the probe it
+    // scheduled, exactly as the /join page drives the health instance.
     async probe(guildId: string) {
       const pending: Promise<unknown>[] = [];
       const url = widget.url(guildId, (p) => pending.push(p));
       await Promise.all(pending);
       return url;
     },
+    // A later read with no carrier: answers from the stored verdict alone.
     verdict(guildId: string) {
       return widget.url(guildId);
     },
   };
 }
 
+// The structured payload of one warning call: the object argument, wherever
+// it sits among the call arguments. Fails the test if a warning carries no
+// structured payload at all.
 function warnPayload(warn: ReturnType<typeof vi.spyOn>, index = 0): Record<string, unknown> {
   const call = warn.mock.calls[index] ?? [];
   const payload = call.find(
@@ -51,6 +57,9 @@ function warnPayload(warn: ReturnType<typeof vi.spyOn>, index = 0): Record<strin
   return payload as Record<string, unknown>;
 }
 
+// Neither warning may gain anything beyond the guild: the serialized calls
+// must contain no response body, no probe URL, and no credential-shaped text,
+// and the payload must hold no URL/body/token/member field.
 function expectNoLeaks(warn: ReturnType<typeof vi.spyOn>) {
   const serialized = JSON.stringify(warn.mock.calls);
   expect(serialized).not.toContain(BODY_SENTINEL);
@@ -73,10 +82,12 @@ describe("Discord widget unavailability warnings carry the guild under test", ()
 
     await h.probe(GUILD);
 
+    // Positive control: the real probe ran once, against this guild's widget.
     expect(h.calls).toEqual([`https://discord.com/api/v10/guilds/${GUILD}/widget.json`]);
     expect(h.warn).toHaveBeenCalledOnce();
     expect(warnPayload(h.warn)).toMatchObject({ guild_id: GUILD, status: 503 });
     expectNoLeaks(h.warn);
+    // The verdict still degrades exactly as before: no widget URL afterwards.
     expect(h.verdict(GUILD)).toBeNull();
   });
 

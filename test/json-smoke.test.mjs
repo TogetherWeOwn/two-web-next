@@ -21,6 +21,15 @@ import {
   skippedLedgerEntries,
 } from "../bin/json-smoke.mjs";
 
+// Loopback implementation of the event JSON contract plus the staging QA
+// seam: same-origin POST login issuing the session and status cookies, guest
+// 401 refusals, paging envelope, show shape, the cancelled 410 envelope, page
+// view rotation, /auth/status and logout revocation. Never touches a Worker,
+// database or external network. Secret-bearing values carry a marker
+// so every test can prove they never reach the output.
+//
+// `missingShowRoute` mode verifies the show-route probes fail rather than
+// skipping when the JSON endpoint is unexpectedly absent.
 const TOKEN = "qa-token-never-log-this";
 const SESSION = "session-never-log-this";
 const ROTATED = "rotated-session-never-log-this";
@@ -143,6 +152,10 @@ function route(request, origin, state, options) {
     return ["status", json(200, JSON.stringify({ authenticated: authed }))];
   if (url.pathname === "/") {
     if (authed && options.rotate) {
+      // Every authenticated page view rotates. With grace, the predecessor
+      // keeps authenticating until the test-scaled deadline (like the
+      // product's fixed window, never extended by reads); without it the
+      // old row is gone for replays immediately.
       state.live.delete(presented);
       state.live.add(ROTATED);
       if (options.graceMs > 0) state.grace.set(presented, Date.now() + options.graceMs);
@@ -252,6 +265,9 @@ async function stub(
 
 async function run(url, options = {}) {
   const output = [];
+  // Test-scaled grace bounds: the product window is 10s, but these keep the
+  // loopback suite fast while still exercising the poll. Individual tests
+  // override both to pin the bounded-window behavior either way.
   const ok = await jsonSmoke(url, {
     token: TOKEN,
     log: (line) => output.push(line),
@@ -326,6 +342,8 @@ test("passes the full contract without leaking secrets", async (t) => {
     requests.filter((r) => r.method === "POST").map((r) => r.path),
     ["/auth/qa/qa-member", "/logout", "/auth/qa/qa-member", "/auth/json-smoke-missing-route"],
   );
+  // Replays prove the old token, not the live session: the session cookie goes
+  // alone (never with the probe cookie, whose key survives rotation).
   const replays = requests.filter((r) => r.path === "/auth/status").map((r) => r.cookie);
   assert.deepEqual(replays, [
     `__Host-two_session=${SESSION}`,
@@ -386,6 +404,8 @@ test("wrong token fails the login and skips every authenticated check", async (t
 });
 
 test("a transport failure on the QA login never prints the token or request headers", async (t) => {
+  // TOG-13046: deploy.yml runs this probe on a public repo, so a dropped
+  // connection must surface as an error name only.
   const server = createServer((request) => request.socket.destroy());
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -672,6 +692,7 @@ test("fails rotation when the page view leaves the old cookie authenticating", a
     ),
     result.output,
   );
+  // The unrotated cookie is still the live one, so logout is judged on its own.
   assert.ok(result.output.includes("PASS logout revokes session"), result.output);
   assert.ok(!result.output.includes("never-log-this"), result.output);
 });
@@ -693,6 +714,9 @@ test("pins the production predecessor grace default to the product window", () =
 });
 
 test("passes rotation when the old cookie dies once predecessor grace ends", async (t) => {
+  // Server grace (150ms) shorter than the probe's window (300ms): the old
+  // cookie authenticates on the first replays, then stops, and the check
+  // passes only by polling past the window.
   const { url, requests } = await stub(t, () => {}, { graceMs: 150 });
   const result = await run(url);
   assert.equal(result.ok, true, result.output);
@@ -707,6 +731,12 @@ test("passes rotation when the old cookie dies once predecessor grace ends", asy
 });
 
 test("passes rotation when a probe routed inside grace answers after the window", async (t) => {
+  // Straddle: route() computes the status body at receipt, so the first
+  // old-cookie probe after rotation is routed inside the server grace
+  // (150ms, verdict true) but delivered 400ms later — after the probe's
+  // 300ms window has ended. Judging that stale verdict would false-red a
+  // predecessor that is dead post-grace; the check must take one fresh
+  // post-deadline probe (routed after grace, verdict false) and pass.
   let rotated = false;
   let delayed = false;
   const { url, requests } = await stub(
@@ -742,6 +772,8 @@ test("passes rotation when a probe routed inside grace answers after the window"
 });
 
 test("fails rotation when the old cookie outlives predecessor grace", async (t) => {
+  // Server keeps the predecessor valid far past the probe's bounded window:
+  // grace tolerance must not become unbounded replay tolerance.
   const { url } = await stub(t, () => {}, { graceMs: 60_000 });
   const result = await run(url);
   assert.equal(result.ok, false);
@@ -1021,6 +1053,7 @@ for (const contentType of [
 }
 
 test("Cloudflare mask touches only a well-formed ray id and timestamp", () => {
+  // Not a ray/timestamp pair: nothing is rewritten.
   for (const page of [
     notFoundPage("abc123").replace("r:'0000000000abc123'", "r:'not-a-ray'"),
     notFoundPage("abc123").replace(/,t:'[^']*'/, ",t:'not base64!'"),
@@ -1028,6 +1061,7 @@ test("Cloudflare mask touches only a well-formed ray id and timestamp", () => {
   ]) {
     assert.equal(maskCloudflareRay(page), page);
   }
+  // Everything around the pair survives, so a real difference still shows.
   for (const frameDocument of [LIVE_FRAME_DOCUMENT, LEGACY_FRAME_DOCUMENT]) {
     const plain = maskCloudflareRay(notFoundPage("abc123", frameDocument));
     for (const change of [
@@ -1239,6 +1273,7 @@ test("cookie and snippet helpers handle real header and edge shapes", () => {
   assert.equal(good?.name, "__Host-two_session");
   assert.equal(good?.value, "value%3D%2Bx");
   assert.deepEqual(sessionCookieProblems(good), []);
+  // Attribute names are case-insensitive; the value may itself hold `=`.
   const shouty = parseSetCookie(
     "__Host-two_session=a=b; PATH=/; SECURE; HTTPONLY; SAMESITE=lax; MAX-AGE=7200",
   );
@@ -1278,12 +1313,17 @@ test("404 parity normalizes staging-data event suggestions, nothing else", () =>
     '<ul class="facts"><li class="card"><a href="/e/ABC">Seed 01</a></li></ul>',
   );
   const emptyRows = block("<p>Nothing is on the calendar right now.</p>");
+  // Different suggestion rows on the two probes compare equal.
   assert.equal(maskNotFoundSuggestions(withRows), maskNotFoundSuggestions(emptyRows));
+  // The section shell survives: a page that drops the block still differs.
   assert.notEqual(maskNotFoundSuggestions(withRows), maskNotFoundSuggestions("<p>gone</p>"));
+  // Content outside the block is untouched: a real seam change still fails.
   assert.notEqual(
     maskNotFoundSuggestions(`<h1>No such seam</h1>${withRows}`),
     maskNotFoundSuggestions(`<h1>We cannot find that page</h1>${emptyRows}`),
   );
+  // Only the rows vary between isolates: the same shell with different rows
+  // still compares equal.
   assert.equal(
     maskNotFoundSuggestions(block("<p>x</p>")),
     maskNotFoundSuggestions(block("<p>y</p>")),
@@ -1412,6 +1452,7 @@ test("the ledger records legitimate skipped exposure guards with their reason", 
     guards.map((entry) => entry.reason),
     ["staging has no events", "no cancelled event on the first page"],
   );
+  // Non-guard skips never surface as exposure guards.
   assert.deepEqual(
     skippedExposureGuards([
       { check: "malformed event_key filter", status: "skip", reason: "no QA session" },
@@ -1425,6 +1466,8 @@ test("the ledger records legitimate skipped exposure guards with their reason", 
 test("CLI --skip-ledger replays every check as skipped without a token or network", async (t) => {
   const dir = scratchDir(t);
   const ledgerPath = join(dir, "ledger.json");
+  // No stub server: skip mode must not fetch at all, so even an
+  // unroutable base proves it. The token is empty on purpose.
   const skipped = await cli(
     ["--skip-ledger", "staging QA_AUTH_TOKEN is not configured", "--ledger", ledgerPath],
     { QA_AUTH_TOKEN: "" },
@@ -1587,6 +1630,7 @@ test("reportLedger stays quiet when no exposure guard skipped", () => {
   });
   const body = lines.join("\n");
   assert.ok(body.includes("## heading"), body);
+  // Only a non-guard check skipped, so no warning fires.
   assert.deepEqual(warnings, []);
   assert.ok(body.includes("Skipped exposure guards: none."), body);
   rmSync(dir, { recursive: true, force: true });

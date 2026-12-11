@@ -174,6 +174,8 @@ describe("schedule member nav carries no board link", () => {
 
   it("control: the same member session renders the link when it reaches the header", async () => {
     const { data } = await kitMemberRender();
+    // Inconsistent on purpose: production derives member from the session, so
+    // only a deleted shell gate lets a member session reach SiteHeader here.
     const rendered = await renderEventsHtml({ ...data, member: false } as never, {});
     expect(primaryNavOf(rendered.body)).toContain(BOARD_LINK);
   });

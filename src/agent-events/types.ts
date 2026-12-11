@@ -22,6 +22,10 @@ export type IngressConfig = {
   readsPerMinute: number;
   serviceMutatingPerMinute: number;
   serviceReadsPerMinute: number;
+  // The outer route shield (two-web TOG-8402, config `agent-events.route_per_minute`):
+  // every hit per credential per minute, counted before auth, the grant lookup
+  // and the audit write. A flood guard above the inner budgets' sum, not the
+  // allowance — the bot's normal burst never sees it.
   routePerMinute: number;
   lockWaitMs: number;
 };
@@ -50,6 +54,8 @@ export type Grant = {
   expires_at: Date | null;
   disabled_at: Date | null;
 };
+// stored: the answer is persisted for replay. Denials and failures never are, so a client that
+// fixes its payload under the same key is answered, not conflicted.
 export type Outcome = Answer & {
   eventKey?: string | null;
   stored?: boolean;

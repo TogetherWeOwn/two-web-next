@@ -54,8 +54,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const ordered = [...rows].sort((a, b) => a.position - b.position || a.id - b.id);
 
+      // The store fetches one lookahead row so the route needs no count query.
       expect(await listFeatured(fixture.db, {})).toHaveLength(FEATURED_PAGE_SIZE + 1);
 
+      // No page param still renders page 1.
       const first = await request("/featured");
       expect(featuredIds(first)).toEqual(ordered.slice(0, FEATURED_PAGE_SIZE).map((r) => r.id));
       expect(first).toContain("Page 1");

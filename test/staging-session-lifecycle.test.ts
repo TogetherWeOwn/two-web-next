@@ -72,6 +72,8 @@ function storageStateFor(value: string): StorageStateFile {
         path: "/",
         expires: -1,
         httpOnly: true,
+        // HTTP loopback only: Secure/__Host- enforcement is proven by the
+        // real sign-in seam, not by this handoff proof.
         secure: false,
         sameSite: "Lax",
       },
@@ -89,6 +91,8 @@ function writeGuestResponse(response: ServerResponse): void {
   response.end("<h1>Guest</h1>");
 }
 
+// Observed wrapper: every real helper promise is tracked so probes can drain
+// helper writes (not just the hook promise) before reading the verdict file.
 function trackPersist(calls: Promise<unknown>[]): PersistFn {
   return (context, path) => {
     const pending = persistRotatedStorageState(context as unknown as APIRequestContext, path);
@@ -174,6 +178,11 @@ async function captureAfterEachHooks(
   return { hooks, qaLoginCalled, persistCalls, decoyPath };
 }
 
+// Deferred-persistence probe: the hook runs against a context whose
+// storageState() stays pending until released. An awaiting hook stays pending;
+// a hook that never persists leaves the file untouched, and an unawaited call
+// settles early. Every tracked helper promise drains in the finally after the
+// gate releases, so unawaited writes cannot leak past the verdict.
 async function classifyHook(
   hook: (args: { context: never }) => unknown,
   statePath: string,
@@ -209,6 +218,8 @@ async function classifyHook(
       },
     );
 
+  // One macrotask turn, no wall clock: every microtask the hook can perform
+  // (invocation, storageState call, early resolve) drains before setImmediate.
   await new Promise<void>((resolve) => setImmediate(resolve));
   const settledEarly = settled;
   const earlyBytes = await readFile(statePath, "utf8");
@@ -303,6 +314,8 @@ describe("staging session lifecycle (runtime hook capture)", () => {
         httpOnly: true,
       });
       expect(sessions.map((cookie) => cookie.value)).not.toContain(journey.predecessor);
+      // The hook must persist through its enrolled key only; a swapped key
+      // writes the decoy path and fails this read.
       await expect(readFile(decoyPath, "utf8")).rejects.toThrow();
 
       const second = await request.newContext({ baseURL: origin, storageState: statePath });

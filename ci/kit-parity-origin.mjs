@@ -36,6 +36,7 @@ function selftest() {
   };
   const staging = STAGING_ORIGIN;
   const kit = "http://127.0.0.1:8788";
+  // Same scheme on both sides still matches.
   check(
     "identical webcal matches",
     normalizeParityOrigins(

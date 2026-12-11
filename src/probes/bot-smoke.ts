@@ -1,3 +1,19 @@
+// Live-against-staging QA for the bot's internal actions. Port of two-web
+// app/Console/Commands/BotInternalActionSmoke.php (docs/parity.md §7), driven
+// through the ported client in ../bot/client (which signs with ../bot/signer).
+//
+// Deliberate narrowing vs legacy: legacy also ran each action through the
+// shipped queue job inline. Here the queue path (key minting, retry/backoff,
+// replay-safety) is pinned by test/jobs.test.ts against fixtures, so the smoke
+// exercises what fixtures cannot — the signer, the client and a real staging
+// endpoint. The one retry that matters (same idempotency key, fresh nonce,
+// asserting Idempotent-Replay and the same message id) is kept.
+//
+// Safety: this posts a REAL announcement to a throwaway channel and creates a
+// REAL staging event. Both an explicit staging target and a valid production
+// exclusion (BOT_PRODUCTION_URL) are mandatory. The entire production hostname
+// is refused regardless of port. Nothing here reads production creds.
+
 import {
   validateAnnouncement,
   validateEventUpsert,
@@ -22,8 +38,15 @@ export type SmokeArgs =
       eventKey: string;
       runId?: string;
     }
+  // Receivers that expose announcement.post only (the two-bot-next staging
+  // receiver, TOG-12973): skip role.assign and event.upsert, which they refuse.
   | { announcementOnly: true; channelKey: string; runId?: string };
 
+/**
+ * Stable machine IDs for the smoke checks, shared by the plan the CLI prints
+ * and the report the run produces. Labels are human text and may be reworded;
+ * IDs are the contract agent callers match on.
+ */
 export const SMOKE_CHECK_IDS = {
   roleAssign: "role-assign-ok",
   announcementPost: "announcement-post-ok",
@@ -39,6 +62,11 @@ export type SmokePlanCheck = { id: string; label: string };
 
 export type SmokeReport = { checks: SmokeCheck[]; failures: string[]; ok: boolean };
 
+/**
+ * Resolve the staging bot base URL, refusing production. Throws
+ * BotTerminalError (exit 2: misconfigured) on a missing/malformed URL or when
+ * it targets the production host named by `productionUrl`.
+ */
 export function stagingEndpoint(rawUrl: string | undefined, productionUrl?: string): string {
   if (!rawUrl || rawUrl.trim() === "") {
     throw new BotTerminalError(
@@ -68,6 +96,7 @@ export function stagingEndpoint(rawUrl: string | undefined, productionUrl?: stri
   };
   const target = parse(rawUrl, "BOT_ENDPOINT_URL");
   const production = parse(productionUrl, "BOT_PRODUCTION_URL");
+  // DNS names are case-insensitive, and a trailing root dot names the same host.
   const hostname = (url: URL) => url.hostname.toLowerCase().replace(/\.$/, "");
   if (hostname(target) === hostname(production)) {
     throw new BotTerminalError(
@@ -109,7 +138,15 @@ type PreparedSmokeRun = {
   } | null;
 };
 
+/**
+ * Prepare and validate the entire chosen run before its first effect. Both
+ * the plan and the run go through here, so a plan the CLI prints is a run the
+ * apply would attempt. Throws BotTerminalError on an invalid input.
+ */
 function prepareSmokeRun(args: SmokeArgs, now: () => Date): PreparedSmokeRun {
+  // A named run replays byte-identical payloads: the stamp derives from the
+  // identity instead of the wall clock, so two applies a minute apart sign
+  // the same bytes under the same carriers. Unnamed runs keep the wall clock.
   const runId = args.runId;
   const at = runId === undefined ? now() : derivePayloadAt(runId);
   const announcement = {
@@ -135,6 +172,11 @@ function prepareSmokeRun(args: SmokeArgs, now: () => Date): PreparedSmokeRun {
   return { announcement, roleAssignment, event };
 }
 
+/**
+ * The checks an apply of these args would run, with the same stable IDs the
+ * report carries. No client calls, no clock reads beyond validation. Throws
+ * BotTerminalError on an invalid input, like the run itself.
+ */
 export function planBotSmoke(
   args: SmokeArgs,
   now: () => Date = () => new Date(),
@@ -156,9 +198,25 @@ export function planBotSmoke(
 
 type Attempt<T> = { ok: true; value: T } | { ok: false; errorClass: string };
 
+// A transport throw is reported class-only: the exception message can carry
+// tokens or personal data, so the report keeps the class (which names the
+// failure shape) and withholds the text.
 const threwDetail = (what: string, errorClass: string): string =>
   `${what} threw ${errorClass}: the call did not complete (transport error; see the bot logs for detail)`;
 
+/**
+ * Drive role.assign, announcement.post (+ same-key retry), event.upsert
+ * against the staging bot (announcement.post and its retry only when
+ * `args.announcementOnly`). BotTerminalError propagates (misconfigured: exit
+ * 2); anything else a call throws becomes failed checks (exit 1). Never logs
+ * request bodies — the announcement text in particular stays out of logs —
+ * and never carries raw exception text — throws are class-only.
+ *
+ * With `args.runId`, both idempotency carriers and the payload stamp derive
+ * from the identity, so a repeated apply of the same plan replays the same
+ * announcement and event carriers with byte-identical payloads. Without one,
+ * each run mints fresh carriers and stamps the wall clock.
+ */
 export async function runBotSmoke(
   client: SmokeClient,
   args: SmokeArgs,
@@ -180,8 +238,10 @@ export async function runBotSmoke(
   };
 
   if (args.runId !== undefined) validateRunId(args.runId);
+  // Reuse these payloads below so a late invalid key cannot leave a partial run.
   const { announcement, roleAssignment, event } = prepareSmokeRun(args, now);
 
+  // role.assign — natural idempotency, no key.
   if (roleAssignment !== null) {
     const role = await attempt(() => client.assignRole(roleAssignment));
     if (!role.ok) {
@@ -196,6 +256,7 @@ export async function runBotSmoke(
     }
   }
 
+  // announcement.post — needs key. The same key retried must replay, not post twice.
   const key =
     args.runId === undefined ? crypto.randomUUID() : deriveUuid(args.runId, "smoke:announcement");
   const first = await attempt(() => client.postAnnouncement(announcement, key));
@@ -256,6 +317,7 @@ export async function runBotSmoke(
 
   if (event === null) return { checks, failures, ok: failures.length === 0 };
 
+  // event.upsert — fresh event key per run by default, so a run creates rather than updates.
   const idempotencyKey =
     args.runId === undefined ? crypto.randomUUID() : deriveUuid(args.runId, "smoke:event");
   const result = await attempt(() => client.upsertEvent(event, idempotencyKey));

@@ -12,11 +12,16 @@ import {
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_QUERY_RESULTS = 500;
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
+// Expanded records vary in size. The byte and shape caps below remain hard
+// limits, and oversized responses are split using the existing request budget.
 export const IGDB_BATCH_SIZE = 20;
 const MAX_TOKEN_BYTES = 16 * 1024;
+// The deepest expansion is an age rating descriptor's type name.
 const MAX_JSON_DEPTH = 9;
 const MAX_JSON_CONTAINERS = 20_000;
 
+// Bisection after an oversized catalog response: one bad record costs about
+// 2*log2(batch) extra requests, paced under IGDB's four requests per second.
 const MAX_CATALOG_REQUESTS = 12;
 const SPLIT_PAUSE_MS = 250;
 
@@ -26,10 +31,12 @@ class ResponseTooLarge extends Error {
   }
 }
 
+// An unread error body would otherwise stay open until the fetch deadline.
 function discard(response: Response) {
   void response.body?.cancel().catch(() => {});
 }
 
+// Bound nesting and container count before JSON.parse allocates the tree.
 function boundedJsonShape(text: string) {
   let depth = 0;
   let containers = 0;
@@ -101,6 +108,7 @@ export function createIgdbClient(
         headers,
       });
     } catch {
+      // Runtime errors can contain network details. Surface only a fixed label.
       throw new Error("IGDB transport failed");
     }
   }
@@ -171,6 +179,9 @@ export function createIgdbClient(
     return await settle(ids, token.value, { left: MAX_CATALOG_REQUESTS });
   };
 
+  // Split an oversized response so healthy IDs still settle. An ID whose own
+  // response is oversized, or left over when the budget runs out, is reported
+  // missing and the queue retries it the next day.
   async function settle(
     ids: readonly number[],
     bearer: string,

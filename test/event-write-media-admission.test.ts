@@ -1,5 +1,13 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
+// Media-type admission for moderator event writes. Hermetic: the store, the
+// public read-back and the write-back dispatch are test doubles, the session
+// reader is injected, and ADMIN_DB is a proxy that throws if any SQL runs.
+// Contract: an unsupported or genuinely absent Content-Type is refused with
+// 415 before any create/update (and therefore before audit or sync dispatch),
+// while exact JSON and the native form media types keep working in any case
+// with parameters. The 415 response body shape is intentionally not pinned;
+// only the status and the absence of side effects are the contract here.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -42,6 +50,7 @@ const row = {
   location: "Voice",
   timezone: "Europe/London",
   capacity: 8,
+  // Winter in London: wall time equals UTC, so merged PATCH defaults are exact.
   startsAt: new Date("2030-01-01T18:00:00Z"),
   endsAt: new Date("2030-01-01T19:00:00Z"),
   discordEventId: "123456789012345678",
@@ -114,8 +123,11 @@ beforeEach(() => {
   vi.mocked(updateEvent).mockImplementation(async (_db, _actor, _key, input) => {
     const updated = saved(input);
     vi.mocked(getPublicEvent).mockResolvedValue({ ...updated, goingCount: 0, goingOccupancy: 0 });
+    // Non-null so a successful PATCH must dispatch exactly one write-back.
     return { row: updated, writeBack: { eventKey: KEY, status: "published" }, childWriteBacks: [] };
   });
+  // PATCH merges through the real pure seam against the fixture row (no SQL),
+  // so admission pins keep exercising production validation.
   vi.mocked(patchEvent).mockImplementation(async (_db, _actor, _key, patch) => {
     const updated = saved(mergePatchInput(row, patch));
     vi.mocked(getPublicEvent).mockResolvedValue({ ...updated, goingCount: 0, goingOccupancy: 0 });
@@ -138,6 +150,7 @@ async function write(method: Method, body: BodyInit, contentType?: string): Prom
   );
 }
 
+/** A request whose bytes carry no Content-Type header at all. */
 async function writeWithoutContentType(method: Method, bodyText: string): Promise<Response> {
   const req = new Request(new URL(pathFor(method), APP_URL), {
     method,
@@ -169,6 +182,9 @@ const createPayload = {
   capacity: 8,
 };
 
+// Each body would be a real (or parseable) write if it were misread as JSON or
+// as a form; admission must refuse it on the declared media type alone, before
+// body completeness matters at all.
 const unsupported = [
   ["text/plain with a form-looking body", "title=Smuggled", "text/plain"],
   ["text/plain with a JSON body", '{"title":"Smuggled"}', "text/plain; charset=utf-8"],

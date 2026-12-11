@@ -1,3 +1,6 @@
+// Admin event-form status section (split from event-form.tsx; zero behavior change).
+// Edit-only status heading with the publish, cancel and RSVP pause/reopen actions.
+
 import type { FC } from "hono/jsx";
 import type { EventRow } from "../store";
 import { RsvpAction } from "./shell";

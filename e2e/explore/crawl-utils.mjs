@@ -9,6 +9,11 @@ export const EXPLORE_ORIGIN = STAGING_ORIGIN;
 const SKIP_PREFIXES = ["/auth/", "/join/", "/discord", "/login", "/profile", "/admin", "/cdn-cgi/"];
 const SKIP_SUFFIXES = [".ics", ".rss", ".json", ".xml", ".txt"];
 
+/**
+ * Normalizes a link found on `fromUrl` to a same-origin path worth crawling, or
+ * null. Query strings are kept only for pagination (`?page=N`, N <= 3) so the
+ * crawl stays bounded; fragments are dropped.
+ */
 export function crawlablePath(href, fromUrl, origin = EXPLORE_ORIGIN) {
   let url;
   try {
@@ -46,6 +51,7 @@ export function landedOffOrigin(pageUrl, origin = EXPLORE_ORIGIN) {
   return url.origin !== origin;
 }
 
+/** Stable id for a finding, so the QA routine can dedupe across days. */
 export function findingId({ kind, path, viewport, detail }) {
   return createHash("sha256")
     .update(`${kind}\n${path}\n${viewport}\n${String(detail).replace(/\d{4,}/g, "N")}`)
@@ -62,6 +68,7 @@ export function severityFor(kind, detail = "") {
   return "low";
 }
 
+/** A Markdown table cell: backslash, pipe and backtick escaped, newlines flattened, length capped. */
 export function mdCell(value, max = 120) {
   return String(value)
     .slice(0, max)

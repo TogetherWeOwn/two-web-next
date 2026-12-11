@@ -46,6 +46,8 @@ import {
 
 const TOOL = "internal-action-drill";
 
+// `--json` decides error rendering too, so it is pre-scanned before parsing:
+// even a run the parser refuses must still render its error as JSON.
 const wantsJson = process.argv.slice(2).includes("--json");
 const fail = (code, message) => {
   if (wantsJson) emitJson(errorDoc({ tool: TOOL, errorCode: code, message }));
@@ -127,6 +129,7 @@ const bot = createBotClient({
   url: targets.botUrl,
   secret: process.env.BOT_SHARED_SECRET,
   keyId: process.env.BOT_KEY_ID,
+  // --json owns stdout: transport diagnostics go to stderr.
   stderrDiagnostics: wantsJson,
 });
 try {
@@ -139,6 +142,7 @@ let report;
 try {
   report = await runInternalActionDrill(bot, probeArgs);
 } catch (e) {
+  // Misconfiguration (including the production refusals) is exit 2, not a failed check.
   if (e instanceof BotTerminalError) {
     fail(ERROR_CODES.INVALID_ARGUMENTS, e.message);
   }

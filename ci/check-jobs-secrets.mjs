@@ -86,6 +86,7 @@ export function checkJobsSecrets(stdout, vars = {}) {
   return requiredJobsSecrets(vars);
 }
 
+// Staging keeps the bot set; production adds what env.production enables.
 export function jobsSecretVars(
   envName,
   readConfig = () => readFileSync("wrangler.jobs.jsonc", "utf8"),
@@ -126,11 +127,17 @@ export function parseEnv(argv) {
 }
 
 function listJobsSecretJson(envName) {
+  // --format json prints names only; this command never reads values.
+  // --config selects the jobs Worker; the top-level name is two-web-jobs.
   try {
     return execFileSync("npx", secretListArgs(envName), {
       encoding: "utf8",
       timeout: 60_000,
       maxBuffer: 1024 * 1024,
+      // Capture the child's stdout/stderr instead of inheriting them: the
+      // child's streams are untrusted input and must never reach our own
+      // stdout/stderr. Only the returned stdout is parsed; anything the
+      // child writes to stderr is discarded here.
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {

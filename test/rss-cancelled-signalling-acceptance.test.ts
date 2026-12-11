@@ -1,4 +1,31 @@
 // route-inventory: GET /events.rss
+// RSS cancelled-event signalling acceptance (Test Author owned; the Builder
+// must never edit this file). Offline pg-proxy fixtures drive the real route;
+// no database, session store or network is contacted.
+//
+// Accepted contract (roadmap U2):
+// - /events.rss includes cancelled events from the same upcoming window
+//   listFeed enforces (ends_at >= now, finite/renderable), ordered with
+//   published rows by (starts_at, id).
+// - Each cancelled item is marked unmistakably: the title is prefixed with
+//   `Cancelled: ` and the description carries the one-line note
+//   `This event has been cancelled.` appended to the original description
+//   (or standing alone when the event has no description).
+// - link, guid (isPermaLink="true") and pubDate bytes for a cancelled item
+//   match the published rendering of the same row; no <enclosure> appears.
+// - Published items are byte-identical to the pre-change feed; channel
+//   cache, content-type, ETag/304 and sessionless behavior are unchanged;
+//   the feed still costs exactly one statement however many items it holds.
+//
+// The XML reader below is this suite's real RSS parser: it tokenizes the
+// document, validates well-formedness (balanced tags, no stray markup, no
+// undeclared entities) and decodes entities into item fields. Title and
+// description assertions read parsed fields, never regexes over the
+// production encoder's output.
+//
+// RED on the unmodified tree: the eight "cancelled" tests fail by assertion
+// (the item is absent, so the prefix/note/order/statuses checks cannot
+// hold). GREEN controls: the eight "preserved" tests pass before and after.
 import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +86,7 @@ function endedCancelledRow(): CalendarRow {
   });
 }
 
+/** Hand-derived channel head: lastBuildDate is the caller's wire instant. */
 function channelHead(lastBuildDate: string): string {
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -71,17 +99,26 @@ function channelHead(lastBuildDate: string): string {
   );
 }
 
+/** Hand-derived published item bytes for the pubRow() fixture. */
 const PUB_ITEM =
   `<item><title>Friday night Helldivers</title><link>${APP_URL}/e/${PUB_KEY}</link>` +
   `<guid isPermaLink="true">${APP_URL}/e/${PUB_KEY}</guid>` +
   "<pubDate>Wed, 15 Jul 2026 18:00:00 +0000</pubDate>" +
   "<description>Bring stims.</description></item>";
 
+/** Hand-derived cancelled item bytes for the cancelledRow() fixture. */
 const CANCELLED_ITEM =
   `<item><title>Cancelled: Saturday night raid</title><link>${APP_URL}/e/${CAN_KEY}</link>` +
   `<guid isPermaLink="true">${APP_URL}/e/${CAN_KEY}</guid>` +
   "<pubDate>Thu, 16 Jul 2026 18:00:00 +0000</pubDate>" +
   `<description>Bring meds. ${CANCELLED_NOTE}</description></item>`;
+
+// ---------------------------------------------------------------------------
+// Independent RSS reader: a minimal well-formedness parser, not a regex over
+// the production encoder's output. Rejects mismatched/unclosed tags, stray
+// "&"/"<" in text, and undeclared entities; decodes the predefined and
+// numeric entities into parsed fields.
+// ---------------------------------------------------------------------------
 
 type XmlNode = {
   name: string;
@@ -202,6 +239,12 @@ function parsedItems(document: string): { lastBuildDate: string; items: ParsedIt
   }));
   return { lastBuildDate: child(channel, "lastBuildDate").text, items };
 }
+
+// ---------------------------------------------------------------------------
+// Route fixture: the real /events.rss route over an injected pg-proxy that
+// answers the feed read from local rows. It honors whatever statuses the
+// route asks for, so the statuses assertion below reads the route's behavior.
+// ---------------------------------------------------------------------------
 
 function feedSource(rows: CalendarRow[]) {
   const seenStatuses: string[] = [];
@@ -326,6 +369,7 @@ describe("RSS cancelled-event signalling (acceptance)", () => {
     });
     const source = feedSource([pubRow(), tricky]);
     const body = await (await source.request()).text();
+    // Byte pins: the production escaping spelling, read raw.
     expect(body).toContain(
       `<title>${CANCELLED_TITLE_PREFIX}A &amp; &quot;B&quot; &lt;c&gt; 🎮 東京</title>`,
     );
@@ -386,6 +430,8 @@ describe("RSS preserved behavior (acceptance controls)", () => {
   it("keeps published item bytes identical inside a mixed feed", async () => {
     const source = feedSource([pubRow(), cancelledRow()]);
     const body = await (await source.request()).text();
+    // The cancelled item's own bytes are pinned by the RED tests above; this
+    // control pins only that the published item survives the mix verbatim.
     expect(body).toContain(PUB_ITEM);
   });
 

@@ -35,7 +35,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let roleCreated = false;
 
     beforeAll(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!);
+      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any driver construction.
       const options = {
         port: 5432,
         connect_timeout: 5,
@@ -68,7 +68,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     afterAll(async () => {
       try {
         await app?.end();
-        await fixture?.dispose();
+        await fixture?.dispose(); // Drops the schema and every grant on it.
         if (roleCreated) await admin?.unsafe(`DROP ROLE "${role}"`);
       } finally {
         await admin?.end();

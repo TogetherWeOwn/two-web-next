@@ -1,3 +1,11 @@
+// TOG-11766: dedicated parity pins for the past archive's canonical +
+// no-RSVP-controls half.
+//
+// The PastEvents island (TOG-9841), the archive canonical origins (TOG-11558)
+// and the themed restyle (TOG-11169) each own their slice; this file pins,
+// through the real route, that every past-page state emits its canonical
+// link, never indexes, and renders zero RSVP controls or islands.
+// Test-only: a failure names a leak in PastEventsPage, it never edits pages.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
@@ -97,6 +105,8 @@ function archiveSection(html: string): string {
   return match![0];
 }
 
+// The parity triple every past-page state must hold: its canonical (mirrored
+// by og:url, exactly one tag), never index, zero RSVP surface.
 function expectArchiveSeo(html: string, canonical: string) {
   expect(canonicals(html)).toEqual([canonical]);
   expect(ogUrls(html)).toEqual([canonical]);

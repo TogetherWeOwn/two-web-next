@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
+// Activating the skip link navigates to #main, which fires popstate without
+// changing the page. The calendar and past-archive islands must not treat that
+// as Back/forward: no island read, no reload. Each test first proves the island
+// is bound (a real Back to a different address does issue one island read), so
+// a zero count on the skip link cannot pass vacuously. Local reads only.
+// Island reads are page-script fetches: the calendar tags them x-two-island,
+// the archive sends a plain fetch, so count both by resource type.
 function countIslandReads(page: Page) {
   let reads = 0;
   page.on("request", (request) => {
@@ -21,6 +28,7 @@ async function activateSkipLink(page: Page) {
 }
 
 async function backToAnotherAddress(page: Page, withPage: string, without: string) {
+  // Two entries so Back lands on an address that differs from the rendered one.
   await page.evaluate(
     `history.pushState(null, "", ${JSON.stringify(withPage)});
      history.pushState(null, "", ${JSON.stringify(without)});
@@ -36,6 +44,8 @@ test("calendar: the skip link issues no island read, a real Back still does", as
   await backToAnotherAddress(page, "/events?q=Community", "/events");
   await expect.poll(reads).toBe(1);
   await expect(page).toHaveURL(/\/events\?q=Community$/);
+  // The read has committed once the island releases aria-busy; only then is
+  // the rendered address the one the skip link leaves unchanged.
   await expect(page.locator('[data-island="events-calendar"]')).not.toHaveAttribute("aria-busy");
 
   await activateSkipLink(page);

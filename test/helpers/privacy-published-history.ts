@@ -31,6 +31,8 @@ export type PrivacyHistoryFixture = {
   request: (path: string, cookie?: string) => Promise<Response>;
 };
 
+// Execute both real route registrations and the real Kit load/page. Only the
+// platform binding is replaced; no fabricated privacy HTML or mirrored load DTO.
 export async function compilePrivacyHistory(): Promise<PrivacyHistoryFixture> {
   const webRequire = createRequire(join(historyRoot, "web/package.json"));
   const { compile } = webRequire("svelte/compiler");

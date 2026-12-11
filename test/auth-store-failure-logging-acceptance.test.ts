@@ -75,9 +75,11 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
+/** Every console channel and every field: the full stream a request can write. */
 const streamClean = (logs: DiagnosticRecord[], request: string, messages: string[] = []) =>
   expectDiagnosticStreamClean(logs, [TOK, SECRET], { request, messages });
 
+/** The records written under one message, marker-free so a failing diff cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -86,10 +88,16 @@ const recordsFor = (logs: DiagnosticRecord[], message: string) =>
       args: withheld(record.args, [TOK, SECRET]) as unknown[],
     }));
 
+// The null throttle store intentionally warns once per guarded request
+// (fail-open allow, contracted by the silent-fallback slice and pinned by
+// its own acceptance); this file only owns V6 session-store silence, so it
+// filters that contracted line before asserting channel counts. The line
+// stays in streamClean's leak scan.
 const THROTTLE_NULL_STORE_WARN = "Throttle store unavailable; allowing the request.";
 const v6ChannelCounts = (logs: DiagnosticRecord[]) =>
   channelCounts(logs.filter((record) => record.args[0] !== THROTTLE_NULL_STORE_WARN));
 
+/** Nothing a member, an operator or a log tail can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic token on a readable surface").toBe(false);
@@ -100,6 +108,7 @@ class StoreAcquisitionFailed extends Error {}
 class JourneyWriteFailed extends Error {}
 class RevocationFailed extends Error {}
 
+/** Env whose session-store acquisition rejects: exercises the login-start null-store path. */
 function nullStoreEnv(): Env {
   const e = { ...baseEnv } as Env;
   Object.defineProperty(e, "SESSION_STORE", {
@@ -134,6 +143,7 @@ const signedStatusCookie = async (value: string) =>
     })
   ).split(";")[0]!;
 
+/** A live memory-store session plus its signed cookie, without the QA seam. */
 async function liveSession(store: SessionStore) {
   const token = newSessionToken();
   await store.create({

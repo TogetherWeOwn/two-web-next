@@ -188,6 +188,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await snapshot()).toEqual(before);
     });
 
+    // Read-only by construction: the join viewer has no write route at all, and
+    // the roster has none either. POST /admin/events/:key is the event edit form
+    // (W11 M2), not a roster write, so the moderator row skips only that cell.
     it.each([
       ["guest", null, GUEST_WRITE, GUEST_WRITE],
       ["signed-in member", MEMBER, FORBIDDEN, FORBIDDEN],
@@ -227,6 +230,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           403,
         );
       }
+      // Login recomputes the bit onto the row; the unchanged cookie follows it.
       await sessions.create({ ...mod.row, moderator: false });
       await sessions.create({ ...member.row, moderator: true });
       for (const path of Object.values(paths())) {

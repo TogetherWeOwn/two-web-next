@@ -3,6 +3,11 @@ import { createServer } from "node:http";
 import { build } from "esbuild";
 import { smokeFixtures } from "../fixtures/smoke-routes.mjs";
 
+// Producer-derived security.txt body: buildSecurityTxt bundled once from
+// src/security-txt.ts, so the passing fixture is the exact producer output for the loopback
+// origin and cannot drift from it. The loopback stub has no TLS, so like the
+// real Worker on an http origin the body carries no Canonical line; the https
+// Canonical path is covered by the securityTxtAssertions unit tests.
 let securityTxtBuilderPromise = null;
 function securityTxtBuilder() {
   securityTxtBuilderPromise ??= build({
@@ -46,6 +51,10 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
       "/__probe/voice-move",
       "/__probe/voice-move/session",
     ].includes(request.url);
+    // Origin-aware SEO fixtures: the stub advertises its own
+    // origin the way the Worker advertises APP_URL, so the probe's
+    // same-origin robots/sitemap assertions exercise a true positive. The
+    // security.txt body is rendered from the real producer for that origin.
     const origin = `http://${request.headers.host}`;
     const resolved =
       request.url === "/.well-known/security.txt"
@@ -63,6 +72,8 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
         "x-frame-options": "DENY",
         ...(type ? { "content-type": `${type}; charset=UTF-8` } : {}),
         ...(type === "text/html" ? { "x-robots-tag": "noindex, nofollow" } : {}),
+        // Cutover identity: the live /up answers as two-web-next
+        // with no-store, so the stub advertises the same pair.
         ...(request.url === "/up"
           ? { "x-two-origin": "two-web-next", "cache-control": "no-store" }
           : {}),

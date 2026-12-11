@@ -17,6 +17,7 @@ const decide = "/admin/game-reviews/:id";
 const decidePath =
   /^\/admin\/game-reviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
+// The endpoints own moderator admission and the read-audit boundary; 404 while the flag is off.
 export const KIT_GAME_REVIEW_ADMIN_ROUTES = [
   { method: "GET", path: index, enabled: true, reads: "public" },
   { method: "POST", path: index, enabled: true, reads: "public" },
@@ -37,6 +38,7 @@ function parseTimestamp(value: unknown) {
   return Number.isNaN(at.getTime()) || at.toISOString() !== value ? null : at;
 }
 
+/** `{ status: "visible" | "hidden", revision }`, where revision is the queue's ISO timestamp. */
 function parseDecision(value: unknown): { status: "visible" | "hidden"; at: Date } | null {
   if (typeof value !== "object" || value === null) return null;
   const { status, revision, ...rest } = value as Record<string, unknown>;
@@ -64,6 +66,7 @@ function parseRemoval(value: unknown) {
 async function readWrite<T>(request: Request, parse: (value: unknown) => T | null) {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return "unsupported" as const;
+  // A declared or streamed overflow is refused before the throttle, as on the affiliate route.
   const body = await readCappedBody(request, 1_024);
   if (body.truncated) return "too_large";
   try {
@@ -114,6 +117,7 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
         return;
       }
       const landed = await store.setStatus(id!, input.at, input.status, actor);
+      // 409: a newer edit, report or decision, or a removed review. Reload and decide again.
       c.res = new Response(null, { status: landed ? 204 : 409 });
     });
     return denied ?? c.res;

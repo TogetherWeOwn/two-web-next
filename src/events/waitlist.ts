@@ -9,6 +9,7 @@ type SeatWriter = Pick<PgDatabase<PgQueryResultHKT>, "select" | "update">;
 export const CAPACITY_BELOW_GOING =
   "Capacity cannot be lower than the number of members already going.";
 
+/** Call behind the event's FOR UPDATE lock, like every seat-changing write. */
 export async function goingCount(tx: Pick<SeatWriter, "select">, eventId: number): Promise<number> {
   const [tally] = await tx
     .select({ n: count() })
@@ -46,6 +47,9 @@ export async function waitlistPosition(
   return (await waitlistPositions(db, [eventId], userId)).get(eventId) ?? null;
 }
 
+/** RSVP verbs must finish every promotion-row wait before checking expiry/debiting
+ * the member budget. Lock the current line behind the event lock; accepted writes
+ * can then settle any heads (including a new caller row) without another writer wait. */
 export async function lockWaitlist(tx: Pick<SeatWriter, "select">, eventId: number): Promise<void> {
   await tx
     .select({ id: rsvps.id })
@@ -55,6 +59,12 @@ export async function lockWaitlist(tx: Pick<SeatWriter, "select">, eventId: numb
     .for("update");
 }
 
+/** Settle FIFO heads inside the caller's transaction and event-row lock, never after commit.
+ * A paused/closed event freezes the line. Reset mirror stamps; the caller queues the event
+ * write-back after commit, covering both its own write and every promoted answer.
+ * The `clock` is the caller's post-lock instant: RSVP verbs freeze the one
+ * in-transaction `clock_timestamp()` read taken after every wait, so the
+ * `endsAt` re-check and the promotion stamps never see the worker clock. */
 export async function promoteWaitlist(
   tx: SeatWriter,
   ev: Event,
@@ -72,6 +82,7 @@ export async function promoteWaitlist(
     .$dynamic();
   const heads = await (free === null ? query : query.limit(free));
   const now = clock();
+  // A mirror-stamp writer can hold a head row until after the event ends.
   if (heads.length === 0 || ev.endsAt <= now) return;
   await tx
     .update(rsvps)

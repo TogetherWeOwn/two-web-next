@@ -34,7 +34,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
   const isGet = request.method === "GET";
+  // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
+  // Public published rows only, issued beside the catalog read: the slug resolves
+  // the exact game name in SQL, so no round trip waits on the other. A failed
+  // read hides the section.
   const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
     logFailure("game_events_read", failure);
     return [];
@@ -63,6 +67,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     },
   );
   if (!found) error(404, "Game not found");
+  // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaReadClient(env);

@@ -1,3 +1,8 @@
+// Admin gate matrix (TOG-12445): pins src/admin/guard.ts's four outcomes
+// through the documented override seams — proof first, no guard edits,
+// memory store only, no DB. Guest → bounceToLogin with url.intended
+// preserved; signed non-moderator → 403 (never a login loop); resolve
+// failure → 503 fail-closed; moderator → handler with `private, no-store`.
 import { Hono } from "hono";
 import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +30,7 @@ const env: Env = {
   SESSION_SECRET,
 };
 
+/** Mint a bearer cookie for a session row seeded directly in the store. */
 async function cookieFor(
   store: SessionStore,
   row: { userId: string; username: string; moderator: boolean },
@@ -51,6 +57,7 @@ async function cookieFor(
 const MOD = { userId: "100000000000000111", username: "mod", moderator: true };
 const MEMBER = { userId: "100000000000000222", username: "pleb", moderator: false };
 
+/** The signed intended cookie pair a response set, if any. */
 function intendedPair(res: Response): string | null {
   for (const c of res.headers.getSetCookie()) {
     if (c.startsWith(`${LOGIN_INTENDED_COOKIE}=`)) return c.split(";")[0]!;
@@ -58,11 +65,13 @@ function intendedPair(res: Response): string | null {
   return null;
 }
 
+/** Verify-decode a bounce's intended cookie through the same secret. */
 async function intendedValue(pair: string): Promise<string | false> {
   const decoded = await parseSigned(pair, SESSION_SECRET, LOGIN_INTENDED_COOKIE);
   return decoded[LOGIN_INTENDED_COOKIE] ?? "MISSING";
 }
 
+/** A store that fails resolution, so the guard must refuse to decide. */
 function failingStore(): SessionStore {
   return {
     ...createMemorySessionStore(),

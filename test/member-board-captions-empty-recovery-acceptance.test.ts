@@ -163,6 +163,11 @@ function captionText(html: string, label: string): string {
   return match![1]!.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * The post-form board region: everything after the filter form up to </main>.
+ * The scope nav already links both scopes, so empty-state link assertions run
+ * here — on the full document they would false-pass on nav links.
+ */
 function boardRegion(html: string, label: string): string {
   const formEnd = html.lastIndexOf("</form>");
   expect(formEnd, `${label} keeps the filter form`).toBeGreaterThan(-1);

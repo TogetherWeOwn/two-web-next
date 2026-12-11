@@ -396,6 +396,10 @@ email and rate limits; nested JSON var data is not a declaration. It rejects:
 - Duplicate rows, blank metadata, malformed/absent inventory markers or invalid
   source/config input. Mentions in prose and commented-out bindings do not count.
 
-CI does not run `npm run config:check`; run it after changing a binding.
-This check proves names and row completeness, not the semantic correctness of descriptions or live
+The companion selftest covers inherited/optional/job keys, comments, nested
+fields, JSONC strings/trailing commas, scoped Wrangler keys, synthetic Tail
+aliases, top-level/named-environment Tail config and both directions
+of drift using local fixtures only. `npm run check` includes both commands, so
+CI's `check` job executes them before Vitest. This check proves names
+and row completeness, not the semantic correctness of descriptions or live
 provider configuration; reviewers must verify those against source.

@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { listPublishedGames } from "../src/events/reads";
 
+// A JS sort after an unordered LIMIT cannot stabilize which 100 games survive.
+// Capture the SQL actually emitted by the real read; do not sort/slice fixtures
+// in the proxy (which would silently supply the missing database ORDER BY).
 function capture() {
   const queries: { sql: string; params: unknown[] }[] = [];
   const db = drizzle(async (sql, params) => {
@@ -27,6 +30,8 @@ describe("published game options have a deterministic capped SQL read", () => {
     expect(selected, sql).not.toBeNull();
     const order = /\border by (.+?)\s+limit\b/i.exec(sql);
     expect(order, `Missing deterministic ORDER BY before LIMIT: ${sql}`).not.toBeNull();
+    // Order the same normalized value that DISTINCT selects, not the raw game
+    // column (which differs when a stored label has surrounding whitespace).
     expect(order![1]!.replace(/\s+asc$/i, "").toLowerCase()).toBe(selected![1]!.toLowerCase());
   });
 

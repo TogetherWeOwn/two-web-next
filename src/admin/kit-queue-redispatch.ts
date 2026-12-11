@@ -23,7 +23,7 @@ const routes = [
     method: "POST",
     path,
     enabled: true,
-    reads: "public",
+    reads: "public", // The endpoint owns its staging and session admission.
     dynamic: {
       id: "/admin/queue/failed/[id]/redispatch",
       matches: (raw: string, decoded: string) => raw === decoded && literalPath.test(raw),

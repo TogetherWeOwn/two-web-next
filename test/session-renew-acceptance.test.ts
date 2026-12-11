@@ -22,6 +22,7 @@ import {
   type Sql,
 } from "../src/sessions";
 
+// Typed locally so this file compiles before the member lands on SessionStore.
 type Renew = (tokenHash: string, expiresAt: Date) => Promise<boolean>;
 type RenewableStore = SessionStore & { renew: Renew };
 
@@ -71,6 +72,7 @@ describe("memory SessionStore.renew", () => {
 
   it("extends a live row to the supplied expiry and keeps its bearer, identity and status key", async () => {
     const login = await issue(MODERATOR);
+    // A rotated bearer carries its login's status key: renewal must keep it.
     const current = await hashToken(newSessionToken());
     expect(
       await store.rotate(login, {
@@ -163,9 +165,11 @@ describe("memory SessionStore.renew", () => {
 
 type Statement = { strings: readonly string[]; values: unknown[]; text: string };
 
+/** Records each tagged-template call and answers every one with `result`. */
 function recordingSql(result: Record<string, unknown>[]) {
   const statements: Statement[] = [];
   const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // Numbered placeholders, lower case, collapsed whitespace.
     const text = strings
       .reduce((query, part, i) => `${query}$${i}${part}`)
       .replace(/\s+/g, " ")
@@ -193,6 +197,7 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
 
     expect(statements).toHaveLength(1);
     const { strings, values, text } = statements[0]!;
+    // Both inputs travel as bind parameters, never as SQL text.
     const tokenAt = values.indexOf(tokenHash);
     const expiryAt = values.findIndex((v) =>
       v instanceof Date ? v.getTime() === expiresAt.getTime() : v === expiresAt.toISOString(),
@@ -204,6 +209,7 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
     const tokenParam = `$${tokenAt + 1}`;
     const expiryParam = `$${expiryAt + 1}`;
 
+    // Lock the source row first, in a materialized CTE.
     const lock = text.match(
       /\bwith (\w+) as materialized \(select [^()]*?\bfrom web_sessions\b[^()]*?\btoken_hash = (\$\d+)[^()]*?\bfor (?:no key )?update\)/,
     );
@@ -212,11 +218,14 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
     expect(lockedParam).toBe(tokenParam);
     const afterLock = text.slice(lock!.index! + lockSql.length);
 
+    // Eligibility reads the wall clock only after the lock is held: now() is
+    // pinned to transaction start and could renew an expired row.
     expect(text).not.toMatch(/\bnow\(\)|\bcurrent_timestamp\b|\btransaction_timestamp\(/);
     expect(text.indexOf("clock_timestamp()")).toBeGreaterThan(text.indexOf(lockSql));
     expect(afterLock).toMatch(/\b(?:\w+\.)?revoked_at is null\b/);
     expect(afterLock).toMatch(/\b(?:\w+\.)?expires_at > clock_timestamp\(\)/);
 
+    // Exactly one write: expires_at only, raised to the later of the two.
     expect(text.match(/\bupdate web_sessions\b/g)).toHaveLength(1);
     expect(text).not.toMatch(/\binsert\b|\bdelete\b|\bon conflict\b|\bmerge into\b/);
     const update = afterLock.match(
@@ -228,6 +237,7 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
     expect(greatest, `only expires_at may change, got: ${assignments}`).not.toBeNull();
     expect(greatest![1]).toMatch(/\b(?:\w+\.)?expires_at\b/);
     expect(greatest![1]).toContain(expiryParam);
+    // The UPDATE touches only the locked row, never the whole table.
     expect(rest).toMatch(new RegExp(`\\b${cte}\\b`));
     expect(rest).toMatch(/\btoken_hash (?:= (?:\w+\.)?token_hash\b|= \$\d+|in \(select\b)/);
   });
@@ -244,6 +254,8 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
   });
 });
 
+// The terminal handlers return only the authenticated viewer's identity, so
+// the real admin read boundary needs no audit database.
 function memberApp(store: SessionStore) {
   const app: ProfileApp = new Hono();
   app.use("/*", memberGate({ sessionStore: store }));
@@ -286,6 +298,7 @@ function sessionCookies(response: Response) {
 
 type Rotate = SessionStore["rotate"];
 
+/** A memory store whose rotation is replaced by `rotate`; reads stay real. */
 function storeWithRotate(rotate: Rotate) {
   const store = createMemorySessionStore(() => Date.now());
   store.rotate = rotate;
@@ -311,6 +324,7 @@ const gates = [
 
 describe.each(gates)("$name rotation decisions (hermetic)", (gate) => {
   beforeEach(() => {
+    // Only Date is fake: cryptography and the read boundary's deadlines stay real.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(LOGIN_AT);
     vi.stubGlobal("fetch", () => {
@@ -348,6 +362,10 @@ describe.each(gates)("$name rotation decisions (hermetic)", (gate) => {
   });
 
   it("redirects as expired when the rotation loses a race, with no bearer or contents", async () => {
+    // get() saw a live row; by the rotation it was revoked, rotated or expired.
+    // Model real revocation before the losing rotation so the rotation
+    // fallback re-read finds no row and the 302 stays valid after grace
+    // preservation.
     let store!: SessionStore;
     const rotate = vi.fn<Rotate>(async (hash) => {
       await store.revoke(hash);

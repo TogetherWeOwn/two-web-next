@@ -14,6 +14,7 @@ function streamResponse(chunks) {
       },
       cancel,
     },
+    // Keep the source open after the last chunk until the reader asks for EOF.
     { highWaterMark: 0 },
   );
   return { response: new Response(body), cancel };

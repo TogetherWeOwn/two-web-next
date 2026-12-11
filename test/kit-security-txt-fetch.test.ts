@@ -72,6 +72,7 @@ async function compare(
     return response;
   });
   const sessionFor = vi.fn().mockRejectedValue(new Error("Security.txt dispatch read a session"));
+  // Exercise the mounted route's admission without starting a Worker.
   const response = await dispatchHookRequest(
     {
       request,

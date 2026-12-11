@@ -18,9 +18,12 @@ export function logPruneOutcome(
         ...releaseFields(metadata),
       }),
     );
-  } catch {}
+  } catch {
+    // Logging must preserve the handler's result and retry behavior.
+  }
 }
 
+/** Record only the handler result. Individual job retries and failures have separate diagnostics. */
 export async function observeJobsHandler(
   trigger: "queue" | "scheduled",
   metadata: VersionMetadata,
@@ -42,6 +45,8 @@ export async function observeJobsHandler(
           ...releaseFields(metadata),
         }),
       );
-    } catch {}
+    } catch {
+      // Logging must preserve the handler's result and retry behavior.
+    }
   }
 }

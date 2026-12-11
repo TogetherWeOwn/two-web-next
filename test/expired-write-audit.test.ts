@@ -15,6 +15,32 @@
 // route-inventory: POST /api/agent-events
 // route-inventory: POST /__probe/alert
 // route-inventory: POST /auth/qa/:identity
+// Expired-write recovery audit for the remaining non-RSVP write surfaces.
+//
+// Full POST/PATCH/PUT/DELETE inventory (26 routes, from test/fixtures/route-inventory.json):
+// - Already integrated, not re-proven here:
+//   PATCH /events/:key, POST /events, POST /events/:key/{publish,cancel,rsvp-pause,rsvp-reopen}
+//   → shared gate via expiredWriteBounce(c, true), proven in test/event-edit-expired-recovery.test.ts.
+// - Out of scope (RSVP, covered elsewhere):
+//   PUT /events/:key/rsvp, DELETE /events/:key/rsvp, POST /e/:key/rsvp → member-decoy, no recovery.
+// - Proven below (bounce through the shared gate, no write, no echo, retry succeeds):
+//   PATCH /members/:user, POST /members/:user (member-owner, via profiles gate → bounceToLogin →
+//   expiredWriteBounce); POST /admin/* (9 routes, via admin guard → bounceToLogin → expiredWriteBounce).
+// - Listed with a reason (no user-session write, so no recovery gate):
+//   POST /logout (terminal idempotent revocation through the production route: dead bearer still
+//   303 + clears cookies, never a recovery bounce); POST /logout/everywhere (same terminal
+//   contract for the whole live set: dead bearer still 303 + clears, never a bounce);
+//   POST /csp-reports (public session-free sink,
+//   always 204 even with a dead session); POST /api/agent-events (machine-bearer, dead session
+//   cookie is ignored); POST /__probe/alert (staging-token, dead session cookie is ignored);
+//   POST /auth/qa/:identity (session-issuing, not session-gated).
+//   The dead session below is always a properly signed, expired bearer (never an unsigned
+//   cookie the app would read as no session at all), so a future recovery gate placed in
+//   front of these routes would bounce it and fail this file instead of passing silently.
+//
+// Contract on every bounce: JSON callers keep 401 { error, recovery } with a recovery link, native
+// form callers keep 303 to /auth/recover?next=<safe GET> (never the write URL); the recovery landing
+// and banner carry only a revalidated safe GET destination, never submitted input or a retry.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -74,6 +100,7 @@ async function bearer(
   ).split(";")[0]!;
 }
 
+/** Any store touch throws: a bounce proves the guard ran before the handler. */
 const untouchedDb = () =>
   new Proxy(
     {},
@@ -141,6 +168,7 @@ describe("profiles: dead-session writes recover, retry succeeds, nothing is echo
         location: "/auth/recover?next=%2Fprofile%3Fedit%3D1",
       },
       {
+        // No _method: a live session would 405, but a dead session recovers first.
         body: `bio=${encodeURIComponent(DRAFT_INPUT)}`,
         headers: { referer: "https://hostile.example/profile" },
         location: "/auth/recover?next=%2Fprofile",
@@ -158,6 +186,8 @@ describe("profiles: dead-session writes recover, retry succeeds, nothing is echo
       });
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(init.location);
+      // The genuine bounce arms its own pending notice for the recovery
+      // destination; the landing below mints nothing further.
       const armed = res.headers
         .getSetCookie()
         .filter((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="));
@@ -180,6 +210,8 @@ describe("profiles: dead-session writes recover, retry succeeds, nothing is echo
     try {
       const f = recoveryFixture();
       const dead = await f.login(new Date(0));
+      // A native form POST: the genuine bounce arms pending| itself (a JSON
+      // 401 or a bare landing visit arms nothing).
       const bounce = await f.request(`/members/${MEMBER}`, {
         method: "POST",
         headers: {
@@ -251,6 +283,9 @@ describe("admin: every POST bounces on a dead session with no write and no echo"
         { userId: "100000000000000111", username: "mod", moderator: true },
         new Date(0),
       );
+      // No referer: the fallback mapping applies (same shape as
+      // test/admin-session-recovery.test.ts). A realistic referer preference is
+      // pinned separately below with the GET form page, never the write URL.
       const res = await mountedAdmin(store)(path, {
         method: "POST",
         headers: {
@@ -262,6 +297,8 @@ describe("admin: every POST bounces on a dead session with no write and no echo"
       });
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(`/auth/recover?next=${encodeURIComponent(next)}`);
+      // The genuine bounce arms its own pending notice for the mapped GET
+      // form page (never the write URL, never the submitted draft).
       const armed = res.headers
         .getSetCookie()
         .filter((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="));
@@ -361,6 +398,7 @@ describe("admin: every POST bounces on a dead session with no write and no echo"
       },
       body: new URLSearchParams({ title: DRAFT_INPUT }),
     });
+    // Not a bounce: the handler ran (503 with no admin DB configured).
     expect(live.status).toBe(503);
   });
 });
@@ -426,6 +464,9 @@ describe("non-session writes: reasons, never a recovery bounce", () => {
   const prod = (path: string, init?: RequestInit) =>
     production.request(new URL(path, APP_URL), init, { ...env });
 
+  // A properly signed session that has expired, with the production route
+  // resolving it from the same store: the shape recovery gates bounce on.
+  // An unsigned cookie would read as no session at all and never reach one.
   async function deadSession() {
     const store = createMemorySessionStore();
     const cookie = await bearer(
@@ -439,6 +480,8 @@ describe("non-session writes: reasons, never a recovery bounce", () => {
   }
 
   it("POST /logout on a dead bearer still clears and redirects, never bounces to recovery", async () => {
+    // Through the production route (throttle, body limit, store, cookie
+    // clearing), not a local copy: breaking the real handler must fail here.
     const f = recoveryFixture();
     const dead = await f.login(new Date(0));
     const res = await f.request("/logout", {
@@ -492,6 +535,8 @@ describe("non-session writes: reasons, never a recovery bounce", () => {
       },
       body: JSON.stringify({ kind: "probe" }),
     });
+    // Disabled in this env (404 ingress_disabled); when enabled, a missing bearer is still a
+    // machine-bearer refusal, never a session recovery bounce.
     expect([400, 401, 403, 404, 422]).toContain(res.status);
     expect(res.headers.get("location")).toBeNull();
     expect((await res.text()).includes("/auth/recover")).toBe(false);

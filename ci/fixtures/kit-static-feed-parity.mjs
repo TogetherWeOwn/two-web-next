@@ -162,6 +162,7 @@ export async function assertStaticFeedParity({
   assertSubscriptionRollback,
 }) {
   await assertMountedEndpoints();
+  // Exercise the rollout flags independently on the same installed Workers.
   const seoOn = await startKit("kit-seo-on", {
     APP_URL: `${hono.origin}/`,
     KIT_ROUTE_FEEDS: "false",
@@ -458,6 +459,8 @@ export async function assertStaticFeedParity({
     await assertSecurityTxtParity();
     const publicPath = eventCalendar(eventKeys[0]);
     const draftPath = eventCalendar(eventKeys[2]);
+    // Run 404 parity before seeding events. The baseline Worker may already
+    // have a cached empty suggestion list from earlier checks.
     for (const [method, path, status, origin] of [
       ["POST", "/events.ics", 404],
       ["OPTIONS", "/events.rss", 404],
@@ -512,6 +515,7 @@ export async function assertStaticFeedParity({
         '2026-01-01 16:00+00', '2026-01-01 17:00+00', '2026-01-01 18:00+00')`;
     seeded = true;
     if (assertSubscriptionRollback) {
+      // The feed parity checks below already exercise the normal bucket limit.
       buckets.push(`events-read:${subscriptionRollbackIp}`);
       await assertSubscriptionRollback({
         key: eventKeys[0],
@@ -682,6 +686,7 @@ export async function assertStaticFeedParity({
             assert.equal(missing.headers.get(name), null, name);
           }
         }
+        // One read each for the alias, conditional, redirect and refusals.
         legacyHits += 3 + legacyMisses.length;
         assert.equal(
           await throttleHits(bucket),
@@ -748,6 +753,7 @@ export async function assertStaticFeedParity({
       });
       assert.equal(denied.body, "Forbidden");
       assert.equal(denied.headers.get("etag"), null);
+      // A valid non-moderator session renews before either refusal.
       const memberHead = await run("member draft HEAD", draftPath, {
         method: "HEAD",
         status: 403,

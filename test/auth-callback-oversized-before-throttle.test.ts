@@ -138,12 +138,15 @@ describe("auth callback refuses oversized OAuth params before throttle", () => {
     expect(sessionCookie(res)).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+    // Zero login-callback spend: only the start's login-redirect hit exists.
     expect(f.hits.filter((h) => h.bucket.startsWith("login-callback:"))).toHaveLength(0);
     expect(f.hits.filter((h) => h.bucket.startsWith("login-redirect:"))).toHaveLength(1);
+    // Cookies intact: no state/next/intended clearing and no session issue.
     const setCookies = res.headers.getSetCookie().join("\n");
     expect(setCookies).not.toContain("__Host-two_oauth_state=");
     expect(setCookies).not.toContain("__Host-two_login_next=");
     expect(setCookies).not.toContain("__Host-two_login_intended=");
+    // Own warn class, never InvalidState, never the values.
     const line = recordsFor(logs, LOGIN_LOG);
     expect(line).toHaveLength(1);
     expect(line[0]!.channel).toBe("warn");
@@ -205,7 +208,9 @@ describe("auth callback refuses oversized OAuth params before throttle", () => {
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
     expect(fetch).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+    // Replay passes the size gate, so it reaches (and spends) the throttle.
     expect(f.hits.filter((h) => h.bucket.startsWith("login-callback:"))).toHaveLength(1);
+    // Replay/invalid-state line unchanged: no sign-in warn for the stray hit.
     expect(recordsFor(logs, LOGIN_LOG)).toHaveLength(0);
     expectDiagnosticStreamClean(logs, [], { request: LOGIN_ROUTE });
   });

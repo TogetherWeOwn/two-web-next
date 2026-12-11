@@ -12,6 +12,9 @@ type SocketSession =
   | { kind: "session"; ref: string; validUntil: number }
   | { kind: "refused"; status: 401 | 503 };
 
+/** Reuse definitive store refusals between upgrades for the same verified ref.
+ * Keep this out of established socket authorization. Each live or indeterminate
+ * read and each new bearer still goes through the authority. */
 export function cacheSocketAdmissionRefusals(
   getLive: SessionStore["getLive"],
   now: () => number = Date.now,
@@ -26,6 +29,8 @@ export function cacheSocketAdmissionRefusals(
     }
 
     const live = await getLive(ref);
+    // Cache only a completed negative lookup. Worker I/O stays in the request
+    // that started it, even when concurrent upgrades miss the same entry.
     if (live === null && !refusals.has(ref)) {
       if (refusals.size === MAX_ADMISSION_REFUSALS) {
         const oldest = refusals.keys().next().value;
@@ -37,6 +42,9 @@ export function cacheSocketAdmissionRefusals(
   };
 }
 
+/** Bound the lifetime from an exact session lookup. validUntil is a
+ * conservative Worker-local epoch deadline for expiry alarms, not a DB stamp
+ * or a substitute for a fresh row read. Throws if the read is indeterminate. */
 export async function readTimedSocketSession(
   ref: string,
   getLive: SessionStore["getLive"],
@@ -50,6 +58,8 @@ export async function readTimedSocketSession(
   const elapsed = elapsedNow() - started;
   const wallNow = now();
   const wallElapsed = wallNow - wallStarted;
+  // The store sampled between request and response. Debit the entire round
+  // trip; wall-clock rollback must not erase monotonic elapsed time.
   const debit = Math.ceil(Math.max(elapsed, wallElapsed));
   const validUntil = Math.floor(wallNow + (live.remainingMs - debit));
   if (elapsed < 0 || !Number.isFinite(wallElapsed) || !Number.isFinite(validUntil)) {
@@ -58,6 +68,7 @@ export async function readTimedSocketSession(
   return validUntil > wallNow ? { userId: live.userId, member: live.member, validUntil } : null;
 }
 
+/** A missing session may get the public feed; a present but invalid one may not. */
 export async function resolveLiveSocketSession(
   cookie: string,
   secret: string | undefined,
@@ -71,6 +82,8 @@ export async function resolveLiveSocketSession(
   let session: string | undefined;
   for (const raw of cookie.split(";")) {
     const pair = raw.replace(/^[ \t]+/, "");
+    // Recognize the name even in malformed segments; only SP/HTAB before
+    // the pair is permitted. Do not confuse a longer cookie name with ours.
     const name = /^[\w!#$%&'*+.^`|~-]+/.exec(pair.trimStart())?.[0];
     if (name !== SESSION_COOKIE) continue;
     if (
@@ -89,6 +102,8 @@ export async function resolveLiveSocketSession(
     const cookies = await parseSigned(session, secret, SESSION_COOKIE);
     const token = cookies[SESSION_COOKIE];
     if (!isValidSessionToken(token)) return { kind: "refused", status: 401 };
+    // Internal lookup key only. Neither the bearer nor any identity or role
+    // proof belongs in the result or a hibernating socket attachment.
     const ref = await hashToken(token);
     const live = await readTimedSocketSession(ref, getLive, now, elapsedNow);
     if (!live) return { kind: "refused", status: 401 };

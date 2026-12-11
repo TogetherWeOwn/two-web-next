@@ -1,3 +1,26 @@
+// Acceptance: the attendees-live island must parse ?attendees= as strictly
+// as the server. The server (parseAttendeePageParam in src/events/reads.ts)
+// accepts only a plain positive integer whose offset arithmetic stays exact,
+// and falls back to page 1 for every other raw value: suffixed ("2x"),
+// fractional ("2.9"), zero-padded ("02"), or beyond the safe-integer range.
+// When the island refreshes the roster after a going-count-updated
+// broadcast, its fragment fetch must therefore go to the bare page-one URL
+// for those raw values, not to a page the server would never have rendered.
+//
+// Hermetic fixture contract (no browser, network or database):
+// - Each case evaluates the island source in a fresh VM with only the DOM
+//   surface it needs before its first fetch: a documentElement guard, an
+//   rsvp-button mount carrying the event key, the broadcast listener, a
+//   location with the case's search string, and a fetch stub that records
+//   the request and never resolves (timers are manual and never fired, so
+//   no deadline or retry path runs).
+// - Assertions read only the recorded fetch URL, cross-checked against the
+//   real server parser imported above. The malformed cases are the
+//   failing-first proof; the plain-page, page-one, missing-query and
+//   unreadable-query cases are positive controls that already pass.
+// - Both the island source under assets/ and the built copy under public/
+//   must satisfy the suite, so a fix is only complete once the built
+//   assets are regenerated from the corrected source.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
@@ -46,6 +69,8 @@ function locationFor(search: Search) {
   return location;
 }
 
+// Loads one island copy against one search string and returns the recorded
+// fragment fetches plus a way to fire the refresh broadcast.
 function browser(source: string, filename: string, search: Search) {
   const requests: { url: string; init: unknown }[] = [];
   const listeners: ((event: { detail: { eventKey: string } }) => void)[] = [];
@@ -84,6 +109,8 @@ function browser(source: string, filename: string, search: Search) {
       },
       fetch(url: string, init: unknown) {
         requests.push({ url, init });
+        // Never resolves: the requested URL is the behavior under test, and
+        // an unresolved read keeps every later DOM path out of the fixture.
         return new Promise(() => {});
       },
     }),
@@ -107,6 +134,11 @@ function refreshedUrl(source: string, filename: string, search: Search): string 
   return b.requests[0]!.url;
 }
 
+// Raw values the server falls back to page 1 for. The island refreshes a
+// page for each of them today, which is the divergence under test.
+// "9007199254740993" is 2**53 + 1; "90071992547411" is itself a safe
+// integer but its (page - 1) * page-size offset is not, so the server's
+// exact-arithmetic guard falls back for it as well.
 const SERVER_PAGE_ONE_RAW = ["2x", "2.9", "02", "9007199254740993", "90071992547411"];
 
 describe.each(SOURCES)("attendees-live ?attendees= parsing ($label)", ({ rel }) => {

@@ -65,12 +65,16 @@ function fixture(
   const db = drizzle(async (sql) => {
     queries.push(sql);
     if (queryError && sql.includes('"event_key" =')) throw queryError;
+    // The roster projection joins users without a group-by; the attributable
+    // going-count aggregate joins too, so it must fall through to the count arm.
     if (
       sql.includes('from "rsvps"') &&
       sql.includes('inner join "users"') &&
       !sql.includes("group by")
     )
       return { rows: [] };
+    // The going-count aggregate reads two positional columns; the viewer
+    // answer read selects its own row and is empty in this fixture.
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, 3]] } : { rows: [] };
     if (sql.includes('"event_key" =')) {
@@ -158,6 +162,7 @@ describe("Event page parity (fixture-only)", () => {
     expect(html).toContain('data-testid="event-google-calendar"');
     expect(html).toContain("3 of 10 going");
     expect(html).not.toMatch(/data-testid="event-(?:draft|past|cancelled)"|name="robots"/);
+    // The global preview-host middleware additionally suppresses indexing here.
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)];
     expect(
@@ -234,6 +239,7 @@ describe("Event page parity (fixture-only)", () => {
       );
       if (status !== "draft") expect(html).not.toContain("Fix these before publishing");
       if (status === "cancelled") {
+        // Status guidance stays; the false listing claim is gone.
         expect(html).toContain("This event is cancelled.");
         expect(html).not.toContain("see it in listings");
         expect(html).not.toContain("Members don&#39;t see it");
@@ -321,6 +327,7 @@ describe("Event page parity (fixture-only)", () => {
     expect(html).toContain("The saved end time can&#39;t be read.");
     expect(html).toContain("Raid &lt;script&gt;");
     expect(html).not.toContain('<script>alert("t")');
+    // Inert RSVP: the disabled placeholder, no form, no RSVP island.
     expect(html).toContain('aria-describedby="preview-rsvp-hint"');
     expect(html).not.toContain("data-rsvp-form");
     expect(html).not.toMatch(/action="[^"]*\/rsvp/);
@@ -328,6 +335,7 @@ describe("Event page parity (fixture-only)", () => {
     expect(html).not.toContain('"startDate"');
     expect(html).not.toContain('"endDate"');
 
+    // Ordinary reads keep refusing the unreadable window, moderators included.
     for (const cookie of [undefined, await source.cookie(), moderator]) {
       expect((await source.request(cookie)).status).toBe(404);
     }
@@ -424,6 +432,7 @@ describe("Event page parity (fixture-only)", () => {
     for (const tag of ['property="og:title"', 'name="twitter:title"']) {
       expect(html).toContain(`${tag} content="${esc(`${title} — Together We Own`)}"`);
     }
+    // Legacy passes the full plain-text description; it has no truncation rule.
     for (const tag of ['property="og:description"', 'name="twitter:description"']) {
       expect(html).toContain(`${tag} content="${esc(description)}"`);
     }
@@ -505,6 +514,7 @@ describe("Event page parity (fixture-only)", () => {
           endsAt: new Date(start.getTime() + 7200_000),
         }).request()
       ).text();
+      // Machine instant is untouched; human text names the host zone + offset.
       expect(html).toContain(`<time datetime="${iso}">${visible}</time>`);
     },
   );

@@ -32,6 +32,7 @@ async function database() {
 }
 
 const store = async () => accountGameLists(await database());
+// Members only, like /profile where the lists render and the redirect lands.
 export const POST: RequestHandler = ({ request }) => {
   const c = new Context(request, { env });
   return handleAccountGameList(request, env, {

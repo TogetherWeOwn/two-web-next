@@ -1,5 +1,19 @@
 // route-inventory: POST /logout
 // route-inventory: PATCH /events/:key
+//
+// Malformed-bearer pins for the two session-cookie readers outside the
+// acceptance suite's scope: POST /logout (src/auth/routes.ts) and moderator
+// event JSON writes (src/events/routes-writes.ts). A correctly-signed but
+// malformed bearer must behave as guest with zero session-store calls:
+// logout always clears and 303s (even when the store is down), and event
+// writes answer the bare unauthenticated refusal, not the expired-session
+// recovery bounce. Well-formed unknown bearers keep the authoritative
+// behavior as controls.
+//
+// Hermetic only: memory session store, serializeSigned-minted cookies, no
+// DATABASE_URL. The acceptance-owned
+// test/session-malformed-cookie-acceptance.test.ts is intentionally untouched;
+// its author can port these pins.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -7,7 +21,9 @@ import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";
 import { env, EVENT_KEY } from "./helpers/member-data";
 
+// Correctly signed; only the bearer shape is wrong (short body).
 const MALFORMED = "two_abc";
+// Valid minted shape (`two_` + 43 base64url chars) with no live row.
 const WELLFORMED_UNKNOWN = `two_${"A".repeat(43)}`;
 
 const signed = async (value: string) =>

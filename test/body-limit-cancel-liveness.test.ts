@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES, requestBodyLimit } from "../src/body-limit";
 import type { Env } from "../src/env";
 
+// Cancellation-liveness acceptance tests for the body-limit middleware.
+//
+// An overflow refusal (413) is already decided before the request body is
+// cancelled. Returning it must not wait for request-owned cancellation to
+// settle: a cancel promise that never settles (or rejects late) must not
+// hold, change, or poison the refusal. Every case is bounded by a short
+// real deadline raced against the request, so a hang fails in finite time
+// instead of hanging the suite.
+
 const ERROR = {
   reason: "payload_too_large",
   message: "Reduce the size of your request and try again.",
@@ -115,6 +124,7 @@ describe("overflow refusals do not wait for cancellation", () => {
         { highWaterMark: 0 },
       );
 
+      // The cancel promise is still unsettled here; the refusal must not wait.
       const response = await within(
         fixture(downstream).request(streamRequest(body, { "content-length": "1" })),
       );
@@ -123,6 +133,8 @@ describe("overflow refusals do not wait for cancellation", () => {
       expect(downstream).not.toHaveBeenCalled();
       expect(rejectCancel, "cancellation must have been initiated").toBeTypeOf("function");
 
+      // The late rejection must be swallowed by whoever initiated the
+      // cancellation, not surface as an unhandled rejection afterwards.
       rejectCancel!(new Error("late cancellation failure"));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(unhandled).toEqual([]);

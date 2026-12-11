@@ -12,6 +12,10 @@ import { installReadOnlyGuard, requireWatchOrigin, WATCH_ORIGINS } from "../watc
 // spec fail-closed if it is ever run under another config.
 requireWatchOrigin(process.env.WATCH_ORIGIN);
 
+// The Next Worker stamps this marker on `/up` only (src/index.tsx). It is the
+// proof that the origin serves two-web-next rather than the legacy app, so
+// `/up` must carry it. Any other journey that carries the header must carry the
+// same value; a legacy `two-web` or foreign marker fails the run.
 const ORIGIN_MARKER = "two-web-next";
 
 const test = base.extend<{ guard: Awaited<ReturnType<typeof installReadOnlyGuard>> }>({
@@ -40,6 +44,9 @@ const test = base.extend<{ guard: Awaited<ReturnType<typeof installReadOnlyGuard
   ],
 });
 
+// Console errors, uncaught page errors and failed or error-status subresource
+// requests all count as breakage. The main document status is asserted
+// separately against each journey's expected status.
 function observe(page: Page) {
   const problems: string[] = [];
   page.on("console", (message) => {
@@ -60,6 +67,9 @@ function observe(page: Page) {
   return problems;
 }
 
+// Navigates once and applies the checks common to every journey: expected
+// status, a final URL still on an allowlisted origin, no redirect other than a
+// host canonicalization of the same path, and the origin marker rule above.
 async function visit(page: Page, path: string, status: number): Promise<Response> {
   const response = await page.goto(path, { waitUntil: "load" });
   if (response === null) throw new Error(`no response for ${path}`);
@@ -116,11 +126,13 @@ test.describe("watch guest journeys", () => {
   test("one published event discovered from the events list", async ({ page }) => {
     const problems = observe(page);
     await visit(page, "/events", 200);
+    // Never a hard-coded key: take the first event link the list renders.
     const hrefs = await page
       .locator("a[href^='/e/']")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
     const eventPath = hrefs.find((href) => /^\/e\/[^/?#]+$/.test(href));
     if (eventPath === undefined) {
+      // test.skip records the skip and its reason in the report.
       test.skip(true, "no published event is listed on /events; nothing to open");
       return;
     }

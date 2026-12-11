@@ -2,6 +2,24 @@
 // route-inventory: GET /llms.txt
 // route-inventory: GET /events.md
 // route-inventory: GET /e/:file{.+\.md}
+// Acceptance: machine docs hand agents followable links.
+//
+// /join.md embeds the raw invite env while HTML surfaces resolve through the
+// sanitized floor; llms.txt claims "times below" with no times below; the
+// documented per-event Markdown URLs are literal /e/:key(.md) links that 404
+// against the ULID parser. Agents fetch these docs literally, so each
+// unfollowable link is a dead end with no human to reinterpret it.
+//
+// Locked contract (paired builder must satisfy without editing this file):
+// - /join.md invite resolves through the same sanitized floor as HTML: raw,
+//   empty and hostile env values degrade to the fallback, never a dead or
+//   hostile href; valid values keep working; one source of truth.
+// - llms.txt drops or corrects the "times below" line; remaining guidance
+//   matches the file's actual content.
+// - Documented per-event Markdown URLs are fetchable examples or explicitly
+//   marked templates (no literal 404).
+// - Pins: static-cache posture and viewer-independence unchanged; no HTML
+//   copy touched.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -24,6 +42,7 @@ const baseEnv = (inviteUrl: string, appUrl = APP_URL) =>
 
 const req = (path: string, env: Env, init: RequestInit = {}) => app.request(path, init, env);
 
+/** The invite the doc hands the agent: "Use <invite> instead". */
 const docInvite = (body: string): string | null => body.match(/Use (.*?) instead/)?.[1] ?? null;
 
 const sampleRow = (): MdEvent => ({
@@ -42,6 +61,7 @@ const sampleRow = (): MdEvent => ({
 });
 
 const ULID_KEYS = /[0-9A-HJKMNP-TV-Z]{26}/i;
+/** Template marking the builder may use instead of a fetchable example. */
 const TEMPLATE_MARK = /template|replace|placeholder|\{key\}|<key>|\[key\]/i;
 
 const eventDocUrls = (body: string): Array<{ url: string; line: string }> => {
@@ -140,6 +160,8 @@ describe("llms.txt guidance matches its actual content", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe(MARKDOWN_MIME);
     }
+    // The DB-backed list keeps its own contract: 503 Markdown, never HTML,
+    // when no database is bound.
     const feed = await req("/events.md", baseEnv(FALLBACK_INVITE));
     expect(feed.status).toBe(503);
     expect(feed.headers.get("content-type")).toBe(MARKDOWN_MIME);

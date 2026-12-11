@@ -25,6 +25,7 @@ export const ONLINE_EVENT_ATTENDANCE_MODE = "https://schema.org/OnlineEventAtten
 
 const SITE_NAME = "Together We Own";
 
+/** Minimal public fields the Event node repeats from the visible page. */
 export interface JsonLdEventInput {
   eventKey: string;
   title: string;
@@ -39,10 +40,12 @@ export interface JsonLdEventInput {
 
 const baseUrl = (appUrl: string): string => stripTrailingSlash(appUrl);
 
+/** Stable Organization @id: {APP_URL}/#organization. */
 export function organizationId(appUrl: string): string {
   return `${baseUrl(appUrl)}${ORGANIZATION_ID_SUFFIX}`;
 }
 
+/** Stable WebSite @id: {APP_URL}/#website. */
 export function websiteId(appUrl: string): string {
   return `${baseUrl(appUrl)}${WEBSITE_ID_SUFFIX}`;
 }
@@ -145,6 +148,10 @@ export function plannerJsonLd(): string {
   });
 }
 
+// Escapes the characters that could close the script element or start an HTML
+// comment, the breakout class the legacy Blade block stopped with
+// JSON_HEX_TAG|HEX_APOS|HEX_AMP|HEX_QUOT. Each replacement is a valid JSON
+// string escape, and the function is idempotent: once escaped, nothing matches.
 export function escapeJsonLdText(serialized: string): string {
   return serialized
     .replace(/</g, "\\u003c")
@@ -158,10 +165,12 @@ export function safeJsonLd(value: unknown): string {
   return escapeJsonLdText(JSON.stringify(value));
 }
 
+/** Serialized site-identity graph for homepage and event pages. */
 export function siteJsonLd(appUrl: string): string {
   return safeJsonLd(buildSiteGraph(appUrl));
 }
 
+/** Serialized top-level Event block for /e/{key} pages (detail + gone). */
 export function eventJsonLd(e: JsonLdEventInput, appUrl: string): string {
   return safeJsonLd(buildEventNode(e, appUrl));
 }

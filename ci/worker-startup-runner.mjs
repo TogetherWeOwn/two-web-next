@@ -1,3 +1,4 @@
+// Linux cgroup v2 provenance. Unknown limits are unavailable, never "unlimited".
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { arch, cpus, platform, release, totalmem } from "node:os";
@@ -11,6 +12,7 @@ function requireValue(ok) {
 function read(file) {
   const stat = statSync(file);
   requireValue(stat.isFile() && stat.size <= 16384);
+  // procfs/cgroupfs report zero size; bound allocation, not just reported size.
   const fd = openSync(file, "r");
   try {
     const bytes = Buffer.alloc(16385);
@@ -76,6 +78,7 @@ export function cpuLimits(readFile = read) {
   const membership = readFile("/proc/self/cgroup").trim();
   requireValue(membership.length <= 4096 && membership.startsWith("0::/"));
   const group = membership.slice(3);
+  // Root membership can hide ancestor quotas in a private cgroup namespace.
   requireValue(
     group
       .split("/")
@@ -88,6 +91,7 @@ export function cpuLimits(readFile = read) {
     .filter((line) => line.includes(" - cgroup2 "));
   requireValue(mounts.length === 1);
   const fields = mounts[0].split(" ");
+  // Require the full hierarchy, not a subtree mount that hides parent quotas.
   requireValue(fields[3] === "/" && fields[4] === "/sys/fs/cgroup");
   const dirs = [];
   for (let current = group; ; current = dirname(current)) {
@@ -105,6 +109,8 @@ export function cpuLimits(readFile = read) {
     const available = controllers(readFile(join(directory, "cgroup.controllers")));
     const raw = optional(readFile, join(directory, "cpu.max"));
     const set = optional(readFile, join(directory, "cpuset.cpus.effective"));
+    // No cpu.max is valid only at the root or when the parent's CPU controller
+    // is demonstrably disabled. Never infer an unlimited state from ENOENT alone.
     requireValue(raw !== null || i === 0 || !parentEnabled.includes("cpu"));
     requireValue(set !== null || (i > 0 && !parentEnabled.includes("cpuset")));
     const quota = raw === null ? null : parseQuota(raw);
@@ -140,6 +146,8 @@ export function runnerIdentity({ readFile = read, env = process.env } = {}) {
   requireValue(
     platform() === "linux" && arch() === "x64" && process.versions.node.split(".")[0] === "24",
   );
+  // CI selects this immutable image. Local integrations must explicitly use the
+  // same digest; arbitrary host runs do not establish a controlled image.
   requireValue(env.STARTUP_RUNNER_IMAGE === RUNNER_IMAGE);
   const osRelease = readFile("/etc/os-release");
   requireValue(

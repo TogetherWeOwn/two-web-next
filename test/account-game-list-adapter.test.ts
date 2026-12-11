@@ -2,6 +2,8 @@ import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
+// Drives the production Kit adapter (web/src/routes/account/games/+server.ts)
+// with its session, throttle and database seams replaced by spies.
 const origin = "https://next.example.test";
 const flags = { ACCOUNT_PRICE_ALERTS_ENABLED: "true", ACCOUNT_GAME_RETENTION_ENABLED: "true" };
 const env = { ...flags, PRICE_ALERT_MAILER: undefined as { fetch: typeof fetch } | undefined };
@@ -96,7 +98,7 @@ it("keeps enrollment dormant without a relay or retention and permits withdrawal
     session: { member: true, userId: "1234567890" },
   }));
   s.dbFor = vi.fn(async () => ({}));
-  s.request = vi.fn(async () => null);
+  s.request = vi.fn(async () => null); // a confirmed address cannot be replaced
   s.stop = vi.fn(async () => true);
   const submit = (body: string) => POST({ request: post(body) });
   const address = "email=player%40example.test";

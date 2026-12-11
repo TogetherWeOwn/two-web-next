@@ -250,10 +250,12 @@ describe("Kit admin event-edit load: guard and failure wiring", () => {
 
   it("a roster programming error after the event loads propagates, never an empty-success view", async () => {
     const bug = new TypeError("Cannot read properties of undefined (reading 'rows')");
+    // Count leg: the event read succeeds, then the roster count select rejects.
     const countLeg = rowsDb([eventRow()], [{ n: 0 }], []);
     const select = countLeg.select;
     let reads = 0;
     countLeg.select = () => (++reads === 1 ? select() : rejectingDb(bug).select());
+    // Page leg: event and count succeed, the raw roster page execute rejects.
     const pageLeg = rowsDb([eventRow()], [{ n: 3 }], []);
     pageLeg.execute = async () => {
       throw bug;

@@ -1,3 +1,5 @@
+// Builder-owned month-empty regressions: the claim must agree with the
+// shared grid's occupied host days, not just the original start month.
 import { describe, expect, it } from "vitest";
 import type { DiscordTransient } from "../src/islands/contracts";
 import { calendarLinks, gathering, renderCalendar } from "./helpers/calendar-multiday-acceptance";

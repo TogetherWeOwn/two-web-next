@@ -93,6 +93,7 @@ export function stubSigninDiscord(joinStatus = 201, roles = [MOD_ROLE]) {
   return calls;
 }
 
+/** Admit through the real journey/token gates before starting the operation under test. */
 export async function prepareSignin(caller: SigninCaller, env: Env, priorCookie = "") {
   if (caller === "qa")
     return async () =>
@@ -177,6 +178,7 @@ export function latch<T>() {
   return { promise, resolve, reject };
 }
 
+/** Observe completion while the peer is still parked; always clear the observer timer. */
 export async function settledWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

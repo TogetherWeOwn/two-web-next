@@ -1,3 +1,10 @@
+// Builder-owned pins for optional public host and joining details: hermetic
+// parser/merge pins plus moderator form persistence against the disposable
+// test database only (DB suites skip without DATABASE_URL). Synthetic rows
+// only; never production or staging. This complements the Test Author-owned
+// render/reject suite in test/event-verified-host-join-details-acceptance.test.ts,
+// which this file must not duplicate: create/edit/PATCH/series persistence,
+// the join-link length boundary, and credentialed-link refusal.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -192,6 +199,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event host and join persistence (age
   }
 
   async function editEvent(key: string, fields: Record<string, string>) {
+    // Edit saves carry the token of the stored row the form displayed.
     const [current] = await db.select().from(events).where(eq(events.eventKey, key));
     const saved_baseline = await eventSaveBaseline(current!);
     return app().request(`/events/${key}`, form({ saved_baseline, ...fields }), liveEnv());

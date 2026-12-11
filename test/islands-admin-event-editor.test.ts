@@ -4,6 +4,8 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { eventEditorBrowser as browser } from "./helpers/admin-event-editor";
 
+// Keep the acceptance-owned expiry harness unchanged; this fixture owns only
+// the new review link and its dirty snapshot.
 function reviewBrowser(draft = false) {
   const values = new Map([["title", "Game night"]]);
   const link = {
@@ -100,13 +102,16 @@ describe("Admin event editor navigation guard", () => {
 
   it("syncs restored history values without input/change before normal or new-tab review", () => {
     const b = reviewBrowser();
+    // A new document snapshots saved values before native history restoration.
     b.pageshow();
     b.values.set("title", "Restored unsaved title");
     b.fireTimers();
+    // Middle-click and context-menu opens read this href without onclick.
     expect(b.link.href).toBe("https://next.example/e/abc?review=1&unsaved=1");
     b.link.onclick?.();
     expect(b.link.href).toBe("https://next.example/e/abc?review=1&unsaved=1");
     expect(b.navigate().preventDefault).toHaveBeenCalledOnce();
+    // A later restore to the saved baseline must remove the advisory too.
     b.pageshow();
     b.values.set("title", "Game night");
     b.fireTimers();
@@ -150,6 +155,7 @@ describe("Admin event editor navigation guard", () => {
       const event = b.navigate(kind);
       expect(event.preventDefault).toHaveBeenCalledOnce();
       expect(event.returnValue).toBe("");
+      // Cancelling beforeunload leaves this document intact; no handler clears it.
       expect(b.values.get("title")).toBe("Unsaved game night");
       expect(b.navigate(kind).preventDefault).toHaveBeenCalledOnce();
     },
@@ -213,6 +219,7 @@ describe("Admin event editor navigation guard", () => {
     // Loading stops after beforeunload; no replacement document or pageshow.
     expect(b.navigate("sort").preventDefault).toHaveBeenCalledOnce();
     expect(b.navigate("search").preventDefault).toHaveBeenCalledOnce();
+    // The Save lock lapses after its bound before a retried Save can go out.
     b.fireTimers();
     expect(b.navigate("save").preventDefault).not.toHaveBeenCalled();
     expect(b.navigate("sort").preventDefault).toHaveBeenCalledOnce();

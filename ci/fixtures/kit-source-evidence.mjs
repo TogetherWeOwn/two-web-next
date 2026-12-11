@@ -8,6 +8,8 @@ import { STAGING_ORIGIN } from "../operator-constants.mjs";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 
 async function fixtureEntry(entry, worker) {
+  // Only the synthetic Request sees the canonical origin. The transport and
+  // database stay on loopback, and any attempted outbound HTTP fails the test.
   await writeFile(
     entry,
     `import { withEnv } from "cloudflare:workers";

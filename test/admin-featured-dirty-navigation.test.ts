@@ -1,3 +1,5 @@
+// Featured new/edit forms mount the same dirty-navigation guard as event forms:
+// navigation never silently discards a featured draft.
 import { describe, expect, it } from "vitest";
 import { FeaturedFormPage } from "../src/admin/pages";
 import type { FeaturedRow } from "../src/admin/store";
@@ -82,6 +84,7 @@ describe("admin featured dirty navigation", () => {
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();
     expect(departure.returnValue).toBe("");
+    // Cancelling beforeunload leaves this document intact; no handler clears it.
     expect(b.values.get("title")).toBe("Unsaved headline");
   });
 
@@ -98,6 +101,7 @@ describe("admin featured dirty navigation", () => {
     expect(html).toContain('data-event-editor="" data-event-draft=""');
     expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
     expect(html).toContain('value="Rejected headline"');
+    // Run the actual island with the error page's dirty marker and returned fields.
     const b = eventEditorBrowser({ draft: html.includes('data-event-draft=""'), initial: values });
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();

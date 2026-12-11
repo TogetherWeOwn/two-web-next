@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildAuditWorker } from "./a11y-build.mjs";
 
+// Discover real registration order offline; never invoke a request handler.
 export async function loadAuditWorkerRoutes() {
   const scratch = await mkdtemp(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "a11y-route-test-"),

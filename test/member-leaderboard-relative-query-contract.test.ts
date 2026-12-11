@@ -1,3 +1,7 @@
+// Acceptance-owned coverage additions: unchanged relative-board reads pass.
+// Dropping either filter from either statement, silently accepting a missing
+// viewer, or refusing a supported guard variant must fail these tests.
+// Capture the real builder's SQL and bindings; only database results are faked.
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
@@ -18,6 +22,7 @@ function capturingDb() {
   const queries: Query[] = [];
   const execute = vi.fn(async (statement: SQL) => {
     queries.push(dialect.sqlToQuery(statement));
+    // A valid viewer rank ensures the real builder also issues its window read.
     return queries.length === 1
       ? [{ user_id: VIEWER, rank: 17 }]
       : [{ user_id: VIEWER, username: "viewer", count: 3, rank: 17 }];

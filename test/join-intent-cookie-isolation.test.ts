@@ -83,6 +83,7 @@ function expectDeletion(res: Response, name: string) {
   expect(header).toContain("SameSite=Lax");
 }
 
+/** A live intent cookie keeps its signed value and journey attributes. */
 function expectLiveCookie(res: Response, name: string) {
   const header = setCookieFor(res, name);
   expect(header, `${name} live header`).toBeDefined();
@@ -95,6 +96,7 @@ function expectLiveCookie(res: Response, name: string) {
   expect(header).toContain("SameSite=Lax");
 }
 
+// In-memory Sql double for the journey's statements (same shape as join.test.ts).
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -225,6 +227,7 @@ describe("fresh-journey intent-cookie isolation (acceptance)", () => {
     expect(fake.attempts).toEqual([
       { outcome: "added", source: null, requestId: null, discordId: "42" },
     ]);
+    // Callback cleanup is preserved.
     for (const name of [STATE, SOURCE, NEXT]) expectDeletion(res, name);
   });
 
@@ -312,6 +315,8 @@ describe("fresh-journey intent-cookie isolation (acceptance)", () => {
     mockDiscord();
     const jar = new Jar();
     const start = await startWithJar(e, jar);
+    // Either no header or a deletion is acceptable for a jar that never held
+    // intent cookies; a live value is not.
     for (const name of [SOURCE, NEXT]) {
       const header = setCookieFor(start.res, name);
       if (header) expectDeletion(start.res, name);

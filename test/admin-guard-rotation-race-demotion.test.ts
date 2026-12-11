@@ -1,3 +1,8 @@
+// Admin guard lost-rotation re-read (src/admin/guard.ts): when rotate() loses
+// a race, the guard re-reads the bearer once and decides from that row. A
+// moderator demoted between the two reads must get 403, never the panel; a
+// still-moderator grace read serves without minting a replacement cookie.
+// Memory store only, no DB.
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
 import { adminApp } from "../src/admin/routes";
@@ -23,6 +28,11 @@ const env: Env = {
 
 const MOD = { userId: "100000000000000111", username: "mod" };
 
+/**
+ * A moderator bearer whose rotation loses to a competing tab: the competitor
+ * rotates first, so the guard's own rotate() really fails and its re-read
+ * resolves through predecessor grace. The test chooses the re-read's role.
+ */
 async function racedStore(reread: { moderator: boolean }) {
   const inner = createMemorySessionStore();
   const token = newSessionToken();
@@ -64,6 +74,7 @@ async function racedStore(reread: { moderator: boolean }) {
     store,
     cookie: serialized.split(";")[0]!,
     counts: () => ({ reads, rotations }),
+    // Grace-only: the bearer still reads, but has no status key of its own.
     graceOnly: async () =>
       (await inner.get(tokenHash)) !== null && (await inner.statusHash(tokenHash)) === null,
   };

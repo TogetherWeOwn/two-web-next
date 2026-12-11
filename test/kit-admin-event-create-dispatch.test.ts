@@ -31,6 +31,7 @@ const MOD_ID = "100000000000000111";
 
 afterEach(() => vi.restoreAllMocks());
 
+/** The override tracks the shipped declaration; only enablement differs. */
 function createManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events/new");
   if (!shipped) throw new Error("shipped GET /admin/events/new manifest entry missing");
@@ -98,6 +99,7 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await res.text()).toContain('action="/admin/events"');
+    // Fresh GET performs no store read: zero audit rows.
     expect(entries).toEqual([]);
     expect(sink).not.toHaveBeenCalled();
   });

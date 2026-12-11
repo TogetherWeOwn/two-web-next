@@ -77,12 +77,21 @@ vi.mock("postgres", () => ({
   }),
 }));
 
+// ---------------------------------------------------------------------------
+// Detector: planted needles + bearer shape + route key shapes.
+// ---------------------------------------------------------------------------
+
+/** Non-guild snowflakes: authorship marks, user ids, join-attempt identities. */
 const PROBE_SNOWFLAKE = "987654321098765432";
 const PROBE_SNOWFLAKE_2 = "876543210987654321";
 const PROBE_SNOWFLAKE_3 = "765432109876543210";
 
+/** Bidi-hostile username: RLO ... PDF plus a trailing RLM (ASCII escapes only). */
 const PROBE_USERNAME = "leak-probe-\u202Erebmem-zz9\u202C\u200F";
+/** Zalgo/CJK/emoji username (ASCII escapes only). */
 const PROBE_USERNAME_2 = "leak-probe-\u0301\uD83D\uDC80\u6F22\u5B57-qq4";
+/** Email-shaped username: no email column exists, so the email pin rides the
+ * username vectors to prove they echo nothing email-shaped. */
 const PROBE_EMAIL = "leak-probe-member-zz9@example.test";
 
 const MEMBER_NEEDLES = [
@@ -94,6 +103,7 @@ const MEMBER_NEEDLES = [
   PROBE_EMAIL,
 ];
 
+/** Minted bearer shape (`two_` + 43 base64url chars); cookie-name prose never matches. */
 const SESSION_BEARER_RE = /two_[A-Za-z0-9_-]{43}/;
 const PROBE_SESSION = `two_${"z".repeat(43)}`;
 
@@ -124,6 +134,10 @@ function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] =
   }
 }
 
+// ---------------------------------------------------------------------------
+// Hostile fixtures: maximal fields, every member-data column populated.
+// ---------------------------------------------------------------------------
+
 /** Public-by-design Discord event/guild ids: fixed values, never needles. */
 const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
 const GUILD_ID = "326474832151838730";
@@ -133,6 +147,8 @@ const EVENT_ENDS_AT = new Date("2026-11-05T21:00:00.000Z");
 const PAST_STARTS_AT = new Date("2026-08-05T18:00:00.000Z");
 const PAST_ENDS_AT = new Date("2026-08-05T21:00:00.000Z");
 
+/** Full event row as the database returns it: `select().from(events)` keeps
+ * every column, including the authorship snowflake (never rendered publicly). */
 function hostileEventRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 7,
@@ -179,6 +195,8 @@ function hostileUsers(): { id: string; username: string }[] {
   ];
 }
 
+/** Two named going rows plus one orphan going row (no users row at all):
+ * named count 2, occupied count 3 — the aggregates stay honest. */
 function hostileRsvps(eventId: number): { eventId: number; userId: string; status: string }[] {
   return [
     { eventId, userId: PROBE_SNOWFLAKE, status: "going" },
@@ -187,6 +205,8 @@ function hostileRsvps(eventId: number): { eventId: number; userId: string; statu
   ];
 }
 
+/** Positional 8-column featured rows (id, title, body, url, imageUrl,
+ * imageAlt, startsAt, endsAt); null bounds are always live. */
 function hostileFeatured(): unknown[][] {
   return [[11, "Hostile Featured zz9", "Hostile featured body", null, null, null, null, null]];
 }
@@ -248,6 +268,10 @@ function hostileWidgetJson(): Record<string, unknown> {
   };
 }
 
+// ---------------------------------------------------------------------------
+// pg-proxy fake: stored hostile rows, computed aggregates.
+// ---------------------------------------------------------------------------
+
 type FakeStored = {
   eventRows: Record<string, unknown>[];
   users: { id: string; username: string }[];
@@ -281,11 +305,15 @@ function fakeDb(stored: FakeStored): Db {
   const db = drizzle(async (sql: string) => {
     if (sql.includes("set_config")) return { rows: [] };
     if (sql.includes('from "featured_contents"')) {
+      // Same SELECT-list inspection as the home DTO suite: the published-base
+      // read selects the window bounds, the direct visible read only filters.
       const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const isBaseRead = selectList.includes('"starts_at"');
       return { rows: isBaseRead ? stored.featured : stored.featured.map((row) => row.slice(0, 6)) };
     }
     if (sql.includes('from "rsvps"')) {
+      // The going-count pair: the named leg joins users and drops nameless
+      // rows, the occupancy leg counts every going row.
       const namedOnly = sql.includes('"users"');
       const byEvent = new Map<number, number>();
       for (const rsvp of stored.rsvps) {
@@ -299,6 +327,9 @@ function fakeDb(stored: FakeStored): Db {
       return { rows: [...byEvent.entries()].map(([eventId, n]) => [eventId, n]) };
     }
     if (sql.includes('from "join_attempts"')) {
+      // The joins-grid aggregate: successful outcomes, opted-out profiles
+      // excluded, grouped by UTC weekday/hour (the `all` window has no
+      // date bounds, so stored dates group directly).
       const buckets = new Map<string, number>();
       for (const attempt of stored.attempts) {
         if (attempt.outcome !== "added" && attempt.outcome !== "already_member") continue;
@@ -325,6 +356,10 @@ function fakeDb(stored: FakeStored): Db {
   Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
   return db;
 }
+
+// ---------------------------------------------------------------------------
+// Bundle harness: the real route loads, only the Worker env stubbed.
+// ---------------------------------------------------------------------------
 
 const ENV_KEY = "__kitNoMemberDataContractEnv";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -537,6 +572,10 @@ function guestArgs(url: string): AnyLoadArgs {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Detector + fixture self-checks (prove the pins are not vacuous).
+// ---------------------------------------------------------------------------
+
 describe("no-member-data detector", () => {
   it("flags every planted needle and the bearer shape, and passes a clean payload", () => {
     const hostile = {
@@ -572,6 +611,10 @@ describe("no-member-data detector", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Public page payloads.
+// ---------------------------------------------------------------------------
+
 describe("Kit GET / anonymous payload", () => {
   it("serves hostile rows with aggregates only: no createdBy, usernames or bearers", async () => {
     const eventId = 7;
@@ -590,6 +633,7 @@ describe("Kit GET / anonymous payload", () => {
     );
     const data = await loads.homeLoad(guestArgs("https://example.test/"));
 
+    // Non-vacuous: the hostile rows flowed through with honest aggregates.
     const upcoming = data["upcomingEvents"] as Array<Record<string, unknown>>;
     const titles = upcoming.map((row) => row["title"]);
     expect(titles).toContain("Hostile Teaser Title zz9 \u6F22\u5B57");
@@ -632,6 +676,7 @@ describe("Kit GET /events/past anonymous payload", () => {
     );
     const data = await loads.pastLoad(guestArgs("https://example.test/events/past"));
 
+    // Non-vacuous: the hostile archived row rendered with honest aggregates.
     const rows = data["rows"] as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["title"]).toBe("Hostile Teaser Title zz9 \u6F22\u5B57");
@@ -641,6 +686,13 @@ describe("Kit GET /events/past anonymous payload", () => {
     assertNoMemberBytes(serializePayload(data), "GET /events/past", ['"createdBy"']);
   });
 
+  // Search-only exceptions to the archive projection, pinned at the serialized
+  // real-load boundary (parsed `__data.json` bytes, not the projection helper or
+  // the rendered DOM): `titleSpans` and `passage` ride a row only for a nonblank
+  // query, and `passage` only when the row has a description. The description
+  // itself, member bytes and internal columns never appear in either mode.
+  // `organizer_name` is not a search exception: the public host display name is
+  // one of the eleven base keys on every row, in browse and search alike.
   describe("search-only payload fields", () => {
     const BASE_ROW_KEYS = [
       "eventKey",
@@ -659,6 +711,8 @@ describe("Kit GET /events/past anonymous payload", () => {
     const TEASER_DESCRIPTION =
       "The teaser reel returns. Hostile description … 💀 with maximal fields";
     const EMOJI = "😀";
+    // 200 + 1 + 6 + 1 + 300 supplementary-aware code points: far past the
+    // 318-point passage window, with the match 201 points in.
     const LONG_DESCRIPTION = `${EMOJI.repeat(200)} needle ${EMOJI.repeat(300)}`;
 
     type ArchiveRow = Record<string, unknown>;
@@ -721,6 +775,7 @@ describe("Kit GET /events/past anonymous payload", () => {
       args.setHeaders = (set) => Object.assign(headers, set);
       const data = await loads.pastLoad(args);
       const bytes = serializePayload(data);
+      // What Kit ships to the anonymous client: the parsed serialized bytes.
       return { payload: JSON.parse(bytes) as { rows: ArchiveRow[]; q: string }, bytes, headers };
     }
 
@@ -748,10 +803,12 @@ describe("Kit GET /events/past anonymous payload", () => {
           search,
         );
 
+        // Non-vacuous: four hostile rows flowed through with honest aggregates.
         expect(payload.q).toBe("");
         expect(payload.rows).toHaveLength(4);
         const first = rowByKey(payload.rows, "hostile-event-key-zz9");
         expect(first["title"]).toBe(TEASER_TITLE);
+        // The public host display name rides every base row verbatim.
         expect(first["organizer_name"]).toBe("Hostile Organizer Display");
         expect(first["goingCount"]).toBe(2);
         expect(first["goingOccupancy"]).toBe(3);
@@ -765,6 +822,7 @@ describe("Kit GET /events/past anonymous payload", () => {
         expect(bytes).not.toContain("with maximal fields");
         expect(bytes).not.toContain(LONG_DESCRIPTION.slice(0, 40));
         assertNoMemberBytes(bytes, "GET /events/past (blank q)", ['"createdBy"']);
+        // Browsing keeps its shared-cache policy (cacheable, Cookie-varied).
         expect(headers["cache-control"]).toBe("public, max-age=300");
         expect(headers["x-two-past-cacheable"]).toBe("true");
         expect(headers["vary"]).toBe("Cookie");
@@ -772,6 +830,7 @@ describe("Kit GET /events/past anonymous payload", () => {
     }
 
     it("adds titleSpans to every row and passage only to rows with a description for a normalized q", async () => {
+      // Padding, a tab and a NUL around the query are normalized away.
       const { payload, bytes, headers } = await servedArchive(
         [descriptionRow(), noDescriptionRow(), emptyDescriptionRow()],
         "?q=%20%20teaser%09%00",
@@ -794,6 +853,7 @@ describe("Kit GET /events/past anonymous payload", () => {
         { text: "teaser", match: true },
         { text: " reel returns. Hostile description … 💀 with maximal fields", match: false },
       ]);
+      // Full title and bounded excerpt keep their literal text; marks are the only addition.
       expect(withDescription["title"]).toBe(TEASER_TITLE);
       expect(withDescription["organizer_name"]).toBe("Hostile Organizer Display");
       expect(joined(withDescription["titleSpans"])).toBe(TEASER_TITLE);
@@ -820,6 +880,7 @@ describe("Kit GET /events/past anonymous payload", () => {
         ],
       ] as const) {
         const row = rowByKey(payload.rows, eventKey);
+        // A missing or empty description yields no passage key at all.
         expect(sortedKeys(row), `${eventKey} keys`).toEqual(
           [...BASE_ROW_KEYS, "titleSpans"].sort(),
         );
@@ -827,9 +888,11 @@ describe("Kit GET /events/past anonymous payload", () => {
         expect(row["titleSpans"]).toEqual(spans);
       }
 
+      // The description itself and every member/internal column stay off the wire.
       expect(bytes).not.toContain('"description"');
       expect(bytes).not.toContain('"createdBy"');
       assertNoMemberBytes(bytes, "GET /events/past (q=teaser)", ['"createdBy"']);
+      // Searching renders stay private no-store with no Vary.
       expect(headers["cache-control"]).toBe("private, no-store");
       expect(headers["x-two-past-cacheable"]).toBe("false");
       expect(headers["vary"]).toBeUndefined();
@@ -849,6 +912,7 @@ describe("Kit GET /events/past anonymous payload", () => {
       ]);
 
       const passage = row["passage"] as { text: string; match: boolean }[];
+      // Non-vacuous: the window is a strict excerpt of a description far over the cap.
       const fullPoints = Array.from(LONG_DESCRIPTION).length;
       const excerpt = joined(passage);
       expect(fullPoints).toBeGreaterThan(500);
@@ -857,9 +921,11 @@ describe("Kit GET /events/past anonymous payload", () => {
       expect(excerpt, "passage split a surrogate pair").not.toMatch(
         /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
       );
+      // Trimmed on both sides: leading and trailing ellipsis segments, unmarked.
       expect(passage[0]).toEqual({ text: "…", match: false });
       expect(passage[passage.length - 1]).toEqual({ text: "…", match: false });
       expect(passage.filter((segment) => segment.match)).toEqual([{ text: "needle", match: true }]);
+      // The full description never rides the payload.
       expect(bytes).not.toContain(LONG_DESCRIPTION);
       expect(bytes).not.toContain('"description"');
       assertNoMemberBytes(bytes, "GET /events/past (q=needle)", ['"createdBy"']);
@@ -904,6 +970,7 @@ describe("Kit GET /events anonymous payload", () => {
     });
     const rendered = await renderEventsHtml(data, {});
 
+    // Non-vacuous: the hostile row rendered into the calendar body.
     expect(rendered.body).toContain("Hostile Teaser Title zz9 \u6F22\u5B57");
 
     assertNoMemberBytes(rendered.body, "GET /events");
@@ -1428,6 +1495,7 @@ describe("Kit catalog anonymous payloads", () => {
       const owner = params.find((p): p is string => typeof p === "string" && p in own);
       if (!query.includes("game_reviews")) return { rows: [game!.row] };
       const ownRow = ["0f8fad5b-d9cb-469f-a165-70867728950e", 2, owner && own[owner], "pending"];
+      // The member read joins an empty visible feed (six columns) to the own review.
       if (query.includes("own_review")) {
         return { rows: [[...Array(6).fill(null), ...(owner ? ownRow : Array(4).fill(null))]] };
       }
@@ -1453,6 +1521,7 @@ describe("Kit catalog anonymous payloads", () => {
     }
     const guest = { writer: false, own: null };
     expect((await load("")).reviews).toMatchObject(guest);
+    // A failed session read keeps the public page and hides the private parts.
     const failing = { ...store, statusHash: () => Promise.reject(new Error("timeout")) };
     expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject(guest);
   });
@@ -1593,6 +1662,7 @@ describe("Kit catalog anonymous payloads", () => {
       const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
       expect(sql.includes("FROM game_member_stats stat")).toBe(ranksEnabled);
       expect(params.includes("rank_community_most_wanted")).toBe(members);
+      // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
     },
@@ -1918,6 +1988,7 @@ describe("Kit catalog anonymous payloads", () => {
         if (upstream === "down") {
           return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
         }
+        // One batch names every app in the page; the second app is untracked and keeps its catalog offer.
         const ids = (new URL(requestUrl).searchParams.get("ids") ?? "").split(",");
         return Response.json({
           store: "steam",
@@ -2319,6 +2390,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
     GDA_API_URL: "https://gda.example.test",
     GDA_API_KEY: "fixture",
   };
+  /** A fixture clock the GDA fetch can move forward, as a slow upstream does. */
   const fixtureClock = () => {
     let now = 0;
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -2326,11 +2398,13 @@ describe("Kit Deals Markdown anonymous payload", () => {
       now = Date.parse(at);
     };
   };
+  /** Reads the HTML hub and the Markdown alternate, each starting at the same instant. */
   const renderAt = async (setClock: (at: string) => void, at: string) => {
     setClock(at);
     const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
     setClock(at);
     const body = await (await markdown("GET")).text();
+    // The Markdown alternate serves exactly the offers the HTML hub's loader returned.
     expect(body).toBe(dealsMarkdown(origin, page.deals as Parameters<typeof dealsMarkdown>[1]));
     return { page, body };
   };
@@ -2341,6 +2415,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
   ])("serves a local offer through %s only until its own validUntil", async (_, flags, status) => {
     const setClock = fixtureClock();
     const offer = steam("1", "Local Offer");
+    // Once set, the failing upstream call takes until the offer's own expiry.
     let failsAt: string | undefined;
     const fetcher = vi.fn(async () => {
       if (failsAt) setClock(failsAt);
@@ -2369,6 +2444,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
       game: "Later Offer",
       valid_until: "2026-11-29T13:00:00.000Z",
     };
+    // Once set, the catalog read takes until the first offer's own expiry.
     let readEndsAt: string | undefined;
     const execute = async () => {
       if (readEndsAt) setClock(readEndsAt);
@@ -2702,6 +2778,7 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$\d+::int\[\]\)[\s\S]*LIMIT/);
+    // The page filters, sorts and limits first; card offers are read only for that page.
     expect(sql.params.slice(-4)).toEqual(["Linux", [1, 2, 3], 25, 24]);
 
     const off = vi.fn().mockResolvedValue(rows);
@@ -2739,6 +2816,7 @@ describe("Kit games browse anonymous payloads", () => {
     useEnv(filtersEnv(execute));
     expect(await load()).toMatchObject(unavailable);
     expect(fetcher).toHaveBeenCalledTimes(2);
+    // Only the verified empty selection reads the theme list; unavailable reads skip the database.
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -2805,7 +2883,7 @@ describe("Kit games browse anonymous payloads", () => {
       let now = 0;
       vi.spyOn(performance, "now").mockImplementation(() => now);
       const execute = vi.fn(async () => {
-        now = 12.5;
+        now = 12.5; // list and theme reads run in parallel, so both finish at 12.5 ms
         if (outcome === "failure") throw failure;
         return outcome === "empty" ? [] : rows;
       });
@@ -3190,6 +3268,7 @@ describe("Kit games browse anonymous payloads", () => {
       });
       const [, page] = JSON.parse((rpg.data["collection"] as { jsonLd: string }).jsonLd)["@graph"];
       expect(page).toMatchObject({ name: "Role-playing games" });
+      // The genre is a bound parameter of the listing read.
       expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toContain(
         "Role-playing (RPG)",
       );
@@ -3242,6 +3321,7 @@ describe("Kit games browse anonymous payloads", () => {
       games: { rank?: string | null }[];
     };
     expect(played.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    // Global Top sellers needs no Community origin.
     const mirror = "https://mirror.example.test";
     const sellers = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=top-sellers`))) as {
       games: { rank?: string | null }[];
@@ -3418,6 +3498,7 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data.sorts.map((sort) => sort.value)).toEqual([
       ...["popular", "release", "name", "critic", "soonest", "price"],
     ]);
+    // The form carries the preset's effective values, never the preset itself.
     expect(data.filters).toMatchObject({ sort: "name", priceMax: "9.99", when: "upcoming" });
     expect(data.filters).not.toHaveProperty("preset");
     const current = { label: "Under $10", href: "/games?preset=under-10", current: true };
@@ -3591,11 +3672,13 @@ describe("Kit GET /join anonymous payload", () => {
       setHeaders: () => {},
     });
 
+    // Cold isolate: the probe is scheduled, never awaited — no presence yet.
     const cold = await loads.joinLoad(args());
     expect(cold["widgetSnapshot"]).toBeNull();
     expect(shared().pending).toHaveLength(1);
     await Promise.all(shared().pending);
 
+    // Anonymous follow-up: presence renders from the warmed verdict.
     const data = await loads.joinLoad(args());
     const snapshot = data["widgetSnapshot"] as Record<string, unknown> | null;
     expect(snapshot).not.toBeNull();
@@ -3625,6 +3708,8 @@ describe("Kit GET /hotzones anonymous payload", () => {
     );
     const data = await loads.hotzonesLoad(guestArgs("https://example.test/hotzones"));
 
+    // Non-vacuous: three successful retained attempts aggregate (the failed
+    // and opted-out rows drop out), plus the canned event count.
     expect(data["season"]).toBe("all");
     expect(data["joinsTotal"]).toBe(3);
     expect(data["eventCount"]).toBe(1);
@@ -3666,6 +3751,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
       params: { signal: "voice" },
     });
 
+    // Non-vacuous: the real seeded prior grid, never a live aggregate.
     expect(data["signal"]).toBe("voice");
     expect(data["estimated"]).toBe(true);
     expect(data["total"]).toBe(priorGrid("voice").total);
@@ -3688,6 +3774,10 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Negative controls: the detector fires, and member-gated reads stay intact.
+// ---------------------------------------------------------------------------
+
 describe("member-gated negative controls", () => {
   it("member board keeps its audited reads: hostile ranking rows still served to members", async () => {
     const ranked = [
@@ -3707,11 +3797,13 @@ describe("member-gated negative controls", () => {
       queueBoardViewFn: () => {},
     });
 
+    // The audited read is preserved: hostile member rows reach the member.
     expect(data.rows.map((row) => row.username)).toEqual([
       PROBE_USERNAME,
       PROBE_EMAIL,
       PROBE_USERNAME_2,
     ]);
+    // And the detector fires on real member data (positive control).
     expect(findMemberBytes(serializePayload(data))).toContain(PROBE_USERNAME);
   });
 

@@ -57,6 +57,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     error(404, "Games not found");
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
+  // Filters stay unparsed until the browse filters launch.
   const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
   const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
   if (cleaned) redirect(303, cleaned);
@@ -64,6 +65,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultGamesSort(query ?? undefined)) as GamesIndexSort;
+  // Publish Community counts and ranks only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin;
   const rankSorts =
     env.GAME_RANKS_ENABLED === "true"
@@ -117,6 +119,8 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
   if (community || services) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
+  // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
+  // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
   const collection = games.length ? gamesCollectionFor(env, url.search) : null;
   if (!games.length || (href !== "/games" && !collection)) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });

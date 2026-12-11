@@ -48,6 +48,7 @@ async function captureRules(page: Page, state: string, width: number) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
+// Use the actual Tab sequence with a bounded guard against focus traps.
 async function tabReaches(page: Page, target: Locator, limit: number) {
   for (let tabs = 0; tabs < limit; tabs++) {
     await page.keyboard.press("Tab");
@@ -70,6 +71,8 @@ for (const renderer of ["Hono", "Kit"] as const) {
           if (url.pathname === "/rules") {
             const rows = url.searchParams.has("long") ? changedRuleRows() : undefined;
             const { html, headers, status } = await fixture.render(renderer, rows);
+            // Screenshot control reproduces the prior Kit markup. Focus checks use
+            // the unmodified response at /rules.
             const body =
               renderer === "Kit" && url.searchParams.has("before-focus")
                 ? html.replace(/(<h[12] id="[^"]+") tabindex="-1"(>)/g, "$1$2")
@@ -80,6 +83,8 @@ for (const renderer of ["Hono", "Kit"] as const) {
               body,
             });
           }
+          // The content leaf CSS is inline in the real document. No invented
+          // Tailwind/theme substitutes and no requests to external services.
           return route.abort();
         });
       });
@@ -102,6 +107,8 @@ for (const renderer of ["Hono", "Kit"] as const) {
           const target = page.locator(`[id="${id}"]`);
           expect(await target.count()).toBe(1);
           const neutral = await appearance(target);
+          // A new document load, not merely setting location.hash: this is the
+          // moderator's copied URL opening in a no-JS browser.
           await page.goto("about:blank");
           await page.goto(`${RULE_ORIGIN}/rules#${id}`);
           await expect(target).toBeInViewport();
@@ -110,6 +117,8 @@ for (const renderer of ["Hono", "Kit"] as const) {
             RULE_COPY[position]![0],
           );
           const item = target.locator("xpath=ancestor-or-self::li");
+          // The kit surface role resolves to #1c1614; the addressed card
+          // must paint it, not the .card reset transparent background.
           await expect(item).toHaveCSS("background-color", "rgb(28, 22, 20)");
           expect(
             await appearance(target),
@@ -163,6 +172,8 @@ for (const renderer of ["Hono", "Kit"] as const) {
           await page.keyboard.press("Tab");
           await expect(permalink).toBeFocused();
         }
+        // Reload resets sequential navigation. Prove the permalink itself is
+        // tabbable rather than relying on anchor target focus behavior.
         await page.goto(`${RULE_ORIGIN}/rules`);
         expect(await tabReaches(page, permalink, 60), "Tab must reach the per-rule permalink").toBe(
           true,

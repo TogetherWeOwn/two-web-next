@@ -65,11 +65,14 @@ import {
 const MAX_DESTINATIONS_SHOWN = 5;
 const MAX_SOURCES_SHOWN = 5;
 
+// Fixed skip reasons shared by the CLI plan, dry run and JSON output.
 export const SKIP_SUPERSEDED = "superseded by reviewed actual";
 export const SKIP_DUPLICATE = "byte-identical duplicate";
 export const SKIP_UNCHANGED = "identical to checkout baseline";
 export const STALE_COPY_CODE = "STALE_COPY_CONFLICT";
 
+// Artifact-relative display path with forward slashes: diagnostics never carry
+// the absolute extraction directory.
 export function displayPath(root, path) {
   return safeRelativePath(resolve(root), resolve(path));
 }
@@ -104,11 +107,17 @@ export function destinationName(entry, relativePath) {
   return null;
 }
 
+// Walks the artifact tree and returns every admitted candidate as
+// `{ src, dest, actual }`. Baseline-directory copies are never reviewed actuals.
+// No filesystem writes happen here. Uses the shared bounded policy: never
+// follows symlinks, enforces depth/entry budgets, and counts out-of-suite
+// entries before filtering.
 export function collectCandidates(root) {
   const rootAbs = resolve(root);
   return collectCandidatesBounded(rootAbs, destinationName);
 }
 
+// One representative per distinct byte content, in first-seen order.
 function distinctByBytes(sources) {
   const seen = [];
   for (const source of sources) {
@@ -119,10 +128,19 @@ function distinctByBytes(sources) {
   return seen;
 }
 
+// Resolves every destination to a single winning source. Returns `{ resolved,
+// droppedStale, duplicates, skipped }`: `resolved` holds candidates with cached
+// bytes in destination order, `droppedStale` counts committed copies superseded
+// by a reviewed actual, `duplicates` lists destinations with more than one
+// genuinely different source, and `skipped` names every source that does not
+// feed a write with a fixed reason (stale copy superseded, byte-identical
+// duplicate). Sorted by destination for a stable diagnostic.
 export function resolveDestinations(candidates) {
   const byDest = new Map();
   for (const candidate of candidates) {
     const sources = byDest.get(candidate.dest) ?? [];
+    // Read even superseded copies before writing anything. Keep the bytes so
+    // the apply phase never needs to re-read a source from the artifact.
     sources.push({ ...candidate, bytes: readFileSync(candidate.src) });
     byDest.set(candidate.dest, sources);
   }
@@ -136,6 +154,7 @@ export function resolveDestinations(candidates) {
     );
     const actuals = sources.filter((source) => source.actual);
     if (actuals.length > 0) {
+      // Reviewed actuals supersede stale committed copies of this destination.
       droppedStale += sources.length - actuals.length;
       for (const source of sources) {
         if (!source.actual) skipped.push({ src: source.src, dest, reason: SKIP_SUPERSEDED });
@@ -166,6 +185,9 @@ export function resolveDestinations(candidates) {
   return { resolved, droppedStale, duplicates, skipped };
 }
 
+// Bounded diagnostic: names colliding destinations and their sources without
+// dumping an unbounded artifact listing. With `root`, sources print relative to
+// the artifact root instead of as absolute paths.
 export function formatCollisionDiagnostic(duplicates, root) {
   const show = (source) => (root === undefined ? safeDestName(source) : displayPath(root, source));
   const total = duplicates.reduce((sum, { sources }) => sum + sources.length, 0);
@@ -182,15 +204,26 @@ export function formatCollisionDiagnostic(duplicates, root) {
   if (duplicates.length > MAX_DESTINATIONS_SHOWN) {
     lines.push(`  ... and ${duplicates.length - MAX_DESTINATIONS_SHOWN} more destination(s)`);
   }
+  // Every filename is sanitized above; preserve only formatter-owned newlines.
   return truncateUtf8(lines.join("\n"), MAX_DIAGNOSTIC_BYTES);
 }
 
+// Check every local target before applying either suite's plan. Only an
+// admitted actual may replace differing checkout bytes; artifact baseline
+// copies are additions or identical no-ops, never replacement authority.
+// Rejects linked destination files/roots/ancestors and confinement escapes
+// before any mkdir or write.
+// Returns `{ writes, unchanged }`; `unchanged` holds candidates whose bytes
+// already match the checkout. A stale copy conflict throws with `.dest` and
+// `.visualAcceptCode`.
 export function preflightPlan(resolved, destDir) {
   const destAbs = resolve(destDir);
   validateDestinationRoot(destAbs);
   const writes = [];
   const unchanged = [];
   for (const candidate of resolved) {
+    // Destination names are basenames by construction; refuse anything that
+    // would escape the intended destination root.
     if (
       typeof candidate.dest !== "string" ||
       candidate.dest === "" ||
@@ -261,6 +294,12 @@ function boundaryPlan(error, sources = 0, destinations = 0) {
   };
 }
 
+// Read-only plan for one suite: collect, resolve, collision and stale-copy
+// preflight, with no filesystem writes. `verdict` is one of ok, no_candidates,
+// collision, stale_copy_conflict, boundary. Counts: `sources` candidate files,
+// `destinations` distinct destination names. Boundary violations (symlinked
+// sources or destinations, traversal-budget breaches) become a `boundary`
+// verdict with a fixed code; unreadable files throw.
 export function planBaselines(artifactDir, destDir, collect = collectCandidates) {
   let candidates;
   try {
@@ -313,6 +352,10 @@ export function planBaselines(artifactDir, destDir, collect = collectCandidates)
   return plan;
 }
 
+// Applies an `ok` plan: bytes were cached during planning, so nothing is
+// re-read from the artifact. `write(target, bytes)` is injectable for Kit.
+// Refusal verdicts never reach the write loop; plans without writes are a
+// no-op and never create the destination directory.
 export function applyPlan(plan, destDir, write = (target, bytes) => writeFileSync(target, bytes)) {
   if (
     plan.verdict === "collision" ||
@@ -325,6 +368,8 @@ export function applyPlan(plan, destDir, write = (target, bytes) => writeFileSyn
   for (const entry of plan.writes) write(entry.target, entry.bytes, entry);
 }
 
+// Two-phase acceptance: preflight all sources and local targets, then apply.
+// This is not rollback for apply-time filesystem failures.
 export function acceptBaselines(artifactDir, destDir) {
   const plan = planBaselines(artifactDir, destDir);
   if (plan.verdict === "collision") {
@@ -349,6 +394,7 @@ export const HONO_ADAPTER = {
   tool: "visual-accept",
   script: "ci/visual-accept.mjs",
   destLabel: HONO_DEST_DIR,
+  // The documented run exits 1 when it writes nothing (empty or all unchanged).
   nothingWrittenFails: true,
   plan: (artifact) => planBaselines(artifact, HONO_DEST_DIR),
   apply: (plan) => applyPlan(plan, HONO_DEST_DIR),

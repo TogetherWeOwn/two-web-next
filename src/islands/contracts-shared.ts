@@ -1,3 +1,6 @@
+/** Shared island mount attribute, names and explicit polling budgets. */
+
+/** SSR marks hydratable regions with this attribute, e.g. data-island="going-count". */
 export const MOUNT_ATTR = "data-island";
 
 export const ISLANDS = [
@@ -11,6 +14,11 @@ export const ISLANDS = [
 
 export type IslandName = (typeof ISLANDS)[number];
 
+/**
+ * Explicit polling contract per island. `pollMs: null` means NO polling, with
+ * the reason recorded — "explicit polling contracts" includes pinning where
+ * polling was deliberately not built.
+ */
 export const POLLING: Record<IslandName, { pollMs: number | null; reason: string }> = {
   "events-calendar": {
     pollMs: null,

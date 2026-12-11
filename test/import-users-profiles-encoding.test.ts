@@ -133,6 +133,8 @@ describe.skipIf(!url)("users/profiles encoding on synthetic disposable Postgres"
       const handle = "Joueur é — Ελληνικά";
       const bio = "Crème brûlée / 日本語 / 🎮 / é";
       const games = ["Pokémon", "囲碁 ☕", "Игра 🎮", "é"];
+      // The transcribed Laravel fixture has timestamp(0); widen this isolated
+      // synthetic column to prove the importer does not truncate microseconds.
       await legacy`alter table users alter column updated_at type timestamp(6)`;
       await legacy`update users set display_name = ${name}, updated_at = '2026-08-02 11:00:00.123456' where id = 11`;
       await legacy`update users set username = ${handle}, display_name = '' where id = 22`;
@@ -215,6 +217,8 @@ describe.skipIf(!url)("users/profiles encoding on synthetic disposable Postgres"
       await importUsersProfiles(legacy, next, { dryRun: false });
       const users = await next`select *, xmin::text as version from users order by id`;
       const profiles = await next`select *, xmin::text as version from profiles order by user_id`;
+      // A late invalid row must not allow an earlier valid mapping correction
+      // through. These rows also exercise null updated_at falling back to creation.
       await legacy`update users set display_name = 'Synthetic pending correction' where id = 11`;
       await legacy`update ${legacy(table)} set ${legacy(column)} = ${timestamp}::text::timestamp
         where ${legacy(table === "users" ? "id" : "user_id")} = ${table === "users" ? 33 : 22}`;
@@ -237,6 +241,7 @@ describe.skipIf(!url)("users/profiles encoding on synthetic disposable Postgres"
           await legacy`select user_id, created_at::text, updated_at::text, xmin::text as version from profiles order by user_id`,
         ).toEqual(sourceProfiles);
       }
+      // A rejected infinite update must not poison retention of later finite data.
       await legacy`update ${legacy(table)} set ${legacy(column)} = '2026-10-01 12:00:00'
         where ${legacy(table === "users" ? "id" : "user_id")} = ${table === "users" ? 33 : 22}`;
       await importUsersProfiles(legacy, next, { dryRun: false });

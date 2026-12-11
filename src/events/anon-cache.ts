@@ -28,6 +28,10 @@ import type { Env } from "../env";
 export const ANON_EVENTS_TTL_MS = 60_000;
 export const ANON_PAST_TTL_MS = 300_000;
 
+// Junk query values render distinct `?next=` sign-in targets, so `/events`
+// keys stay on the raw URL. The cap (FIFO eviction) is the only bound those
+// keys need; `/events/past` keys on the normalized page and only data pages
+// are stored, so its keys stay within the page count.
 const ANON_CACHE_MAX_ENTRIES = 64;
 
 export interface AnonCacheSource {
@@ -47,8 +51,13 @@ interface AnonEntry {
 
 const entries = new Map<string, AnonEntry>();
 
+// Retire generation: bumped on every retire so a render that started its
+// reads before the retire can refuse to settle stale bytes after it. The
+// capture-then-compare in the route is synchronous between its last await
+// and the write, so it is atomic within the isolate.
 let generation = 0;
 
+/** The current retire generation; renders capture it before their first read. */
 export function anonCacheGeneration(): number {
   return generation;
 }
@@ -129,6 +138,8 @@ export function readAnonCache(
     return null;
   }
   if (!sameSource(hit.source, source)) return null;
+  // Remaining TTL, rounded up: a hit served 59 s after the write tells the
+  // browser `max-age=1`, never a fresh full window.
   return {
     status: hit.status,
     cacheControl: hit.cacheControl,
@@ -153,11 +164,18 @@ export function writeAnonCache(
   entries.set(key, { ...res, source, expiresAt: now + ttlMs });
 }
 
+/**
+ * Retire every anonymous calendar/archive entry. Called after a committed
+ * event or RSVP mutation (never on a refusal or a rollback), so the next
+ * guest fetch re-reads the new title and going count. Home has no entry
+ * here, so its `private, no-store` posture is untouched.
+ */
 export function retireAnonEventCaches(): void {
   entries.clear();
   generation++;
 }
 
+/** Hermetic-test reset: same effect as a retire, without a mutation. */
 export function __resetAnonEventCacheForTests(): void {
   entries.clear();
   generation++;

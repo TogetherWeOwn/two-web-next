@@ -1,6 +1,14 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
 // route-inventory: GET /leaderboards/members
+// Filter refusals carry the support reference: a bad Hotzones season (400),
+// an unknown signal (404) and a rejected member-board filter (400) show the
+// same validated id as the response x-request-id and the http.request line.
+// Each case runs the hook's own chain: observeHttpRequest around
+// dispatchHookRequest, the Kit layout load, then an SSR render of the real
+// boundary. The unknown signal is refused by the dispatcher itself. The
+// member-read gate is pinned elsewhere, so its manifest entry is public here.
+// Hermetic: no database, no network.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -98,6 +106,7 @@ function loggedRequestIds(): string[] {
     .map((line) => (JSON.parse(line) as { request_id: string }).request_id);
 }
 
+/** One request through the hook chain; `kit` renders the boundary from layout data. */
 async function serve(path: string, routeId: string, kit: { boundary: string; message: string }) {
   const request = new Request(`${APP_URL}${path}`, {
     headers: { host: "next.example.test", "cf-ray": RAY, accept: "text/html" },

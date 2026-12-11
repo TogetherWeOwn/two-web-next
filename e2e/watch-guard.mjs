@@ -16,6 +16,9 @@ export const WATCH_ORIGIN_ERROR =
   "Watch journeys run only against https://next.togetherweown.com, https://togetherweown.com or https://www.togetherweown.com.";
 
 export function requireWatchOrigin(raw) {
+  // https, an allowlisted host, no port, no credentials, no path, query or
+  // hash. Anything else fails closed. The origin is always explicit: there is
+  // no default, so a production run is never an accident.
   let url;
   try {
     url = new URL(raw ?? "");
@@ -114,6 +117,8 @@ export function isReadOnlyMethod(method) {
   return READ_ONLY_METHODS.has(String(method).toUpperCase());
 }
 
+// A violation names the method and the path only; the query is dropped so a
+// report never carries more than it needs to.
 function describe(request) {
   const method = String(request.method()).toUpperCase();
   try {

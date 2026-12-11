@@ -39,11 +39,14 @@ export const CROSSPLAY_FILTERS = [
   { name: "mode", label: "Play mode", any: "Any mode", options: MODE_OPTIONS },
 ] as const;
 
+// A pool represents platforms that can join the same party in the named mode.
 interface CrossplayPool {
   platforms: readonly Platform[];
   pcEdition?: string;
 }
 
+// The slug is a stable public identifier. IGDB can enrich titles and aliases
+// by ID while these curated mode, edition, and party rules remain authoritative.
 export interface CrossplayGame {
   slug: string;
   title: string;
@@ -191,6 +194,7 @@ export function crossplayResults(
       : catalog.filter((entry) => titlesFor(entry).some((title) => title.includes(query)));
 
   const filters = {
+    // Reflect catalog matches only. Unmatched query text never enters the document.
     query: selected ? selected.title : candidates.length ? query : "",
     platforms: platform?.value ?? "",
     size: squad,

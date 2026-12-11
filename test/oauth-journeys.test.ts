@@ -180,6 +180,8 @@ describe.skipIf(!url)("isolated Postgres persistence", () => {
       await locker.begin(async (tx) => {
         await tx`select state_hash from web_oauth_journeys where state_hash = ${hash} for update`;
         attempt = store.consume(hash, "auth");
+        // Observe the actual database wait; do not assume a sleep made the
+        // callback start. Then expire the record while it is waiting.
         const deadline = Date.now() + 3000;
         for (;;) {
           const rows = await sql<{ n: number }[]>`select count(*)::int as n from pg_stat_activity
@@ -208,8 +210,12 @@ describe.skipIf(!url)("isolated Postgres persistence", () => {
       const hash = await hashToken(crypto.randomUUID());
       const store = createPostgresOAuthJourneyStore(consumer as unknown as Sql);
       await store.issue(hash, flow);
+      // Set the deadline before locking. A holder-side UPDATE would force tuple
+      // rechecking and hide eligibility evaluated before the unchanged-row wait.
       await sql`update web_oauth_journeys set expires_at = clock_timestamp() + interval '3 seconds'
       where state_hash = ${hash}`;
+      // Exercise ordinary collected statistics, not only a newly created table's
+      // default estimates. Eligibility must be correct for either join direction.
       await sql`analyze web_oauth_journeys`;
       let attempt: Promise<boolean> | undefined;
       try {

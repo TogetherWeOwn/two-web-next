@@ -74,10 +74,17 @@ const APP_URL = "https://next.example.test";
 const BAD_SEASON = "not-a-season";
 const UNKNOWN_SIGNALS = ["bogus", "presence", "JOINS"];
 
+// Pinned recovery test ids, paralleling the member-board precedent
+// (`error-board` + `error-home`): the index link plus one per signal, with
+// the way home kept on every error.
 const INDEX_TESTID = "error-hotzones";
 const SIGNAL_TESTID = (signal: string) => `error-hotzone-${signal}`;
 const HOME_TESTID = "error-home";
 
+// Mirrors the statement-double fixture in the bad-season acceptance suite:
+// the real admission transaction runs against local doubles so a throttle
+// spend is observable, and every ADMIN_DB reach is counted — a board-view
+// insert cannot happen without one.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -154,6 +161,8 @@ function expectBrandedShell(body: string, code: "400" | "404", label: string) {
   expect(body, label).not.toContain("<table");
 }
 
+// Hotzone recovery links: the index plus all three signals, each pinned by
+// test id with its href on the same anchor (attribute order free).
 function expectHotzoneLinks(body: string, label: string) {
   const anchorWith = (testid: string, href: string) =>
     new RegExp(
@@ -168,6 +177,8 @@ function expectHotzoneLinks(body: string, label: string) {
   }
 }
 
+// The season grammar named: the refused filter plus the accepted spellings —
+// the default, a year, a month and a quarter — in numeric or pattern form.
 function expectSeasonGrammar(body: string, label: string) {
   expect(body, `${label} names the season filter`).toMatch(/season/i);
   expect(body, `${label} names a year spelling`).toMatch(/2026|YYYY/);
@@ -179,6 +190,10 @@ function expectSignalNames(body: string, label: string) {
   for (const signal of SIGNALS) expect(body, `${label} names ${signal}`).toContain(signal);
 }
 
+// Kit hotzone route sources carrying recovery: the happy-path pages plus any
+// route-level boundary or hotzone library component the Builder adds. The
+// generic root boundary is excluded: hotzone recovery must live on hotzone
+// routes, never pollute the site-generic shell.
 function kitHotzoneSources(): { path: string; body: string }[] {
   const fixed = [
     "web/src/routes/hotzones/+page.svelte",
@@ -203,6 +218,8 @@ function kitHotzoneSources(): { path: string; body: string }[] {
   return out;
 }
 
+// At least one hotzone route file carries the recovery itself, or imports the
+// library component that does — dead library code with no route import fails.
 function expectKitRecoveryWired(sources: { path: string; body: string }[], label: string) {
   const carriers = sources.filter((s) => s.body.includes(`data-testid="${INDEX_TESTID}"`));
   expect(
@@ -318,10 +335,12 @@ describe("hotzone bad-season recovery (Hono 400)", () => {
     expectBrandedShell(body, "400", path);
     expectSeasonGrammar(body, path);
     expectHotzoneLinks(body, path);
+    // Grammar first: zero throttle spend, zero DB opens, zero transactions.
     expect(f.hits, path).toHaveLength(0);
     expect(f.throttleStore, path).not.toHaveBeenCalled();
     expect(f.eventStore, path).not.toHaveBeenCalled();
     expect(f.transaction, path).not.toHaveBeenCalled();
+    // No tracker-style id leak in the refusal (pattern, not a literal id).
     expect(body, path).not.toMatch(/[A-Z]{3}-\d{2,}/);
   });
 
@@ -360,6 +379,7 @@ describe("hotzone unknown-signal recovery (Hono 404)", () => {
       expectBrandedShell(body, "404", unknown);
       expectSignalNames(body, unknown);
       expectHotzoneLinks(body, unknown);
+      // Unknown signals never spend: zero throttle, zero DB opens.
       expect(f.hits, unknown).toHaveLength(0);
       expect(f.throttleStore, unknown).not.toHaveBeenCalled();
       expect(f.eventStore, unknown).not.toHaveBeenCalled();
@@ -519,6 +539,7 @@ describe("hotzone unknown-signal recovery (Kit 404)", () => {
 describe("hotzone Kit boundary executed branches", () => {
   it("renders 400 with the season grammar plus hotzone recovery, never signal content", () => {
     const html = renderHotzoneBoundary(400);
+    // Boundary-specific: the grammar lead plus the hotzone index and signals.
     expect(html).toContain("That season did not match");
     expect(html).toContain("2026");
     expect(html).toContain("2026-09");
@@ -528,7 +549,10 @@ describe("hotzone Kit boundary executed branches", () => {
     for (const signal of SIGNALS) {
       expect(html).toContain(`data-testid="${SIGNAL_TESTID(signal)}"`);
     }
+    // A swapped branch would serve the signal lead here instead of grammar.
     expect(html).not.toContain("Unknown hot zone signal");
+    // A drifted predicate (400 to 418) would delegate to the generic 400
+    // shell: Browse-events recovery, never hotzone links.
     expect(html).not.toContain('data-testid="error-events"');
     expect(html).not.toContain('data-testid="error-join"');
     expect(html).not.toContain('data-testid="error-invite"');
@@ -544,7 +568,9 @@ describe("hotzone Kit boundary executed branches", () => {
       expect(html).toContain(`data-testid="${SIGNAL_TESTID(signal)}"`);
       expect(html).toContain(`/hotzones/${signal}`);
     }
+    // A swapped branch would serve the season grammar here instead.
     expect(html).not.toContain("That season did not match");
+    // The generic 404 shell offers join/events recovery, never hotzone links.
     expect(html).not.toContain('data-testid="error-join"');
     expect(html).not.toContain('data-testid="error-all-events"');
     expect(html).not.toContain('data-testid="error-events"');
@@ -554,18 +580,23 @@ describe("hotzone Kit boundary executed branches", () => {
 
   it("delegates 503 to the shared shell with no hotzone recovery", () => {
     const html = renderHotzoneBoundary(503);
+    // Adding 503 to the recovery condition would render hotzone links and
+    // signal content here; the outage must keep the shared shell instead.
     expect(html).not.toContain(INDEX_TESTID);
     for (const signal of SIGNALS) expect(html).not.toContain(SIGNAL_TESTID(signal));
     expect(html).not.toContain("That season did not match");
     expect(html).not.toContain("Unknown hot zone signal");
     expect(html).not.toContain("Browse all hot zones");
     expect(html).not.toContain(`data-testid="${HOME_TESTID}"`);
+    // The shared 503 branch: invite plus retry, exactly as the root boundary.
     expect(html).toContain('data-testid="error-invite"');
     expect(html).toContain('data-testid="error-retry"');
   });
 
   it("delegates 418 to the shared shell with no hotzone recovery", () => {
     const html = renderHotzoneBoundary(418);
+    // A drifted 400 predicate (400 to 418) would render hotzone recovery for
+    // this status; unknown statuses must fall back to the shared 500 shell.
     expect(html).not.toContain(INDEX_TESTID);
     for (const signal of SIGNALS) expect(html).not.toContain(SIGNAL_TESTID(signal));
     expect(html).not.toContain("That season did not match");
@@ -576,6 +607,9 @@ describe("hotzone Kit boundary executed branches", () => {
   });
 
   it("checks the season before the signal in the binding load body", () => {
+    // The import-order pin above keeps passing when the two load lines swap;
+    // this pin reads the executed load body top to bottom so swapping
+    // +page.server.ts:30-31 (season no longer first at the binding) fails.
     const source = readSource("web/src/routes/hotzones/[signal]/+page.server.ts");
     const loadBody = source.slice(source.indexOf("export const load"));
     expect(loadBody).toContain("parseSeasonParam");
@@ -671,6 +705,7 @@ describe("hotzone valid and outage stability", () => {
     expect(recordBoardViewFn).not.toHaveBeenCalled();
     expect(setHeaders).toHaveBeenCalledTimes(1);
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    // The 503 copy is untouched by this slice.
     expect(kitErrorCopy(503)).toEqual({
       code: "503",
       title: "We will be right back",
@@ -740,6 +775,8 @@ describe("hotzone recovery twin parity", () => {
     for (const testid of [INDEX_TESTID, ...SIGNALS.map(SIGNAL_TESTID), HOME_TESTID]) {
       const inHono = hono.includes(`data-testid="${testid}"`);
       const inKit = testid === HOME_TESTID ? true : kit.includes(`data-testid="${testid}"`);
+      // The home recovery lives in the shared Kit shell, not the hotzone
+      // route files; the hotzone test ids must match on both twins.
       expect(inHono, `Hono carries ${testid}`).toBe(true);
       expect(inKit, `Kit carries ${testid}`).toBe(true);
     }

@@ -62,10 +62,16 @@ export async function probeVersion(
     overrideRequested: versionOverride !== undefined,
     attributionOk: servedVersionId === expectedVersionId,
   };
+  // Drain the body so the connection can close; the headers carry the proof.
   await response.text().catch(() => "");
   return record;
 }
 
+// A deployment change can take a couple of seconds to be available
+// globally, so a probe made right after a deploy or rollback can see a
+// stale version from one edge. Retry for a bounded number of attempts,
+// report every attempt to `onAttempt`, and return the last record (the
+// first attributed one, or the final failure).
 export async function probeVersionWithRetry(
   baseUrl,
   expectedVersionId,

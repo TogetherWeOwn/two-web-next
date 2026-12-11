@@ -1,3 +1,6 @@
+// Acceptance-owned: Builder consumes this file unchanged. A permissive URL
+// parser, validation after trim, or a write before refusal must fail these pins.
+// Only persistence/audit are faked; the parser, auth and POST handlers are real.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -60,6 +63,8 @@ const refused = [
   { label: "em space", url: "https://example.test/a b", rule: /white.?space|spaces?/i },
   { label: "leading BOM", url: "﻿https://example.test/path", rule: /white.?space|spaces?/i },
 ];
+// Exhaust C0 + DEL at all three positions: URL() strips HT/LF/CR and
+// trim() hides edge controls, so embedded-only cases miss real bypasses.
 const controls = [...Array.from({ length: 32 }, (_, i) => i), 0x7f].flatMap((code) => {
   const char = String.fromCodePoint(code);
   const rule = code === 0 ? /NUL|control|C0/i : /control|C0|white.?space/i;
@@ -170,6 +175,8 @@ function input(html: string, name: string): string {
   return tag!;
 }
 
+// Wording is semantic, not a literal sentence: moderators must learn what to
+// remove. Helper reuse and absence of DNS APIs remain independent review gates.
 function expectGuidance(copy: string) {
   expect(copy).toMatch(/credentials|userinfo|user.?name/i);
   expect(copy).toMatch(/backslash/i);
@@ -217,6 +224,7 @@ describe("featured link spelling acceptance: real create/edit POST", () => {
           method: "POST",
           headers: { cookie, origin: env.APP_URL },
           body: new URLSearchParams({
+            // Edit saves carry the token of the stored row the form displayed.
             ...(path === "/featured"
               ? {}
               : { saved_baseline: await featuredSaveBaseline(existing) }),
@@ -267,6 +275,7 @@ describe("featured link spelling acceptance: real create/edit POST", () => {
       expect(res.status).toBe(303);
       const write = path === "/featured" ? createFeatured : updateFeatured;
       expect(write).toHaveBeenCalledOnce();
+      // createFeatured(db, actor, input); updateFeatured(db, actor, id, input, baseline).
       const input =
         path === "/featured"
           ? vi.mocked(createFeatured).mock.calls[0]![2]

@@ -1,3 +1,4 @@
+// Shared parser oracle for offline regressions and real-route SQL proofs.
 import { type DefaultTreeAdapterMap, parseFragment } from "parse5";
 import { expect } from "vitest";
 
@@ -14,6 +15,7 @@ export const FORM = {
   ends_at: "2026-11-04 22:00",
   timezone: "Europe/London",
 };
+// Fixture-only roster strings: present on the GET, forbidden on any 422.
 export const ROSTER_NAMES = ["RosterAdaFixture", "RosterBenFixture"] as const;
 export const ROSTER_IDS = ["100000000000007701", "100000000000007702"] as const;
 export const ROSTER_ANSWERED = ["2026-10-01T01:00:00.000Z", "2026-10-02T01:00:00.000Z"] as const;
@@ -76,9 +78,15 @@ function decodedText(node: Node, includeAttributes: boolean): string {
 
 export function decodedOutput(html: string): string {
   const root = parseFragment(html);
+  // No invented spaces between element-split values. Text-only and all-value
+  // projections both matter: an unrelated attribute must not interrupt a name.
+  // Entities decode in text/attributes, not HTML's raw script/style/comments.
   return normalize(`${decodedText(root, false)} ${decodedText(root, true)}`);
 }
 
+// Approved copy is intentionally pinned after visible-text normalization.
+// A natural-language regex is not an affirmative-meaning oracle: "unsafe",
+// "unhidden", punctuation and unrelated objects can reverse its assurances.
 const HIDDEN_COPY = "The RSVP roster is hidden here because this save was refused.";
 const UNCHANGED_COPY = "No RSVP data has changed — every response is still recorded.";
 const RELOAD_COPY = "Reload the edit page to show the roster again.";
@@ -89,6 +97,8 @@ export const HIDDEN_RE = /The RSVP roster is hidden here because this save was r
 export const DISCARD_RE =
   /Reloading discards the unsaved edits currently shown, so fix the highlighted fields and save first if you want to keep them\./;
 
+// Whole-body heading tripwire is independent of notice-only counts. An
+// occupied-seat field error may quote "2 members going", never "RSVPs (2)".
 const ROSTER_HEADING_COUNT_RE = /RSVPs?\s*(?:\(\s*\d+\s*\)|:\s*\d+)/i;
 export const NOTICE_COUNT_RE = new RegExp(
   `${ROSTER_HEADING_COUNT_RE.source}|` +
@@ -139,6 +149,7 @@ function* visibleAnchors(
     for (const child of node.childNodes) yield* visibleAnchors(child, ancestorHidden);
 }
 
+/** Find the canonical reload link in the parsed, visible RSVP notice section. */
 export function findRosterHiddenNotice(
   html: string,
 ): { href: string; window: string; index: number } | null {
@@ -156,6 +167,8 @@ export function findRosterHiddenNotice(
       } catch {
         continue;
       }
+      // Full equality also refuses credentials, query drift and even an empty
+      // '#' fragment. A same-document fragment does not perform a reload GET.
       if (url.href !== editDocumentUrl.href) continue;
       return { href: anchor.href, window, index: anchor.index };
     }
@@ -166,6 +179,8 @@ export function findRosterHiddenNotice(
 export function expectRefusedEditNotice(html: string) {
   const notice = findRosterHiddenNotice(html);
   expect(notice, "no roster-hidden notice link found on the 422 re-render").not.toBeNull();
+  // Keep counts independent of exact copy so appended count controls exercise
+  // the privacy predicate, not merely a generic wording mismatch.
   expect(notice!.window, "notice must not carry a roster count or status").not.toMatch(
     NOTICE_COUNT_RE,
   );
@@ -181,6 +196,7 @@ export function expectRefusedEditNotice(html: string) {
     DISCARD_COPY,
   );
   expect(notice!.window, "notice must retain the complete approved copy").toBe(APPROVED_NOTICE);
+  // Where the roster would be: after the edit form, not buried in its errors.
   expect(notice!.index).toBeGreaterThan(html.indexOf("</form>"));
   // Identity fragments split by elements or formatting whitespace still ship.
   // Check the whole body, including inert/hidden/attribute/comment channels.

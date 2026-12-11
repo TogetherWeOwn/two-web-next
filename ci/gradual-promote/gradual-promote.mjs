@@ -37,6 +37,7 @@ export function assertRollbackVersionId(versionId) {
   return versionId;
 }
 
+// The card's rollout ladder: canary, half, full.
 export const GRADUAL_STEPS = [5, 50, 100];
 
 const TAG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -77,6 +78,8 @@ function assertDeployments(value) {
   return value;
 }
 
+// `deployments list --json` prints oldest first; the live deployment is the
+// newest by created_on, never by array position.
 export function latestDeployment(deployments) {
   const list = assertDeployments(deployments);
   let newest = list[0];
@@ -89,6 +92,9 @@ export function latestDeployment(deployments) {
   return newest;
 }
 
+// The auto-rollback target: the live version of a single-version 100%
+// deployment. A split deployment refuses: rolling one side back over an
+// active gradual rollout would silently discard the other side's traffic.
 export function rollbackTarget(deployments) {
   const { versions } = latestDeployment(deployments);
   if (
@@ -141,6 +147,8 @@ const ACCOUNT_ID_PATTERN = /^[0-9a-f]{32}$/;
 // workers.dev is enabled, which this gate does not judge).
 const SCRIPT_NAME_PATTERN = /^[a-z0-9_][a-z0-9_-]{0,254}$/;
 
+// Static gate identifiers, validated before any soak or fetch so a
+// misconfiguration fails in seconds instead of after the retry delays.
 export function assertErrorRateIdentifiers({ accountId, scriptName, versionId }) {
   if (typeof accountId !== "string" || !ACCOUNT_ID_PATTERN.test(accountId)) {
     throw new Error("account id must be a 32-character lowercase hex Cloudflare account id");
@@ -154,6 +162,9 @@ export function assertErrorRateIdentifiers({ accountId, scriptName, versionId })
 const WINDOW_START_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+// Strict on purpose: Date.parse alone reads a timezone-less timestamp in
+// the runner's local timezone (judging the wrong interval) and rolls
+// impossible calendar dates over (Feb 31 becomes Mar 3).
 export function parseWindowStartIso(windowStartIso) {
   const match =
     typeof windowStartIso === "string" ? WINDOW_START_PATTERN.exec(windowStartIso) : null;
@@ -183,6 +194,12 @@ export function parseWindowStartIso(windowStartIso) {
   return start;
 }
 
+// The judged window starts when the stage's smoke gate finished
+// (windowStartIso, recorded by the action), so that stage's own probes —
+// version-pinned Worker invocations — never satisfy the minimum sample
+// or dilute the rate. The lookback caps how far the window can stretch
+// across the soak and retries. Without a recorded start (direct CLI
+// use) the window is the trailing lookback.
 export function errorRateWindowSince({ windowStartIso, until, windowMinutes }) {
   if (!(until instanceof Date) || !Number.isFinite(until.getTime())) {
     throw new Error("error-rate window end must be a valid Date");
@@ -222,6 +239,10 @@ export function buildErrorRateQuery({ accountId, scriptName, versionId, sinceIso
   };
 }
 
+// Parses one GraphQL envelope into { requests, errors }. Fails closed on
+// GraphQL errors, a malformed shape, or a row for a different version than
+// the one being promoted. Error messages never echo the payload: a
+// GraphQL error may carry request detail.
 export function parseErrorRateResponse(payload, versionId) {
   assertRollbackVersionId(versionId);
   if (!payload || typeof payload !== "object") {
@@ -256,6 +277,11 @@ export function parseErrorRateResponse(payload, versionId) {
   return { requests, errors };
 }
 
+// A stage is judged only once the new version served `minRequests`
+// invocations in the post-smoke window; below that the verdict is
+// "insufficient" (the gate retries while analytics aggregates catch
+// up). At or below the threshold the version passes; strictly above
+// it, it fails.
 export function evaluateErrorRate({ requests, errors, threshold, minRequests }) {
   if (typeof threshold !== "number" || !(threshold >= 0 && threshold <= 1)) {
     throw new Error("threshold must be a number between 0 and 1");

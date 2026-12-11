@@ -1,3 +1,23 @@
+// The signed mutation client only ever talks to a bare https: endpoint, and
+// it releases 3xx response bodies (acceptance).
+//
+// A signed mutation body carries an HMAC of the exact request bytes. Sending
+// it to a plaintext http: endpoint, to a non-HTTPS scheme, or to an endpoint
+// URL that embeds a username/password would put that body on the wire in
+// cleartext or leak configured credential material into transport errors and
+// diagnostics. The read client already refuses any endpoint that is not bare
+// https: with no credentials; the mutation client must refuse the same
+// matrix, before any fetch, as the one fixed transport error —
+// BotTransportError("bot unreachable") — with no URL or credential substring
+// in the message.
+//
+// A 3xx answer is refused, never followed, and its body must be released the
+// same way an over-limit body already is: cancellation is attempted without
+// awaiting it, so stalled, throwing, or late-rejecting cleanup can neither
+// delay the throw nor change its message.
+//
+// Hermetic: a mocked fetch only. No live bot, no database, synthetic
+// canaries only.
 import { describe, expect, it, vi } from "vitest";
 import { exceptionClass } from "../src/alerts";
 import { createBotClient } from "../src/bot/client";
@@ -7,6 +27,7 @@ const SECRET = "wire-secret-never-surface-endpoint-guard-canary";
 const KEY_ID = "web-staging";
 const UUID = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 const USER_ID = "900000000000009999";
+// Distinctive on purpose: substring checks must not false-positive on prose.
 const HOST = "canary-endpoint-4d7k.example";
 const URL_USER = "CANARYUSER4d7k";
 const URL_PASS = "CANARYPASS9q2m";
@@ -30,6 +51,7 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
 const assigned = () =>
   jsonResponse(200, { ok: true, result: { outcome: "assigned" }, request_id: "r1" });
 
+/** A client for `url` whose fetch hands back a fresh `impl` answer per call. */
 function clientFor(url: string, impl: () => Response | Promise<Response> = async () => assigned()) {
   const seen: Seen[] = [];
   const fetchFn = vi.fn(async (fetchUrl: string, init: RequestInit) => {
@@ -65,6 +87,7 @@ async function settleWithin(promise: Promise<unknown>, ms = 2_000): Promise<Outc
   }
 }
 
+/** Asserts the attempt threw and returns the transport error it threw. */
 function transportErrorOf(outcome: Outcome): BotTransportError {
   expect(
     outcome.kind,
@@ -73,6 +96,7 @@ function transportErrorOf(outcome: Outcome): BotTransportError {
   const error = (outcome as { error: unknown }).error;
   expect(error).toBeInstanceOf(BotTransportError);
   expect(error).not.toBeInstanceOf(BotTerminalError);
+  // Not a raw runtime TypeError from URL parsing or stream handling, either.
   expect(exceptionClass(error)).toBe("BotTransportError");
   return error as BotTransportError;
 }
@@ -107,12 +131,16 @@ describe("endpoint guard: only bare https: is ever fetched", () => {
   ])(
     "%s is refused before any fetch with the fixed transport error",
     async (_label, url, forbidden) => {
+      // The stub would answer a clean signed success if it were ever reached:
+      // resolving at all is itself the failure these cases pin.
       const { client, fetchFn } = clientFor(url);
       const outcome = await settleWithin(
         client.assignRole({ userId: USER_ID, roleKey: "rocketleague" }),
       );
       const error = transportErrorOf(outcome);
       expect(fetchFn, "no fetch may be attempted").not.toHaveBeenCalled();
+      // One fixed string: the same shape as a rejecting fetch, never an echo
+      // of the configured URL, its credentials, or the signing secret.
       expect(error.message).toBe(UNREACHABLE);
       expectNoMaterial(error.message, [...forbidden, SECRET, "/internal/actions"]);
     },
@@ -198,6 +226,8 @@ describe("controls: bare https: endpoints behave exactly as before", () => {
     const error = transportErrorOf(
       await settleWithin(client.assignRole({ userId: USER_ID, roleKey: "rocketleague" })),
     );
+    // The endpoint-guard refusal above pins this identical message: a guard
+    // that invented its own wording would fork the diagnostics shape.
     expect(error.message).toBe(UNREACHABLE);
     expect((error as { cause?: unknown }).cause).toBe(raw);
     expectNoMaterial(error.message, [HOST, SECRET, "ENOTFOUND"]);
@@ -205,6 +235,7 @@ describe("controls: bare https: endpoints behave exactly as before", () => {
   });
 });
 
+/** A response body that never yields a byte and never closes on its own. */
 function hangingBody(cancelImpl: () => void | Promise<void> = () => {}) {
   const cancel = vi.fn(cancelImpl);
   const body = new ReadableStream<Uint8Array>({
@@ -243,6 +274,9 @@ describe("3xx answers: refused as before, and the body is released without await
   );
 
   it("settles with the redirect error even when cancelling the body never settles", async () => {
+    // The body also never yields or closes: an implementation that awaited
+    // the cancellation (or drained the body) instead of releasing it would
+    // blow the settle deadline here.
     const stream = hangingBody(() => new Promise<void>(() => {}));
     const { client } = clientFor(GOOD_URL, async () => redirectResponse(stream.body, 307));
     const error = transportErrorOf(

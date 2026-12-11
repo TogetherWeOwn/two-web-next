@@ -1,3 +1,6 @@
+// Canonical interval admission, independent of the render fixtures. February
+// 2027 is exactly four Monday–Sunday weeks (Feb 1–28). All SQL lives in an
+// owned disposable schema; no live event source or production/staging DB.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminSchema, schema } from "../src/db/index";
@@ -80,6 +83,8 @@ describe.skipIf(!url)("canonical multi-day month reads (disposable DB)", () => {
       await seed(status, "2027-01-20T12:00Z", "2027-02-05T12:00Z", status);
     await seed("negative-infinite-start", "-infinity", "2027-02-05T12:00Z");
     await seed("positive-infinite-start", "infinity", "infinity");
+    // Enough early-sorting invalid ends to exhaust the existing 200-row cap
+    // if filtering happens after LIMIT or after deserializing Date values.
     await fixture.client`
       insert into events (event_key, title, starts_at, ends_at, status)
       select 'infinite-end-' || n, 'Invalid end', '2027-02-01T12:00Z'::timestamptz,

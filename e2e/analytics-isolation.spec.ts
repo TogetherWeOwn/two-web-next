@@ -29,6 +29,7 @@ const cases = [
 
 for (const { name, country, eu, allowed } of cases) {
   test(`${name} regional Analytics decision`, async ({ browser }) => {
+    // US is the positive control. The fixture has no general country allowlist.
     const beacon = `<script defer src="${BEACON_URL}/v123" crossorigin="anonymous" integrity="sha256-AA==" data-cf-beacon="{}"></script>`;
     const html = fixturePage(country === "US" && eu === false ? beacon : "");
     const expected = Number(allowed);

@@ -1,3 +1,12 @@
+// Bounded public read API: GET /api/public/events, /api/public/events/:key,
+// /api/public/community, /api/public/join, plus GET /openapi.json.
+//
+// Session-free by construction: these handlers never read a session or a
+// cookie, and the cache key carries method + path + clamped paging only.
+// Every representation is published-only and byte-identical for anonymous
+// viewers, cookie-bearing guests and moderator sessions — that is the cache
+// isolation, and test/api-public-events.test.ts pins it. The session-gated
+// /events.json contract is untouched.
 import type { Hono } from "hono";
 import { dbFor } from "../admin/db";
 import { containsControlCharacters } from "../admin/validation-shared";
@@ -47,6 +56,12 @@ import { parseRetryAfterSeconds } from "../jobs/retry-delay";
 const PUBLIC_MAX_AGE = "public, max-age=60";
 const TEXT = new TextEncoder();
 
+/**
+ * Unexpected fault on an event read: alert once with the class fingerprint
+ * (the same privacy boundary as the global handler — class, never message)
+ * and answer the static `internal` envelope, never branded HTML, exception
+ * text, SQL or row data. Transport failures stay on the 503 path.
+ */
 function internalFault(c: EventReadWire, err: unknown, route: string): Response {
   alertRequestError(err, {
     method: c.req.method,
@@ -82,6 +97,12 @@ export async function admissionRetryAfter(c: EventReadWire): Promise<number | nu
   return retryAfterSeconds;
 }
 
+/**
+ * Shared admission for the read API. A 429 speaks the error envelope instead
+ * of the legacy /events.json shape. The one validated value feeds both the
+ * message and the response header, so they can never disagree or echo raw
+ * upstream text.
+ */
 export async function admitted(c: EventReadWire): Promise<Response | null> {
   const retryAfterSeconds = await admissionRetryAfter(c);
   if (retryAfterSeconds === null) return null;
@@ -93,6 +114,7 @@ export async function admitted(c: EventReadWire): Promise<Response | null> {
   );
 }
 
+/** Legacy event-JSON key order, with a nullable going count. */
 export function serializeEvent(e: PublicApiEvent): PublicApiEventDto {
   const wall = (d: Date) => `${wallDateIso(d, e.timezone)} ${wallTimeHm(d, e.timezone)}`;
   return {
@@ -108,6 +130,9 @@ export function serializeEvent(e: PublicApiEvent): PublicApiEventDto {
     location: e.location,
     capacity: e.capacity,
     going_count: e.goingCount,
+    // Attributable `going_count` can read a free seat a nameless row already
+    // holds, so the occupancy aggregate ships beside it for spots/full math.
+    // Both degrade to null (never 0) when the rollup is unavailable.
     going_occupancy: e.goingOccupancy ?? e.goingCount,
     status: PUBLIC_EVENT_STATUS,
     rsvp_open: e.rsvpOpen,
@@ -115,6 +140,10 @@ export function serializeEvent(e: PublicApiEvent): PublicApiEventDto {
   };
 }
 
+/**
+ * Collection envelope: rows are never dropped, so paging stays stable.
+ * Shared with the MCP tools so the REST and MCP envelopes cannot drift.
+ */
 export function serializeEventCollection(
   data: PublicApiEventDto[],
   total: number,
@@ -134,6 +163,11 @@ export function serializeEventCollection(
   };
 }
 
+/**
+ * Community snapshot projection. Shared with the MCP tools so the REST and
+ * MCP representations cannot drift: null counts when collectors are down,
+ * never 0.
+ */
 export function serializeCommunity(counts: Counts): CommunitySnapshotDto {
   return {
     member_count: counts.memberCount,
@@ -157,6 +191,12 @@ export function serializeJoin(env: Env): JoinHandoffDto {
   };
 }
 
+/**
+ * Irreducible byte-cap overflow: the event representation still exceeds
+ * maxBytes after every trimmable description is exhausted. Callers map this
+ * to the existing static unavailable envelope; the message stays generic so
+ * it can never leak row content.
+ */
 export class EventByteCapExceededError extends Error {
   constructor() {
     super("Event representation exceeds the public byte cap.");
@@ -164,6 +204,7 @@ export class EventByteCapExceededError extends Error {
   }
 }
 
+// The serverInfo stamp the MCP SDK adds to result `_meta` on newer protocols.
 const MCP_SERVER_INFO_META = JSON.stringify({
   "io.modelcontextprotocol/serverInfo": { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
 });
@@ -174,10 +215,23 @@ function eventResultJson(body: string, notice?: string): string {
   return `{"content":[{"type":"text","text":${JSON.stringify(body)}}${noticeBlock}],"structuredContent":${body},"resultType":"complete","_meta":${MCP_SERVER_INFO_META}}`;
 }
 
+/**
+ * Bytes of the largest serialized MCP tool result that carries this event
+ * body: the text copy (string-escaped), the structuredContent copy, the
+ * optional trimmed-result notice block, and the `resultType` and serverInfo
+ * `_meta` the SDK adds on newer protocols. Older protocols omit those stamps,
+ * so their results are smaller. The JSON-RPC envelope (the client-chosen id)
+ * and SSE/HTTP framing are not counted.
+ */
 export function eventResultBytes(body: string, notice?: string): number {
   return TEXT.encode(eventResultJson(body, notice)).byteLength;
 }
 
+/**
+ * MCP notices for a trimmed event result: they say the text was shortened
+ * (possibly to empty when little room remains) and where to read more. REST
+ * fits with the same notice reserved, so the REST and MCP bytes stay equal.
+ */
 export const LIST_EVENTS_TRIMMED_NOTICE =
   'Some descriptions were shortened to fit the 32 KiB result limit: most end in "…", and one may be empty when little room remains. No rows were dropped. For longer descriptions, call list_events with a smaller per_page and step page up to meta.last_page to refetch the full text. For a single uppercase-ULID event, call get_event with its event_key.';
 
@@ -187,6 +241,17 @@ export function getEventTrimmedNotice(eventKey: string): string {
 
 export type FittedEventBody = { body: string; trimmed: boolean };
 
+/**
+ * Fits a collection inside the byte cap by halving the longest description
+ * until the MCP tool result for the wrapped body, plus the trimmed notice,
+ * fits (see eventResultBytes). REST serves the same fitted bytes, so the REST
+ * body is always smaller and the two surfaces never drift. Shortened
+ * descriptions end in …; rows are never dropped, so paging stays stable.
+ * Always terminates: a one-character description collapses to empty. Throws
+ * EventByteCapExceededError when no description remains but the body still
+ * exceeds the cap — irreducible metadata (title/game/location) must refuse,
+ * never return oversized.
+ */
 export function fitByteBudget(
   rows: PublicApiEventDto[],
   maxBytes: number,
@@ -218,6 +283,13 @@ export function fitByteBudget(
   }
 }
 
+/**
+ * Remaining TTL, rounded down: a hit served 59 s after the write tells the
+ * downstream cache `max-age=1`, never a fresh full window, so downstream
+ * freshness can never extend past the original expiry. A sub-second
+ * remainder — or a hit that crosses expiry between the cache read and this
+ * second clock sample — answers `max-age=0`: immediately stale, revalidate.
+ */
 function remainingMaxAge(expiresAt: number, now: number): number {
   return Math.max(0, Math.floor((expiresAt - now) / 1000));
 }
@@ -233,6 +305,7 @@ function cachedEntry(c: EventReadWire, entry: ApiPublicCacheEntry): Response {
       "cache-control": cacheControl,
     });
   }
+  // Fresh object: the stored headers stay untouched for the next hit.
   return c.body(entry.body, 200, { ...entry.headers, "cache-control": cacheControl });
 }
 
@@ -255,6 +328,8 @@ async function servePublicJson(
     Date.now(),
     expectedGeneration,
   );
+  // Overtaken by a retire: answer our own bytes, but never as reusable —
+  // a full max-age here would keep pre-mutation bytes fresh downstream.
   if (!settled) headers["cache-control"] = "public, max-age=0, must-revalidate";
   if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) {
     return c.body(null, 304, { etag, "cache-control": headers["cache-control"] });
@@ -262,6 +337,11 @@ async function servePublicJson(
   return c.body(body, 200, headers);
 }
 
+/**
+ * Invalid and unknown games share the canonical empty page, but never occupy
+ * per-input entries in the shared 64-entry cache. Downstream caching and
+ * ETag/304 still apply, unless retirement overtook a database-backed read.
+ */
 async function emptyEventCollection(
   c: EventReadWire,
   expectedGeneration?: number,
@@ -290,6 +370,13 @@ function parseLimit(raw: string): number {
     : API_PUBLIC_BOUNDS.defaultPageSize;
 }
 
+/**
+ * Raw page with the documented ceiling applied before any key or offset is
+ * built. Missing values, values without an integer prefix and sub-1 values
+ * fall back to 1 (never a 422); huge or unsafe integers cap at maxPage so the
+ * offset stays a safe integer. Lenient `parseInt` parsing is preserved:
+ * "2abc" and "2.9" still read as 2, with optional sign and leading whitespace.
+ */
 function parsePage(raw: string): number {
   const n = Number.parseInt(raw, 10);
   if (Number.isNaN(n) || n < 1) return 1;
@@ -301,6 +388,11 @@ export const publicApiHandlers = {
   async events(c: EventReadWire) {
     const refused = await admitted(c);
     if (refused) return refused;
+    // Optional `game` facet: absent reads unfiltered (byte-identical CONTROL);
+    // present trims and bounds here, matches case-insensitively exact in the
+    // reader as a bound parameter. Present-but-blank, oversized and unknown
+    // degrade to the empty page, never a 422 and never unfiltered. The raw
+    // value is never reflected in a body, message or header.
     const rawGame = c.req.query("game");
     let game: string | null = null;
     let gameKey: string | null = null;
@@ -314,6 +406,8 @@ export const publicApiHandlers = {
         return emptyEventCollection(c);
       }
       game = trimmed;
+      // Cache by the lowercased form so `Chess` and `chess` share one entry;
+      // the reader lowercases again for the SQL binding.
       gameKey = trimmed.toLowerCase();
     }
     const limit = parseLimit(c.req.query("per_page") ?? c.req.query("limit") ?? "");
@@ -324,6 +418,10 @@ export const publicApiHandlers = {
     const key = apiPublicCacheKey("GET", "/api/public/events", canonicalQuery);
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
+    // Out-of-range replay: only an entry at its own last page proves a clamp,
+    // so never combine metadata and bytes from different cached snapshots.
+    // The game isolates clamps: each game's past-the-end page replays only its
+    // own last page.
     const clampTarget = findCachedClampTarget(limit, page, gameKey);
     if (clampTarget !== null && clampTarget !== page) {
       const clampedQuery = gameKey
@@ -334,9 +432,13 @@ export const publicApiHandlers = {
       );
       if (clampedHit) return cachedEntry(c, clampedHit);
     }
+    // Fence: a retire that lands while this read is in flight refuses the
+    // settle below, so pre-retire bytes never refill the retired entry.
     const generation = apiPublicCacheGeneration();
     const db = await dbFor(c);
     if (!db) return unavailable(c);
+    // A refused socket reads as the 503 envelope; query, serializer and
+    // budget faults answer the static 500 envelope, never the branded page.
     let body: string;
     let clamped: number = page;
     try {
@@ -349,6 +451,9 @@ export const publicApiHandlers = {
       if (!listed) return unavailable(c);
       clamped = listed.page;
       const { rows, total } = listed;
+      // A filtered total of zero answers the canonical default empty page,
+      // ignoring the requested paging: unknown and hostile games degrade to
+      // one representation, never a 422 and never unfiltered rows.
       if (game !== null && total === 0) return await emptyEventCollection(c, generation);
       const payload = serializeEventCollection(rows.map(serializeEvent), total, clamped, limit);
       try {
@@ -366,7 +471,11 @@ export const publicApiHandlers = {
       if (isDatabaseUnavailable(err)) return unavailable(c);
       return internalFault(c, err, PUBLIC_API_PATHS.events);
     }
+    // Final guard: an oversized success is never cached or served.
     if (exceedsUtf8ByteLimit(body, API_PUBLIC_BOUNDS.maxBodyBytes)) return unavailable(c);
+    // Store under the clamped page the database answered, never the raw alias:
+    // N past-the-end pages occupy one entry and cannot evict page 1. Filtered
+    // entries carry the game so games never share bytes.
     const storeQuery = gameKey
       ? `?limit=${limit}&page=${clamped}&game=${encodeURIComponent(gameKey)}`
       : `?limit=${limit}&page=${clamped}`;
@@ -378,14 +487,19 @@ export const publicApiHandlers = {
     const refused = await admitted(c);
     if (refused) return refused;
     const raw = readKey();
+    // Static message: the rejected key is never reflected.
     if (!parsePublicEventId(raw))
       return apiError(c, "invalid_request", "That event key is not valid.", 422);
     const key = apiPublicCacheKey("GET", c.req.path, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
+    // Fence: same as the collection route — a retire that lands mid-read
+    // refuses the settle, so a deferred 200 never resurrects a retired entry.
     const generation = apiPublicCacheGeneration();
     const db = await dbFor(c);
     if (!db) return unavailable(c);
+    // A refused socket reads as the 503 envelope; query, serializer and
+    // budget faults answer the static 500 envelope, never the branded page.
     let body: string;
     try {
       const row = await getPublicApiEvent(db, raw);
@@ -406,6 +520,7 @@ export const publicApiHandlers = {
       if (isDatabaseUnavailable(err)) return unavailable(c);
       return internalFault(c, err, PUBLIC_API_PATHS.event);
     }
+    // Final guard: an oversized success is never cached or served.
     if (exceedsUtf8ByteLimit(body, API_PUBLIC_BOUNDS.maxBodyBytes)) return unavailable(c);
     return servePublicJson(c, key, body, generation);
   },
@@ -416,6 +531,7 @@ export const publicApiHandlers = {
     const key = apiPublicCacheKey("GET", PUBLIC_API_PATHS.community, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
+    // readCounts never throws: missing collectors degrade to nulls, never 0.
     const payload = serializeCommunity(await readCounts(c.env));
     return servePublicJson(c, key, payload);
   },
@@ -426,9 +542,12 @@ export const publicApiHandlers = {
     const key = apiPublicCacheKey("GET", PUBLIC_API_PATHS.join, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
+    // Database-free like the /join leaf: the handoff is env config only.
     return servePublicJson(c, key, serializeJoin(c.env));
   },
 
+  // Static discovery document, database-free like robots.txt: no admission,
+  // no session, unchanged bytes per APP_URL with a long edge TTL.
   async openApi(c: EventReadWire) {
     const body = JSON.stringify(getOpenApiDocument(c.env.APP_URL));
     const etag = await etagFor(body, "SHA-1");

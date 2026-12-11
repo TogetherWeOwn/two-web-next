@@ -1,3 +1,5 @@
+// Homepage server-time slice: concurrent independent reads + guest-invariant
+// short-TTL cache. Guest/member isolation and one-shot flash consumption.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -81,6 +83,8 @@ function fixture(opts: { events?: (typeof events.$inferSelect)[]; featured?: boo
     if (sql.includes('from "featured_contents"')) {
       featuredEntered = true;
       featuredQueries += 1;
+      // Positional projection: id, title, body, url, imageUrl, imageAlt,
+      // startsAt, endsAt. Null bounds stay visible at every instant.
       return {
         rows: featured
           ? [[1, "Community news", "Featured body", null, null, null, null, null]]
@@ -155,6 +159,9 @@ describe("homepage concurrent reads", () => {
       expiresAt: new Date(Date.now() + 3600_000),
     });
     const origGet = store.get.bind(store);
+    // Explicit session gate, not an elapsed-time guess: sequential code would
+    // hold every content read behind this gate, so no content entry appears
+    // until it opens.
     let releaseSession!: () => void;
     const sessionGate = new Promise<void>((resolve) => {
       releaseSession = resolve;
@@ -177,11 +184,16 @@ describe("homepage concurrent reads", () => {
       (res) => ((response = res), res),
     );
     try {
+      // Both content-read entries are observed while the session gate is
+      // still shut. A session-first serialization leaves at least one entry
+      // unobserved and times out here instead of passing on a lucky delay.
       await vi.waitUntil(() => f.contentEntered().upcoming && f.contentEntered().featured, {
         timeout: 2000,
       });
       expect(sessionResolved).toBe(false);
     } finally {
+      // Always release and drain, including on assertion failure: otherwise a
+      // red run leaves the gated session (and its rotation) hanging.
       releaseSession();
       await pending;
     }
@@ -205,6 +217,7 @@ describe("homepage guest-invariant cache", () => {
     expect(second.status).toBe(200);
     expect(second.headers.get("cache-control")).toBe("private, no-store");
     expect(await second.text()).toContain("Game night 1");
+    // No additional event/featured queries on the cache hit.
     expect(f.counts()).toEqual(afterFirst);
   });
 
@@ -281,6 +294,10 @@ describe("Kit home panel preparation", () => {
 });
 
 describe("homepage production memory path (non-injected)", () => {
+  // Production has no injected ADMIN_DB: entries key on the web-DB URL and are
+  // isolate-local (no edge layer — a shared retire is not provable, so the
+  // module keeps memory only, like src/events/anon-cache.ts). Each case uses
+  // its own DATABASE_URL so entries never leak across cases.
   let envCounter = 0;
   const prodEnv = (): Env => ({
     ...baseEnv,
@@ -335,6 +352,9 @@ describe("homepage production memory path (non-injected)", () => {
 
   it("never stores an empty featured base, so recovery is visible", async () => {
     const env = prodEnv();
+    // A null database reads as [] exactly like a genuinely empty table (and
+    // exactly like a deadline fallback): storing it would hide the recovery
+    // behind the TTL.
     const empty = await cachedFeatured(env, async () => null, NOW);
     expect(empty).toEqual([]);
     const f = fixture();
@@ -400,6 +420,8 @@ describe("homepage guest cache retire", () => {
   });
 
   it("re-reads featured after a retire on the same injected database", async () => {
+    // Same injected object before and after: only the generation bump can
+    // turn the second read into a miss (the WeakMap key never changes).
     let rows: unknown[][] = [[1, "Community news", "Featured body", null, null, null, null, null]];
     const db = drizzle(async (sql: string) => {
       if (sql.includes('from "featured_contents"')) return { rows };
@@ -412,12 +434,17 @@ describe("homepage guest cache retire", () => {
     expect(first).toHaveLength(1);
     const hit = await cachedFeatured(env, async () => db, NOW, undefined);
     expect(hit).toHaveLength(1);
+    // A committed mutation retires: the next read re-queries and sees the
+    // emptied table instead of the retired row.
     rows = [];
     await retireHomeGuestCache();
     await expect(cachedFeatured(env, async () => db, NOW, undefined)).resolves.toEqual([]);
   });
 
   it("does not cache an empty featured base, so a later row shows without a retire", async () => {
+    // An empty read (genuinely empty table, or a deadline fallback under
+    // load) must not seed the cache: the next read re-queries and picks up a
+    // row that appeared meanwhile.
     let rows: unknown[][] = [];
     const db = drizzle(async (sql: string) => {
       if (sql.includes('from "featured_contents"')) return { rows };
@@ -434,6 +461,10 @@ describe("homepage guest cache retire", () => {
   });
 
   it("drops a featured read that was in flight when a retire landed", async () => {
+    // The genAtStart guard in storeFeaturedMemory is the only thing stopping
+    // a read that began before a write from storing its pre-write rows after
+    // the retire. Hold the DB read open on the Old snapshot, commit New,
+    // retire, then release: the stale value must not settle into the cache.
     const oldRow = [1, "Old slot", "Old body", null, null, null, null, null];
     const newRow = [2, "New slot", "New body", null, null, null, null, null];
     let rows: unknown[][] = [oldRow];
@@ -467,18 +498,26 @@ describe("homepage guest cache retire", () => {
       release();
       throw new Error("featured read never reached the driver");
     }
+    // A write commits New and retires while the Old read is still in flight.
     rows = [newRow];
     await retireHomeGuestCache();
     hold = false;
     release();
     const settled = await pending;
     expect(settled.map((row) => row.title)).toEqual(["Old slot"]);
+    // The dropped store forces a re-query: the next request sees New, and the
+    // query counter proves it re-read instead of serving a cached Old row.
     const next = await cachedFeatured(env, async () => db, NOW, undefined);
     expect(next.map((row) => row.title)).toEqual(["New slot"]);
     expect(featuredQueries).toBe(2);
   });
 
   it("drops an upcoming read that was in flight when a retire landed", async () => {
+    // Same in-flight retire guard as the featured store, exercised through the
+    // merged upcoming read. The gate holds the canonical events query on the
+    // Old snapshot; every events query in the in-flight read answers from the
+    // latched snapshot so statement timing after the flip cannot leak New or
+    // Old bytes into the assertions the wrong way.
     const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
     const toRows = (list: (typeof events.$inferSelect)[]) =>
       list.map((row) =>
@@ -525,6 +564,7 @@ describe("homepage guest cache retire", () => {
       release();
       throw new Error("upcoming read never reached the driver");
     }
+    // A write commits New and retires while the Old read is still in flight.
     rows = toRows([eventRow(2)]);
     await retireHomeGuestCache();
     hold = false;
@@ -534,6 +574,8 @@ describe("homepage guest cache retire", () => {
     expect(settled.unavailable).toBe(false);
     expect(settled.items.map((item) => item.title)).toEqual(["Game night 1"]);
     const afterPending = eventQueries;
+    // The dropped store forces a re-query: the next request sees New, and the
+    // advanced counter proves it re-read instead of serving a cached Old row.
     const next = await cachedHomeUpcoming(env, async () => db, discordSource, NOW);
     expect(next.unavailable).toBe(false);
     expect(next.items.map((item) => item.title)).toEqual(["Game night 2"]);

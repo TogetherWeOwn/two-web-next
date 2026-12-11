@@ -105,6 +105,8 @@ describe("event form parser: wrong-type optional text", () => {
     expect(Object.keys(fields!).sort()).toEqual(["description", "game", "location"]);
   });
 
+  // Positive controls: the values a form or JSON client may legitimately
+  // send today must keep their current meaning.
   it("accepts valid strings and trims them", () => {
     const input = parseEventForm({
       ...PARSER_BASE,
@@ -145,6 +147,7 @@ describe("event form parser: wrong-type optional text", () => {
   });
 });
 
+// Keep the routes, tracking ledger and unique locks real, in the owned schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -325,6 +328,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const savedRow = async (key: string) =>
       (await fixture.db.select().from(events)).find((r) => r.eventKey === key)!;
 
+    // RED at the acceptance base: every case below currently succeeds and
+    // clears the populated field instead of refusing.
     for (const field of OPTIONAL_TEXT_FIELDS) {
       for (const { label, value } of WRONG_TYPES) {
         it(`PATCH draft refuses ${label}-typed ${field} and keeps the saved text`, async () => {
@@ -360,6 +365,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
     }
 
+    // Controls: behavior that is already correct and must not move.
     it("a valid string PATCH still updates the saved text and syncs", async () => {
       const res = await patch(PUBLISHED_KEY, { description: "Updated notes" });
       expect(res.status).toBe(200);
@@ -432,6 +438,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("a published event refuses a wrong-type location without writes", async () => {
+      // Already refused today by the published blank-location guard; pinned
+      // so the type refusal keeps the same no-write outcome either way.
       const before = await snapshot();
       const res = await patch(PUBLISHED_KEY, { location: { text: "new" } });
       await expectFieldRefusal(res, "location");

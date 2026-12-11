@@ -93,6 +93,12 @@ function mockDiscord() {
   );
 }
 
+/**
+ * Wrap a store so overlapping issuances are forced into the
+ * insert/insert/sweep/sweep interleaving (see header). `inserted` resolves
+ * with the running count after each fresh insert; the sweep step waits —
+ * at most HOLD_MS — until two inserts have been observed.
+ */
 function latchedStore(inner: SessionStore, shared?: ReturnType<typeof newLatch>) {
   const latch = shared ?? newLatch();
   const noteInsert = () => {
@@ -175,6 +181,7 @@ describe("overlapping fresh sign-ins (memory store)", () => {
 
     latch.armed = true;
     const pendingA = callbackA();
+    // A is genuinely in flight with its fresh token inserted before B starts.
     await latch.untilInserts(1);
     const pendingB = callbackB();
     const [resA, resB] = await Promise.all([pendingA, pendingB]);
@@ -186,6 +193,8 @@ describe("overlapping fresh sign-ins (memory store)", () => {
     const hashB = await hashToken(bearerOf(resB));
     expect(hashA).not.toBe(hashB);
 
+    // Serialized equivalence, newest issuer (B) wins: exactly one live token.
+    // The defect under test leaves hashA AND hashB both revoked here.
     expect(await store.get(hashA)).toBeNull();
     expect(await store.get(hashB)).not.toBeNull();
     expect(await statusOf(e, resA)).toEqual({ authenticated: false });
@@ -207,6 +216,7 @@ describe("overlapping fresh sign-ins (memory store)", () => {
     expect(await statusOf(e, resA)).toEqual({ authenticated: false });
     expect(await statusOf(e, resB)).toEqual({ authenticated: true });
 
+    // Signed fresh-session cookie keeps its attributes.
     const setCookie = resB.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`))!;
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("Secure");
@@ -226,6 +236,9 @@ describe("overlapping fresh sign-ins (memory store)", () => {
     const pendingA = callbackA();
     await latch.untilInserts(1);
     const pendingB = callbackB();
+    // No global cross-user serialization: user 43's insert must land while
+    // user 42's callback is still held at its sweep step (the latch only
+    // releases that hold on the second insert, or after HOLD_MS).
     await Promise.race([
       latch.untilInserts(2),
       new Promise((resolve) => setTimeout(resolve, HOLD_MS / 2)),
@@ -295,6 +308,7 @@ describe.skipIf(!url)("overlapping fresh sign-ins (Postgres, two connections)", 
     expect(await statusOf(envA, resA)).toEqual({ authenticated: false });
     expect(await statusOf(envB, resB)).toEqual({ authenticated: true });
 
+    // Hash-only persistence: stored keys are hashes, never bearer tokens.
     const rows = await (sqlA as unknown as ReturnType<typeof postgres>)<
       { token_hash: string; status_hash: string | null }[]
     >`select token_hash, status_hash from web_sessions where user_id = '42'`;

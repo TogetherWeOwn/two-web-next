@@ -1,8 +1,12 @@
+// Admin chronology adapter: exact machine instants, explicit UTC labels, and
+// no fabricated times. Run under at least two zones (TZ=UTC and
+// TZ=America/New_York); every expectation is zone-independent by construction.
 import { describe, expect, it } from "vitest";
 import { formatAdminTime } from "../src/admin/chronology";
 
 describe("admin chronology adapter", () => {
   it.each([
+    // Plain instant plus its offset-written twin: same moment, one UTC label.
     "2026-10-01T12:34:56.789Z",
     "2026-10-01T14:34:56.789+02:00",
     new Date("2026-10-01T12:34:56.789Z"),
@@ -15,6 +19,8 @@ describe("admin chronology adapter", () => {
   });
 
   it.each([
+    // US DST 2026: spring forward 2026-03-08T07:00Z, fall back 2026-11-01T06:00Z.
+    // A zone-naive formatter would print different wall times around the jump.
     "2026-03-08T06:59:59Z",
     "2026-03-08T07:00:00Z",
     "2026-11-01T05:59:59Z",
@@ -77,6 +83,11 @@ describe("admin chronology adapter", () => {
     "2026-02-30T12:34Z",
     "2026-02-30T12:34+02:00",
     "2026-10-01T25:00:00Z",
+    // Midnight written as 24:00 names the next day, so rendering it would
+    // move the written date. It stays unrenderable at every precision,
+    // matching the second-precision refusal that predates minute-precision
+    // validation. No admin read emits it: rows arrive as Date objects or
+    // toISOString output, which always write 00:00.
     "2026-10-01T24:00Z",
     "2026-10-01T24:00:00Z",
     "2026-10-01T24:00:00.000Z",

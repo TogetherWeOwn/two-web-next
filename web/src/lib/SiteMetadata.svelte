@@ -28,7 +28,14 @@ let {
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
   scheduleStyles?: boolean;
+  /** The Kit homepage declares the matching face in its component styles. */
   homeFont?: boolean;
+  /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
+    src/leaf-critical-css.ts), supplied by each leaf's server load through
+    Shell. Load data is the channel on purpose: the bytes reach both the
+    SSR document and a client-side navigation, but never the client bundle,
+    where the 18 kB literal would count against the Kit perf budget on
+    every hydrated page (ci/check-kit-perf.mjs). */
   leafCss?: string;
 } = $props();
 
@@ -77,6 +84,9 @@ const themeStylesheet = $derived(
   {:else}
     <link rel="stylesheet" href="/styles.css" />
     <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
+    <!-- Kit's generated @theme supplies utilities and foundation aliases;
+      styles.css and theme.css supply aliases consumed by shared author rules.
+      theme-tokens.css is never linked here; Kit home bundles it through home-tokens.css. -->
     <link rel="stylesheet" href="/theme.css" />
   {/if}
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}

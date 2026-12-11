@@ -4,6 +4,7 @@ import type { Env } from "../env";
 import { handleMcp } from "./routes";
 
 function serveMcpRoute(c: Context<{ Bindings: Env }>): Promise<Response> {
+  // app.request() in tests can run without a Worker context.
   let executionCtx: ExecutionContext | undefined;
   try {
     executionCtx = c.executionCtx as unknown as ExecutionContext;

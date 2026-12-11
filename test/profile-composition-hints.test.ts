@@ -70,9 +70,15 @@ const renderHono = (
       isOwner: true,
       appUrl: APP_URL,
       ...(errors ? { errors } : {}),
+      // Omit `values` unless the case passes one: ProfilePage renders
+      // `values ?? member`, so the fresh-member case exercises the stored
+      // record (like the Kit twin) instead of contradicting the
+      // values-precedence rule.
       ...(values ? { values: { ...values, leaderboard_opt_out: false } } : {}),
     }),
   );
+
+// --- Small HTML readers (attribute-order tolerant, value strict) ---
 
 const openingTag = (html: string, id: string): string | null =>
   html.match(new RegExp(`<([a-z]+)\\b[^>]*\\bid="${id}"[^>]*>`))?.[0] ?? null;
@@ -257,6 +263,8 @@ describe("Hono profile editor: composition hints and counts", () => {
     );
     expect(nodeText(html, BIO_COUNT_ID)).toBe("4 of 1000 characters");
     expect(nodeText(html, GAMES_COUNT_ID)).toBe("2 of 20 games, 12 of 1700 characters");
+    // The established error contract still holds: errors sit directly after
+    // their label, outside the accessible name.
     expect(html).toMatch(/<\/label><p id="profile-bio-error"/);
     expect(html).toMatch(/<\/label><p id="profile-games-text-error"/);
     expect(html).toMatch(/<\/label><p id="profile-timezone-error"/);
@@ -325,6 +333,9 @@ describe("Hono profile editor: composition hints and counts", () => {
     expect(nodeText(fresh, GAMES_COUNT_ID)).toBe("0 of 20 games, 0 of 1700 characters");
   });
 });
+
+// --- Kit twin: SSR-compile the real ProfileView (same harness shape as
+// test/kit-profile-form.test.ts) and assert the identical contract. ---
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {

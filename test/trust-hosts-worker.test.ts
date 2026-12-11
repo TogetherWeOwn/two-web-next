@@ -19,6 +19,8 @@ describe.each(["wrangler.jsonc", "wrangler.local.jsonc"])(
     const host = new URL(config.vars.APP_URL).host;
     const css = readFileSync("public/styles.css", "utf8");
 
+    // The RPC fetch bridge rewrites Host. Local HTTP preserves the authority
+    // seen by the Worker, including untrusted hosts on requests for real assets.
     const request = async (path: string, method = "GET", headers: Record<string, string> = {}) => {
       const url = new URL(path, await mf.ready);
       return new Promise<Response>((resolve, reject) => {

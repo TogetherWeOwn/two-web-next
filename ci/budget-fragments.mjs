@@ -1,3 +1,26 @@
+// Budget fragments: the Kit and served-asset ceilings live one unit per
+// file under ci/budgets/kit/ and ci/budgets/bundle/, and this loader
+// aggregates them into the exact plan objects the checkers always consumed.
+//
+// Why: the old monoliths (ci/kit-perf-budget.json, ci/bundle-budget.json)
+// carried their whole decision history in one single-line $comment, so
+// every feature PR that moved a ceiling rewrote the same line and
+// conflicted with every merge. Now a ceiling change edits only its own
+// fragment and adds one new decision file under ci/budgets/decisions/;
+// see ci/budgets/README.md.
+//
+// Semantics are fail-closed, matching the checkers' exit-2 contract:
+// a missing/empty fragment dir with no legacy file, malformed JSON, a
+// fragment of the wrong shape, or the same unit defined by two fragments
+// all throw, and every caller already turns a throw into "cannot
+// enforce" (exit 2). A legacy monolith next to a fragment dir is
+// ambiguous authority and also throws.
+//
+// Legacy fallback: scratch fixtures in the checker selftests still write
+// a single legacy file (ci/kit-perf-budget.json / ci/bundle-budget.json)
+// into a scratch root with no ci/budgets/ dir; those keep loading exactly
+// as before, which is what keeps the checker selftests a proof that
+// failure behaviour is unchanged. The real tree has only fragments.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { KIT_BUDGET_SECTIONS } from "./bundle-inventory.mjs";
@@ -6,6 +29,9 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Aggregation assigns fragment keys into plain objects; magic keys would
+// hit setters instead of creating own properties (and could pollute
+// Object.prototype before plan validation runs), so reject them outright.
 function assertSafeKey(relativeDir, name, key) {
   if (key === "__proto__" || key === "constructor" || key === "prototype") {
     throw new Error(`${relativeDir}/${name}: unsupported budget key ${key}`);
@@ -36,6 +62,13 @@ function fragmentNames(root, relativeDir) {
     .sort();
 }
 
+// Aggregate ci/budgets/kit/*.json into the Kit budget plan object, or load
+// the legacy ci/kit-perf-budget.json when no fragment dir exists. Kit
+// units are atomic: worker.<entry>, server.<group>, client.<group> and
+// startup may each be defined by exactly one fragment. Top-level $
+// metadata in a fragment is a per-fragment note and is not carried into
+// the aggregate. Shape/ceiling validation stays with validateKitPlan in
+// ci/bundle-inventory.mjs, applied by the checker to the aggregate.
 export function loadKitBudget(root) {
   const relativeDir = "ci/budgets/kit";
   if (!isDirectory(join(root, relativeDir))) {
@@ -64,10 +97,17 @@ export function loadKitBudget(root) {
   for (const name of names) {
     const fragment = readFragment(root, relativeDir, name);
     if (!isObject(fragment)) throw new Error(`${relativeDir}/${name}: fragment must be an object`);
+    // One budget unit per fragment is the anti-conflict grain: an empty or
+    // multi-unit fragment violates the fragment contract even when its
+    // siblings are valid, so reject it here, not just in the repo test.
     let fragmentUnits = 0;
     for (const [section, value] of Object.entries(fragment)) {
       if (section.startsWith("$")) continue;
       assertSafeKey(relativeDir, name, section);
+      // Reject unknown sections here, not after aggregation: an empty
+      // unknown section contributes no unit, and an inherited name like
+      // "toString" would not become an own property of the aggregate, so
+      // either would vanish before validateKitPlan ever sees the plan.
       if (!KIT_BUDGET_SECTIONS.includes(section)) {
         throw new Error(`${relativeDir}/${name}: unsupported budget section: ${section}`);
       }
@@ -105,6 +145,12 @@ export function loadKitBudget(root) {
   return budget;
 }
 
+// Aggregate ci/budgets/bundle/*.json into the served-asset budgets map, or
+// load the legacy ci/bundle-budget.json when no fragment dir exists. Each
+// budgets.<entry> is atomic: two fragments defining the same entry throw
+// instead of silently overriding a ceiling. Entry/ceiling validation
+// stays with the checker (check-bundle-budget.mjs) and with
+// ci/minify-assets.mjs failing closed on a read error.
 export function loadBundleBudgets(root) {
   const relativeDir = "ci/budgets/bundle";
   if (!isDirectory(join(root, relativeDir))) {

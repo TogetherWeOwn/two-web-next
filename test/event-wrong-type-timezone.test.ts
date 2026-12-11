@@ -1,3 +1,7 @@
+// Wrong-type timezone must be a 422, never a silent reset to the default
+// zone. A supplied non-string timezone previously fell through `str()` to
+// null and was stored as Europe/London — the same silent-replace shape as
+// the game/description/location guard above it.
 import { describe, expect, it } from "vitest";
 import { ValidationError, parseEventForm } from "../src/admin/validation";
 

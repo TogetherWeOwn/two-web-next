@@ -5,6 +5,10 @@ import postgres from "postgres";
 import * as schema from "../src/db/schema";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
 
+// Live round-trip against agent-testdb in a throwaway schema (same convention
+// as the W6/W14 agent-testdb suites). Skipped when DATABASE_URL is unset (CI
+// has no test-DB access), so the cold CI run stays green. Never point this at
+// anything but agent-testdb.
 describe.skipIf(!process.env.DATABASE_URL)("users table", () => {
   const schemaName = `w3_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   let sql: postgres.Sql;
