@@ -132,7 +132,7 @@ Prefer a check to a sentence. When an agent repeats a mistake, add the check her
 | Tests use the disposable test database | `test/global-test-db-guard.ts` |
 | Generated CSS is never committed | `.gitignore`, `test/leaf-css-drift.test.ts` |
 | PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` (that path only) |
-| Every tool path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`), for paths under the roots its `ROOTS` pattern lists |
+| Every tool path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`), for paths under a root in its `ROOTS` pattern that end in an extension in its `EXT` pattern |
 | Config is documented in `docs/config.md` | `npm run config:check` (manual) |
 | Schema and runtime rights match the migrations | `npm run db:check`, `npm run migration:rights` (manual) |
 | UI passes accessibility checks | `npm run a11y` (manual) |
