@@ -30,16 +30,9 @@ describe("Worker fetch redirect mode", () => {
   });
 });
 
-// Every Worker call site fixed for the redirect-"error" throw must keep an explicit
-// `redirect: "manual"`. The error-mode guard above stays green when the option is deleted
-// entirely (a revert to the default "follow"), so pin the option's presence per file: dropping
-// any one of these lines fails the matching assertion below.
 const PINNED_MANUAL_SITES = [
   { file: "src/bot/client-transport.ts", minManual: 1 },
   { file: "src/bot/event-read.ts", minManual: 1 },
-  // Tail: probeOnce, probeCheck, the shared deliver() helper and
-  // deliverScheduled (the aggregator stub fetch is a binding call, not a
-  // global fetch redirect site).
   { file: "tail/worker.ts", minManual: 4 },
 ] as const;
 
@@ -52,12 +45,6 @@ describe("Worker redirect-manual pin", () => {
   }
 });
 
-// Workers fetch semantics for the redirect option:
-// - "error" is unimplemented: the call throws before any network I/O.
-// - "follow" (the default when the option is omitted) follows the redirect to the next origin.
-// - "manual" hands the 3xx back to the caller untouched.
-// The emulator below reproduces exactly that, so these tests prove the fixed call sites take the
-// 3xx back and refuse it — without throwing the Workers TypeError and without following.
 const WORKERS_REDIRECT_TYPE_ERROR =
   'Invalid redirect value, must be one of "follow" or "manual" ("error" won\'t be implemented ...)';
 
@@ -94,8 +81,6 @@ function botRedirectEmulator() {
           },
         },
       ),
-    // A following client would trust this as a success, so the refusal assertion below is
-    // sensitive to a revert: on "follow" the call resolves instead of rejecting.
     followed: () =>
       new Response(
         JSON.stringify({ ok: true, result: { outcome: "assigned" }, request_id: "r1" }),
@@ -108,10 +93,6 @@ describe("Worker redirect-manual behavior", () => {
   it("bot client takes the 3xx back and refuses it instead of throwing or following", async () => {
     const { fetchFn, seen } = botRedirectEmulator();
     const client = createBotClient({ ...BOT_OPTS, fetchFn });
-    // The "not followed" message proves the explicit 3xx refusal ran: an "error"-mode revert
-    // throws the fixed "bot unreachable" string (raw redirect error as cause) instead,
-    // and a default-mode revert follows to the 200 above and resolves,
-    // failing this rejection outright.
     await expect(client.assignRole({ userId: SNOWFLAKE, roleKey: "rocketleague" })).rejects.toThrow(
       BotTransportError,
     );
@@ -132,10 +113,6 @@ describe("Worker redirect-manual behavior", () => {
       observed_at: "2030-07-01T18:00:00Z",
     };
     const { fetchFn, seen } = workersRedirectEmulator({
-      // The body carries a typed error code so the explicit 3xx guard in
-      // signedEventReader is pinned: with the guard the reader returns
-      // bot_unreachable without parsing; if the guard is removed the body
-      // parses to "redirect_body", failing the assertion below.
       redirect: () =>
         new Response(JSON.stringify({ ok: false, error: { code: "redirect_body" } }), {
           status: 302,
@@ -144,8 +121,6 @@ describe("Worker redirect-manual behavior", () => {
             location: "https://elsewhere.example/",
           },
         }),
-      // A following reader would trust this as an observation, so the unreachable assertion
-      // below fails on a revert to the default "follow".
       followed: () =>
         new Response(JSON.stringify({ ok: true, result: observation }), {
           status: 200,
@@ -173,8 +148,6 @@ describe("Worker redirect-manual behavior", () => {
           status: 302,
           headers: { location: "https://elsewhere.example/" },
         }),
-      // A following delivery would record success, so the delivery_failed assertion below
-      // fails on a revert to the default "follow".
       followed: () =>
         new Response(JSON.stringify({ id: "msg-1" }), {
           status: 200,
@@ -225,8 +198,6 @@ describe("Worker redirect-manual behavior", () => {
           status: 302,
           headers: { location: "https://elsewhere.example/up" },
         }),
-      // A following probe would see the healthy origin and stay silent, so the paging
-      // assertion below fails on a revert to the default "follow".
       followed: () =>
         new Response(null, { status: 200, headers: { "x-two-origin": "two-web-next" } }),
     });
@@ -239,8 +210,6 @@ describe("Worker redirect-manual behavior", () => {
       now: () => now,
       sleep: async () => {},
     });
-    // Health must stay red for over two minutes before the page: three
-    // one-minute runs, two failed probes each.
     for (const step of [0, 60_000, 61_000]) {
       now += step;
       await worker.scheduled(
@@ -253,17 +222,10 @@ describe("Worker redirect-manual behavior", () => {
     }
     const gets = seen.filter((init) => init?.method === "GET");
     const posts = seen.filter((init) => init?.method === "POST");
-    // Per run two failed /up probes; synthetics only on the first run (the
-    // five-minute boundary), two failed attempts per check: 8 + 6 GETs.
-    // Every 302 is a failure with its status, not a throw (status 0) and
-    // not a silent success. A "follow" revert would see the healthy
-    // followed() response and stay silent instead.
     expect(gets).toHaveLength(14);
     for (const init of seen) expect(init?.redirect).toBe("manual");
     expect(posts).toHaveLength(5);
     expect(lines).toHaveLength(5);
-    // Synthetic pages land on the first run; the uptime page follows once
-    // health has stayed red for over two minutes.
     expect(JSON.parse(lines[4]!)).toMatchObject({
       event: "uptime.down",
       status: 302,

@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 import { STAGING_APP_URL } from "../src/qa";
 import { expiredWriteBounce } from "../src/write-recovery";
 
-// Demo seed keys are allowed event keys on staging/local bindings but have no
-// canonical ULID form, so they exercise the uncanonicalized-key fallback in
-// the shared expired-write destination (production treats them as unkeyed).
 const SEED = "seed-calendar-01";
 const env = {
   APP_URL: STAGING_APP_URL,
