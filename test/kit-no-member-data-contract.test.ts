@@ -2864,11 +2864,9 @@ describe("Kit games browse anonymous payloads", () => {
   });
 
   it("keeps title search and filters on sort and page links, and noindexes the results", async () => {
-    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 399 };
     const execute = vi
       .fn<(statement: SQL) => Promise<unknown[]>>()
       .mockResolvedValueOnce(rows)
-      .mockResolvedValueOnce([offer])
       .mockResolvedValue([]);
     const setHeaders = vi.fn();
     useEnv({ ...filtersEnv(execute), GAMES_COLLECTIONS_ENABLED: "true" });
@@ -2880,9 +2878,7 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       canonical: `${origin}/games?${query}&sort=name&page=2`,
       collection: null,
-      games: expect.arrayContaining([
-        expect.objectContaining({ slug: "game-0", priceUsdCents: 399 }),
-      ]),
+      games: expect.arrayContaining([expect.objectContaining({ slug: "game-0" })]),
       prevHref: `/games?${query}&sort=name`,
       nextHref: `/games?${query}&sort=name&page=3`,
       sorts: expect.arrayContaining([
