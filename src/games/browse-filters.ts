@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import { escapeLikeTerm } from "../islands/contracts-calendar";
+import { escapeLikeTerm } from "../islands/contracts";
 import { freshSteamReviews } from "./worldwide-popularity";
 import { type SubscriptionService, subscriptionService } from "./subscription-services";
 
