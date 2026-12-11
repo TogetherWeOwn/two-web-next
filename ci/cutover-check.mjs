@@ -38,7 +38,6 @@ export const URL_CASES = [
     redirect: "/auth/discord",
     noStore: true,
   },
-  // Post-cutover vanity aliases: sign-in entry and lobby front (DB-free 302s).
   { frozen: "/login", path: "/login", status: 302, redirect: "/auth/discord", noStore: true },
   { frozen: "/community", path: "/community", status: 302, redirect: "/", noStore: true },
   {
@@ -65,7 +64,6 @@ export const URL_CASES = [
   { frozen: "/admin/*", path: "/admin/featured-contents", status: 302, redirect: "/auth/discord" },
   ...["/health", "/healthz", "/db-ping"].map((path) => ({ frozen: path, path, status: 404 })),
   { frozen: "/up", path: "/up", status: 200 },
-  // Retired URLs from legacy ci/live-seo-probe.mjs plus PHP/Livewire endpoints.
   ...[
     "/about-us/",
     "/news/",
@@ -191,7 +189,7 @@ export async function curlRequest(url, addresses, { connectTo, caFile, timeout =
         "--resolve",
         `${parsed.hostname}:${port}:${addresses.map((ip) => (isIP(ip) === 6 ? `[${ip}]` : ip)).join(",")}`,
       );
-    if (caFile) args.push("--cacert", caFile); // local TLS fixture seam, not a CLI flag
+    if (caFile) args.push("--cacert", caFile);
     args.push("--url", url);
     const { stdout } = await exec("curl", args, {
       timeout: (timeout + 2) * 1000,
@@ -205,7 +203,6 @@ export async function curlRequest(url, addresses, { connectTo, caFile, timeout =
       if (colon < 0) continue;
       const key = line.slice(0, colon).toLowerCase();
       const value = line.slice(colon + 1).trim();
-      // Preserve header boundaries: a crawler scope lasts only within that field.
       if (key === "x-robots-tag") (headers[key] ??= []).push(value);
       else headers[key] = headers[key] ? `${headers[key]}, ${value}` : value;
     }
@@ -279,7 +276,6 @@ function tags(html, name) {
     return attrs;
   });
 }
-// One pass only: &amp;quot; is the literal &quot;, not a quote.
 export const xmlText = (value) =>
   value.replace(
     /&(amp|quot|apos|lt|gt);/g,
@@ -413,7 +409,6 @@ export async function runChecks(
   const probe = async (url) => {
     const ips = addresses.get(new URL(url).hostname);
     const results = [];
-    // Include a failed measurement when DNS is absent; never silently skip it.
     for (const ip of ips?.length ? ips : [null]) {
       const key = `${url}\0${ip}`;
       if (!cache.has(key)) {
@@ -523,8 +518,6 @@ export async function runChecks(
         .filter((path) => !robotsAllows(groups, crawler, path))
         .map((path) => `${crawler}:${path}`),
     );
-    // Preview headers need to be crawlable to be seen; after, public pages must
-    // be crawlable by generic and supported search crawlers, not unrelated bots.
     record(
       "robots-after-crawlable",
       options.phase === "before" || blocked.length === 0,
@@ -555,9 +548,7 @@ export async function runChecks(
         let location;
         try {
           location = new URL(response.headers.location, url);
-        } catch {
-          /* fails below */
-        }
+        } catch {}
         let ok = false;
         if (row.redirect === "invite") {
           ok =

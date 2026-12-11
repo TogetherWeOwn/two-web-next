@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 
-// Synthetic rows for the real Kit home component. The capture clock is fixed
-// at 2026-10-20 12:00 UTC by kit-home-capture.mjs.
 const baseEvent = {
   source: "canonical",
   eventKey: "game-night",

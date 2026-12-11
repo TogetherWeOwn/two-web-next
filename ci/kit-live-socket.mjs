@@ -95,7 +95,6 @@ export async function awaitServerClose(peer, expiry, label) {
   assert.equal(peer.first[0], 0x88, `${label}: first frame must be Close`);
   assert.equal(peer.first[1], 2, `${label}: expected an unmasked Close with only a status`);
   assert.equal(peer.first.readUInt16BE(2), 1008, `${label}: expected policy close`);
-  // The entire upgrade bounds the conservative SQL-read debit. Allow 2 ms for rounding.
   assert.ok(
     peer.at >= expiry - peer.upgradeMs - 2 && peer.at < expiry + 4_000,
     `${label}: closed ${peer.at - expiry} ms from DB expiry (upgrade ${peer.upgradeMs} ms)`,
@@ -108,7 +107,6 @@ export async function finishIdle(peer) {
   peer.socket.write(
     Buffer.from([0x88, 0x82, ...mask, peer.first[2] ^ mask[0], peer.first[3] ^ mask[1]]),
   );
-  // Let the Close reply flush without waiting for a TCP FIN from the fixture proxy.
   peer.socket.destroySoon();
   await closed;
 }
@@ -143,7 +141,7 @@ export async function verifyKitLiveSocket(origin, appOrigin, databaseUrl, secret
   const open = async (headers) => {
     const socket = new WebSocket(url.replace(/^http:/, "ws:"), { headers });
     sockets.push(socket);
-    await once(socket, "open", deadline()); // Undici requires a valid HTTP 101 and accept key.
+    await once(socket, "open", deadline());
     return socket;
   };
   const subscribe = JSON.stringify({ v: 1, type: "subscribe", topics: ["voice"] });
@@ -201,7 +199,6 @@ export async function verifyKitLiveSocket(origin, appOrigin, databaseUrl, secret
     const [firstLease] =
       await sql`update web_sessions set expires_at = clock_timestamp() + interval '5 seconds'
       where token_hash = ${ref} returning expires_at`;
-    // Admit the later lease first. Neither client sends a frame before its alarm.
     const later = await openIdle(url, { ...headers, Cookie: laterSession.cookie });
     idlePeers.push(later);
     const first = await openIdle(url, { ...headers, Cookie: cookie });

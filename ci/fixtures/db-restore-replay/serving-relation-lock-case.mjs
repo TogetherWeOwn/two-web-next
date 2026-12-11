@@ -12,7 +12,6 @@ export async function assertServingLedgerRelationLock({
   assert.match(before.ledger.digest, /^[a-f0-9]{64}$/);
   await withClient(admin(), (holder) =>
     holder.begin(async (tx) => {
-      // A writer's lock conflicts with SHARE but permits the readback below.
       await tx`lock table drizzle.__drizzle_migrations in row exclusive mode nowait`;
       const [{ advisory }] = await tx`select exists (
         select from pg_locks where pid = pg_backend_pid() and locktype = 'advisory'

@@ -623,8 +623,6 @@ test("database repair recovery pins an unchanged dispatcher and a main ancestor"
     return JSON.parse(result.stdout);
   };
 
-  // Give the fixture a valid source and exact pins. CI, staging, isolation and
-  // independent release approval are operator evidence outside this workflow.
   assert.deepEqual(select(repair, "forward", approved, approved), [0, approved]);
   assert.equal(compare(approved).forward, "SHA matches");
   assert.deepEqual(select(repair, "forward", tip, tip), [0, tip]);
@@ -1085,7 +1083,6 @@ test("executor rolls back a grant or revoke when the post-write membership query
 test("serving isolation readback verifies endpoints and closes without mutation or locks", async () => {
   const database = "postgres";
   const migrationRole = "fixture_executor";
-  // Differs from the production default so a dropped login option fails.
   const login = "fixture_runtime_login";
   const firstEnd = "1033_session-roles-checked-at";
   const { entries } = JSON.parse(read("../drizzle/meta/_journal.json"));
@@ -1304,7 +1301,6 @@ test("executor authority refuses changed plan bytes before connecting", async (t
     };
   });
 
-  // A trailing space preserves the parsed plan and changes the approved bytes.
   const changedPlan = `${plan} `;
   await assert.rejects(
     runExecutorAuthority(operation, { ...env, PRODUCTION_DB_EXECUTOR_PLAN: changedPlan }, connect),

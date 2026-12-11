@@ -15,9 +15,6 @@ const filteredPath = `${eventPath}?roster_status=waitlisted`;
 const actors = ["900000000000021500", "900000000000021501", "900000000000021502"];
 const memberPrefix = "Synthetic roster member ";
 const waitlistSize = 101;
-// The last joiner answered first, so answer sorting moves them to page two
-// without changing their FIFO position. The other-event decoy joined before
-// this roster and both decoys answered recently enough to expose a lost filter.
 const members = Array.from({ length: 103 }, (_, index) => {
   const position = index + 1;
   const joinedMinute = index === 102 ? -1 : index;
@@ -156,8 +153,6 @@ export async function assertAdminEventRosterParity({ kit, fallback, databaseUrl 
       assert.equal(denied.headers.getSetCookie().length, 0, worker.name);
     }
 
-    // The append-only audit records each rendered page's subjects. The
-    // disposable database is removed by the hosted job after teardown.
     const audits =
       await sql`select viewer_discord_id, resource, action, route, subject_count, subject_user_ids
       from member_data_access_logs where viewer_discord_id in ${sql(actors)} order by id`;
@@ -180,7 +175,6 @@ export async function assertAdminEventRosterParity({ kit, fallback, databaseUrl 
         await sql.begin(async (tx) => {
           await tx`delete from web_session_grace where user_id in ${tx(actors)}`;
           await tx`delete from web_sessions where user_id in ${tx(actors)}`;
-          // Event deletion also removes its fixture RSVPs via the existing FK.
           await tx`delete from events where event_key in (${eventKey}, ${otherKey})`;
           await tx`delete from users where id in ${tx(members.map(({ id }) => id))}`;
         });

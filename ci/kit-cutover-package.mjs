@@ -11,7 +11,6 @@ export async function packageCutover(dir, repo, installed, identity, context, ca
   const inputs = await sourceInputs(repo, { catalog });
   const tool = JSON.parse(await readFile(join(repo, "node_modules/wrangler/package.json"), "utf8"));
   assert.equal(tool.version, inputs.honoBuild.wrangler, "Hono Wrangler lock mismatch");
-  // Successful nonrecursive mkdir establishes ownership of the packet directory.
   await mkdir(dir);
   let digest;
   try {

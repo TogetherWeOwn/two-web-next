@@ -52,7 +52,6 @@ export default {
     entry,
   );
   const search = new URLSearchParams({ game: event.game });
-  // Map the saved HTTPS authority onto the loopback Worker without following redirects.
   const get = (url, headers) =>
     fetch(`${origin}${url.pathname}${url.search}`, {
       headers: {

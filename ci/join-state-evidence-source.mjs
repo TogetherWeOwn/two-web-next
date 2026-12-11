@@ -1,4 +1,3 @@
-// Resolve evidence inputs from the application checkout, never the controller.
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
