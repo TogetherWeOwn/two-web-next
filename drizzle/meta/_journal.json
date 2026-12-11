@@ -407,6 +407,13 @@
       "when": 1796484745107,
       "tag": "1057_game-steam-chart-state",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796947143441,
+      "tag": "1058_game-sitemap-slug-index",
+      "breakpoints": true
     }
   ]
 }
