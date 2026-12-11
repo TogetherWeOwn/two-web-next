@@ -100,7 +100,6 @@ export async function handleCallInternalAction(
         ? { failed: `gave up after ${attempts} attempts` }
         : { retryInSeconds: backoffFor(C.backoffSeconds, attempts) };
     }
-    // Class-only: the terminal message can carry tokens or personal data.
     if (e instanceof BotTerminalError) return { failed: terminalFailureReason() };
     throw e;
   }

@@ -42,12 +42,6 @@ export function isAgentVersion(value: unknown): value is number {
 }
 
 export const MAX_DIGEST_DEPTH = 100;
-// Static API contract for the 422 `payload_too_deep` refusal: the ingress
-// answers this text verbatim and never echoes the caught error's message, so
-// internal error-text edits cannot silently move the API contract. The digest
-// below deliberately throws a distinct internal diagnostic (never this
-// constant) so the decoupling is observable: echoing `err.message` would
-// answer different text and fail the contract pin.
 export const PAYLOAD_TOO_DEEP_MESSAGE = "The request body nests deeper than 100 levels.";
 export class PayloadTooDeepError extends Error {}
 

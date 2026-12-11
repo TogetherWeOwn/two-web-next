@@ -1,11 +1,3 @@
-// Bounded queue failure classification (TOG-11627).
-//
-// Terminal queue alerts and diagnostics are class-only: bot refusal messages,
-// thrown error messages and provider bodies can carry tokens, SQL or personal
-// data, so they never reach console output, queue.failing or the ledger.
-// Only known failure codes are preserved; unknown provider strings are dropped,
-// not alphabet-filtered. Attempt counts and job names are numbers and fixed
-// strings, already bounded.
 import { exceptionClass } from "../alerts";
 import { diagnosticCode } from "../bot/diagnostic-code";
 
