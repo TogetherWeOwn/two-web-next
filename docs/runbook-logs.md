@@ -188,8 +188,9 @@ warning. An invocation with the IGDB flag off emits no drain result.
 
 Jobs keeps automatic Traces disabled because Discord delivery uses identifiers
 in fetch URL paths. Sampled apex spans can include the signed-in member's
-Discord ID from guild joins or role lookups, as disclosed in the
-[privacy policy](https://togetherweown.com/privacy).
+Discord ID from guild joins or role lookups, and their SteamID64 from a Steam
+sync, as disclosed in the [privacy policy](https://togetherweown.com/privacy).
+After the first deploy, check one sampled Steam sync span for the SteamID64.
 
 Cloudflare stores the Worker observability profile outside Worker versions, so
 a traffic rollback does not revert it. After any rollback, read back the apex
