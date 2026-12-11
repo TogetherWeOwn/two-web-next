@@ -3,8 +3,8 @@
 CI runs only the jobs in [ci.yml](../.github/workflows/ci.yml): `make lint`,
 `make typecheck`, `make build`, `make test-unit`, `make test-smoke test-tier0`
 and the `Migration safety` check. [AGENTS.md](../AGENTS.md#rules-and-what-enforces-them)
-lists each repository rule and what enforces it. Other tools under `ci/` are
-manual; no workflow runs them.
+lists each repository rule and what enforces it. Tools under `ci/` that no make
+target or workflow calls are manual.
 
 ## Patch coverage CLI
 
