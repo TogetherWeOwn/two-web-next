@@ -2863,6 +2863,87 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps title search and filters on sort and page links, and noindexes the results", async () => {
+    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 399 };
+    const execute = vi
+      .fn<(statement: SQL) => Promise<unknown[]>>()
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([offer])
+      .mockResolvedValue([]);
+    const setHeaders = vi.fn();
+    useEnv({ ...filtersEnv(execute), GAMES_COLLECTIONS_ENABLED: "true" });
+    const query = "preset=under-5&q=PoRtAl&platform=Mac";
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${query}&sort=name&page=2`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      canonical: `${origin}/games?${query}&sort=name&page=2`,
+      collection: null,
+      games: expect.arrayContaining([
+        expect.objectContaining({ slug: "game-0", priceUsdCents: 399 }),
+      ]),
+      prevHref: `/games?${query}&sort=name`,
+      nextHref: `/games?${query}&sort=name&page=3`,
+      sorts: expect.arrayContaining([
+        expect.objectContaining({ value: "release", href: `/games?${query}&sort=release` }),
+      ]),
+      titleSearch: {
+        value: "PoRtAl",
+        maxLength: 80,
+        hidden: [
+          ["preset", "under-5"],
+          ["platform", "Mac"],
+          ["sort", "name"],
+        ],
+        clearHref: "/games?preset=under-5&platform=Mac&sort=name",
+      },
+    });
+    const statement = execute.mock.calls[0]?.[0];
+    expect(statement && new PgDialect().sqlToQuery(statement).params).toContain("%PoRtAl%");
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+
+    setHeaders.mockClear();
+    const empty = await loads.gamesLoad({ ...guestArgs(`${origin}/games?q=missing`), setHeaders });
+    expect(empty).toMatchObject({
+      games: [],
+      titleSearch: { value: "missing", clearHref: "/games" },
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
+  it("normalizes title whitespace, preserves blank-search canonicals and rejects invalid title input", async () => {
+    const execute = vi.fn().mockResolvedValue([]);
+    useEnv({ ...filtersEnv(execute), GAMES_COLLECTIONS_ENABLED: "true" });
+    for (const [query, location] of [
+      ["q=", "/games"],
+      ["genre=Adventure&q=++", "/games?genre=Adventure"],
+      ["q=+PoRtAl+", "/games?q=PoRtAl"],
+    ]) {
+      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${query}`))).rejects.toMatchObject({
+        status: 303,
+        location,
+      });
+    }
+    for (const query of ["q=&q=Portal", "q=Por%00tal", `q=${"a".repeat(81)}`]) {
+      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${query}`))).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+    expect(execute).not.toHaveBeenCalled();
+
+    for (const path of ["/games", "/games?genre=Adventure"]) {
+      execute.mockResolvedValueOnce(rows);
+      const setHeaders = vi.fn();
+      const data = await loads.gamesLoad({ ...guestArgs(`${origin}${path}`), setHeaders });
+      expect(data).toMatchObject({
+        canonical: `${origin}${path}`,
+        titleSearch: { value: "", clearHref: null },
+      });
+      expect(setHeaders).not.toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    }
+  });
+
   it("keeps published themes with other filters on sort and page links", async () => {
     const setHeaders = vi.fn();
     const execute = vi

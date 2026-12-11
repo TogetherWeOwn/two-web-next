@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { escapeLikeTerm } from "../islands/contracts-calendar";
 import { freshSteamReviews } from "./worldwide-popularity";
 import { type SubscriptionService, subscriptionService } from "./subscription-services";
 
@@ -6,8 +7,10 @@ export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
 export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
+export const GAMES_TITLE_QUERY_MAX = 80;
 
 export type GamesFilters = {
+  q?: string;
   priceMinCents?: number;
   priceMaxCents?: number;
   historicalLow?: boolean;
@@ -52,6 +55,13 @@ export function isGamesFilterLabel(value: unknown): value is string {
   return typeof value === "string" && value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value);
 }
 const label = (value: string) => (isGamesFilterLabel(value) ? value : undefined);
+const titleQuery = (value: string) =>
+  value.length > 0 &&
+  value.length <= GAMES_TITLE_QUERY_MAX &&
+  value === value.trim() &&
+  !/\p{Cc}/u.test(value)
+    ? value
+    : undefined;
 const ages = (value: string) =>
   GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
@@ -82,6 +92,7 @@ const dollars = (value: string) => {
 
 // URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
+  ["q", "q", titleQuery, false, false],
   ["price_min", "priceMinCents", dollars, false, true],
   ["price_max", "priceMaxCents", dollars, false, true],
   ["low", "historicalLow", yes, false, true],
@@ -145,6 +156,7 @@ const textArray = (values: readonly string[]) =>
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
   const { releasedFrom, releasedTo } = filters;
+  if (filters.q) where.push(sql`game.name ILIKE ${`%${escapeLikeTerm(filters.q)}%`}`);
   if (releasedFrom !== undefined)
     where.push(sql`game.release_date >= make_date(${releasedFrom}, 1, 1)`);
   if (releasedTo !== undefined)
