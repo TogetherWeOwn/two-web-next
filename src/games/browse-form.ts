@@ -1,4 +1,5 @@
 import {
+  GAMES_DECK_VERIFIED,
   GAMES_FILTER_AGES,
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
@@ -105,6 +106,7 @@ const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
   when: (v) => (v === "new" ? "Last 90 days" : "Upcoming"),
   preorder: () => "Pre-orders",
   platform: (v) => PLATFORM_LABELS.get(v) ?? v,
+  deck: () => "Steam Deck Verified",
 };
 
 /**
@@ -113,14 +115,18 @@ const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
  * overrode; if that cap sits below the remaining `price_min`, the minimum goes too, so the link
  * never leads to a 404.
  */
-function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
+function refinementRemovals(query: GamesQuery, deals: boolean, sort: string, deck: boolean) {
   return query.params.flatMap(([name = "", value = ""], index) => {
     const label = REFINEMENT_LABELS[name];
     if (!label) return [];
     const kept = query.params.filter((_, i) => i !== index);
     const next =
-      parseGamesQuery(new URLSearchParams(kept), deals) ??
-      parseGamesQuery(new URLSearchParams(kept.filter(([key]) => key !== PARTNER[name])), deals);
+      parseGamesQuery(new URLSearchParams(kept), deals, deck) ??
+      parseGamesQuery(
+        new URLSearchParams(kept.filter(([key]) => key !== PARTNER[name])),
+        deals,
+        deck,
+      );
     return next ? [{ label: label(value), href: gamesIndexHref(sort, 1, next) }] : [];
   });
 }
@@ -131,6 +137,7 @@ export function gamesFilterForm(
   sort: string,
   publishedThemes: readonly string[],
   subscriptionsOn: boolean,
+  deckAvailable = false,
 ) {
   const f = query.filters;
   const [theme = "", ...otherThemes] = f.tag ?? [];
@@ -163,6 +170,7 @@ export function gamesFilterForm(
     when: f.when ?? "",
     reviewMin: f.reviewBand === undefined ? "" : String(f.reviewBand),
     preorder: f.preorder === true,
+    deckVerified: deckAvailable ? f.deck === GAMES_DECK_VERIFIED : null,
     genre,
     genres: [...genres],
     otherGenres,
@@ -193,7 +201,7 @@ export function gamesFilterForm(
       : [],
     hidden: [] as [string, string][],
     active: query.params.length > 0,
-    removals: refinementRemovals(query, deals, sort),
+    removals: refinementRemovals(query, deals, sort, deckAvailable),
   };
 }
 
