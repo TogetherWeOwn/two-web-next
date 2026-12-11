@@ -117,7 +117,6 @@ const subjectOf = (row: {
     font: var(--text-small) / var(--leading-body) var(--font-ui);
   }
 
-  /* Anchor to this page's section without changing the shared HTML contract. */
   section :global {
     h1 {
       margin-block: 0 var(--space-3);
@@ -198,7 +197,6 @@ const subjectOf = (row: {
     }
 
     .admin-table td:first-child:not([colspan]) {
-      /* Wrap long IDs without letting this column shrink to individual digits. */
       min-inline-size: min(25vw, 18ch);
       max-inline-size: 25vw;
       overflow-wrap: break-word;

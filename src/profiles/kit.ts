@@ -37,22 +37,15 @@ export const KIT_PROFILE_LOGIN_LOCATION = "/auth/discord";
 
 export type KitProfileRequest = {
   session: KitRequestSession;
-  /** /profile passes the viewer's own id; /members/:user passes the param. */
   requestedId: string | null;
   joinResult: JoinResult | null;
-  /** Full load-event URL; optional only for legacy model callers. */
   url?: string;
 };
 
 export type KitProfileDeps = {
   store: ProfileStore | null;
   sessionSecret?: string;
-  /** Absent (or resolving null) hides the stats block; a read failure resolves
-   * to an unavailable marker the view renders, never a refusal of the page. */
   stats?: (memberId: string) => Promise<MemberStats | null>;
-  /** True only when the stats source owns its client and closes it on expiry,
-   * so an expired stats read leaves no query on the audited request client.
-   * Only then does a self read start stats beside the record. */
   overlapSelfStats?: boolean;
 };
 
@@ -68,8 +61,6 @@ export type KitProfileOutcome =
       isOwner: boolean;
       isModerator: boolean;
       joinResult: JoinResult | null;
-      /** Member's displayed game strings the viewer also plays, in list order;
-       * [] when none, including self reads. */
       sharedGames: string[];
     };
 
@@ -81,7 +72,6 @@ export function kitProfileDeps(env: Env) {
   };
   const statsFor = (memberId: string): Promise<MemberStats | null> =>
     memberStatsWithBudget(async (id, signal) => {
-      // Injected fixtures/clients are borrowed, never shut down by this request.
       const injected = (env as EnvWithAdminDb).ADMIN_DB;
       if (injected) return readMemberStats(injected, id, signal, undefined, readKitVoiceSeeding);
       // Bot-owned `web_v1` views live in the bot database, never the
@@ -90,15 +80,12 @@ export function kitProfileDeps(env: Env) {
       const url = botDatabaseUrl(env);
       if (!url) return null;
       signal.throwIfAborted();
-      // Also bound server-side execution if the connection disappears mid-query.
       const client = postgres(url, {
         ...databaseOptions,
         connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
       });
       return readOwnedMemberStats(drizzle(client), id, signal, undefined, readKitVoiceSeeding);
     }, memberId);
-  // Injected fixtures share the audited client, so an expired stats query can
-  // outlive the budget there; production stats own a bot-database client.
   const overlapSelfStats = !(env as EnvWithAdminDb).ADMIN_DB;
   return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET, overlapSelfStats };
 }
@@ -108,14 +95,10 @@ export async function resolveKitProfile(
   deps: KitProfileDeps,
 ): Promise<KitProfileOutcome> {
   const { session } = req;
-  // The bridge maps every store failure to unknown, never to a false logout:
-  // an outage is unavailable, not a bounce and never a rendered read.
   if (session.status === "unknown") return { kind: "unavailable" };
   // Guest (missing/tampered cookie, unknown row): the Hono intended-page
   // bounce. No store read, no declaration, no audit row.
   if (session.status !== "authenticated" || !session.session) {
-    // Legacy model callers have no request to remember. Real loads always
-    // supply both inputs; a rejected destination clears abandoned state.
     if (!req.url || !deps.sessionSecret)
       return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION };
     const url = new URL(req.url);
@@ -139,15 +122,8 @@ export async function resolveKitProfile(
   const { requestedId } = req;
   const store = deps.store;
   const startStats = (id: string) => settle(async () => (deps.stats ? deps.stats(id) : null));
-  // The stats read (bot database) is a keyed member read. On a self read its
-  // only subject is the viewer, whom the boundary drops from the audit, so it
-  // starts beside the record. Another member's stats wait for the record, so
-  // a missing member still declares only the empty read.
   const overlap = deps.overlapSelfStats === true && viewer.userId === requestedId;
   let stats = overlap ? startStats(requestedId) : undefined;
-  // The store declares the retrieved owner (or the empty read for a miss);
-  // a refusal propagates to the boundary, which replaces the contents, after
-  // every started read settles.
   const joined = viewer.userId !== requestedId ? store.findWithViewerGames : undefined;
   const record = await afterSettling(
     async () =>
@@ -159,18 +135,14 @@ export async function resolveKitProfile(
   const member = record?.member;
   if (!member) {
     await stats;
-    // Borrowed non-SQL stores declare retrieved keys, never the requested id.
     declareMemberResult([]);
     return { kind: "notFound" };
   }
   stats ??= startStats(member.id);
   const isOwner = viewer.userId === member.id;
-  // The SQL store returns the viewer's games with the member. Stores without
-  // the joined read can still look up the viewer while stats are in flight.
   const needsMatch = !isOwner && member.games.length > 0;
   const viewerRead =
     needsMatch && !joined ? await settle(() => store.find(viewer.userId)) : undefined;
-  // Both reads have settled here. A stats failure wins, as when stats ran first.
   const statsRead = await stats;
   if (!statsRead.ok) throw statsRead.error;
   if (viewerRead && !viewerRead.ok) throw viewerRead.error;
@@ -191,8 +163,6 @@ export async function resolveKitProfile(
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
-/** Starts a read now and never rejects, even on a synchronous throw, so a
- * later await sees its outcome. */
 function settle<T>(read: () => Promise<T>): Promise<Settled<T>> {
   return new Promise<T>((resolve) => resolve(read())).then(
     (value) => ({ ok: true, value }),
@@ -200,7 +170,6 @@ function settle<T>(read: () => Promise<T>): Promise<Settled<T>> {
   );
 }
 
-/** Rethrows a failed read only after the other started read has settled. */
 async function afterSettling<T>(read: () => Promise<T>, other?: Promise<unknown>): Promise<T> {
   try {
     return await read();

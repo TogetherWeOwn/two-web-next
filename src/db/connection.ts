@@ -48,15 +48,11 @@ export const databaseOptions = {
 // set_config, which override this value inside their transactions.
 export const PER_REQUEST_STATEMENT_TIMEOUT_MS = 5_000;
 
-/** The bound as one install statement, shared by every choke point. */
 export const PER_REQUEST_STATEMENT_TIMEOUT_LOCAL = `SET LOCAL statement_timeout = '${PER_REQUEST_STATEMENT_TIMEOUT_MS}ms'`;
 
 /** The slice of a reserved postgres.js connection one bound statement needs. */
 type BoundConnection = Pick<postgres.ReservedSql, "unsafe" | "batch" | "release">;
 
-// A plain SELECT is the only shape whose COMMIT reply may be pipelined: a
-// lost reply then loses nothing. The same conservative rule as
-// readStatement in src/db/member-reads.ts: a WITH can hide a write.
 const pipelinableRead = (text: string) => /^\s*select\b/i.test(text);
 
 /**
@@ -110,10 +106,7 @@ async function runReservedStatement<T>(
     if (open && !committing && (error as { index?: number }).index !== 2) {
       try {
         await connection.unsafe("rollback");
-      } catch {
-        // The original error is the outcome; a rollback on a dead connection
-        // must not replace it.
-      }
+      } catch {}
     }
     throw error;
   } finally {
@@ -128,7 +121,6 @@ type QueuedRead = {
   reject: (error: unknown) => void;
   fence: number;
   served: boolean;
-  /** Set once this read's own lease request was refused. */
   refused?: { error: unknown };
 };
 
@@ -176,9 +168,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
       if (open && at !== group.length + 1) {
         try {
           await connection.unsafe("rollback");
-        } catch {
-          // As in runReservedStatement: the original error is the outcome.
-        }
+        } catch {}
       }
       const [leader] = group;
       const culprit = (at !== undefined && group[at - 1]) || leader;
@@ -199,7 +189,6 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
     } else connection.release();
   };
   return {
-    /** Call before any other operation that takes this client's lease. */
     fence: () => {
       fence++;
     },

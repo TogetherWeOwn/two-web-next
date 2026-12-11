@@ -1,7 +1,3 @@
-// PATCH /members/:user and its form-override POST: the profile save. Split out
-// of src/profiles/routes.tsx. The body limit runs first, then the session
-// gate, then admission (throttle, owner only), then the save — an oversized
-// body 413s with zero throttle spend and no session/store read.
 import { requestBodyLimit } from "../body-limit";
 import { alertRequestError, exceptionClass } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
@@ -32,9 +28,6 @@ import { jsonRefusal } from "../json-refusal";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
 import { normalizeLeaderboardOptOut, validateProfile } from "./validation";
 
-// UpdateProfileRequest's fields plus the spam-trap pair. Anything else (user_id,
-// username, avatar, member…) refuses the whole write: no body key can name
-// another member or a roster column past the owner check.
 const WRITABLE_FIELDS = new Set([
   "bio",
   "games",
@@ -54,17 +47,8 @@ const isFormMediaType = (value: string | null | undefined): boolean => {
   return mt === "application/x-www-form-urlencoded" || mt === "multipart/form-data";
 };
 
-// Malformed-body warns share one bucket: a body-spraying prober emits at
-// most burst warns, then one shed per window, instead of one line per 400.
-// 415s (admission refusal before the body is read) and well-formed
-// validation 422s stay silent and spend nothing.
 const malformedLog = createRateLimitedWarn({ shedLine: "profile.write.shed" });
 
-// Round-trip the submitted draft into the editor controls: whichever games
-// representation was sent (games_text wins), the switch where the member left
-// it, garbage falling back to the stored choice. Shared by the 422 validation
-// re-render and the 503 classified-failure re-render so both keep the same
-// draft next to the saved baseline.
 const draftValues = (input: Record<string, unknown>, member: MemberView): ProfileFormValues => ({
   bio: typeof input.bio === "string" ? input.bio : "",
   games_text:
@@ -84,8 +68,6 @@ export function registerWriteRoutes(
   { storeFor, statsFor }: ProfileStores,
 ) {
   const admit = admitWrite(deps);
-  // Same gate the global middleware runs for reads, here explicitly after
-  // the limiter: the global gate skips writes so the cap decides first.
   const writeGate = memberGate(deps);
 
   const patch = async (c: Ctx, forced?: Record<string, unknown>) => {
@@ -113,8 +95,6 @@ export function registerWriteRoutes(
         return c.text("Unsupported Media Type", 415);
       }
     } catch (err) {
-      // Body-parse failure only: the refused content-type plus the exception
-      // class, never body bytes. The 400 shape is unchanged.
       const requestId = safeRequestId(c.get("requestId"));
       malformedLog.warn("profile.write.malformed_body", {
         exception: exceptionClass(err),
@@ -124,10 +104,6 @@ export function registerWriteRoutes(
       return badRequest(c);
     }
     if (typeof input !== "object" || input === null || Array.isArray(input)) {
-      // Well-formed non-object JSON refuses the same 400 as a parse failure:
-      // warn with the synthetic TypeError like the event leg, so a non-object
-      // spray shows up in warn-vs-400-volume triage instead of reading as
-      // not-malformed. The 400 shape is unchanged.
       const requestId = safeRequestId(c.get("requestId"));
       malformedLog.warn("profile.write.malformed_body", {
         exception: "TypeError",
@@ -136,9 +112,6 @@ export function registerWriteRoutes(
       });
       return badRequest(c);
     }
-    // `games` must be present (legacy `present|array`). Only a plain form
-    // submission treats absence as a blank list; JSON must say so with `games: []`,
-    // otherwise an omitted key would silently wipe the stored list.
     if (!isJson && input.games === undefined && input.games_text === undefined) input.games = [];
 
     const result = Object.keys(input).every((key) => WRITABLE_FIELDS.has(key))
@@ -162,9 +135,6 @@ export function registerWriteRoutes(
         />,
       );
     }
-    // Trap (TOG-8715/TOG-9361): only after validation, so errors surface first.
-    // A tripped trap skips the write and answers the byte-identical success
-    // shape: no oracle, nothing logged.
     const trapped = profileTrapTripped(input, Date.now());
     try {
       if (!trapped) await store.save(id, result.attrs);
@@ -178,13 +148,6 @@ export function registerWriteRoutes(
         exception: (err as Error)?.constructor?.name,
         request_id: safeRequestId(c.get("requestId")),
       });
-      // Classified store failure after admission, bounded parsing and
-      // validation already succeeded: keep the private no-store editor with
-      // the submitted draft, the saved baseline intact, and honest guidance.
-      // A cancelled write (57014, 55P03) may still have committed — uncertain,
-      // never "not saved". Any other transport outage definitely failed — safe
-      // to retry. Pre-admission 429/403/auth refusals never reach here, so no
-      // draft is echoed and no read is added on those paths.
       if (isDatabaseUnavailable(err)) {
         const uncertain = isDatabaseQueryCancellation(err);
         if (acceptsJson(c.req.header("accept"))) {
@@ -237,7 +200,6 @@ export function registerWriteRoutes(
   };
 
   app.patch("/members/:user", requestBodyLimit("form"), writeGate, admit, (c) => patch(c));
-  // Plain HTML forms cannot PATCH: the edit form posts `_method=PATCH`.
   app.post("/members/:user", requestBodyLimit("form"), writeGate, admit, async (c) => {
     if (isFormMediaType(c.req.header("content-type"))) {
       const body = await c.req.parseBody({ all: true }).catch(() => null);

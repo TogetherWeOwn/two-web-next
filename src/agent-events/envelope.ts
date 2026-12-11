@@ -1,10 +1,3 @@
-// One machine error vocabulary for the agent-event ingress: every denial
-// carries `code` (primary), `reason` (deprecated alias, kept byte-identical
-// for the J1 contract), a human `message`, a server-minted `request_id` and
-// a `next` naming one safe action. Strictly additive: no reason renamed,
-// no success body touched. See docs/machine-errors.md, the single source.
-
-/** The one safe next action per ingress reason. Static strings, so agents can match on them. */
 export const INGRESS_ERROR_NEXT: Record<string, string> = {
   event_not_found: "Check the event key and retry.",
   event_not_open: "Read the event and use a move it is open for.",
@@ -29,14 +22,8 @@ export const INGRESS_ERROR_NEXT: Record<string, string> = {
   wrong_guild: "Omit guild_id or match the grant guild.",
 };
 
-/** Fallback for a reason added without a mapped action: never an empty next. */
 export const INGRESS_FALLBACK_NEXT = "Fix the request and retry.";
 
-/**
- * One denial body for every ingress refusal: `code` mirrors `reason`, and
- * `extra` carries refusal-specific fields (retry_after, errors, event_key)
- * without changing the shared keys.
- */
 export function ingressDenial(
   reason: string,
   message: string,

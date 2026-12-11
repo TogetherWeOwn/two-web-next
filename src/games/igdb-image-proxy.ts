@@ -14,7 +14,6 @@ function imageError(status: 404 | 502) {
 function unavailableImage(suffix: string, status: 404 | 502) {
   const fallback = suffix.replace(/^\/t_cover_small(?:_2x)?\//, "/t_cover_big/");
   if (fallback === suffix) return imageError(status);
-  // A selected picture source does not fall back when its request fails.
   return new Response(null, {
     status: 307,
     headers: {
@@ -45,7 +44,6 @@ export async function serveIgdbImage(
     "X-Content-Type-Options": "nosniff",
   };
 
-  // Build the cache key and origin request without forwarding viewer headers.
   const key = new Request(`${url.origin}${url.pathname}`);
   const cacheStarted = performance.now();
   let cache: Pick<Cache, "match" | "put">;
@@ -68,7 +66,6 @@ export async function serveIgdbImage(
     duration_ms: durationSince(cacheStarted),
   };
   if (cached?.body && (!hit || method === "HEAD")) waitUntil(cached.body.cancel());
-  // The Cache API returns an immutable response. Kit adds per-request headers.
   if (hit) {
     recordIgdbImage(request, { cache: lookup });
     return new Response(method === "HEAD" ? null : cached.body, { headers });

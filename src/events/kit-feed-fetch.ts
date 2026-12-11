@@ -10,13 +10,6 @@ export type FeedRead =
   | { kind: "calendar" }
   | { kind: "event-calendar"; key: string };
 
-/**
- * Route-level candidate for an already matched feed read. The caller supplies
- * the decoded detail key (without .ics) and the dispatch request ID. Route
- * selection, ingress checks, logging and global headers belong to the caller.
- * Each shared handler runs its own events-read admission. The detail handler
- * resolves and may renew the session only after it finds a draft.
- */
 export async function fetchKitFeed(
   request: Request,
   env: Env,

@@ -139,12 +139,9 @@ export type PublishedPolicyTargetCheck =
       readonly next_action: string;
     };
 
-// Fixed remediation, never the caller's input echoed back: oversized or
-// hostile ids still serialize to a bounded failure without any network.
 const UNKNOWN_TARGET_NEXT_ACTION =
   "Unknown previous-policy version. Open /privacy and follow one of its listed previous published versions, or stay on the current policy.";
 
-/** Local lookup over the previous-published catalog: current, future and unverified ids are not historical targets. */
 export function checkPublishedPolicyTarget(id: string): PublishedPolicyTargetCheck {
   const target = PREVIOUS_PUBLISHED_POLICIES.find((entry) => entry.id === id);
   if (target !== undefined) return { ok: true, target };

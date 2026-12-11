@@ -1,4 +1,3 @@
-// Shared fail-closed eligibility for generated, loopback-only fixture Workers.
 export function fixtureOrigin(appUrl: string | undefined): string | undefined {
   try {
     const app = new URL(appUrl ?? "");
@@ -23,8 +22,6 @@ export function fixtureRequest(request: Request, appUrl: string | undefined): bo
   const origin = fixtureOrigin(appUrl);
   if (!origin) return false;
   const url = new URL(request.url);
-  // Neither Host nor forwarding headers supply the origin. A request to a
-  // deployed URL cannot opt in by presenting a local Host, cookie or query.
   return (
     url.origin === origin &&
     (!request.headers.has("host") || request.headers.get("host") === url.host)

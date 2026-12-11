@@ -1,6 +1,3 @@
-// Shared event-route middleware and serializers. Split out of
-// src/events/routes.tsx so each route group registers from its own module;
-// this file holds what at least two groups use. Re-exported from the barrel.
 import type { Context, Hono } from "hono";
 import type { Env, Session } from "../env";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
@@ -50,7 +47,6 @@ export function publicReadBudget(env: Env): number {
   return PUBLIC_EVENT_READS_PER_MINUTE;
 }
 
-/** One client budget across public pages and feeds, before event or session reads. */
 export function checkPublicReadBudget(request: Request, env: Env) {
   return checkRequestThrottle(request, env, PUBLIC_READ_BUCKET, publicReadBudget(env));
 }
@@ -79,11 +75,6 @@ export async function fetchPublicReadGuard(
   return request.method === "HEAD" ? new Response(null, refused) : refused;
 }
 
-/**
- * True only when the caller explicitly lists application/json with q>0 (same
- * quality grammar as jsonSession below): absent, wildcard, feed-native and
- * q=0-excluded callers stay on the plaintext feed contract.
- */
 function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
@@ -103,12 +94,6 @@ function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
     });
 }
 
-/**
- * Feed 503s stay plaintext for feed-native callers but answer the structured
- * error envelope for explicit `Accept: application/json` callers — no-store
- * either way, with Vary: Accept merged since the representation negotiates.
- * Throttled feeds (429) keep their plaintext refusal on every Accept.
- */
 export function unavailableFeed(
   c: Pick<EventReadWire, "req" | "res" | "header" | "requestId" | "json" | "text">,
   message: string,
@@ -147,10 +132,6 @@ export const eventsUnavailable = (c: Ctx, retryAfter: number = OUTAGE_RETRY_AFTE
     clampOutageRetryAfter(retryAfter),
   );
 
-/**
- * Inline no-database refusal for the JSON-only event legs: the exact legacy
- * `{error: "db_unavailable"}` bytes plus the outage Retry-After header.
- */
 export function dbUnavailableJson(c: Pick<EventReadWire, "json">): Response {
   return c.json({ error: "db_unavailable" }, 503, {
     "Retry-After": String(OUTAGE_RETRY_AFTER_SECONDS),
@@ -158,11 +139,6 @@ export function dbUnavailableJson(c: Pick<EventReadWire, "json">): Response {
 }
 
 export function eventJson(e: PublicEvent) {
-  // Legacy EventResource order: event_key first, synced_to_discord
-  // last, never the autoincrement id. The wall readings sit beside the UTC
-  // instants so consumers render the host's wall time without re-resolving
-  // the zone; synced_to_discord derives from the mirror column so the raw
-  // discord_event_id never leaves the server.
   const wall = (d: Date) => `${wallDateIso(d, e.timezone)} ${wallTimeHm(d, e.timezone)}`;
   return {
     event_key: e.eventKey,
@@ -184,7 +160,6 @@ export function eventJson(e: PublicEvent) {
   };
 }
 
-/** Public collection projection; callers must filter to published rows in SQL first. */
 export function publicEventJson(e: PublicEvent): PublicEventDto {
   return {
     ...eventJson(e),
@@ -215,7 +190,6 @@ export async function jsonSession(
         Number(quality) > 0;
       return { type, accepted };
     });
-  // Any explicit JSON range keeps mixed clients on the JSON refusal path.
   if (
     ranges.some((range) => range.type === "text/html" && range.accepted) &&
     !ranges.some((range) => range.type === "application/json")
@@ -248,13 +222,6 @@ export async function body(
     const j = await c.req.json().catch(() => null);
     return j && typeof j === "object" ? (j as Record<string, unknown>) : {};
   }
-  // A malformed multipart body rejects the parse (Node: TypeError from
-  // Response.formData()): fail open to an empty body so the caller answers a
-  // 4xx (401/422) instead of throwing into the alerting 500 path. The JSON
-  // branch above already fails open to {}; the form branch must do the same,
-  // before and independent of the session check. Callers that must never turn
-  // a parse failure into an empty write (eventBody) opt into the throw and
-  // map it to a 422 themselves.
   const parsed = c.req.parseBody({ all: true });
   if (opts?.onMalformedForm === "throw") return (await parsed) as Record<string, unknown>;
   return (await parsed.catch(() => ({}))) as Record<string, unknown>;

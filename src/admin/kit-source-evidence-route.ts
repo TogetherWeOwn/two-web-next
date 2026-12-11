@@ -6,7 +6,6 @@ export const KIT_SOURCE_EVIDENCE_ROUTES = ["GET", ...SOURCE_EVIDENCE_REFUSED_MET
       method,
       path: "/admin/queue/source-evidence/:id",
       enabled: true,
-      // The verifier owns bearer admission and never reads a moderator session.
       reads: "public",
       dynamic: {
         id: "/admin/queue/source-evidence/[id]",

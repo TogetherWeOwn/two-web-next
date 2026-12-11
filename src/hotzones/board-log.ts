@@ -1,29 +1,14 @@
-// Anonymous hot-zone board-view logging.
-//
-// Mirrors src/events/search-log.ts into the shared board_view_logs table:
-// normalized_board_key (hotzones | hotzones/<signal>) + scope + season +
-// result_count + occurred_at. No user id, session, IP, or raw input by design.
-// Fail-open with write deadlines: a locked table degrades to an unrecorded
-// view, never a broken board.
-//
-// The daily model:prune pass prunes board_view_logs by occurred_at through
-// pgPruneStores().boardViews, using the same retention cutoffs as event searches.
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { boardViewLogs } from "../db/admin-schema";
 import { nonSensitiveRead } from "../member-reads";
 import { safeRequestId } from "../request-log";
 
-// Single source of truth lives in src/jobs/constants.ts; re-exported here so
-// existing imports keep working while the prune pass reads the same constant.
 export { BOARD_VIEW_LOG_RETENTION_DAYS } from "../jobs/constants";
 
-/** Write deadline: logging must never hold the response (a locked table would wait forever). */
 export const BOARD_LOG_WRITE_DEADLINE_MS = 500;
-/** DB-side cap, shorter than the response deadline, so a blocked INSERT is cancelled server-side. */
 export const BOARD_LOG_DB_TIMEOUT_MS = 400;
 
-/** Never throws, never waits past the deadline. Logs the error class only, plus the validated request_id so the line joins to `http.request`. */
 export async function recordBoardView(
   db: Db | null,
   opts: { boardKey: string; scope: string; season: string; resultCount: number },
@@ -75,11 +60,6 @@ export async function recordBoardView(
   }
 }
 
-/**
- * Age prune for anonymous board views (90-day retention, MassPrunable shape):
- * strictly older than the cutoff goes (`occurred_at < cutoff`), cutoff-exact
- * rows survive. Batched by PRUNE_DELETE_BATCH_SIZE via the caller's loop.
- */
 export async function pruneBoardViewsOlderThan(
   db: Pick<Db, "execute">,
   cutoff: Date,
@@ -124,14 +104,6 @@ export function queueBoardView(
   (locals as Record<string, unknown>)[BOARD_VIEW_LOCAL] = { db, entry, requestId };
 }
 
-/**
- * Post-release record: writes the queued anonymous board view only for a
- * released 200, consumes the queue either way (a refused response must not
- * leak its view into a later request sharing the locals object), and never
- * throws — the board is already served, so a logging failure is dropped.
- * A queued request id rides along to the record call, where it validates
- * like any caller-supplied id; nothing queued means nothing carried.
- */
 export async function recordQueuedBoardView(
   locals: unknown,
   status: number,

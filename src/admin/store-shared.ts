@@ -1,9 +1,3 @@
-// Shared admin-store helpers (W11). Imported by both `./store` (event
-// writes, access log) and `./store-featured` (featured CRUD) so the two
-// leaves share one audit shape with no import cycle. `Actor` and
-// `NotFoundError` are re-exported through `./store`, so existing importers
-// keep working untouched; `dirty`/`audit` stay module-private as before.
-
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { activityLog } from "../db/admin-schema";
@@ -12,10 +6,6 @@ export type Actor = { id: string; username: string };
 
 const MODERATOR_WRITE_DB_TIMEOUT_MS = 2000;
 
-// Same transaction-local convention as recordAccess. Install before any lock or
-// write, keeping dependent child, waitlist and audit statements bounded too.
-// This is a per-statement bound, not a whole-series/request deadline. Await the
-// surrounding transaction (including rollback) before returning an HTTP refusal.
 export async function boundModeratorWrite(tx: Pick<Db, "execute">): Promise<void> {
   await tx.execute(
     sql`select set_config('lock_timeout', ${`${MODERATOR_WRITE_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${MODERATOR_WRITE_DB_TIMEOUT_MS}ms`}, true)`,
@@ -53,7 +43,6 @@ export function dirty<T extends Record<string, unknown>>(
   for (const [k, v] of Object.entries(after)) {
     if (AUDIT_EXCLUDE.has(k)) continue;
     const b = before[k];
-    // JSON represents an unrenderable stored date as null, including on repair.
     const norm = (x: unknown) => (x instanceof Date ? x.toJSON() : (x ?? null));
     if (JSON.stringify(norm(b)) !== JSON.stringify(norm(v)))
       out[k] = { before: norm(b), after: norm(v) };

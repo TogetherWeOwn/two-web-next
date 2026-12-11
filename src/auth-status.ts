@@ -13,7 +13,6 @@ const OPTIONS = {
 };
 type Ctx = Context<any>;
 
-/** This signed hash can probe liveness only. It is never accepted as a login token. */
 export async function enableAuthStatus(
   c: Ctx,
   store: SessionStore,
@@ -23,10 +22,6 @@ export async function enableAuthStatus(
   (await prepareAuthStatus(c, store, tokenHash, knownKey))?.();
 }
 
-/**
- * Signs the probe cookie up front and returns a synchronous attach step, for
- * callers that only learn after the handler whether they rendered a document.
- */
 export async function prepareAuthStatus(
   c: Ctx,
   store: SessionStore,
@@ -75,7 +70,6 @@ export async function authStatusScript(c: Ctx, next: Next): Promise<void> {
   )
     return;
   const html = await c.res.clone().text();
-  // Fragments have no document and must never start a second sync controller.
   c.res = new Response(
     html.includes("</body>")
       ? html.replace(

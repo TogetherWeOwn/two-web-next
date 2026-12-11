@@ -45,7 +45,6 @@ let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: Recov
 </EmberShell>
 
 <style>
-  /* The gradient and its hover come from the shared Ember palette rule. */
   .recovery-actions .recovery-retry { color: var(--two-color-text-on-accent); }
 
   .recovery-invite {

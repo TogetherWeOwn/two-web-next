@@ -20,7 +20,6 @@ export const ALERT_RUN_BUDGET_MS = 10 * 60_000;
 const DISCORD_API = "https://discord.com/api/v10";
 const snowflake = /^[0-9]{1,20}$/;
 
-/** Off unless the alert flag is on and stop links can be made; runs on the first 10-minute cron of each UTC hour. */
 type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
   Pick<Env, "DISCORD_BOT_TOKEN" | "DISCORD_GUILD_ID" | "ALERT_STOP_SECRET">;
 const firstCronOfHour = (scheduledTime: number) => new Date(scheduledTime).getUTCMinutes() < 10;
@@ -32,15 +31,9 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   alertStopConfigured(env.ALERT_STOP_SECRET) &&
   firstCronOfHour(scheduledTime);
 
-/**
- * sent, or refused (50007): the alert is used. unknown (no response or a 5xx,
- * may have arrived): used, and the run stops. skip (about this recipient only):
- * kept, the run goes on. retry (any shared failure): kept, the run stops.
- */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
 export type DmSend = (content: () => Promise<string | null>) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
-/** Each request inside `deliver`'s transaction (membership, then message) is bounded tighter. */
 const SEND_TIMEOUT_MS = 3_000;
 
 type DiscordStep = "open_channel" | "check_membership" | "send_message";
@@ -61,7 +54,7 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "manual",
-        signal: AbortSignal.timeout(ms), // also bounds reading the body
+        signal: AbortSignal.timeout(ms),
       });
     } catch {
       // Fetch errors can include the full Discord URL.
@@ -86,7 +79,7 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
   const failed = async (res: Response): Promise<DmOutcome> => {
     const code = [400, 403, 404].includes(res.status) ? (await json(res))?.code : null;
     if (code === 50007) return "refused";
-    return code === 50278 || code === 10013 ? "skip" : "retry"; // no mutual guild, Unknown User
+    return code === 50278 || code === 10013 ? "skip" : "retry";
   };
   return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
     if (!snowflake.test(memberId)) return "skip";
@@ -106,12 +99,9 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
       );
       if (!member) return "retry";
       if (member.status !== 200)
-        // Only Unknown Member (10007) proves the member left; any other answer is shared.
         return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
       const text = await content();
       if (text === null) return "skip";
-      // SUPPRESS_EMBEDS (1 << 2): no link previews. A scanner may still fetch
-      // the stop link, so its GET stays read-only.
       const message = { content: text, allowed_mentions: { parse: [] }, flags: 4 };
       const sent = await call("send_message", `/channels/${id}/messages`, SEND_TIMEOUT_MS, message);
       if (!sent || sent.status >= 500) return "unknown";
@@ -128,7 +118,6 @@ type Deps = {
 } & (
   | {
       dm: (memberId: string) => Promise<"skip" | "retry" | DmSend>;
-      /** The member's stop link; made before their alerts are locked. */
       stopUrl: (memberId: string) => Promise<string>;
     }
   | {
@@ -139,7 +128,6 @@ type Deps = {
     }
 );
 
-/** One pass. Never throws; logs counts only, never members, games or prices. */
 export async function deliverPriceAlerts(deps: Deps) {
   const { store, gda, now, clock = Date.now } = deps;
   const channel = "email" in deps ? "email" : "discord";
@@ -169,7 +157,6 @@ export async function deliverPriceAlerts(deps: Deps) {
     if (quotes.length === 0 || clock() - now > ALERT_RUN_BUDGET_MS) return tally;
     const members = await store.dueMembers(quotes, ALERT_MEMBERS_PER_RUN);
     for (const memberId of members) {
-      // Leave room for the slowest delivery path and the commit.
       if (clock() - now > ALERT_RUN_BUDGET_MS - 3 * DISCORD_TIMEOUT_MS) break;
       tally.members++;
       const send = "dm" in deps ? await deps.dm(memberId).catch(() => "retry" as const) : null;
@@ -190,7 +177,6 @@ export async function deliverPriceAlerts(deps: Deps) {
           return outcome === "sent" || outcome === "unknown" ? shown : null;
         }
         if (!send) return null;
-        // Built after the membership check, from the alerts still set as read.
         let message = null as ReturnType<typeof alertMessage>;
         outcome = await send(
           async () => (message = alertMessage(await current(), stop))?.content ?? null,
@@ -200,7 +186,6 @@ export async function deliverPriceAlerts(deps: Deps) {
       });
       if (!outcome) continue;
       tally.fired += fired ?? 0;
-      // After a shared failure or a possibly delivered 5xx, leave the rest for the next run.
       if (outcome === "retry" || outcome === "unknown") break;
     }
   } catch {
@@ -214,7 +199,6 @@ export async function deliverPriceAlerts(deps: Deps) {
   return tally;
 }
 
-/** The scheduled handler's hourly pass: nothing runs unless delivery is due and GDA is configured. */
 export async function hourlyPriceAlerts(
   env: DeliveryEnv &
     Parameters<typeof gdaClient>[0] &

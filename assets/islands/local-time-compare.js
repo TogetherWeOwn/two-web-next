@@ -1,7 +1,3 @@
-// Both twins compare only the already-rendered saved zone. An accepted owner
-// save advances that zone and discards an obsolete result, without recomputing
-// or announcing another comparison until explicit activation. No live draft,
-// fetch, storage, geolocation, timer, focus move, or profile write.
 (() => {
   const mount = document.querySelector("[data-local-time-compare]");
   if (!mount) return;
@@ -59,7 +55,6 @@
   }
   refresh();
   button.addEventListener("click", () => {
-    // Re-read the saved zone at activation, and use one instant for all rows.
     const parts = formats();
     if (!parts) {
       status()?.remove();
@@ -90,7 +85,6 @@
       existing.replaceChildren(...children);
       return;
     }
-    // Fill before inserting so the first announcement carries the full result.
     const created = document.createElement("p");
     created.setAttribute("role", "status");
     created.replaceChildren(...children);

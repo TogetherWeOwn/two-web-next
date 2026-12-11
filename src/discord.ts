@@ -11,7 +11,6 @@ export function isDiscordId(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/.test(value);
 }
 
-// identify: who they are. guilds.join: lets our bot add them to the TWO server in one click.
 export const SCOPES = ["identify", "guilds.join"] as const;
 
 export type DiscordUser = {
@@ -34,10 +33,6 @@ export const DISCORD_USERNAME_MAX_LENGTH = 128;
 export const DISCORD_DISPLAY_NAME_MAX_LENGTH = 128;
 export const DISCORD_AVATAR_MAX_LENGTH = 512;
 
-// Positive ASCII-decimal snowflake admission: 1-20 digits, first digit 1-9.
-// No multiline flag; the raw provider value is tested as-is (no coerce,
-// trim, truncate or substitute), so hostile ids fail into the existing
-// provider_reject path before any guild/member/role egress or write.
 const DISCORD_USER_ID_RE = /^[1-9][0-9]{0,19}$/;
 
 export function authorizeUrl(clientId: string, redirectUri: string, state: string): string {
@@ -64,13 +59,12 @@ export function authorizeUrl(clientId: string, redirectUri: string, state: strin
 // 400 + invalid_grant means "try again right now" (legacy JoinCallbackFailureTest).
 // ---------------------------------------------------------------------------
 
-/** Machine-readable failure class. Logged by name; never with a message. */
 export type DiscordFailureKind =
-  | "expired_grant" // 400 + `error: invalid_grant` — the approval was spent, replayed or timed out
-  | "provider_reject" // any other 4xx (invalid_client, unparseable body, missing token field, ...)
-  | "rate_limited" // 429
-  | "provider_outage" // 5xx — the status governs even when the body says invalid_grant
-  | "transport_failure"; // fetch itself threw (DNS, timeout, connection reset)
+  | "expired_grant"
+  | "provider_reject"
+  | "rate_limited"
+  | "provider_outage"
+  | "transport_failure";
 
 export class DiscordError extends Error {
   readonly providerCode: string | null;
@@ -84,17 +78,11 @@ export class DiscordError extends Error {
   ) {
     super(`discord ${step} failed with HTTP ${status}`);
     this.providerCode = providerCode;
-    // Bounded integer delta-seconds from a 429's `retry-after` header, for
-    // callers that surface provider backoff (join recovery). Undefined unless
-    // a usable 429 backoff was present: never a body value, never raw text.
     this.retryAfter = retryAfter;
     this.name = "DiscordError";
   }
 }
 
-// The only provider codes that change what the member is told. The whitelist
-// keeps a hostile or creative body from shaping our UX; anything else degrades
-// to provider_reject (generic failure copy).
 const PROVIDER_CODES = new Set([
   "invalid_grant",
   "invalid_client",
@@ -109,7 +97,7 @@ const PROVIDER_CODES = new Set([
  * `error_description` field is never read — it echoes member-supplied input.
  */
 function providerCodeOf(status: number, body: string): string | null {
-  if (status >= 500 || status === 429) return null; // status governs; the body is not consulted
+  if (status >= 500 || status === 429) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -128,7 +116,6 @@ function kindOf(status: number, providerCode: string | null): DiscordFailureKind
   return "provider_reject";
 }
 
-/** The error body, read defensively: text only, capped, never throws. */
 async function errorBodyOf(res: Response): Promise<string> {
   try {
     return (await res.text()).slice(0, 2048);
@@ -137,13 +124,6 @@ async function errorBodyOf(res: Response): Promise<string> {
   }
 }
 
-/**
- * Bounded `retry-after` seconds from a 429 response, for callers that surface
- * provider backoff as a `Retry-After` header. Thin `Response` adapter over
- * the one shared parser in `src/jobs/retry-delay.ts` — the same mapping the
- * events reader and the bot transport use. Anything unusable yields undefined
- * so the caller falls back to today's headerless response.
- */
 function providerRetryAfterSeconds(res: Response): number | undefined {
   return parseRetryAfterSeconds(res.headers.get("retry-after"));
 }
@@ -151,13 +131,10 @@ function providerRetryAfterSeconds(res: Response): number | undefined {
 function classified(step: string, res: Response, body: string): DiscordError {
   const providerCode = providerCodeOf(res.status, body);
   const kind = kindOf(res.status, providerCode);
-  // Only 429 backoff flows through: any other status keeps today's headerless
-  // response even when the provider sent a `retry-after` header.
   const retryAfter = kind === "rate_limited" ? providerRetryAfterSeconds(res) : undefined;
   return new DiscordError(step, res.status, kind, providerCode, retryAfter);
 }
 
-/** Wrap a transport throw the same way: bounded class, no raw message. */
 function transportFailure(step: string): DiscordError {
   return new DiscordError(step, 0, "transport_failure");
 }
@@ -232,8 +209,6 @@ export async function fetchUser(accessToken: string): Promise<DiscordUser> {
     throw transportFailure("fetch_user");
   }
   if (!res.ok) throw classified("fetch_user", res, await errorBodyOf(res));
-  // A successful status does not guarantee a usable identity. Keep parse/read
-  // failures and malformed fields inside the callbacks' bounded recovery path.
   const body: unknown = await res.json().catch(() => null);
   const user = body as Partial<DiscordUser> | null;
   if (
@@ -279,22 +254,6 @@ export type JoinResult =
   | "transport_failure"
   | "failed";
 
-// PUT /guilds/{guild}/members/{user}: 201 = added, 204 = already a member.
-// Failures are classified by status alone so callers can distinguish them
-// without reading the provider body: 429 = rate_limited, 403 = forbidden
-// (Missing Access / Missing Permissions class), 5xx = provider_outage, a
-// transport throw = transport_failure, anything else = failed. The body is
-// never read and never logged here, so no token or body byte can leak through
-// the return value; every value is a fixed string. A transport throw is
-// "transport_failure" too: the caller degrades to the invite link either way.
-//
-// A 429 may carry a bounded `retryAfter` (delta-seconds from the response's
-// `retry-after` header, same admission as DiscordError.retryAfter): present
-// only when the header is usable (trimmed digits with an optional fraction,
-// rounded up, minimum 1, capped at 86400). Absent, malformed, body-only or
-// non-429 values yield no backoff. The plain `addGuildMember` wrapper keeps
-// the historical string-only contract; callers that surface provider backoff
-// use the detailed form.
 export type GuildMemberAdd = {
   result: JoinResult;
   retryAfter?: number;
@@ -310,9 +269,6 @@ export async function addGuildMemberDetailed(
   // header/body construction or fetch, so zero Discord requests means no
   // Authorization is ever emitted for it.
   if (!isDiscordId(guildId) || !isDiscordId(userId)) return { result: "failed" };
-  // Fail closed on an unconfigured bot token (TOG-12687): a blank token must
-  // emit zero bot-credentialed calls, so the callers degrade to the invite
-  // fallback instead of sending `Bot ` with nothing after it.
   if (!botToken || botToken.trim().length === 0) return { result: "failed" };
   let res: Response;
   try {

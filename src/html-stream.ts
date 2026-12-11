@@ -13,26 +13,16 @@
 // text routes already compress on the wire, and a pre-encoded response (any
 // future passthrough asset) must never be wrapped into double compression.
 
-/** True when the edge should treat this response body as transformable HTML. */
 function needsStreamedBody(response: Response): boolean {
   if (!(response.headers.get("content-type") ?? "").includes("text/html")) return false;
   if (response.headers.get("content-encoding")) return false;
   if (!response.body) return false;
-  // An already-consumed or reader-locked body cannot be piped into the wrap;
-  // serve it as-is rather than throw on the dispatch path.
   if (response.bodyUsed || response.body.locked) return false;
   // WebSocket upgrade responses own their frame stream; never wrap them.
   if ((response as { webSocket?: unknown }).webSocket) return false;
   return true;
 }
 
-/**
- * Re-wrap an HTML response so its body streams at unknown length. Status,
- * statusText, every header (except the stale Content-Length) and the
- * streaming body are preserved; encodeBody stays the automatic default so a
- * streamed body is never marked manual. Non-HTML and already-encoded
- * responses return the same object untouched.
- */
 export function withStreamedBody(response: Response): Response {
   if (!needsStreamedBody(response)) return response;
   const headers = new Headers(response.headers);

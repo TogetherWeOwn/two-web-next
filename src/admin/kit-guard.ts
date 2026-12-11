@@ -20,7 +20,6 @@ export type KitAdminGuardDecision =
   | { kind: "forbidden" }
   | { kind: "unavailable" };
 
-/** Only the bridged session fields the decision reads. */
 export type KitAdminGuardLocals = {
   status: KitLocals["status"] | undefined;
   session: KitLocals["session"] | null | undefined;

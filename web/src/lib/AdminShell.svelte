@@ -1,9 +1,6 @@
 <script module lang="ts">
 export const adminRouteIdContext = Symbol("admin route ID");
 
-// Both admin error boundaries render this shell. Keep their retry-link
-// helper here so they ship in the same chunk. Only GET pages owned by these
-// boundaries are valid destinations. Unusable state falls back to fixed links.
 export function adminReadRetryHref(
   url: unknown,
   boundary: "admin" | "join-attempts",
@@ -23,10 +20,8 @@ export function adminReadRetryHref(
       return null;
     const href = pathname + search;
     if ((search !== "" && !search.startsWith("?")) || /[\\\u0000- \u007f#]/.test(href)) return null;
-    // Preserve the encoded query (including duplicates), but never the fragment.
     return href;
   } catch {
-    // Even a malformed URL/getter must leave the error boundary recoverable.
     return null;
   }
 }

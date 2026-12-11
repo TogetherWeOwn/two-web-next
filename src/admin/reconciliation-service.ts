@@ -9,7 +9,6 @@ import {
 import { pgReconciliationReads } from "./reconciliation-reads";
 import { submitReconciliationResolution } from "./reconciliation-resolution";
 
-/** Bind the receipts to the admitted moderator. This service does not dispatch jobs. */
 export function reconciliationService(sql: ReturnType<typeof postgres>, actorId: string) {
   const reads = auditedReconciliationReads(
     pgReconciliationReads(sql),
@@ -24,7 +23,6 @@ export function reconciliationService(sql: ReturnType<typeof postgres>, actorId:
   };
 }
 
-/** Follow admin DB precedence; each operation installs its own transaction bounds. */
 export async function reconciliationServiceFor(env: EnvWithAdminDb, actorId: string) {
   const injected = env.ADMIN_DB;
   if (injected) return reconciliationService(injected.$client, actorId);

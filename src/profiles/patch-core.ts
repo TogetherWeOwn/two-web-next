@@ -26,7 +26,6 @@ export type ProfileMemberAdmission =
 
 type Deps = {
   admitMember: () => Promise<ProfileMemberAdmission>;
-  // Supply the existing 30/min verdict, including the caller's failure policy.
   throttle: (bucket: string) => Promise<Verdict>;
   storeFor: () => Promise<ProfileStore | null>;
 };
@@ -42,7 +41,6 @@ type SaveOutcome =
   | Extract<Outcome, { kind: "badRequest" | "invalid" | "saved" }>
   | { kind: "saveFailed"; error: unknown };
 
-/** Shared admission for JSON PATCH and the native form override. */
 export async function admitProfilePatch(
   subjectId: string,
   deps: Pick<Deps, "admitMember" | "throttle">,
@@ -57,8 +55,6 @@ export async function admitProfilePatch(
   return { kind: "owner", id: viewer.id } as const;
 }
 
-/** Validate and save once. The HTTP adapter supplies the admitted owner and
- * an existing profile, and handles parser diagnostics and save failures. */
 export async function saveProfilePatch(
   owner: string,
   body: unknown,
@@ -77,7 +73,6 @@ export async function saveProfilePatch(
   const result = validateProfile(input);
   if (!result.ok) return { kind: "invalid", fields: result.errors };
 
-  // Validate first, and keep the same success body whether the trap fired or not.
   if (!profileTrapTripped(input, Date.now())) {
     try {
       await store.save(owner, result.attrs);
@@ -88,7 +83,6 @@ export async function saveProfilePatch(
   return { kind: "saved", body: { saved: true, message: PROFILE_COPY.saved } };
 }
 
-/** JSON core for callers that supply their own admission and body reader. */
 export async function patchProfileJson(
   subjectId: string,
   readJson: () => Promise<unknown>,

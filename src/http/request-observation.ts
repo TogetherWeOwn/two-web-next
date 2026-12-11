@@ -111,8 +111,6 @@ export function observePastArchiveRead(request: Request, read: PastArchiveRead):
   if (active?.request === request) active.pastArchiveRead = read;
 }
 
-// Keep only known Worker bundle filenames and numeric source positions. Never
-// serialize exception messages, function names, causes, or arbitrary stack text.
 const WORKER_FRAME =
   /^\s+at (?:[^()]* \()?(?:[^\s()?#]*[/\\])?((?:_worker|worker|kit-adapter|index)\.js):([0-9]{1,8}):([0-9]{1,8})\)?$/gm;
 function workerStack(error: unknown): string[] {
@@ -168,7 +166,6 @@ function dealsPhaseMs(started: number | undefined): number | undefined {
   return Math.round(Math.min(elapsed, MAX_DEALS_PHASE_MS) * 100) / 100;
 }
 
-/** Project only timings and a fixed outcome into the current Deals request. */
 export async function observeDealsRead<T>(
   request: Request | undefined,
   readLocal: () => Promise<T>,

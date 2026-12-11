@@ -17,7 +17,6 @@ import {
 import { type CalRow, isTransient, rowZone } from "./pages-calendar-row";
 import type { PublicEvent } from "./reads";
 
-/** A failure fences its generation: only a newer persisted success sorts after it. */
 export function calendarDiscordReadMarker(epoch: number | null | undefined, failed: boolean) {
   return epoch == null ? (failed ? -1 : 0) : epoch * 2 + Number(failed);
 }
@@ -63,8 +62,6 @@ export function deriveCalendarScreenState({
   const searching = calendarSearching(state);
   const showPast = calendarShowingPast(state);
   const hasVisibleResults = upcoming.length > 0 || (showPast && past.length > 0);
-  // An empty list page with counted results isn't a search miss. If it is
-  // in range, the notice says it can't be shown, not why it has no cards.
   const emptyCountedPage = state.view === "list" && totalPages > 0 && upcoming.length === 0;
   const outOfRange = emptyCountedPage && state.page > totalPages;
   const pageUnreadable = emptyCountedPage && !outOfRange;
@@ -80,9 +77,6 @@ export function deriveCalendarScreenState({
     list.push(e);
     byDay.set(day, list);
   };
-  // Canonical upcoming rows occupy every host-zone day their finite interval
-  // touches, clipped to the grid before iteration; transients and past rows
-  // keep start-day-only plotting.
   const gridRange = calendarGridRange(state.month);
   for (const e of upcoming) {
     if (!isTransient(e) && gridRange) {
@@ -105,14 +99,9 @@ export function deriveCalendarScreenState({
     }
   }
   const weeks = monthGrid(state.month, wallDateIso(now, zone), byDay);
-  // Count occupied in-month days, including continuations and past start-days
-  // behind a closed drawer, but never days in the adjacent months.
   const monthHasInMonthRows =
     weeks.some((week) => week.some((day) => day.inMonth && day.events.length > 0)) ||
     past.some((e) => wallDateIso(e.startsAt, rowZone(e, zone)).startsWith(`${state.month}-`));
-  // The past read sorts UTC starts descending, so every retained start bounds
-  // omitted starts. Allow a full day for a host zone ahead of UTC; the grid's
-  // modal zone cannot bound the wall date of an unseen row.
   const monthStart = wallDayStart(`${state.month}-01`);
   const pastCouldBeMissingInMonth =
     pastMayBeTruncated && !past.some((e) => e.startsAt.getTime() + 86_400_000 < monthStart);

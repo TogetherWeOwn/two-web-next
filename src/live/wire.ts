@@ -2,7 +2,6 @@ import { z } from "zod";
 import { fitsUtf8ByteLimit } from "../http/length-limit";
 import { SNAPSHOT_BYTES, utcTimestamp } from "./transport";
 
-// Compact envelope with a 20-digit guild ID, 16-digit sequence and nanosecond UTC timestamp.
 const SNAPSHOT_ENVELOPE_BYTES = 121;
 export const liveId = z
   .string()
@@ -130,7 +129,6 @@ const delta = z.strictObject({
 });
 
 export type LiveDelta = z.infer<typeof delta>;
-/** Only call with size-bounded, authenticated bytes. Never return partial batches. */
 export function decodeLiveDelta(bytes: ArrayBuffer, guildId: string): LiveDelta | null {
   try {
     const json: unknown = JSON.parse(

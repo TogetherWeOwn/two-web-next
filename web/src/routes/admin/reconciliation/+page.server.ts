@@ -5,7 +5,6 @@ import { reconciliationServiceFor } from "../../../../../src/admin/reconciliatio
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ parent, locals, setHeaders }) => {
-  // Kit starts parent and page loads concurrently. Admit the moderator first.
   const { actor } = await parent();
   setHeaders({ "cache-control": "private, no-store" });
   const data = await readKitReconciliation(

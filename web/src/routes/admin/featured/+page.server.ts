@@ -32,7 +32,6 @@ function sortHeader(query: FeaturedListQuery, sort: FeaturedListQuery["sort"], l
 // The new/edit links and default create action keep the same paths in
 // either ownership mode.
 export const load: PageServerLoad = async ({ parent, setHeaders, url }) => {
-  // Layout and page loads can run concurrently; authorize before acquiring the database.
   await parent();
   const db = await dbFor({ env });
   // Match Hono's first value for repeated query keys.

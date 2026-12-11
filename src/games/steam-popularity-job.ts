@@ -103,7 +103,6 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
     if (!apps.length) return "no_due" as const;
     if (!(await takeSteamCalls(tx, apps.length))) {
-      // The refused upsert holds the budget row lock until this transaction ends.
       if (await steamBlockedSeconds(tx)) return "provider_backoff" as const;
       return "budget_denied" as const;
     }
@@ -139,7 +138,6 @@ async function pollApps<T extends number | { total: number; positive: number }>(
       progress.stop = "run_window";
       break;
     }
-    // Stop reserved calls under another job's block; a failed read counts as blocked.
     const blocked = await steamBlockedSeconds(sql).catch(() => {
       progress.stop = "block_check_failed";
       return 1;

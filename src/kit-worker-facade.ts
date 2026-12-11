@@ -1,12 +1,7 @@
-// Runtime for the installed Kit Worker response facade.
-// Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3
-// (web/scripts/install-worker-facade.mjs and src/kit-worker-response.ts).
 import { allowWebAnalytics, protectKitWorkerResponse } from "./kit-worker-response";
 
 export const KIT_WORKER_FACADE = Symbol.for("two-web-next.kit-worker-facade");
 
-// The installed facade and the hook are bundled separately. Share only
-// in-flight slots keyed by the original Request, never by its URL or headers.
 const honoDataKey = Symbol.for("two-web-next.kit-hono-data");
 type HonoDataSlot = { result?: { original: Response; placeholder: Response } };
 const scope = globalThis as typeof globalThis & {
@@ -101,7 +96,6 @@ export function createKitWorkerFacade<T extends object>(
       const [request, env] = args;
       if (!(request instanceof Request))
         throw new TypeError("kit worker facade: request must be a Request");
-      // Return machine-route responses without Kit or document response protection.
       const intercepted = intercept && (await intercept(request, env as Env));
       if (intercepted) return intercepted;
       const slot: HonoDataSlot = {};
@@ -114,7 +108,6 @@ export function createKitWorkerFacade<T extends object>(
         if (typeof appUrl !== "string")
           throw new TypeError("kit worker facade: env.APP_URL is required");
 
-        // A Kit error or asset response never matches the placeholder.
         if (slot.result?.placeholder === response) {
           return allowWebAnalytics(slot.result.original, new URL(request.url).hostname);
         }

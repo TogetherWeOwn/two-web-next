@@ -1,9 +1,5 @@
 import type { GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 
-// Parity labels between TWO web's catalog and the Game Data API, logged by the
-// read path in `gda-read.ts`. Games join on the IGDB id because the two slug
-// sets are independent. Labels name fields only, never upstream values.
-
 type LocalGame = {
   name: string;
   genres: string[];
@@ -28,7 +24,6 @@ export function steamAppId(href: string): string | null {
   return /^\/app\/([1-9][0-9]{0,9})(?:\/|$)/.exec(url.pathname)?.[1] ?? null;
 }
 
-/** Names of the fields that differ. */
 export function compareGame(local: LocalGame, remote: GdaGame): string[] {
   const meta = remote.display?.metadata;
   const release = meta?.first_release_date;
@@ -42,7 +37,6 @@ export function compareGame(local: LocalGame, remote: GdaGame): string[] {
   return pairs.filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b)).map(([f]) => f);
 }
 
-/** Names of the fields that differ. */
 export function compareSteamPrice(
   local: { currency: string; amount: number },
   remote: GdaSteamPrices,

@@ -1,6 +1,3 @@
-// Ports. The Rust bot's HTTP client and the events store land in later slices; the queue and cron
-// logic below is written against these so it tests without either.
-
 export type EventUpsert = {
   eventKey: string;
   name: string;
@@ -19,19 +16,15 @@ export type BotFailure = {
   status: number;
   requestId: string | null;
   message: string;
-  /** The bot's `retryable` flag is authoritative, never the HTTP status. */
   retryable: boolean;
   retryAfterSeconds: number | null;
 };
 export type BotSuccess<T> = { ok: true; requestId: string | null } & T;
 
-/** Could not ask (bot down): a wait, never a failure. */
 export class BotTransportError extends Error {}
-/** Missing secret / payload the bot would call malformed: terminal. */
 export class BotTerminalError extends Error {}
 export const SYNC_RETRY_PERSISTENCE_REASON =
   "sync retry result could not be persisted; request remains fenced";
-/** Known retry result could not be committed; the durable claim remains closed. */
 export class SyncRetryPersistenceError extends Error {
   readonly nextAttemptAt: Date | null;
   constructor(nextAttemptAt: Date | null, cause: unknown) {
@@ -61,18 +54,10 @@ export type SyncAttempt = {
   eventKey: string;
   revision: number;
   mirroredAt: Date;
-  /** `failed` is definitive refusal; `obsolete` was retired before any request. */
   state: "pending" | "succeeded" | "failed" | "obsolete";
   requestAttempts: number;
-  /** Null while a claim's result is unsettled, or after retirement/exhaustion. */
   nextAttemptAt: Date | null;
-  /** Start of the latest claim, used only to protect an active owner. */
   claimStartedAt?: Date | null;
-  /**
-   * Terminal-intent marker: the redacted definitive reason, recorded while
-   * state stays pending so redelivery re-runs settlement without the bot
-   * flow. Null until a definitive outcome is noted; absent on older rows.
-   */
   terminalReason?: string | null;
   /**
    * Current `events.discord_event_id` at snapshot/claim time. Null means the
@@ -85,41 +70,21 @@ export type SyncAttempt = {
   | { action: "event.cancel"; payload: { eventKey: string } }
 );
 
-/**
- * One bounded page of the reconcile stale set: `keys` holds at most the
- * requested page size in ascending `event_key` order, and `deferred` counts
- * how many matched stale keys were left for later passes.
- */
 export type StaleEventKeysPage = { keys: string[]; deferred: number };
 
 export interface EventStore {
-  /** Opt-in claim observation for fixtures. Queue wiring leaves this off. */
   observeActiveClaims?: true;
-  /** Snapshot at first attempt, not dispatch. Retries return the persisted request. */
   prepareSync(
     eventKey: string,
     idempotencyKey: string,
     mirroredAt: Date,
   ): Promise<SyncAttempt | { waiting: true } | null>;
-  /**
-   * Atomically settle the attempt and acknowledge only its revision/RSVP cutoff.
-   * Null keeps the stored `discord_event_id` (never-mirrored local completion):
-   * the revision still advances and RSVPs stamp to the attempt's mirrored_at.
-   */
   completeSync(attempt: SyncAttempt, discordEventId: string | null): Promise<void>;
-  /** Fence a due request until its result commits, or retire an obsolete snapshot. */
   claimSync(attempt: SyncAttempt, now: Date): Promise<SyncAttempt | null>;
   deferSync(attempt: SyncAttempt, nextAttemptAt: Date | null): Promise<void>;
-  /** Settle only a definitive refusal. */
   failSync(idempotencyKey: string): Promise<void>;
-  /**
-   * Record terminal intent for a definitive refusal without settling it:
-   * first-writer-wins marker while the attempt stays pending. Optional so
-   * older doubles keep compiling; the consumer skips noting when absent.
-   */
   noteTerminalIntent?(idempotencyKey: string, reason: string): Promise<void>;
   needsSync(eventKey: string): Promise<boolean>;
-  /** Recovery preserves request identity, eligibility and attempts across carriers. */
   pendingSync(eventKey: string): Promise<SyncAttempt | null>;
   /**
    * True when the current `sync_revision` carries a `failed` (definitive
@@ -129,29 +94,8 @@ export interface EventStore {
    * never reached Discord is forbidden (docs/runbook.md).
    */
   hasFailedSync?(eventKey: string): Promise<boolean>;
-  /** Published events past ends_at -> past. Returns rows changed. */
   closeFinished(now: Date): Promise<number>;
-  /** Top up every live series (draft/published parent). Returns rows created; idempotent. */
   materializeSeries(): Promise<number>;
-  /**
-   * Initiating-eligible dirty revisions and attempted pending recovery
-   * candidates. A dirty revision parked behind a permanently undispatchable
-   * pending request (retry budget spent, or a null deadline that never becomes
-   * due) is not stale: the reconcile loop always skips it, so it must not
-   * consume page slots ahead of dispatchable keys. Not-yet-due retries stay
-   * stale when `dueBefore` is omitted; the loop then owns the exact due check.
-   * A supplied `dueBefore` applies that boundary in the selection, before
-   * `ORDER BY` / `LIMIT`, using only that instant: recovery requires
-   * `next_attempt_at <= dueBefore`, and any pending request still sleeping
-   * then also blocks the dirty branch. With a cutoff, `deferred` counts only
-   * due-eligible matches that were not returned. Called with a positive limit,
-   * resolves one deterministic page: at most `limit` keys in ascending
-   * `event_key` order plus how many matched keys were NOT returned (`deferred`
-   * is 0 exactly when the page drained the backlog). Called without a limit,
-   * resolves every stale key as an ascending ordered array (legacy shape
-   * retained for existing single-key-era callers). Deferred keys stay stale
-   * for the next pass: nothing marks, skips or reorders them.
-   */
   staleEventKeys(limit?: number, dueBefore?: Date): Promise<string[] | StaleEventKeysPage>;
 }
 
@@ -166,24 +110,20 @@ export interface EventStore {
  */
 export type TxClient = (strings: TemplateStringsArray, ...values: any[]) => Promise<any>;
 
-/** Run a whole drain on one isolated client; a rejection rolls back all its batches. */
 export interface PruneIsolation {
   isolate?<T>(work: (prune: (at: Date) => Promise<number>) => Promise<T>): Promise<T>;
 }
 
-/** One age-pruned table (Laravel MassPrunable): mass delete older than cutoff, returns rows removed. */
 export interface AgePrunedTable extends PruneIsolation {
   pruneOlderThan(cutoff: Date): Promise<number>;
 }
 
-/** web_sessions expiry sweep: delete rows reads can no longer see (expires_at <= now). */
 export interface SessionSweeper extends PruneIsolation {
   sweepExpired(now: Date): Promise<number>;
 }
 
 export type ReviewPruneTable = "hiddenReviews" | "undecidedReviewReports" | "reviewDecisions";
 
-/** Tables owned by the daily model:prune pass (audit logs, legacy prunes, web_sessions GC, and job_unique_locks expiry sweep). */
 export interface PruneStores {
   agentEventAudits: AgePrunedTable;
   accessLog: AgePrunedTable;
@@ -192,27 +132,20 @@ export interface PruneStores {
   searchLog: AgePrunedTable;
   boardViews: AgePrunedTable;
   sessions: SessionSweeper;
-  // Optional so stores built before the lock sweep (older stubs) still run:
-  // pruneModelTables drains nothing for a missing sweeper instead of throwing.
-  // Production always passes pgPruneStores().jobUniqueLocks.
   jobUniqueLocks?: SessionSweeper;
   reviewRetention?: Record<ReviewPruneTable, AgePrunedTable>;
   memberGameLists?: AgePrunedTable;
   memberAlertEmails?: AgePrunedTable;
 }
 
-/** ShouldBeUnique: acquire returns an ownership token, or null while a holder's lock is live. */
 export interface UniqueLock {
   acquire(key: string, ttlSeconds: number): Promise<string | null>;
-  /** Compare-and-delete: an expired carrier cannot release a successor's lease. */
   release(key: string, leaseToken: string): Promise<void>;
 }
 
-/** Originating web request, not the bot response ID or a deduplication key. */
 type QueueCorrelation = { requestId?: string };
 
 export type QueueMessage = QueueCorrelation &
-  // Optional only for pre-fencing messages: those finish without releasing a lock (TTL recovers it).
   (
     | {
         kind: "sync-event";
@@ -235,19 +168,14 @@ export type QueueMessage = QueueCorrelation &
  * stall job processing (the /up probe reports `unknown` for the same outage).
  */
 export interface QueueLedger {
-  /** A message was accepted by the queue. `availableAt` includes the debounce delay. */
   enqueued(job: {
     jobId: string;
     kind: string;
     key: string | null;
     availableAt: Date;
   }): Promise<void>;
-  /** A consumer picked the message up. */
   reserved(jobId: string): Promise<void>;
-  /** The message went back to the queue (retry outcome or redelivery). */
   released(jobId: string, availableAt: Date): Promise<void>;
-  /** Terminal success: remove the row. */
   dequeued(jobId: string): Promise<void>;
-  /** Terminal failure: move the row into `queue_failed_jobs` (legacy `failed_jobs`). */
   failed(jobId: string, kind: string, key: string | null, reason: string): Promise<void>;
 }

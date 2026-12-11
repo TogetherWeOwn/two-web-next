@@ -9,7 +9,6 @@ export const AUTH_STATUS_HEADERS = {
   vary: "Cookie",
 } as const;
 
-/** A signed status hash probes its lineage only. Session admission stays separate. */
 export async function readAuthStatus(
   readCookie: (name: typeof AUTH_STATUS_COOKIE | typeof SESSION_COOKIE) => Promise<unknown>,
   storeFor: () => Promise<Pick<SessionStore, "isActive" | "get">>,
@@ -21,7 +20,6 @@ export async function readAuthStatus(
     if (typeof key === "string" && /^[a-f0-9]{64}$/.test(key)) {
       return { authenticated: await (await storeFor()).isActive(key), status: 200 };
     }
-    // Pre-rollout clients without a usable probe cookie get a read-only bearer lookup.
     return {
       authenticated: isValidSessionToken(token)
         ? !!(await (await storeFor()).get(await hashToken(token)))
@@ -29,7 +27,6 @@ export async function readAuthStatus(
       status: 200,
     };
   } catch (err) {
-    // Clients ignore this non-success response rather than marking the session signed out.
     console.warn("auth status store unavailable", {
       exception: exceptionClass(err),
       request_id: safeRequestId(requestId),

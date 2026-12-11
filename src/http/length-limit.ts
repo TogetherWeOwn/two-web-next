@@ -2,7 +2,6 @@ function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-/** Maxima are inclusive. Use this for already measured bytes, including stream totals. */
 export function exceedsByteLimit(bytes: number, maxBytes: number): boolean {
   return bytes > maxBytes;
 }

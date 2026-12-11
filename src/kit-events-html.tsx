@@ -59,8 +59,6 @@ export async function renderEventsHtml(
   );
   const body = await resolveCallback(element, HtmlEscapedCallbackPhase.Stringify, false, {});
   let html = String(body);
-  // Full successful calendar documents only: never the too-long 422 screen or
-  // an island fragment (no doctype/main). The notice leads the main landmark.
   if (restoredWrite && !data.queryTooLong && /^\s*<!doctype html>/i.test(html))
     html = html.replace(/<main\b[^>]*>/i, (open) => `${open}${RESTORED_WRITE_NOTICE}`);
   return {

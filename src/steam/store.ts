@@ -40,8 +40,6 @@ function liveRequest(memberId: string, stateHash: string, claimed: boolean) {
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-// Serialize starts, callback completion and unlink per member. In particular,
-// an unlink that wins this lock deletes any pending proof before it can link.
 function lockMember(tx: Tx, memberId: string) {
   return tx.select({ id: users.id }).from(users).where(eq(users.id, memberId)).for("no key update");
 }
@@ -80,7 +78,6 @@ async function claimSync(db: Db, memberId: string, token: string, daily: boolean
             AND (${budget.hour} < ${currentHour} OR (${budget.hour} = ${currentHour} AND ${budget.calls} < ${STEAM_CALLS_PER_UTC_HOUR}))`,
         })
         .returning({ id: budget.id });
-      // Roll back the per-member lease if the shared budget refuses the call.
       if (!permit) throw quotaExhausted;
       return { kind: "claimed", steamId: link.steamId } as const;
     });
@@ -99,7 +96,6 @@ export function steamStore(db: Db) {
             memberId: links.memberId,
             syncOptIn: links.syncOptIn,
             lastSyncedAt: links.lastSyncedAt,
-            // The member-read contract needs each joined table's owner key.
             profileUserId: profiles.userId,
             communitySnapshotsOptOut: profiles.communityGameSnapshotsOptOut,
           })
@@ -136,7 +132,6 @@ export function steamStore(db: Db) {
         .onConflictDoUpdate({ target: profiles.userId, set: preference });
     },
     async start(memberId: string, stateHash: string) {
-      // Clear a bounded batch before taking the member lock.
       const expired = db
         .select({ id: pending.memberId })
         .from(pending)
@@ -249,7 +244,6 @@ export function steamStore(db: Db) {
       )
         return false;
       return db.transaction(async (tx) => {
-        // Opt-out/unlink or a newer sync invalidates an in-flight response.
         const rows = await tx
           .update(links)
           .set({

@@ -12,15 +12,11 @@ export type DirectoryCandidate = {
   id: string;
   name: string;
   currentMember: boolean;
-  // A future source needs explicit directory eligibility. Profile-by-ID
-  // access and the leaderboard switch grant no directory eligibility.
   visibility: "listed" | "hidden";
 };
 
 export type DirectoryRow = Pick<DirectoryCandidate, "name"> & { profileHref: string };
 
-// An authorized adapter must apply membership and visibility before its
-// storage-side limit and enforce a storage-side deadline as well as abort.
 export type DirectorySource = (options: {
   viewerId: string;
   limit: number;
@@ -48,7 +44,6 @@ async function readDirectory(source: DirectorySource, viewerId: string) {
   }
 }
 
-/** Dormant member-only page boundary. Only the Kit session bridge supplies the viewer. */
 export async function memberDirectoryResponse({
   session,
   source,
@@ -88,7 +83,6 @@ export async function memberDirectoryResponse({
           refuseMemberRead();
         rows.push({ name, profileHref: `/members/${id}` });
       }
-      // Audit all fetched owners, including rows withheld from the view.
       declareMemberResult([...subjects]);
       return render(rows);
     },

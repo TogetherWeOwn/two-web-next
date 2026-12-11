@@ -1,5 +1,3 @@
-// A request owns its read receipts and its buffered response. A declaration
-// never authorizes subsequent queries, and a caught refusal remains a refusal.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -58,12 +56,10 @@ export function refuseMemberRead(): never {
   throw new MemberReadRefused();
 }
 
-/** Only one observed query can consume this permit, including nested reads. */
 export function keyedMemberRead<T>(read: () => PromiseLike<T>, signal?: AbortSignal): Promise<T> {
   return permittedRead(read, undefined, signal);
 }
 
-/** The DB adapter checks this classification; it is not a blanket exemption. */
 export function nonSensitiveRead<T>(
   classification: NonSensitiveRead,
   read: () => PromiseLike<T>,
@@ -91,7 +87,6 @@ async function permittedRead<T>(
   }
 }
 
-/** Once aborted, a late driver result cannot reach the owner projection or caller. */
 export function abortableQuery<T>(signal: AbortSignal, query: PromiseLike<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const aborted = () => reject(signal.reason);
@@ -110,7 +105,6 @@ export function abortableQuery<T>(signal: AbortSignal, query: PromiseLike<T>): P
   });
 }
 
-/** The DB adapter calls this BEFORE executing a statement, not at declaration. */
 export function memberQueryPermit(): ReadPermit | undefined {
   const capture = captures.getStore();
   if (!capture) return undefined;
@@ -123,19 +117,16 @@ export function memberReadActive(): boolean {
   return captures.getStore() !== undefined;
 }
 
-/** Non-SQL stores must declare the actual returned owners, including empty reads. */
 export function declareMemberResult(keys: unknown[]): void {
   const capture = captures.getStore();
   if (capture) captureMemberKeys(capture, keys);
 }
 
-/** Keys come from retrieved owner columns, never from a route parameter. */
 export function captureMemberKeys(capture: Capture, keys: unknown[]) {
   if (keys.some((key) => typeof key !== "string" || !/^\d{10,25}$/.test(key))) refuseMemberRead();
   for (const key of keys) capture.subjects.add(key as string);
 }
 
-/** HTML rendering finishes inside the boundary, never as a streamed response. */
 export async function bufferedMemberHtml(
   c: Context,
   body: string | Promise<string>,
@@ -155,7 +146,6 @@ export async function bufferedMemberHtml(
   return c.res;
 }
 
-/** Construct only known buffered bytes. Ordinary Response.body is a stream too. */
 export function bufferedMemberText(
   c: Context,
   body: string,
@@ -169,7 +159,6 @@ export function bufferedMemberText(
   return c.res;
 }
 
-/** JSON, like HTML/text, must be fully buffered before the audit boundary releases it. */
 export function bufferedMemberJson(
   c: Context,
   body: unknown,
@@ -186,13 +175,8 @@ export type ReadDeclaration = Omit<AccessDecl, "subjects"> & { viewer: string | 
 export type MemberRead = Omit<ReadDeclaration, "viewer">;
 export type MemberReadMeta = { method: string; route: string; requestId?: string };
 
-/** Renders the caller's sanitized outage envelope (branded HTML or negotiated JSON). */
 export type UnavailableResponse = (c: Context) => Response | Promise<Response>;
 
-// Refused contents never leave the boundary. A classified outage or a failed
-// audit write renders the caller's outage envelope; any other refusal stays
-// the plain contract refusal, so a programming error is never relabelled as
-// a database outage. Either way the reason is never in the body.
 async function refuse(c: Context, unavailable?: UnavailableResponse): Promise<void> {
   c.res = unavailable ? await unavailable(c) : c.text(READ_REFUSAL, 503);
   c.header("cache-control", "private, no-store");
@@ -200,17 +184,12 @@ async function refuse(c: Context, unavailable?: UnavailableResponse): Promise<vo
 
 type Release = { released: true } | { released: false; outage: boolean };
 
-// The one audit decision both renderers share. A read is released only when
-// every query was permitted and classified, nothing is still pending, the
-// declaration names a valid viewer, and any required audit row was written.
 async function releaseAfterAudit(
   capture: Capture,
   declared: ReadDeclaration | undefined,
   write: AccessSink,
   meta: MemberReadMeta,
 ): Promise<Release> {
-  // Anonymous event pages may return explicitly classified public data only.
-  // null is deliberate; missing/invalid viewers never authorize member data.
   if (
     !declared ||
     (declared.viewer === null
@@ -222,13 +201,6 @@ async function releaseAfterAudit(
   const subjects = [...capture.subjects].filter((key) => key !== declared!.viewer).sort();
   if (subjects.length === 0 && !declared!.auditWithoutSubjects) return { released: true };
   try {
-    // Bounded wait: a never-settling audit refuses with the sanitized
-    // 503/private-no-store outage response. The sink runs exactly once; a late
-    // success/rejection after the deadline is consumed by
-    // withAccessAuditDeadline and cannot alter the response, replay the write,
-    // or escape unhandled. This bounds liveness only: it does not cancel
-    // database work (a late INSERT may still commit server-side, see
-    // src/admin/store-access.ts), and audit failure still fails closed.
     const recorded = await withAccessAuditDeadline(
       captures.exit(() =>
         write({
@@ -246,12 +218,10 @@ async function releaseAfterAudit(
     return { released: true };
   } catch (error) {
     alertRequestError(error, meta);
-    // No SQL, parameters, route URL, subject keys or exception messages.
     console.error("Member read audit failed; refusing contents.", {
       exception: error instanceof Error ? error.constructor.name : "unknown",
       request_id: safeRequestId(meta.requestId),
     });
-    // The audit store is unavailable for this read: an outage, not a contract bug.
     return { released: false, outage: true };
   }
 }
@@ -284,8 +254,6 @@ export async function memberReadBoundary(
     if (c.error) capture.failed = true;
     const outage = isDatabaseUnavailable(thrown ?? c.error);
     const declared = typeof declaration === "function" ? declaration() : declaration;
-    // Classification is tied to this exact response. A later stream (declared
-    // or not) cannot borrow an earlier buffered response's approval.
     if (capture.response !== c.res) capture.failed = true;
     // Hono header() clones a finalized Response; classify before changing it.
     c.header("cache-control", "private, no-store");
@@ -294,7 +262,6 @@ export async function memberReadBoundary(
   });
 }
 
-/** A fully read copy this boundary owns: the only bytes a Kit render can release. */
 async function bufferedCopy(response: Response): Promise<Response> {
   const bytes = await response.arrayBuffer();
   return new Response(bytes.byteLength ? bytes : null, {
@@ -311,12 +278,6 @@ function refusedResponse(): Response {
   });
 }
 
-/**
- * Kit counterpart of memberReadBoundary. The whole render runs inside one
- * capture, and the response is read to completion inside it, so deferred and
- * streamed reads finish before the audit decision. Only that fully read copy
- * can leave, and only after its audit row is written.
- */
 export function memberReadResponse(
   meta: MemberReadMeta,
   declaration: ReadDeclaration | (() => ReadDeclaration | undefined),
@@ -347,9 +308,7 @@ export function memberReadResponse(
       if (afterRelease) {
         try {
           await captures.exit(() => afterRelease(buffered));
-        } catch {
-          // Fail-open by contract above: the released response still stands.
-        }
+        } catch {}
       }
       return buffered;
     }

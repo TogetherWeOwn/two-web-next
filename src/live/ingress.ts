@@ -86,7 +86,6 @@ export async function handleLiveIngress(
       body: verified.bytes,
       redirect: "manual",
     });
-    // Never surface object response bodies, headers, or exception details.
     void reply.body?.cancel().catch(() => {});
     return result(reply.status === 204 || reply.status === 409 ? reply.status : 503);
   } catch {

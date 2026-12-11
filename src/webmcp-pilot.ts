@@ -18,12 +18,6 @@ export function webmcpPilotEnabled(env: { WEBMCP_PILOT_ENABLED?: string }): bool
   return env.WEBMCP_PILOT_ENABLED === "true" || env.WEBMCP_PILOT_ENABLED === "1";
 }
 
-/**
- * Pilot pages mirror the four read-only tools: `/` (community snapshot),
- * `/events` incl. `/events/past` (event search), `/e/:key` (event detail),
- * `/join` (join handoff). Everything else — admin, auth, APIs, leaves —
- * carries no island.
- */
 export function isWebmcpPilotPath(path: string): boolean {
   return (
     path === "/" ||
@@ -34,7 +28,6 @@ export function isWebmcpPilotPath(path: string): boolean {
   );
 }
 
-/** Post-processing injector with the same document gate as the freeze banner. */
 export async function webmcpPilot(c: Ctx, next: Next): Promise<void> {
   await next();
   if (

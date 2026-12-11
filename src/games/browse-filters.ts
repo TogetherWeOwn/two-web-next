@@ -47,7 +47,6 @@ const int = (min: number, max: number) => (value: string) => {
   return n >= min && n <= max ? n : undefined;
 };
 const yes = (value: string) => (value === "1" ? true : undefined);
-// Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
 export function isGamesFilterLabel(value: unknown): value is string {
   return typeof value === "string" && value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value);
 }
@@ -56,7 +55,6 @@ const ages = (value: string) =>
   GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
 
-/** Reads HTML number-input syntax as exact USD cents within the $0–$1000 range. */
 export function parseGamesPriceInput(value: string): number | undefined {
   const match = /^(\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
   if (!match) return undefined;
@@ -65,7 +63,6 @@ export function parseGamesPriceInput(value: string): number | undefined {
   const digits = (whole + fraction).replace(/^0+/, "");
   if (!digits) return 0;
   const significant = digits.replace(/^(\d*[1-9])0*$/, "$1");
-  // Shift the decimal point in base ten so a fractional cent can never round into range.
   const zeros = Number(exponent) - fraction.length + (digits.length - significant.length) + 2;
   if (zeros < 0 || significant.length + zeros > 6) return undefined;
   const cents = Number(significant) * 10 ** zeros;
@@ -80,7 +77,6 @@ const dollars = (value: string) => {
   return value === formatGamesPrice(cents) ? cents : undefined;
 };
 
-// URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
   ["price_min", "priceMinCents", dollars, false, true],
   ["price_max", "priceMaxCents", dollars, false, true],
@@ -101,7 +97,6 @@ const PARAMS = [
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
 
-/** Parses preset and filter params; returns null for any value it cannot canonicalise. */
 export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQuery | null {
   const params: string[][] = [];
   const [preset, ...extra] = search.getAll("preset") as GamesPreset[];
@@ -130,7 +125,6 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   return { preset, filters, params };
 }
 
-// Minimum ages for the PEGI and ESRB labels IGDB returns; PEGI may also use bare ages.
 const RATING_AGES = sql.raw(`(VALUES ('PEGI','Three',3),('PEGI','Seven',7),('PEGI','Twelve',12),
   ('PEGI','Sixteen',16),('PEGI','Eighteen',18),('ESRB','EC',3),('ESRB','E',3),('ESRB','E10',10),
   ('ESRB','E10+',10),('ESRB','T',13),('ESRB','M',17),('ESRB','AO',18)) AS a(org, rating, age)`);
@@ -141,7 +135,6 @@ const textArray = (values: readonly string[]) =>
     sql`, `,
   )}]::text[]`;
 
-/** SQL predicates over the catalog game fields. */
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
   const { releasedFrom, releasedTo } = filters;
@@ -159,20 +152,17 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (filters.tag)
     where.push(sql`jsonb_exists_any(game.details->'themes', ${textArray(filters.tag)})`);
   if (filters.age !== undefined) {
-    // Every recognised PEGI or ESRB label must fit; unrated games never match.
     where.push(sql`(SELECT max(a.age) FROM jsonb_to_recordset(game.details->'ageRatings')
       AS r(organization text, rating text) JOIN ${RATING_AGES}
       ON a.org = r.organization AND r.rating IN (a.rating, a.age::text, 'PEGI ' || a.age)) <= ${filters.age}`);
   }
   if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
   if (filters.ttbHours !== undefined) {
-    // Missing and zero estimates are unknown. IGDB stores durations in seconds.
     where.push(
       sql`(game.details->'timeToBeat'->>'main')::int BETWEEN 1 AND ${filters.ttbHours * 3600}`,
     );
   }
   if (filters.reviewBand !== undefined) {
-    // Compare the exact share, widening before multiplication for large review totals.
     where.push(sql`EXISTS (
       SELECT 1 FROM game_steam_apps steam
       WHERE steam.app_id = game.steam_app_id AND ${freshSteamReviews}

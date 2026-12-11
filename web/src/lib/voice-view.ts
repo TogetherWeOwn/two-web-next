@@ -6,7 +6,6 @@ type Room = {
   occupants: readonly { name: string; avatarUrl?: string }[];
 };
 
-// Only pass the trusted audience projection, never wire rooms or raw IDs.
 export type VoiceView =
   | { audience: "guest"; snapshot: (Freshness & { count: number }) | null }
   | { audience: "member"; snapshot: (Freshness & { rooms: readonly Room[] }) | null };
@@ -24,7 +23,6 @@ export function visibleCount(rooms: readonly Room[]) {
   return rooms.reduce((sum, room) => sum + room.count, 0);
 }
 
-// Keep the kit's sentence budget without truncating time, count or scope labels.
 function eventPhrase(title: string, suffix: string, other: string) {
   const limit = 119 - suffix.length - (other ? other.length + 1 : 0);
   if (limit < 2) return "See what's on next.";

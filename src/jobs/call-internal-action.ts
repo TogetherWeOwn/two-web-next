@@ -25,7 +25,6 @@ type InternalActionAnswer =
   | BotSuccess<{ outcome: string }>
   | BotFailure;
 
-/** Producer. Announcements mint a key at dispatch (two dispatches = two announcements, by design); role.assign sends none. */
 export async function dispatchAnnouncement(
   queue: { send(b: unknown): Promise<unknown> },
   action: Announcement,
@@ -76,7 +75,6 @@ function reconcileAnnouncement(answer?: BotFailure): ReconciliationOutcome {
   };
 }
 
-/** Ports CallInternalAction::handle. `attempts` is 1-based. */
 export async function handleCallInternalAction(
   msg: Extract<QueueMessage, { kind: "announcement" | "role-assign" }>,
   attempts: number,
@@ -86,33 +84,24 @@ export async function handleCallInternalAction(
   const claimedAnnouncement = claimBacked && msg.kind === "announcement";
   let answer: InternalActionAnswer;
   try {
-    // Bounded: a never-settling bot round-trip must not stall the serial
-    // batch behind it. The deadline fails as a transport wait (same
-    // disposition as "bot down"); it never implies the remote call rolled
-    // back, and the carrier (idempotency key) is untouched for redelivery.
     answer = await withInternalActionDeadline<InternalActionAnswer>(
       msg.kind === "announcement"
         ? bot.postAnnouncement(msg.action, msg.idempotencyKey)
         : bot.assignRole(msg.action),
     );
   } catch (e) {
-    // Transport: a wait. Laravel release()s here with no tries check of its own; the worker's
-    // max-attempts rule then fails it, which is the same cap.
     if (e instanceof BotTransportError) {
       if (claimedAnnouncement) return reconcileAnnouncement();
       return attempts >= C.tries
         ? { failed: `gave up after ${attempts} attempts` }
         : { retryInSeconds: backoffFor(C.backoffSeconds, attempts) };
     }
-    // Class-only: the terminal message can carry tokens or personal data.
     if (e instanceof BotTerminalError) return { failed: terminalFailureReason() };
     throw e;
   }
   if (answer.ok) return { done: true };
   const name = msg.kind === "announcement" ? "announcement.post" : "role.assign";
   if (claimedAnnouncement) {
-    // Only the bot's explicit throttling result allows another same-key send.
-    // A transport timeout, duplicate in flight, or hard stop proves no such thing.
     if (!answer.retryable && DEFINITIVE_ANNOUNCEMENT_REFUSALS.has(answer.code))
       return { failed: botRefusalReason(name, answer.code) };
     if (
@@ -123,7 +112,6 @@ export async function handleCallInternalAction(
     )
       return reconcileAnnouncement(answer);
   }
-  // Class-only: keep the stable failure code, never the provider message.
   if (!answer.retryable) return { failed: botRefusalReason(name, answer.code) };
   if (attempts >= C.tries) {
     return { failed: botRetryExhaustedReason(name, answer.code, attempts) };

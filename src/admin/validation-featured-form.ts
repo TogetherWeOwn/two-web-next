@@ -1,7 +1,3 @@
-// Featured-content create/edit form parser (W11). Pure move out of
-// `./validation`, ports FeaturedContentForm rules. `./validation` re-exports
-// every public name below, so all existing importers keep working untouched.
-
 import {
   featuredLinkRefusal,
   isFeaturedImageUrl,
@@ -21,7 +17,6 @@ export type FeaturedFormInput = {
   position: number;
   startsAtUtc: Date | null;
   endsAtUtc: Date | null;
-  // Dates serve existing callers; canonical UTC text carries PostgreSQL microseconds.
   startsAtUtcText?: string | null;
   endsAtUtcText?: string | null;
 };
@@ -33,7 +28,6 @@ const LINK_REFUSAL_COPY: Record<FeaturedLinkRefusal, string> = {
   control: "Link cannot contain control characters.",
 };
 
-/** Parse the featured-content create/edit form (ports FeaturedContentForm rules). */
 export function parseFeaturedForm(
   data: Record<string, unknown>,
   imageHosts?: string,
@@ -56,8 +50,6 @@ export function parseFeaturedForm(
   if (body && [...body].length > 1000) fields.body = "Keep the body to 1000 characters.";
   if (body?.includes("\0")) fields.body = "Body cannot contain NUL characters.";
   const url = str(data.url);
-  // Inspect the submitted text, not the trimmed value: trim hides edge
-  // whitespace/controls, and URL() later strips tab/LF/CR.
   const linkRefusal = url && typeof data.url === "string" ? featuredLinkRefusal(data.url) : null;
   if (linkRefusal) fields.url = LINK_REFUSAL_COPY[linkRefusal];
   else if (url && (url.length > 255 || !isSafeFeaturedLink(url)))
@@ -71,19 +63,11 @@ export function parseFeaturedForm(
       "Image URL must be HTTPS on an approved public host, without credentials or a custom port (255 characters maximum).";
   }
   const imageAlt = str(data.image_alt);
-  // TOG-8707: an image with no description is silent for screen-reader
-  // visitors — the URL and its description arrive together or not at all.
   if (imageUrl && !imageAlt)
     fields.image_alt = "Describe the photo in one plain sentence for screen-reader visitors.";
   if (imageAlt && [...imageAlt].length > 255)
     fields.image_alt = "Keep the alt text to 255 characters.";
   if (imageAlt?.includes("\0")) fields.image_alt = "Alt text cannot contain NUL characters.";
-  // Like the event form: refuse other Cc and targeted invisible/bidi format
-  // characters through the shared oracle, with the event form's single copy.
-  // Check the submitted text, not its trimmed value: trim removes BOM. NUL
-  // is also a Cc, so NUL-bearing input skips this loop and keeps its
-  // field-specific copy above. Tab/LF/CR and genuine emoji ZWJ sequences
-  // still pass; length, host and optional-empty behavior are unchanged.
   for (const field of ["title", "body", "image_alt"] as const) {
     const raw = data[field];
     if (typeof raw !== "string" || raw.includes("\0")) continue;
@@ -106,7 +90,6 @@ export function parseFeaturedForm(
   let endsAtUtc: Date | null = null;
   let startsAtUtcText: string | null = null;
   let endsAtUtcText: string | null = null;
-  // The show-window is UTC on both sides (legacy labels it "(UTC)").
   for (const [raw, key] of [
     [startsRaw, "starts_at"],
     [endsRaw, "ends_at"],
@@ -117,7 +100,6 @@ export function parseFeaturedForm(
           "BC dates are not supported. Clear or replace this window bound with an AD date.";
         continue;
       }
-      // Featured windows support PostgreSQL precision; event wall times still speak minutes.
       const match = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?$/.exec(raw);
       const wall = match && parseWall(match[1]!);
       const seconds = Number(match?.[2] ?? 0);
@@ -126,7 +108,6 @@ export function parseFeaturedForm(
         fields[key] =
           "Not a date and time (want YYYY-MM-DD HH:mm[:ss[.ffffff]], UTC; up to 6 fractional digits).";
       else {
-        // Date.UTC maps years 0–99 to 1900–1999; featured years must stay literal.
         const instant = new Date(0);
         instant.setUTCFullYear(wall.y, wall.mo - 1, wall.d);
         instant.setUTCHours(wall.h, wall.mi, seconds, Number(fraction.slice(0, 3)));
@@ -141,7 +122,6 @@ export function parseFeaturedForm(
       }
     }
   }
-  // Fixed-width UTC strings sort chronologically, even within one Date millisecond.
   if (startsAtUtcText && endsAtUtcText && endsAtUtcText <= startsAtUtcText)
     fields.ends_at = "The window ends after it starts.";
 

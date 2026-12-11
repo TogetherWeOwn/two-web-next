@@ -114,9 +114,6 @@ export async function dispatchEventsRequest(
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
   const edgeDocument =
     request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
-  // Any Cookie header already excludes the shared cache, and a session needs
-  // its cookie: skip the store read for cookie-bearing requests so every
-  // signed-in view avoids an extra client plus query (the load re-reads).
   const session = request.headers.has("cookie") ? null : await sessionFor(request);
   // Island swaps keep their pending flash value like Hono: only full renders
   // peek at it, so a fragment never eats the banner it cannot display.
@@ -178,10 +175,6 @@ export async function dispatchEventsRequest(
     cleanResponse.status === 200 &&
     !cleanResponse.headers.has("set-cookie")
   ) {
-    // Buffer the candidate before the final generation comparison: a retire
-    // that lands while clone().text() is in flight must stop the stale bytes
-    // from settling. The compare-and-write below is synchronous, so it stays
-    // atomic within the isolate.
     const body = await cleanResponse.clone().text();
     if (anonCacheGeneration() === generation) {
       writeAnonCache(
@@ -204,17 +197,10 @@ export async function dispatchEventsRequest(
   return cleanResponse;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function eventsUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Events temporarily unavailable"), { status: 503 });
 }
 
-// A code bug (no branded status) must never look like a downstream outage:
-// emit the leak-free error.alert diagnostic before mapping to the branded
-// 503, mirroring the Kit hot-zone boundary (src/kit-hotzones.ts). Branded
-// throws pass through with the same outage headers and no new alert, so the
-// binding maps them once. Headers and bodies are byte-stable either way:
-// the binding ignores the thrown message.
 function reportEventsLoadFailure(
   err: unknown,
   setHeaders: (headers: Record<string, string>) => void,
@@ -248,7 +234,6 @@ export interface KitEventsLoadArgs {
   island: boolean;
   request: Request;
   setHeaders: (headers: Record<string, string>) => void;
-  /** Requests one-shot cookie deletion; the endpoint commits it after rendering. */
   deleteJoinCookie: () => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   sessionForFn: (request: Request) => Promise<KitEventsSession | null>;
@@ -256,21 +241,17 @@ export interface KitEventsLoadArgs {
   modelForFn?: KitEventsModelFor;
   discordForFn: (env: Env) => DiscordEventsSource;
   now?: Date;
-  /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
 
 export interface KitEventsLoadData extends CalendarPageModel {
-  /** Request instant, shared by the model and the month-grid today marker. */
   now: Date;
   member: boolean;
   moderator: boolean;
-  /** Signed-in viewer for the header account area; the shell gates members. */
   session: HeaderSession | null;
   inviteUrl: string;
   appUrl: string;
   canonical: string;
-  /** Rooted path the guest sign-in link carries as ?next=. */
   loginReturnTo: string;
   joinResult: JoinResult | null;
   queryTooLong: false;
@@ -343,9 +324,6 @@ export async function loadEventsPage(
   } catch {
     session = null;
   }
-  // Island fragment swaps must not consume the flash: the banner renders
-  // outside the swapped zones, so a fragment would eat it without displaying
-  // it — the pending value survives for the next full load.
   let joinResult: JoinResult | null = null;
   if (!island) {
     try {

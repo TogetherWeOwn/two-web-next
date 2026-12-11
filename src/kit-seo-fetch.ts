@@ -4,11 +4,6 @@ import { safeRequestId } from "./http/request-log";
 import { KIT_SEO_PATHS } from "./kit-seo-routes";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 
-/**
- * Detached adapter for the literal SEO GET and HEAD endpoints. The caller
- * owns ingress (including trusted host), alias fallback and global response
- * headers. The shared sitemap handler owns events-read admission.
- */
 export async function fetchKitSeo(
   request: Request,
   env: Env,

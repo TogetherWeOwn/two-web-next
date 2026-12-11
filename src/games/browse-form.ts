@@ -23,7 +23,6 @@ const PRESET_LABELS: Record<GamesPreset, string> = {
   acclaimed: "Acclaimed",
 };
 
-// IGDB platform names as the catalog stores them, with display labels.
 export const GAMES_FORM_PLATFORMS = [
   ["PC (Microsoft Windows)", "PC"],
   ["Mac", "Mac"],
@@ -40,7 +39,6 @@ const RANGES = [
   ["price_min", "price_max"],
 ] as const;
 
-// HTML number-input syntax, such as "10.00" or "2e3"; anything else is left for the parser to refuse.
 const NUMBER = /^\d*\.?\d+(e[+-]?\d+)?$/i;
 const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values[0] as string);
 const yearInput = (value: string) => {
@@ -58,10 +56,8 @@ const RANGE_INPUTS = {
   critic: yearInput,
 };
 
-/** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when", "genre", "tag"];
-  // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
   for (const name of ["age", "review_min", "ttb", "critic"])
     if (search.getAll(name).length === 1) blankable.push(name);
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
@@ -90,7 +86,6 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
 export const defaultGamesSort = (query?: GamesQuery): string =>
   query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
 
-/** The canonical /games href: sorted filter params, then a non-default sort and page. */
 export function gamesIndexHref(sort: string, page = 1, query?: GamesQuery) {
   const params = new URLSearchParams(query?.params);
   if (sort !== defaultGamesSort(query)) params.set("sort", sort);
@@ -112,12 +107,6 @@ const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
   platform: (v) => PLATFORM_LABELS.get(v) ?? v,
 };
 
-/**
- * One link per price, release, historical-low and platform value. Each drops only that value,
- * keeps the sort and returns to page one. Dropping an explicit price restores the preset cap it
- * overrode; if that cap sits below the remaining `price_min`, the minimum goes too, so the link
- * never leads to a 404.
- */
 function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
   return query.params.flatMap(([name = "", value = ""], index) => {
     const label = REFINEMENT_LABELS[name];
@@ -130,7 +119,6 @@ function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
   });
 }
 
-/** Form state from the effective filters, so the form never submits a contradicting preset. */
 export function gamesFilterForm(
   query: GamesQuery,
   deals: boolean,
@@ -143,11 +131,9 @@ export function gamesFilterForm(
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const [genre = "", ...otherGenres] = f.genre ?? [];
   const genres = new Set(Object.keys(GAMES_GENRE_PAGES));
-  // Keep the first URL genre in the menu and make the other URL genres removable.
   if (genre) genres.add(genre);
   for (const name of otherGenres) genres.delete(name);
   const selectedPlatforms = new Set(f.platform);
-  // Keep every selection and offer only as many more choices as the form can submit.
   const optionalPlatforms = GAMES_FORM_PLATFORMS.filter(
     ([name]) => !selectedPlatforms.has(name),
   ).slice(0, GAMES_FILTER_LIST_LIMIT - selectedPlatforms.size);
@@ -155,7 +141,6 @@ export function gamesFilterForm(
     deals,
     sort: sort === "popular" ? "" : sort,
     presets: presets
-      // Popular is the unfiltered default, already the first sort link.
       .filter((preset) => preset !== "popular")
       .filter((preset) => deals || !("deals" in GAMES_PRESETS[preset]))
       .map((preset) => ({
@@ -189,7 +174,6 @@ export function gamesFilterForm(
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
     theme,
-    // Keep themes from shared URLs editable, even when they drop out of the published catalog.
     otherThemes,
     themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
       .filter((name) => !otherThemes.includes(name))

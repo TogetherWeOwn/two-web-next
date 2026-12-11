@@ -6,8 +6,6 @@ import type { VersionMetadata } from "./release-tag";
 
 type PrivacyEnv = { APP_URL: string; CF_VERSION_METADATA?: VersionMetadata };
 
-// A named entrypoint runs near its caller even when the default app is
-// placed near its database.
 export function createPrivacyEntrypoint<Env extends PrivacyEnv>(worker: {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response>;
 }) {

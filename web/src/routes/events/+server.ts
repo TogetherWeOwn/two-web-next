@@ -35,9 +35,6 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
       sessionForFn: kitEventsSessionFor(env),
       journeyForFn: kitEventsJourneyFor(env),
       discordForFn: discordEventsSource,
-      // The dispatch's served request id: the 503 page and x-request-id
-      // carry this same value, so the alert must name it too
-      // (safeRequestId inside the alert drops anything unvalidated).
       requestId: locals.requestId,
     });
     const rendered = await renderEventsHtml(
@@ -51,8 +48,6 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
       status: rendered.status,
       headers: rendered.headers,
     });
-    // Kit also sends cookie changes on errors: consume only once the HTML and
-    // response are ready, so a render failure leaves the banner for a retry.
     if (consumeJoinFlash) {
       cookies.delete(JOIN_RESULT_COOKIE, {
         path: "/",
@@ -63,8 +58,6 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
     }
     return response;
   } catch {
-    // A render can fail after the load collected public success headers.
-    // Every failure must be uncacheable, regardless of how far it got.
     setHeaders({ "cache-control": "private, no-store", vary: "Cookie, X-Two-Island" });
     error(503, "Events temporarily unavailable");
   }

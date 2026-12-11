@@ -8,7 +8,6 @@ import { featuredStatus, type FeaturedStatus, type FeaturedWindow } from "./feat
 
 export type FeaturedEligibilityStatus = FeaturedStatus | "unavailable";
 
-/** Admin-only admission: NaN comparisons must not invent a positive verdict. */
 export function featuredEligibilityStatus(
   row: FeaturedWindow,
   now: Date = new Date(),
@@ -43,7 +42,6 @@ export function featuredEligibilityReasonFor(status: FeaturedEligibilityStatus):
   }
 }
 
-/** Mid-sentence fragments for an open saved window bound (lowercase by design). */
 export const FEATURED_OPEN_START_COPY = "no start time — the window has no lower bound";
 export const FEATURED_OPEN_END_COPY = "no end time — the slot does not expire";
 export const FEATURED_WINDOW_RULES_COPY =
@@ -54,16 +52,6 @@ export type FeaturedBoundDisplay =
   | { kind: "instant"; iso: string }
   | { kind: "text"; text: string };
 
-/**
- * Saved window bound for the edit-panel display.
- *
- * Finite decoded Dates render as UTC ISO instants (the `<time datetime>`
- * value the saved-preview contract parses). Driver-undecodable bounds — BC
- * eras and infinities, which Date decoding cannot represent
- * (src/admin/store-featured.ts keeps the exact SQL text for them) — fall back
- * to that exact text so the panel never throws: a render throw inside the
- * member-read boundary answers 503. Null stays open.
- */
 export function featuredBoundDisplay(
   bound: Date | null,
   exactText: string | null | undefined,

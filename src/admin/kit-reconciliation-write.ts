@@ -15,8 +15,6 @@ export async function writeKitReconciliation(
   locals: KitAdminGuardLocals & { requestId?: string },
   env: Env,
 ): Promise<{ status: number; retryAfter?: string }> {
-  // The ownership hook checks origin and bridges the session before resolve.
-  // A Kit action runs before layout loads, so it must guard itself.
   const admission = decideKitAdminGuard(locals, "/admin");
   if (admission.kind !== "pass") {
     return {

@@ -22,7 +22,6 @@ export interface HtmlOutcomeRendererObject<TModel> {
   render(model: TModel): HtmlOutcomeBody;
 }
 
-/** Object with a render method, or a bare render function — both injectable. */
 export type HtmlOutcomeRenderer<TModel> =
   | HtmlOutcomeRendererObject<TModel>
   | ((model: TModel) => HtmlOutcomeBody);
@@ -49,13 +48,6 @@ function renderOnce<TModel>(outcome: HtmlOutcome<TModel>): Promise<unknown> {
   return pending;
 }
 
-/**
- * Render one HTML outcome: buffer the injected renderer's bytes, then answer
- * with the controller's status and headers. Extra headers are set on the
- * finished response (never via c.header() pre-render, which would not survive
- * the buffered copy). Never reads sessions or the database itself: offering
- * recovery must work during an outage.
- */
 export async function renderHtmlOutcome<TModel>(
   c: Context,
   outcome: HtmlOutcome<TModel>,

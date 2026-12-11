@@ -47,12 +47,8 @@ export const load: PageServerLoad = async ({
     joinResult: locals.joinResult ?? null,
     setHeaders,
     store: kitEventDetailStore(env),
-    // The dispatch's served request id: the 503 page and x-request-id
-    // carry this same value, so the alert must name it too
-    // (safeRequestId inside the alert drops anything unvalidated).
     requestId: locals.requestId,
   });
-  // redirect()/error() never return: after these guards the outcome is ok.
   if (outcome.kind === "redirect") redirect(301, outcome.location);
   if (outcome.kind === "gone" || outcome.kind === "missing") {
     const { status, body } = eventDetailErrorPayload(outcome);
@@ -69,8 +65,6 @@ export const load: PageServerLoad = async ({
     });
   }
   const { model } = outcome;
-  // The installed socket projects only the community count. A member event
-  // panel needs an independently authorized, event-linked room projection.
   if (
     env.DISCORD_LIVE_SOCKET_ENABLED === "true" &&
     (locals.status === "guest" || locals.status === "authenticated") &&
@@ -88,8 +82,6 @@ export const load: PageServerLoad = async ({
   const endsAt = Date.parse(model.endsAt);
   if (!(startsAt < endsAt)) return { model };
 
-  // The counting window follows from the schedule. Other steps need
-  // lifecycle facts this detail read does not supply.
   return {
     model,
     lifeline: composeLifeline({ eventKey: model.eventKey, startsAt, endsAt }, {}, now.getTime(), [
