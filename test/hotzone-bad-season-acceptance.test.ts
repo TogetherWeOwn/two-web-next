@@ -65,11 +65,6 @@ const IP = "192.0.2.23";
 const APP_URL = "https://next.example.test";
 const BAD_SEASONS = ["not-a-season", "2026-13", "2026-Q5", ""];
 
-// Mirrors the statement-double fixture in
-// test/hotzone-read-admission-acceptance.test.ts: the real admission
-// transaction runs against local doubles so a throttle spend is observable,
-// and every ADMIN_DB reach is counted — a board-view insert cannot happen
-// without one.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -132,7 +127,6 @@ function fixture() {
 // (as data) by the Kit cases below. Copy wording beyond the twin-agreed
 // title is the Builder's; structure and honesty are not.
 function expectBranded400(body: string, label: string) {
-  // Never the bare-text answer and never the outage shells.
   expect(body.trim(), label).not.toBe("Unknown season");
   expect(body, label).not.toContain("Something broke on our side");
   expect(body, label).not.toContain("We will be right back");
@@ -140,13 +134,10 @@ function expectBranded400(body: string, label: string) {
   expect(body, label).toContain("<html");
   expect(body, label).toContain("Together We Own");
   expect(body, label).toContain('href="/about"');
-  // The branded recovery treatment: decorative 400 code + noindex.
   expect(body, label).toMatch(/class="recovery-code(?:\s[^"]*)?"[^>]*>\s*400\s*</);
   expect(body, label).toContain("noindex, nofollow");
-  // Recovery navigation: a named way back home.
   expect(body, label).toContain('data-testid="error-home"');
   expect(body, label).toContain("Back to the homepage");
-  // No board leaked into the refusal.
   expect(body, label).not.toContain("<table");
 }
 
@@ -164,8 +155,6 @@ describe("hot-zone bad season (Hono branded 400)", () => {
       expect(response.status, path).toBe(400);
       expect(response.headers.get("content-type"), path).toContain("text/html");
       expectBranded400(await response.text(), path);
-      // Grammar first: zero throttle spend, zero DB opens (zero board-view
-      // inserts), zero aggregate transactions.
       expect(f.hits, path).toHaveLength(0);
       expect(f.throttleStore, path).not.toHaveBeenCalled();
       expect(f.eventStore, path).not.toHaveBeenCalled();
@@ -197,7 +186,6 @@ describe("hot-zone bad season (Kit honest 400)", () => {
     expect(copy?.code).toBe("400");
     expect(copy?.title).toBeTruthy();
     expect(copy?.lead).toBeTruthy();
-    // Honest: the 400 copy is its own, never the 500 or 503 wording.
     expect(copy?.title).not.toBe(kitErrorCopy(500).title);
     expect(copy?.title).not.toBe(kitErrorCopy(503).title);
     expect(copy?.lead).not.toBe(kitErrorCopy(500).lead);
@@ -224,7 +212,6 @@ describe("hot-zone bad season (Kit honest 400)", () => {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const shell = readFileSync(resolve(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     expect(shell).toMatch(/code === 400/);
-    // The 400 branch still offers the recovery way home, like every shell.
     const branch = shell.slice(shell.search(/code === 400/));
     expect(branch).toContain('data-testid="error-home"');
   });

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
-// Standalone operator scripts intentionally run directly under Node, not the TS app.
 // @ts-expect-error standalone mjs has no type declarations
 import { connectDatabase, EventsRsvpsUsageError, main, parentFirst, parseArgs, reportExitCode } from "../bin/import/events-rsvps.mjs";
 
@@ -107,11 +106,9 @@ describe("legacy events import controls", () => {
     const out = vi.spyOn(console, "log").mockImplementation(() => {});
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // Usage exit 2: nothing ran, so no JSON report on stdout, usage line on stderr.
       expect(await main(["--aply"], {})).toBe(2);
       expect(out).not.toHaveBeenCalled();
       expect(err).toHaveBeenCalledWith(expect.stringMatching(/^Usage: /));
-      // Report exit 2 is the other meaning and is still returned for unresolved rows.
       expect(reportExitCode({ unresolved: { rsvpUsers: 1 } })).toBe(2);
     } finally {
       out.mockRestore();
@@ -125,8 +122,6 @@ describe("legacy events import controls", () => {
   it("does not disclose argv/env secrets on failure", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // An argv URL is a usage error (exit 2 with the usage line), never an
-      // import failure; neither path may echo the URL or env secrets.
       expect(
         await main(["postgres://synthetic:do-not-print@invalid/db"], {
           LEGACY_DATABASE_URL: "synthetic-source-secret",

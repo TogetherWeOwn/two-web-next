@@ -2,13 +2,6 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// OWNERSHIP: independent acceptance handoff; builder changes production code,
-// not this file. Corrections return to the test author. Fixtures only, no DB,
-// inherited credentials, live services or actual bot effects.
-// Breaks caught: help after validation/effects, dry-run reaching apply, ambiguous
-// modes admitted, raw argv echo, lost JSON identities/remediation, changed apply
-// payloads, production-host admission, and redirect-following signed requests.
-
 const RUN_ID = "discovery-repeat-1";
 const MARKER = "fixture-argv-must-not-echo";
 const FIXTURE_ENV = {
@@ -57,11 +50,6 @@ type Tool = (typeof TOOLS)[number];
 type Request = { url: string; method: string; redirect: string; body: string; key: string | null };
 type Evidence = { calls: Record<string, number>; env: string[]; requests: Request[] };
 
-// A child-only import hook wraps real exports without replacing their behavior.
-// It observes target/plan/client/producer boundaries, including calls made by
-// the drill's real handler. The only fake is the external fetch boundary; its
-// requests are captured on fd 3, never sent. Socket denial also fences direct
-// HTTP/DB escapes. Positive apply controls prove both observers are live.
 const PRELOAD = `
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import { writeSync } from 'node:fs';
@@ -298,7 +286,6 @@ for (const tool of TOOLS) {
       expect(result.code).toBe(0);
       expect(result.stderr).toBe("");
       expect(jsonOutput(result)).toMatchObject({ mode: "plan", runId: null });
-      // No byte comparison: unnamed smoke plans deliberately mint a fresh key.
     });
 
     it("preservation control: invalid run identity retains coded remediation and no effects", () => {

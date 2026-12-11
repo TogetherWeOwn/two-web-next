@@ -9,7 +9,6 @@ import {
 
 const script = fileURLToPath(new URL("../bin/import/users-profiles.mjs", import.meta.url).href);
 function run(args: string[] = [], env: Record<string, string> = {}) {
-  // Do not inherit DB URLs, PG credentials or application secrets from the runner.
   return spawnSync(process.execPath, [script, ...args], { env, encoding: "utf8", timeout: 20_000 });
 }
 function counts(output: string) {
@@ -21,8 +20,6 @@ function counts(output: string) {
 const { importUsersProfiles } = await import(pathToFileURL(script).href);
 function withoutSessionOverrides(url: string) {
   const scoped = new URL(url);
-  // The shared fixture deliberately adds a hostile timezone. The CLI now
-  // refuses session overrides; direct-client tests below exercise those defaults.
   scoped.searchParams.delete("timezone");
   return scoped.toString();
 }
@@ -138,7 +135,6 @@ describe.skipIf(!url)("users/profiles import against disposable Postgres", () =>
         await legacy`insert into profiles (user_id, created_at) values (1, '2026-08-04 14:00:00') returning id`
       )[0]!.id,
     ).toBe("3");
-    // The importer uses separate connections, so the reset must already be committed.
     const applied = run(["--apply"], env);
     expect(applied.status, applied.stderr).toBe(0);
     expect(counts(applied.stdout).map((row) => row.read)).toEqual([4, 3]);
@@ -292,7 +288,6 @@ describe.skipIf(!url)("users/profiles import against disposable Postgres", () =>
   ])(
     "preserves UTC timestamps from %s into %s, including unchanged previews",
     async (sourceStyle, targetStyle) => {
-      // Keep every date ambiguous so SQL/DMY -> MDY would silently swap month/day, not just throw.
       await legacy`update users set updated_at = '2026-08-02 11:00:00' where id in (11, 22)`;
       await legacy`update profiles set updated_at = '2026-08-05 15:00:00' where user_id = 11`;
       await legacy`select set_config('datestyle', ${sourceStyle}, false)`;
@@ -302,7 +297,6 @@ describe.skipIf(!url)("users/profiles import against disposable Postgres", () =>
       const applied = await importUsersProfiles(legacy, next, { dryRun: false });
       expect(applied.users.written).toBe(3);
       expect(applied.profiles.written).toBe(2);
-      // SET LOCAL restores hostile defaults after commit; read assertions under ISO.
       await next`set datestyle = 'ISO, YMD'`;
       await next`set time zone 'UTC'`;
       const users =

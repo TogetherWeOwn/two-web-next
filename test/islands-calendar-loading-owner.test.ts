@@ -77,10 +77,6 @@ function createZones(content: string) {
   });
 }
 
-// Execute the shipped binder in an isolated VM. Fetches deliberately ignore
-// abort so obsolete completions exercise ownership rather than transport luck.
-// entry sets the address the island renders at: Back/forward tests start from
-// a search address so the popstate target differs from renderedAddress.
 function browser(entry = "/events") {
   const zones = createZones("last-good content");
   const content = zones[3]!;
@@ -124,9 +120,6 @@ function browser(entry = "/events") {
     read: ReturnType<typeof deferred<Response>>;
   }[] = [];
   const pages = new Map<string, unknown>();
-  // Controlled timers: the search debounce (300ms) and the owned overall
-  // read deadline. Firing is explicit per kind so a debounce flush can never
-  // expire a pending read.
   const READ_DEADLINE_MS = EVENTS_CALENDAR_READ_DEADLINE_MS;
   const timers = new Map<number, { ms: number; callback: () => void }>();
   let nextTimer = 0;
@@ -143,8 +136,6 @@ function browser(entry = "/events") {
       },
       clearTimeout: (id: number) => timers.delete(id),
       document: {
-        // The fixture mounts no header or hero auth links, so unknown selectors
-        // match nothing — og:url only answers its own meta selector.
         querySelector: (selector: string) =>
           selector === MOUNT
             ? root
@@ -209,9 +200,6 @@ function browser(entry = "/events") {
     due.forEach(([, t]) => t.callback());
   }
 
-  // Fire the next pending read deadline (insertion order). Returns false when
-  // no deadline is pending — a hung read without an armed deadline fails the
-  // test instead of hanging the suite.
   function fireDeadline() {
     const next = [...timers.entries()].find(([, t]) => t.ms === READ_DEADLINE_MS);
     if (!next) return false;
@@ -223,8 +211,6 @@ function browser(entry = "/events") {
   function page(index: number) {
     const token = `page-${index}`;
     const sourceZones = createZones(`response-${index}`);
-    // The fragment carries zones only: any other selector (for example the
-    // card sign-in links the island validates) matches nothing, as in a DOM.
     const next = {
       dataset: root.dataset,
       querySelectorAll: (selector: string) => (selector === "[data-cal-zone]" ? sourceZones : []),
@@ -249,9 +235,6 @@ function browser(entry = "/events") {
       );
   }
 
-  // Headers settle but the body never does: the owned deadline must still
-  // restore the last good view. Fetches ignore abort so the late body (if it
-  // ever settles) exercises ownership rather than transport luck.
   function hangBody(index: number) {
     requests[index]!.read.resolve({ ok: true, text: () => new Promise<string>(() => {}) });
   }
@@ -287,7 +270,6 @@ function browser(entry = "/events") {
   };
 }
 
-// One task boundary drains fetch -> text -> DOM and finally, including VM promises.
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 type Browser = ReturnType<typeof browser>;
 
@@ -324,7 +306,7 @@ describe("EventsCalendar loading belongs to the current action", () => {
     expectLoading(b, true);
     b.typeSearch();
     expect(b.requests).toHaveLength(1);
-    expectLoading(b, true); // Typing itself does not supersede the request.
+    expectLoading(b, true);
     const input = b.input;
     b.fireSearch();
     expect(b.requests).toHaveLength(2);
@@ -413,7 +395,6 @@ describe("EventsCalendar owned read deadline", () => {
     b.navigate();
     expectLoading(b, true);
     expect(b.pendingDeadlines()).toBe(1);
-    // Headers never settle: only the owned deadline can release loading.
     expect(b.fireDeadline()).toBe(true);
     await settle();
     expectLoading(b, false);
@@ -449,7 +430,6 @@ describe("EventsCalendar owned read deadline", () => {
     expect(b.content.childNodes).toEqual(["response-0"]);
     expect(b.feedback.textContent).toBe("");
     expect(b.history).toEqual([b.requests[0]!.url]);
-    // The settled request no longer owns a deadline: firing is a no-op.
     expect(b.fireDeadline()).toBe(false);
     await settle();
     expectLoading(b, false);
@@ -462,15 +442,12 @@ describe("EventsCalendar owned read deadline", () => {
     b.typeSearch();
     b.fireSearch();
     expect(b.requests).toHaveLength(2);
-    expectLoading(b, false); // Search is untargeted: no skeleton while pending.
-    // The obsolete navigation deadline fires first: it must stay silent and
-    // cannot clear the newer search owner's pending state.
+    expectLoading(b, false);
     expect(b.fireDeadline()).toBe(true);
     await settle();
     expect(b.feedback.textContent).toBe("");
     expect(b.content.childNodes).toEqual(["last-good content"]);
     expect(b.requests[1]!.signal.aborted).toBe(false);
-    // The current search still owns its deadline and can time out itself.
     expect(b.fireDeadline()).toBe(true);
     await settle();
     expect(b.feedback.textContent).toBe(b.root.dataset.loadError);
@@ -484,15 +461,12 @@ describe("EventsCalendar owned read deadline", () => {
     expect(b.fireDeadline()).toBe(true);
     await settle();
     expect(b.feedback.textContent).toBe(b.root.dataset.loadError);
-    // The timed-out fetch settles late (abort ignored): it stays silent and
-    // cannot commit its URL, zones or feedback.
     b.complete(0, "success");
     await settle();
     expectLoading(b, false);
     expect(b.content.childNodes).toEqual(["last-good content"]);
     expect(b.feedback.textContent).toBe(b.root.dataset.loadError);
     expect(b.history).toEqual([]);
-    // A new request after the timeout owns the zones again.
     b.navigate("/events?view=calendar&month=2026-12");
     expectLoading(b, true);
     b.complete(1, "success");
@@ -519,8 +493,6 @@ describe("EventsCalendar owned read deadline", () => {
     b.back("/events");
     b.navigate();
     expect(b.requests[0]!.signal.aborted).toBe(true);
-    // The superseded Back deadline fires first and stays silent; the push
-    // still owns its deadline and times out itself.
     expect(b.fireDeadline()).toBe(true);
     await settle();
     expectLoading(b, true);

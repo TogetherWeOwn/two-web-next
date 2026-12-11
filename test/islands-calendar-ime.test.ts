@@ -1,6 +1,3 @@
-// EventsCalendar IME composition (TOG-11394): partial composition text must not
-// trigger live-search fetches or history updates. Hermetic Node VM with a fake
-// clock; no database, browser or network.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -69,8 +66,6 @@ function browser() {
       const id = /data-testid="([^"]+)"/.exec(s)?.[1];
       return (id && live[id]) || null;
     },
-    // Zones only answer their own selector; any other selector (for example
-    // the card sign-in links the island validates) matches nothing, as in a DOM.
     querySelectorAll: (selector: string) => (selector === "[data-cal-zone]" ? zones : []),
     contains: () => true,
   });
@@ -126,8 +121,6 @@ function browser() {
           t.fn();
         }
     },
-    // Pending debounces only: an in-flight read keeps its owned deadline,
-    // which a short clock advance must not expire.
     pending: () =>
       [...timers.values()].filter((t) => t.delay < EVENTS_CALENDAR_READ_DEADLINE_MS).length,
     compositionstart: () => fire("compositionstart"),
@@ -158,7 +151,7 @@ describe("EventsCalendar IME composition", () => {
     b.inputEvent(true);
     b.input.value = "日本";
     b.compositionend();
-    b.inputEvent(false); // trailing input event
+    b.inputEvent(false);
     expect(b.pending()).toBe(1);
     b.advance(300);
     expect(b.requests.map((r) => r.url)).toEqual(["/events?q=%E6%97%A5%E6%9C%AC"]);

@@ -101,9 +101,6 @@ async function classifyResponse(
         detail: `allowlisted style-src is ${styleSrc ?? "missing"}`,
       };
     }
-    // Presence is not exactness: an extra block beside the expected one is
-    // not covered by the recorded hash, so strip the expected block and fail
-    // if any further inline <style> emission remains.
     if (INLINE_STYLE_OPEN.test(body.replace(ctx.expectedBlock, ""))) {
       return {
         kind: "violation",
@@ -131,10 +128,6 @@ async function classifyResponse(
   return { kind: "clean", path };
 }
 
-// Every GET-serving registration becomes one concrete request: :params become
-// fixture segments (regex params keep a matching suffix), wildcards become a
-// fixture segment. Error, redirect and auth-wall responses are asserted too:
-// whatever a route renders under fixtures must comply.
 const PARAM_RE = /:([a-zA-Z0-9_]+)(\{[^}]*\})?/g;
 function concretePaths(): string[] {
   const paths = rawApp.routes
@@ -290,10 +283,6 @@ describe("inline-style route sweep", () => {
     expect(outcomes.filter((o) => o.kind === "allowlisted")).toHaveLength(
       INLINE_CRITICAL_PATHS.size,
     );
-    // Floors, not exact counts: new routes change the totals. The sweep must
-    // still observe non-allowlisted HTML shells and skip non-HTML bodies, or
-    // a fixture collapse (every route redirecting, every body empty) would
-    // pass silently.
     expect(kinds.filter((k) => k === "clean").length).toBeGreaterThanOrEqual(5);
     expect(kinds.filter((k) => k === "skipped").length).toBeGreaterThan(0);
     expect(kinds.filter((k) => k === "violation")).toEqual([]);
@@ -304,9 +293,6 @@ export type LeafVerification =
   | { ok: true }
   | { ok: false; code: "leaf_hash_mismatch"; next_action: string };
 
-// The regeneration check: recompute the bundle hash and compare it to the
-// recorded constant. Bytes that changed without the recorded hash fail;
-// bytes with their matching hash pass. Pure and read-only.
 export function verifyLeafBundle(bytes: string, recordedHash: string): LeafVerification {
   const actual = createHash("sha256").update(bytes, "utf8").digest("base64");
   if (actual !== recordedHash) {

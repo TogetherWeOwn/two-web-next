@@ -1,4 +1,3 @@
-// Pure public feed builders only: no app, database, network or clock reads.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { events } from "../src/db/admin-schema";
@@ -72,8 +71,6 @@ function checkedLogicalLines(body: string): string[] {
     .slice(0, -1);
 }
 
-// Independent TEXT reader: reject bare delimiters/unknown escapes rather than
-// mirroring the builder's chained replacements (notably for literal \\n text).
 function readText(value: string): string {
   let out = "";
   for (let i = 0; i < value.length; i++) {
@@ -122,8 +119,6 @@ const mixedText = fc
   )
   .map(
     (tokens) =>
-      // Force all supported escapes, literal backslash-n/N and several folds even
-      // when shrinking selects a short token array. Preserve leading whitespace.
       ` \t,;\\literal\\n\\N\nCR\rCRLF\r\n${tokens.join("")}${"é中😀".repeat(40)} trailing `,
   );
 
@@ -136,7 +131,6 @@ describe("seeded ICS octet and TEXT properties", () => {
           expect(enc.encode(char).length).toBe(width);
           for (const { field, prefix } of FIELDS) {
             for (const boundary of [74, 75, 76]) {
-              // Continuations spend one of their 75 octets on the leading space.
               for (const continuation of [0, 1, 3]) {
                 const octets = boundary + 74 * continuation;
                 const value = "x".repeat(octets - enc.encode(prefix).length - width) + char;
@@ -144,7 +138,6 @@ describe("seeded ICS octet and TEXT properties", () => {
                 const event = row({ [field]: value });
                 const body = eventIcs(event, APP_URL);
                 expectRoundTrip(body, event);
-                // DESCRIPTION also appears in VALARM; inspect the first property.
                 const start = body.indexOf(`\r\n${prefix}`) + 2;
                 const physical = body.slice(start).split("\r\n");
                 const end = physical.findIndex((line, i) => i > 0 && !line.startsWith(" "));
