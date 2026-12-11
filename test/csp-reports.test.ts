@@ -27,7 +27,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// Any session/store/DB touch throws: if /csp-reports reads one, the request 500s.
 const noDbEnv = {
   ...env,
   SESSION_STORE: new Proxy(
@@ -164,7 +163,6 @@ describe("POST /csp-reports sink (TOG-10107)", () => {
     } as RequestInit);
     const capped = await readCappedBody(req);
     expect(capped).toEqual({ text: "", truncated: true, bytes: MAX_CSP_REPORT_BYTES + 1 });
-    // Eight chunks fit exactly; the ninth detects overflow, then no more pulls.
     expect(pulls).toBe(9);
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -257,7 +255,6 @@ describe("POST /csp-reports sink (TOG-10107)", () => {
     expect(res.status).toBe(204);
     expect(res.headers.getSetCookie()).toHaveLength(0);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    // The valid report still logs: DB-free means the log path works too.
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -283,7 +280,6 @@ describe("POST /csp-reports sink (TOG-10107)", () => {
   });
 
   it("an unparseable sample rate keeps logging instead of blinding the sink", async () => {
-    // Fresh isolate: parser tests may already have warned for this setting.
     vi.resetModules();
     const { default: freshApp } = await import("./app");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

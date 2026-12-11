@@ -76,9 +76,6 @@ async function expectFunnel(res: Response) {
   expect(res.headers.get("retry-after")).toBeNull();
 }
 
-// Shed lines carry a fixed key and a drop count only: no URIs, no markers,
-// no request-controlled content. Counts stay loose (positive integer) because
-// the suppressed-drop carryover depends on earlier tests in this file.
 function expectShedLines(warn: { mock: { calls: unknown[][] } }, count: number) {
   const sheds = warn.mock.calls.filter((call) => call[0] === "csp.report.shed");
   expect(sheds).toHaveLength(count);
@@ -93,7 +90,6 @@ function expectShedLines(warn: { mock: { calls: unknown[][] } }, count: number) 
 
 let now = Date.now();
 beforeEach(() => {
-  // Refill the isolate budget between independent cases, never within a flood.
   now += 60_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
   waitUntilCalls.length = 0;
@@ -208,7 +204,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
 
   it("shares one budget across warning types, distinct reports and concurrent clients", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Seed one violation: oversize bodies may finish before every valid body.
     await expectFunnel(await post(validBody()));
     const responses = await Promise.all(
       Array.from({ length: 80 }, (_, i) =>
@@ -237,7 +232,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
     expect(configWarnings).toEqual([
       ["operator.config.invalid", { variable: "CSP_REPORT_SAMPLE_RATE", action: "using_default" }],
     ]);
-    // The fixed operator diagnostic is separate from the unchanged sink budget.
     const reportWarnings = warn.mock.calls.filter((call) => call[0] !== "operator.config.invalid");
     expect(reportWarnings).toHaveLength(21);
     expectShedLines(warn, 1);
@@ -283,8 +277,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
       await expectFunnel(await post(validBody(), makeEnv("0")));
       await expectFunnel(await post(validBody(), makeEnv("0.5")));
     }
-    // Malformed at rate 1 is sampled in and bucket-bounded like a violation:
-    // 20 malformed rows plus one shed for the 60 dropped, never the bytes.
     const malformed = warn.mock.calls.filter((call) => call[0] === "csp.report.malformed");
     expect(malformed).toHaveLength(20);
     for (const call of malformed) {
@@ -293,7 +285,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
     expectShedLines(warn, 1);
     expect(warn).toHaveBeenCalledTimes(21);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("not-json");
-    // Budget spent: further valid reports shed silently within the window.
     for (let i = 0; i < 21; i += 1) await expectFunnel(await post(validBody()));
     expect(warn).toHaveBeenCalledTimes(21);
   });
@@ -322,8 +313,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
     });
     for (let i = 0; i < 80; i += 1) await expectFunnel(await post(validBody()));
     expect(warn).toHaveBeenCalledTimes(21);
-    // A failed shed emit stays rate-bounded but must not discard its count:
-    // once the logger recovers the next shed still carries those drops.
     warn.mockImplementation(() => {});
     now += 60_000;
     for (let i = 0; i < 20; i += 1) await expectFunnel(await post(validBody()));
@@ -331,8 +320,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
     const sheds = warn.mock.calls.filter((call) => call[0] === "csp.report.shed");
     const last = sheds[sheds.length - 1]?.[1] as { dropped: unknown };
     expect(Number.isInteger(last.dropped)).toBe(true);
-    // 60 drops from the throwing flood plus the triggering drop; preserved
-    // carryover from earlier tests can only raise this.
     expect(last.dropped as number).toBeGreaterThanOrEqual(61);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(MARKER);
   });

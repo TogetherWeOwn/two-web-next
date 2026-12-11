@@ -192,8 +192,6 @@ describe("profile failures after a successful session and data read", () => {
   async function fixture(stats?: MemberStatsSource) {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MEMBER);
-    // Main #145: self-reads name no other member and write no audit row, so
-    // the unaudited read is another member's profile, not /profile.
     const store = createMemoryProfileStore([
       {
         id: MEMBER.userId,
@@ -363,8 +361,6 @@ describe("profile failures after a successful session and data read", () => {
       expect(res.status).toBe(503);
       expect(res.headers.get("content-type")).toContain(accept);
       const body = await res.text();
-      // Driver details never leak. The owner's own baseline and submitted
-      // draft do render: a classified outage keeps the editor, not the shell.
       expect(body).not.toMatch(/ECONNREFUSED|private connection details/);
       if (accept === "text/html") {
         expect(body).toContain('data-testid="profile-form"');
@@ -446,10 +442,6 @@ describe("public session failure boundaries", () => {
         { method: "POST", headers: { cookie, origin: env.APP_URL } },
         bindings,
       );
-      // Main #239: a failed revocation must not clear this browser's cookie
-      // as if the server row were gone. No Accept header keeps the legacy
-      // text bytes (main #1491 pins the body byte-exact); explicit JSON gets
-      // the correlated envelope and explicit HTML the branded page.
       expect(res.status).toBe(503);
       expect(res.headers.get("location")).toBeNull();
       expect(store.revoke).toHaveBeenCalledOnce();
@@ -541,12 +533,6 @@ describe("public session failure boundaries", () => {
 });
 
 describe("buffered member-read outage legs negotiate the JSON envelope", () => {
-  // The branded-member-refusal acceptance pins its JSON legs loosely by design
-  // (status/headers/audit only; the header says the representation is not
-  // dictated). These owned pins guard the exact negotiated body the buffered
-  // legs ship: deleting the JSON branch in databaseUnavailableBuffered must
-  // fail here while the acceptance suite stays green. The acceptance file is
-  // deliberately untouched (Test Author owned).
   it("profile-store outage JSON returns the exact db_unavailable body without request_id", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MEMBER);
@@ -568,8 +554,6 @@ describe("buffered member-read outage legs negotiate the JSON envelope", () => {
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.get("cache-control")).toContain("private");
     expect(res.headers.get("vary")).toContain("Accept");
-    // Exact body: no request_id without requestLog (the slice harness runs
-    // no requestLog middleware, so none is fabricated).
     expect(await res.json()).toEqual({
       error: "db_unavailable",
       message: "The service is temporarily unavailable. Try again shortly.",

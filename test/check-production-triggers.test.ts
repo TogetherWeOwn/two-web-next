@@ -54,8 +54,6 @@ describe("expected production topology", () => {
       crons: [RECONCILE_CRON, PRUNE_CRON].sort(),
     });
     expect(Object.keys(topology.queues).sort()).toEqual([INTERNAL, SYNC]);
-    // max_batch_timeout 5 (seconds) maps to max_wait_time_ms 5000: copying
-    // the raw 5 would set a 5 ms wait.
     expect(topology.queues[SYNC]).toEqual({
       consumerScript: triggersProbe.JOBS_SCRIPT,
       settings: { batch_size: 10, max_retries: 10, max_wait_time_ms: 5000 },
@@ -135,8 +133,6 @@ describe("partial-success fixtures", () => {
       },
     };
     const drift = triggersProbe.detectTriggerDrift(expected(), live);
-    // The transfer's step-0 record asserts exactly this transitional diff:
-    // every line must name the web Worker or the undeployed jobs script.
     expect(drift).toHaveLength(4);
     for (const line of drift)
       expect(line).toMatch(/two-web-next-production|two-web-jobs-production/);

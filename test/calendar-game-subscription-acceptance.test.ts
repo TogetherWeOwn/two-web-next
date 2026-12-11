@@ -185,7 +185,6 @@ describe.skipIf(process.env.CALENDAR_GAME_SUBSCRIPTION_BROWSER_TESTS !== "true")
         window.fetch = (input, init) => {
           if (new Headers(init?.headers).get("x-two-island") !== "events-calendar")
             return nativeFetch(input, init);
-          // Ignore abort deliberately: stale completion must not be admitted.
           return new Promise((resolve) =>
             window.gameFeedRequests.push({
               path: String(input),
@@ -274,7 +273,6 @@ describe.skipIf(process.env.CALENDAR_GAME_SUBSCRIPTION_BROWSER_TESTS !== "true")
           await h.respond(0);
           await assertScope(h.page, "Factorio");
           expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBe("Factorio");
-          // Clearing via the same persistent native select restores all targets.
           await h.page.locator(GAME).selectOption("");
           await h.page.locator(SEARCH).press("Enter");
           await h.requested(2);

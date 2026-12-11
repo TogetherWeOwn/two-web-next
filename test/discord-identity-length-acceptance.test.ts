@@ -40,7 +40,6 @@ const baseEnv: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "",
 };
 
-/** A `length`-character value starting with a greppable marker. */
 const sized = (marker: string, fill: string, length: number) =>
   marker + fill.repeat(length - marker.length);
 
@@ -105,8 +104,6 @@ function mockDiscord(overrides: Partial<Profile>) {
   return calls;
 }
 
-// In-memory Sql double for the roster upsert. Understands exactly the
-// statement the roster write emits; anything else is a test bug.
 function fakeRoster() {
   const rows = new Map<
     string,
@@ -149,7 +146,6 @@ function fixture() {
   return { env, store, roster, create, replace };
 }
 
-/** Capture every console line the flows emit, serialized for marker scans. */
 function captureLogs() {
   const lines: string[] = [];
   const serialize = (args: unknown[]) =>
@@ -157,9 +153,6 @@ function captureLogs() {
       .map((arg) => {
         if (typeof arg === "string") return arg;
         if (arg instanceof Error) return `${arg.message} ${arg.stack ?? ""}`;
-        // Benign serializer fallback (not an alert/log-line parse): this
-        // stringifies arbitrary log args for marker scans, so String(arg) on
-        // unstringifiable values is intentional and stays outside parseJsonLines.
         try {
           return JSON.stringify(arg) ?? String(arg);
         } catch {
@@ -190,7 +183,6 @@ async function runCallback(flow: Flow, overrides: Partial<Profile>) {
   return { f, calls, res, logs };
 }
 
-/** The existing provider-reject surface each flow already uses. */
 async function expectGenericFailure(flow: Flow, res: Response) {
   expect(sessionCookie(res)).toBeUndefined();
   const body = await res.text();
@@ -217,10 +209,6 @@ describe("Discord identity field lengths are bounded before session and roster w
     vi.restoreAllMocks();
   });
 
-  // One oversized field at a time, so a bound missing for any single
-  // field fails on its own. The username cases keep `global_name` null
-  // and the display-name case keeps a normal `username`, so the
-  // effective identity is unambiguous in every row.
   const oversized: { label: string; overrides: Partial<Profile> }[] = [
     { label: "a 129-character provider username", overrides: { username: OVER_CAP } },
     { label: "a 100 KiB provider username", overrides: { username: HUGE } },
@@ -236,13 +224,10 @@ describe("Discord identity field lengths are bounded before session and roster w
       expect(f.replace).not.toHaveBeenCalled();
       expect(f.roster.rows.size).toBe(0);
       expect(f.roster.statements).toEqual([]);
-      // Identity is rejected at the profile read: no guild-member lookup or
-      // join mutation may follow it.
       expect(calls.map((url) => new URL(url).pathname)).toEqual([
         "/api/v10/oauth2/token",
         "/api/v10/users/@me",
       ]);
-      // No provider bytes, tokens or PII on any observable surface.
       const captured = logs();
       for (const forbidden of FORBIDDEN_IN_LOGS) {
         expect(captured).not.toContain(forbidden);
