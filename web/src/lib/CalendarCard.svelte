@@ -101,12 +101,12 @@ const full = $derived(
       {:else if availability}
         <span class="schedule-attendance" data-testid={SCHEDULE_AVAILABILITY_TESTID}>{availability.text}</span>
       {/if}{" "}
-      {#if isPast}
-        <!-- The past drawer never invites participation. -->
-      {:else if transient}
-        <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
-      {:else if !member && !cancelled}
-        <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+      {#if !isPast}
+        {#if transient}
+          <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
+        {:else if !member && !cancelled}
+          <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+        {/if}
       {/if}
     </div>
   </article>
