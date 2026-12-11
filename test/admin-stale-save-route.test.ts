@@ -130,8 +130,6 @@ describe("refused moderator save documents", () => {
         starts_at: "not-a-time",
         saved_baseline: baseline,
       });
-      // Early refusal renders the stale document; a matching baseline reaches
-      // normal validation first, which reports the same intrinsic error.
       expect(res.status).toBe(path === "early" ? 409 : 422);
       const html = await res.text();
       if (path === "early") {
@@ -170,8 +168,6 @@ describe("refused moderator save documents", () => {
   });
 
   it("keeps a fold ordering error that is invalid across every interpretation", async () => {
-    // London 2026-10-25: end 01:30 is 00:30Z or 01:30Z; start 02:00 is
-    // 02:00Z. The latest end is still before the earliest start.
     const res = await post(`/events/${key}`, {
       ...values,
       starts_at: "2026-10-25 02:00",
@@ -188,8 +184,6 @@ describe("refused moderator save documents", () => {
   });
 
   it("keeps a fold ordering error with an ambiguous start that is invalid either way", async () => {
-    // London 2026-10-25: start 01:30 is 00:30Z or 01:30Z; end 00:30 is
-    // 23:30Z the previous day. Every interpretation ends before it starts.
     const res = await post(`/events/${key}`, {
       ...values,
       starts_at: "2026-10-25 01:30",
@@ -204,9 +198,6 @@ describe("refused moderator save documents", () => {
   });
 
   it("defers a minute-identical ordering error that may have lost its seconds", async () => {
-    // A valid stored pair with seconds (e.g. 12:00:10Z to 12:00:50Z) renders
-    // as 12:00/12:00; the carrier-less reparse resolves both to :00 and
-    // invents the error. It must be deferred to the carried fresh editor.
     const res = await post(`/events/${key}`, {
       ...values,
       starts_at: "2026-10-26 12:00",

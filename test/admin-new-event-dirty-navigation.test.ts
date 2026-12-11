@@ -1,5 +1,3 @@
-// New-event forms mount the same dirty-navigation guard as edits:
-// navigation never silently discards a create draft.
 import { describe, expect, it } from "vitest";
 import { EventFormPage } from "../src/admin/pages";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
@@ -66,7 +64,6 @@ describe("admin new-event dirty navigation", () => {
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();
     expect(departure.returnValue).toBe("");
-    // Cancelling beforeunload leaves this document intact; no handler clears it.
     expect(b.values.get("title")).toBe("Unsaved game night");
   });
 
@@ -83,7 +80,6 @@ describe("admin new-event dirty navigation", () => {
     expect(html).toContain('data-event-editor="" data-event-draft=""');
     expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
     expect(html).toContain('value="Rejected draft"');
-    // Run the actual island with the error page's dirty marker and returned fields.
     const b = eventEditorBrowser({ draft: html.includes('data-event-draft=""'), initial: values });
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();

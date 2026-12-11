@@ -59,8 +59,6 @@ import {
   type SavedNightSeed,
 } from "./helpers/admin-event-find-saved-nights";
 
-// Count classified reads through the real implementation: the wrapper below
-// observes resource names without changing behavior.
 vi.mock("../src/member-reads", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../src/member-reads")>();
   return { ...mod, nonSensitiveRead: vi.fn(mod.nonSensitiveRead) };
@@ -145,7 +143,6 @@ function useEnv(bindings: Env) {
   Object.assign(sharedEnv, bindings);
 }
 
-/** Href of the sort link for one column, with entities decoded. */
 function sortHref(html: string, label: string): string {
   const tags = html.match(/<a [^>]*>/g) ?? [];
   const tag = tags.find((candidate) => candidate.includes(`Sort by ${label}`));
@@ -156,9 +153,6 @@ function sortHref(html: string, label: string): string {
 }
 
 function strippedText(cell: string): string {
-  // Token walk: skip each <...> tag without chained String.replace, so CodeQL
-  // js/incomplete-multi-character-sanitization stays silent. Matches the old
-  // /<[^>]*>/g strip: an unterminated "<" is kept literally.
   let stripped = "";
   let i = 0;
   while (i < cell.length) {
@@ -254,7 +248,6 @@ describe.skipIf(!process.env.DATABASE_URL)("saved-nights store search (live disp
     await seed("filter-series", { parentEventId: parent.id });
     const full = await seed("filter-fill", { capacity: 1 });
     await seed("filter-rsvp", { rsvpOpen: false });
-    // One Going seat: the match has seats, the capacity-1 row is full.
     await fixture.db.insert(rsvps).values([
       { eventId: match.id, userId: "filter-member-1", status: "going" },
       { eventId: full.id, userId: "filter-member-2", status: "going" },
@@ -345,7 +338,6 @@ describe.skipIf(!process.env.DATABASE_URL)("saved-nights store search (live disp
         eventKey,
         title: `Paged night ${eventKey}`,
         game: "Paged game",
-        // Identical instants: ties must still order deterministically.
         startsAt: new Date("2026-11-01T20:00:00Z"),
         endsAt: new Date("2026-11-01T22:00:00Z"),
       });

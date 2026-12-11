@@ -120,7 +120,6 @@ function silence() {
 
 type Counter = { statements: 0; begins: 0; ends: 0 };
 
-/** Wrap the fake store so every statement/transaction/close is counted. */
 function countingSql(fake: FakeAgentDb): { sql: postgres.Sql; counter: Counter } {
   const counter: Counter = { statements: 0, begins: 0, ends: 0 };
   const inner = fake.sql as unknown as {
@@ -167,7 +166,6 @@ const hyperdriveEnv = {
   AGENT_DB: { connectionString: "postgres://fixture.invalid/never-connected" },
 } as unknown as Env;
 
-/** Endlessly-pullable upload; `advertised` also declares content-length cap+1. */
 function overCapRequest(headers: Record<string, string>, advertised: boolean) {
   const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) =>
     controller.enqueue(new Uint8Array(1024)),

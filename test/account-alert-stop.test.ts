@@ -16,7 +16,7 @@ describe("price alert stop tokens", () => {
     const token = await sealAlertStop(key, ID);
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(token).not.toContain(ID);
-    expect(await sealAlertStop(key, ID)).not.toBe(token); // a fresh IV each time
+    expect(await sealAlertStop(key, ID)).not.toBe(token);
     expect(await openAlertStop(key, token)).toBe(ID);
     expect(await openAlertStop(key, await sealAlertStop(key, "1"))).toBe("1");
     const other = (await alertStopKey("j".repeat(32)))!;
@@ -33,7 +33,6 @@ describe("price alert stop tokens", () => {
       expect(await openAlertStop(key, bad)).toBeNull();
     for (const bad of ["", "x", "!".repeat(48), "A".repeat(64), "A".repeat(65)])
       expect(await openAlertStop(key, bad)).toBeNull();
-    // An 18-digit ID seals to 46 bytes: the last of 62 characters has 4 unused bits.
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     const last = alphabet.indexOf(token.at(-1)!);
     expect(token).toHaveLength(62);
@@ -64,7 +63,7 @@ describe("price alert stop tokens", () => {
         .replace(/=+$/, "");
     };
     const purpose = "two price-alert stop v1";
-    expect(await openAlertStop(key, await seal(purpose, purpose))).toBe(ID); // the control
+    expect(await openAlertStop(key, await seal(purpose, purpose))).toBe(ID);
     expect(await openAlertStop(key, await seal("another purpose", purpose))).toBeNull();
     expect(await openAlertStop(key, await seal(purpose, null))).toBeNull();
     expect(await openAlertStop(key, await seal(purpose, "another purpose"))).toBeNull();

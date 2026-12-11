@@ -145,8 +145,6 @@ describe("403 join-to-unlock acceptance: Kit twin", () => {
     expect(shell).toContain("kitErrorCopy");
     expect(shell).toContain(`data-testid="${UNLOCK_TESTID}"`);
     expect(shell).toContain(`href="${UNLOCK_HREF}"`);
-    // The 403 branch splits off the shared invite branch: one unlock link,
-    // rendered only for 403 — never for 429/500/others.
     expect(shell).not.toContain("code === 403 || code === 429 || code === 500");
     expect(shell.split(`data-testid="${UNLOCK_TESTID}"`)).toHaveLength(2);
     expect(shell).toContain('data-testid="error-invite"');

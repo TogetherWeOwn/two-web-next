@@ -1,5 +1,3 @@
-// Test Author owned. The missing behavior is an actual linked error summary,
-// not a new validator, mutation endpoint, or a different error envelope.
 import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
@@ -62,8 +60,6 @@ function fixture(name: string) {
   return rejected.find((f) => f.name === name)!;
 }
 
-// A generic/empty/hidden summary cannot pass. Links must identify the existing
-// control, not an inline error paragraph or an invented control for global errors.
 describe("validation correction render contract", () => {
   for (const name of names) {
     it(`${name}: summarizes each real field error with one stable control link`, () => {
@@ -123,9 +119,6 @@ describe("validation correction render contract", () => {
   }
 });
 
-// Dispatch uses the real moderator guard, same-origin gate, body cap, parsers,
-// route catch/classification and renderer. Only persistence is doubled. Invalid
-// submissions must never query/write a real database or call a successful save.
 const dbTouched = vi.fn(() => {
   throw new Error("acceptance fixture must not query SQL");
 });
@@ -171,7 +164,6 @@ beforeEach(() => {
   });
 });
 
-// Edit POSTs carry the token of the row the mocked guarded GET would display.
 const editRows = {
   event: () => eventSaveBaseline(eventRow),
   featured: () => featuredSaveBaseline({ ...featuredRow, startsAtText: null, endsAtText: null }),

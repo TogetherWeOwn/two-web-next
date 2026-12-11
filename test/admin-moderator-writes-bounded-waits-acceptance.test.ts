@@ -1,34 +1,3 @@
-// Acceptance: moderator event/featured mutation waits are bounded and busy is
-// rollback-confirmed.
-//
-// Event update/PATCH and lifecycle transactions, and featured Save/Delete,
-// must apply finite transaction-local lock_timeout and statement_timeout,
-// reusing the existing bounded-write convention (server-enforced SET LOCAL /
-// set_config(..., true) inside the transaction), never global DB settings and
-// never a client-side Promise.race that abandons a still-running statement.
-// The bound covers dependent recurrence-child, waitlist and audit statements,
-// not just the initial row acquisition. Recognized PostgreSQL lock/statement
-// cancellation errors (55P03, 57014), including wrapped causes, must produce
-// the existing private/no-store retryable 503 outage envelope only after the
-// transaction has rolled back. A timed-out write must never claim it saved,
-// emit a success redirect, or dispatch its write-back. Ordinary validation,
-// constraint and programming errors keep their established paths. A later
-// valid write succeeds after contention releases, and local timeout settings
-// never leak into the pool. Multi-occurrence series carry a per-statement
-// database bound, never a whole-request deadline.
-//
-// Behavioral, not a literal pin: every live case parks a holder connection on
-// a real row or table lock, proves the contender reached that lock in
-// pg_stat_activity (observable rendezvous, never sleeps), then requires the
-// contender to settle with the busy/outage verdict while the holder is still
-// parked. An unbounded wait loses the test-side detection race and fails as
-// the wrong outcome. Rollback is confirmed by unchanged content/audit rows,
-// zero write-back dispatch, and a later success after release. DB-free cases
-// pin wrapped-timeout recognition and ordinary-error propagation without a
-// database.
-//
-// Live against the guarded test database in a throwaway schema. Skipped when
-// DATABASE_URL is unset. Never point this at production or staging.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { asc, eq } from "drizzle-orm";
@@ -85,10 +54,6 @@ const FEATURED_FORM = {
   body: "Bounded body",
   position: "3",
 };
-// Test-side unboundedWAIT detector, not a production deadline. Any finite
-// server-enforced bound the builder chooses (existing conventions are
-// 400ms..5s, operator CLIs 5..10s) settles well inside this. An unbounded
-// wait loses this race and fails as the wrong outcome.
 const SETTLE_DEADLINE_MS = 15_000;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,19 +110,11 @@ describe("moderator write busy classification (offline)", () => {
   });
 
   it("keeps bounds transaction-local, never global connection settings", () => {
-    // The existing bounded-write convention is SET LOCAL / set_config(...,
-    // true) inside each mutation transaction. Global databaseOptions must not
-    // carry statement_timeout or lock_timeout: those would bound every pooled
-    // read, not just moderator writes.
     expect(databaseOptions).not.toHaveProperty("statement_timeout");
     expect(databaseOptions).not.toHaveProperty("lock_timeout");
   });
 
   it("documents the per-statement database bound, never a whole-request deadline", () => {
-    // A multi-occurrence series is many statements in one atomic transaction:
-    // the bound applies per statement, so a large series is not refused as a
-    // whole. The builder documents that where a moderator or operator will
-    // find it: the moderator guide or the store leaves that own the bound.
     const candidates = [
       "../docs/moderator-admin-guide.md",
       "../src/admin/store-event-writes.ts",
@@ -334,8 +291,6 @@ describe.skipIf(!raw)("moderator writes bounded waits (test database)", () => {
     ({ ...baseEnv, ADMIN_DB: db, SESSION_STORE: sessionStore }) as unknown as Env;
 
   beforeAll(async () => {
-    // Measured transaction + assertion queries + pg_stat_activity observer
-    // each need a connection while a separate holder pool parks its lock.
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
     cookie = await cookieFor(sessionStore, MODERATOR);
@@ -499,7 +454,6 @@ describe.skipIf(!raw)("moderator writes bounded waits (test database)", () => {
         expect.arrayContaining([expect.stringMatching(/^(55P03|57014)$/)]),
       );
       expect(isDatabaseUnavailable(error)).toBe(true);
-      // Rollback-confirmed while still parked: content, audit and write-back.
       const [after] = await db.select().from(events).where(eq(events.eventKey, seeded.eventKey));
       expect(after).toEqual(seeded);
       expect(await audits()).toHaveLength(0);
@@ -513,7 +467,6 @@ describe.skipIf(!raw)("moderator writes bounded waits (test database)", () => {
         () => {},
       );
     }
-    // Later valid write succeeds after contention releases.
     const { row } = await updateEvent(db, MOD, seeded.eventKey, eventInput());
     expect(row.title).toBe("Bounded night");
     expect(await audits()).toHaveLength(1);
@@ -840,8 +793,6 @@ describe.skipIf(!raw)("moderator writes bounded waits (test database)", () => {
 
   it("admin event save behind a held row answers 503 with no redirect or write-back", async () => {
     const seeded = await seedEvent({ status: "published" });
-    // The token of the row the guarded edit form would display; the refused
-    // first attempt leaves the row unchanged, so the retry reuses it.
     const baseline = await eventSaveBaseline(seeded);
     const holder = holderClient();
     let pending: Promise<Response> | undefined;

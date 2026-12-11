@@ -18,7 +18,6 @@ const cookieFor = (session: string) =>
 const MEMBER_SESSION = cookieFor("fixture-member-session");
 const MODERATOR_SESSION = cookieFor("fixture-moderator-session");
 
-/** Fixture transport: all three legs at their expected statuses. */
 function greenFetch() {
   return vi.fn(
     async (url: string, init?: { method?: string; headers?: Record<string, string> }) => {
@@ -29,7 +28,6 @@ function greenFetch() {
       const presented = init?.headers?.[QA_HEADER] ?? "";
       if (path.startsWith("/auth/qa/")) {
         if (presented !== "fixture-qa-token") return response(404);
-        // Identity-distinct sessions, like the real seam's per-identity rows.
         return response(204, {}, [
           path.endsWith("qa-moderator") ? MODERATOR_SESSION : MEMBER_SESSION,
         ]);
@@ -72,7 +70,6 @@ describe("admin auth-wall probe tool (local fixtures)", () => {
       target: STAGING_URL,
       legs: { guest: "303 recovery", member: "403 forbidden", moderator: "200 dashboard" },
     });
-    // Two QA logins presented the token in a header, never in a URL or body.
     const logins = send.mock.calls.filter(([url, init]) =>
       new URL(url as string).pathname.startsWith("/auth/qa/"),
     );
@@ -82,10 +79,8 @@ describe("admin auth-wall probe tool (local fixtures)", () => {
       expect(h[QA_HEADER]).toBe("fixture-qa-token");
     }
     expect(JSON.stringify(result)).not.toContain("fixture-qa-token");
-    // The probe sends sessions as Cookie headers but never logs them back.
     expect(JSON.stringify(result)).not.toContain("fixture-member-session");
     expect(JSON.stringify(result)).not.toContain("fixture-moderator-session");
-    // No login request carried a Cookie header: the seam authenticates by header.
     for (const [, init] of logins) {
       expect((init as { headers: Record<string, string> }).headers.Cookie).toBeUndefined();
     }
@@ -98,7 +93,6 @@ describe("admin auth-wall probe tool (local fixtures)", () => {
       ([, init]) => (init as { method?: string }).method === "POST",
     );
     expect(posts.length).toBeGreaterThanOrEqual(ADMIN_POST_PATHS.length * 2);
-    // The single cross-origin control forges evil.example deliberately.
     const writes = posts.filter(([url]) => new URL(url as string).pathname.startsWith("/admin/"));
     expect(writes.length).toBeGreaterThanOrEqual(ADMIN_POST_PATHS.length * 2 + 1);
     expect(
@@ -114,7 +108,6 @@ describe("admin auth-wall probe tool (local fixtures)", () => {
   it("fails when the member leg writes instead of 403ing", async () => {
     const send = greenFetch();
     const inner = send.getMockImplementation()!;
-    // A member POST that redirects as if it wrote: the wall must hold 403.
     send.mockImplementation(
       async (url: string, init?: { method?: string; headers?: Record<string, string> }) => {
         const h = init?.headers ?? {};
