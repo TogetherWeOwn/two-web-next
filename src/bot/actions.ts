@@ -18,7 +18,6 @@
 
 export class InvalidActionRequestError extends Error {}
 
-/** Exact bytes the vectors were signed over (bot-signer.test.ts). */
 export type ActionPayload = Record<string, string>;
 
 const isUuid = (v: string): boolean =>
@@ -29,7 +28,6 @@ const charLen = (s: string): number => [...s].length;
 
 const blank = (v: string): boolean => v.trim() === "";
 
-/** Map keys are short slugs (MCP event_key ≤64, src/mcp/server.ts); location ≤255 (admin event form). */
 const KEY_MAX = 64;
 const LOCATION_MAX = 255;
 
@@ -43,8 +41,6 @@ export function assertIdempotencyKey(key: string): void {
 export type RoleAssignment = { discordId: string; roleKey: string };
 
 export function roleAssignPayload(a: RoleAssignment): ActionPayload {
-  // Up to 20 digits: a snowflake is a 64-bit integer, and a truncated id is
-  // still digits — the width is worth pinning (legacy RoleAssignment).
   if (!/^\d{1,20}$/.test(a.discordId)) {
     throw new InvalidActionRequestError(
       "A role.assign needs a Discord snowflake for discord_id: decimal digits, at most 20 of them.",
@@ -79,8 +75,6 @@ export function announcementPayload(a: Announcement): ActionPayload {
     );
   }
   if (blank(a.body)) throw new InvalidActionRequestError("An announcement.post needs a body.");
-  // Characters, not bytes — the difference is whether a 2000-character
-  // announcement with an accent in it posts (legacy Announcement).
   if (charLen(a.body) > ANNOUNCEMENT_MAX_BODY) {
     throw new InvalidActionRequestError(
       `An announcement body is at most ${ANNOUNCEMENT_MAX_BODY} characters; this one is ${charLen(a.body)}.`,
@@ -95,11 +89,9 @@ const EVENT_MAX_DESCRIPTION = 1000;
 export type EventUpsert = {
   eventKey: string;
   name: string;
-  /** UTC instants; the wire carries Zulu, never an offset (TOG-52). */
   startsAt: Date;
   endsAt: Date;
   location: string;
-  /** Null omits the key entirely (null ≠ absent on the wire). */
   description: string | null;
 };
 

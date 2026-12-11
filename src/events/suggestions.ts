@@ -50,8 +50,6 @@ export async function notFoundSuggestions(env: Env, now = new Date()): Promise<S
             .limit(3),
         );
       });
-      // PostgreSQL infinity timestamps decode to invalid Dates; keep them out
-      // of the renderer so optional recovery links cannot turn a 404 into 500.
       return suggestions.filter((event) => Number.isFinite(event.startsAt.getTime()));
     } catch {
       return [];

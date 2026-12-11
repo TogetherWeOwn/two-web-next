@@ -7,7 +7,6 @@ export function validProbeId(value: unknown): value is string {
   );
 }
 
-// Fixed exception; the UUID correlates internal receipts, never the webhook body.
 export class AlertProbeError extends Error {
   readonly probeId: string | undefined;
   constructor(probeId?: string) {

@@ -1,4 +1,3 @@
-/** Bound sanitized URI log values, not the raw input before parsing. */
 export const MAX_CSP_REPORT_URI_LENGTH = 512;
 
 const CSP_TOKENS = new Set(["inline", "eval", "wasm-eval"]);

@@ -9,7 +9,6 @@ type SeatWriter = Pick<PgDatabase<PgQueryResultHKT>, "select" | "update">;
 export const CAPACITY_BELOW_GOING =
   "Capacity cannot be lower than the number of members already going.";
 
-/** Call behind the event's FOR UPDATE lock, like every seat-changing write. */
 export async function goingCount(tx: Pick<SeatWriter, "select">, eventId: number): Promise<number> {
   const [tally] = await tx
     .select({ n: count() })
@@ -82,7 +81,6 @@ export async function promoteWaitlist(
     .$dynamic();
   const heads = await (free === null ? query : query.limit(free));
   const now = clock();
-  // A mirror-stamp writer can hold a head row until after the event ends.
   if (heads.length === 0 || ev.endsAt <= now) return;
   await tx
     .update(rsvps)

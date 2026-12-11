@@ -162,7 +162,6 @@ export const EventMetadata: FC<{
   /** Kit-only: the C6 facts list owns the host row (and its event-organizer
    * hook), so the metadata list skips it. Hono never sets this. */
   omitHost?: boolean;
-  /** The live Kit C4 block owns the visible times. Keep the comparison inputs. */
   timeInBlock?: boolean;
 }> = ({
   model,
@@ -412,7 +411,6 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
     </section>
   );
 
-/** Server-only projection. Rebuild after fixture overrides, just as the resolver does. */
 export function withEventDetailHtml<T extends DetailLeavesModel>(
   model: T,
 ): T & { detailHtml: EventDetailHtml } {

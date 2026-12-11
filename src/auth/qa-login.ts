@@ -19,8 +19,6 @@ import { authHooks } from "./session-hooks";
 
 type Ctx = Context<{ Bindings: Env }>;
 
-// The token gate runs before reading the upload or charging the shared login
-// throttle. A matching token refunds its guess attempt even if the upload fails.
 export async function admitQaLogin(c: Ctx, identity: string): Promise<QaIdentity | undefined> {
   if (!qaEnabled(c.env.APP_URL, c.env.QA_AUTH_TOKEN)) return;
   const fixture = qaIdentity(identity);
@@ -49,7 +47,6 @@ export async function issueQaLogin(
   return c.body(null, 204);
 }
 
-// Kit's dispatcher checks the method, literal path, host and origin before resolve.
 export async function fetchKitQaLogin(
   request: Request,
   env: Env,
@@ -65,7 +62,6 @@ export async function fetchKitQaLogin(
   try {
     const fixture = await admitQaLogin(c, identity);
     if (!fixture) return await notFoundHandler(c);
-    // The endpoint uses no body fields. A failed upload never charges the throttle.
     const body = await limitRequestBody(request, "action");
     if (!body.ok) return await (body.status === 413 ? payloadTooLarge(c) : badRequest(c));
     const limited = await throttleGuard(c, "qa-login", AUTH_THROTTLE_PER_MINUTE);

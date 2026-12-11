@@ -11,14 +11,10 @@ import { safeRequestId } from "../request-log";
 
 export const MAX_QUERY_LENGTH = 255;
 
-/** NUL is rejected by PostgreSQL text parameters; drop it before matching or logging. */
 const stripNul = (raw: string | null | undefined): string => (raw ?? "").replace(/\u0000/g, "");
 
-// Keep existing read/model imports on the same matching authority; renderers
-// import the pure module directly so static leaves stay database-free.
 export { matchQuery } from "./search-query";
 
-/** Analytics form: collapse whitespace runs, lowercase, cap at 255 chars. null = blank. */
 export function normalizeQuery(raw: string | null | undefined): string | null {
   const n = stripNul(raw).trim().replace(/\s+/gu, " ").toLowerCase();
   if (n === "") return null;
@@ -27,10 +23,8 @@ export function normalizeQuery(raw: string | null | undefined): string | null {
 
 /** Write deadline: logging must never hold the response (a locked table would wait forever). */
 export const LOG_WRITE_DEADLINE_MS = 500;
-/** DB-side cap, shorter than the response deadline, so a blocked INSERT is cancelled server-side rather than left queued. */
 export const LOG_DB_TIMEOUT_MS = 400;
 
-/** Never throws, never waits past the deadline. Logs the error class only (a driver message can carry the DSN), plus the validated request_id so the line joins to `http.request`. */
 export async function recordSearch(
   db: Db,
   raw: string | null | undefined,
@@ -80,7 +74,6 @@ export async function recordSearch(
 
 export type ZeroResultSearch = { query: string; searches: number; lastSearchedAt: Date };
 
-/** Read deadline: never hold the dashboard; outlasts LOG_DB_TIMEOUT_MS (see FUNNEL_READ_DEADLINE_MS). */
 export const LOG_READ_DEADLINE_MS = 1500;
 
 /**
@@ -128,9 +121,6 @@ export async function topZeroResultSearches(
       });
     } catch (err) {
       if (isDatabaseUnavailable(err)) throw err;
-      // Ordinary failure only: classified outages propagate silently to the
-      // dashboard's shared 503 boundary, and the deadline below omits silently.
-      // Class-only: a driver message can carry the DSN.
       console.warn("Event search unavailable for content-gap read; omitting the widget.", {
         exception: exceptionClass(err),
       });

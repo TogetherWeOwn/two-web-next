@@ -28,8 +28,6 @@ const owners: Record<string, string> = {
   rsvps: "user_id",
   join_attempts: "discord_id",
 };
-// CTEs can mutate even when the final SELECT never references them. Only the
-// supported SELECT shapes are reads; do not infer safety from a WITH prefix.
 const readStatement = (statement: string) => /^\s*select\b/i.test(statement);
 // The SQL-NULL owner exemption claims every row came from join_attempts. A
 // derived table, set operation or VALUES list can relabel another table's
@@ -84,7 +82,6 @@ function ownerProjection(statement: string, fields?: SelectedField[]) {
   return [...tables.values()];
 }
 
-/** Borrow the pool, but retain observation on builders prepared before capture. */
 export function memberReadDb(db: Db): Db {
   let observed: Db | undefined;
   return new Proxy(db, {
@@ -116,7 +113,6 @@ export function memberReadDb(db: Db): Db {
   });
 }
 
-/** Preserves the original pool/transaction, schema and mapping; no new lookup. */
 export function observeMemberReads(db: Db): Db {
   // Drizzle exposes schema/session metadata on `_`, but protects its dialect in
   // TypeScript. Keep the version-specific adapter access in this one module.
@@ -133,9 +129,6 @@ export function observeMemberReads(db: Db): Db {
               const original = Reflect.get(query, method, queryReceiver);
               if ((method === "execute" || method === "all") && typeof original === "function") {
                 return async (...values: unknown[]) => {
-                  // A leading SQL comment or RETURNING mutation must not bypass
-                  // observation merely by missing the SELECT prefix. The audit
-                  // sink runs outside capture; handlers may only consume reads.
                   const permit = memberReadActive() ? memberQueryPermit() : undefined;
                   if (permit && !readStatement(statement)) refuseMemberRead();
                   if (permit?.classification)
@@ -148,8 +141,6 @@ export function observeMemberReads(db: Db): Db {
                   const signal = permit?.signal;
                   signal?.throwIfAborted();
                   const execution = Reflect.apply(original, query, values);
-                  // Reject inside observation so the permit can settle without
-                  // consuming rows or recording owners from an abandoned read.
                   const rows: unknown = await (signal
                     ? abortableQuery(signal, Promise.resolve(execution))
                     : execution);
@@ -159,7 +150,6 @@ export function observeMemberReads(db: Db): Db {
                       ? rows.map((row) => valueAt(row, [rawOwner]))
                       : rows.flatMap((row) =>
                           projection!.flatMap((group) => {
-                            // A missing LEFT JOIN contributes no contents/subject.
                             const absent = group.fields.every(
                               (field) => valueAt(row, field.path) === null,
                             );
@@ -175,8 +165,6 @@ export function observeMemberReads(db: Db): Db {
                   return rows;
                 };
               }
-              // setToken() is fluent; returning the underlying prepared query
-              // here would discard observation just before execute().
               return typeof original === "function"
                 ? (...values: unknown[]) => {
                     const result = Reflect.apply(original, query, values);

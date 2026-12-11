@@ -49,9 +49,6 @@ export async function replayAnswer(
   // conflict without ever touching the stored bytes.
   let decoded: unknown = replay.body;
   if (typeof decoded === "string") {
-    // Earlier standalone clients double-encoded the body; one parse restores
-    // their object. Loop while a string remains so a doubly wrapped string
-    // still resolves, but stop on the first non-JSON string.
     for (let i = 0; i < 3 && typeof decoded === "string"; i++) {
       try {
         decoded = JSON.parse(decoded);

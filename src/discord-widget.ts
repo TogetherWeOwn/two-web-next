@@ -16,11 +16,9 @@ export type DiscordWidgetSnapshot = {
   channels: DiscordWidgetChannel[];
   members: DiscordWidgetMember[];
   fetchedAt: number;
-  /** `snapshot()` sets this at read time once the data reaches one verdict TTL. */
   stale?: boolean;
 };
 
-// How long one widget verdict stands before a request schedules a re-probe.
 export const DISCORD_WIDGET_VERDICT_TTL_MS = 60_000;
 
 const SNAPSHOT_MAX_TTLS = 3;
@@ -29,7 +27,6 @@ export const DISCORD_WIDGET_SNAPSHOT_MAX_AGE_MS = SNAPSHOT_MAX_TTLS * DISCORD_WI
 // widget.json caps the member list at 100; enforce the same bound after
 // dropping invalid rows so one hostile payload cannot grow the HTML.
 export const DISCORD_WIDGET_MAX_MEMBERS = 100;
-// Voice/stage lists are small; cap the rendered channels for the same reason.
 export const DISCORD_WIDGET_MAX_CHANNELS = 100;
 
 function widgetInviteUrl(value: unknown): string | null {
@@ -53,13 +50,6 @@ function widgetInviteUrl(value: unknown): string | null {
   return parts.href;
 }
 
-/**
- * Parse the public widget.json shape into the anonymized presence snapshot
- * the join page renders. Pure: no fetch, no clock except the fetchedAt stamp.
- * Returns null on any top-level problem so the caller falls back to the
- * static invite link (widget-disabled included: the probe never calls this
- * on a non-2xx status).
- */
 export function parseDiscordWidgetJson(
   guildId: string,
   data: unknown,
@@ -125,7 +115,6 @@ export type PublicWidgetSnapshot = Pick<
   "name" | "presenceCount" | "inviteUrl" | "channels"
 >;
 
-/** Project a presence snapshot to its anonymous-safe slice, or null. */
 export function toPublicWidgetSnapshot(
   snapshot: DiscordWidgetSnapshot | null | undefined,
 ): PublicWidgetSnapshot | null {
@@ -146,14 +135,6 @@ export type DiscordWidgetHealth = {
    * waitUntil); without one, nothing is probed and the last verdict stands.
    */
   url(guildId: string | undefined, background?: (probe: Promise<void>) => void): string | null;
-  /**
-   * The last parsed widget.json presence snapshot, or null when no probe has
-   * succeeded yet, the guild mismatches, the widget is down/disabled, or the
-   * data reaches the servable age limit.
-   * Synchronous like `url`: the single probe scheduled through `url` refreshes
-   * both, so this never fetches on its own. The returned copy carries the
-   * read-time `stale` flag; the stored verdict is never mutated.
-   */
   snapshot(guildId: string | undefined): DiscordWidgetSnapshot | null;
 };
 
@@ -192,13 +173,9 @@ export function createDiscordWidgetHealth(deps: DiscordWidgetHealthDeps = {}): D
         deps.fetch,
       );
       if (res.status === 429) {
-        // Rate-limited: no new information, keep the last verdict + snapshot.
         available = wasAvailable;
         snapshot = previous?.snapshot ?? null;
       } else if (res.ok) {
-        // A 2xx means the widget is enabled: the facade iframe stays up even
-        // when this payload has no renderable presence shape (older tests pin
-        // minimal `{}` bodies). The presence snapshot is best-effort on top.
         available = true;
         try {
           snapshot = parseDiscordWidgetJson(guildId, await res.json(), now);
@@ -246,7 +223,6 @@ export function createDiscordWidgetHealth(deps: DiscordWidgetHealthDeps = {}): D
       if (!current || current.available === false) return null;
       const snapshot = current.snapshot;
       if (!snapshot) return null;
-      // A 429 updates checkedAt while leaving fetchedAt unchanged.
       const age = now() - snapshot.fetchedAt;
       if (age >= maxAgeMs) return null;
       return { ...snapshot, stale: age >= ttlMs };

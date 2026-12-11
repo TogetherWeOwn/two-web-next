@@ -17,7 +17,6 @@
 
 import { currentlyVisible, type FeaturedWindow } from "./featured-status";
 
-/** Who is asking: null/undefined = guest; the moderator bit comes from the session row. */
 export type FeaturedPolicyActor = { moderator: boolean } | null | undefined;
 
 /** All featured writes (create/update/delete/publish-window) are moderator-only. */
@@ -30,7 +29,6 @@ export const canUpdateFeaturedContent = canManageFeaturedContent;
 export const canDeleteFeaturedContent = canManageFeaturedContent;
 export const canPublishFeaturedContent = canManageFeaturedContent;
 
-/** Public visibility is exactly `currentlyVisible`: published + [start, end). */
 export function isFeaturedPubliclyVisible(row: FeaturedWindow, now: Date = new Date()): boolean {
   return currentlyVisible(row, now);
 }

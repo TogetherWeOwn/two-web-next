@@ -1,4 +1,3 @@
-// Query state for the smaller admin tables. Raw sort keys never reach SQL.
 import { exceedsCodeUnitLimit } from "../http/length-limit";
 
 export type ListParams = Record<string, string | undefined>;
@@ -12,7 +11,6 @@ export {
   featuredEmptyText,
 } from "./featured-list-query";
 export type RosterSort = "status" | "answered" | "waitlist";
-/** RSVP-answer facet: exact allowlist values; "" reads as All. */
 export type RosterStatus = "" | "going" | "waitlisted" | "maybe" | "not_going";
 export const ROSTER_STATUSES: { value: RosterStatus; label: string }[] = [
   { value: "", label: "All" },
@@ -32,7 +30,6 @@ export type JoinAttemptsQuery = { outcome: string; q: string; page: number };
 export const JOIN_ATTEMPT_PAGE_SIZE = 100;
 export type ActivityLogQuery = { subject: string; causer: string; page: number };
 export const ACTIVITY_LOG_PAGE_SIZE = 50;
-/** The RSVP roster reuses the 100-row admin convention. */
 export const ROSTER_PAGE_SIZE = 100;
 
 // PostgreSQL text cannot contain NUL: drop it so a NUL-only filter reads as absent.
@@ -40,30 +37,20 @@ export const ROSTER_PAGE_SIZE = 100;
 const withoutNul = (raw: string | undefined): string =>
   (raw ?? "").replaceAll(String.fromCharCode(0), "");
 
-// Free-text filters are bounded before the leading-wildcard ILIKE scan and
-// before reflection into pagination/sort links. The bound is measured on the
-// normalized value (NULs stripped, then trimmed); overlong values fall back
-// to absent like other invalid values, never truncated to a new search term.
 const FREE_TEXT_MAX_LENGTH = 128;
 const boundFreeText = (value: string): string =>
   exceedsCodeUnitLimit(value, FREE_TEXT_MAX_LENGTH) ? "" : value;
 
-/** Sort-header accessible name that preserves the UTC designator (§4c). */
 export function sortHeaderAriaLabel(label: string, next: SortOrder): string {
   return `Sort by ${label.toLowerCase().replaceAll("(utc)", "(UTC)")} ${next === "asc" ? "ascending" : "descending"}`;
 }
 
 export function parseRosterQuery(params: ListParams): RosterQuery {
   const page = Number(params.roster_page);
-  // Same unsafe-OFFSET guard as the join-attempts viewer: PostgreSQL OFFSET
-  // is a signed bigint, so keep the arithmetic exact in JS too.
   const validPage =
     /^[1-9]\d*$/.test(params.roster_page ?? "") &&
     Number.isSafeInteger(page) &&
     Number.isSafeInteger((page - 1) * ROSTER_PAGE_SIZE);
-  // The answer facet is an exact allowlist match on the raw value: no
-  // trim/NUL/length normalization, so padded, NUL-suffixed or overlong
-  // values read as All rather than as a nearby status.
   const rawStatus = params.roster_status ?? "";
   const status: RosterStatus =
     rawStatus === "going" ||
@@ -86,7 +73,6 @@ export function parseRosterQuery(params: ListParams): RosterQuery {
 
 export function parseJoinAttemptsQuery(params: ListParams): JoinAttemptsQuery {
   const page = Number(params.page);
-  // PostgreSQL OFFSET is a signed bigint; keep arithmetic exact in JS too.
   const validPage =
     /^[1-9]\d*$/.test(params.page ?? "") &&
     Number.isSafeInteger(page) &&
@@ -100,7 +86,6 @@ export function parseJoinAttemptsQuery(params: ListParams): JoinAttemptsQuery {
 
 export function parseActivityLogQuery(params: ListParams): ActivityLogQuery {
   const page = Number(params.page);
-  // PostgreSQL OFFSET is a signed bigint; keep arithmetic exact in JS too.
   const validPage =
     /^[1-9]\d*$/.test(params.page ?? "") &&
     Number.isSafeInteger(page) &&
@@ -121,7 +106,6 @@ export function rosterUrl(
   const params = new URLSearchParams({ roster_sort: q.sort, roster_order: q.order });
   if (q.status) params.set("roster_status", q.status);
   if (q.q) params.set("roster_q", q.q);
-  // Page 1 stays bare so sort/search links reset the roster to its first page.
   if (q.page > 1) params.set("roster_page", String(q.page));
   return `/admin/events/${encodeURIComponent(eventKey)}?${params}#rsvp-roster`;
 }
@@ -131,12 +115,6 @@ export function rosterRangeText(rangeStart: number, rangeEnd: number, total: num
   return `Showing ${rangeStart}-${rangeEnd} of ${total} responses`;
 }
 
-/**
- * Scoped recovery for an empty roster page. Clear drops only the roster
- * filters (member search + answer facet), keeping normalized sort/order; the
- * first-page link keeps the whole filtered set. Both stay null while rows
- * render; the first-page link additionally needs a non-empty filtered total.
- */
 export function rosterRecovery(
   eventKey: string,
   query: RosterQuery,
@@ -165,14 +143,6 @@ export function activityLogUrl(query: ActivityLogQuery, page: number): string {
   return `/admin/activity-log?${params}`;
 }
 
-/**
- * Empty activity-log page links, mirroring rosterRecovery: clear drops the
- * subject and causer filters, and a later page offers page 1 of the same
- * filters. There is no count query, so an empty later page always offers
- * page 1. Both stay null while rows render. The cleared target is the
- * constant activityLogUrl renders for empty filters on page 1, inlined so
- * the Kit server chunk does not pay for a second URL builder call.
- */
 export function activityLogRecovery(
   query: ActivityLogQuery,
   rowCount: number,
@@ -184,7 +154,6 @@ export function activityLogRecovery(
   };
 }
 
-/** Zero-row copy for the RSVP roster on the event edit page. */
 export function rosterEmptyText(query: RosterQuery): string {
   if (query.q && query.status) return "No RSVPs match these roster filters.";
   if (query.q) return "No RSVPs match this member search.";
@@ -194,13 +163,11 @@ export function rosterEmptyText(query: RosterQuery): string {
 
 const SNOWFLAKE_ID = /^\d{10,25}$/;
 
-/** Who-cell copy: snowflakes verbatim, legacy imports labeled, null as "—". */
 export function formatActivityCauser(causerId: string | null): string {
   if (causerId === null) return "—";
   return SNOWFLAKE_ID.test(causerId) ? causerId : `${causerId} (legacy ID)`;
 }
 
-/** Zero-row copy for the activity-log viewer. */
 export function activityLogEmptyText(query: ActivityLogQuery): string {
   if (query.page > 1) return "No activity on this page.";
   return query.subject || query.causer ? "No activity matches these filters." : "No activity yet.";

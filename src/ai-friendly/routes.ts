@@ -1,4 +1,3 @@
-// Register the legacy machine routes, keeping the event suffix ahead of /e/:key.
 import type { Context, Hono } from "hono";
 import { CROSSPLAY_MARKDOWN } from "../crossplay";
 import type { Env } from "../env";
@@ -17,7 +16,6 @@ function legacyStaticMarkdown(path: keyof typeof staticMarkdown) {
 }
 
 export function registerAiFriendlyRoutes(app: App): void {
-  // The web-standards link checker reads literal route registrations.
   app.get("/llms.txt", legacyStaticMarkdown("/llms.txt"));
   app.get("/about.md", legacyStaticMarkdown("/about.md"));
   app.get("/faq.md", legacyStaticMarkdown("/faq.md"));
@@ -32,7 +30,6 @@ export function registerAiFriendlyRoutes(app: App): void {
     return c.newResponse(response.body, response);
   });
 
-  // Keep the suffix handler ahead of the generic /e/:key document.
   app.get(EVENT_MARKDOWN_PATH, async (c) => {
     const response = await readEventMarkdown(c.req.raw, c.env, c.get("requestId"), () =>
       c.req.param("file").slice(0, -3),
