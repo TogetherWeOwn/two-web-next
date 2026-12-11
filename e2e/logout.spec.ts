@@ -35,25 +35,16 @@ test("sign out answers 303 to / as guest and the old session cannot replay", asy
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   expect(authorizations).toBe(1);
 
-  // The fresh session opens the member profile before signing out.
   await page.goto("/profile");
   await expect(
     page.getByRole("heading", { name: "E2E Discord Member", exact: true }),
   ).toBeVisible();
 
-  // Return home so the captured cookie is the live one: every GET rotates
-  // the session, so nothing may load between the capture and the click.
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   const live = (await context.cookies()).find((item) => item.name === "__Host-two_session");
   expect(live?.value).toBeTruthy();
 
-  // Sign out is a plain form POST whose 303 redirect commits as a full-page
-  // navigation, so waitForResponse can miss the transient POST response (CI
-  // browser-smoke timed out here). waitForRequest fires when the POST leaves,
-  // before the navigation commits; the auto-retrying guest assertions below
-  // then prove the 303 landed on / (the 303 status/location contract stays
-  // pinned at unit level in test/auth-acceptance.test.ts).
   const logoutRequest = page.waitForRequest(
     (request) => request.url().endsWith("/logout") && request.method() === "POST",
   );

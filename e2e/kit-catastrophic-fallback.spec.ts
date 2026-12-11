@@ -11,7 +11,6 @@ import {
   renderCatastrophicFallback,
 } from "../test/helpers/kit-catastrophic-fallback";
 
-// The complete static document is present at load; there is no async UI to await.
 const expect = playwrightExpect.configure({ timeout: 1000 });
 const origin = "http://localhost";
 const fixtureUrl = `${origin}/__catastrophic-fixture`;
@@ -45,7 +44,6 @@ async function mount(page: Page, status = 500, message = privateFailureMessages[
       request.method() === "GET" &&
       recoveryLinks.some((link) => request.url() === `${origin}${link.href}`)
     ) {
-      // Proves native link navigation intent, not availability of a live route.
       destinations.push(request.url());
       await route.fulfill({
         contentType: "text/html",

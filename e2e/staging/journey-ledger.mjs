@@ -55,8 +55,6 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// Inspect even ignored metadata without recursion or serialization. CLI input also
-// has a byte cap before JSON.parse; direct callers get node/string/depth bounds.
 function reportBoundError(report) {
   const pending = [{ value: report, depth: 0 }];
   const seen = new WeakSet();
@@ -108,11 +106,7 @@ function skipReason(test, qaAuthToken) {
 
 function scrubDiagnosticReason(value, qaAuthToken) {
   if (typeof value !== "string") return "";
-  // Withhold oversized diagnostics in full instead of truncating a secret or
-  // running the legacy redaction patterns over megabytes of attacker text.
   if (value.length > 2048) return "[redacted oversized diagnostic]";
-  // Find URL/token spans in the original text: replacing either first can split
-  // the other and leave a tail. Merge overlaps before inserting any markers.
   const spans = Array.from(value.matchAll(/https?:\/\/\S+/gi), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -140,7 +134,6 @@ function scrubDiagnosticReason(value, qaAuthToken) {
     scrubbed += value.slice(cursor, span.start) + span.marker;
     cursor = span.end;
   }
-  // Normalization and truncation must not split a configured token either.
   return cleanReason(scrubbed + value.slice(cursor))
     .replace(
       /["']?\b[\w-]*(?:__Host-[\w-]*|authorization|cookie|x-two-qa-auth|token|password|passwd|api[_\s-]*key|secret|private[_\s-]*key|session)[\w\s-]*\\*["']?\s*[:=].*$/i,

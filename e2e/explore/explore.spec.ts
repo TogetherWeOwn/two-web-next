@@ -11,11 +11,6 @@ import {
   severityFor,
 } from "./crawl-utils.mjs";
 
-// Guest explorer (docs/explore-staging.md): breadth-first crawl of the staging
-// Worker at desktop and mobile widths, recording breakage as findings in
-// explore-results/findings.json (+ screenshots). Report-only: findings never
-// fail the run; the daily QA routine triages them into cards. The run fails
-// only when the explorer itself cannot work (home page not 200).
 const MAX_PAGES = 40;
 const OUT = "explore-results";
 const VIEWPORTS = [
@@ -109,8 +104,6 @@ test("explore staging as a guest", async ({ browser }) => {
       }
       await page.close();
     }
-    // Only staging write attempts are findings: an off-origin page (see the
-    // guard above) reports its own origin in the violation detail.
     for (const write of guard.violations)
       if (write.includes(EXPLORE_ORIGIN))
         add({ kind: "write-attempt", viewport: viewportName, path: "*", detail: write });

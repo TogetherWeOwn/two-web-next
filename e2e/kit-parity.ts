@@ -55,10 +55,6 @@ export function expectedKitMarker(path: string): string | null {
   return match[1] === "true" ? "kit" : null;
 }
 
-// The Kit fixture's synthetic session secret, read from its single source
-// (ci/kit-worker-dev.mjs), never duplicated here: rotating the fixture value
-// rotates what the member-board journey re-signs with, and a fixture that
-// stops supplying a literal fails loud instead of as a guest bounce.
 export function kitFixtureSessionSecret(): string {
   const source = readFileSync(
     fileURLToPath(new URL("../ci/kit-worker-dev.mjs", import.meta.url).href),
@@ -99,19 +95,6 @@ export function kitFixtureOwnsEventDetail(): boolean {
 }
 
 export function normalizeOrigin(body: string, origin: string): string {
-  // Feed links also ship a webcal:// variant (webcalUrl in
-  // src/events/feeds.ts rewrites the http(s) scheme to webcal://), so the
-  // bare https/http origin never matches the subscribe href. Normalize both
-  // schemes, or the cross-target section comparison fails on host bytes that
-  // differ by design (staging origin vs Kit fixture origin).
-  //
-  // The webcal variants map to a DISTINCT token, replaced BEFORE the bare
-  // origins: the subscribe link (webcal) and the .ics download link (https)
-  // share the /events.ics path, so one shared placeholder would let a Kit
-  // page that emits the wrong scheme compare equal. The scheme stays part of
-  // the compared contract. Single source of truth is
-  // ci/kit-parity-origin.mjs, pinned by node:test without a browser runner,
-  // so reverting to one shared token fails that suite.
   return normalizeParityOrigins(body, origin, STAGING_APP_URL);
 }
 

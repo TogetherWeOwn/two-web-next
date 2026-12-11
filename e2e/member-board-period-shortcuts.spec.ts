@@ -120,7 +120,6 @@ for (const twin of ["Hono", "Kit"] as const) {
         ["All time", "all"],
       ] as const) {
         const anchor = page.getByRole("link", { name, exact: true });
-        // Fail promptly on absent behavior, not after a navigation timeout.
         await expect(anchor).toHaveCount(1, { timeout: 1000 });
         await expect(anchor).toBeVisible();
         expect(

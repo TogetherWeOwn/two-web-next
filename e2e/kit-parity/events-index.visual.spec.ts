@@ -30,9 +30,6 @@ async function attachReviewScreenshot(page: Page, name: string) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
-// Capture before the mutable browser and parity journeys run. The seeded
-// event inventory and RSVP count are asserted so leaked fixtures cannot become
-// part of the visual baseline unnoticed.
 test("Kit events index renders the seeded guest schedule @ desktop and mobile", async ({
   browser,
 }) => {
@@ -114,7 +111,6 @@ for (const viewport of [...PARITY_VIEWPORTS.map(({ size }) => size), { width: 32
     await attachReviewScreenshot(failed, `kit-review-calendar-error-${viewport.width}`);
 
     const month = "/events?view=calendar&month=2099-05";
-    // The month view is cacheable, so reserve a distinct key for the failed read.
     await gotoKitEvents(failed, `${month}&e2e-recovery=partial`);
     await expect(failed.getByTestId("events-partial-source")).toBeVisible();
     await expect(failed.getByTestId("events-calendar-grid")).toContainText("E2E Calendar May");

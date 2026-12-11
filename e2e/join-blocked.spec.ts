@@ -50,7 +50,6 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
   const invite = page.getByTestId("recovery-invite");
   await expect(invite).toBeVisible();
   expect(await invite.getAttribute("href")).toBe(INVITE_URL);
-  // Distinct from the denied, outage and expired recoveries.
   for (const other of [
     "Join cancelled",
     "Discord is unreachable",
@@ -74,8 +73,6 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
   expect(profile.status()).toBe(302);
   expect(profile.headers()["location"] ?? "").toContain("/auth/discord");
 
-  // The guild-add attempt really ran: without this the recovery could come
-  // from an expired state instead of the bot refusal.
   const network = await context.request.get("/__e2e/network", { maxRedirects: 0 });
   expect(await network.json()).toMatchObject({
     outbound: expect.arrayContaining([MEMBER_PUT]),
