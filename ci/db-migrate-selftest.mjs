@@ -933,7 +933,7 @@ test("verified sitemap pages access fewer buffers on a sparse catalog", async (t
         select 1000000000 + n, 'sitemap-fixture-' || lpad(n::text, 6, '0'), n % 2 = 0,
           case when hydrated then 'Fixture game' end,
           case when hydrated then now() end,
-          case when hydrated then now() + interval '1 day' end
+          case when hydrated then now() + interval '24 hours' end
         from generate_series(1, 128032) as n
         cross join lateral (select n % 32 = 0 or n % 2 = 1 as hydrated) as state`;
       await client`vacuum (analyze) games`;
