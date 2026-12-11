@@ -26,6 +26,21 @@ const usd = new Intl.NumberFormat("en", {
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>{data.collection?.title ?? "Games"}</h1>
   {#if data.collection}<p>{data.collection.description}</p>{/if}
+  {#if data.titleSearch}
+    {@const search = data.titleSearch}
+    <search class="title-search" aria-label="Game titles">
+      <form method="get" action="/games">
+        {#each search.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+        <label for="game-title-search">Search by title</label>
+        <div class="search-controls">
+          <input id="game-title-search" name="q" type="search" value={search.value} maxlength={search.maxLength} />
+          <button type="submit" class="btn">Search</button>
+        </div>
+        {#if search.value && !data.games.length && !data.clearSubscriptionHref}<p>No games match your search.</p>{/if}
+        {#if search.clearHref}<a href={search.clearHref}>Clear search</a>{/if}
+      </form>
+    </search>
+  {/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
@@ -81,10 +96,8 @@ const usd = new Intl.NumberFormat("en", {
     </ul>
   {:else if data.clearSubscriptionHref}
     <p>Subscription results are temporarily unavailable. Try again or <a href={data.clearSubscriptionHref}>clear subscription filters</a>.</p>
-  {:else if data.filters?.active}
-    <p>No games match these filters.</p>
-  {:else}
-    <p>No games are listed yet.</p>
+  {:else if !data.titleSearch?.value}
+    <p>{data.filters?.active ? "No games match these filters." : "No games are listed yet."}</p>
   {/if}
   {#if data.prevHref || data.nextHref}
     <nav class="pages" aria-label="Game pages">
@@ -114,6 +127,22 @@ const usd = new Intl.NumberFormat("en", {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
+  }
+  .title-search { margin-block: 1rem; }
+  .title-search form { display: grid; gap: 0.375rem; max-inline-size: 26rem; }
+  .title-search label { font-weight: 700; }
+  .title-search a { justify-self: start; }
+  .search-controls { display: flex; gap: 0.5rem; }
+  .search-controls input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--t3);
+    border-radius: var(--radius-s);
+    background: var(--g0);
+    color: var(--t1);
+    font: inherit;
   }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
   .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }

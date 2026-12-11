@@ -12,6 +12,7 @@ import {
   defaultGamesSort,
   gamesFilterForm,
   gamesIndexHref,
+  gamesTitleSearch,
   normalizeGamesSearch,
 } from "../../../../src/games/browse-form";
 import { catalogDb, listPublishedGameThemes } from "../../../../src/games/catalog";
@@ -141,6 +142,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
+    titleSearch: query && gamesTitleSearch(sort, query),
     filters: query ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services) : null,
     clearSubscriptionHref:
       subscriptionUnavailable && query
