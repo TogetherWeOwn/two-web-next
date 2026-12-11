@@ -1,3 +1,6 @@
+// Moderator event writes (JSON): POST /events, PATCH /events/:key, the
+// publish/cancel/rsvp-pause/rsvp-reopen transitions and the duplicate copy
+// action. The same handlers serve Kit's endpoints after route admission.
 import type { Context, Handler } from "hono";
 import { getSignedCookie } from "hono/cookie";
 import { dbFor } from "../admin/db";
@@ -36,6 +39,15 @@ export async function moderatorForEventWrite(
   c: Ctx,
   readFragmentSession: SessionReader,
 ): Promise<Session | Response> {
+  // Non-rotating: concurrent writes with one cookie must all authenticate.
+  // A well-formed presented bearer with no live row (expired/revoked/rotated)
+  // is an expired guest, not an unknown guest: writes recover through
+  // expiredWriteBounce, matching the profile/admin gates (TOG-10357/TOG-12399).
+  // These routes are JSON-only, so the bounce is always 401 with a recovery
+  // link, never a 303 a header-less fetch would follow to a 200 page. A
+  // request with no cookie — or a correctly-signed but malformed bearer, which
+  // readSession already rejects as guest with zero store reads — keeps the
+  // bare unauthenticated refusal the admission pins assert.
   const session = await readFragmentSession(c);
   if (!session) {
     const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
@@ -64,6 +76,10 @@ const isFormMediaType = (value: string | null | undefined): boolean => {
   return mt === "application/x-www-form-urlencoded" || mt === "multipart/form-data";
 };
 
+// Malformed-body warns share one bucket: a body-spraying prober emits at
+// most burst warns, then one shed per window, instead of one line per 422.
+// 415s (admission refusal before the body is read) and well-formed
+// validation 422s stay silent and spend nothing.
 const malformedLog = createRateLimitedWarn({ shedLine: "event.write.shed" });
 
 async function eventBody(c: Pick<Ctx, "req" | "get">): Promise<Record<string, unknown>> {
@@ -72,6 +88,8 @@ async function eventBody(c: Pick<Ctx, "req" | "get">): Promise<Record<string, un
   // a form body that fails to parse is a 422 here, never an empty edit that
   // gets written, audited, and re-synced to Discord.
   const contentType = c.req.header("content-type");
+  // Malformed-body warn fields: the refused content-type plus the exception
+  // class only, never body bytes. The 422 shapes below are unchanged.
   const warnMalformed = (exception: string): void => {
     const requestId = safeRequestId(c.get("requestId"));
     malformedLog.warn("event.write.malformed_body", {
@@ -87,6 +105,8 @@ async function eventBody(c: Pick<Ctx, "req" | "get">): Promise<Record<string, un
       return null;
     });
     if (!input || typeof input !== "object" || Array.isArray(input)) {
+      // A parse failure carries its real class (usually SyntaxError); a
+      // well-formed non-object body carries TypeError (expected an object).
       warnMalformed(parseError !== undefined ? exceptionClass(parseError) : "TypeError");
       throw new ValidationError({ body: "Send a JSON object." });
     }
@@ -132,10 +152,21 @@ export async function patchModeratorEvent(c: Ctx, who: Session, key: string): Pr
   if (!db) return dbUnavailableJson(c);
   if (!eventKeyAllowed(key, c.env.APP_URL)) return jsonRefusal(c, "not_found", 404);
   try {
+    // PATCH: omitted fields resolve from the locked row inside the same
+    // transaction that commits the update (patchEvent), never from a
+    // pre-lock snapshot, so concurrent disjoint edits both survive.
     const patch = await eventBody(c);
+    // `status`/`rsvpOpen` are transitioned through the publish/cancel and
+    // rsvp-pause/rsvp-reopen actions, never edited: the parser and writer
+    // below never read them, so a silent merge would answer 200 with the
+    // row visibly unchanged and mislead the moderator. Presence is refused,
+    // even when the value repeats what is stored.
     const extraneous: Record<string, string> = {};
     if (patch.status !== undefined)
       extraneous.status = "Change the status with the publish/cancel actions, not by editing.";
+    // Both spellings: the read envelope serializes `rsvp_open`, so a client
+    // echoing the GET shape back must hit the same refusal (both-spellings
+    // precedent: event_key/eventKey in parseEventForm).
     if (patch.rsvpOpen !== undefined || patch.rsvp_open !== undefined)
       extraneous.rsvpOpen =
         "Change RSVP availability with the rsvp-pause/rsvp-reopen actions, not by editing.";
@@ -232,6 +263,9 @@ export function registerWriteRoutes(app: App, readFragmentSession: SessionReader
     );
   }
 
+  // Duplicate-as-draft (S4): same action stack as the transitions above. The
+  // action takes no body; 201 carries the fresh copy's envelope. A draft is
+  // never mirrored, so no write-back leaves this handler.
   app.post(
     "/events/:key/duplicate",
     requestBodyLimit("action"),

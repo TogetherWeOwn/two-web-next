@@ -30,6 +30,8 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
+// Static containment pin: the guard below refuses non-test URLs before any
+// driver exists. Always runs, needs no database.
 describe("commit-before-dispatch test containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -46,6 +48,7 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
   // ledger, locks and SQL store below need their own raw pool in the same
   // schema. Ended before the fixture drops its schema.
   let raw: postgres.Sql;
+  // Shared across the suite's bot spies; reset in beforeEach.
   let botCalls: { payload: unknown; idempotencyKey: string }[];
 
   const bot = () =>
@@ -70,6 +73,8 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     });
   }
 
+  // Seeded published rows arrive already mirrored with no answers: not stale,
+  // so a stray carrier for them must drop without a bot call.
   async function seed(status: "draft" | "published") {
     const [row] = await fixture.db
       .insert(events)
@@ -89,6 +94,8 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     return { key: row!.eventKey, id: row!.id };
   }
 
+  // The route order: the row transaction commits first, then the real producer
+  // enrols the ledger row and lock and hands the transport its carrier.
   async function dispatchAfterCommit(eventKey: string): Promise<unknown[]> {
     const captured: unknown[] = [];
     const dispatched = await dispatchSyncEvent(
@@ -114,6 +121,8 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
   }
 
   beforeAll(async () => {
+    // Pool width covers a held write transaction plus the racing consumer
+    // observation on its own connection (W9 race suites use the same width).
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 20 });
     const url = testDatabaseUrl(process.env.DATABASE_URL!);
     raw = postgres(url.href, {
@@ -127,6 +136,8 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
   });
   beforeEach(async () => {
     await fixture.reset();
+    // Tables the member-data reset does not own: the queue ledger, the
+    // uniqueness locks and the RSVP write budget.
     await raw`delete from queue_failed_jobs`;
     await raw`delete from queue_jobs`;
     await raw`delete from job_unique_locks`;
@@ -161,11 +172,14 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
       }),
     ).rejects.toThrow("rollback probe");
 
+    // The transport send already fired, but nothing durable escaped the abort.
     expect(captured).toHaveLength(1);
     expect(await raw`select job_id from queue_jobs`).toHaveLength(0);
     expect(await raw`select key from job_unique_locks`).toHaveLength(0);
     expect(await raw`select id from rsvps where event_id = ${id}`).toHaveLength(0);
 
+    // The real consumer drops the stray carrier: the store reports nothing
+    // stale, so the bot is never called and the ledger stays empty.
     const m = await consumeOnce(captured[0]);
     expect(m.acked).toBe(true);
     expect(botCalls).toHaveLength(0);
@@ -184,6 +198,7 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     expect(written.ok).toBe(true);
 
     const captured = await dispatchAfterCommit(key);
+    // The enrolment is durable before any consumer runs, under the sync key.
     const jobs = (await raw`select job_id, key from queue_jobs`) as unknown as {
       job_id: string;
       key: string;
@@ -196,8 +211,10 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     expect(botCalls).toHaveLength(1);
     expect(botCalls[0]!.payload).toMatchObject({ eventKey: key, name: "Commit night" });
     expect(botCalls[0]!.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+    // Terminal success drains the ledger and frees the lock ...
     expect(await raw`select job_id from queue_jobs`).toHaveLength(0);
     expect(await raw`select key from job_unique_locks`).toHaveLength(0);
+    // ... and stamps the mirror on the event and its answer.
     const [ev] =
       (await raw`select discord_event_id from events where event_key = ${key}`) as unknown as {
         discord_event_id: string | null;
@@ -227,6 +244,8 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     });
     await Promise.race([readyPromise, txPromise]);
     try {
+      // The uncommitted answer is invisible at READ COMMITTED: nothing is
+      // stale, so the handler drops the message without calling the bot.
       expect(await sqlStore().needsSync(key)).toBe(false);
       const outcome = await handleSyncEvent(
         { eventKey: key, idempotencyKey: "00000000-0000-4000-8000-0000000000e1" },
@@ -239,6 +258,7 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
       release();
       await txPromise;
     }
+    // After commit the same key is stale and the consumer mirrors it.
     expect(await sqlStore().needsSync(key)).toBe(true);
     const m = await consumeOnce({
       kind: "sync-event",
@@ -265,6 +285,7 @@ describe.skipIf(!process.env.DATABASE_URL)("commit-before-dispatch (agent-testdb
     expect(row.status).toBe("published");
     expect(writeBack).toEqual({ eventKey: key, status: "published" });
 
+    // Routes dispatch the write-back only after this commit; mirror that order.
     const captured = await dispatchAfterCommit(key);
     const m = await consumeOnce(captured[0]);
     expect(m.acked).toBe(true);

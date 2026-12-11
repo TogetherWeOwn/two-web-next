@@ -26,6 +26,8 @@ const alertProbeThrottle = throttle("alert-probe", AUTH_THROTTLE_PER_MINUTE);
 
 async function admitsAlertProbe(c: Context<Web>): Promise<boolean> {
   if (!qaEnabled(c.env.APP_URL, c.env.QA_AUTH_TOKEN)) return false;
+  // Both renderers share the QA login attempt budget. A correct token refunds
+  // its attempt. Exhaustion and a bad or missing token give the same 404.
   const presented = c.req.header(QA_HEADER) ?? "";
   const client = clientKey(c);
   if (presented && !takeQaAttempt(client)) return false;
@@ -40,6 +42,7 @@ async function enqueueAlertProbe(c: Context<Web>): Promise<Response> {
   if (!validProbeId(probeId)) return c.json({ error: "invalid_probe_id" }, 400);
   const requestId = safeRequestId(c.get("requestId"));
   await c.env.INTERNAL_ACTION_QUEUE.send({ kind: "alert-probe", probeId, requestId });
+  // Only an accepted job can produce the correlated synthetic request alert.
   throw new AlertProbeError(probeId);
 }
 
@@ -53,6 +56,8 @@ export function registerAlertProbe(app: Hono<Web>): void {
   );
 }
 
+// The Kit dispatcher checks the host and same-origin policy and owns global
+// headers and request logging. The endpoint owns QA, body and effect admission.
 export async function fetchKitAlertProbe(request: Request, env: Env, requestId?: string) {
   const { method, path } = KIT_ALERT_PROBE_ROUTE;
   if (request.method !== method || new URL(request.url).pathname !== path)

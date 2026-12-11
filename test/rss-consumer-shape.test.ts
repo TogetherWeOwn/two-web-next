@@ -1,4 +1,9 @@
 // route-inventory: GET /events.rss
+// RSS consumer shape: the channel lastBuildDate must parse as the UTC instant
+// on both DST sides, and the moderator/member/guest bytes must be identical
+// with drafts never exposed (the route reads no session; lastBuild covers
+// published rows only). Byte-stability of empty feeds belongs to the
+// empty-RSS validator card, so every fixture here is nonempty.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
@@ -36,6 +41,7 @@ const row = (o: Partial<typeof events.$inferSelect> = {}) =>
     ...o,
   }) as typeof events.$inferSelect;
 
+/** Independent channel parse: a plain regex, not the production encoder. */
 function channelLastBuildDate(document: string): string {
   const match = document.match(/<lastBuildDate>([^<]*)<\/lastBuildDate>/);
   expect(match?.[1]).toBeTruthy();
@@ -133,6 +139,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rss moderator parity (agent-testdb)"
         updatedAt: new Date("2026-07-01T12:00:00Z"),
       },
       {
+        // Newer than the published row: must still not leak into the channel.
         eventKey: DRAFT,
         title: "Secret draft plan",
         startsAt: new Date("2099-07-16T18:00:00Z"),
@@ -160,6 +167,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rss moderator parity (agent-testdb)"
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8");
       expect(response.headers.get("cache-control")).toBe("max-age=300, public");
+      // The feed route never reads or issues a session, even for a signed cookie.
       expect(response.headers.get("set-cookie")).toBeNull();
     }
     const [guestBody, memberBody, moderatorBody] = await Promise.all([
@@ -171,8 +179,10 @@ describe.skipIf(!process.env.DATABASE_URL)("rss moderator parity (agent-testdb)"
     expect(moderatorBody).toBe(guestBody);
     expect(guestBody).toContain(PUB);
     expect(guestBody).not.toContain(DRAFT);
+    // Cancelled rows ship marked, like the ICS collection's STATUS:CANCELLED.
     expect(guestBody).toContain(CANCELLED);
     expect(guestBody).toContain("<title>Cancelled: Cancelled night</title>");
+    // lastBuildDate is the published max, not the draft's newer stamp.
     expect(channelLastBuildDate(guestBody)).toBe("Wed, 01 Jul 2026 12:00:00 +0000");
     expectUtcInstant(channelLastBuildDate(guestBody), new Date("2026-07-01T12:00:00Z"));
   });
