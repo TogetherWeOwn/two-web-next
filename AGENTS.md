@@ -80,7 +80,6 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 - `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
 - Do not document every feature, enumerate fields, methods, constants, timeouts, or migration numbers, narrate control flow, maintain file catalogs, or append PR summaries. Anything that can drift will drift; types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
-- A local reason the code can't show goes in a short nearby code comment. Use an internal doc when the reasoning crosses boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
 - When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
 - `docs/user/` helps users accomplish tasks in the shipped product's voice, without implementation details or contributor tooling. Focus on what a feature does, how to start, and anything unintuitive—not descriptions of buttons, layouts, or UI tweaks.
 - `docs/operations/` holds maintainer setup, release, and debugging runbooks. Keep end-user server instructions in `docs/user/`.
@@ -119,7 +118,6 @@ Read the matching doc before changing code in that area; code review enforces th
 ## Taste
 
 - Inferred types over annotations where the language allows it. Escape hatches around the type system are the enemy.
-- Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; reviewers enforce this).
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
@@ -138,5 +136,4 @@ Prefer a check to a sentence. When an agent repeats a mistake, add the check her
 | Config is documented in `docs/config.md` | `npm run config:check` (manual) |
 | Schema and runtime rights match the migrations | `npm run db:check`, `npm run migration:rights` (manual) |
 | UI passes accessibility checks | `npm run a11y` (manual) |
-| Comments stay short and rare | nothing (review) |
 | Process kills, deployed names, production deploys, test data | nothing (judgment) |

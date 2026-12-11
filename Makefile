@@ -1,5 +1,3 @@
-# Task names match every repo built from this blueprint (fmt, lint, typecheck, test, check,
-# check-changed, staged), so CI and AGENTS.md commands do not depend on the language.
 SHELL := bash
 .DEFAULT_GOAL := check
 TEST_ARGS ?=
