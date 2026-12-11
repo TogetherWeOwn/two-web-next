@@ -28,7 +28,7 @@ Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md
 ## The ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Pointing a test at a real database.** Tests, probes and migrations run only against the disposable test database (`agent-testdb`) or the CI Postgres service, never staging or production. If a credential fails, stop and report it; do not try another one.
+2. **Pointing a test at a real database.** Tests run only against the disposable test database (`agent-testdb`) or the CI Postgres service. Never point tests, probes or migrations at staging or production yourself; production migrates only through `deploy-production.yml`. If a credential fails, stop and report it; do not try another one.
 3. **Renaming a deployed resource.** Keep the Worker names (`two-web-next`, `two-web-next-production`, `two-web-jobs-production`), the queues and the Hyperdrive bindings `DB` and `BOT_DB`. `BOT_DB` is the bot's database, read-only.
 4. **Deploying `web/wrangler.production.jsonc` directly.** It is a source contract; production goes through `deploy-production.yml`.
 
