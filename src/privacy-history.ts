@@ -11,6 +11,12 @@
 // link out to immutable public source snapshots, and the request path performs
 // zero reads of any kind.
 //
+// Publication evidence for v14: production run 47756869586 deployed
+// 2d32d0f3fe1b6400190577dcb8bc078e015c2d89, whose selector picks v14, and
+// release v2026.1208.0-nightly.610 targets the same SHA. Its source blob
+// (fa03354ec09a8ca36df70a1217139e7a2786965e) matches the v14 selector commit
+// below. The live Markdown identified Version 14 on 2026-12-11.
+//
 // Publication evidence for v12: production release v2026.1202.0 points to
 // 3ea09cf0ebd867b6931b245b3c072902f78cc266. The live HTML and Markdown
 // identified Version 12, and its source blob (ae551543b0c42106bcb7ffe3f946a44f5e45feae)
@@ -44,8 +50,7 @@
 // first v5 selector commit below, whose public blob URL was read without
 // authentication. v1-v4 are production-unverified (tracked file, lower number,
 // staging deploy or draft announcement is not publication evidence). Version 7
-// was an unpublished draft. This branch selects v15. Add v14 to this list
-// after its production publication and source pin have been verified.
+// was an unpublished draft.
 //
 // Maintainer note: add an entry only with fresh production-publication
 // evidence (deploy/release/SHA linkage back to a served policy body), a full
@@ -67,6 +72,13 @@ export type PublishedPolicyVersion = {
 };
 
 export const PREVIOUS_PUBLISHED_POLICIES: readonly PublishedPolicyVersion[] = [
+  {
+    id: "v14",
+    version: 14,
+    sourcePath: "content/privacy-policy-v14.md",
+    sourceCommit: "b9aca7d3649203615be91bfaafc7965ae11b66f4",
+    href: "https://github.com/TogetherWeOwn/two-web-next/blob/b9aca7d3649203615be91bfaafc7965ae11b66f4/content/privacy-policy-v14.md",
+  },
   {
     id: "v13",
     version: 13,

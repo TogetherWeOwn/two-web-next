@@ -38,9 +38,19 @@ import {
 // same v9 blob as below.
 // Evidence for v11: production release v2026.1201.1 used
 // a02518592dd112dd5111b8a3fc46e9af38138a5d, with the same v11 blob as below.
+// Evidence for v14: production run 47756869586 deployed
+// 2d32d0f3fe1b6400190577dcb8bc078e015c2d89 (release v2026.1208.0-nightly.610), with the
+// same v14 blob as below.
 // Evidence for v12: production release v2026.1202.0 used
 // 3ea09cf0ebd867b6931b245b3c072902f78cc266, with the same v12 blob as below.
 const REQUIRED_PUBLISHED = [
+  {
+    id: "v14",
+    version: 14,
+    sourcePath: "content/privacy-policy-v14.md",
+    sourceCommit: "b9aca7d3649203615be91bfaafc7965ae11b66f4",
+    blob: "fa03354ec09a8ca36df70a1217139e7a2786965e",
+  },
   {
     id: "v13",
     version: 13,
@@ -196,7 +206,6 @@ describe("published privacy history: metadata and source integrity", () => {
     "v3",
     "v4",
     "v7",
-    "v14",
     "v15",
     "v0",
     "v999",
@@ -267,7 +276,7 @@ for (const twin of ["Hono", "Kit"] as const) {
       )?.[1];
       expect(version).toMatch(/Version\s+15\b/);
       expect(version).toMatch(/current/i);
-      expect(list.html).not.toMatch(/v7\.md|v14\.md|v15\.md|v999|javascript:/);
+      expect(list.html).not.toMatch(/v7\.md|v15\.md|v999|javascript:/);
     });
 
     it("PH-C01 CONTROL preserves the current legal body, no JS, cache and zero state reads even with a cookie", async () => {
