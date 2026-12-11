@@ -116,6 +116,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: freeOnly || lowOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd:
+      freeOnly || lowOnly || invalidBudget || maxUsdCents !== undefined
+        ? null
+        : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };

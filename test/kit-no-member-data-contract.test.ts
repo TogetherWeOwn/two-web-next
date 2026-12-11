@@ -2050,6 +2050,7 @@ describe("Kit catalog anonymous payloads", () => {
     expect(data).toMatchObject({
       canonical: `${storeOrigin}/deals`,
       budget: { value: "0.29", invalid: false },
+      jsonLd: null,
       hasAffiliateLinks: true,
       deals: [
         expect.objectContaining({
@@ -2080,7 +2081,7 @@ describe("Kit catalog anonymous payloads", () => {
       const execute = vi.fn();
       useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
       const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price_max=${budget}`));
-      expect(data).toMatchObject({ budget: { value: "", invalid: true }, deals: [] });
+      expect(data).toMatchObject({ budget: { value: "", invalid: true }, deals: [], jsonLd: null });
       expect(execute).not.toHaveBeenCalled();
     },
   );
