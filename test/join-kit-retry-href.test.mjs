@@ -27,7 +27,6 @@ beforeAll(async () => {
             namespace: "join-kit-retry-href-test",
           }));
           build.onLoad({ filter: /.*/, namespace: "join-kit-retry-href-test" }, () => ({
-            // No guild binding: the real widget cache cannot start a network probe.
             contents: `export const env = {
               APP_URL: "https://next.example.test",
               DISCORD_INVITE_URL: "https://discord.gg/invite",

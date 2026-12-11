@@ -56,10 +56,6 @@ const env: Env = {
 const DESCRIPTION_SECRET = "denied-description-must-never-appear";
 const PROVIDER_MARKER = "provider-body-must-never-appear";
 
-// The store-down explanation names the failed start in plain words. None of
-// these match the plain /join render, so each alternative is a real RED pin:
-// bare /wait/ is ruled out by "no invite link, no waiting", and /unavailable/
-// by the widget fallback ("Live server preview is unavailable").
 const START_FAILURE_WORDS =
   /couldn.t start|failed to start|went wrong|unable to start|trouble starting/i;
 
@@ -75,9 +71,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join-recovery-support-reference.test.ts: the throttle bucket never
-// fills, attempts record the four safe columns.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -164,8 +157,6 @@ async function startJoin(e: Env) {
   return { state, cookie: cookiesFrom(res) };
 }
 
-// Follow a redirect chain manually (the test client never follows): fail on a
-// repeated Location (loop) and on a chain that does not terminate.
 async function followRedirects(e: Env, res: Response, cookie: string) {
   const seen: string[] = [];
   let current = res;
@@ -196,17 +187,12 @@ describe("store-down join start surfaces a visible explanation on /join", () => 
     const { store, env: e } = isolated();
     poison(store);
     const res = await app.request("/join/discord", {}, e);
-    // The degrade itself is unchanged: 302 to the journey page (a notice query
-    // still lands on /join), uncacheable, minting no journey.
     expect(res.status).toBe(302);
     const location = res.headers.get("location")!;
     expect(location.split("?")[0]).toBe("/join");
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.getSetCookie().join("\n")).not.toMatch(/__Host-two_join_state=[^;]/);
 
-    // The landing terminates (no loop) on a rendered page that EXPLAINS the
-    // failed start and keeps the one-click retry: visibly different from the
-    // plain /join render under the same bindings.
     const landing = await followRedirects(e, res, cookiesFrom(res));
     expect(landing.status).toBe(200);
     expect(landing.headers.get("content-type")).toContain("text/html");
@@ -244,8 +230,6 @@ describe("unadmitted access_denied renders cancelled-consent copy", () => {
   async function expectCancelledRecovery(res: Response, calls: DiscordCall[]) {
     expect(res.status).toBe(200);
     const html = await res.text();
-    // The same cancelled-consent copy as the admitted denial — and never the
-    // expiry sentence, which blames a ten-minute clock for a Cancel click.
     expect(html).toContain("Join cancelled");
     expect(html).toContain("You cancelled the Discord approval");
     expect(html).not.toContain("Join link expired");
@@ -321,8 +305,6 @@ describe("rate-limited bot add answers 503 with throttle copy", () => {
   }
 
   async function expectThrottleRecovery(res: Response, retryAfter: string | null) {
-    // Status, header and copy agree: 503 (honored by clients and caches),
-    // the bounded provider backoff, and copy that names throttling.
     expect(res.status).toBe(503);
     const header = res.headers.get("retry-after");
     expect(header).toBe(retryAfter);
@@ -345,7 +327,6 @@ describe("rate-limited bot add answers 503 with throttle copy", () => {
     expect(fake.attempts).toEqual([
       { outcome: "rate_limited", source: null, requestId: null, discordId: "42" },
     ]);
-    // Neither journey retries the add: exactly one PUT.
     expect(putsOf(calls)).toHaveLength(1);
   });
 
@@ -407,9 +388,6 @@ describe("exchange 429 names throttling instead of unreachable", () => {
     calls: DiscordCall[],
     expected: { retryAfter: string; legs: string[] },
   ) {
-    // The throttle truth, end to end: 503 + the forwarded backoff + copy that
-    // names throttling — never "unreachable", never the expired copy, never a
-    // provider byte. The attempt row keeps today's error outcome.
     expect(res.status).toBe(503);
     const header = res.headers.get("retry-after");
     expect(header).toBe(expected.retryAfter);
@@ -480,7 +458,6 @@ describe("exchange 429 names throttling instead of unreachable", () => {
     expect(html).toContain("Discord is unreachable");
     expect(html).not.toMatch(THROTTLE_WORDS);
     expect(html).not.toContain("Join approval expired");
-    // A 5xx backoff is never forwarded, even when the provider sent one.
     expect(res.headers.get("retry-after")).toBeNull();
     expect(calls.map((c) => c.path)).toEqual(["/api/v10/oauth2/token"]);
     const requestId = res.headers.get("x-request-id");

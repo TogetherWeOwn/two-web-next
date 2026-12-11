@@ -31,15 +31,7 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// A safe return target with a query string and a second parameter: a fallback
-// target built by raw concatenation would truncate it at the '&', so the
-// parsed-value assertions below only pass when the value rides as a single
-// encoded ?next= parameter.
 const SAFE_NEXT = "/events?month=2026-10&view=list";
-// A valid source exercising the whole legacy charset at once: mixed case
-// (recorded verbatim, never case-folded), a colon, a dash, an underscore and
-// digits. A fallback that drops, lowercases or truncates any of it fails the
-// parsed-value assertions below.
 const SAFE_SOURCE = "Partner:fall-drive_01";
 
 function fakeSql() {
@@ -96,8 +88,6 @@ async function expectFallback(
 ) {
   expect(res.status).toBe(302);
   expect(res.headers.get("cache-control")).toContain("no-store");
-  // The fallback still never mints state — and, as today, it mints no intent
-  // cookies either: the target URL, not a cookie, carries the retry intent.
   const set = res.headers.getSetCookie().join("\n");
   expect(set).not.toMatch(/__Host-two_join_state=[^;]/);
   expect(set).not.toMatch(/__Host-two_join_source=[^;]/);
@@ -111,10 +101,6 @@ async function expectFallback(
   const parsed = new URL(location!, "https://next.example.test");
   expect(parsed.origin).toBe("https://next.example.test");
   expect(parsed.pathname).toBe("/join");
-  // Exactly the expected parameters ride along — the fixed start-failed
-  // notice plus the surviving intent, no dropped intent, and nothing extra
-  // leaks into the retry target either. Parameter order is deliberately
-  // not pinned.
   const keys = [...parsed.searchParams.keys()].sort();
   const want = [
     "notice",
@@ -222,8 +208,6 @@ describe("join start fallback preserves sanitized intent", () => {
     breakJourneys(store, "sweep-rejects");
     const res = await app.request(startQuery({ source: SAFE_SOURCE, next: SAFE_NEXT }), {}, e);
     const location = await expectFallback(res, { next: SAFE_NEXT, source: SAFE_SOURCE });
-    // A browser landing on the fallback target gets the journey page, whose
-    // one-click button re-enters the funnel with the same return target.
     const page = await app.request(location, {}, e);
     expect(page.status).toBe(200);
     const retry = oneClickHref(await page.text());

@@ -65,10 +65,6 @@ const realYield = () =>
   new Promise<void>((resolve) => {
     realSetImmediateImpl(() => resolve());
   });
-// Real wall-clock sleep captured before fake timers. One short sleep per
-// fake-time step lets threadpool/stream work finish without consuming fake
-// time, so the <=5 s caller bound is unchanged while slow wall-clock work
-// no longer starves inside the fake budget.
 const realSetTimeoutImpl: (cb: () => void, ms: number) => unknown = globalThis.setTimeout.bind(
   globalThis,
 ) as unknown as (cb: () => void, ms: number) => unknown;
@@ -79,8 +75,6 @@ const realSleep = (ms: number) =>
 const realClearTimeoutImpl = globalThis.clearTimeout.bind(globalThis);
 const MAX_FIXTURE_WALL_WAIT_MS = 5_000;
 
-// This guard bounds test startup/drain on the wall clock, not the product's
-// analytics deadline. Keep fake time frozen while crypto/streams finish.
 async function waitForFixture<T>(pending: Promise<T>, label: string): Promise<T> {
   let settled = false;
   let expired = false;
@@ -175,7 +169,6 @@ class DeferredQuery implements PromiseLike<unknown[]> {
     this.settleRejected(new Error(`query cancelled: ${INSERT_PROBE}`));
   }
 
-  /** Test-side late success: the row lands, then the query resolves. */
   settleLanded(): void {
     if (this.#settled) return;
     this.#settled = true;
@@ -183,7 +176,6 @@ class DeferredQuery implements PromiseLike<unknown[]> {
     this.#resolve([]);
   }
 
-  /** Test-side late failure of the original statement. */
   settleRejected(err: unknown): void {
     if (this.#settled) return;
     this.#settled = true;
@@ -290,7 +282,6 @@ function fakeSql(attemptMode: AttemptMode) {
     insertAdmitted,
     attemptStarted,
     drainAttemptInsert() {
-      // Sticky: startup may not have constructed the deferred query yet.
       drainOnAdmission = true;
       deferred?.settleLanded();
     },
@@ -470,8 +461,6 @@ async function awaitAttemptAdmission(pending: Promise<unknown>, fake: Fake) {
 
 async function drainAttempt(pending: Promise<unknown>, fake: Fake) {
   fake.drainAttemptInsert();
-  // Observe either outcome here; the driver still reports the original
-  // rejection. Cleanup must finish even when the driver failed pre-INSERT.
   await waitForFixture(
     pending.then(
       () => undefined,
@@ -481,9 +470,6 @@ async function drainAttempt(pending: Promise<unknown>, fake: Fake) {
   );
 }
 
-// Await an explicit INSERT rendezvous, not a fixed number of turns, before
-// measuring the <=5s caller bound. Wall-clock guards protect startup and
-// drain while the fake clock controls the product deadline.
 async function driveBounded<T>(pendingInput: Promise<T> | T, fake: Fake): Promise<T> {
   const pending = ownAttempt(Promise.resolve(pendingInput), fake);
   let settled = false;
@@ -497,8 +483,6 @@ async function driveBounded<T>(pendingInput: Promise<T> | T, fake: Fake): Promis
     },
   );
   try {
-    // The explicit signal prevents fixed-turn readiness assumptions; the
-    // raced caller catches a missing INSERT instead of hanging the test.
     await awaitAttemptAdmission(pending, fake);
     expect(settled, "caller must actually wait for the analytics write, not drop it").toBe(false);
 
@@ -508,12 +492,9 @@ async function driveBounded<T>(pendingInput: Promise<T> | T, fake: Fake): Promis
       await realYield();
       await vi.advanceTimersByTimeAsync(0);
       await realYield();
-      // Session crypto/streams run on the real event loop, not fake time.
       await realSleep(5);
       elapsed += 100;
     }
-    // Post-deadline session work gets wall-clock grace, never extra fake
-    // time. Capture failure before releasing the INSERT during cleanup.
     if (!settled) {
       await waitForFixture(
         pending,
@@ -550,10 +531,6 @@ async function rejectLate(fake: Fake) {
   expect(unhandled).toEqual([]);
 }
 
-// Throttle-prune fixture: the verdict statements are healthy, only the
-// expiry `DELETE FROM web_throttle_hits` is deferred. Like fakeSql, `begin`
-// hands the callback a distinct `tx` handle with its own statement log, so
-// a guard or DELETE landing on the outer `sql` is observable.
 function fakePruneSql({ refused }: { refused: boolean }) {
   let deleteTries = 0;
   let deferred: DeferredQuery | null = null;
@@ -639,11 +616,6 @@ function expectPruneTxBounded(fake: PruneFake) {
   ).toBe(false);
 }
 
-// Drive a throttle verdict whose prune DELETE never settles: prove the
-// caller is waiting, then advance the fake clock up to the 2 s ceiling. On
-// failure the deferred DELETE is settled and drained before asserting, so
-// a red run (e.g. the unbounded prune) leaves no orphaned in-flight work
-// on the next test's clock.
 async function drivePruneBounded<T>(pendingInput: Promise<T>, fake: PruneFake): Promise<T> {
   const pending = Promise.resolve(pendingInput);
   let settled = false;
@@ -794,8 +766,6 @@ describe("join callback with a never-settling analytics INSERT", () => {
     vi.useFakeTimers();
     const before = Date.now();
     const callback = finishJoinCb(e, state!, cookie);
-    // Observe a driver failure immediately, but release and drain the real
-    // callback before rethrowing it so a RED run cannot pollute the next clock.
     const driven = driveBounded(callback, fake).then(
       (res) => ({ ok: true, res }) as const,
       (error: unknown) => ({ ok: false, error }) as const,
@@ -803,9 +773,6 @@ describe("join callback with a never-settling analytics INSERT", () => {
     let responseReturned = false;
     try {
       await tokenRequested;
-      // A controlled prerequisite stays pending for more turns than the old
-      // 1000-round preparation loop. No wall-clock sleep or fake-time budget
-      // increase: the analytics INSERT cannot exist until this gate opens.
       for (let round = 0; round < 1001; round++) {
         await vi.advanceTimersByTimeAsync(0);
         await realYield();
@@ -959,7 +926,6 @@ describe("join callback with a never-settling analytics INSERT", () => {
     expect(botAdds(calls)).toBe(1);
     expectNoLeak(lines, "");
     vi.useRealTimers();
-    // The issued session is untouched by the late analytics failure.
     const home = await app.request("/", { headers: { cookie: cookiesFrom(res) } }, e);
     expect(await home.text()).toContain("Rick");
   });
@@ -982,9 +948,6 @@ describe("recordAttempt with a never-settling INSERT (direct)", () => {
     expect(fake.attemptInsertTries).toBe(1);
     expect(fake.attempts).toEqual([]);
     expectStatementBounded(fake);
-    // Exact payload, not substrings: the runbook stall-detection guidance
-    // keys on `exception: AnalyticsWriteDeadline`, so a rename to a generic
-    // class (e.g. `Error`) must go red here.
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toBe("join attempt write failed");
     expect(warn.mock.calls[0]?.[1]).toEqual({
@@ -1154,8 +1117,6 @@ describe("analytics driver lifecycle", () => {
       expect(fake.attempts).toEqual([]);
       expectStatementBounded(fake);
     } finally {
-      // The pre-fix driver throws before admission. Release that gate before
-      // draining so this regression's own red run cannot leak into a peer.
       admit();
       await advance(0);
       fake.drainAttemptInsert();
@@ -1168,8 +1129,6 @@ describe("analytics driver lifecycle", () => {
     const fake = fakeSql("deferred");
     vi.useFakeTimers();
     let finished = false;
-    // If cleanup returns early, this real-event-loop startup resumes only
-    // after the peer installs its fake clock, reproducing the extra warning.
     const pending = realYield()
       .then(() =>
         recordAttempt(fake.sql, {
@@ -1224,9 +1183,6 @@ describe("analytics driver lifecycle", () => {
     const fake = fakeSql("deferred");
     vi.useFakeTimers();
     const schedule = globalThis.setTimeout;
-    // Negative control: disconnect the real recordAttempt's timer callback.
-    // The transaction/INSERT remain real to this fixture, but no caller
-    // deadline can fire. No source mutation or weakened assertion is needed.
     vi.spyOn(globalThis, "setTimeout").mockImplementation((_callback, ms) =>
       schedule(() => undefined, ms),
     );

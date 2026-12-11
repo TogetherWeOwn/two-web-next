@@ -19,8 +19,6 @@ const sveltekitStub = `export function error(status, message) {
   throw Object.assign(new Error(message), { status });
 }`;
 
-// Live proxy so per-test env reassignment is visible to the bundled load,
-// which reads env.APP_URL / env.FEATURED_IMAGE_HOSTS at request time.
 const cloudflareStub = `export const env = new Proxy({}, {
   get: (_target, prop) => globalThis.__kitFeaturedFormEnv?.[prop],
 });`;

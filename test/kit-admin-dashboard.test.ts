@@ -142,8 +142,6 @@ describe("Kit admin manifest: Hono-owned until the enablement review", () => {
     expect(manifest).toMatch(/\/admin"[^}]*resource:\s*"dashboard"/);
     expect(manifest).toMatch(/\/admin"[^}]*action:\s*"view"/);
     expect(manifest).toMatch(/\/admin"[^}]*route:\s*"admin\.dashboard"/);
-    // Off by default: flipping enabled flips ownership, and the parity
-    // ledger fails any enabled route with no executed journey covering it.
     expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
   });
 });
@@ -213,10 +211,6 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
   });
 
   it("keeps the scroll-region focus outline visible on the dark canvas", () => {
-    // Without this rule the new tabindex regions fall back to the shared
-    // sheet's dark outline on the Kit dark root canvas — nearly invisible
-    // for the keyboard users the regions were added for. Deleting the style
-    // block must fail this test.
     const page = read("web/src/routes/admin/+page.svelte");
     expect(page).toMatch(/\.admin-table-scroll\)?:focus-visible/);
     expect(page).toContain("outline: var(--focus-width) solid var(--color-lobby-focus)");

@@ -41,8 +41,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join.test.ts; anything else is a test bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -135,16 +133,13 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Blocked-outcome copy (HTML-escaped apostrophe).
     expect(html).toContain("We couldn&#39;t add you automatically");
     expect(html).toContain("use the invite link below");
-    // Fallback invite CTA + retry stay user-visible.
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain('data-testid="recovery-invite"');
     expect(html).toContain("https://discord.gg/invite");
     expect(html).toContain("Join with an invite link instead");
-    // Never a member session on the degraded path.
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
   });
@@ -220,8 +215,6 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
   it("denied consent keeps its distinct copy and never echoes the provider description", async () => {
     const { fake, env: e } = isolated();
     const calls = mockDiscord();
-    // One-use admission: a denial is only recorded for an admitted journey
-    // (valid state matching the signed cookie), so start one first.
     const { state, cookie } = await startJoin(e);
     const res = await finishJoinCb(
       e,
@@ -252,7 +245,6 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).not.toContain(probe);
-    // Configured secrets never render either.
     expect(html).not.toContain("client-secret");
     expect(html).not.toContain("bot-token");
     expect(JSON.stringify(fake.attempts)).not.toContain(probe);

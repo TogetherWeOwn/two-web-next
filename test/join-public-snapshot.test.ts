@@ -40,8 +40,6 @@ function fullSnapshot(): DiscordWidgetSnapshot {
 describe("toPublicWidgetSnapshot", () => {
   it("keeps exactly the four aggregate fields the view reads", () => {
     const full = fullSnapshot();
-    // The fixture actually carries members, so the absence pins below are
-    // not vacuous: an identity projection would fail them.
     expect(full.members).toHaveLength(2);
 
     const projected = toPublicWidgetSnapshot(full);
@@ -227,7 +225,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
       setHeaders: (value) => headers.push(value),
     });
 
-    // Cold isolate: the probe is scheduled, never awaited — no presence yet.
     const cold = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("public, max-age=3600");
     expect(cold.widgetSnapshot).toBeNull();
@@ -236,8 +233,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(shared().pending).toHaveLength(1);
     await Promise.all(shared().pending);
 
-    // Anonymous follow-up: presence renders from the warmed verdict with the
-    // same four fields and values the view read before (no view change).
     const data = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
     expect(data.widgetSnapshot).not.toBeNull();
@@ -290,8 +285,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(shared().pending).toHaveLength(2);
     await Promise.all(shared().pending);
 
-    // A completed 429 probe refreshes the verdict, not the presence data:
-    // the same aggregates remain available and still need qualified copy.
     const preserved = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
     expect(preserved.widgetSnapshot).toEqual(data.widgetSnapshot);
@@ -322,8 +315,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(stillExpired.widgetSnapshot).toBeNull();
     expect(renderPage(stillExpired)).not.toContain('data-testid="join-widget-presence"');
 
-    // A refreshed empty-channel snapshot is still presence and must never
-    // become cacheable when it ages into qualified copy.
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
