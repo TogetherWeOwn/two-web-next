@@ -131,8 +131,8 @@ Prefer a check to a sentence. When an agent repeats a mistake, add the check her
 | Migrations are expand-only | `.github/scripts/check-migration-safety.cjs` (`Migration safety` job) |
 | Tests use the disposable test database | `test/global-test-db-guard.ts` |
 | Generated CSS is never committed | `.gitignore`, `test/leaf-css-drift.test.ts` |
-| PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` |
-| Every path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`) |
+| PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` (that path only) |
+| Every tool path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`), for paths under the roots its `ROOTS` pattern lists |
 | Config is documented in `docs/config.md` | `npm run config:check` (manual) |
 | Schema and runtime rights match the migrations | `npm run db:check`, `npm run migration:rights` (manual) |
 | UI passes accessibility checks | `npm run a11y` (manual) |
