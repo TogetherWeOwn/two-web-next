@@ -19,9 +19,6 @@ import {
   type OAuthJourneyStore,
 } from "./oauth-journeys";
 
-/** Session lifetime: 120-minute sliding window (legacy parity, `docs/parity.md`).
- * Login, authenticated-page rotation and member/admin GET rotation re-stamp the
- * DB expiry and cookie Max-Age; the status probe cookie follows the same value. */
 export const SESSION_TTL_SECONDS = 60 * 120;
 
 /** Absolute session age cap: 24 hours from the login that minted the lineage
@@ -46,9 +43,6 @@ export const SESSION_ABSOLUTE_MAX_AGE_SECONDS = 24 * 3600;
  * bits). */
 export const SESSION_ROLE_RECHECK_SECONDS = 5 * 60;
 
-/** Immediate-predecessor grace: 10s from winning rotation, bounded also by the
- * predecessor's original expiry. Exact deadline is guest. Lets two overlapping
- * tab requests both authenticate; logout and revoke kill it inside the window. */
 export const SESSION_PREDECESSOR_GRACE_SECONDS = 10;
 
 export type DbSessionRow = {
@@ -62,7 +56,6 @@ export type DbSessionRow = {
 export type SessionStore = {
   journeys: OAuthJourneyStore;
   create: (session: DbSessionRow & { tokenHash: string; expiresAt: Date }) => Promise<void>;
-  /** Fresh authentication: revoke the supplied prior token and insert atomically. */
   replace: (
     oldTokenHash: string,
     replacement: DbSessionRow & { tokenHash: string; expiresAt: Date },
@@ -93,9 +86,7 @@ export type SessionStore = {
     tokenHash: string,
     bits: { member: boolean; moderator: boolean } | null,
   ) => Promise<boolean>;
-  /** Extend a live row without rotating its bearer or changing identity/roles. */
   renew: (tokenHash: string, expiresAt: Date) => Promise<boolean>;
-  /** Non-authenticating probe key, stable across rotation of a live session. */
   statusHash: (tokenHash: string) => Promise<string | null>;
   isActive: (statusHash: string) => Promise<boolean>;
   /** Rotation: atomically replace an unrevoked, unexpired source; otherwise
@@ -108,7 +99,6 @@ export type SessionStore = {
     replacement: DbSessionRow & { tokenHash: string; expiresAt: Date },
   ) => Promise<boolean>;
   revoke: (tokenHash: string) => Promise<void>;
-  /** Revoke every live token that shares a stable status/lineage hash. */
   revokeLineage: (statusHash: string) => Promise<void>;
   /** Fresh login (TOG-12284): revoke every live session for this user except
    * the freshly issued token, so a pre-login/pre-join token — and any older
@@ -153,7 +143,6 @@ const MIGRATION = [
     expires_at timestamptz not null,
     revoked_at timestamptz
   )`,
-  // Additive rollout: existing login cookies acquire a probe on their next page.
   `alter table web_sessions add column if not exists status_hash text`,
   // Mid-session role recheck stamp (drizzle/1033): nullable, null = the bits
   // still date from lineage start (created_at), so existing rows recheck on
@@ -202,9 +191,6 @@ function toRow(r: Record<string, unknown>): DbSessionRow {
  * row in the same statement, so callers skip those round trips. */
 export type SessionReadFacts = { statusHash: string | null; roleRecheckDue: boolean };
 
-// Keyed by the exact row object get() returned, plus the token it was read
-// for. Rows from injected doubles, copies, or other tokens carry no facts,
-// and callers then ask the store as before.
 const readFacts = new WeakMap<DbSessionRow, SessionReadFacts & { tokenHash: string }>();
 
 export function sessionReadFacts(row: DbSessionRow, tokenHash: string): SessionReadFacts | null {
@@ -237,8 +223,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt})`;
     },
     async create(s) {
-      // A reused hash stops being a grace predecessor once it is live again:
-      // live reads win, so drop the shadowed grace row in the same statement.
       await sql`with pruned as (
           delete from web_session_grace where predecessor_hash = ${s.tokenHash} returning 1
         )
@@ -252,9 +236,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           roles_checked_at = clock_timestamp()`;
     },
     async get(tokenHash) {
-      // The live row answers statusHash() and roleRecheckDue() for this token
-      // in the same statement (same clauses, same clocks), so a request's
-      // session read, role cadence and lineage key cost one round trip.
       const live = () => sql<Record<string, unknown>[]>`select
           user_id, username, avatar, member, moderator,
           case when expires_at > clock_timestamp()
@@ -272,9 +253,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       try {
         rows = await live();
       } catch (err) {
-        // A schema predating roles_checked_at (migration 1033) still reads
-        // the row as before, with no facts: the role refresh then asks the
-        // store, fails, warns and keeps the stored bits (docs/runbook-logs.md).
         if ((err as { code?: unknown })?.code !== "42703") throw err;
         rows = await sql<
           Record<string, unknown>[]
@@ -295,13 +273,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         }
         return row;
       }
-      // Immediate-predecessor grace: same member and lineage, only while the
-      // successor is live, unexpired and unrevoked. Fixed 10s deadline from the
-      // winning rotation plus the predecessor's own expiry; exact deadline is
-      // guest (`>` throughout). No status-key fallback and no history walk.
-      // The successor liveness check carries the absolute age cap, so grace
-      // dies with the lineage past the cap without its own age column. A grace
-      // read has no current bearer: no status key and never a recheck due.
       const grace = await sql<
         Record<string, unknown>[]
       >`select g.user_id, g.username, g.avatar, g.member, g.moderator
@@ -325,7 +296,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async getLive(tokenHash, options) {
       type LiveRow = { user_id: string; member: boolean; remaining_ms: number };
-      // Only the proof depends on the role stamp column.
       const readLive = () => sql<LiveRow[]>`
         with db_clock as (select clock_timestamp() as observed_at)
         select user_id, member,
@@ -432,9 +402,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       return rows[0]?.active === true;
     },
     async rotate(oldTokenHash, replacement) {
-      // Lock before checking eligibility, including no-op rotation. Materializing
-      // the locked row keeps the wall-clock check after any lock wait; now() is
-      // pinned to transaction start and could renew an expired session.
       if (oldTokenHash === replacement.tokenHash) {
         const rows = await sql<Record<string, unknown>[]>`with locked as materialized (
             select token_hash, revoked_at, expires_at, created_at from web_sessions
@@ -520,9 +487,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       return Number(rows[0]?.rotated ?? 0) > 0;
     },
     async revoke(tokenHash) {
-      // Single-token revoke also drops any grace the token carries as
-      // predecessor or successor, so a revoked successor grants nothing
-      // through its predecessor and a revoked predecessor stays dead.
       await sql`with revoked as (
           update web_sessions set revoked_at = now()
           where token_hash = ${tokenHash} and revoked_at is null returning 1
@@ -534,8 +498,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         select 1`;
     },
     async revokeLineage(statusHash) {
-      // Lineage revoke drops the lineage's grace rows alongside its live rows;
-      // unrelated lineages keep theirs.
       await sql`with revoked as (
           update web_sessions set revoked_at = now()
           where coalesce(status_hash, token_hash) = ${statusHash}
@@ -546,8 +508,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         select 1`;
     },
     async revokeUserSessions(userId, exceptTokenHash) {
-      // Fresh-login sweep: drop the user's grace rows except any that involve
-      // the freshly issued token (fresh tokens carry no grace yet).
       await sql`with revoked as (
           update web_sessions set revoked_at = now()
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
@@ -579,7 +539,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
   };
 }
 
-/** Test/memory helper. Same contract, no I/O. */
 export function createMemorySessionStore(clock: () => number = Date.now): SessionStore {
   const rows = new Map<
     string,
@@ -599,10 +558,6 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
       graceExpiresAt: number;
     }
   >();
-  // createdAt is the lineage start (login mint); rotation inherits it, so the
-  // clock never restarts. Exclusive boundary like expires_at: age == cap reads
-  // dead (`createdAt <= now - cap`). Grace carries no age column: it dies
-  // with the lineage because its successor liveness check runs through here.
   const live = (hash: string) => {
     const r = rows.get(hash);
     if (
@@ -629,7 +584,6 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
       }
       rows.delete(oldHash);
       dropGraceForToken(oldHash);
-      // Fresh login mints a new lineage: the clock starts now.
       rows.set(replacement.tokenHash, {
         ...replacement,
         expiresAt: replacement.expiresAt.getTime(),
@@ -703,10 +657,6 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
     async applyRoleRecheck(hash, bits) {
       const r = live(hash);
       if (!r) return false;
-      // Still-stale guard, mirroring the PG store: a parallel recheck that
-      // already landed freshens the stamp, and this older-read verdict must
-      // not overwrite it. (Unprivileged rows are never due, so a
-      // privilege-clearing apply also closes the door behind it.)
       if (r.rolesCheckedAt > clock() - SESSION_ROLE_RECHECK_SECONDS * 1000) return false;
       r.rolesCheckedAt = clock();
       if (bits) {
@@ -737,8 +687,6 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
       return false;
     },
     async rotate(oldHash, replacement) {
-      // live() enforces the absolute cap, so a past-cap source refuses here
-      // and plants nothing.
       const source = live(oldHash);
       if (!source) return false;
       if (oldHash === replacement.tokenHash) return true;
@@ -847,7 +795,6 @@ export function isValidSessionToken(token: unknown): token is string {
   return typeof token === "string" && SESSION_TOKEN_RE.test(token);
 }
 
-/** `two_` + 32 random bytes, base64url. ~256 bits: unguessable, URL/cookie-safe. */
 export function newSessionToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const b64 = btoa(String.fromCharCode(...bytes));

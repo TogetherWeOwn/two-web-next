@@ -1,6 +1,3 @@
-// Per-app profile store, stats and access-log sink resolvers. Split out of
-// src/profiles/routes.tsx: each prefers the injected dep and otherwise
-// builds from the request env.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type { AccessSink } from "../access-log";
@@ -36,7 +33,6 @@ export function profileStores(deps: ProfileDeps) {
           const url = botDatabaseUrl(c.env);
           if (!url) return null;
           signal.throwIfAborted();
-          // Also bound server-side execution if the connection disappears mid-query.
           const client = postgres(url, {
             ...databaseOptions,
             connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },

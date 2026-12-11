@@ -149,8 +149,6 @@ export function planSquad(query: URLSearchParams, now = Date.now()) {
   const slots: Slot[] = [];
   const windows: { start: number; end: number }[] = [];
   let afternoon: number | undefined;
-  // Walk real instants around Player 1’s date. Repeated DST times stay
-  // distinct and skipped times never become choices.
   for (let at = midnight - 14 * HOUR; at < midnight + 36 * HOUR; at += HALF_HOUR) {
     if (calendarDate(dates, at) !== date) continue;
     const shared = hours.every((clock) => Number(clock.format(at)) >= 18);

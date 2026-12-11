@@ -3,11 +3,8 @@ import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { RULES, RULES_INTRO } from "../rules-content";
 
-// Re-exported so existing importers (the Markdown alternate) keep working.
 export { RULES };
 
-// The stamp carries both the machine date and the human label (ports the
-// legacy "1 September 2026" render): crawlers read datetime, members read words.
 export const Rules: FC<{ appUrl: string; lastUpdated: { iso: string; label: string } | null }> = ({
   appUrl,
   lastUpdated,

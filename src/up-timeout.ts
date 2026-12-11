@@ -1,4 +1,3 @@
-/** A hung ledger must not hang the probe: past this the read reports `unknown`. */
 export const QUEUE_READ_TIMEOUT_MS = 3000;
 
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

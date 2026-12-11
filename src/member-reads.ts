@@ -58,12 +58,10 @@ export function refuseMemberRead(): never {
   throw new MemberReadRefused();
 }
 
-/** Only one observed query can consume this permit, including nested reads. */
 export function keyedMemberRead<T>(read: () => PromiseLike<T>, signal?: AbortSignal): Promise<T> {
   return permittedRead(read, undefined, signal);
 }
 
-/** The DB adapter checks this classification; it is not a blanket exemption. */
 export function nonSensitiveRead<T>(
   classification: NonSensitiveRead,
   read: () => PromiseLike<T>,
@@ -110,7 +108,6 @@ export function abortableQuery<T>(signal: AbortSignal, query: PromiseLike<T>): P
   });
 }
 
-/** The DB adapter calls this BEFORE executing a statement, not at declaration. */
 export function memberQueryPermit(): ReadPermit | undefined {
   const capture = captures.getStore();
   if (!capture) return undefined;
@@ -123,7 +120,6 @@ export function memberReadActive(): boolean {
   return captures.getStore() !== undefined;
 }
 
-/** Non-SQL stores must declare the actual returned owners, including empty reads. */
 export function declareMemberResult(keys: unknown[]): void {
   const capture = captures.getStore();
   if (capture) captureMemberKeys(capture, keys);
@@ -135,7 +131,6 @@ export function captureMemberKeys(capture: Capture, keys: unknown[]) {
   for (const key of keys) capture.subjects.add(key as string);
 }
 
-/** HTML rendering finishes inside the boundary, never as a streamed response. */
 export async function bufferedMemberHtml(
   c: Context,
   body: string | Promise<string>,
@@ -155,7 +150,6 @@ export async function bufferedMemberHtml(
   return c.res;
 }
 
-/** Construct only known buffered bytes. Ordinary Response.body is a stream too. */
 export function bufferedMemberText(
   c: Context,
   body: string,
@@ -169,7 +163,6 @@ export function bufferedMemberText(
   return c.res;
 }
 
-/** JSON, like HTML/text, must be fully buffered before the audit boundary releases it. */
 export function bufferedMemberJson(
   c: Context,
   body: unknown,
@@ -186,7 +179,6 @@ export type ReadDeclaration = Omit<AccessDecl, "subjects"> & { viewer: string | 
 export type MemberRead = Omit<ReadDeclaration, "viewer">;
 export type MemberReadMeta = { method: string; route: string; requestId?: string };
 
-/** Renders the caller's sanitized outage envelope (branded HTML or negotiated JSON). */
 export type UnavailableResponse = (c: Context) => Response | Promise<Response>;
 
 // Refused contents never leave the boundary. A classified outage or a failed
@@ -246,12 +238,10 @@ async function releaseAfterAudit(
     return { released: true };
   } catch (error) {
     alertRequestError(error, meta);
-    // No SQL, parameters, route URL, subject keys or exception messages.
     console.error("Member read audit failed; refusing contents.", {
       exception: error instanceof Error ? error.constructor.name : "unknown",
       request_id: safeRequestId(meta.requestId),
     });
-    // The audit store is unavailable for this read: an outage, not a contract bug.
     return { released: false, outage: true };
   }
 }
@@ -294,7 +284,6 @@ export async function memberReadBoundary(
   });
 }
 
-/** A fully read copy this boundary owns: the only bytes a Kit render can release. */
 async function bufferedCopy(response: Response): Promise<Response> {
   const bytes = await response.arrayBuffer();
   return new Response(bytes.byteLength ? bytes : null, {
@@ -347,9 +336,7 @@ export function memberReadResponse(
       if (afterRelease) {
         try {
           await captures.exit(() => afterRelease(buffered));
-        } catch {
-          // Fail-open by contract above: the released response still stands.
-        }
+        } catch {}
       }
       return buffered;
     }

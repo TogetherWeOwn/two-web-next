@@ -21,13 +21,11 @@ export type VersionMetadata = { id?: unknown; tag?: unknown } | null | undefined
 
 const VERSION_TAG = /^([0-9a-f]{40})(?:-\d+-\d+)?$/;
 
-/** The deploy commit encoded in a Worker Version tag, or null for any other shape. */
 export function buildShaFromTag(tag: unknown): string | null {
   if (typeof tag !== "string") return null;
   return VERSION_TAG.exec(tag)?.[1] ?? null;
 }
 
-/** Log fields for a `CF_VERSION_METADATA` binding value; both null when unbound or untagged. */
 export function releaseFields(meta: VersionMetadata): ReleaseFields {
   const sha = buildShaFromTag(meta?.tag);
   const id = meta?.id;
@@ -37,17 +35,14 @@ export function releaseFields(meta: VersionMetadata): ReleaseFields {
 
 let current: ReleaseFields = { build_sha: null, release: null };
 
-/** Seed the per-isolate release identity from the version-metadata binding. */
 export function setReleaseMetadata(meta: VersionMetadata): void {
   current = releaseFields(meta);
 }
 
-/** The release fields every structured log line carries (nulls until seeded with a tagged version). */
 export function currentReleaseFields(): ReleaseFields {
   return current;
 }
 
-/** Test-only: clear the per-isolate cache so cases stay independent. */
 export function __resetReleaseForTests(): void {
   current = { build_sha: null, release: null };
 }

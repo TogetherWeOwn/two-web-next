@@ -94,7 +94,6 @@ const QA_ATTEMPT_REFILL_PER_SECOND = 1;
 const QA_MAX_ATTEMPT_CLIENTS = 1024;
 const qaAttempts = new Map<string, { tokens: number; at: number }>();
 
-/** Take one guess attempt for `client`; false when its budget is spent. */
 export function takeQaAttempt(client: string, now = Date.now()): boolean {
   const prior = qaAttempts.get(client);
   const tokens = prior

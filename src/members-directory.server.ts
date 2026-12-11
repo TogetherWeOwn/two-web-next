@@ -12,8 +12,6 @@ export type DirectoryCandidate = {
   id: string;
   name: string;
   currentMember: boolean;
-  // A future source needs explicit directory eligibility. Profile-by-ID
-  // access and the leaderboard switch grant no directory eligibility.
   visibility: "listed" | "hidden";
 };
 
@@ -88,7 +86,6 @@ export async function memberDirectoryResponse({
           refuseMemberRead();
         rows.push({ name, profileHref: `/members/${id}` });
       }
-      // Audit all fetched owners, including rows withheld from the view.
       declareMemberResult([...subjects]);
       return render(rows);
     },

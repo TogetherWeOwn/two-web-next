@@ -9,8 +9,6 @@ import type { ProfileAttrs } from "./validation";
 const profilesBeforeMirror = profileTableWithoutMirror();
 
 export async function writeProfile(db: Pick<Db, "insert">, id: string, attrs: ProfileAttrs) {
-  // An absent switch preserves the stored choice: only a named value moves
-  // the column, so older clients can never silently opt a member back in.
   const changes = {
     bio: attrs.bio,
     games: attrs.games,
@@ -33,7 +31,6 @@ export type MemberView = {
   bio: string | null;
   games: string[];
   timezone: string | null;
-  /** Absent in older seeds; read as opted in. */
   leaderboardOptOut?: boolean;
   joinedAt?: Date | null;
 };
@@ -68,7 +65,6 @@ function memberView(
     leaderboardOptOut: boolean | null;
   },
 ): MemberView {
-  // No profile row yet reads as opted in; the save upserts the row.
   return { ...row, games: row.games ?? [], leaderboardOptOut: row.leaderboardOptOut ?? false };
 }
 
@@ -96,7 +92,6 @@ export function createDbProfileStore(connection: Db): ProfileStore {
           })
           .from(users)
           .leftJoin(profiles, eq(profiles.userId, users.id))
-          // Profiles allow orphan rows. Require a viewer user just like find().
           .leftJoin(
             viewerUser,
             and(eq(viewerUser.id, viewerId), sql`${profiles.games} <> '[]'::jsonb`),
@@ -113,7 +108,6 @@ export function createDbProfileStore(connection: Db): ProfileStore {
   };
 }
 
-/** Test double with the same contract. */
 export function createMemoryProfileStore(
   seed: MemberView[] = [],
 ): ProfileStore & { rows: Map<string, MemberView> } {
