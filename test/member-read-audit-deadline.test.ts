@@ -25,7 +25,6 @@ import { declareMemberResult, keyedMemberRead, memberQueryPermit } from "../src/
 const OUTER_BOUND_MS = 60_000;
 const READ_REFUSAL = "Member data is temporarily unavailable.";
 
-// Kit-side fixtures mirror test/kit-member-read.test.ts.
 const VIEWER = "100000000000000101";
 const SUBJECT = "100000000000000102";
 const meta = { method: "GET", route: "/members/:id" };
@@ -76,8 +75,6 @@ function tracked<T>(promise: Promise<T>) {
       throw err;
     },
   );
-  // The test body asserts on `settled` before awaiting; keep a handler
-  // attached so a failed assertion cannot leave an unhandled rejection.
   trackedPromise.catch(() => undefined);
   return { promise: trackedPromise, isSettled: () => settled };
 }
@@ -151,7 +148,6 @@ describe("memberReadResponse audit deadline (Kit boundary)", () => {
     );
     try {
       await audit.enteredPromise;
-      // Still withheld before any deadline passes: the audit remains required.
       expect(pending.isSettled()).toBe(false);
       await vi.advanceTimersByTimeAsync(OUTER_BOUND_MS);
       expect(pending.isSettled()).toBe(true);

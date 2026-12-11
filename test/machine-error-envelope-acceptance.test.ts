@@ -77,10 +77,6 @@ const executionCtx = {
 
 const root = new URL("../", import.meta.url);
 
-// ---------------------------------------------------------------------------
-// Offline doubles
-// ---------------------------------------------------------------------------
-
 function memoryThrottleSql(limited: boolean, wait = 42) {
   const sql = Object.assign(
     async (strings: TemplateStringsArray, ..._values: unknown[]) => {
@@ -217,10 +213,6 @@ async function readMcpMessages(res: Response): Promise<Record<string, unknown>[]
   return [];
 }
 
-// ---------------------------------------------------------------------------
-// Code-stability pins (GREEN pre and post: no renames)
-// ---------------------------------------------------------------------------
-
 describe("machine error vocabulary: code stability", () => {
   it("PIN: keeps the five public-data error codes in order", () => {
     expect(PUBLIC_DATA_ERROR_CODES).toEqual([
@@ -302,10 +294,6 @@ describe("machine error vocabulary: code stability", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REST envelope: code + message + request_id + next (RED)
-// ---------------------------------------------------------------------------
-
 describe("machine errors: REST envelope", () => {
   it("RED: 422 invalid_request carries code + request_id + next", async () => {
     const res = await app.request(
@@ -326,7 +314,6 @@ describe("machine errors: REST envelope", () => {
     expect(body.error.request_id).toBe(res.headers.get("x-request-id"));
     expect(typeof body.error.next).toBe("string");
     expect(body.error.next.length).toBeGreaterThan(0);
-    // Static message: the rejected key is never reflected.
     expect(JSON.stringify(body)).not.toContain("not-a-key");
   });
 
@@ -450,10 +437,6 @@ describe("machine errors: REST envelope", () => {
     expect(jb.error.request_id).toBe(b.headers.get("x-request-id"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Ingress envelope: code primary, reason alias, + next (RED for code/next)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: ingress envelope", () => {
   it("RED: disabled 404 keeps reason and gains code + next", async () => {
@@ -632,10 +615,6 @@ describe("machine errors: ingress envelope", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Feed 503 negotiation: JSON for JSON callers, still no-store (RED)
-// ---------------------------------------------------------------------------
-
 describe("machine errors: feed 503 negotiation", () => {
   it("RED: /events.rss JSON callers get a structured envelope", async () => {
     const res = await app.request(
@@ -725,10 +704,6 @@ describe("machine errors: feed 503 negotiation", () => {
     expect(await res.text()).toBe("Too many requests");
   });
 });
-
-// ---------------------------------------------------------------------------
-// MCP transport: all JSON-RPC with numeric codes + data.next (RED)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: MCP transport", () => {
   it("RED: MCP 429 answers JSON-RPC, not the REST envelope", async () => {
@@ -848,10 +823,6 @@ describe("machine errors: MCP transport", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// OpenAPI and doc agreement (RED for new keys/doc)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: OpenAPI and doc agreement", () => {
   it("RED: OpenAPI error schema requires code + message + request_id + next", () => {

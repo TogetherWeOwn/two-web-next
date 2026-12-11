@@ -4,7 +4,6 @@ import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-
 import { createJobsFixture } from "./helpers/jobs-db";
 import { createUsersProfilesFixture } from "./helpers/import-users-profiles-db";
 
-// Refusal must precede even constructing a driver, not just its first query.
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
     throw new Error("unexpected DB connection");
