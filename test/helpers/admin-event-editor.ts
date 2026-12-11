@@ -111,8 +111,6 @@ export function eventEditorBrowser({
         el.children.find(
           (c) => c.tag === selector || `[data-testid="${c.attrs["data-testid"]}"]` === selector,
         ) ?? null,
-      // Dispatch like a browser click: handlers on the element, then bubbling
-      // through ancestors, with target fixed on the clicked element.
       click: (init = {}) => {
         const event: ClickEvent = {
           button: init.button ?? 0,
@@ -182,8 +180,6 @@ export function eventEditorBrowser({
     timers.delete(id);
   };
   runInNewContext(binder, {
-    // The member-profile recovery pattern uses a bare setTimeout; island code
-    // here uses window.setTimeout. Back both spellings with the same timers.
     setTimeout: setTimer,
     clearTimeout: clearTimer,
     document: {
@@ -238,7 +234,6 @@ export function eventEditorBrowser({
         timer.fn();
       }
     },
-    /** Fire only timers due within `ms` (e.g. a 0 ms one-shot reset lapses). */
     advanceTimers(ms: number) {
       for (const [id, timer] of [...timers]) {
         if (timer.ms > ms) continue;
@@ -246,7 +241,6 @@ export function eventEditorBrowser({
         timer.fn();
       }
     },
-    /** The "Sign in again" anchor inside the expiry notice, if rendered. */
     recoveryLink() {
       const notice = created.find((el) => el.attrs["data-testid"] === "admin-session-expired");
       return notice?.children.find((c) => c.tag === "a") ?? null;

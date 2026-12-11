@@ -42,12 +42,9 @@ export type FakeAgentDb = {
   }[];
   hits: { bucket: string; at: number }[];
   addGrant: (credential: string, grant: FakeGrant) => Promise<void>;
-  /** Delete a grant by id, modelling provisioning removal between lookups. */
   removeGrantById: (grantId: string) => void;
   seedReplay: (grantId: string, key: string, row: FakeReplayRow) => void;
-  /** Spend a rate bucket past every configured budget (shield buckets untouched). */
   prespend: (bucket: string, n?: number) => void;
-  /** First replay lookup misses, later ones hit: models a concurrent store. */
   armRace: (grantId: string, key: string, row: FakeReplayRow) => void;
 };
 

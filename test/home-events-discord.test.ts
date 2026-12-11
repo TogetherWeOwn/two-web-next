@@ -195,7 +195,6 @@ describe("mergeHomeUpcoming (shared with the SvelteKit card)", () => {
     const discordRows = [transient("d-early", 5), transient("d-late", 50)];
     const merged = mergeHomeUpcoming(canonicalRows, discordRows, new Set(), NOW);
     expect(merged).toHaveLength(3);
-    // d-early (5h) first, then the two soonest canonical rows.
     expect(merged[0]!.source).toBe("discord");
     expect(merged[1]!.source).toBe("canonical");
     expect(merged[2]!.source).toBe("canonical");
@@ -340,8 +339,6 @@ describe("homepage Discord rendering", () => {
   it("renders Discord-only rows in the past-rows zone like /events, not UTC", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    // No canonical upcoming rows; one ended London row sets the community
-    // modal zone the same way /events' past drawer does.
     const past = canonical(99, {
       eventKey: "past-night",
       title: "Past community night",
@@ -354,7 +351,6 @@ describe("homepage Discord rendering", () => {
     ).text();
     expect(html).toContain('data-testid="home-events-list"');
     expect(html).toContain("Friday community games");
-    // 23:00Z is 00:00 next-day in London (BST); UTC would render 23:00 same-day.
     expect(html).toContain("(Europe/London)");
     expect(html).not.toContain("(UTC)");
   });

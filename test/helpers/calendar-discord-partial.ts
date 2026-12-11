@@ -66,10 +66,6 @@ export function partialModel(overrides: Partial<CalendarPageModel> = {}): Calend
 export async function partialHtml(
   model = partialModel(),
   origin = PARTIAL_ORIGIN,
-  // The shipped island admits a fragment only when its auth destinations
-  // return to the requested page, matching SSR (routes-calendar always sets
-  // loginReturnTo from the request path). Pass the request path so fragment
-  // turns stay committable; the default keeps the entry-page value.
   loginReturnTo = PARTIAL_PATH,
   render: (
     data: Parameters<typeof renderEventsHtml>[0],
@@ -98,7 +94,6 @@ export async function partialHtml(
 }
 
 export function discordNotices(html: string): string[] {
-  // Extract the rendered partial notice, not the live island status.
   return [
     ...html.matchAll(
       /<(p|div|aside|section)\b[^>]*data-testid="events-partial-source"[^>]*>([\s\S]*?)<\/\1>/g,

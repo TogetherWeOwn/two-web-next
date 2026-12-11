@@ -244,22 +244,12 @@ const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
 
 const CHECK_ID_RE = /^hono-payload:[a-z0-9-]+$/;
 
-// ---------------------------------------------------------------------------
-// Detector: planted needles + bearer shape + route key shapes.
-// (Needle values mirror the Kit twin so both suites grep as one contract.)
-// ---------------------------------------------------------------------------
-
-/** Non-guild snowflakes: authorship marks, user ids, join-attempt identities. */
 const PROBE_SNOWFLAKE = "987654321098765432";
 const PROBE_SNOWFLAKE_2 = "876543210987654321";
 const PROBE_SNOWFLAKE_3 = "765432109876543210";
 
-/** Bidi-hostile username: RLO ... PDF plus a trailing RLM (ASCII escapes only). */
 const PROBE_USERNAME = "leak-probe-\u202Erebmem-zz9\u202C\u200F";
-/** Zalgo/CJK/emoji username (ASCII escapes only). */
 const PROBE_USERNAME_2 = "leak-probe-\u0301\uD83D\uDC80\u6F22\u5B57-qq4";
-/** Email-shaped username: no email column exists, so the email pin rides the
- * username vectors to prove they echo nothing email-shaped. */
 const PROBE_EMAIL = "leak-probe-member-zz9@example.test";
 
 const MEMBER_NEEDLES = [
@@ -271,11 +261,9 @@ const MEMBER_NEEDLES = [
   PROBE_EMAIL,
 ];
 
-/** Minted bearer shape (`two_` + 43 base64url chars); cookie-name prose never matches. */
 const SESSION_BEARER_RE = /two_[A-Za-z0-9_-]{43}/;
 const PROBE_SESSION = `two_${"z".repeat(43)}`;
 
-/** Bigint-safe serialization: event rows carry bigint revisions. */
 function serializePayload(data: unknown): string {
   return JSON.stringify(data, (_key, value: unknown) =>
     typeof value === "bigint" ? `bigint:${value.toString()}` : value,
@@ -301,15 +289,10 @@ function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] =
   }
 }
 
-// ---------------------------------------------------------------------------
-// Hostile fixtures: maximal fields, every member-data column populated.
-// ---------------------------------------------------------------------------
-
 /** Public-by-design Discord event/guild ids: fixed values, never needles. */
 const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
 const GUILD_ID = "326474832151838730";
 
-/** Canonical uppercase ULID: passes the route's canonical-301 check untouched. */
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const EVENT_STARTS_AT = new Date("2030-11-05T18:00:00.000Z");
 const EVENT_ENDS_AT = new Date("2030-11-05T21:00:00.000Z");
@@ -318,8 +301,6 @@ const PAST_ENDS_AT = new Date("2020-08-05T21:00:00.000Z");
 const HOSTILE_TITLE = "Hostile Teaser Title zz9 \u6F22\u5B57";
 const HOSTILE_FEATURED_TITLE = "Hostile Featured zz9";
 
-/** Full event row as the database returns it: `select().from(events)` keeps
- * every column, including the authorship snowflake (never rendered publicly). */
 function hostileEventRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 7,
@@ -363,8 +344,6 @@ function hostileUsers(): { id: string; username: string }[] {
   ];
 }
 
-/** Two named going rows plus one orphan going row (no users row at all):
- * named count 2, occupied count 3 — the aggregates stay honest. */
 function hostileRsvps(eventId: number): { eventId: number; userId: string; status: string }[] {
   return [
     { eventId, userId: PROBE_SNOWFLAKE, status: "going" },
@@ -373,8 +352,6 @@ function hostileRsvps(eventId: number): { eventId: number; userId: string; statu
   ];
 }
 
-/** Positional 8-column featured rows (id, title, body, url, imageUrl,
- * imageAlt, startsAt, endsAt); null bounds are always live. */
 function hostileFeatured(): unknown[][] {
   return [[11, HOSTILE_FEATURED_TITLE, "Hostile featured body", null, null, null, null, null]];
 }
@@ -436,10 +413,6 @@ function hostileWidgetJson(): Record<string, unknown> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// pg-proxy fake: stored hostile rows, computed aggregates.
-// ---------------------------------------------------------------------------
-
 type FakeStored = {
   eventRows: Record<string, unknown>[];
   users: { id: string; username: string }[];
@@ -473,19 +446,12 @@ function fakeDb(stored: FakeStored): Db {
   const db = drizzle(async (sql: string, params: unknown[]) => {
     if (sql.includes("set_config")) return { rows: [] };
     if (sql.includes('from "featured_contents"')) {
-      // The published-base read selects the window bounds, the direct
-      // visible read only filters.
       const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const isBaseRead = selectList.includes('"starts_at"');
       return { rows: isBaseRead ? stored.featured : stored.featured.map((row) => row.slice(0, 6)) };
     }
     if (sql.includes('from "rsvps"')) {
-      // The roster/attendee projection joins users without a group-by and
-      // returns individual rows; this suite never drives a member attendee
-      // read through the main app, so it stays empty.
       if (sql.includes('"users"') && !sql.includes("group by")) return { rows: [] };
-      // The going-count pair: the named leg joins users and drops nameless
-      // rows, the occupancy leg counts every going row.
       const namedOnly = sql.includes('"users"');
       const byEvent = new Map<number, number>();
       for (const rsvp of stored.rsvps) {
@@ -499,9 +465,6 @@ function fakeDb(stored: FakeStored): Db {
       return { rows: [...byEvent.entries()].map(([eventId, n]) => [eventId, n]) };
     }
     if (sql.includes('from "join_attempts"')) {
-      // The joins-grid aggregate: successful outcomes, opted-out profiles
-      // excluded, grouped by UTC weekday/hour (the `all` window has no
-      // date bounds, so stored dates group directly).
       const buckets = new Map<string, number>();
       for (const attempt of stored.attempts) {
         if (attempt.outcome !== "added" && attempt.outcome !== "already_member") continue;
@@ -536,10 +499,6 @@ function fakeDb(stored: FakeStored): Db {
   Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
   return db;
 }
-
-// ---------------------------------------------------------------------------
-// Env + hygiene: the real app, only the Worker bindings faked.
-// ---------------------------------------------------------------------------
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
@@ -591,10 +550,6 @@ async function memberCookie(
   ).split(";")[0]!;
 }
 
-// ---------------------------------------------------------------------------
-// Detector + fixture + enumeration self-checks (prove the pins are not vacuous).
-// ---------------------------------------------------------------------------
-
 describe("no-member-data detector", () => {
   it("flags every planted needle and the bearer shape, and passes a clean payload", () => {
     const hostile = {
@@ -640,10 +595,6 @@ describe("no-member-data detector", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Anonymous payloads.
-// ---------------------------------------------------------------------------
-
 describe("Hono GET / anonymous payload", () => {
   it("serves hostile rows with aggregates only: no createdBy, usernames or bearers", async () => {
     const eventId = 7;
@@ -665,7 +616,6 @@ describe("Hono GET / anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the hostile teaser + transient + featured all rendered.
     expect(html).toContain(HOSTILE_TITLE);
     expect(html).toContain("Hostile Discord Transient qq4");
     expect(html).toContain(HOSTILE_FEATURED_TITLE);
@@ -693,7 +643,6 @@ describe("Hono GET /events anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the hostile row rendered into the calendar list body.
     expect(html).toContain('data-testid="events-list"');
     expect(html).toContain(HOSTILE_TITLE);
 
@@ -725,7 +674,6 @@ describe("Hono GET /events/past anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the hostile archived row rendered with honest aggregates.
     expect(html).toContain('data-testid="past-events-list"');
     expect(html).toContain(HOSTILE_TITLE);
 
@@ -749,7 +697,6 @@ describe("Hono GET /e/:key anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the detail rendered venue, JSON-LD and the .md alternate.
     expect(html).toContain(HOSTILE_TITLE);
     expect(html).toContain("Hostile Hall qq4");
     expect(html).toContain(EVENT_KEY);
@@ -820,7 +767,6 @@ describe("Hono public JSON API anonymous payloads", () => {
     const body = await res.text();
     const dto = JSON.parse(body) as Record<string, unknown>;
 
-    // Non-vacuous: the hostile row projected with honest aggregates.
     expect(dto["event_key"]).toBe(EVENT_KEY);
     expect(dto["title"]).toBe(HOSTILE_TITLE);
     expect(dto["going_count"]).toBe(2);
@@ -874,7 +820,6 @@ describe("Hono public JSON API anonymous payloads", () => {
     const body = await res.text();
     const dto = JSON.parse(body) as Record<string, unknown>;
 
-    // Non-vacuous: the count envelope keys, degraded to nulls without a bot DB.
     expect(dto).toHaveProperty("member_count");
     expect(dto).toHaveProperty("online_count");
     expect(dto).toHaveProperty("ranks");
@@ -915,7 +860,6 @@ describe("Hono GET /join anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the hostile snapshot rendered its aggregates.
     expect(html).toContain('data-testid="join-widget-presence"');
     expect(html).toContain("42");
     expect(html).toContain("stage-night");
@@ -968,7 +912,6 @@ describe("Hono static-leaf anonymous payloads", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: the leaf rendered (privacy names the cookie prefix by design).
     expect(html).toContain(marker);
 
     assertNoMemberBytes(html, `GET ${route}`);
@@ -990,8 +933,6 @@ describe("Hono GET /hotzones anonymous payload", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // Non-vacuous: three successful retained attempts aggregate (the failed
-    // and opted-out rows drop out), plus the canned event count.
     expect(html).toContain("for season all: 3 joins across 1 scheduled gatherings.");
 
     assertNoMemberBytes(html, "GET /hotzones");
@@ -1026,7 +967,6 @@ describe("Hono GET /hotzones/:signal anonymous payloads", () => {
       expect(res.status).toBe(200);
       const html = await res.text();
 
-      // Non-vacuous: the real seeded prior grid, never a live aggregate.
       expect(html).toContain(`Total estimate: ${priorGrid(signal).total}.`);
 
       assertNoMemberBytes(html, `GET /hotzones/${signal}`);
@@ -1178,10 +1118,6 @@ describe("Hono vanity-redirect anonymous GETs", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Negative controls: member-gated reads still work, and the detector fires.
-// ---------------------------------------------------------------------------
-
 function hostileMember(): MemberView {
   return {
     id: PROBE_SNOWFLAKE_3,
@@ -1219,9 +1155,7 @@ describe("member-gated negative controls", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
 
-    // The audited read is preserved: the hostile username reaches the member.
     expect(html).toContain(PROBE_USERNAME);
-    // And the detector fires on real member data (positive control).
     expect(findMemberBytes(html)).toContain(PROBE_USERNAME);
   });
 
@@ -1269,16 +1203,11 @@ describe("member-gated negative controls", () => {
     expect(res.status).toBe(200);
     const payload = (await res.json()) as { data: Record<string, unknown> };
 
-    // The gated read still works: the projected event with its aggregates.
     expect(payload.data["event_key"]).toBe(EVENT_KEY);
     expect(payload.data["title"]).toBe(HOSTILE_TITLE);
     expect(payload.data["going_count"]).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// AX: one JSON-reporting agent-runnable check with stable check IDs.
-// ---------------------------------------------------------------------------
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

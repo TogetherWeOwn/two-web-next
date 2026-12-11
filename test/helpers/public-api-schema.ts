@@ -1,7 +1,3 @@
-// Minimal JSON-Schema conformance checker for the bounded public read API.
-// Covers exactly what src/public-data/openapi.ts emits: type (or a list of
-// types, OpenAPI 3.1 style), required, properties, items and enum. Formats
-// are intentionally unchecked: the shape, not the clock, is the contract.
 import { getOpenApiDocument } from "../../src/public-data/openapi";
 
 type Schema = {

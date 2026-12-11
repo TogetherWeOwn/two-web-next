@@ -6,7 +6,6 @@ export const catastrophicTemplate = readFileSync(
   "utf8",
 );
 
-// Synthetic only: recognizable in HTML, attributes, titles and visible copy.
 export const privateFailureMessages = [
   "TEST_ONLY_PRIVATE_DETAIL: database unavailable at private-fixture.invalid; session=fixture-only",
   '</h1><script>globalThis.fallbackInjected = true</script><img src="https://leak.invalid/pixel" onerror="globalThis.fallbackInjected = true">TEST_ONLY_PRIVATE_DETAIL',
