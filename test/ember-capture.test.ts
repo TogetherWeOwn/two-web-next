@@ -87,12 +87,10 @@ describe("ember capture admission", () => {
       .spyOn(fixtureDb, "createMemberDataFixture")
       .mockRejectedValue(new Error("Unexpected fixture initialization"));
     try {
-      // Exercise the non-CI refusal even when this test runs in Actions.
       vi.stubEnv("CI", "false");
       vi.stubEnv("GITHUB_ACTIONS", "false");
       for (const target of denied) {
         expect(() => requireCaptureTarget(target, {})).toThrow();
-        // Inert refusal inputs, never probes: initialization is intercepted too.
         await expect(createEmberCapture(target as typeof input)).rejects.toThrow();
         expect(initialize).not.toHaveBeenCalled();
       }

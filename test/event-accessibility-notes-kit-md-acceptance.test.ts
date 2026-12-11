@@ -52,8 +52,6 @@ const MD_HOSTILE_NOTES = `${HOSTILE_NOTES}\n[details](https://x.example)\n\`\`\`
 const ACCESSIBILITY_TESTID = "event-accessibility";
 const ACCESSIBILITY_HEADING = '<h2 id="event-accessibility-heading">Accessibility</h2>';
 
-// The Kit model gains this field; the cast keeps the suite typechecking while
-// the resolver still drops it (undefined, failing the pins below).
 type NotesModel = KitEventDetailModel & { accessibilityNotes: string | null };
 
 function row(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
@@ -266,12 +264,9 @@ const mdRow = (o: Partial<MdEvent> = {}): MdEvent => ({
   ...o,
 });
 
-// MdEvent gains the optional field; Object.assign keeps the suite typechecking
-// while the builder still ignores it.
 const mdRowWithNotes = (notes: string | null, o: Partial<MdEvent> = {}): MdEvent =>
   Object.assign(mdRow(o), { accessibilityNotes: notes });
 
-// Byte-stability pin: the exact no-notes detail output the Builder must not move.
 const NO_NOTES_GOLDEN = `# Friday night Helldivers
 
 > Canonical page: https://togetherweown.com/e/01J0000000000000000000ABCD · Markdown alternate: https://togetherweown.com/e/01J0000000000000000000ABCD.md

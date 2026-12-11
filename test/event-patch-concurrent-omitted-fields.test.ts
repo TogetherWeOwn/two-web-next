@@ -63,8 +63,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
   const native = () => adminApp({ sessionStore: store, db });
 
   beforeAll(async () => {
-    // Holder transaction + two racing request transactions + the lock
-    // observer need distinct connections on the shared scoped pool.
     fixture = await createMemberDataFixture(url!, { max: 6 });
     db = fixture.db;
     cookie = await cookieFor(store, MODERATOR);
@@ -98,8 +96,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     return eventSaveBaseline(current!);
   };
   const postForm = async (key: string, values: Record<string, string>) => {
-    // The full form posts the token of the stored row it displayed, unless the
-    // caller replays an earlier tab's token explicitly.
     const saved_baseline = values.saved_baseline ?? (await currentBaseline(key));
     return native().request(
       `/events/${key}`,
@@ -144,8 +140,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
   async function waitForBlocked(holderPid: number, count: number) {
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
-      // Walk the blocking chain: the second contender queues behind the
-      // first, so pg_blocking_pids names the first contender, not the holder.
       const rows = await fixture.client`with recursive blocked(pid) as (
           select pid from pg_stat_activity
             where datname = current_database() and wait_event_type = 'Lock'
@@ -161,14 +155,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     throw new Error(`contenders did not reach the held row lock (wanted ${count})`);
   }
 
-  /**
-   * Hold the event row lock, start `first` and prove it blocked (so its
-   * handler already read its pre-lock snapshot), start `second` and prove
-   * it blocked too, then commit the holder. The requests then commit in
-   * start order. `holderWork` runs inside the holder transaction, so a
-   * test can commit a concurrent change (e.g. a new occupied seat) in the
-   * same release. Responses are always awaited, even on barrier failure.
-   */
   async function race(
     first: () => Promise<Response>,
     second?: () => Promise<Response>,
@@ -226,8 +212,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(row.agentVersion).toBe(1);
     expect(row.startsAt.toISOString()).toBe(ORIGINAL.startsAt.toISOString());
     expect(row.endsAt.toISOString()).toBe(ORIGINAL.endsAt.toISOString());
-    // Audit accuracy: the second edit touched only the location; it must
-    // not record (or perform) a title revert.
     const logs = await auditsFor(KEY);
     expect(logs).toHaveLength(2);
     expect(logs[0]!.properties).toMatchObject({
@@ -238,7 +222,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
       location: { before: ORIGINAL.location, after: "New hall" },
     });
     expect(logs[1]!.properties).not.toHaveProperty("title");
-    // One write-back per committed edit, none before commit.
     expect(vi.mocked(dispatchWriteBack).mock.calls).toHaveLength(2);
     for (const call of vi.mocked(dispatchWriteBack).mock.calls)
       expect(call[1]).toEqual({ eventKey: KEY, status: "published" });
@@ -274,8 +257,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(row.title).toBe("Renamed title");
     expect(row.startsAt.toISOString()).toBe("2099-11-04T21:00:00.000Z");
     expect(row.endsAt.toISOString()).toBe("2099-11-04T23:00:00.000Z");
-    // The child shifted +1h with the reschedule; the title edit, which
-    // omitted the instants, must not shift it back.
     const child = await stored(CHILD_KEY);
     expect(child.startsAt.toISOString()).toBe("2099-11-11T21:00:00.000Z");
     expect(child.endsAt.toISOString()).toBe("2099-11-11T23:00:00.000Z");
@@ -309,7 +290,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
   });
 
   it("a reschedule into the DST fold survives a concurrent patch that omits the instants", async () => {
-    // 2099-10-24 is still BST in Europe/London: wall 20:00 is 19:00Z.
     await seed({
       startsAt: new Date("2099-10-24T19:00:00.000Z"),
       endsAt: new Date("2099-10-24T20:00:00.000Z"),
@@ -322,7 +302,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(second!.status).toBe(200);
     const row = await stored(KEY);
     expect(row.location).toBe("Fold hall");
-    // The fold wall minute resolves to the second (GMT) occurrence.
     expect(row.startsAt.toISOString()).toBe("2099-10-25T01:30:00.000Z");
     expect(row.endsAt.toISOString()).toBe("2099-10-25T02:30:00.000Z");
   });
@@ -345,9 +324,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(res!.status).toBe(422);
     const body = (await res!.json()) as { fields?: Record<string, string> };
     expect(body.fields?.capacity).toContain("Occupied seats: 2");
-    // The refused edit changed no event field (the holder's own RSVP insert
-    // legitimately advances the trigger-owned sync counters, so compare the
-    // editable fields rather than the whole row).
     const after = await stored(KEY);
     expect({
       title: after.title,
@@ -387,7 +363,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     const row = await stored(KEY);
     expect(row.status).toBe("published");
     expect(row.location).toBe(ORIGINAL.location);
-    // Only the publish audited and wrote back; the refused edit left none.
     expect(await auditsFor(KEY)).toHaveLength(1);
     expect(vi.mocked(dispatchWriteBack).mock.calls).toHaveLength(1);
   });
@@ -453,7 +428,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
 
   it("two full-form saves from one baseline: the first wins, the second waits then is refused stale", async () => {
     await seed();
-    // Both tabs displayed the same stored row, so both hold this token.
     const original = await currentBaseline(KEY);
     const fields = {
       game: "Go",
@@ -471,7 +445,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(first!.status).toBe(303);
     expect(second!.status).toBe(409);
     const html = await second!.text();
-    // The refused draft stays recoverable and still carries the original token.
     expect(html).toContain("Loser title");
     expect(html).toContain("Loser hall");
     expect(html).toContain(`name="saved_baseline" value="${original}"`);
@@ -484,7 +457,6 @@ describe.skipIf(!url)("concurrent disjoint PATCHes preserve omitted fields (live
     expect(row.startsAt.toISOString()).toBe("2099-11-04T21:00:00.000Z");
     expect(row.endsAt.toISOString()).toBe("2099-11-04T23:30:00.000Z");
     expect(row.agentVersion).toBe(1);
-    // Only the winner audited and wrote back; the refusal left nothing.
     const logs = await auditsFor(KEY);
     expect(logs).toHaveLength(1);
     expect(logs[0]!.properties).toMatchObject({
