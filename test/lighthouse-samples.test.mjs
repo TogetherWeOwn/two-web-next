@@ -45,8 +45,6 @@ it.each([
 });
 
 it("requires an explicit requested URL and never substitutes final for an unplanned request", () => {
-  // Final-only reports are not navigation identity: without requestedUrl the
-  // report cannot prove which planned slot it fills.
   expect(
     sampleMatrix([{ ...freshReport(), requestedUrl: undefined, finalUrl: url }], collect).complete,
   ).toBe(false);

@@ -26,8 +26,6 @@ import {
   TERMS_TITLE,
 } from "./ai-friendly/terms";
 
-// Pre-rendered once at module load, so the request path performs zero reads
-// of any kind (see the `/privacy` comment below).
 const PRIVACY_HTML = renderPolicyMarkdown(POLICY_MARKDOWN);
 
 export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
@@ -66,14 +64,9 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
     return c.newResponse(response.body, response);
   });
 
-  // Sitemap: published /e/{key} rows plus the static entries.
-  // Drafts (403) and cancelled events (410) stay out of the index.
-  // W6 adds /join (changefreq monthly, priority 0.9 — same as legacy).
   app.get("/sitemap.xml", (c) => c.redirect("/sitemap_index.xml", 301));
   app.get("/sitemap_index.xml", (c) => sitemapResponse(c.req.raw, c.env, c.get("requestId")));
 
-  // robots.txt is dynamic, not a static file in public/ (TOG-7071): the Sitemap line names this
-  // environment's APP_URL host, so each environment advertises itself.
   app.get("/robots.txt", (c) => robotsResponse(c.env));
 
   // CSP violation sink (TOG-10107 — ports two-web routes/funnel.php's

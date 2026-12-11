@@ -1,24 +1,3 @@
-// Acceptance fixtures: verify/import CLI safety and verdicts.
-//
-// Owned by the F5 acceptance card; the Builder builds on this branch and never
-// edits this file — corrections return to the acceptance card.
-//
-// Contract (mirrors the erase-member exit norms and the json-smoke ledger):
-// - `--help` as the sole argument: usage to stdout, exit 0, empty stderr,
-//   zero side effects (a temp cwd stays empty, scrubbed or garbage env
-//   suffices, no GITHUB_OUTPUT write for the gate).
-// - Usage errors: exit 2 with a usage line on stderr (never failure prose),
-//   empty stdout. Exit 2 means "invoked wrong"; exit 1 means "ran and failed".
-// - smoke machine verdict: `--json` and/or `--ledger <path>`; exit codes
-//   unchanged (0 pass / 1 probe failure / 2 usage).
-// - Pins: the deploy gate's bare invocation still enters the gate, and bare
-//   importer invocations still mean dry-run (the staging importer dry-run
-//   workflow relies on the default).
-//
-// Offline only: refused loopback (127.0.0.1:9, nothing listens there) and
-// temp dirs. Every spawn terminates fast by construction: usage paths exit
-// before any probe or connect, and refused loopback connections fail at once.
-
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,8 +12,6 @@ const SMOKE = join(repoRoot, "bin/smoke.mjs");
 const EVENTS_RSVPS = join(repoRoot, "bin/import/events-rsvps.mjs");
 const AUDIT = join(repoRoot, "bin/import/audit.mjs");
 const GATE = join(repoRoot, "ci/production-deploy-gate.mjs");
-// Nothing listens on loopback discard-port 9, so probes against it fail fast
-// without leaving loopback.
 const REFUSED_BASE = "http://127.0.0.1:9/";
 const GARBAGE_URLS = {
   LEGACY_DATABASE_URL: "postgres://garbage.invalid/source_db",
@@ -79,16 +56,12 @@ describe("bin/smoke.mjs", () => {
   });
 
   it("bare --ledger without a path exits 2", () => {
-    // Unknown today, missing-value after the verdict lands (the json-smoke
-    // mirror); either way it is a usage error, never a probe run.
     expectUsageError(run(SMOKE, [REFUSED_BASE, "--ledger"]));
   });
 });
 
 describe("bin/import/events-rsvps.mjs", () => {
   it("--help exits 0 with usage and zero side effects", () => {
-    // Garbage URLs prove --help short-circuits before any env validation or
-    // connection attempt.
     expectHelp(run(EVENTS_RSVPS, ["--help"], { env: GARBAGE_URLS }));
   });
 
@@ -101,8 +74,6 @@ describe("bin/import/events-rsvps.mjs", () => {
   });
 
   it("bare invocation is not a usage error (dry-run default pin)", () => {
-    // The staging importer dry-run workflow invokes this slice bare; with no
-    // URLs configured that is a config failure (1), never "invoked wrong" (2).
     const result = run(EVENTS_RSVPS, []);
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
@@ -204,9 +175,7 @@ function verdictLines(stdout) {
     try {
       const parsed = JSON.parse(trimmed);
       if (parsed && typeof parsed.ok === "boolean") verdicts.push(parsed);
-    } catch {
-      // Not a verdict line; human output may contain other braces.
-    }
+    } catch {}
   }
   return verdicts;
 }

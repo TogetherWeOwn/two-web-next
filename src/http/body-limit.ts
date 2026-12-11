@@ -1,5 +1,3 @@
-// Wire-size budgets (including encoding overhead); field validation still runs
-// independently. See docs/body-limits.md for the legacy-maxima derivation.
 import { exceedsByteLimit } from "./length-limit";
 
 export const BODY_LIMIT_BYTES = {
@@ -15,15 +13,10 @@ export type BodyClass = keyof typeof BODY_LIMIT_BYTES;
 type BodyLimitResult = { ok: true; request: Request } | { ok: false; status: 400 | 413 };
 
 function overflow(source: Pick<ReadableStream<Uint8Array>, "cancel"> | null) {
-  // Cancellation can hang or reject. Neither can change an already-decided refusal.
-  void source?.cancel().catch(() => {
-    // The caller still receives 413.
-  });
+  void source?.cancel().catch(() => {});
   return { ok: false, status: 413 } as const;
 }
 
-// Run before parsing, then use the returned request instead of the consumed one.
-// The caller owns the response envelope and admission order.
 export async function limitRequestBody(
   request: Request,
   kind: BodyClass,

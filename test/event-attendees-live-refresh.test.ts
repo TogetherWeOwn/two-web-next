@@ -1,33 +1,9 @@
-// Acceptance: after the member's own RSVP, the who's-going roster must
-// refresh live and stay in agreement with the count badge, without a
-// full page reload. A failed refresh must surface a stale/retry signal
-// instead of leaving a silent contradiction.
-//
-// Hermetic fixture contract (no browser, network or database):
-// - The real SSR EventPage HTML is parsed into the fake DOM below, and
-//   every island script the page itself references is executed from
-//   public/islands, in page order. An implementation may patch via the
-//   existing islands or add its own page-referenced island.
-// - The member's own RSVP is driven by clicking the shipped controls.
-//   The write is answered with the existing success contract
-//   (PUT -> 201 JSON, DELETE -> 204). No real RSVP write happens.
-// - Every read after the write is answered from one post-write "server
-//   truth": /events.json returns the aggregate row, a JSON read returns
-//   the attendee list, and any other GET returns the event page
-//   re-rendered with the post-write roster. In the failure case every
-//   read returns 500 and timers are pumped so bounded retries can run.
-// - Assertions read only the rendered DOM: roster member names, the
-//   roster heading count, the badge count, reload count, and (for the
-//   failure case) a newly surfaced stale/retry signal outside the RSVP
-//   button island.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
-
-// ---------- fake DOM (extended from the islands-rsvp-binder pattern) ----------
 
 type Listener = (event: FakeEvent) => void;
 interface FakeEvent {
@@ -329,8 +305,6 @@ function walk(root: El, visit: (el: El) => void) {
   for (const child of root.children) walk(child, visit);
 }
 
-// ---------- fixture ----------
-
 const EVENT_KEY = "spring-social";
 const HOST = { id: "member-host", name: "Riley Host" };
 const VIEWER = { id: "member-viewer", name: "Vera Viewer" };
@@ -445,8 +419,6 @@ function browser(opts: {
     },
     dispatchEvent: (event: { type: string; detail?: unknown }) => {
       broadcasts.push({ type: event.type, detail: event.detail });
-      // Pass the event object through intact: spreading it would drop
-      // the CustomEvent `detail` getter listeners key off.
       const ev = event as FakeEvent;
       if (typeof ev.preventDefault !== "function") ev.preventDefault = () => {};
       for (const fn of docListeners.get(event.type) ?? []) fn(ev);
@@ -516,7 +488,6 @@ function browser(opts: {
   const rsvpRoot = page.querySelector('[data-island="rsvp-button"]');
   rsvpRoot?.setAttribute("data-login-url", `/join/discord?next=%2Fe%2F${EVENT_KEY}`);
 
-  // Execute exactly the island scripts this page references, in order.
   const scriptSrcs = [...html.matchAll(/src="(\/islands\/[^"]+\.js)"/g)].map((m) => m[1]!);
   for (const src of [...new Set(scriptSrcs)])
     runInNewContext(readFileSync(new NodeURL(`../public${src}`, import.meta.url), "utf8"), context);
@@ -578,9 +549,6 @@ function browser(opts: {
     });
   };
 
-  // Answer every read from the post-write truth until the page goes
-  // quiet; in the failure case also pump all timers so bounded
-  // retries can run their course.
   const answerReads = async () => {
     for (let round = 0; round < 10; round++) {
       await settle();
@@ -613,8 +581,6 @@ function browser(opts: {
     reloads: () => reloads,
   };
 }
-
-// ---------- DOM readings (behavior-level, mechanism-agnostic) ----------
 
 function rosterNames(b: ReturnType<typeof browser>): string[] {
   const section = b.byTestId("event-attendees");
@@ -673,12 +639,6 @@ function snapshotPage(b: ReturnType<typeof browser>): Map<El, NodeSnap> {
   return snap;
 }
 
-// A stale/retry signal counts only if it newly surfaced after the write:
-// a node outside the RSVP button island whose own text now carries
-// stale/retry copy and which was added, reworded, or unhidden. The SSR
-// "shown at page load. Refresh attendees." line is there from the
-// start and unchanged, so it does not count; neither do ancestors,
-// whose aggregate text always contains that line.
 function hasSurfacedStaleSignal(b: ReturnType<typeof browser>, before: Map<El, NodeSnap>): boolean {
   const rsvpRoot = b.page.querySelector('[data-island="rsvp-button"]');
   let found = false;
@@ -698,8 +658,6 @@ function hasSurfacedStaleSignal(b: ReturnType<typeof browser>, before: Map<El, N
   });
   return found;
 }
-
-// ---------- acceptance ----------
 
 describe("who's-going roster live refresh", () => {
   it("keeps the SSR roster and full-page Refresh link as the no-JS fallback", () => {
@@ -768,7 +726,6 @@ describe("who's-going roster live refresh", () => {
     await b.answerReads();
 
     expect(b.reloads()).toBe(0);
-    // If the badge did move to the new count, the roster must have too.
     if (badgeCount(b) === 2) expect(rosterNames(b)).toHaveLength(2);
     else expect(badgeCount(b)).toBe(1);
     expect(

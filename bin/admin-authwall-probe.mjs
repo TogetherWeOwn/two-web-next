@@ -38,7 +38,6 @@ Exit codes:
   exit 1  any check failed, a QA login was refused, an argument was passed,
           or the probe errored`;
 
-// All nine admin mutation routes behind the admin guard (src/admin/routes.tsx).
 export const ADMIN_POST_PATHS = [
   "/admin/events",
   "/admin/events/ZZZ",
@@ -51,7 +50,6 @@ export const ADMIN_POST_PATHS = [
   "/admin/featured/1/delete",
 ];
 
-/** First session-cookie value from a login response, or null. */
 export function sessionCookieValue(res) {
   for (const raw of res.headers.getSetCookie?.() ?? []) {
     if (raw.startsWith(SESSION_COOKIE)) return raw.split(";")[0];
@@ -75,7 +73,6 @@ function check(label, actual, expected) {
 }
 
 function locationShape(location) {
-  // Fixed vocabulary only: no provider-controlled bytes enter the report.
   if (location === null) return null;
   if (location === "") return "empty";
   if (location.startsWith("//")) return "network-path";
@@ -101,7 +98,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       signal: AbortSignal.timeout(10_000),
     });
 
-  // Guest leg: every mutation POST bounces to session recovery with an empty body.
   for (const path of ADMIN_POST_PATHS) {
     const res = await unsafe(path);
     const location = res.headers.get("location");
@@ -166,7 +162,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     checks.push(checkLocation(`member POST ${path} location`, res.headers.get("location"), null));
   }
 
-  // Moderator control: the same wall admits qa-moderator to the dashboard.
   const moderatorCookie = await login("qa-moderator");
   {
     const res = await send(`${baseUrl}/admin`, {
@@ -204,7 +199,6 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
-    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(
       "Admin auth-wall probe failed. Check the staging QA gate, throttle budget and deployment; no outcome claimed.",
     );

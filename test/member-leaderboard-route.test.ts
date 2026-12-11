@@ -1,7 +1,4 @@
 // route-inventory: ALL /leaderboards/members
-// Unit and gate coverage for the member leaderboard beside its acceptance
-// file: the grammar and relative-window functions, the member gate on the
-// scoped ALL registration, and the board pages' Primary nav and refusal copy.
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
 import app from "./app";

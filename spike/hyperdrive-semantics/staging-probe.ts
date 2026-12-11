@@ -34,7 +34,6 @@ export async function runStagingProbe(
   evidence: StagingPreflight,
   executorAgentId: string,
 ) {
-  // No SQL or driver construction before current, executor-specific mapping checks.
   requireStagingPreflight(evidence, executorAgentId);
   const binding = env.DB;
   if (
@@ -59,7 +58,6 @@ export async function runStagingProbe(
     const result = await runFixedStagingChecks(() => openHyperdriveClient(binding));
     return { ...result, path: "worker-hyperdrive-neon-staging" };
   } catch {
-    // Driver errors can contain credentials/SQL. Never serialize them.
     throw new Error("staging_probe_failed_cleanup_not_verified");
   }
 }

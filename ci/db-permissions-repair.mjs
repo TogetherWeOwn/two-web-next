@@ -31,8 +31,6 @@ const preservedFields = [
   "policies",
   "roles",
 ];
-// The protected workflow maps these codes to fixed messages and discards both
-// process streams. Never encode a driver message, SQL, or catalog value here.
 const failure = {
   admission: 30,
   session: 31,
@@ -158,11 +156,8 @@ async function checkAuthority(tx, plan) {
 }
 
 async function awaitWriterGuard(tx) {
-  // A short unrelated writer may finish while the snapshot drain is held.
-  // Sustained writers still refuse the repair before any mutation.
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt > 0) await tx`select pg_sleep(0.25)`;
-    // GRANT can release catalog locks before committing, but keeps its transaction lock.
     const [{ clear }] = await tx`select not exists (
       select from pg_locks l left join pg_stat_activity a on a.pid = l.pid
       where l.locktype = 'transactionid' and l.mode = 'ExclusiveLock' and l.granted
@@ -190,12 +185,8 @@ async function executeRepair(tx, config, plan, direction, enterPhase) {
   const [{ acquired }] =
     await tx`select pg_try_advisory_xact_lock(${webMigrationLockKey}) as acquired`;
   assert.equal(acquired, true);
-  // Drain snapshot mutations before the guard in both directions. EXCLUSIVE
-  // conflicts with row writes and SELECT FOR UPDATE, while admitting plain
-  // reads. The transaction releases the drain on both commit and rollback.
   enterPhase(failure.snapshotLock);
   await tx`lock table public.discord_event_snapshots in exclusive mode`;
-  // Keep the ledger stable and block concurrent GRANTs, which lock catalogs directly.
   enterPhase(failure.catalogLocks);
   await tx`lock table drizzle.__drizzle_migrations, pg_catalog.pg_class, pg_catalog.pg_attribute in share row exclusive mode nowait`;
   enterPhase(failure.writerGuard);
@@ -206,7 +197,6 @@ async function executeRepair(tx, config, plan, direction, enterPhase) {
   assert.equal(initial.digest, forward ? plan.before : plan.after);
   checkInventory(initial, plan, !forward);
   if (forward) {
-    // PostgreSQL can merge an explicit ACL edge with the rewritten owner edge.
     assert.ok(
       !initial.object_acl.some(
         ({ name, grantee, grantor }) =>
@@ -268,7 +258,6 @@ export async function runRepair(direction, env, connect = migrationClient, enter
       closeFailed = true;
     }
   }
-  // Only reached when begin() acknowledged the outcome.
   if (closeFailed) throw new RepairCloseError(outcome);
   return outcome;
 }
@@ -276,13 +265,11 @@ export async function runRepair(direction, env, connect = migrationClient, enter
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let phase = failure.admission;
   try {
-    // Exit codes convey only fixed states. The workflow suppresses both streams.
     const result = await runRepair(process.argv[2], process.env, migrationClient, (current) => {
       phase = current;
     });
     process.exitCode = { committed: 0, before: 10, after: 11 }[result] ?? 1;
   } catch (error) {
-    // Cleanup failure stays non-success even with an acknowledged outcome.
     if (error instanceof RepairCloseError) {
       process.exitCode = { committed: 12, before: 13, after: 14 }[error.outcome] ?? 1;
     } else if (error?.code === "55P03" && phase === failure.snapshotLock) {

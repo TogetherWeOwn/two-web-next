@@ -181,7 +181,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     headers: { cookie, origin: env.APP_URL, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields),
   });
-  // The saved_baseline the guarded edit GET renders right now.
   const tokenFor = async (path: string): Promise<string> => {
     const res = await admin().request(path, { headers: { cookie: modCookie } }, bindings());
     expect(res.status).toBe(200);
@@ -190,8 +189,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     if (!token) throw new Error("edit page carries no saved_baseline token");
     return token;
   };
-  // Refusals go through the mounted app: only there does a guest POST recover
-  // to its admin GET page (child-root adminApp alone falls back to /events).
   const mounted = (path: string, init?: RequestInit, cookie?: string) =>
     app.request(
       path,
@@ -228,7 +225,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     const beforeRows = await rows();
     expect(beforeRows).toHaveLength(1);
 
-    // Each write recovers to the GET page holding its form, never the POST URL.
     for (const [path, fields, next] of [
       ["/admin/featured", draft, "/admin/featured/new"],
       ["/admin/featured/1", publishWindow, "/admin/featured/1"],

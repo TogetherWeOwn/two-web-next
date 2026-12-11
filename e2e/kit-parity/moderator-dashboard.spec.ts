@@ -11,7 +11,6 @@ const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
 const detailFocusOutline = "rgb(255, 156, 54) solid 2px";
-// The shared admin read-error view uses the same Ember focus role with a 3px offset.
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
@@ -53,8 +52,6 @@ for (const { size } of PARITY_VIEWPORTS) {
 
           await navigate(path, 200, "Join attempts");
           await expect(rows.first().getByText(`${requestPrefix}1`, { exact: true })).toBeVisible();
-          // All styling changes are anchored to the section's generated
-          // scope. Removing it exposes the same markup with the base CSS.
           const section = page.getByRole("region", { name: "Join attempts", exact: true });
           await section.evaluate((element) => element.removeAttribute("class"));
           await expect(filter).toHaveCSS("text-transform", "uppercase");
@@ -66,7 +63,6 @@ for (const { size } of PARITY_VIEWPORTS) {
           await expect(filter).toHaveCSS("text-transform", "none");
           await expect(pinned).toHaveCSS("position", "sticky");
           await expect(rows.first()).toContainText(discordId);
-          // The pinned outcome stays on one line instead of breaking mid-word.
           const outcomeLink = rows.first().getByRole("link");
           const outcomeLines = await outcomeLink.evaluate((element) => {
             const text = document.createRange();
@@ -197,7 +193,6 @@ test("moderator attendance sends signed-out visitors to sign-in before showing d
   expect(await response.text()).not.toContain("Sample participant");
 });
 
-// Comparison captures, not visual baselines or replacements for existing axe gates.
 for (const { name } of parityTargets()) {
   for (const { size } of PARITY_VIEWPORTS) {
     test(`${name} moderator dashboard at ${size.width}×${size.height}`, async ({ browser }) => {
@@ -258,7 +253,6 @@ for (const { size } of PARITY_VIEWPORTS) {
         }
       }
 
-      // Use a native form navigation so the built Worker sees a browser Origin.
       async function submitFixture(
         value: string,
         status: number,
@@ -387,7 +381,6 @@ for (const { size } of PARITY_VIEWPORTS) {
           "href",
           open,
         );
-        // Fail the second list, detail and resolution receipts, not the open list read.
         await sql.begin(async (tx) => {
           await tx`create function e2e_reconciliation_receipt_fail() returns trigger language plpgsql as $$
             begin
@@ -467,7 +460,6 @@ for (const { size } of PARITY_VIEWPORTS) {
           page.getByRole("region", { name: "Recently resolved" }).getByRole("link"),
         ).toHaveCount(2);
       } finally {
-        // Keep append-only receipts until the disposable CI database is destroyed.
         await sql.begin(async (tx) => {
           await tx`drop trigger if exists e2e_reconciliation_receipt_fail on activity_log`;
           await tx`drop function if exists e2e_reconciliation_receipt_fail()`;

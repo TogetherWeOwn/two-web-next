@@ -26,23 +26,6 @@ import {
   type PrivacyHistoryFixture,
 } from "./helpers/privacy-published-history";
 
-// Only independently confirmed production publication qualifies. Being tracked,
-// lower-numbered, deployed to staging, or mentioned in a draft is insufficient.
-// Evidence for v5: public release v1.0.0, target 754b10b39e2b52467240c9f29d5f8c8d85eefd33.
-// Its v5 source blob is identical to the first v5 selector commit below.
-// Evidence for v6: production run 43671079084 and release v2026.1115.0 used
-// 57f1abbc25d0b39a77d83b46eb8b803b0249bb66, with the same v6 blob as below.
-// Evidence for v8: production run 46177961072 and release v2026.1128.0 used
-// c9351182809e36fe887382839e5a33da2d2fa2c1, with the same v8 blob as below.
-// Evidence for v9: production run 46219594027 promoted d9cd170d4 with the
-// same v9 blob as below.
-// Evidence for v11: production release v2026.1201.1 used
-// a02518592dd112dd5111b8a3fc46e9af38138a5d, with the same v11 blob as below.
-// Evidence for v14: production run 47756869586 deployed
-// 2d32d0f3fe1b6400190577dcb8bc078e015c2d89 (release v2026.1208.0-nightly.610), with the
-// same v14 blob as below.
-// Evidence for v12: production release v2026.1202.0 used
-// 3ea09cf0ebd867b6931b245b3c072902f78cc266, with the same v12 blob as below.
 const REQUIRED_PUBLISHED = [
   {
     id: "v14",
@@ -182,9 +165,6 @@ describe("published privacy history: metadata and source integrity", () => {
       expect(url.username + url.password + url.search + url.hash).toBe("");
       const evidence = REQUIRED_PUBLISHED.find(({ id }) => id === value.id)!;
       expect(value.sourceCommit).toBe(evidence.sourceCommit);
-      // This verified public commit/path served the pinned blob. Check the
-      // retained tracked source offline, including in CI's shallow Node 22 clone;
-      // never fetch history or require old Git objects during a fixture run.
       const gitBlob = execFileSync("git", ["hash-object", value.sourcePath], {
         cwd: historyRoot,
         encoding: "utf8",

@@ -173,7 +173,6 @@ async function fixture(inject?: { site: Site; code: string }) {
           consumed = true;
           return Promise.reject(error);
         }
-        // Read-path rows the shared fake deliberately does not model.
         if (kind === "owned-event-by-grant") return Promise.resolve([READ_EVENT_ROW]);
         if (kind === "owned-event-by-key")
           return Promise.resolve(values[0] === READ_EVENT_ROW.event_key ? [READ_EVENT_ROW] : []);
@@ -242,7 +241,6 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const derived = (wait: number) => Math.max(1, Math.floor(wait));
 
-/** Both transaction-local bounds, derived from `wait`, precede the scope's first work statement. */
 function expectBoundedBefore(
   scope: Scope | null | undefined,
   wait: number,
@@ -351,9 +349,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
       expectBoundedBefore(innerScope(f), wait, ["lock"], "inner rate-limit transaction");
       expectBoundedBefore(operationScope(f), wait, ["lock"], "operation transaction");
 
-      // The wrapped lookups are short dedicated transactions: they take no
-      // advisory locks, insert no hits, and the replay lookup's transaction
-      // is opened (and settled) before the inner limiter's.
       for (const kind of ["grant-lookup", "replay-lookup"] as const) {
         const scope = f.firstStmt(kind)!.scope!;
         expect(scope.locks, `${kind} transaction must not take admission locks`).toEqual([]);
@@ -364,8 +359,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
       }
       expect(f.firstStmt("replay-lookup")!.scope!.id).toBeLessThan(innerScope(f)!.id);
 
-      // No transaction-local setting is installed outside a transaction, and
-      // nothing installs a transaction-duration bound.
       expect(
         f.stmts.filter((s) => s.kind === "setting" && s.scope === null && s.text.includes("LOCAL")),
       ).toEqual([]);
@@ -406,7 +399,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
         reason: "wrong_caller",
       },
     ]);
-    // Refused before the replay lookup and inner limiter: only the shield hit stands.
     expect(f.hitBuckets()).toEqual(shieldHitBuckets(f));
     expect(f.hitBuckets()).toHaveLength(1);
     expect(f.active()).toBe(0);
@@ -487,8 +479,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
       expectBusyEnvelope(answer);
       expectBoundedBefore(operationScope(f), 37.8, ["lock"], "operation transaction");
       expectSingleBusyAudit(f, answer, grant.id, "create");
-      // Shield + both inner hits committed before the operation ran; the
-      // aborted operation itself stored nothing.
       expect(f.hitBuckets()).toHaveLength(3);
       expect(f.successful("idem-insert")).toBe(0);
       expect(f.active()).toBe(0);
@@ -506,8 +496,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
       expect(attempts[0]!.values[6]).toBe("denied");
       expect(attempts[0]!.values[7]).toBe("wrong_caller");
       expectBoundedBefore(attempts[0]!.scope, 37.8, ["audit-insert"], "deny audit");
-      // The busy report is a second, separate bounded audit attempt carrying
-      // the very request_id the failed denial would have carried.
       expect(attempts[1]!.values[5]).toBe(attempts[0]!.values[5]);
       expect(answer.body.request_id).toBe(attempts[0]!.values[5]);
       expectSingleBusyAudit(f, answer, grant.id, "create");
@@ -557,9 +545,6 @@ describe("agent-events statement-timeout acceptance (fake transactions)", () => 
     expect(readEvent).toHaveBeenCalledTimes(1);
     expect(observationWaited).toBe(true);
     expect(answer.body.discord).toMatchObject({ event_id: READ_EVENT_ROW.discord_event_id });
-    // The read's own statements are bounded per statement in the operation
-    // transaction; the await between them is not a statement and carries no
-    // transaction-duration bound.
     expectBoundedBefore(operationScope(f), 37.8, ["lock"], "read operation transaction");
     expect(
       f.stmts.filter(

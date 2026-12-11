@@ -32,7 +32,6 @@ const base: Env = {
 const staging: Env = { ...base, APP_URL: STAGING_APP_URL };
 const production: Env = { ...base, APP_URL: PROD_APP_URL };
 
-// Legacy two-web AddSecurityHeaders::HEADERS (SHA 5a611b1), verbatim.
 const LEGACY_STATIC_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -62,9 +61,6 @@ describe("row 3: robots + sitemap diverge per environment", () => {
     expect(prodRobots).toBe(
       `User-agent: *\nDisallow:\nSitemap: ${PROD_APP_URL}/sitemap_index.xml\n`,
     );
-    // Legacy parity note: legacy routes/web.php also emits allow-shaped
-    // `Disallow:` in every env — the staging crawl bar is the noindex header
-    // layer below, not the robots body.
     expect(buildRobots(STAGING_APP_URL)).toContain("Disallow:\n");
   });
 
@@ -94,11 +90,6 @@ describe("row 3: robots + sitemap diverge per environment", () => {
   });
 
   it("foreign-host refusals are noindexed even in the apex config", async () => {
-    // A preview alias serving an apex-configured build (the workers.dev case
-    // robotsTagFor documents): the URL host itself is foreign, so the serving
-    // host — not just the config — trips the tag. A spoofed Host header over
-    // an apex URL is refused the same way, but its tag reads the URL host,
-    // which the edge guarantees equals the real Host in production.
     const res = await app.request("https://evil.example.test/", {}, production);
     expect(res.status).toBe(404);
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -133,14 +124,8 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
   it("drops unsafe-inline/unsafe-eval: no inline code survives", async () => {
     const csp = directives(await app.request("/", {}, staging));
     expect(csp["script-src"]).toBe("'self'");
-    // The homepage inlines the shared critical-CSS bundle for first paint;
-    // the block is allowlisted by hash, never by unsafe-inline.
     expect(csp["style-src"]).toBe(`'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
     expect(csp["style-src"]).not.toContain("unsafe-inline");
-    // Event JSON-LD <script type="application/ld+json"> blocks are data, not
-    // code — never executed — and <script src> islands load same-origin, so
-    // script-src 'self' stays sound with both. Only a src-less non-JSON-LD
-    // script would need unsafe-inline.
     for (const path of ["/", "/events"]) {
       const html = await (await app.request(path, {}, staging)).text();
       expect(html).not.toMatch(/<script(?![^>]*(?:src=|type="application\/ld\+json"))/);
@@ -150,10 +135,6 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
   it("adds form-action 'self': every form posts same-origin, logout still works", async () => {
     const csp = directives(await app.request("/", {}, staging));
     expect(csp["form-action"]).toBe("'self'");
-    // TOG-7095 reverted legacy's form-action because it blocked the admin
-    // logout; here the logout form posts to same-origin /logout (rendered for
-    // signed-in sessions — guests get the sign-in link instead), which the
-    // auth-acceptance suite proves still revokes (GET cannot revoke).
     const signedIn = Home({
       session: { id: "fixture", username: "parity", avatar: null, member: true, moderator: false },
       notice: null,

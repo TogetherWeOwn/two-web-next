@@ -2,15 +2,9 @@ import { snapshotNow, timeSnapshotIsStale, type SnapshotClock } from "./time-fre
 
 export interface TimeSnapshot extends Pick<SnapshotClock, "asOf" | "snapshotAgeAtResponseStart"> {
   staleAt: number | null;
-  // Response start in the page's performance.now() time coordinate.
   responseStart: number;
 }
 
-/**
- * A page owns presentation and announcements. It must discard out-of-order
- * responses and update its presentation before watching or replacing: either can
- * call onStale synchronously. A clock failure remains fail-closed for this watcher.
- */
 export function watchTimeSnapshot(
   initial: TimeSnapshot,
   onStale: () => void,

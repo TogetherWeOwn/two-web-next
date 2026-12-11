@@ -30,9 +30,6 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// In-memory Sql double for the journey's two statements (throttle window +
-// join_attempts insert), mirroring test/join.test.ts. Anything else is a test
-// bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -197,9 +194,6 @@ afterEach(() => {
 });
 
 function expectRecoveryShell(html: string) {
-  // The shared shell every renderer must carry: heading, message lead, retry
-  // button and invite fallback with stable testids, no inline scripts (the
-  // recovery pages ship no JavaScript, so no-JS holds byte-for-byte).
   expect(html).toContain('id="recovery-heading"');
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
@@ -254,9 +248,6 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 
   it("cookies set before the injected render survive on the finished response", async () => {
-    // The recoveryLanding refactor risk: the two signed journey cookies are
-    // written before renderHtmlOutcome buffers the body. If buffering dropped
-    // context headers, the one-use journey would silently break.
     const f = new Hono<{ Bindings: Env }>();
     const { setSignedCookie } = await import("hono/cookie");
     f.get("/recover", async (c) => {
@@ -302,8 +293,6 @@ describe("recovery outcomes through the injected renderer", () => {
     expectRecoveryShell(html);
     const set = res.headers.getSetCookie();
     expect(set.some((c) => c.startsWith("__Host-two_login_intended="))).toBe(true);
-    // The landing never mints the pending notice: only a genuine
-    // expired-write bounce arms it.
     expect(set.some((c) => c.startsWith("__Host-two_expired_write="))).toBe(false);
   });
 
@@ -553,8 +542,6 @@ describe("recovery outcomes through the injected renderer", () => {
     expect(first.status).toBe(302);
     const exchanges = calls.length;
     expect(fake.attempts).toHaveLength(1);
-    // Replay with the same one-use state: the journey is consumed, so this is
-    // an expired recovery render, never a second token exchange.
     const replay = await app.request(
       `/join/callback?code=abc&state=${state}`,
       { headers: { cookie } },

@@ -30,7 +30,6 @@ for (const phase of ["before", "after"]) {
         };
       },
     });
-    // Unrelated gates deliberately fail; all retired-path gates must exist and pass.
     expect(seen.sort()).toEqual([...retiredPaths].sort());
     const diagnosticChecks = result.checks.filter((check) =>
       retiredPaths.some((path) => check.id === `url:${path}`),
@@ -40,7 +39,6 @@ for (const phase of ["before", "after"]) {
   });
 
   it(`${phase} login alias gates accept the actual DB-free temporary redirect`, async () => {
-    // Hostnames are in-process identities; DNS and unrelated requests are stubbed.
     const target = phase === "before" ? "next.togetherweown.com" : "togetherweown.com";
     const options = parseArgs(["--phase", phase, "--target", target, "--event-key", "fixture"]);
     const cases = [
@@ -82,7 +80,6 @@ for (const phase of ["before", "after"]) {
       },
     });
     expect(seen.sort()).toEqual(Object.keys(byPath).sort());
-    // Other gates deliberately fail; each alias gate must exist and pass.
     const aliasChecks = result.checks.filter((check) =>
       Object.keys(byPath).some((path) =>
         ["url:", "location:", "no-store:"].some((prefix) => check.id === prefix + path),
@@ -93,11 +90,8 @@ for (const phase of ["before", "after"]) {
   });
 }
 
-// Feed the real DB-free route HTML into the gate; synthetic canonical markup
-// must not conceal a missing tag in the application. No sockets or DB bindings.
 for (const phase of ["before", "after"]) {
   it(`${phase} canonical/indexing gates accept actual static-leaf responses`, async () => {
-    // These hosts are in-process request identities, never resolved or contacted.
     const target = phase === "before" ? "next.togetherweown.com" : "togetherweown.com";
     const options = parseArgs(["--phase", phase, "--target", target, "--event-key", "fixture"]);
     const env = {
@@ -134,7 +128,6 @@ for (const phase of ["before", "after"]) {
         };
       },
     });
-    // Other gates deliberately fail (this fixture only exercises the leaves).
     expect(seen.sort()).toEqual([...leaves].sort());
     const leafChecks = result.checks.filter((check) =>
       leaves.some((path) =>

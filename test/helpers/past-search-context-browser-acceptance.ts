@@ -30,8 +30,6 @@ import {
 
 export function registerPastSearchContextAcceptance(getBrowser: () => Browser): void {
   describe("past search context acceptance", () => {
-    // A roomy acceptance ceiling, including ellipses; not an exact layout/algorithm pin.
-    // It accommodates the admitted 255-code-point query without dumping a description.
     const PASSAGE_CEILING = 320;
     const publicRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../public");
     const pathFor = (q: string, page = 1) =>
@@ -55,7 +53,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       vi.useRealTimers();
     });
 
-    // Structural browser read type: this project uses Workers, not lib.dom, globals.
     type ReadNode = {
       textContent: string | null;
       outerHTML: string;
@@ -67,7 +64,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       querySelectorAll: (selector: string) => ArrayLike<ReadNode>;
     };
 
-    // Snapshot only the card's semantic DOM, not the query echoed elsewhere on the page.
     async function cards(page: Page) {
       return page.locator('[data-testid="event-card"]').evaluateAll((nodes) =>
         nodes.map((node) => {
@@ -181,7 +177,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
     function boundedPassage(text: string) {
       expect([...text].length).toBeLessThanOrEqual(PASSAGE_CEILING);
       expect(text).not.toContain("�");
-      // With /u, this range catches lone surrogates, not valid supplementary characters.
       expect(text).not.toMatch(/[\uD800-\uDFFF]/u);
     }
 
@@ -324,8 +319,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       });
 
       it("PSC-014 windows around the first of two distant matches and excludes the later occurrence", async () => {
-        // Dropping the out-of-window span guard leaks the second match; anchoring
-        // on the last span loses the first passage even if the result stays bounded.
         const description = `First crew ORBITAL launch. ${"🚀".repeat(400)} Last crew orbital landing.`;
         const { page } = await documentFor(
           twin,
@@ -367,8 +360,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
           title: "Stored title",
           description: `The stored passage remains useful. ${"Further context. ".repeat(100)}`,
         });
-        // Model a SQL collation match that JS cannot locate faithfully. Do not use the
-        // helper's JS substring predicate here: SQL's returned row is the authority.
         const columns = Object.keys(
           getTableColumns(events),
         ) as (keyof typeof events.$inferSelect)[];

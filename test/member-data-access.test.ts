@@ -120,11 +120,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(empty.status).toBe(200);
       expect(empty.headers.get("cache-control")).toBe("private, no-store");
       expect(await empty.json()).toEqual([]);
-      // If SQL retrieves another owner, the observed adapter captures that owner
-      // before projection filtering and the boundary invokes the audit sink.
       expect(sink).not.toHaveBeenCalled();
 
-      // Positive control: the same adapter must report a different retrieved owner.
       const crossViewer = await memberReadResponse(
         { method: "GET", route: "home" },
         () => ({ resource: "member", action: "list", route: "home", viewer }),
@@ -219,7 +216,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const [log] = await rows();
       expect(log!.viewerDiscordId).toBe(MODERATOR.userId);
       expect(JSON.stringify(log)).not.toContain("renamed-viewer");
-      // W1 uses a snowflake primary key and no viewer FK; the id remains meaningful.
       expect(log!.viewerUserId).toBe(MODERATOR.userId);
     });
 
@@ -318,8 +314,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     describe("sibling fixture isolation", () => {
       let sibling: MemberDataFixture | undefined;
-      // Provisioning canonical migrations has its own bounded setup budget.
-      // Disposal remains in the test because its isolation is being asserted.
       beforeAll(async () => {
         sibling = await createMemberDataFixture(process.env.DATABASE_URL!);
       }, 30_000);
@@ -359,7 +353,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(
           await db.execute(sql`select 1 from pg_namespace where nspname = ${other.schemaName}`),
         ).toHaveLength(0);
-        await seed(db); // Disposing a sibling did not drop our tables or FKs.
+        await seed(db);
         expect(await db.select().from(users)).toHaveLength(4);
       });
     });
@@ -381,9 +375,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
     });
 
-    // DDL is transaction-local and always rolled back, even on assertion failure.
-    // A missing-column INSERT is important: it carries bindings in the driver error,
-    // unlike a table-missing statement-preparation failure in some drivers.
     it.each([
       ["profile", "text/html", "missing-column"],
       ["profile", "application/json", "missing-table"],
@@ -441,7 +432,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .catch((err: unknown) => {
             if (err !== rollback) throw err;
           });
-        expect(await rows()).toHaveLength(0); // also proves table/column restoration after rollback
+        expect(await rows()).toHaveLength(0);
       },
     );
   },

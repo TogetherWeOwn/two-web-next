@@ -36,9 +36,6 @@ const flush = async (rounds = 5) => {
   for (let i = 0; i < rounds; i++) await new Promise<void>((resolve) => setImmediate(resolve));
 };
 
-// Same DOM surface as the shipped binder lifecycle suite, plus a controllable
-// timer queue: the save deadline is the only long timer, so tests advance it
-// explicitly instead of waiting on wall-clock time.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;
@@ -181,7 +178,6 @@ function fixture(abortable: boolean) {
   const fetch = vi.fn((url: string, init: { signal?: AbortSignal } = {}) => {
     const request = deferred<ResponseFixture>();
     requests.push({ url, init, ...request });
-    // Behave like a real fetch: aborting the owned controller rejects.
     init.signal?.addEventListener(
       "abort",
       () => request.reject(Object.assign(new Error("Save aborted"), { name: "AbortError" })),
@@ -219,7 +215,6 @@ function fixture(abortable: boolean) {
     Object.values(form.elements).forEach((field) => {
       field.value = field.defaultValue;
     });
-    // Drain the focus timer only: a pending write keeps its owned deadline.
     timers
       .filter((t) => t.delay < PROFILE_SAVE_DEADLINE_MS)
       .forEach((t) => {
@@ -263,8 +258,6 @@ describe("member-profile save deadline", () => {
   it("pins a finite owned deadline shared by the contract and the binder", () => {
     expect(Number.isFinite(PROFILE_SAVE_DEADLINE_MS)).toBe(true);
     expect(PROFILE_SAVE_DEADLINE_MS).toBeGreaterThan(0);
-    // The served binder is minified: the deadline constant is folded to 1e4
-    // (10000), so match the folded literal instead of the source spelling.
     const binderMs = Number(
       binder.match(/[,=]\s*1e4\s*[,)]/)?.[0].replace(/[^0-9e]/g, "") === "1e4" ? 10000 : NaN,
     );
@@ -300,12 +293,9 @@ describe("member-profile save deadline", () => {
       expect(el?.getAttribute("role")).toBe("status");
       expect(el?.textContent).toContain(PROFILE_COPY.uncertain);
       expect(el?.textContent.length).toBeGreaterThan(0);
-      // It takes the progress line's place just after the form, next to Save.
       expect(f.notice(PROFILE_PENDING_TESTID)).toBeNull();
       expect(f.root.children.indexOf(el!)).toBe(f.root.children.indexOf(f.form) + 1);
-      // Not scrolled into view: the member may be typing elsewhere in the form.
       expect(el?.scrolls).toEqual([]);
-      // Draft intact, form still open, single PATCH sent, no focus theft.
       expect(f.form.elements.bio!.value).toBe("Hung write plus newer typing");
       expect(f.form.hidden).toBe(false);
       expect(f.fetch).toHaveBeenCalledTimes(1);
@@ -348,7 +338,6 @@ describe("member-profile save deadline", () => {
     f.form.dispatch("submit");
     f.advance(PROFILE_SAVE_DEADLINE_MS);
     await flush();
-    // The owned controller aborted the hung fetch; its rejection settles here.
     expect(f.requests[0]!.init.signal?.aborted).toBe(true);
     expect(f.uncertain()).not.toBeNull();
     expect(f.notice("profile-saved")).toBeNull();
@@ -477,7 +466,6 @@ describe("member-profile save deadline", () => {
     f.advance(PROFILE_SAVE_DEADLINE_MS);
     await flush();
     expect(f.fetch).toHaveBeenCalledTimes(1);
-    // A retry is a new user action: it sends exactly one PATCH and settles.
     f.form.dispatch("submit");
     expect(f.fetch).toHaveBeenCalledTimes(2);
     expect(f.uncertain()).toBeNull();
@@ -546,7 +534,6 @@ describe("member-profile save deadline", () => {
       f.form.dispatch("submit");
       f.cancel();
       expect(f.form.elements.bio!.value).toBe("Original bio");
-      // Abort is not server rollback: the write stays live under its deadline.
       expect(f.requests[0]!.init.signal?.aborted ?? false).toBe(false);
       expect(f.timers).toHaveLength(1);
       f.enter({ bio: "New write" });
@@ -580,13 +567,11 @@ describe("member-profile save deadline", () => {
       f.advance(PROFILE_SAVE_DEADLINE_MS);
       await flush();
       expect(f.requests[0]!.init.signal?.aborted ?? false).toBe(abortable);
-      // The member cancelled that write: no uncertain notice, draft untouched.
       for (const id of [PROFILE_UNCERTAIN_TESTID, "profile-saved", "profile-save-failed"])
         expect(f.notice(id)).toBeNull();
       expect(f.form.elements.bio!.value).toBe("New write");
       f.form.dispatch("submit");
       expect(f.fetch).toHaveBeenCalledTimes(2);
-      // A late completion of the abandoned write changes nothing visible.
       if (!abortable) f.requests[0]!.resolve(success());
       f.requests[1]!.resolve(success());
       await flush();

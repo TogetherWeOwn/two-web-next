@@ -29,8 +29,6 @@ import "./home-join-band.css";
 
 const publicVoiceIsland = '<script src="/islands/kit-public-voice.js" defer></' + "script>";
 
-// Kit passes only its usual page props. The offline render fixture passes
-// an audience projection separately; the shipped load never produces one.
 let { data, voice }: PageProps & { voice?: VoiceView } = $props();
 const dealsLinked = dealsLink();
 const {
@@ -49,8 +47,6 @@ const {
 } = $derived(data);
 const { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO } = $derived(data.homeCopy);
 const canonical = $derived(canonicalUrl(appUrl, "/"));
-// The load validates ?n= through parseHomeNotice, so by render time the key
-// is one of the six — the cast only recovers what $derived destructuring widens.
 const noticeText = $derived(notice ? HOME_NOTICES[notice as HomeNotice] : null);
 const ranks = $derived(counts.ranks.length ? counts.ranks : FALLBACK_RANKS);
 const siteGraph = $derived(siteJsonLd(appUrl));
@@ -291,7 +287,6 @@ const nextVoiceEvent = $derived.by(() => {
     </div>
     {#if !eventsUnavailable && upcomingEvents.length > 0}
       <ul class="facts home-events" role="list" data-testid="home-events-list">
-        <!-- Exclude the server-rendered list from the unused client asset. -->
         {#if import.meta.env?.SSR !== false}
           {#each groupedEvents as group (group.key)}
             <li class="home-events-group" data-testid={"home-events-group-" + group.key}>

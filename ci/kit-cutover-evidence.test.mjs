@@ -105,7 +105,6 @@ test("isolated Worker settings and deletion readback uses bounded offline stream
         },
         cancel() {
           cancelled = true;
-          // A stalled cancellation must never delay a verdict.
           return new Promise(() => {});
         },
       },
@@ -482,7 +481,6 @@ test("cutover inventory bounds entries across directories even for tiny files", 
       expected[name] = fileDigest;
     }
   }
-  // Two directories and 510 one-byte files use all 512 entries.
   assert.deepEqual(await inventory(scratch), expected);
 
   const extra = join(scratch, "assets", "extra");
@@ -564,7 +562,6 @@ test("cutover package inventory rejects an external symlink before reading it", 
   await writeFile(outside, bytes);
 
   const read = t.mock.method(fs, "readFile");
-  // Inventory uses the named ESM export, which needs syncing after patch and restore.
   syncBuiltinESMExports();
   try {
     assert.deepEqual(await inventory(packet), { "assets/fixture.txt": sha256(bytes) });
@@ -572,7 +569,6 @@ test("cutover package inventory rejects an external symlink before reading it", 
     assert.equal(read.mock.calls[0].arguments[0], asset);
     read.mock.resetCalls();
 
-    // Keep the bytes identical so a digest comparison cannot distinguish the replacement.
     await rm(asset);
     await symlink(outside, asset);
     await assert.rejects(inventory(packet), {
@@ -730,7 +726,6 @@ syncBuiltinESMExports();
       const receipt = join(directory, "fixture.jsonl");
       const output = join(directory, "github-output");
       const readCount = join(directory, "receipt-bytes-read");
-      // verifyPackage requires the top-level packet inventory to remain exact.
       const artifact = join(directory, "artifact");
       await cp(packet, artifact, { recursive: true });
       await writeFile(receipt, raw);
@@ -837,7 +832,6 @@ test("readReady cancels and refuses an oversized stream without Content-Length",
       },
       cancel() {
         cancelled = true;
-        // An unsettled cleanup must leave the refusal prompt.
         return new Promise(() => {});
       },
     },
@@ -916,7 +910,6 @@ test("isolated qualification refuses changed packet bytes and preserves earlier 
   await writeFile(join(packet, "kit/modules/kit-adapter.js"), "Kit ADAPTER");
 
   const result = spawnSync(process.execPath, ["ci/kit-cutover-staging.mjs", packet, proofPath], {
-    // Pass only the dispatch identity. The subprocess receives no service credentials.
     env: {
       GITHUB_ACTIONS: "true",
       RUNNER_ENVIRONMENT: "github-hosted",
@@ -1535,7 +1528,6 @@ test("isolated cutover repeats readiness and smoke when rollback is still propag
       assert.equal(url, origin);
       assert.equal(expectedVersionId, hono);
       assert.equal(expectedCutoverRenderer, "hono");
-      // Smoke would pass on attempt two even though readiness just regressed.
       const converged = attempt > 1;
       calls.push("smoke");
       onRoute("/up", converged ? 0 : 1);
@@ -1664,7 +1656,6 @@ test("isolated cutover refuses a healthy smoke response from the wrong Worker ve
     (path, response, headers) => {
       if (path === "/join") response.body += joinAction;
       if (path === "/up") {
-        // readReady sends no-cache. The ordinary-traffic smoke makes its own request.
         const ready = headers["cache-control"] === "no-cache";
         const version = ready ? hono : smokeVersion;
         observations.push([ready ? "readiness" : "smoke", version]);
@@ -1811,7 +1802,6 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /must prove/,
   );
 
-  // Keep every transition consistent with the claimed version pair.
   const sameVersion = {
     ...ember,
     kit: ember.hono,
@@ -2192,7 +2182,6 @@ test("Ember fixture requires the exact 1033 starting prefix before recording 103
     ["canonical 1033 prefix advances", 0],
   ]) {
     await t.test(name, async (t) => {
-      // Supply the ledger at the transition read, after the 1033 observations.
       const rows = migrations
         .slice(0, prefixes[1033].length + extraRows)
         .map(({ folderMillis, hash }) => ({ created_at: String(folderMillis), hash }));
@@ -2460,7 +2449,6 @@ test("isolated cutover withholds proof when scratch removal fails", async (t) =>
   t.after(() => rm(runnerTemp, { recursive: true, force: true }));
   const blocker = join(runnerTemp, "not-a-directory");
   await writeFile(blocker, "disposable fixture");
-  // A file as the parent forces ENOTDIR even with recursive, forced removal.
   const scratch = join(blocker, "scratch");
   const owner = { end: t.mock.fn(async () => {}) };
   const publishProof = t.mock.fn(() =>

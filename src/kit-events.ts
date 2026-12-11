@@ -114,9 +114,6 @@ export async function dispatchEventsRequest(
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
   const edgeDocument =
     request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
-  // Any Cookie header already excludes the shared cache, and a session needs
-  // its cookie: skip the store read for cookie-bearing requests so every
-  // signed-in view avoids an extra client plus query (the load re-reads).
   const session = request.headers.has("cookie") ? null : await sessionFor(request);
   // Island swaps keep their pending flash value like Hono: only full renders
   // peek at it, so a fragment never eats the banner it cannot display.
@@ -204,7 +201,6 @@ export async function dispatchEventsRequest(
   return cleanResponse;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function eventsUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Events temporarily unavailable"), { status: 503 });
 }
@@ -248,7 +244,6 @@ export interface KitEventsLoadArgs {
   island: boolean;
   request: Request;
   setHeaders: (headers: Record<string, string>) => void;
-  /** Requests one-shot cookie deletion; the endpoint commits it after rendering. */
   deleteJoinCookie: () => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   sessionForFn: (request: Request) => Promise<KitEventsSession | null>;
@@ -256,21 +251,17 @@ export interface KitEventsLoadArgs {
   modelForFn?: KitEventsModelFor;
   discordForFn: (env: Env) => DiscordEventsSource;
   now?: Date;
-  /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
 
 export interface KitEventsLoadData extends CalendarPageModel {
-  /** Request instant, shared by the model and the month-grid today marker. */
   now: Date;
   member: boolean;
   moderator: boolean;
-  /** Signed-in viewer for the header account area; the shell gates members. */
   session: HeaderSession | null;
   inviteUrl: string;
   appUrl: string;
   canonical: string;
-  /** Rooted path the guest sign-in link carries as ?next=. */
   loginReturnTo: string;
   joinResult: JoinResult | null;
   queryTooLong: false;

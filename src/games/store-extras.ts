@@ -34,7 +34,6 @@ export const MAX_DLC = 200;
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
 export class UpstreamError extends Error {}
-// Stop calling the provider: an upstream 429 to publish, or a local gate under a published block.
 export class RateLimitedError extends UpstreamError {
   constructor(
     readonly retryAfterSeconds: number,
@@ -55,7 +54,7 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
-    throw new UpstreamError("transport failed"); // Never surface network details.
+    throw new UpstreamError("transport failed");
   }
   if (!response.ok || !response.body) {
     void response.body?.cancel().catch(() => {});
@@ -84,7 +83,6 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
   }
 }
 
-// Code-point clipping without NULs or lone surrogates, which jsonb rejects.
 export const clip = (text: string, max: number) =>
   Array.from(text.replace(/[\0\p{Cs}]/gu, ""))
     .slice(0, max)
@@ -97,7 +95,6 @@ ENTITY["#39"] = "'";
 // so no render path ever trusts upstream markup.
 function htmlLines(html: unknown): string[] {
   if (typeof html !== "string") return [];
-  // Splitting on "<" removes every tag start; the text keeps no "<" at all.
   return html
     .slice(0, 20_000)
     .replace(/<br\s*\/?>|<\/?(?:li|p|ul|div|h[1-6])\b[^>]*>/gi, "\n")
@@ -210,7 +207,6 @@ export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fe
   if (!app.success) return null;
   const data = appData.safeParse(app.data);
   if (!data.success) throw new UpstreamError("invalid appdetails");
-  // The Deck rating is optional: only the gate or a rate limit on the report fails the store fields.
   await gate();
   const deck = await fetchJson(
     fetcher,

@@ -35,7 +35,7 @@ function lists(wishlist: string[], alerts: Record<string, Alert> = {}, unpriced:
 const render = (alertsEnabled: boolean, ...args: Parameters<typeof lists>) =>
   renderer
     .renderPage({}, { lists: lists(...args), notSaved: false, alertsEnabled })
-    .replace(/\s+/g, " "); // copy wraps across source lines
+    .replace(/\s+/g, " ");
 const forms = (html: string) => html.match(/<form[\s\S]*?<\/form>/g) ?? [];
 const gameOf = (form: string) => /name="game" value="([^"]*)"/.exec(form)?.[1];
 const posts = (form: string) =>
@@ -117,7 +117,6 @@ it("shows saved alerts, labels a stored email channel, and clears per game", () 
 
 it("offers no save on a game without a Steam listing, but keeps an alert clearable", () => {
   const html = render(true, ["a"], { a: { belowCents: 100, email: false, discord: true } }, ["a"]);
-  // Once in the help line, once in this game's status.
   expect(html.split("Price alerts require a linked Steam listing.")).toHaveLength(3);
   const alertForms = forms(html).filter((f) => f.includes('name="alert"'));
   expect(alertForms).toHaveLength(1);

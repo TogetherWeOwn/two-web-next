@@ -61,7 +61,6 @@ export function productionTargets(root, kit) {
     [true, KIT_RUN_WORKER_FIRST].includes(kit.assets.run_worker_first),
     "unreviewed Kit run_worker_first",
   );
-  // Select only runtime inputs consumed by the local recording harness.
   const local = (config, main, directory) => {
     const { compatibility_date, compatibility_flags, queues, vars } = config;
     const assets = { ...config.assets, directory };
@@ -161,7 +160,6 @@ const EDGE_READS = new Set([
   "GET if-none-match:weak",
   "GET if-none-match:star",
 ]);
-// src/pinned-assets.ts, mirrored by web/_headers /fonts/:file.woff2.
 const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
 const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
 // Unhashed public/ files, mirrored by web/_headers. Hono still answers them
@@ -318,8 +316,6 @@ export function assertFixtureAdmission(recording, target) {
   logout("POST origin:missing", 403);
 }
 
-// Feed the installed Worker synthetic projection rows in the disposable
-// parity clone. The separate web-readiness rehearsal owns schema and ACL proof.
 async function checkCutoverReadiness(sql, readUp, catalog) {
   const { entries } = JSON.parse(readFileSync(join(repo, "drizzle/meta/_journal.json"), "utf8"));
   const end = (prefix) => {
@@ -437,7 +433,6 @@ async function main() {
     assert.equal(built.meta.vectorCount, baseline.meta.vectorCount);
     const finalFiles = await outputIdentity(installed);
     assert.deepEqual(finalFiles, files, "installed output changed during replay");
-    // Worker-first public/ files stay in the shared route comparison.
     const publicPaths = candidate.assets.run_worker_first === false ? publicAssetPaths() : [];
     const assetFiles = new Set([...paths, ...publicPaths].map((path) => `static/${slug(path)}`));
     const shared = (recording) => new Map([...recording].filter(([file]) => !assetFiles.has(file)));
@@ -502,7 +497,6 @@ async function main() {
         catalog,
       );
     }
-    // The hosted verifier fails on a refusal after XFS cleanup.
     if (rehearsal.outcome === "matched") console.log("Dry-run module bytes match parity inputs");
     else
       console.warn(`No upload rehearsal match (${rehearsal.outcome}); see upload-rehearsal.json`);

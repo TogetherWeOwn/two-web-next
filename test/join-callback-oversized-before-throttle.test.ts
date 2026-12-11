@@ -43,8 +43,6 @@ const cookiesFrom = (res: Response) =>
 const sessionCookie = (res: Response) =>
   res.headers.getSetCookie().find((c) => c.startsWith("__Host-two_session="));
 
-// In-memory Sql double for the journey's statements (same shape as
-// join.test.ts). Records every throttle hit and attempt row.
 function fakeJoinStore() {
   const availabilityChecks = vi.fn(async () => []);
   const hits: { bucket: string; at: number }[] = [];
@@ -196,7 +194,6 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
     const html = await res.text();
     expect(html).toContain("Join link expired");
     expect(html).toContain('data-testid="recovery-retry"');
-    // Recovery offers the safe retry intent without clearing the pending journey.
     expect(html).toContain("next=%2Fevents");
     expect(html).toContain("source=web-homepage");
     expect(sessionCookie(res)).toBeUndefined();
@@ -204,12 +201,9 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
     expect(f.create).not.toHaveBeenCalled();
     expect(f.replace).not.toHaveBeenCalled();
     expect(f.join.attempts).toHaveLength(0);
-    // Zero callback spend: only the start's hit exists. The read-only probe
-    // still checks availability; it cannot consume the shared join budget.
     expect(f.join.availabilityChecks).toHaveBeenCalledTimes(1);
     expect(f.join.hits.filter((h) => h.bucket.startsWith("join:"))).toHaveLength(1);
     expectJourneyPreserved(res);
-    // Bounded log line unchanged: own class, sanitized source, never values.
     const line = recordsFor(logs, JOIN_LOG);
     expect(line).toHaveLength(1);
     expect(line[0]!.channel).toBe("warn");
@@ -226,7 +220,6 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
       request: JOIN_ROUTE,
       messages: [JOIN_LOG],
     });
-    // The original signed cookies and stored state still admit the genuine return.
     const completed = await app.request(
       `/join/callback?code=abc&state=${begun.state}`,
       { headers: { cookie: begun.cookie } },
@@ -333,7 +326,6 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
     expect(html).toContain("Join cancelled");
     expect(html).not.toContain("never-echo");
     expect(fetch).not.toHaveBeenCalled();
-    // Error path still spends: start + callback.
     expect(f.join.hits.filter((h) => h.bucket.startsWith("join:"))).toHaveLength(2);
     expect(f.join.attempts).toEqual([
       {
@@ -344,7 +336,6 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
       },
     ]);
     expectJourneyCleared(res);
-    // Denied path never warns, oversized or not.
     expect(recordsFor(logs, JOIN_LOG)).toHaveLength(0);
     expectDiagnosticStreamClean(logs, [oversized.slice(0, 16)], { request: JOIN_ROUTE });
   });
@@ -363,7 +354,6 @@ describe("join callback refuses oversized OAuth params before throttle", () => {
     expect(await res.text()).toContain("Join link expired");
     expect(fetch).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
-    // Replay passes the size gate, so it reaches (and spends) the throttle.
     expect(f.join.hits.filter((h) => h.bucket.startsWith("join:"))).toHaveLength(2);
     expect(f.join.attempts).toHaveLength(0);
     const line = recordsFor(logs, JOIN_LOG);

@@ -1,4 +1,3 @@
-// Every socket is loopback. DNS is a stub, never the machine's resolver.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -58,7 +57,6 @@ function fixture(url, phase) {
   if (hostname === apex && phase === "before") {
     return { status: 200, headers: { "content-type": "text/html" }, body: "<h1>legacy</h1>" };
   }
-  // Pin the login/community aliases independently of the checker table.
   if (path === "/auth/discord/redirect" || path === "/login") {
     return {
       status: 302,
@@ -73,7 +71,6 @@ function fixture(url, phase) {
       body: "",
     };
   }
-  // Pin JSON guest refusal independently of the checker table.
   if (path === "/events.json" || path === `/events/${eventKey}`) {
     return {
       status: 401,
@@ -85,7 +82,6 @@ function fixture(url, phase) {
     (row) => row.path.replace("{key}", eventKey).replace("{user}", "0") === path,
   );
   assert.ok(row, `unrecognised fixture URL ${url}`);
-  // Pin retired paths independently of the checker table.
   const response = {
     status: ["/health", "/healthz", "/db-ping", "/members", "/members/"].includes(path)
       ? 404
@@ -132,8 +128,6 @@ async function withServer(phase, callback, mutate = () => {}) {
   try {
     const port = server.address().port;
     const request = async (url, ips) => {
-      // Real curl HTTP request to the fixture. The fake URL is passed separately
-      // so the server can model TLS/scheme/Host contracts without a live domain.
       const parsed = new URL(url);
       const result = await exec("curl", [
         "-q",
@@ -888,7 +882,7 @@ test("mixed good/legacy loopback DNS answers cannot hide behind the first addres
       request: async (url, ips) => {
         if (new URL(url).pathname === "/up") {
           const response = await curlRequest(`http://${apex}:${port}/up`, ips, { timeout: 2 });
-          return { ...response, tlsVerified: true }; // TLS is covered separately by the trusted-certificate fixture.
+          return { ...response, tlsVerified: true };
         }
         return { ...fixture(url, "after"), tlsVerified: true };
       },
@@ -919,7 +913,7 @@ test("robots parsing respects comments, wildcard paths, crawler groups and allow
     ["Disallow: /*", false],
     ["Disallow: / # maintenance", false],
     ["Disallow: /*$", false],
-    ["Disallow: /\nAllow: /about", false], // a leaf exception cannot hide a blocked homepage
+    ["Disallow: /\nAllow: /about", false],
     ["Disallow: /about$", false],
     ["Disallow: /%61bout$", false],
     ["Disallow: /%2Fabout$", true],
@@ -929,7 +923,7 @@ test("robots parsing respects comments, wildcard paths, crawler groups and allow
     ["User-agent: unrelatedbot\nDisallow: /", true],
     ["User-agent: Googlebot\nDisallow: /", false],
     ["User-agent: unrelatedbot\nDisallow: /\nUser-agent: *\nDisallow:", true],
-    ["Disallow:\nUser-agent: *\nDisallow: /*", false], // repeated matching groups combine
+    ["Disallow:\nUser-agent: *\nDisallow: /*", false],
     ["Disallow: /about\nAllow: /about$", true],
   ];
   for (const [rules, expected] of cases) {

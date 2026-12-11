@@ -72,9 +72,6 @@ function dbRow(eventKey = EVENT, idempotencyKey = KEY) {
   };
 }
 
-// A single-connection driver boundary. Transaction clients deliberately have
-// no begin(). Settings follow PostgreSQL's SET LOCAL lifetime, including
-// rollback of session-scoped SETs; queries retain their effective budgets.
 function sqlHarness(options: { fresh?: boolean; code?: "57014" | "55P03" } = {}) {
   const statements: Statement[] = [];
   const settings: { name: string; value: string; local: boolean; scope: "pool" | "tx" }[] = [];

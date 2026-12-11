@@ -1,5 +1,3 @@
-// Admin dashboard screen (split from pages.tsx; zero behavior change).
-
 import type { ZeroResultSearch } from "../../events/search-log";
 import type { FC } from "hono/jsx";
 import type { Actor } from "../guard";

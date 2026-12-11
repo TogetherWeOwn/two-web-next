@@ -1,5 +1,3 @@
-// Acceptance-owned parser regressions: literal entities must not be decoded twice,
-// and removing a comment must not create another token to strip from the label.
 import { describe, expect, it } from "vitest";
 import { currentMark, namedLink, seasonInput } from "./helpers/member-board-period-shortcuts";
 

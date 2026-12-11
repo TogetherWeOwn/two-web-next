@@ -89,8 +89,6 @@ export function registerPastArchiveBrowserAcceptance(getBrowser: () => Browser):
       });
       await context.route("**/*", async (route) => {
         const url = new URL(route.request().url());
-        // Fulfill every resource from local bytes/real route fixtures or abort.
-        // No fallback to an external connection, including redirects.
         if (url.origin !== ARCHIVE_ORIGIN) return route.abort("blockedbyclient");
         if (url.pathname === "/events/past") {
           requests.push({ url: url.href, resource: route.request().resourceType() });

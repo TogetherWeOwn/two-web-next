@@ -52,7 +52,6 @@ export const Home: FC<{
   imageHosts,
 }) => {
   const inviteUrl = inviteDestination(configuredInviteUrl);
-  // Site identities for AI consumers: stable Organization + WebSite @ids.
   const siteIdentities = siteJsonLd(appUrl);
   return (
     <Layout
@@ -64,12 +63,6 @@ export const Home: FC<{
     >
       <SiteHeader session={session} active="home" />
       <main id="main" tabindex={-1}>
-        {/*
-        The flashed join confirmation takes the notice slot: both carry the same
-        event, and the banner is the richer of the two (reinvite action, exact
-        confirmation copy). A bare ?n= still renders its notice when no flash is
-        pending.
-      */}
         {joinResult ? (
           <JoinResultBanner result={joinResult} />
         ) : notice ? (
@@ -241,12 +234,6 @@ export const Home: FC<{
                           {event.location ? <p>{event.location}</p> : null}
                           <p>
                             {goingCountText(event.goingCount, event.capacity)}
-                            {/* Full marker, same node and copy as cards and the
-                              detail lineup. The verdict reads seat occupancy,
-                              never the attributable count alone, so the teaser
-                              never offers a seat the write path cannot grant;
-                              older fixtures without occupancy fall back to the
-                              named count (the GoingCountState precedent). */}
                             {event.capacity !== null &&
                             (event.goingOccupancy ?? event.goingCount) >= event.capacity ? (
                               <>

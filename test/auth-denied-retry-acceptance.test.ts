@@ -417,8 +417,6 @@ describe("acceptance: / no-JS contract (RED for denied via HTTP, GREEN pins)", (
 
   it("Hono home ships no executable scripts (GREEN)", async () => {
     const html = await (await app.request("/?n=signin_denied", {}, env)).text();
-    // Only the JSON-LD data block (type application/ld+json, not executable);
-    // the retry is a plain anchor that works with scripts disabled.
     const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     for (const tag of scripts) {
       expect(tag).toContain("application/ld+json");

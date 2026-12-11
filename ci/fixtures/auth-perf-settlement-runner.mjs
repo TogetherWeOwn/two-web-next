@@ -1,4 +1,3 @@
-// Test-only subprocess fixture. Never use a real transport or inherited QA env.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mock } from "node:test";
 import { setImmediate as yieldTurn } from "node:timers/promises";
@@ -232,7 +231,6 @@ try {
     mock.timers.tick(1_000);
     await drain();
   }
-  // Directory obstacles aren't artifacts. Do not attempt to read them as files.
   files = config.outputFault ? {} : artifacts();
   signalsAtSettlement = signals.map(({ label, signal }) => ({ label, aborted: signal.aborted }));
   disposalsAtSettlement = [...disposals];

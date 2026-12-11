@@ -1,11 +1,3 @@
-// No-secret logging on bot failure paths (legacy §4 rule, src/bot/client-transport.ts).
-//
-// The client may log request metadata (request_id, action, status, code,
-// retryable, duration_ms); it must never log the wire secret, the
-// signature/nonce header material, or a request body — the announcement body
-// in particular. These tests fail the transport, return refusals, and return
-// garbage envelopes against a capturing logger, then assert none of the
-// forbidden bytes appear in any emitted line.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { BotTransportError } from "../src/jobs/types";
@@ -14,7 +6,6 @@ const SECRET = "wire-secret-never-log-4f8e2d1c9b7a";
 const URL = "https://bot-staging.internal.example";
 const KEY_ID = "web-staging";
 const UUID = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
-// Distinctive on purpose: substring checks must not false-positive on prose.
 const BODY = "Announcement body UNIQUE-NEVER-LOG-7q3z9w2x: the spring fair moves indoors.";
 
 type Seen = { url: string; init: RequestInit };
@@ -26,7 +17,6 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
-/** Records the request (headers + body) even when the transport itself fails. */
 function stubFetch(behavior: (seen: Seen[]) => Promise<Response>) {
   const seen: Seen[] = [];
   const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
@@ -42,7 +32,6 @@ function stubFetch(behavior: (seen: Seen[]) => Promise<Response>) {
   return { client, seen };
 }
 
-/** Every console line emitted during the act, serialized. */
 function captureLogs() {
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -54,10 +43,6 @@ function captureLogs() {
         lines.push(
           call
             .map((a) => {
-              // Benign serializer fallback (not an alert/log-line parse): this
-              // stringifies arbitrary log args for secret scans, so String(a)
-              // on unstringifiable values is intentional and stays outside
-              // parseJsonLines.
               try {
                 return typeof a === "string" ? a : JSON.stringify(a);
               } catch {
@@ -72,7 +57,6 @@ function captureLogs() {
   };
 }
 
-/** Forbidden bytes for one attempt: secret, body, and the exact wire material sent. */
 function forbiddenFor(seen: Seen[]): string[] {
   const forbidden = [SECRET, BODY];
   for (const s of seen) {
@@ -120,7 +104,6 @@ describe("bot client failure paths log no secrets", () => {
     expect(lines).toEqual([]);
     expect(String((err as Error).message)).not.toContain(SECRET);
     expect(String((err as Error).message)).not.toContain(BODY);
-    // The signed request was still built: prove the assertion had material to catch.
     expect(forbiddenFor(seen).length).toBeGreaterThan(2);
   });
 
@@ -187,7 +170,7 @@ describe("bot client failure paths log no secrets", () => {
       );
       expect(answer).toMatchObject({ ok: false });
       const lines = readLogs();
-      expect(lines.length).toBeGreaterThan(0); // the refusal line exists; prove it is clean
+      expect(lines.length).toBeGreaterThan(0);
       expectSecretFree(lines, forbiddenFor(seen));
     },
   );
@@ -221,7 +204,7 @@ describe("bot client failure paths log no secrets", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BotTransportError);
     const lines = readLogs();
-    expect(lines.length).toBeGreaterThan(0); // success was logged before the outcome check threw
+    expect(lines.length).toBeGreaterThan(0);
     expectSecretFree(lines, forbiddenFor(seen));
     expect(String((err as Error).message)).not.toContain(SECRET);
   });

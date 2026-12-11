@@ -92,7 +92,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   it("exactly two deleters: the age-only retention prune and the subject-scoped member erasure", () => {
     const deleters = filesMatching(/delete from join_attempts/);
     expect(deleters).toEqual(["src/jobs/postgres.ts", "src/member-erasure.ts"]);
-    // The erasure delete is subject-scoped (one member's rows), never age-based.
     expect(read("src/member-erasure.ts")).toMatch(/delete from join_attempts where discord_id = /);
   });
 
@@ -101,9 +100,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   });
 
   it("recordAttempt is defined once and called only from the join callback route", () => {
-    // recordAttempt\( matches the definition plus call sites; the import,
-    // comments and docs carry no paren and stay out of this pin. route.ts is
-    // a re-export barrel; the five callback calls live in route-callback.ts.
     expect(filesMatching(/recordAttempt\(/)).toEqual([
       "src/join/route-callback.ts",
       "src/join/service.ts",
@@ -126,8 +122,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   });
 
   it("the admin write store never touches join attempts", () => {
-    // store.ts is a re-export barrel; the bodies live in the leaves, so the
-    // pin must scan every store module (globbed so future leaves stay covered).
     const stores = srcFiles().filter((path) => /^src\/admin\/store.*\.ts$/.test(path));
     expect(stores).toEqual([
       "src/admin/store-access.ts",

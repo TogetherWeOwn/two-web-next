@@ -149,8 +149,6 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
       }
     }
 
-    // At the existing budget limit the concrete selector still runs normal
-    // read admission. The generic matcher still answers before admission.
     await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 60)`;
     for (const [index, worker] of workers.entries()) {

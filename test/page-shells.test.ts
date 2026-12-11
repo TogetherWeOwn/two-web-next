@@ -20,12 +20,9 @@ function assertShell(html: string, inlineContentCss = true) {
   expect(main).toContain('id="main"');
   expect(main).toContain('tabindex="-1"');
   expect(html.match(/<a\b[^>]*href="#main"[^>]*>/g)).toHaveLength(1);
-  // First child of body is stronger than first anchor: no button/input/positive
-  // tabindex can silently get ahead of the bypass link.
   expect(html).toMatch(
     /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
-  // Head icons: the SVG favicon leads, the PNG fallbacks stay declared.
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
   const pngIcon = html.indexOf(
     '<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192"',
@@ -42,10 +39,6 @@ function assertShell(html: string, inlineContentCss = true) {
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
   } else if (html.includes("<style>")) {
-    // The homepage inlines its CSS. Recovery shells link the shared sheets. The inlined
-    // block reuses the leaf bundle, so the hero rules must be present. The
-    // Mona Sans preload remains for an early font fetch; the Arimo-metric
-    // fallback reduces delayed-font layout shift.
     expect(html).toContain("base-theme homepage-theme");
     expect(html).toContain(".hero h1");
     expect(html).not.toContain('rel="stylesheet"');
@@ -60,7 +53,6 @@ function assertInventory(router: { routes: { method: string; path: string }[] })
     .filter((route) => route.method === "GET")
     .map((route) => route.path)
     .sort();
-  // The event read boundary encloses its existing GET registration.
   expect(actual).toEqual([...HTML_READS, ...NON_HTML_READS, ...OPERATIONAL_HTML_READS].sort());
 }
 
@@ -117,8 +109,6 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
               enforcement: "pending",
             }),
       );
-      // Only this precise bearer fixture may make one simulated bot read. Restore
-      // the untouched rejecting spy so the suite-wide no-network guard stays hard.
       vi.stubGlobal("fetch", remote);
       try {
         const response = await app.request(
@@ -169,7 +159,6 @@ it.each([
       : [
           '<script src="/islands/copy-link.js" defer="">',
           '<script src="/islands/events-calendar.js" defer="">',
-          // Main's signed-in tab recovery controller is first-party, not vendor JS.
           '<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync">',
         ];
   expect(html.match(/<script(?=[\t\n\f\r />])[^>]*>/gi)).toEqual(scripts);

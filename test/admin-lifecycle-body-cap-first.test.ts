@@ -4,20 +4,6 @@
 // route-inventory: POST /admin/events/:key/duplicate
 // route-inventory: POST /admin/events/:key/rsvp-pause
 // route-inventory: POST /admin/events/:key/rsvp-reopen
-// Acceptance: on the moderator lifecycle actions (publish, cancel,
-// duplicate, rsvp-pause, rsvp-reopen) and the queue redispatch, the body-size cap is
-// decided before the shared admin-write throttle. An oversized body from a
-// signed-in moderator is therefore a 413 that spends zero admin-write
-// throttle (the throttle store is not even consulted), performs no event
-// store read/write, loads no redispatch candidate, dispatches nothing, and
-// stays a 413 — not a 429 — when the budget is already spent. Everything
-// else keeps today's order: the moderator guard (and, for redispatch, the
-// staging-operator admission ahead of it) still runs first (guest 401,
-// non-moderator 403, oversized or not), and at/under-cap moderator posts
-// still spend exactly one throttle hit before validation and the store.
-// Hermetic: in-memory sessions, a counting throttle Sql double, store and
-// redispatch-deps spies, a mocked audit client and a fail-if-touched Db
-// double; no DATABASE_URL is ever connected, no sockets.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import {
@@ -54,8 +40,6 @@ const pg = vi.hoisted(() => ({ audit: vi.fn(), end: vi.fn(), factory: vi.fn() })
 vi.mock("postgres", () => ({ default: pg.factory }));
 
 const KEY = "01J0000000000000000000ABCD";
-// The duplicate's fresh key: derived, not a new literal, so no new synthetic
-// ULID enters the secret-scan surface.
 const COPY_KEY = `${KEY.slice(0, -1)}E`;
 const MAX = BODY_LIMIT_BYTES.action;
 const ERROR = {
@@ -104,8 +88,6 @@ const replayCandidate: FailedJobReplayCandidate = {
   eventKey: "01ARZ3NDEKTSV4RRFFQ69G5FAA",
 };
 
-// Any property access is a store read/write the fixture must never perform
-// (the store spies above are the only sanctioned store seam).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });

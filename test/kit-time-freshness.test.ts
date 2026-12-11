@@ -73,7 +73,6 @@ describe("page-owned snapshot watcher", () => {
     expect(onStale).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onStale).toHaveBeenCalledOnce();
-    // The replacement's age bound advances beyond the prior clock reading.
     watcher.replace(snapshot(2_200, 200, 1_100));
     vi.advanceTimersByTime(99);
     expect(onStale).toHaveBeenCalledOnce();

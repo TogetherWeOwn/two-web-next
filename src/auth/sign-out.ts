@@ -38,17 +38,14 @@ function revocationUnavailable(c: SignOutContext) {
   return c.text("Sign-out temporarily unavailable", 503);
 }
 
-/** Sign out after host, same-origin, action-body and logout-throttle admission. */
 export async function signOut(
   c: SignOutContext,
   storeFor: () => Promise<SessionStore>,
 ): Promise<Response> {
   const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
-  // Absent, unsigned and malformed bearers clear cookies even with storage down.
   if (isValidSessionToken(token)) {
     try {
       const store = await storeFor();
-      // Revoke this lineage even if the presented bearer has already rotated.
       await store.revoke(await hashToken(token));
       const statusHash = await getSignedCookie(c, c.env.SESSION_SECRET, AUTH_STATUS_COOKIE);
       if (typeof statusHash === "string" && /^[a-f0-9]{64}$/.test(statusHash)) {
@@ -62,14 +59,12 @@ export async function signOut(
   return clearCookiesAndRedirect(c);
 }
 
-/** Sign out everywhere after the same admission as ordinary sign-out. */
 export async function signOutEverywhere(
   c: SignOutContext,
   storeFor: () => Promise<SessionStore>,
 ): Promise<Response> {
   c.header("cache-control", "no-store, private");
   const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
-  // An unusable bearer clears the cookies without reaching storage.
   if (isValidSessionToken(token)) {
     try {
       const store = await storeFor();
@@ -77,8 +72,6 @@ export async function signOutEverywhere(
       // Only a live bearer resolves the acting member. A dead bearer
       // revokes nothing, even when its status cookie names a live lineage.
       if (session) {
-        // A single sweep takes the presented token along with its siblings.
-        // A failed sweep leaves the bearer available to resolve on retry.
         await store.revokeUserSessions(session.userId, REVOKE_ALL_EXCEPT);
       }
     } catch (err) {

@@ -31,7 +31,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// The injected `read` seam means the Db itself is never queried in unit tests.
 const stubDb = {} as Db;
 const read = (value: Record<string, number>) => vi.fn(async () => value);
 
@@ -71,7 +70,7 @@ describe("dashboardJoinFunnel cache", () => {
     expect(await dashboardJoinFunnel(stubDb, id, 500, fill)).toEqual({ added: 1 });
     expect(fill).toHaveBeenCalledTimes(1);
 
-    vi.setSystemTime(Date.now() + 1); // exactly 60,000 ms after the fill
+    vi.setSystemTime(Date.now() + 1);
     fill.mockResolvedValue({ added: 2 });
     expect(await dashboardJoinFunnel(stubDb, id, 500, fill)).toEqual({ added: 2 });
     expect(fill).toHaveBeenCalledTimes(2);
@@ -82,8 +81,6 @@ describe("dashboardJoinFunnel cache", () => {
     const b = read({ denied: 9 });
     expect(await dashboardJoinFunnel(stubDb, "conn-iso-a", 500, a)).toEqual({ added: 1 });
     expect(await dashboardJoinFunnel(stubDb, "conn-iso-b", 500, b)).toEqual({ denied: 9 });
-    // The single settled slot was replaced by conn-iso-b: conn-iso-a misses and
-    // re-reads rather than ever returning conn-iso-b's aggregate.
     expect(await dashboardJoinFunnel(stubDb, "conn-iso-a", 500, a)).toEqual({ added: 1 });
     expect(a).toHaveBeenCalledTimes(2);
     expect(b).toHaveBeenCalledTimes(1);
@@ -162,8 +159,6 @@ describe("dashboardJoinFunnel cache", () => {
 
 function aggregateDb(n: number) {
   const aggregate = vi.fn(async () => [{ outcome: "added", n }]);
-  // Real builders, dialect and prepared-execution metadata survive observation;
-  // only returned rows are memory fixtures, not PostgreSQL persistence evidence.
   const db = drizzle.mock() as unknown as Db;
   const session = (
     db as unknown as {
@@ -255,7 +250,6 @@ describe("dashboard route optional analytics (stub ADMIN_DB)", () => {
       await vi.advanceTimersByTimeAsync(1);
       const statusAtDeadline = response?.status;
       if (!response) {
-        // Let the pre-fix sequential route finish, rather than leak a pending request.
         await vi.advanceTimersByTimeAsync(FUNNEL_READ_DEADLINE_MS);
       }
       const html = await (await request).text();

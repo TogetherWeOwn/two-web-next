@@ -50,7 +50,6 @@ function isMoveId(value: unknown): value is string {
 function stagingVoiceFixture(env: Env) {
   const memberId = env.STAGING_VOICE_MOVE_MEMBER_ID;
   const channelIds = env.STAGING_VOICE_MOVE_CHANNEL_IDS;
-  // Two snowflakes (up to 20 digits each) and one comma.
   const channels = channelIds && channelIds.length <= 41 ? channelIds.split(",") : [];
   const [first, second] = channels;
   if (
@@ -208,7 +207,6 @@ async function moveMember(request: Request, env: Env, requestId?: string): Promi
     );
     return moveResponse(answer, body.channel_id === first ? second : first);
   } catch {
-    // The move may have reached the receiver. Return an unconfirmed result.
     return unconfirmed();
   }
 }
@@ -231,7 +229,6 @@ export function registerStagingVoiceMove(app: Hono<Web>): void {
   );
 }
 
-/** Kit supplies host and global origin admission before this endpoint runs. */
 export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requestId?: string) {
   const path = new URL(request.url).pathname;
   if (

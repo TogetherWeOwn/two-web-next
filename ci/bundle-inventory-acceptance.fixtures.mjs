@@ -1,9 +1,3 @@
-// Bundle-inventory acceptance fixtures (test-only).
-//
-// Synthetic-root helpers for the canonical artifact-inventory gates. No
-// product behavior, no builds, no network. Every fixture starts from an
-// otherwise-valid budget/artifact tree so a negative reaches the intended
-// missing-inventory/substitution branch, not an unrelated parse failure.
 import {
   mkdtempSync,
   mkdirSync,
@@ -68,7 +62,6 @@ function ceilingFor(body) {
   return { maxRawBytes: body.length, maxGzipBytes: gzipSync(body).length };
 }
 
-// Complete valid Kit tree; callers mutate one thing to reach a negative.
 export function makeKitFixture({
   server = [{ name: "chunks/server.js", body: SERVER_BODY }],
   clientJs = [{ name: "immutable/client.js", body: JS_BODY }],

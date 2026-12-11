@@ -176,7 +176,6 @@ export function signedLiveSnapshot<State>(
         if (state === null) return null;
         const now = Date.now();
         const observedAt = Date.parse(doc.observed_at);
-        // Allow bounded clock skew and cap the lease at 30 seconds from this read.
         const validUntil = Math.min(observedAt, now) + SOURCE_LEASE_MS;
         if (observedAt > now + OBSERVATION_SKEW_MS) {
           observationSkewWarnings.warn("live.snapshot.observation_too_far_ahead", { count: 1 });

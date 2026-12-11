@@ -1,4 +1,3 @@
-// Parse only the generator's known initializers, never code.
 export function parseLeafModule(source) {
   const packed =
     /^(?:\/\/[^\n\r\u2028\u2029]*\n)*import \{ decodeCssDictionary \} from "\.\/css-dictionary";\nexport const LEAF_CRITICAL_CSS: string =\n {2}decodeCssDictionary\(("(?:[^"\\\n\r]|\\.)*"), (\[(?:"(?:[^"\\\n\r]|\\.)*"(?:,"(?:[^"\\\n\r]|\\.)*")*)?\])\);\nexport const LEAF_CRITICAL_CSS_SHA256: string = "([A-Za-z0-9+/]{43}=)";\n$/.exec(

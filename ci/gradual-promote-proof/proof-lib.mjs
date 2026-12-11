@@ -20,7 +20,6 @@ export const PINNED_ACTION =
 export const PROOF_MODES = ["ok", "fail-up"];
 export const PROOF_RUN_MODES = ["success", "rollback"];
 
-// Live Workers and hosts this harness must never target, even by typo.
 const FORBIDDEN_WORKER_NAMES = new Set(["two-web-next", "two-web-next-production"]);
 const FORBIDDEN_HOST_SUFFIXES = ["togetherweown.com"];
 
@@ -247,8 +246,6 @@ export function versionIdForTag(versions, tag) {
   return matches[0].id;
 }
 
-// Stage sightings for the evidence record: every deployment that gave the
-// candidate or the original a traffic share, in creation order.
 export function deploymentSightings(deployments, { originalVersionId, candidateVersionId }) {
   if (!Array.isArray(deployments)) throw new Error("expected a deployments array");
   return deployments
@@ -301,8 +298,6 @@ export function buildEvidence(fields) {
     original: original ?? null,
     candidate: candidate ?? null,
     actionOutcome: actionOutcome ?? null,
-    // The expected end state differs by run mode; a rollback run keeps the
-    // action's failure as the outcome and proves the original is back.
     expectedFinalVersionId:
       runMode === "rollback" ? (original?.versionId ?? null) : (candidate?.versionId ?? null),
     finalDeployedVersionId: finalDeployedVersionId ?? null,

@@ -20,7 +20,6 @@ const {
   periodPickerHtml,
 } = $derived(data);
 const destination = $derived(season === "all" ? "/hotzones" : `/hotzones?season=${season}`);
-// Every signal link keeps the selected season; absent/all stays canonical.
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 

@@ -86,7 +86,6 @@ export function checkJobsSecrets(stdout, vars = {}) {
   return requiredJobsSecrets(vars);
 }
 
-// Staging keeps the bot set; production adds what env.production enables.
 export function jobsSecretVars(
   envName,
   readConfig = () => readFileSync("wrangler.jobs.jsonc", "utf8"),
@@ -127,8 +126,6 @@ export function parseEnv(argv) {
 }
 
 function listJobsSecretJson(envName) {
-  // --format json prints names only; this command never reads values.
-  // --config selects the jobs Worker; the top-level name is two-web-jobs.
   try {
     return execFileSync("npx", secretListArgs(envName), {
       encoding: "utf8",

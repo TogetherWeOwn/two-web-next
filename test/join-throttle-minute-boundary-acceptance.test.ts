@@ -41,24 +41,17 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// An exact wall-clock minute boundary (divisible by 60_000).
 const BOUNDARY = 1_791_000_060_000;
 const CLIENT = "203.0.113.7";
 const OTHER_CLIENT = "198.51.100.99";
 const BUDGET = JOIN_THROTTLE_PER_MINUTE;
 
-// One movable clock drives both the injected route clock and Date.now, so the
-// bucket a request keys on and the 60 s counting window move together exactly
-// as they do in production. Tests set `clock.nowMs` between requests.
 function movableClock(startMs: number) {
   const clock = { nowMs: startMs };
   vi.spyOn(Date, "now").mockImplementation(() => clock.nowMs);
   return clock;
 }
 
-// In-memory Sql double for the throttle statements, mirroring test/join.test.ts:
-// the count query reads one bucket's hits inside the trailing 60 s window and
-// reports the wait until the oldest of them expires.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -132,14 +125,10 @@ describe("join throttle across a minute boundary (acceptance)", () => {
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }
-    // One second later in real time, but the next wall-clock minute: the same
-    // sliding 60 s budget must still be spent.
     clock.nowMs = BOUNDARY + 500;
     const eleventh = await startJson(e);
     expectRateLimited(eleventh);
     expect(await eleventh.json()).toMatchObject({ reason: "rate_limited" });
-    // The remaining 9 hits of the post-boundary burst are refused too, and no
-    // refusal spends budget.
     for (let i = 0; i < BUDGET - 1; i++) {
       expect((await start(e)).status).toBe(429);
     }
@@ -153,13 +142,10 @@ describe("join throttle across a minute boundary (acceptance)", () => {
       expect((await callback(e)).status).not.toBe(429);
     }
     clock.nowMs = BOUNDARY + 500;
-    // The start route sees the callback spend even after the rollover...
     expectRateLimited(await start(e));
-    // ...in a single bucket naming only the client, never the minute.
     expect(new Set(fake.throttle.map((r) => r.bucket))).toEqual(
       new Set([`${JOIN_THROTTLE_BUCKET}:${CLIENT}`]),
     );
-    // A client the Worker has never seen keeps a full budget of its own.
     expect((await start(e, OTHER_CLIENT)).status).toBe(302);
   });
 
@@ -197,7 +183,6 @@ describe("join throttle across a minute boundary (acceptance)", () => {
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }
-    // The unit seam degrades the same way, however often it is asked.
     for (let i = 0; i < BUDGET + 5; i++) {
       expect(await checkJoinThrottle(null, `${JOIN_THROTTLE_BUCKET}:${CLIENT}`, BUDGET)).toEqual({
         limited: false,

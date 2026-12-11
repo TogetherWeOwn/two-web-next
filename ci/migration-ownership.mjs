@@ -67,8 +67,6 @@ const OWNER_QUERY = `
 `;
 
 export function validateOwnershipRows(rows, { isSuperuser = false } = {}) {
-  // A superuser ALTERs any relation, so ownership never blocks it. Keep the
-  // bypass explicit instead of depending on pg_has_role's superuser rules.
   if (isSuperuser) return [];
   const reviewed = new Set(REVIEWED_OBJECTS);
   const errors = [];

@@ -188,10 +188,6 @@ describe("Tail delivery", () => {
   });
 
   it("takes build_sha from the alert line's release fields when the trace has no version tag", async () => {
-    // Live traces do not populate scriptVersion.tag (staging drill
-    // 2026-10-17): summaries omitted build_sha while the active version
-    // tag was the bare deploy SHA. The release-tagged critical line is
-    // the surviving SHA source; only an exact 40-hex value passes.
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const { worker, send } = fixture();
     await worker.tail([trace([{ ...requestAlert, build_sha: sha, release: sha }])], env);
@@ -231,8 +227,6 @@ describe("Tail delivery", () => {
       script: "two-web-next",
       logs: "Workers & Pages > two-web-next > Observability > Logs",
     });
-    // This fixture trace carries no version tag and its log lines carry no
-    // release fields, so no SHA is claimed.
     expect(request).not.toHaveProperty("build_sha");
     expect(request.fingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(queue).sort()).toEqual([
@@ -276,7 +270,7 @@ describe("Tail delivery", () => {
     const { worker, send, advance } = fixture();
     await worker.tail([trace([requestAlert, requestAlert, queueAlert, queueAlert])], env);
     expect(send).toHaveBeenCalledTimes(2);
-    advance(MUTE_MS * 2); // Tail processing clock is not the source window.
+    advance(MUTE_MS * 2);
     await worker.tail(
       [
         trace(
@@ -521,7 +515,6 @@ describe("Tail scheduled uptime prober", () => {
       const path = new URL(target).pathname;
       let next: Probe;
       if (path === "/up") {
-        // Later cron runs repeat the last probe shape: health stays as set up.
         next = queue.shift() ?? last;
         last = next;
       } else {
@@ -559,7 +552,7 @@ describe("Tail scheduled uptime prober", () => {
       event,
       advance: (ms: number) => {
         now += ms;
-        event.scheduledTime += ms; // The next cron slot is later by the same step.
+        event.scheduledTime += ms;
       },
     };
   }
@@ -615,7 +608,6 @@ describe("Tail scheduled uptime prober", () => {
     expect(content).not.toContain("http_mismatch");
   });
 
-  // Three failing one-minute runs: health red for 121 s, past the >2 min gate.
   async function runDownPastGate(fx: ReturnType<typeof uptimeFixture>) {
     await fx.worker.scheduled(fx.event, upEnv);
     fx.advance(60_000);
@@ -640,7 +632,7 @@ describe("Tail scheduled uptime prober", () => {
     const fx = uptimeFixture([{ status: 500 }, { status: 503 }]);
     const { send, sink } = fx;
     await fx.worker.scheduled(fx.event, upEnv);
-    expect(pagePosts(send)).toHaveLength(0); // First red run: window just opened.
+    expect(pagePosts(send)).toHaveLength(0);
     fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(pagePosts(send)).toHaveLength(0);
@@ -844,8 +836,6 @@ describe("Tail scheduled uptime prober", () => {
     expect(pages).toHaveLength(1);
     const content = JSON.parse(pages[0]![1].body as string).content as string;
     expect(JSON.parse(content)).toMatchObject({ event: "synthetic.down", check: path });
-    // Nothing from a Location header's query ever leaves the account:
-    // not in the page, not in the delivery receipt.
     expect(content).not.toContain("fixture-state-value");
     expect(sink.mock.calls[0]![0]).not.toContain("fixture-state-value");
     const records = spanSink.mock.calls.map(([line]) => JSON.parse(line));
@@ -898,9 +888,6 @@ describe("Tail scheduled uptime prober", () => {
       timestamp: expect.any(String),
     });
 
-    // Same check, still inside the mute window, now failing as 503: the
-    // status carried in the page must not split the mute, or one flapping
-    // check re-pages on every status change.
     await worker.scheduled(event, upEnv);
     expect(getsFor(send, "/events")).toHaveLength(4);
     expect(pagePosts(send)).toHaveLength(1);
@@ -951,8 +938,6 @@ describe("Tail scheduled uptime prober", () => {
         { status: 302, location: "/" },
       ],
     });
-    // The synthetic page lands on the first (five-minute-boundary) run; the
-    // uptime page follows once health has stayed red for over two minutes.
     await runDownPastGate(fx);
     const events = pagePosts(fx.send).map(
       (page) => JSON.parse(JSON.parse(page[1].body as string).content).event,
@@ -962,7 +947,7 @@ describe("Tail scheduled uptime prober", () => {
 
   it("a run off the five-minute boundary probes /up only, not the synthetics", async () => {
     const fx = uptimeFixture([{ status: 200, origin: "two-web-next" }]);
-    fx.advance(60_000); // 00:01 — inside the five-minute synthetic interval.
+    fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual(["/up"]);
     expect(pagePosts(fx.send)).toHaveLength(0);
@@ -970,7 +955,7 @@ describe("Tail scheduled uptime prober", () => {
 
   it("a boundary run that starts late still probes the synthetics, keyed to the scheduled slot", async () => {
     const fx = uptimeFixture([{ status: 200, origin: "two-web-next" }]);
-    fx.advance(60_000); // Handler starts at 00:01 for the 00:00 cron slot.
+    fx.advance(60_000);
     await fx.worker.scheduled({ ...fx.event, scheduledTime: timestamp }, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual([
       "/up",
@@ -990,7 +975,7 @@ describe("Tail delivery memory accounting", () => {
       expect(mute.begin(`f${i}`)).toBe(true);
       mute.finish(`f${i}`, true);
     }
-    expect(mute.begin("f0")).toBe(true); // Oldest successful entry evicted.
+    expect(mute.begin("f0")).toBe(true);
     mute.finish("f0", false);
     for (let i = 0; i < 500; i++) expect(mute.begin(`pending${i}`)).toBe(true);
     expect(mute.begin("overflow")).toBe(false);
@@ -1010,7 +995,6 @@ describe("Production Tail pager wiring", () => {
     >;
     const production = (app.env as Record<string, Record<string, unknown> | undefined>).production;
     expect(production?.tail_consumers).toEqual([{ service: "two-web-next-alerts-production" }]);
-    // The top-level staging consumer is untouched by the production wiring.
     expect(app.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
   });
 
@@ -1050,7 +1034,6 @@ describe("Production Tail pager wiring", () => {
       unknown
     >;
     expect(jobs.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
-    // The jobs script name is accepted, so its queue.failing traces page.
     expect([...APP_SCRIPT_NAMES]).toContain("two-web-jobs");
     const { worker, send } = fixture();
     await worker.tail([trace([queueAlert], timestamp, "two-web-jobs")], env);

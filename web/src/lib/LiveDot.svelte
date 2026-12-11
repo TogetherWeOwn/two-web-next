@@ -2,7 +2,6 @@
 let { kind = "live" }: { kind?: "live" | "presence" } = $props();
 </script>
 
-<!-- The containing text must describe the live or presence state. -->
 <span class="live-dot" class:presence={kind === "presence"} aria-hidden="true"></span>
 
 <style>

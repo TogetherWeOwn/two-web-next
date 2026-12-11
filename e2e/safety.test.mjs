@@ -139,7 +139,6 @@ test("RSVP control upload predicate never gates browser checks or cleanup", () =
   ]) {
     assert.ok(execution.includes(`      - name: ${name}\n`), `missing execution step: ${name}`);
   }
-  // Exclude only the three verified uploads: job-level gates and every execution step stay checked.
   assert.doesNotMatch(execution, /test\/rsvp-pending-control-/);
 });
 

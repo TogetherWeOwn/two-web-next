@@ -1,10 +1,4 @@
 // route-inventory: GET /about
-// Cutover step 1: member-facing freeze notice from docs/cutover-freeze.md.
-// Flag-gated, off by default: unset (or anything but "true"/"1") renders
-// nothing and leaves pages byte-identical. When enabled with real dates, a
-// <p class="notice"> carrying the freeze dates and a relative /privacy link
-// is prepended inside <main> on public HTML documents. DB-free: /about is a
-// static leaf, so no agent-testdb fixture is needed.
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import { freezeBannerEnabled, freezeBannerHtml, FREEZE_BANNER_TESTID } from "../src/freeze-banner";
@@ -88,12 +82,10 @@ describe("cutover freeze banner flag", () => {
     const res = await app.request("/about", {}, onEnv);
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Exactly one polite live region on the static leaf: the banner itself.
     expect(html.match(/role="status"/g) ?? []).toHaveLength(1);
     expect(html.match(new RegExp(`data-testid="${FREEZE_BANNER_TESTID}"`, "g")) ?? []).toHaveLength(
       1,
     );
-    // Prepended as the first child of <main>: in-flow, no overlay shift.
     expect(html).toMatch(
       new RegExp(
         `<main\\b[^>]*><p class="notice" role="status" data-testid="${FREEZE_BANNER_TESTID}">`,
@@ -111,7 +103,6 @@ describe("cutover freeze banner flag", () => {
     const offHtml = await offRes.text();
     const onHtml = await onRes.text();
     const banner = freezeBannerHtml(onEnv)!;
-    // Byte-identical besides the single insertion: no wrapper, no head edits.
     expect(onHtml.replace(banner, "")).toBe(offHtml);
     expect(onRes.headers.get("cache-control")).toBe(offRes.headers.get("cache-control"));
   });

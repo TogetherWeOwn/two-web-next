@@ -101,8 +101,6 @@ function transport(count: number) {
 beforeEach(() => __resetAnonEventCacheForTests());
 afterEach(() => vi.restoreAllMocks());
 
-// Breaks caught: new per-row/clock SQL, missing loader projection, or a label
-// added only on full page loads rather than existing calendar fragment SSR.
 for (const twin of ["Hono", "Kit"] as const) {
   for (const view of ["list", "calendar"] as const) {
     describe(`${twin} ${view} ongoing read bounds`, () => {

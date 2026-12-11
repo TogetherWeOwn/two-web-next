@@ -1,5 +1,3 @@
-// Homepage DB-client regression: the upcoming, featured, and past-timezone
-// reads use separate max:1 web-DB clients so their transactions can overlap.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -145,12 +143,6 @@ describe("homepage db clients", () => {
       .mockImplementationOnce(() => secondGate)
       .mockImplementation(async () => memberReadDb(f.db));
     const pending = app.request("/", {}, f.env);
-    // Both client opens must be issued before either read can proceed: a
-    // serialized implementation (await the upcoming read before opening the
-    // featured client) leaves the second dbFor call unissued while the first
-    // gate is still shut. The 500 ms bound sits below the 1000 ms upcoming
-    // deadline so a deadline-masked serialization still fails instead of
-    // resolving via the fallback and opening the second client late.
     await vi.waitUntil(() => spy.mock.calls.length >= 2, { timeout: 500 });
     expect(spy).toHaveBeenCalledTimes(2);
     resolveFirst(firstDb);

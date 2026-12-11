@@ -1,9 +1,3 @@
-// Restored-write notice: verified display bit (readKitRestoredWrite), request
-// metadata gate (isKitNoticeDocument), the dispatch that feeds locals and
-// consumes the cookie, and the real root +layout.server.ts load in between.
-// Hermetic: local fixtures only. The release-boundary cases use a plain marker
-// response; the composition cases use the real root load and a renderer that
-// only echoes the root prop, never an inline auth banner.
 import { build } from "esbuild";
 import { serializeSigned } from "hono/utils/cookie";
 import { fileURLToPath, URL } from "node:url";
@@ -161,7 +155,6 @@ describe("readKitRestoredWrite", () => {
 });
 
 describe("dispatch: locals and root load composition", () => {
-  // Renderer that only echoes what the real root load would hand the page.
   const echoRoot = (e: HookEventLike) => {
     const data = rootLoad({ locals: e.locals as Record<string, unknown> });
     return html(`<!doctype html><html><body><main>${JSON.stringify(data)}</main></body></html>`);
@@ -186,7 +179,6 @@ describe("dispatch: locals and root load composition", () => {
     const body = await res.text();
     expect(body).not.toContain("/events/42");
     expect(body).not.toContain("session");
-    // No auth-error marker rendered, so the one-shot cookie stays pending.
     expect(res.headers.getSetCookie().join("\n")).not.toContain(EXPIRED_WRITE_COOKIE);
   });
 

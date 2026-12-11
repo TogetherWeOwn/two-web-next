@@ -18,8 +18,6 @@ const copy = $derived(kitErrorCopy(status));
 const badSeason = $derived(page.status === 400);
 const unknownSignal = $derived(page.status === 404);
 const hotzoneRecovery = $derived(badSeason || unknownSignal);
-// The layout's validated request id (x-request-id and the http.request line);
-// ErrorShell renders it for every other status, so the recovery page does too.
 const supportReference = $derived(page.data?.requestId);
 </script>
 

@@ -1,12 +1,4 @@
 // route-inventory: GET /e/:key
-// Saved-event review handback regressions (hermetic). Moderator review keeps
-// its validated marker on attendee refresh/next/previous links, so paging
-// inside a review never drops back to the live RSVP page; ordinary links stay
-// byte-identical and never echo raw query text. Review authorizes before any
-// event read and selects the dedicated review read only once admitted, so an
-// unreadable saved window still renders its corrections. The cancelled
-// guidance makes no listing claim. Real-store and DB-backed twins live in
-// test/event-attendee-current-page-acceptance.test.ts.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { savedEventReview } from "../src/admin/event-saved-review";
@@ -25,7 +17,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const EVIL_KEY = 'a"b?c#d/e&review=1';
 const ARCHIVE: ArchiveContext = { page: 3, q: "raid night" };
 const ARCHIVE_SEARCH = "archivePage=3&archiveQuery=raid+night";
-// Unrelated and hostile query text that must never reach a generated link.
 const NOISE = "junk=evil&next=%2F%2Fevil.example&returnTo=%2F%2Fevil.example";
 const now = new Date("2030-01-10T20:00:00Z");
 
@@ -87,8 +78,6 @@ const GUEST: KitRequestSession = { status: "guest", session: null };
 const UNKNOWN: KitRequestSession = { status: "unknown", session: null };
 
 const attendee = (n: number): EventAttendee => ({ id: `owner-${n}`, name: `name-${n}` });
-// Page 1 is full with a lookahead (powers Next), page 2 holds one row, page 3
-// is an empty past-end page whose Previous link resets to page 1.
 const attendeeWindow = (page: number): EventAttendee[] =>
   page === 1
     ? Array.from({ length: ATTENDEE_PAGE_SIZE + 1 }, (_, n) => attendee(n))
@@ -145,7 +134,6 @@ async function resolveOk(
   return outcome;
 }
 
-/** Path plus every query entry, so an extra or duplicated parameter fails. */
 function parts(href: string | null | undefined) {
   if (href == null) return null;
   const url = new URL(href, "https://parts.invalid");
@@ -170,7 +158,6 @@ const expected = (
 
 const archiveQuery = { archivePage: "3", archiveQuery: "raid night" };
 
-/** Hrefs of the rendered roster links, attribute-unescaped. */
 function rosterLinks(html: string) {
   const links: Record<string, string> = {};
   for (const match of html.matchAll(
@@ -299,7 +286,6 @@ describe("Kit review attendee navigation", () => {
       prev: expected(`/e/${KEY}`, { ...archiveQuery, review: "1" }),
       next: null,
     },
-    // Empty past-end page: Previous resets to page one, still in review.
     3: {
       refresh: expected(`/e/${KEY}`, { attendees: "3", ...archiveQuery, review: "1" }),
       prev: expected(`/e/${KEY}`, { ...archiveQuery, review: "1" }),
@@ -320,7 +306,6 @@ describe("Kit review attendee navigation", () => {
       expect(parts(model.attendeesRefreshHref)).toEqual(want.refresh);
       expect(parts(model.attendeesPaging.prevHref)).toEqual(want.prev);
       expect(parts(model.attendeesPaging.nextHref)).toEqual(want.next);
-      // The rendered leaf carries exactly the model's links.
       const rendered = rosterLinks(model.detailHtml.roster);
       expect(rendered.refresh).toBe(model.attendeesRefreshHref);
       expect(rendered.prev ?? null).toBe(model.attendeesPaging.prevHref);
@@ -328,7 +313,6 @@ describe("Kit review attendee navigation", () => {
       for (const html of [model.detailHtml.roster, model.detailHtml.rsvp]) {
         expect(html).not.toMatch(/junk|evil|returnTo/);
       }
-      // Inert RSVP while paging a review.
       expect(model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
       expect(model.detailHtml.rsvp).not.toContain("<form");
       expect(model.detailHtml.rsvp).not.toContain("data-island");
@@ -418,8 +402,6 @@ describe("Kit review read selection", () => {
   };
 
   it("selects the review read only for an admitted moderator review", async () => {
-    // The ordinary read refuses the unreadable window (as getPublicEvent does);
-    // only the review read returns it.
     const getReviewEventFn = vi.fn(async () => unreadable);
     const kitStore = store({ getReviewEventFn }, null);
     const outcome = await resolveOk("?review=1", kitStore);

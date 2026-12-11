@@ -1,4 +1,3 @@
-// Executor-owned regression probes; the independent acceptance suites stay unchanged.
 import { spawnSync } from "node:child_process";
 import {
   lstatSync,
@@ -97,7 +96,6 @@ function safeOutput(result: ReturnType<typeof run>, root: string, json: boolean)
   expect(output).not.toContain(root);
   expect(output).not.toContain("reviewed-source-bytes");
   expect(output).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f]/);
-  // Only formatter-owned line breaks may remain in human output.
   expect(output).not.toContain("[31m\n");
   if (json) {
     expect(result.stderr).toBe("");
@@ -160,8 +158,6 @@ for (const suite of suites) {
     for (const flags of invocations) {
       it(`bounds the assembled UTF-8 report in ${flags.join(" ") || "human apply"}`, () => {
         const f = fixture(suite);
-        // Multiple dry-run lists share one byte budget. Multibyte names and
-        // JSON escaping exercise bytes, not just a character-count approximation.
         const longDir = Array(5).fill("é".repeat(100));
         for (let i = 0; i < 25; i++) {
           const name = `${i.toString().padStart(2, "0")}-${'"'.repeat(70)}${"é".repeat(70)}`;
@@ -240,7 +236,6 @@ for (const suite of suites) {
     for (const over of [false, true]) {
       it(`pins depth ${over ? 65 : 64} including the root directory`, () => {
         const f = fixture(suite);
-        // Root depth 1 + suite directory + 62 nested directories = depth 64.
         write(join(f.actuals, ...Array(over ? 63 : 62).fill("d"), "z-deep-actual.png"), "deep");
         const before = tree(f.root);
         for (const flags of [
@@ -258,7 +253,6 @@ for (const suite of suites) {
 
       it(`pins exactly ${over ? 4097 : 4096} visited entries including ignored files`, () => {
         const f = fixture(suite);
-        // One suite directory + one candidate file + these unrelated files.
         for (let i = 0; i < (over ? 4095 : 4094); i++) write(join(f.artifact, `${i}.txt`), "entry");
         expect(readdirSync(f.artifact).length + readdirSync(f.actuals).length).toBe(
           over ? 4097 : 4096,

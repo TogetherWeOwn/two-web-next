@@ -17,14 +17,12 @@ const workflowArgs = [...args, "--pool=threads"];
 test("the required check runs the identical property suite without npm startup, inside the original 10s gate", async () => {
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.scripts["test:admin-properties"], `vitest ${args.join(" ")}`);
-  // Direct invocation must not silently bypass lifecycle work added later.
   assert.equal(manifest.scripts["pretest:admin-properties"], undefined);
   assert.equal(manifest.scripts["posttest:admin-properties"], undefined);
   assert.equal(
     command,
     `timeout 10s node node_modules/vitest/vitest.mjs ${workflowArgs.join(" ")}`,
   );
-  // Only the docs-only/draft scope gate (TOG-11811/TOG-14880) may guard the step; nothing may bypass it.
   assert.doesNotMatch(step[1], /continue-on-error:/);
   const guards = step[1].match(/^        if:.*$/gm) ?? [];
   assert.equal(guards.length, 1);
@@ -36,8 +34,6 @@ test("the required check runs the identical property suite without npm startup, 
   assert.match(check, /node --test ci\/a11y-\*\.test\.mjs ci\/admin-properties-ci\.test\.mjs/);
 });
 
-// Execute the actual workflow command with a local CLI fixture, not the app or
-// a database. Its exit status, not a passing-looking summary, controls the gate.
 for (const [label, body, expected] of [
   ["success", "process.exitCode = 0;", 0],
   ["test failure", "process.exitCode = 7;", 7],

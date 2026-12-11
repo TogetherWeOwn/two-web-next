@@ -1,6 +1,3 @@
-// Test-author owned: busy reporting must not turn a retryable admission into
-// a thrown timeout, or hold admission locks. Real PostgreSQL cancellation and
-// rollback are covered separately; this double proves envelopes and attribution.
 import type postgres from "postgres";
 import { describe, expect, it } from "vitest";
 import { handleAgentEvent, DEFAULT_CONFIG } from "../src/agent-events/service";

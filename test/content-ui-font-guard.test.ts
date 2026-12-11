@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 
-// The UI token points at the swap face and must stay away from content leaves.
 const unguardedUiRules = (css: string): string[] =>
   (css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+{[^{}]*}/g) ?? [])
     .map((rule) => ({

@@ -22,13 +22,11 @@ beforeEach(() => {
       diagnostics.push({ level, args });
     });
   }
-  // A forgotten stub must reject, never fall through to the network.
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected role lookup")));
 });
 
 afterEach(() => {
   try {
-    // format also renders Error messages/causes, unlike JSON.stringify(Error).
     const output = diagnostics.map(({ level, args }) => `${level}: ${format(...args)}`).join("\n");
     expect(output).not.toContain(BOT_TOKEN);
     expect(output).not.toContain(USER_ID);
@@ -56,7 +54,6 @@ function expectSingleGuildWarn(message: string, guildId: string, extra: Record<s
   expect(first).toBe(message);
   expect(rest).toEqual([]);
   expect(payload).toEqual(expect.objectContaining({ guild_id: guildId, ...extra }));
-  // The member identifier must not appear under any key, in any shape.
   expect(payload).not.toHaveProperty("userId");
   expect(payload).not.toHaveProperty("user_id");
   expect(payload).not.toHaveProperty("user");

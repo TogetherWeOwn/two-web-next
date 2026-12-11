@@ -37,7 +37,6 @@ export function createLogBudget(shedEvent: string): () => boolean {
 }
 
 export type RateLimitedWarn = {
-  /** Warn when the bucket admits, else count a drop toward the shed signal. */
   warn: (line: string, fields: Record<string, string | number | boolean | null>) => void;
 };
 

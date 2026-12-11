@@ -116,13 +116,10 @@ describe("local fallback tracker ignores strictly older observations", () => {
     expect(attempt).toEqual(expect.any(String));
     const beforeStale = tracker.snapshot();
 
-    // Source-stamped a minute before the page was admitted: stale.
     expect(tracker.observe(true, t0 + 60_000)).toBeNull();
     expect(tracker.snapshot()).toEqual(beforeStale);
     expect(tracker.pendingAttempt()).toBe(attempt);
 
-    // The original attempt still settles by its own identity, and a failed
-    // delivery re-pages measured from the original outage start.
     tracker.resolve(false, attempt);
     expect(tracker.observe(false, t0 + 180_000)).toBe(180_000);
   });
@@ -137,9 +134,6 @@ describe("local fallback tracker ignores strictly older observations", () => {
     expect(tracker.observe(false, t0 + 30_000)).toBeNull();
     expect(tracker.snapshot()).toEqual(afterRecovery);
 
-    // The next in-order red sample opens a fresh window at its own time:
-    // not due at exactly two minutes, due one second later, measured from
-    // the fresh start rather than the stale sample.
     expect(tracker.observe(false, t0 + 120_000)).toBeNull();
     expect(tracker.observe(false, t0 + 240_000)).toBeNull();
     expect(tracker.observe(false, t0 + 241_000)).toBe(121_000);
@@ -156,9 +150,6 @@ describe("local fallback tracker ignores strictly older observations", () => {
     expect(tracker.observe(true, t0 + 100_000)).toBeNull();
     expect(tracker.snapshot()).toEqual(afterDelivery);
 
-    // Still red once the cooldown lapses: the page is due immediately and
-    // reports the full outage, because the stale healthy sample never
-    // cleared the window.
     const afterCooldown = t0 + 121_000 + HEALTH_COOLDOWN_MS + 1_000;
     expect(tracker.observe(false, afterCooldown)).toBe(afterCooldown - t0);
   });
@@ -166,13 +157,10 @@ describe("local fallback tracker ignores strictly older observations", () => {
   it("equal-timestamp observations are processed, not ignored (explicit definition)", () => {
     const tracker = new HealthTracker(() => t0);
     expect(tracker.observe(false, t0)).toBeNull();
-    // A duplicate red at the same source time does not restart the window.
     expect(tracker.observe(false, t0)).toBeNull();
     expect(tracker.snapshot().downSince).toBe(t0);
-    // A healthy retry stamped with the same source time still recovers.
     expect(tracker.observe(true, t0)).toBeNull();
     expect(tracker.snapshot().downSince).toBeNull();
-    // And a red at that same time opens a window that pages on schedule.
     expect(tracker.observe(false, t0)).toBeNull();
     expect(tracker.observe(false, t0 + 121_000)).toBe(121_000);
   });
@@ -208,7 +196,6 @@ describe("watermark persistence: snapshot/restore and legacy state", () => {
 
   it("a legacy snapshot without a watermark loads safely and pages on the original schedule", () => {
     const tracker = new HealthTracker(() => t0);
-    // The pre-watermark persisted shape, exactly as older code wrote it.
     tracker.restore({ downSince: t0, cooldownUntil: 0, pendingAt: null });
     expect(tracker.snapshot().downSince).toBe(t0);
     expect(tracker.observe(false, t0 + 120_000)).toBeNull();
@@ -243,7 +230,6 @@ describe("aggregator health path fences out-of-order observations", () => {
     expect(page?.attemptId).toEqual(expect.any(String));
     const persistedBefore = fake.persisted("health");
 
-    // Ignored observations are a successful no-op, and publish nothing.
     expect(await health(aggregator, true, t0 + 60_000)).toBeNull();
     expect(fake.persisted("health")).toEqual(persistedBefore);
 
@@ -287,17 +273,12 @@ describe("aggregator health path fences out-of-order observations", () => {
     expect(await health(aggregator, false, t0)).toBeNull();
     const persistedBefore = fake.persisted("health");
 
-    // This red sample would admit a page, but its write is rejected: it is
-    // unpublished, so it must not fence out a later sample stamped before
-    // it but after the last persisted observation.
     fake.rejectNextPut();
     await expectObservationFailure(() =>
       post(aggregator, "/health", { ok: false, at: t0 + 121_000 }),
     );
     expect(fake.persisted("health")).toEqual(persistedBefore);
 
-    // Accepted (newer than the persisted watermark): recovery takes
-    // effect, so the next red sample opens a fresh window.
     expect(await health(aggregator, true, t0 + 100_000)).toBeNull();
     expect(await health(aggregator, false, t0 + 160_000)).toBeNull();
     expect(await health(aggregator, false, t0 + 281_000)).toMatchObject({ downMs: 121_000 });

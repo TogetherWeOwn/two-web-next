@@ -104,7 +104,6 @@ async function setup() {
     { id: BOB.userId, username: "bob", avatar: null, bio: null, games: [], timezone: null },
   ]);
   const sessions = createMemorySessionStore();
-  // No `throttle` dep: the real admitWrite throttle branch runs.
   const app = profilesApp({ sessionStore: sessions, store });
   return { app, sessions, store };
 }
@@ -157,8 +156,6 @@ describe("profile writes degrade to allow when the throttle store throws", () =>
       message: "You can only edit your own profile.",
     });
     expect(await store.find(ALICE.userId)).toEqual(before);
-    // Throttle-first order: the throttle branch ran before the owner check
-    // 403 (an owner-check-first reorder would skip the store entirely).
     expect(state.urls).toHaveLength(1);
   });
 
@@ -190,8 +187,6 @@ describe("profile writes degrade to allow when the throttle store throws", () =>
         )
       ).status,
     ).toBe(403);
-    // inspect (not JSON.stringify): Error message/stack are non-enumerable,
-    // so JSON.stringify([[new Error(canary)]]) === '[[{}]]' hides the leak.
     expect(inspect(calls, { depth: 10 })).not.toContain(CANARY);
   });
 });

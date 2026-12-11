@@ -27,7 +27,7 @@ import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const NUL = "\u0000";
-const ZWJ_EMOJI = "\u{1F469}\u200D\u{1F4BB}"; // woman technologist: emoji + ZWJ + emoji
+const ZWJ_EMOJI = "\u{1F469}\u200D\u{1F4BB}";
 
 const base = {
   title: "Game night",
@@ -140,8 +140,6 @@ describe("featured form keeps accepting everything that is not NUL (validator co
   });
 });
 
-// --- Route boundary: the 422 / no-row / no-audit and edit-unchanged contract.
-
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 
@@ -193,7 +191,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await app().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -231,7 +228,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // The clean sibling value that must survive as preserved draft input.
     const createCases: { field: string; fields: Record<string, string>; preserved: string }[] = [
       {
         field: "title",

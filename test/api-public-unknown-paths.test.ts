@@ -52,7 +52,6 @@ async function expectUnknownJson(res: Response, path: string): Promise<PublicErr
   expect(raw, `${path} no plain reflected path`).not.toContain(path.split("?")[0]);
   const query = path.includes("?") ? path.slice(path.indexOf("?") + 1) : "";
   if (query) {
-    // The query is caller input too: neither its raw nor encoded form echoes.
     expect(raw, `${path} no raw reflected query`).not.toContain(query);
     expect(raw, `${path} no encoded reflected query`).not.toContain(encodeURIComponent(query));
   }
@@ -73,10 +72,6 @@ async function expectUnknownJson(res: Response, path: string): Promise<PublicErr
   expect(body.error.request_id, path).toBe(headerId);
   return body;
 }
-
-// ---------------------------------------------------------------------------
-// Offline: unknown paths return JSON, boundaries stay put. No DB needed.
-// ---------------------------------------------------------------------------
 
 describe("public API unknown paths return JSON (offline)", () => {
   beforeEach(() => {
@@ -112,8 +107,6 @@ describe("public API unknown paths return JSON (offline)", () => {
   });
 
   it.each([...HOSTILE_PATHS])("%s stays an unknown in-namespace path once normalized", (path) => {
-    // Guard on the fixture itself: a hostile entry that normalizes out of
-    // the namespace or onto a known route cannot test the unknown handler.
     const { pathname } = new URL(path, APP_URL);
     expect(pathname, path).toMatch(/^\/api\/public\/./);
     expect(["/api/public/community", "/api/public/events", "/api/public/join"], path).not.toContain(
@@ -178,8 +171,6 @@ describe("public API unknown paths return JSON (offline)", () => {
   );
 
   it("answers unknown JSON without touching the database", async () => {
-    // The getter is a spy, so a handler that reads ADMIN_DB and swallows the
-    // error still fails the zero-read assertion.
     const adminDb = vi.fn((): never => {
       throw new Error("Unknown paths must not read the database");
     });

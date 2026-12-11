@@ -1,5 +1,3 @@
-// Only fields present in this presentation get correction links. Server/global
-// errors (including immutable keys and edit-only recurrence errors) stay visible.
 const eventFields = {
   title: "Title",
   game: "Game",
@@ -39,7 +37,6 @@ function summarizeFields(errors: Record<string, string>, fields: Record<string, 
   }));
 }
 
-// Event-only clients do not need the featured editor's field metadata.
 export function eventValidationSummary(errors: Record<string, string>, mode: "new" | "edit") {
   return summarizeFields(
     errors,

@@ -13,15 +13,12 @@ import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
 import { fetchApp } from "./helpers/fetch-app";
 
-// Canonical uppercase ULID shape: the detail route's canonical-301 check
-// passes it through to the session gate instead of redirecting first.
 const KEY = "01J00000000000000000000002";
 const COLLECTION = "/events.json";
 const DETAIL = `/events/${KEY}`;
 
 const loginFor = (path: string) => `/join/discord?next=${encodeURIComponent(path)}`;
 
-/** Fresh memory store per request: unauthenticated reads must never reach it. */
 function env(): Env {
   return {
     APP_URL: "https://next.example.test",

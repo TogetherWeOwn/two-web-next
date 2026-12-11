@@ -1,16 +1,3 @@
-// Acceptance oracle: one PostgreSQL expiry sweep of web_oauth_journeys removes
-// at most the fixed 1000-row cleanup batch, reports the actual bounded count,
-// and skips expired rows another transaction has row-locked instead of waiting
-// on them. Repeated sweeps drain the eligible remainder. Live journeys and
-// unexpired consumed tombstones survive, and the start sequence every auth/join
-// route runs (sweep, then issue a fresh journey) completes while an unrelated
-// expired journey stays locked. An unbounded sweep (first call reports the
-// whole backlog) or a lock-waiting sweep (observed blocked on the holder via
-// pg_blocking_pids) must fail this file; a genuine store failure must still
-// reject rather than report a false clean sweep.
-//
-// Every case runs in a schema-owned disposable fixture on the guarded test
-// database only; no external requests or credentials are involved.
 import { describe, expect, it } from "vitest";
 import postgres from "postgres";
 import { createPostgresOAuthJourneyStore, migrateOAuthJourneys } from "../src/oauth-journeys";
@@ -20,7 +7,6 @@ import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
 const url = authTestDatabaseUrl();
 
-// The existing cleanup precedent every other bounded sweep already follows.
 const BATCH = 1000;
 
 function schemaClient(fixture: JobsFixture, applicationName: string, max = 2) {
@@ -48,12 +34,9 @@ describe.skipIf(!url)("bounded lock-skipping expiry sweep (test Postgres)", () =
   it("removes at most one fixed batch per sweep, reports it, and drains on repeat", async () => {
     const { fixture, client, store } = await freshStore("oauth_sweep_bound");
     try {
-      // Batch + 1 eligible expired rows, seeded as 64-char hash-shaped keys.
       await client`insert into web_oauth_journeys (state_hash, flow, expires_at)
         select lpad(to_hex(g), 64, '0'), 'auth', clock_timestamp() - interval '60 seconds'
         from generate_series(1, ${BATCH + 1}) g`;
-      // Controls: one live journey per flow and one unexpired consumed
-      // tombstone. None of them is sweep-eligible.
       const liveAuth = await hashToken(crypto.randomUUID());
       const liveJoin = await hashToken(crypto.randomUUID());
       const tombstone = await hashToken(crypto.randomUUID());
@@ -69,23 +52,18 @@ describe.skipIf(!url)("bounded lock-skipping expiry sweep (test Postgres)", () =
         )[0]!.n;
       expect(await expiredLeft()).toBe(BATCH + 1);
 
-      // One sweep removes exactly one batch, not the whole backlog.
       expect(await store.sweepExpired()).toBe(BATCH);
       expect(await expiredLeft()).toBe(1);
 
-      // Controls survived the bounded sweep with flow separation and the
-      // single-use tombstone intact.
       expect(await store.consume(liveJoin, "auth")).toBe(false);
       expect(await store.consume(liveAuth, "auth")).toBe(true);
       expect(await store.consume(liveJoin, "join")).toBe(true);
       expect(await store.issue(tombstone, "join")).toBe(false);
       expect(await store.consume(tombstone, "join")).toBe(false);
 
-      // Repeated sweeps drain the eligible remainder, then report clean.
       expect(await store.sweepExpired()).toBe(1);
       expect(await expiredLeft()).toBe(0);
       expect(await store.sweepExpired()).toBe(0);
-      // Exactly the three controls remain (now all consumed tombstones).
       const total = await client<
         { n: number }[]
       >`select count(*)::int as n from web_oauth_journeys`;
@@ -139,11 +117,6 @@ describe.skipIf(!url)("bounded lock-skipping expiry sweep (test Postgres)", () =
               sweepSettled = true;
             },
           );
-          // Deterministic synchronization: the sweep either completes here,
-          // with the lock provably still held (this transaction is open), or
-          // it is observed in pg_stat_activity blocked on this holder, in
-          // which case it cannot complete before release. No fixed sleep
-          // decides the outcome.
           const deadline = Date.now() + 10_000;
           for (;;) {
             if (sweepSettled) break;
@@ -162,8 +135,6 @@ describe.skipIf(!url)("bounded lock-skipping expiry sweep (test Postgres)", () =
           completedBeforeRelease = sweepSettled && !observedBlockedOnHolder;
           if (completedBeforeRelease) {
             await sweep;
-            // The locked row was skipped, the free expired rows are gone,
-            // and fresh journeys (the rest of the start sequence) issue fine.
             lockedRowSurvivedSweep =
               (
                 await observer`select 1 from web_oauth_journeys
@@ -181,19 +152,14 @@ describe.skipIf(!url)("bounded lock-skipping expiry sweep (test Postgres)", () =
             );
           }
         });
-        // Settle the sweep before asserting so a blocked sweep drains here
-        // instead of leaking into teardown.
         const swept = await sweep!;
         expect(observedBlockedOnHolder).toBe(false);
         expect(completedBeforeRelease).toBe(true);
-        // Only the three unlocked expired rows were reported removed.
         expect(swept).toBe(3);
         expect(lockedRowSurvivedSweep).toBe(true);
         expect(freeRowsGoneBeforeRelease).toBe(true);
         expect(issuedBeforeRelease).toEqual([true, true]);
 
-        // The live control is untouched, and once the lock is released the
-        // skipped row becomes eligible for the next sweep.
         expect(await store.consume(liveHash, "auth")).toBe(true);
         expect(await store.sweepExpired()).toBe(1);
         expect(

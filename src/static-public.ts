@@ -50,8 +50,6 @@ function privateRedirect(location: string): Response {
   });
 }
 
-// A broken invite has its own mute window so its alerts cannot compete
-// with unrelated request errors. The dynamic clock also supports time control.
 const inviteAlerts = new AlertRateLimit(undefined, () => Date.now());
 
 export const vanityRedirects = {
@@ -96,7 +94,6 @@ export function kitStaticTextFamily(env: Env) {
   };
 }
 
-// The public endpoint selector owns ingress and the global response headers.
 export async function fetchKitStaticText(
   request: Request,
   env: Env,

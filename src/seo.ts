@@ -33,8 +33,6 @@ export type SitemapEvent = {
   updatedAt: string | null;
 };
 
-// Only published events are crawlable. Drafts (403 for guests), cancelled
-// (410 Gone) and archived past-status events must never appear in the index.
 export function crawlableEvents(candidates: SitemapEventCandidate[]): SitemapEvent[] {
   return candidates
     .filter((e) => e.status === "published")
@@ -84,9 +82,6 @@ export function shareImageUrl(canonical: string): string {
   }
 }
 
-// Static entries come from the public route slots (seo-slots.ts); published
-// /e/{key} rows follow at 0.6. A sitemap must never list a URL that 404s, and
-// /events/past stays out.
 export function buildSitemapUrls(appUrl: string, events: SitemapEvent[]): SitemapUrl[] {
   const base = stripTrailingSlash(appUrl);
   const urls: SitemapUrl[] = Object.entries(PUBLIC_ROUTE_SLOTS).map(([path, slot]) => ({
@@ -134,10 +129,6 @@ export function renderSitemapIndex(locations: string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</sitemapindex>\n`;
 }
 
-// robots.txt is dynamic, never a static file in public/ (TOG-7071: a hardcoded
-// public/robots.txt once shadowed the route on staging because the CDN serves
-// static files before the Worker runs). The Sitemap line names this
-// environment's APP_URL host so each environment advertises itself.
 export function buildRobots(appUrl: string): string {
   return `User-agent: *\nDisallow:\nSitemap: ${stripTrailingSlash(appUrl)}/sitemap_index.xml\n`;
 }

@@ -1,6 +1,3 @@
-// Types and constants shared by the profile route modules. Split out of
-// src/profiles/routes.tsx so the gate, admission, store, read and write
-// modules agree on one request shape; nothing here touches a request.
 import type { Context, Hono } from "hono";
 import type { AccessDecl, AccessSink } from "../access-log";
 import type { Db } from "../db/index";
@@ -19,12 +16,10 @@ export type ProfileDeps = {
   store?: ProfileStore;
   stats?: MemberStatsSource;
   accessLog?: AccessSink;
-  /** bucket → verdict. Default: web_throttle_hits via the web DB; no DB allows. */
   throttle?: (bucket: string) => Promise<Verdict>;
 };
 
 export type Viewer = { id: string; username: string; member: boolean; moderator: boolean };
-/** A board view the handler wants logged once its response has left the read boundary. */
 export type BoardViewEntry = {
   db: Db | null;
   boardKey: string;

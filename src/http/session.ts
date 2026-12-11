@@ -18,9 +18,6 @@ import {
 } from "../sessions";
 import { readSignedCookie } from "./signed-cookie";
 
-// Test seam: tests carry a SessionStore on the env object (`{...env, SESSION_STORE: store}`,
-// cast at the call site). Production bindings never set it, so this branch is dead in
-// production. It keeps per-request store isolation without module-global state.
 type EnvWithStore = Env & { SESSION_STORE?: SessionStore };
 
 // Shared with the Kit hook: the same DB selection Hono uses, so
@@ -30,7 +27,6 @@ export async function storeForEnv(env: Env): Promise<SessionStore> {
   const injected = (env as EnvWithStore).SESSION_STORE;
   if (injected) return injected;
   const url = databaseUrl(env);
-  // No DB configuration: a fresh memory store per request fails closed to guest.
   if (!url) return createMemorySessionStore();
   // Short-lived per-request client; Hyperdrive pools underneath in the Worker.
   // Keep it alive while the store uses it; idle_timeout closes idle sockets.
@@ -86,11 +82,6 @@ export async function withFreshLoginUserLock<T>(
   });
   const cur = prev.then(() => tail);
   freshLoginChains.set(userId, cur);
-  // Bounded wait: skip waiting on a stuck predecessor, never unlink the
-  // chain — later waiters still queue behind this tail, preserving FIFO
-  // order. The timer is cleared on the fast path so settled waits hold no
-  // resources. `prev` never rejects (tails only resolve), so the race cannot
-  // throw here.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -110,7 +101,6 @@ export async function withFreshLoginUserLock<T>(
   }
 }
 
-/** Issue a fresh login session; the caller owns roster and cookie I/O. */
 export async function issueSession(
   store: SessionStore,
   row: DbSessionRow,
@@ -130,9 +120,6 @@ export async function issueSession(
     expiresAt: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
   };
   const prior = await readPriorToken();
-  // Malformed pre-login bearers never reach the store: the shared
-  // minted-shape gate rejects them before hashing (malformed prior =>
-  // create, never replace).
   const priorHash = isValidSessionToken(prior) ? await hashToken(prior) : null;
   // Serialize the insert+sweep per user (see withFreshLoginUserLock): the
   // second overlapping issuance waits for the first to finish, so the final
@@ -148,19 +135,13 @@ export async function issueSession(
       ? (fn: () => Promise<void>) => withFreshLoginUserLock(row.userId, fn)
       : (fn: () => Promise<void>) => fn();
   await runLocked(async () => {
-    // Fresh authentication revokes the presented pre-login/pre-join token
-    // atomically with the insert (a failed insert leaves the prior session
-    // intact; see store.replace). The token is revoked by hash because it can
-    // belong to a different user (shared terminal).
     if (priorHash) {
       await store.replace(priorHash, replacement);
     } else {
       await store.create(replacement);
     }
-    // Session fixation: additionally revoke every other live session for this
-    // user so only the newest survives. The fresh row already exists: a sweep
-    // failure warns and sign-in still succeeds (fail-open on the sweep, never
-    // a logout-on-login). Token-hash-only.
+    // The fresh row already exists: a sweep failure warns and sign-in still
+    // succeeds (fail-open on the sweep, never a logout-on-login).
     try {
       await store.revokeUserSessions(row.userId, tokenHash);
     } catch (err) {
@@ -183,13 +164,11 @@ export async function readSignedSessionToken(request: Request, secret: string) {
   return readSignedCookie(request, SESSION_COOKIE, secret);
 }
 
-/** Use the existing session cookie's first-pair and signature semantics. */
 export async function readSignedSession(request: Request, env: Env, mode: SessionReadMode) {
   const signed = await readSignedSessionToken(request, env.SESSION_SECRET);
   return readSession(signed, env, () => storeForEnv(env), mode);
 }
 
-/** Resolve a verified bearer and optionally rotate it. The caller owns cookie I/O. */
 export async function readSession(
   token: unknown,
   env: Env,
@@ -212,8 +191,6 @@ export async function readSession(
     ? storedRow
     : await refreshSessionRoles(store, tokenHash, storedRow, roleRecheckConfigFor(env));
   if (!row) return null;
-  // Recheck liveness after role refresh. Only the current bearer can submit
-  // the dedicated write, and an aborted action must not rotate that bearer.
   if (typeof mode === "object") {
     if (!row.member || row.userId !== mode.currentMemberId) return null;
     const live = await store.getLive(

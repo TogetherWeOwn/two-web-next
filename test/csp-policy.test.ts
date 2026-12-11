@@ -98,7 +98,6 @@ describe("route CSP (local fixtures, no DB)", () => {
       );
       expect(directives(res)["script-src"]).toBe("'self'");
     }
-    // No module-global configuration leaks between requests.
     expect(directives(await app.request("/about", {}, env))["img-src"]).toBe(
       "'self' https://cdn.discordapp.com",
     );

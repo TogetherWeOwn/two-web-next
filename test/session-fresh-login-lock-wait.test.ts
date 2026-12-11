@@ -1,10 +1,3 @@
-// Bounded fresh-login lock wait: a holder that never settles its tail (for
-// example a disconnect-cancelled callback) must not wedge later same-user
-// logins on the isolate indefinitely. The waiter proceeds after
-// FRESH_LOGIN_LOCK_WAIT_MS; FIFO order is preserved for settled holders and
-// different users never wait on each other. Unit-level proof only —
-// overlapping-issuance end states are pinned in
-// test/session-overlapping-signin.test.ts (acceptance-owned).
 import { describe, expect, it } from "vitest";
 import { FRESH_LOGIN_LOCK_WAIT_MS, withFreshLoginUserLock } from "../src/http/session";
 
@@ -27,7 +20,6 @@ describe("withFreshLoginUserLock bounded wait", () => {
       order.push("holder-done");
       return "holder";
     });
-    // Let the holder acquire before the waiter queues.
     await sleep(10);
     let waiterStarted = false;
     const waiter = withFreshLoginUserLock(
@@ -40,7 +32,6 @@ describe("withFreshLoginUserLock bounded wait", () => {
     );
     const waiterResult = await waiter;
     expect(waiterResult).toBe("waiter");
-    // The waiter ran while the holder was still pending: bounded, not wedged.
     expect(waiterStarted).toBe(true);
     expect(order).toEqual(["holder-start"]);
     releaseHolder();
@@ -59,7 +50,6 @@ describe("withFreshLoginUserLock bounded wait", () => {
     });
     await Promise.all([first, second]);
     expect(order).toEqual(["first", "second"]);
-    // Key released: a later issuance runs immediately.
     let ran = false;
     await withFreshLoginUserLock("u-fifo", async () => {
       ran = true;

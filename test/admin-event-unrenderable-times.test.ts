@@ -104,20 +104,15 @@ describe("Hono moderator inventory with an unrenderable stored time", () => {
         hasNext: false,
       }),
     );
-    // The finite row keeps its exact time bytes.
     expect(html).toContain(
       '<time datetime="2026-11-01T18:00:00.000Z">2026-11-01T18:00:00.000Z</time>',
     );
-    // The bad-start row stays visible and identifiable, with a placeholder
-    // instead of a <time> element the instant cannot fill.
     expect(html).toContain("/admin/events/EVTBADSTART");
     expect(html).toContain("Imported night (broken start)");
     expect(html).toContain('data-testid="event-status-EVTBADSTART"');
     expect(html).toContain('data-testid="event-unrenderable-time-EVTBADSTART"');
     expect(html).toContain("Unrenderable time");
-    // The bad-end row keeps its renderable start and flags the broken end.
     expect(html).toContain('data-testid="event-unrenderable-time-EVTBADEND1"');
-    // No invalid instant ever reaches a datetime attribute.
     expect(html).not.toContain('datetime=""');
     expect(html).not.toContain("Invalid Date");
   });
@@ -352,7 +347,6 @@ describe("Kit event edit with unrenderable stored times", () => {
     expect(outcome.view.values.ends_at).toBe("");
     expect(outcome.view.values.timezone).toBe("Europe/London");
     expect(outcome.view.endsAt).toBe("");
-    // A published row with no renderable end is never offered the RSVP toggle.
     expect(outcome.view.rsvpAction).toBeNull();
   });
 
@@ -371,7 +365,6 @@ describe("Kit event edit with unrenderable stored times", () => {
     expect(outcome.view.values.starts_at).toBe("");
     expect(outcome.view.values.ends_at).toBe("");
     expect(outcome.view.values.timezone).toBe("Mars/Olympus");
-    // The stored instant itself is renderable, so its ISO carrier survives.
     expect(outcome.view.endsAt).toBe("2026-11-01T21:00:00.000Z");
   });
 });
@@ -397,7 +390,6 @@ describe("saving a corrected time over an unrenderable stored row", () => {
       starts_at: "2026-11-01 19:00",
       ends_at: "2026-11-01 22:00",
     });
-    // November London is GMT, so wall text is the UTC instant.
     expect(input.startsAtUtc.toISOString()).toBe("2026-11-01T19:00:00.000Z");
     expect(input.endsAtUtc.toISOString()).toBe("2026-11-01T22:00:00.000Z");
   });
@@ -499,7 +491,6 @@ describe("stored infinity timestamps through the admin routes (isolated fixture)
         rsvpOpen: true,
       },
     ]);
-    // The import defect under test: a stored bound JS cannot represent.
     await fixture.db.execute(
       sql`update events set starts_at = 'infinity' where event_key = '01ARZ3NDEKTSV4RRFFQ69G5FAB'`,
     );
@@ -531,7 +522,6 @@ describe("stored infinity timestamps through the admin routes (isolated fixture)
     const pageHtml = await page.text();
     expect(pageHtml).toContain("Imported night (broken start)");
 
-    // The token the guarded edit page rendered for this unrenderable row.
     const tag = pageHtml.match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
     const baseline = tag?.match(/\bvalue="([0-9a-f]{64})"/)?.[1];
     expect(baseline, "edit page carries a saved_baseline token").toBeDefined();

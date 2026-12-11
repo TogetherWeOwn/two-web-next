@@ -18,7 +18,6 @@ function replaceOnce(source, pattern, replacement, what) {
   return source.replace(pattern, replacement);
 }
 
-// Replaces the first `version = "..."` line below a TOML table header.
 function replaceTomlVersion(source, tables, version) {
   const lines = source.split("\n");
   let inTable = false;
@@ -35,7 +34,6 @@ function replaceTomlVersion(source, tables, version) {
   return next.join("\n");
 }
 
-// The block of one `[[package]]` entry in a lockfile.
 function replaceLockVersion(source, name, version) {
   const block = new RegExp(`(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]*(")`, "g");
   return replaceOnce(source, block, `$1${version}$2`, `lockfile entry for ${name}`);
@@ -56,7 +54,6 @@ const REWRITERS = {
   "lock-package": (source, version, entry) => replaceLockVersion(source, entry.name, version),
 };
 
-// Replaces one string literal, so the result needs no formatter and no dependencies.
 function setReleaseVersion(source, version, entry) {
   if (!VERSION_PATTERN.test(version)) {
     throw new Error(`Invalid release version: '${version}'.`);

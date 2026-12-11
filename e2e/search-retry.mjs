@@ -10,18 +10,14 @@
 // error state outlasts the whole schedule (a persistently dark collector).
 // Pure helpers only: no browser, safe to unit-test with node:test.
 
-/** Pause before each Retry click, in order. Length = retries after the first try. */
 export const SEARCH_RETRY_BACKOFF_MS = Object.freeze([2_000, 4_000, 8_000, 12_000]);
 
-/** Worst-case wait for one attempt to settle on the miss or the error block (staging answers in 1-5 s on a slow episode). */
 export const SEARCH_ATTEMPT_SETTLE_MS = 10_000;
 
-/** Total attempts: the first search plus one per scheduled retry. */
 export function searchMaxAttempts() {
   return SEARCH_RETRY_BACKOFF_MS.length + 1;
 }
 
-/** Longest the whole retry schedule can take: every pause plus every attempt's settle wait. */
 export function searchRetryBudgetMs() {
   const pauses = SEARCH_RETRY_BACKOFF_MS.reduce((sum, ms) => sum + ms, 0);
   return pauses + searchMaxAttempts() * SEARCH_ATTEMPT_SETTLE_MS;

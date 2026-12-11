@@ -106,7 +106,6 @@ test("read guard aborts every non-GET request and fails the test", async () => {
     await context.handler(route);
     assert.equal(route.continued, false, `${method} must not continue`);
     assert.equal(route.abortedWith, "blockedbyclient", `${method} must be aborted`);
-    // The violation names method and path, never the query string.
     assert.deepEqual(guard.violations, [`${method} https://togetherweown.com/e/01ABC/rsvp`]);
     assert.throws(() => guard.assertClean(), /GET-only; blocked 1 write attempt/);
   }
@@ -139,7 +138,6 @@ test("Cloudflare edge beacons are stubbed locally, never sent and never a violat
   }
   assert.deepEqual(guard.violations, []);
   assert.doesNotThrow(() => guard.assertClean());
-  // The report still names each stubbed beacon (method and path, no query).
   assert.equal(guard.stubbedBeacons.length, 3);
   assert.equal(guard.stubbedBeacons[0], "POST https://next.togetherweown.com/cdn-cgi/rum");
   for (const entry of guard.stubbedBeacons) assert.doesNotMatch(entry, /\?/);
@@ -147,13 +145,10 @@ test("Cloudflare edge beacons are stubbed locally, never sent and never a violat
 
 test("the beacon carve-out is exact: any other write still aborts and fails", async () => {
   for (const [method, url] of [
-    // Right path, wrong method.
     ["PUT", RUM],
     ["DELETE", JSD],
-    // Dot-segment and encoded-dot-segment escapes out of /cdn-cgi/.
     ["POST", "https://next.togetherweown.com/cdn-cgi/challenge-platform/../api/rsvp"],
     ["POST", "https://next.togetherweown.com/cdn-cgi/challenge-platform/%2e%2e/api/rsvp"],
-    // Near misses on the exact path and on the prefix.
     ["POST", "https://next.togetherweown.com/cdn-cgi/rum/extra"],
     ["POST", "https://next.togetherweown.com/cdn-cgi/rumble"],
     ["POST", "https://next.togetherweown.com/cdn-cgi/challenge-platform"],
@@ -193,17 +188,14 @@ test("Discord's widget frame is answered locally, never fetched and never a fail
   assert.match(route.fulfilledWith.contentType, /^text\/html\b/);
   assert.deepEqual(guard.violations, []);
   assert.doesNotThrow(() => guard.assertClean());
-  // Method and path only; the guild id in the query is not echoed.
   assert.deepEqual(guard.stubbedFrames, ["GET https://discord.com/widget"]);
   assert.deepEqual(guard.stubbedBeacons, []);
 });
 
 test("the widget-frame carve-out is exact: everything else on discord.com is read or refused as before", async () => {
   for (const [method, url] of [
-    // Right URL, wrong method: a write is never a widget frame.
     ["POST", WIDGET],
     ["PUT", WIDGET],
-    // Near misses on the host and the path.
     ["GET", "https://discord.com/widget/extra"],
     ["GET", "https://discord.com/widgets"],
     ["GET", "https://discord.com/api/guilds/1545644954272137297/widget.json"],
@@ -218,7 +210,6 @@ test("the widget-frame carve-out is exact: everything else on discord.com is rea
     assert.equal(isDiscordWidgetFrame(method, url), false, `${method} ${url} is not the frame`);
   }
   assert.equal(isDiscordWidgetFrame("get", WIDGET), true);
-  // Anything that is not the frame keeps its old handling: reads pass through.
   const context = fakeContext();
   const guard = await installReadOnlyGuard(context);
   const read = fakeRoute("GET", "https://discord.com/api/guilds/1/widget.json");
@@ -226,7 +217,6 @@ test("the widget-frame carve-out is exact: everything else on discord.com is rea
   assert.equal(read.continued, true);
   assert.equal(read.fulfilledWith, undefined);
   assert.deepEqual(guard.stubbedFrames, []);
-  // ...and a write to the widget URL is still aborted and fails the run.
   const write = fakeRoute("POST", WIDGET);
   await context.handler(write);
   assert.equal(write.abortedWith, "blockedbyclient");
@@ -262,7 +252,7 @@ test("watch spec never signs in or writes", () => {
   for (const forbidden of [
     /\.click\(/,
     /\.fill\(/,
-    /\.type\([^)]/, // locator.type(text); message.type() is a read
+    /\.type\([^)]/,
     /\.press\(/,
     /\.submit\(/,
     /\.(post|put|patch|delete)\(/,

@@ -148,7 +148,6 @@ describe("Hono auth callback cap edges", () => {
       expect(f.consume).not.toHaveBeenCalled();
       expect(provider).not.toHaveBeenCalled();
       expect(res.headers.getSetCookie()).toEqual([]);
-      // A rejected over-cap hit must not consume the still-pending journey.
       expect(await f.store.journeys.consume(hash(state), "auth")).toBe(true);
     } else {
       expect(f.selectThrottle).toHaveBeenCalledTimes(1);
@@ -197,7 +196,6 @@ describe("Hono auth signed-cookie HTTP wire", () => {
         `${signedPair(STATUS_COOKIE, hash(bearer), key)}; Max-Age=7200${cookieFlags}`,
       ].sort(),
     );
-    // Probe reads must not extend the QA-issued initial 120-minute window.
     f.advance(TTL_MS - 1);
     const live = await f.request("/auth/status", "GET", "application/json", jar(login));
     expect(await live.json()).toEqual({ authenticated: true });
@@ -243,8 +241,6 @@ describe("Hono auth signed-cookie HTTP wire", () => {
       await probe(false);
       expect(rotate).not.toHaveBeenCalled();
       expect(renew).not.toHaveBeenCalled();
-      // An expired but correctly signed bearer still gets the idempotent logout,
-      // including exact clearing flags; never mint a replacement on this path.
       const logout = await f.request(
         "/logout",
         "POST",
@@ -288,8 +284,6 @@ describe("Hono auth method, slash and Accept dispatch", () => {
       const baseline = await f.request("/fixture-auth-unknown", "GET", accept);
       expect(baseline.status).toBe(404);
       const missing = await baseline.text();
-      // QA wrong methods already have their own complete matrix. Add its slash
-      // refusal only; for the other routes exercise every unregistered verb.
       const wrong = path.startsWith("/auth/qa/")
         ? []
         : ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].filter(
@@ -312,8 +306,6 @@ describe("Hono auth method, slash and Accept dispatch", () => {
       expect(f.create).not.toHaveBeenCalled();
       expect(f.revoke).not.toHaveBeenCalled();
       expect(f.revokeUserSessions).not.toHaveBeenCalled();
-      // Positive control prevents a miss-only matrix from passing if the real
-      // route were removed. Accept must not change its successful media type.
       const canonical = await f.request(path, method, accept);
       expect(canonical.status).toBe(status);
       if (path === "/auth/status") {

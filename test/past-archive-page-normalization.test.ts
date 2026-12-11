@@ -81,8 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)("past-archive page normalization (age
   afterAll(() => fixture?.dispose());
   beforeEach(async () => {
     await fixture.reset();
-    // Page-one renders settle in the shared anon cache under the normalized
-    // page; clear it so every case reaches the read instead of a cache hit.
     __resetAnonEventCacheForTests();
     statements = [];
   });
@@ -102,15 +100,12 @@ describe.skipIf(!process.env.DATABASE_URL)("past-archive page normalization (age
   const keys = (html: string) => [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]);
   const pageOneKeys = Array.from({ length: 20 }, (_, i) => `archive-${25 - i}`);
 
-  // Only the archive count statement: a far-past page must stop before any
-  // row read, so no OFFSET is ever sent for it.
   function expectCountOnly() {
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatch(/^select count\(\*\)/);
     expect(statements[0]).not.toContain(" offset ");
   }
 
-  // `null` requests the archive with no query string; "" sends `?page=`.
   it.each(["0", "-1", "invalid", "", "NaN", "9".repeat(400), null])(
     "falls back to page one for %j with a 200, the clamped page echoed and no OFFSET",
     async (raw) => {

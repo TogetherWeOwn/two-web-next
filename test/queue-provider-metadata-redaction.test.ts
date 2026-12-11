@@ -1,4 +1,3 @@
-// Real signed client -> queue handler -> console, alert and ledger, with fake I/O only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
 import { createBotClient } from "../src/bot/client";

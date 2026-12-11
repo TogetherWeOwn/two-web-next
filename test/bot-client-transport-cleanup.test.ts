@@ -1,21 +1,8 @@
-// Defensive cleanup paths of the capped mutation-response reader (supplement).
-//
-// The acceptance suite pins the ceiling, streaming byte counts, and
-// cancellation behaviour through real Response objects, which always carry a
-// non-null body. These cases pin the remaining defensive branches of
-// readCappedJson in src/bot/client-transport.ts: a null body falling back to
-// text() (including a rejecting text()), a reader whose read() rejects
-// mid-stream, a cancel() that throws synchronously, and a releaseLock() that
-// throws during cleanup. Every outcome is the same fixed, redacted
-// BotTransportError (or the untouched success), never provider text.
-//
-// Hermetic: a mocked fetch only. No live bot, no database, synthetic
-// canaries only.
 import { describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { BotTransportError } from "../src/jobs/types";
 
-const CAP = 262_144; // 256 KiB, the provider-buffer convention.
+const CAP = 262_144;
 const SECRET = "wire-secret-never-surface-synthetic-canary-cleanup";
 const URL = "https://bot-staging.internal.example";
 const KEY_ID = "web-staging";
@@ -43,7 +30,6 @@ function clientWith(impl: (seen: Seen[]) => Promise<Response>) {
   return { client, seen };
 }
 
-/** A null-body answer whose text() behaves as `textImpl` says. */
 function nullBodyResponse(textImpl: () => Promise<string>, status = 200): Response {
   return {
     status,
@@ -55,7 +41,6 @@ function nullBodyResponse(textImpl: () => Promise<string>, status = 200): Respon
 
 type ReaderStep = { done: boolean; value?: Uint8Array };
 
-/** A fake reader playing `script` in order, then repeating its last step. */
 function fakeReader(
   script: ReaderStep[],
   hooks: { cancel?: () => unknown; releaseLock?: () => void } = {},
@@ -190,15 +175,6 @@ describe("reader and cleanup failures never leak or poison the outcome", () => {
 
 describe("over-limit log redaction pins console output (supplement)", () => {
   it("no console line carries the over-limit provider body, the secret, or the signature", async () => {
-    // Acceptance test/bot-client-response-cap.test.ts:281-303 intends this
-    // same pin but records nothing: its `record` is a factory
-    // `(...args) => () => { logged.push(...) }` and `mockImplementation(record())`
-    // calls it with no arguments, so every console call pushes an empty
-    // string and the not-toContain checks always pass. This supplement is the
-    // corrected form — `record` IS the implementation — in a Builder-owned
-    // file so the acceptance file stays byte-for-byte. Correction returned to
-    // the acceptance author: make `record` the implementation itself, pass
-    // `mockImplementation(record)`, and watch `log`/`debug` too.
     const logged: string[] = [];
     const record = (...args: unknown[]) => {
       logged.push(args.map((a) => JSON.stringify(a) ?? String(a)).join(" "));

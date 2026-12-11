@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// A bounded entry point: no selection must never mean the full suite.
 import { execFileSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -37,8 +36,6 @@ export async function run(args) {
     stdio: "inherit",
   });
   const { startVitest } = await import("vitest/node");
-  // CLI positional filters are substring matches. Override include as well so
-  // an exact file selection cannot grow to similarly named files or a suite.
   await startVitest(files, {
     root,
     config: resolve(root, "vitest.config.ts"),

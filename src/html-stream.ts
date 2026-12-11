@@ -13,7 +13,6 @@
 // text routes already compress on the wire, and a pre-encoded response (any
 // future passthrough asset) must never be wrapped into double compression.
 
-/** True when the edge should treat this response body as transformable HTML. */
 function needsStreamedBody(response: Response): boolean {
   if (!(response.headers.get("content-type") ?? "").includes("text/html")) return false;
   if (response.headers.get("content-encoding")) return false;
@@ -26,13 +25,6 @@ function needsStreamedBody(response: Response): boolean {
   return true;
 }
 
-/**
- * Re-wrap an HTML response so its body streams at unknown length. Status,
- * statusText, every header (except the stale Content-Length) and the
- * streaming body are preserved; encodeBody stays the automatic default so a
- * streamed body is never marked manual. Non-HTML and already-encoded
- * responses return the same object untouched.
- */
 export function withStreamedBody(response: Response): Response {
   if (!needsStreamedBody(response)) return response;
   const headers = new Headers(response.headers);

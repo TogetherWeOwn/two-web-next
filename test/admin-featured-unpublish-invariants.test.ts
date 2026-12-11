@@ -20,8 +20,6 @@ function elements(node: HtmlNode, name: string): HtmlElement[] {
 const attribute = (node: HtmlElement, name: string) =>
   node.attrs.find((attr) => attr.name === name)?.value;
 
-// Removing scheduled/expired actions, adding a draft action, or retaining only
-// source markup with no actual SSR form must fail for BOTH list renderers.
 describe("featured list unpublish actions in real Hono and Kit SSR", () => {
   beforeAll(async () => {
     await compileInventoryKit();

@@ -74,8 +74,6 @@ function newContext(request: Request, env: Env, path: string, requestId?: string
 }
 
 function failureFields(c: WriteContext, err: unknown) {
-  // Match the fixed built-in class only. Driver names, causes and messages
-  // may contain query text or profile fields.
   return {
     exception: admissionExceptionClass(err),
     request_id: safeRequestId(c.get("requestId")),
@@ -83,7 +81,6 @@ function failureFields(c: WriteContext, err: unknown) {
 }
 
 function alertWriteError(c: WriteContext): void {
-  // Keep the alert fingerprint independent of driver error content.
   alertRequestError(new Error("Profile write failed"), {
     method: c.req.method,
     route: KIT_PROFILE_WRITE_PATH,
@@ -95,7 +92,6 @@ function malformedBody(c: WriteContext, exception: string) {
   const requestId = safeRequestId(c.get("requestId"));
   malformedLog.warn("profile.write.malformed_body", {
     exception,
-    // Only called after the media type is admitted.
     content_type: mediaType(c.req.header("content-type")),
     ...(requestId ? { request_id: requestId } : {}),
   });
@@ -110,7 +106,6 @@ function unsupportedMediaType(c: WriteContext, json: boolean) {
 }
 
 async function readProfileForm(request: Request): Promise<Input> {
-  // Keep the original multipart boundary, and normalize only the media type.
   const type = (request.headers.get("content-type") ?? "").replace(/^[^;]+/, (value) =>
     value.toLowerCase(),
   );
@@ -192,7 +187,6 @@ export async function writeKitProfile(
 
   const json = acceptsJson(c.req.header("accept"));
   const form = request.method === "POST" ? await readFormOverride(bounded) : null;
-  // The legacy POST gate checks the override before looking up the profile.
   if (request.method === "POST" && !form) {
     c.header("allow", "GET, PATCH, POST");
     varyAccept(c);

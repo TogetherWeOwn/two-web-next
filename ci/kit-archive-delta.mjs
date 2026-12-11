@@ -137,7 +137,6 @@ function strip(raw) {
 export function stripEmberDelta(raw) {
   return strip(raw).html;
 }
-// Independent feature assertion: every card carries the glyph and the label.
 export function assertEmberArchive(raw) {
   const { cards, ember } = strip(raw);
   if (cards === 0 || ember !== cards) {

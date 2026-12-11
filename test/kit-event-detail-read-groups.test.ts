@@ -1,6 +1,3 @@
-// Reads waiting together on one client share a bound transaction (#3227). Each
-// fake read records when it is issued and stays pending until released, so
-// "one group" means every read was issued before any of them settled.
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -42,7 +39,6 @@ function gate() {
     release = res;
     fail = rej;
   });
-  // A test may fail a read before the resolver observes it.
   promise.catch(() => {});
   return { promise, release, fail };
 }
@@ -60,8 +56,6 @@ function splitStore(row: PublicEventRow) {
   };
   const store: KitEventDetailStore = {
     dbForFn: async () => ({}) as Db,
-    // The combined read works, so a resolver that ignores the split still
-    // renders: the order assertions are what fail on main.
     getEventFn: vi.fn(async () => {
       issued.push("row+going");
       return { ...row, goingCount: 3, goingOccupancy: 4 } as PublicEvent;
@@ -184,12 +178,10 @@ describe("event detail database groups", () => {
         await tick();
         gates.going.fail(Object.assign(new Error("counts down"), { status: 503 }));
         await tick();
-        // The other reads are still in flight, so no outcome yet.
         expect(done).toBe(false);
         releaseAll();
         expect(await outcome).toMatchObject({ kind: "unavailable", status: 503 });
         expect([...settled].sort()).toEqual([...issued.filter((name) => name !== "row")].sort());
-        // The outage answers before any decorative read's own warning.
         expect(console.warn).not.toHaveBeenCalled();
       } finally {
         console.restore();

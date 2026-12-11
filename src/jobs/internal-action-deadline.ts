@@ -21,12 +21,6 @@ import { BotTransportError } from "./types";
  */
 export const INTERNAL_ACTION_DEADLINE_MS = 10_000;
 
-/**
- * Race `op` against the deadline. The timer is always cleared, and a late
- * settle after the deadline wins is ignored: it can never reclassify the
- * already-disposed outcome (Promise.race stays attached to both branches, so
- * a late rejection is handled, not unhandled).
- */
 export async function withInternalActionDeadline<T>(
   op: Promise<T>,
   ms: number = INTERNAL_ACTION_DEADLINE_MS,

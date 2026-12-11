@@ -64,7 +64,6 @@ const CHARTS: Record<ChartKey, { url: string; parse: (body: unknown) => ChartEnt
     parse: fromRanks,
   },
   rank_steam_top_sellers: {
-    // A context country without a top-level country selects the global chart.
     url: `https://api.steampowered.com/IStoreTopSellersService/GetWeeklyTopSellers/v1/?input_json=${encodeURIComponent('{"context":{"country_code":"US"},"page_start":0,"page_count":100}')}`,
     parse: fromRanks,
   },
@@ -73,7 +72,6 @@ const CHARTS: Record<ChartKey, { url: string; parse: (body: unknown) => ChartEnt
     parse(body) {
       const parsed = wishlist.safeParse(body);
       if (!parsed.success) return null;
-      // Bundles and packages have no app capsule path and keep their position.
       return parsed.data.items.flatMap(({ logo }, index) => {
         const id = appId.safeParse(Number(STEAM_APP_CAPSULE.exec(logo)?.[1]));
         return id.success ? [{ app_id: id.data, rank: index + 1 }] : [];
@@ -95,7 +93,6 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
   try {
     const entries = CHARTS[chart].parse(JSON.parse(text));
     if (!entries?.length) return null;
-    // Keep each app's best position so one upsert never touches a row twice.
     const best = new Map<number, ChartEntry>();
     for (const entry of entries) {
       const seen = best.get(entry.app_id);
@@ -107,8 +104,6 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
   }
 }
 
-// Each chart refreshes once a day. Unranked catalog games get a NULL row, so the
-// rows themselves mark the chart fresh.
 function dueCharts(tx: postgres.TransactionSql) {
   // A chart is due when any eligible game lacks a row from the last 24 hours for
   // its current Steam app.
@@ -139,8 +134,6 @@ async function publishCharts(sql: postgres.Sql, charts: ChartSnapshot[]) {
   await sql.begin(async (tx) => {
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${GLOBAL_RANK_LOCK}, 0))`;
-    // Record the successful request even when the catalog has no eligible apps.
-    // Only the accepted requests can write game ranks in the same statement.
     await tx`
       WITH charts AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(charts)}::text::jsonb)

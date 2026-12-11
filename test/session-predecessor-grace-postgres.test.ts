@@ -331,8 +331,6 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
       select extract(epoch from (grace_expires_at - clock_timestamp())) * 1000 as skew_ms,
         extract(epoch from (grace_expires_at - created_at)) * 1000 as since_start_ms
       from web_session_grace where predecessor_hash = 'lock-source'`;
-    // created_at is statement-start now(), before the observed lock wait.
-    // A now()-based deadline loses that wait and fails this lower bound.
     expect(Number(g!.since_start_ms)).toBeGreaterThanOrEqual(10_400);
     const skewMs = Number(g!.skew_ms);
     expect(skewMs).toBeGreaterThan(9_000);

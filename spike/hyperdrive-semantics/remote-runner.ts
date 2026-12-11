@@ -138,7 +138,6 @@ export function buildPreviewLaunch(
     ],
     options: {
       cwd: dir,
-      // The outer subreaper owns this group, even after SIGKILL of this runner.
       detached: false,
       // Wrangler 4.143.1's CLI-wide dotenv loader is independent of dev-vars.
       // Isolate cwd AND pass an explicit empty file; do not rely on this flag alone.
@@ -223,8 +222,6 @@ export function parseRemoteResult(value: unknown): RemoteResult {
   }
   if (![true, false, "not_verified"].includes(value.created as boolean | string)) return invalid();
   result.created = value.created as RemoteResult["created"];
-  // Acknowledged ownership is required for verified DROP. Explicit refusal is
-  // the other clean state; unknown CREATE must retain unknown cleanup.
   if (
     (result.created === false && result.cleanup !== true) ||
     (result.created === "not_verified" && result.cleanup !== "not_verified") ||
@@ -236,8 +233,6 @@ export function parseRemoteResult(value: unknown): RemoteResult {
     result.schema = value.schema;
   } else if (result.created !== false) return invalid();
   if (value.checks === undefined) {
-    // An unexpected pre-check exception has only the last schema state, never
-    // orphan counts, stages or a completion path.
     if (
       result.ok ||
       result.error !== "remote_staging_probe_failed" ||
@@ -321,7 +316,6 @@ export function parseRemoteResult(value: unknown): RemoteResult {
     result.checks![index]!.status !== "not_attempted" &&
     result.checks![index]!.detail !== "stage_exception";
   if (result.error === undefined) {
-    // Semantic failures complete normally (HTTP 200), but cannot claim success.
     if (
       result.failedStage ||
       result.created !== true ||
@@ -366,15 +360,11 @@ export function attemptedSchema(logText: string): string | undefined {
       const state: unknown = JSON.parse(match[1]!);
       if (isRecord(state) && typeof state.schema === "string" && schemaPattern.test(state.schema))
         return state.schema;
-    } catch {
-      /* A truncated marker is not evidence; retain the preceding valid one. */
-    }
+    } catch {}
   }
 }
 
 export async function main() {
-  // Only remote-checks.sh supplies a run-owned snapshot/manifest. Refuse direct
-  // execution from a mutable working tree, before reading provider metadata.
   const dir = process.env.W1_REMOTE_RUN_DIR;
   if (!dir) throw new Error("remote_supervised_snapshot_required");
   const root = process.cwd();
@@ -392,7 +382,7 @@ export async function main() {
     process.env.CLOUDFLARE_API_TOKEN ?? "",
     process.env.PAPERCLIP_AGENT_ID ?? "",
   );
-  const runKey = Array.from(randomBytes(32), (byte) => byte.toString(16).padStart(2, "0")).join(""); // Ephemeral nonce, not an account grant.
+  const runKey = Array.from(randomBytes(32), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const config = path.join(previewDir, "wrangler.json");
   const logPath = path.join(dir, "private-wrangler.log");
   await writeFile(config, JSON.stringify(buildPreviewConfig(receipt, root, runKey)), {
@@ -447,7 +437,6 @@ export async function main() {
       await delay(1000, undefined, { signal: abort.signal });
     }
     if (!ready) throw new Error("remote_preview_not_ready");
-    // Re-read the origin immediately before SQL, not just before preview startup.
     const current = await collectRemoteReceipt(
       process.env.CLOUDFLARE_API_TOKEN ?? "",
       receipt.executorAgentId,
@@ -464,7 +453,6 @@ export async function main() {
       throw new Error("remote_preview_invalid_result");
     result = parsed;
   } catch (err) {
-    // Only known local/provider code strings, never arbitrary driver/network errors.
     const message = err instanceof Error ? err.message : "";
     result.error = /^(remote_[a-z_]+|cloudflare_read_denied_http_\d+_code_[\w]+)$/.test(message)
       ? message
@@ -478,8 +466,6 @@ export async function main() {
       await Promise.race([exit, delay(10_000)]);
       if (!exited) child.kill("SIGKILL");
     }
-    // The independent supervisor always kills/reaps the entire inherited group
-    // after this runner exits, including when SIGKILL prevents this finally block.
     await log.close();
     if (result.cleanup === "not_verified") {
       result.schema = attemptedSchema(await readFile(logPath, "utf8")) ?? result.schema;
@@ -492,8 +478,6 @@ export async function main() {
     receipt,
     result,
   };
-  // Atomic publication lets the surviving supervisor distinguish a complete
-  // result from a runner killed midway through a write.
   await writeFile(path.join(dir, "result.pending.json"), JSON.stringify(evidence, null, 2), {
     mode: 0o600,
   });

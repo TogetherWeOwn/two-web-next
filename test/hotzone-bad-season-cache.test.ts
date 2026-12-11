@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { registerHotzoneRoutes } from "../src/hotzones/routes";
 
-// Deleting badSeason's cache-control header must fail on every public hotzone path.
 describe.each(["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"])(
   "%s bad-season caching",
   (path) => {

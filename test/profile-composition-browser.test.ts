@@ -41,7 +41,6 @@ const GAMES_COUNT_ID = "profile-games-text-count";
 const BIO_HINT_COPY = "Up to 1000 characters.";
 const GAMES_HINT_COPY =
   "Up to 20 games, one per line: 80 characters per game, 1700 characters total.";
-// Stored fixture below: bio "Stored bio", games ["Stored Game"].
 const STORED_BIO_COUNT = "10 of 1000 characters";
 const STORED_GAMES_COUNT = "1 of 20 games, 11 of 1700 characters";
 
@@ -105,7 +104,6 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
     const gamesTag = html.match(/<textarea\b[^>]*\bid="profile-games-text"[^>]*>/)?.[0] ?? "";
     expect(gamesTag).toContain(`aria-describedby="${GAMES_HINT_ID} ${GAMES_COUNT_ID}"`);
     expect(gamesTag).not.toMatch(/maxlength/i);
-    // Helper text above the field; errors still hug their label (see below).
     expect(html).toMatch(
       new RegExp(`<p\\b[^>]*\\bid="${BIO_HINT_ID}"[^>]*>[\\s\\S]*?</p>\\s*<label\\b`),
     );
@@ -218,7 +216,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             { ...env, APP_URL: base },
           );
           let body = await response.text();
-          // Model time already spent editing, without sleeping or changing the trap.
           if (response.headers.get("content-type")?.includes("text/html")) {
             body = body.replace(
               new RegExp(`(name="${PROFILE_OPENED_AT_FIELD}" value=")[^"]+`),
@@ -251,7 +248,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           sameSite: "Lax",
         },
       ]);
-      // Contain all page traffic to its ephemeral fixture, including redirects.
       await context.route("**/*", (route) =>
         new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
       );
@@ -263,14 +259,10 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       return { ...fixture, page, writes, patches };
     }
 
-    // Polls until the count settles: input updates are synchronous, while
-    // the reset refresh lands on a task after the native restore.
     async function expectCount(page: Page, id: string, text: string) {
       await expectBrowser(page.locator(`#${id}`)).toHaveText(text);
     }
 
-    // Real user-edit input respects native maxlength, unlike assigning .value,
-    // so the inputValue assertion below doubles as a no-maxlength proof.
     async function setText(page: Page, name: string, value: string) {
       const control = page.locator(`[name="${name}"]`);
       await control.fill("");

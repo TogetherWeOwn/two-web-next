@@ -44,8 +44,6 @@ const baseEnv: Env = {
   SESSION_SECRET,
 };
 
-// In-memory Sql double for the join journey's throttle/attempt statements —
-// same shape as test/join.test.ts.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const head = strings[0] ?? "";
@@ -217,7 +215,6 @@ describe("login_next (legacy ReturnToPageTest)", () => {
     mockDiscord();
     const { env } = isolated();
     const start = await startLogin(env);
-    // Forged value, valid signature: safeNext still rejects at consume time.
     const forged = (
       await serializeSigned(LOGIN_NEXT_COOKIE, "https://evil.test", SESSION_SECRET, {
         path: "/",
@@ -293,9 +290,6 @@ describe("url.intended (auth-gate bounce)", () => {
 
   it("a POST bounce does not record an intended page", async () => {
     const { env } = isolated();
-    // Same-origin POST reaches the guard (outer sameOrigin middleware fails
-    // closed without an Origin); the bounce itself records intended only for
-    // GET/HEAD, so a POST goes to write recovery without the cookie (TOG-12399).
     const bounce = await app.request(
       "/admin/",
       { method: "POST", headers: { origin: APP_URL } },
@@ -307,9 +301,6 @@ describe("url.intended (auth-gate bounce)", () => {
   });
 
   it("a restarted login without next forgets the abandoned explicit next", async () => {
-    // Review finding 6: rememberLoginNext clears a stale explicit cookie when
-    // the new login carries no next, so the callback falls back to the
-    // gate-recorded intended page instead of another journey's return.
     mockDiscord();
     const { env } = isolated();
     const first = await startLogin(env, "?next=%2Fevents");
@@ -318,8 +309,6 @@ describe("url.intended (auth-gate bounce)", () => {
     const j = jarFrom(bounce, first.jar);
     expect(j[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const fresh = await startLogin(env, "", sendJar(j));
-    // The browser applies the deletion cookie, so the stale value is gone
-    // while the intended destination survives.
     const browser = jarFrom(fresh.res, j);
     expect(browser[LOGIN_NEXT_COOKIE]).toBeUndefined();
     expect(browser[LOGIN_INTENDED_COOKIE]).toBeTruthy();
@@ -329,10 +318,6 @@ describe("url.intended (auth-gate bounce)", () => {
   });
 
   it("a failed auto-join keeps the recovery landing instead of the protected page", async () => {
-    // Review finding 7: join==="failed" issues a non-member session, so
-    // honoring /profile would answer bare 403 and swallow the failure
-    // explanation plus the invite fallback. The intended destination is
-    // re-recorded for the retry instead of being lost.
     mockDiscord({ joinStatus: 500 });
     const { env } = isolated();
     const bounce = await app.request("/profile", {}, env);
@@ -449,10 +434,6 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
   it.each(["signin_failed", "signin_denied", "signin_unavailable", "join_failed"] as const)(
     "a failure landing (?n=%s) drops a stale success flash and shows the recovery notice",
     async (notice) => {
-      // Review CHANGES (45bc0ea): Home preferred the flashed success over the
-      // current failure notice, hiding the explanation/invite fallback behind
-      // an older journey's success. The current notice wins; the stale flash
-      // is consumed, never left pending.
       const { env } = isolated();
       const { jar } = await runJoin(env, 204);
       expect(jar[JOIN_RESULT_COOKIE]).toBeTruthy();
@@ -463,7 +444,6 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
       expect(html).not.toContain('data-testid="join-result"');
       const after = jarFrom(res, jar);
       expect(after[JOIN_RESULT_COOKIE]).toBeUndefined();
-      // And the plain notice still renders with no flash anywhere near it.
       const plain = await app.request(`/?n=${notice}`, {}, env);
       expect(await plain.text()).toContain('data-testid="notice"');
     },
@@ -501,15 +481,8 @@ describe("login-return test containment", () => {
 });
 
 describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-testdb)", () => {
-  // Owned disposable schema (W15 fixture): every pool and driver below resolves
-  // unqualified names inside `w15_<uuid>`, so the deletes and seeds in this
-  // file can never reach the caller's tables. The guard runs before any driver
-  // exists: a non-test DATABASE_URL throws in beforeAll (and in the static
-  // containment pin above), and dispose() drops the schema.
   let fixture: MemberDataFixture;
   let db: MemberDataFixture["db"];
-  // Synthetic ULID-shaped event key, not a credential — allowlisted in
-  // .gitleaks.toml alongside the other fixture keys.
   const KEY = "01J0AABBCCDDEEFFGGHHMMNNPP";
 
   const envFor = (store: SessionStore) =>
@@ -549,8 +522,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     const { env } = { env: envFor(createMemorySessionStore()) };
     const res = await app.request(`/e/${KEY}`, {}, env);
     expect(res.status).toBe(200);
-    // Never share-cached: the guest pitch / join banner personalize on the
-    // viewer, so even guests get private,no-store + Vary: Cookie (main W16).
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("vary")?.toLowerCase()).toContain("cookie");
     const html = await res.text();
@@ -574,9 +545,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("a signed-in non-member sees no guest pitch (legacy @guest parity)", async () => {
-    // Legacy show.blade.php wraps the pitch in @guest: any signed-in viewer
-    // is past the join pitch, even before guild membership lands. The
-    // non-member's recovery path is /join, not the event page.
     const store = createMemorySessionStore();
     const cookie = await sessionCookie(store, { userId: "430000000000000043", member: false });
     const res = await app.request(`/e/${KEY}`, { headers: { cookie } }, envFor(store));
@@ -623,8 +591,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   );
 
   it("the event landing renders the join confirmation once, then never again", async () => {
-    // Finding 3: the /e/<key> join CTA carries next=/e/<key>, so the join
-    // landing must consume and render the flash like /, /join and /profile.
     const store = createMemorySessionStore();
     const env = envFor(store);
     mockDiscord({ joinStatus: 204 });
@@ -655,9 +621,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("a cancelled event never touches the session and is never cacheable", async () => {
-    // Review CHANGES (45bc0ea): the cancelled branch renders before any
-    // session read, so a store outage can never turn the static 410 into a
-    // 500 — and no rotation cookie is minted for a body that ignores it.
     await db.update(events).set({ status: "cancelled" }).where(eq(events.eventKey, KEY));
     const store = createMemorySessionStore();
     const cookie = await sessionCookie(store, { userId: "420000000000000042", member: true });
@@ -669,15 +632,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("a cancelled event still renders 410 when the session store is down", async () => {
-    // Review CHANGES (45bc0ea): with a signed session cookie but a failing
-    // store, the viewer-independent cancellation must still answer 410 —
-    // the handler performs zero session reads on this path.
     await db.update(events).set({ status: "cancelled" }).where(eq(events.eventKey, KEY));
     const store = createMemorySessionStore();
     const cookie = await sessionCookie(store, { userId: "420000000000000042", member: true });
-    // Spread a fresh, empty memory store first so any member added to the
-    // SessionStore contract exists here too; the explicit overrides below
-    // still throw exactly as before.
     const failing: SessionStore = {
       ...createMemorySessionStore(),
       create: async () => {
@@ -718,9 +675,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("the /events landing renders the join confirmation once, then never again", async () => {
-    // Review CHANGES (45bc0ea): /events is the join landing when the CTA
-    // carried next=/events, so it consumes and renders the flash like /,
-    // /join, /profile and /e/:key — with private,no-store for that view.
     const store = createMemorySessionStore();
     const env = envFor(store);
     mockDiscord({ joinStatus: 204 });
@@ -749,8 +703,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("an island fragment swap never consumes the pending join confirmation", async () => {
-    // The banner renders outside the swapped zones: a fragment request must
-    // leave the flash for the next full page load, not eat it silently.
     const store = createMemorySessionStore();
     const env = envFor(store);
     mockDiscord({ joinStatus: 204 });
@@ -846,7 +798,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   });
 
   it("the join_result banner lands on /profile too and is consumed there", async () => {
-    // The protected profile landing and stored member use the same real-shaped key.
     const snow = "326474832151838721";
     await db.insert(users).values({ id: snow, username: "Rick", member: true });
     const store = createMemorySessionStore();

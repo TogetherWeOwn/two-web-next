@@ -28,12 +28,6 @@ export type ReplayDisposition =
   | { action: "discard-stale"; eventKey: string; reason: string }
   | { action: "keep"; eventKey: string | null; reason: string };
 
-/**
- * Narrow store surface reconciliation needs. `hasFailedSync` is required here
- * (not optional as on `EventStore`) because `needsSync === false` covers both
- * a clean source and a definitively refused revision — only the explicit
- * refusal check distinguishes them.
- */
 export type ReconcileStore = Pick<EventStore, "needsSync" | "pendingSync"> & {
   hasFailedSync: (eventKey: string) => Promise<boolean>;
 };
@@ -158,8 +152,6 @@ export async function reconcileFailedJob(
       reason: `pending request for ${scope} is not due; leave to scheduler`,
     };
   }
-  // Due recovery candidate: reuse its immutable request identity, the same
-  // rule the scheduled reconcile pass applies before dispatching.
   return {
     action: "replay",
     eventKey,
@@ -189,7 +181,6 @@ export async function replayFailedSyncEvent(
   eventKey: string,
   idempotencyKey: string = crypto.randomUUID(),
   signal?: AbortSignal,
-  // Originating HTTP request for queue.failing correlation; optional, same as dispatchSyncEvent.
   requestId?: string,
 ): Promise<boolean> {
   return dispatchSyncEvent(

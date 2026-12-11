@@ -166,7 +166,6 @@ export async function refreshTwitchStreams(
   return true;
 }
 
-/** Cached live streams for a catalog game. Schedules a refresh when missing or due. Null while the flag is off. */
 export async function liveTwitchStreams(
   sql: Sql,
   env: TwitchEnv,

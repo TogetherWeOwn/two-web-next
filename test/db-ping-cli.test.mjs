@@ -66,7 +66,6 @@ function cli(scenario, extraEnv = {}, args = []) {
       `import { register } from 'node:module'; register(${JSON.stringify(pathToFileURL(hooks).href)});`,
     );
     const result = spawnSync(process.execPath, ["--import", register, "bin/db-ping.mjs", ...args], {
-      // Never inherit a database credential or target from the test runner.
       env: { DATABASE_URL: syntheticUrl, SCENARIO: scenario, RECEIPT: receipt, ...extraEnv },
       encoding: "utf8",
       timeout: 8500,
@@ -233,7 +232,6 @@ it("pins decoded fields, IPv6, TLS and defaults without consulting libpq", async
   let sql;
   try {
     Object.assign(process.env, keys);
-    // Real driver's lazy option parsing only. No query => no socket opened.
     sql = postgres(parseDatabaseUrl("postgres://agent_test@agent-testdb/probe"));
     expect(sql.options.host).toEqual(["agent-testdb"]);
     expect(sql.options.port).toEqual([5432]);
@@ -260,7 +258,6 @@ for (const phase of ["connect", "query"]) {
       cleanupTimeoutMs: 20,
       createClient: (options) => {
         expect(options.connect_timeout).toBe(0.03);
-        // PgBouncer rejects unknown startup parameters; the deadline is client-side.
         expect(options.connection).toEqual({ application_name: "db-ping" });
         return {
           unsafe: async (statement) => {

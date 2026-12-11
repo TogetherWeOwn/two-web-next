@@ -7,12 +7,10 @@ import { EXISTING_RESPONSES_TESTID, existingResponsesText } from "../islands/con
 import type { EventLink, PublicEvent } from "./reads";
 import { EventDetailShell, fmt } from "./pages-shared";
 
-/** The notice is the only visible cancellation copy; a closed RSVP control would repeat it. */
 export const EventGonePage: FC<{
   e: PublicEvent;
   jsonLd: string;
   siteJsonLd?: string;
-  /** Upcoming same-game siblings; empty (or omitted) renders no list, never an empty one. */
   related?: EventLink[];
 }> = ({ e, jsonLd, siteJsonLd, related = [] }) => (
   <EventDetailShell
@@ -28,10 +26,6 @@ export const EventGonePage: FC<{
         Cancelled
       </p>
       <h1>{e.title}</h1>
-      {/* Retained answers as history, never attendance: the cancelled
-          schedule card's line (existingResponsesText), with no capacity and
-          no island mount — a closed event takes no RSVPs, so there is
-          nothing to refresh. */}
       <p data-testid={EXISTING_RESPONSES_TESTID}>{existingResponsesText(e.goingCount)}</p>
       {related.length > 0 ? (
         <ul class="facts" data-testid="event-cancelled-alternatives">

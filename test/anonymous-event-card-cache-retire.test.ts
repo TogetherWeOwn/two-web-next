@@ -4,12 +4,6 @@
 // route-inventory: POST /events/:key/publish
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
-// N6 (follow-up to the R12 decision): publish, edit and RSVP-settle retire
-// the anonymous `/events` + `/events/past` entries, so the next guest fetch
-// shows the new title and going count. Expiry still bounds the worst case,
-// home stays untouched, and shared entries carry no member state.
-// Live against agent-testdb in an owned disposable schema (like
-// test/rsvp.test.ts); never staging, never production.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,9 +82,6 @@ vi.mock("../src/events/reads", async () => {
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// The W13 producer, ledger and unique lock stay out of this suite (covered by
-// test/event-writeback.test.ts): stub the transport edge and keep the routes,
-// store transactions and RSVP budget real.
 const sent: Extract<QueueMessage, { kind: "sync-event" }>[] = [];
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (_env: Env, message: Extract<QueueMessage, { kind: "sync-event" }>) => {
@@ -128,8 +119,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       realPostgres = (await vi.importActual<{ default: typeof postgres }>("postgres")).default;
       vi.mocked(postgres).mockImplementation(realPostgres);
       fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 5 });
-      // Producer clients (throttle/discovery paths outside the suite seams)
-      // must stay inside the owned schema and the test-URL guard.
       vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}> = {}) => {
         const safe = testDatabaseUrl(raw);
         return realPostgres(safe.href, {
@@ -159,9 +148,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
         SESSION_STORE: store,
         DISCORD_EVENTS: discordStub,
-        // Human-route throttle degrades to allow with no store: the suite
-        // never measures the throttle, only the cache. The queue binding only
-        // needs to exist: the mocked worker transport records the carrier.
         THROTTLE_STORE: async () => null,
         SYNC_EVENT_QUEUE: {},
       } as unknown as Env;
@@ -272,9 +258,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(first.headers.get("cache-control")).toBe("public, max-age=60");
       expect(await first.text()).toContain("Game night");
 
-      // A write that bypasses the store leaves the timed entry stale: this
-      // proves the second fetch comes from the shared entry, not a re-read.
-      // The hit serves the entry's remaining TTL, never a fresh full window.
       await fixture.client`update events set title = 'Smuggled title' where id = ${row.id}`;
       const stale = await guestGet("/events");
       expect(stale.headers.get("cache-control")).toMatch(/^public, max-age=(59|60)$/);
@@ -315,8 +298,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const edited = await modWrite("PATCH", `/events/${row.eventKey}`, { title: "New title" });
         expect(edited.status).toBe(200);
         releaseGate();
-        // The overtaken render still answers itself with its pre-retire bytes,
-        // proving the race was exercised — but it settles nothing shared.
         const overtaken = await inflight;
         expect(overtaken.status).toBe(200);
         expect(await overtaken.text()).toContain("Old title");
@@ -348,9 +329,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const row = await seed({ title: "Game night" });
       expect(await (await guestGet("/events")).text()).toContain("0 going");
 
-      // A seat taken outside the service stays invisible while the entry lives.
-      // Attributable seed: the going count only counts named rows, so the
-      // ghost carries a stored name like any real member row would.
       await fixture.client`insert into users (id, username) values ('ghost-member', 'ghost-member'), ('member-a', 'member-a') on conflict (id) do nothing`;
       await fixture.client`insert into rsvps (event_id, user_id, status) values (${row.id}, 'ghost-member', 'going')`;
       expect(await (await guestGet("/events")).text()).toContain("0 going");
@@ -392,10 +370,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         startsAt: PAST_START,
         endsAt: PAST_END,
       });
-      // Gate the listPast seam: the handler captures the retire generation
-      // before this read, so the in-flight render has already seen "Old past"
-      // when the gate holds it. The moderator PATCH path never reads listPast,
-      // and the gate is one-shot, so the gate cannot deadlock it.
       let releaseGate!: () => void;
       const gate = new Promise<void>((resolve) => {
         releaseGate = resolve;
@@ -415,8 +389,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const edited = await modWrite("PATCH", `/events/${row.eventKey}`, { title: "New past" });
         expect(edited.status).toBe(200);
         releaseGate();
-        // The overtaken render still answers itself with its pre-retire bytes,
-        // proving the race was exercised — but it settles nothing shared.
         const overtaken = await inflight;
         expect(overtaken.status).toBe(200);
         expect(await overtaken.text()).toContain("Old past");
@@ -441,16 +413,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(first.headers.get("cache-control")).toBe("public, max-age=300");
       expect(await first.text()).toContain("Old night");
 
-      // A write that bypasses the store leaves the timed entry stale: this
-      // proves the second fetch comes from the shared entry, not a re-read.
       await fixture.client`update events set title = 'Smuggled past' where id = ${row.id}`;
       const stale = await guestGet("/events/past");
       expect(stale.headers.get("cache-control")).toMatch(/^public, max-age=(299|300)$/);
       expect(await stale.text()).toContain("Old night");
 
-      // Age the entry by 100 s through the module's own clock seam: the next
-      // hit must report the ~200 s that are left. Replaying the stored
-      // `max-age=300` verbatim fails this assertion.
       writeAnonCache(
         anonPastKey("GET", 1),
         anonCacheSource(env),
@@ -477,20 +444,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(shared).not.toContain("Open Discord");
       expect(shared).not.toContain(SESSION_SECRET);
 
-      // A signed-in member renders privately and stores nothing shared.
       const member = await guestGet("/events", await cookieFor("member-b", false));
       expect(member.headers.get("cache-control")).toBe("private, no-store");
       const memberHtml = await member.text();
       expect(memberHtml).not.toContain('data-testid="signin"');
       expect(await (await guestGet("/events")).text()).toBe(shared);
 
-      // The one-shot join flash renders privately and leaves no banner behind.
       const flashed = await guestGet("/events", await flashCookie());
       expect(flashed.headers.get("cache-control")).toBe("private, no-store");
       expect(await flashed.text()).toContain('data-testid="join-result"');
       expect(await (await guestGet("/events")).text()).toBe(shared);
 
-      // Search renders privately with noindex and never settles a shared entry.
       const searching = await guestGet("/events?q=night");
       expect(searching.headers.get("cache-control")).toBe("private, no-store");
       expect(searching.headers.get("x-robots-tag")).toContain("noindex");
@@ -510,15 +474,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       };
       const first = { ...res, expiresAt: 1_000 + ANON_EVENTS_TTL_MS };
       writeAnonCache(key, source, res, ANON_EVENTS_TTL_MS, 1_000);
-      // Hits carry the entry's remaining TTL: 30 s in, 30 s left; 1 ms
-      // before expiry, 1 s left (rounded up, never zero on a hit).
       expect(readAnonCache(key, source, 31_000)).toEqual({ ...first, maxAgeSeconds: 30 });
       expect(readAnonCache(key, source, 1_000 + ANON_EVENTS_TTL_MS - 1)).toEqual({
         ...first,
         maxAgeSeconds: 1,
       });
       expect(readAnonCache(key, source, 1_000 + ANON_EVENTS_TTL_MS)).toBeNull();
-      // A re-fill under another source never reads a foreign entry.
       writeAnonCache(key, source, res, ANON_EVENTS_TTL_MS, 2_000);
       expect(
         readAnonCache(key, { ...source, appUrl: "https://other.example.test" }, 2_001),

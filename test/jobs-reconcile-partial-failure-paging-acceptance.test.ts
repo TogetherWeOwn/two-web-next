@@ -141,7 +141,6 @@ function expectClean(text: string): void {
   expect(text).not.toContain(SECRET_MESSAGE);
 }
 
-/** The one partial-failure page line: exact existing shape, dedicated class. */
 function expectPartialLine(line: Record<string, unknown>): string {
   expect(Object.keys(line).sort()).toEqual([
     "build_sha",
@@ -262,7 +261,6 @@ describe("resolved partial reconcile failure pages once (acceptance)", () => {
 
     await expect(handleScheduled(controller(RECONCILE_CRON), envFor())).resolves.toBeUndefined();
 
-    // The page was attempted exactly once, and its failure changed nothing.
     expect(sinkAttempts).toBe(1);
     expectPoolsClosed();
   });

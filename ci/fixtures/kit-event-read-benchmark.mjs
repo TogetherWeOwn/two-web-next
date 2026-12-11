@@ -44,9 +44,7 @@ export function benchmarkDatabase(raw, env = process.env) {
     url.password === "ci" &&
     url.pathname === "/kit_event_benchmark";
   assert.ok(hosted ? service : local, refusal);
-  // The job container resolves this alias to its own disposable service.
   if (hosted) url.hostname = "postgres";
-  // The meter reads plaintext frame headers on the isolated fixture link.
   url.searchParams.set("sslmode", "disable");
   return url;
 }
@@ -72,8 +70,8 @@ export function countBackendFrames(totals) {
       remaining -= read;
       offset += read;
       if (remaining === 0) {
-        if (header[0] === 0x43) totals.statements += 1; // CommandComplete
-        if (header[0] === 0x45) totals.errors += 1; // ErrorResponse
+        if (header[0] === 0x43) totals.statements += 1;
+        if (header[0] === 0x45) totals.errors += 1;
         headerBytes = 0;
       }
     }
@@ -81,8 +79,6 @@ export function countBackendFrames(totals) {
 }
 
 function forward(source, destination, delayMs) {
-  // Schedule chunks independently so a pipelined batch incurs one network
-  // delay, even if its bytes arrive in multiple TCP chunks.
   const timers = new Set();
   function send(write) {
     const timer = setTimeout(() => {
@@ -152,7 +148,6 @@ async function openPostgresMeter(database, injectedRttMs) {
 async function verifyMeter(meter) {
   const sql = postgres(meter.url, { max: 1, connect_timeout: 5, fetch_types: false });
   try {
-    // Two statements in a single simple-query exchange must count twice.
     await sql.unsafe("select 1; select 2").simple();
     assert.deepEqual(meter.totals, {
       statements: 2,
@@ -160,8 +155,6 @@ async function verifyMeter(meter) {
       transportErrors: 0,
       connections: 1,
     });
-    // Measure the delay this level actually adds per exchange, so timer and
-    // event-loop overhead on the delayed path does not skew the estimate.
     const start = performance.now();
     for (let query = 0; query < calibrationQueries; query += 1) await sql`select 1`;
     meter.calibratedRttMs = (performance.now() - start) / calibrationQueries;
@@ -213,8 +206,6 @@ export function summarize(samples, phase) {
   assert.equal(high.length, trials);
   const fastest = (rows) => rows.reduce((a, b) => (a.elapsedMs <= b.elapsedMs ? a : b));
   const [lowMin, highMin] = [fastest(low), fastest(high)];
-  // Unequal DB work makes the latency difference meaningless, but the page
-  // itself was correct, so report an inconclusive estimate instead of failing.
   const comparable =
     lowMin.sqlStatements === highMin.sqlStatements &&
     lowMin.dbConnections === highMin.dbConnections;
@@ -239,7 +230,6 @@ export function summarize(samples, phase) {
 export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit, stopKit }) {
   const database = benchmarkDatabase(databaseUrl);
   const eventKey = newEventKey();
-  // Each run gets a separate /64 from the IPv6 documentation prefix.
   const prefix = randomBytes(4);
   const subnet = `2001:db8:${prefix.readUInt16BE(0).toString(16)}:${prefix.readUInt16BE(2).toString(16)}::`;
   const request = { eventPath: `/e/${eventKey}`, clientIp: `${subnet}1` };

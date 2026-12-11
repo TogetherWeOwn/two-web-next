@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync 
 import os from "node:os";
 import path from "node:path";
 
-// Actual runner, but synthetic provider/preview responses and no spawned process.
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), net: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
 vi.mock("node:net", () => ({ default: { createServer: mocks.net } }));

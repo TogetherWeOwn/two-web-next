@@ -17,14 +17,12 @@ export type QueuePreviewVars = {
   };
 };
 
-/** Join key for the audit-failure line: the preview's id, else the validated selector. */
 function previewFailureId(c: Context<QueuePreviewVars>, selector?: string): number | null {
   const preview = c.get("queuePreviewAudit");
   if (preview) return preview.failure.id;
   return parseFailureId(selector ?? c.req.param("id") ?? "");
 }
 
-/** Operational reads use the existing activity trail, not invented member subjects. */
 export async function recordQueuePreviewAccess(
   env: Env,
   actorId: string,
@@ -63,9 +61,6 @@ export async function queuePreviewAdmission(
   next: Next,
   selector?: string,
 ) {
-  // One middleware registration covers the queue namespace so the route
-  // inventory keeps a single staging-operator entry; the apply path owns its
-  // own admission and audit below.
   if (c.req.path.endsWith("/redispatch")) return queueRedispatchAdmission(c, next);
   c.header("cache-control", "private, no-store");
   if (
@@ -92,7 +87,6 @@ export async function queuePreviewAdmission(
       throw new Error("missing preview audit context");
     await recordQueuePreviewAccess(c.env, actor.id, preview);
   } catch (err) {
-    // Exception class + failure id only: no message, SQL, bindings, URI or payload.
     console.error("queue preview audit failed; refusing preview.", {
       exception: err instanceof Error ? err.name : typeof err,
       failureId: previewFailureId(c, selector),
@@ -116,18 +110,15 @@ export async function respondQueuePreview(c: Context<QueuePreviewVars>, selector
     return bufferedMemberJson(c, { error: "operator_required" }, 403);
   }
   const id = parseFailureId(selector);
-  // No payload, event key, idempotency key or query overrides are admitted.
   if (id === null || new URL(c.req.url).search !== "")
     return bufferedMemberJson(c, { error: "invalid_failure_id" }, 422);
   try {
     const preview = await previewFailedJob(c.env, id);
-    // This operational store returns no member owners or member contents.
     declareMemberResult([]);
     if (!preview) return bufferedMemberJson(c, { error: "failure_not_found" }, 404);
     c.set("queuePreviewAudit", preview);
     return bufferedMemberJson(c, { previewOnly: true, ...preview });
   } catch (err) {
-    // Exception class + failure id only: no message, SQL, bindings, URI or payload.
     console.error("queue preview source read failed; refusing preview.", {
       exception: err instanceof Error ? err.name : typeof err,
       failureId: id,

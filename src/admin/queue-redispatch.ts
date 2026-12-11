@@ -48,12 +48,6 @@ function depsFor(env: Env): RedispatchDeps {
   return (env as EnvWithRedispatchDeps).REDISPATCH_DEPS ?? {};
 }
 
-/**
- * Default producer dispatch: one reconciled sync-event through the tracked
- * producer path, which mints a fresh live ledger row. The dead row is never
- * touched here — no delete, no refusal reset, no budget change. A missing
- * queue binding or database fails closed before anything is written.
- */
 async function dispatchRedispatch(
   env: Env,
   eventKey: string,
@@ -81,7 +75,6 @@ async function dispatchRedispatch(
   }
 }
 
-/** Operational writes use the existing activity trail, not invented member subjects. */
 export type RedispatchOutcome = "attempted" | "refused" | "dispatched" | "deduped" | "send_failed";
 
 export async function recordQueueRedispatchAccess(
@@ -151,13 +144,6 @@ export async function queueRedispatchAdmission(c: Context<QueuePreviewVars>, nex
   c.header("cache-control", "private, no-store");
 }
 
-/**
- * Every response that carries redispatch advice carries a receipt written
- * earlier in the same request. Refusals are audited with outcome 'refused';
- * dispatch attempts are audited with outcome 'attempted', so a response never
- * shows preview advice without a trail. A receipt that cannot be written
- * refuses the attempt before anything is queued.
- */
 async function recordAttemptOrRefuse(
   c: Context<QueuePreviewVars>,
   preview: FailedJobPreview,
@@ -167,7 +153,6 @@ async function recordAttemptOrRefuse(
     await recordQueueRedispatchAccess(c.env, c.get("adminActor").id, preview, outcome);
     return null;
   } catch (err) {
-    // No raw exception message, SQL bindings or diagnostic payload in logs.
     console.warn("Queue redispatch audit failed; refusing the dispatch.", {
       exception: queueExceptionClass(err),
       failure_id: preview.failure.id,
@@ -176,13 +161,11 @@ async function recordAttemptOrRefuse(
   }
 }
 
-/** Operator and selector refusals run after the cap and before the throttle. */
 export function queueRedispatchInput(c: Context<QueuePreviewVars>, selector: string) {
   if (c.get("adminActor").id !== configuredOperator(c.env)) {
     return bufferedMemberJson(c, { error: "operator_required" }, 403);
   }
   const id = parseFailureId(selector);
-  // No payload, event key, idempotency key or query overrides are admitted.
   if (id === null || new URL(c.req.url).search !== "")
     return bufferedMemberJson(c, { error: "invalid_failure_id" }, 422);
   return id;
@@ -235,8 +218,6 @@ export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: n
   // The real producer path prerequisites fail closed before any write, the
   // same rule dispatchRedispatch enforces; the injected seam owns its path.
   if (deps.dispatch === undefined && (!c.env.SYNC_EVENT_QUEUE || !databaseUrl(c.env))) {
-    // No producer prerequisites: the exception class is fixed (nothing threw),
-    // plus the failure id. Never the env, a URI, or any payload.
     console.error("queue redispatch prerequisites missing; refusing redispatch.", {
       exception: "MissingConfiguration",
       failureId: id,
@@ -252,10 +233,6 @@ export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: n
   if (audited) return audited;
   let dispatched: boolean;
   try {
-    // A due recovery reuses its immutable request identity, the same rule the
-    // scheduled pass applies; otherwise a fresh key is minted. A held lock
-    // means another dispatch is already in flight: report it instead of
-    // queueing a duplicate. The deduped report reuses this attempt's receipt.
     const key = candidate.idempotencyKey ?? crypto.randomUUID();
     dispatched =
       deps.dispatch !== undefined

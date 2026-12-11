@@ -102,7 +102,6 @@ export async function renderAdjacentDetail(
   });
   if (outcome.kind !== "ok") throw new Error(`Fixture expected ok, got ${outcome.kind}`);
   const rendered = await renderSeriesDetail(outcome.model as unknown as Record<string, unknown>);
-  // These document-level fields normally come from Kit's app.html, not Shell.
   return `<!doctype html><html lang="en">${rendered.replace(
     "<head>",
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',

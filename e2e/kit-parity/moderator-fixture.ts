@@ -21,7 +21,6 @@ type ModeratorFixture = {
 
 async function cleanSession(sql: ModeratorFixture["sql"], hash: string): Promise<void> {
   try {
-    // status_hash survives rotation and identifies only this fixture's lineage.
     await sql.begin(async (tx) => {
       await tx`delete from web_session_grace where status_hash = ${hash}`;
       await tx`delete from web_sessions where status_hash = ${hash}`;

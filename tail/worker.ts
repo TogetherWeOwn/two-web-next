@@ -10,36 +10,18 @@ export type TailEnv = {
   ALERT_AGGREGATOR?: DurableObjectNamespace;
 };
 export const MUTE_MS = 5 * 60 * 1000;
-// Source timestamps more than this far ahead of the Tail clock are treated as
-// skew or poisoning: the mute decision uses the local clock instead. Smaller
-// skews keep exact source-time semantics so the app's own alert limiter
-// (which re-emits on the window boundary in source time) stays coordinated
-// with the Tail mute.
 export const MAX_SOURCE_SKEW_MS = 60_000;
-// Aggregate spike alarm: one page per script when errors cross these gates in a
-// rolling window, then a cooldown. Per-fingerprint pages alone cannot say
-// "half of traffic is 5xx", so the Tail Worker counts every trace outcome.
 export const SPIKE_WINDOW_MS = 5 * 60 * 1000;
 export const SPIKE_MIN_ERRORS = 5;
 export const SPIKE_MIN_RATE = 0.5;
 export const SPIKE_MIN_CRASHES = 5;
 export const SPIKE_COOLDOWN_MS = 15 * 60 * 1000;
-// Health must stay red continuously past this threshold before uptime.down pages.
 export const HEALTH_DOWN_MS = 2 * 60 * 1000;
 export const HEALTH_COOLDOWN_MS = 15 * 60 * 1000;
 const MAX_TRACKED = 500;
 const MAX_BUCKETS = 40;
 const BUCKET_MS = 30_000;
-// Future-skew slack: a batch stamped more than this far beyond the wall
-// clock is rejected at ingest (dropped on the tail path, 400 on the
-// aggregator wire) so one far-future batch cannot advance the eviction
-// cutoff and wipe every in-window bucket. Two buckets cover ordinary
-// clock drift and bucket quantization (a one-bucket +30s skew still
-// counts); merely-late batches (stamped in the past) are unaffected and
-// still count when inside the rolling window.
 export const BATCH_FUTURE_SLACK_MS = 2 * BUCKET_MS;
-// A deployed version tag is the staging SHA, or <sha>-<run-id>-<attempt> in
-// production. Accept only that leading 40-hex SHA; arbitrary tags never leave.
 const VERSION_TAG = /^([0-9a-f]{40})(?:-\d+-\d+)?$/;
 
 export function shaFromVersionTag(tag: unknown): string | undefined {
@@ -54,13 +36,6 @@ const BUILD_SHA = /^[0-9a-f]{40}$/;
 // 2,000-character limit and turn the page into a delivery_failed.
 const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Live traces do not populate scriptVersion.tag: in the 2026-10-17 staging
-// drill the active version tag was the bare deploy SHA, yet delivered
-// summaries omitted build_sha. The app's release-tagged log lines
-// (http.request, error.alert, queue.failing) carry build_sha from its own
-// version_metadata binding, always paired with an equal release field, so
-// read the SHA from the trace's own logs when the version tag is absent.
-// Only that exact pair passes; nothing else from the line is ever read.
 function buildShaFromLogs(logs: TraceLike["logs"]): string | undefined {
   if (!Array.isArray(logs)) return undefined;
   for (const log of logs.slice(0, 100)) {
@@ -140,22 +115,10 @@ export const APP_SCRIPT_NAMES: ReadonlySet<string> = new Set([
   "two-web-jobs-production",
 ]);
 
-// Uptime prober: two attempts per cron run, at least 10 s apart, each with a
-// 10 s timeout. Page only when both fail. Silent failures (dead route,
-// DNS/edge outage, Worker never running) produce no Tail log, so the Tail
-// pager alone never sees them.
 const UPTIME_TIMEOUT_MS = 10_000;
 const UPTIME_RETRY_DELAY_MS = 10_000;
 const EXPECTED_ORIGIN = "two-web-next";
-// Bound the /up attribution read: headers already arrived, so only the body
-// read needs a budget, and it must not ride the cooperative fetch signal
-// (a body that stalls after its headers would stall the whole scheduled
-// run: no uptime page and no synthetic checks). Expiry yields absent
-// attribution and cleanup still runs.
 const ATTRIBUTION_TIMEOUT_MS = 2_000;
-// Largest /up body prefix worth parsing: upAttributionFromBody rejects
-// anything over 64_000 characters, so stop reading there instead of
-// buffering an unbounded body into the pager.
 const ATTRIBUTION_READ_CAP = 64_000;
 // Bound every aggregator call: aggregation runs before per-fingerprint paging
 // in the tail handler, so a stalled Durable Object must not stall that pager.
@@ -231,9 +194,7 @@ function cleanupResponse(response: Response): void {
         () => {},
         () => {},
       );
-  } catch {
-    /* Cleanup request failures never flip the delivery verdict. */
-  }
+  } catch {}
 }
 
 const PROBE_DEADLINE = new Error("probe deadline");
@@ -271,9 +232,7 @@ async function withProbeDeadline(
       (response) => {
         try {
           cleanupResponse(response);
-        } catch {
-          /* Late cleanup never flips the settled verdict. */
-        }
+        } catch {}
       },
       () => {},
     );
@@ -367,7 +326,6 @@ export const SYNTHETIC_CHECKS: readonly SyntheticCheck[] = [
 export type SyntheticAlert = {
   event: "synthetic.down";
   check: SyntheticCheck["path"];
-  /** Public host of the configured target: identifies the environment. */
   target: string;
   status: number;
   build_sha?: string;
@@ -375,13 +333,8 @@ export type SyntheticAlert = {
   timestamp: string;
 };
 
-// The cron fires every minute for the /up health window; synthetics keep
-// their original five-minute cadence (see the scheduled handler), so the
-// main-flow probe load does not grow with the faster health loop.
 const SYNTHETIC_INTERVAL_MINUTES = 5;
 
-// Only registered templates may leave the account. Never fall back to a raw
-// request path, query string, exception, job payload or trace event.request.
 export const ALERT_ROUTES = new Set([
   "/",
   "/about",
@@ -491,9 +444,6 @@ const JOB_NAMES = new Set(["SyncEventToDiscord", "CallInternalAction", "AlertPro
 // paging signal. Sparse cron invocations can never trip the crash-loop gate
 // on their own, so one failed known reconcile/prune run pages directly.
 const SCHEDULED_JOBS = new Set(["events:reconcile", "model:prune"]);
-// Exception classes only: a database error message can hold bound values,
-// SQL, event keys or identities, so anything that is not a bare identifier
-// never leaves the account.
 const EXCEPTION_CLASS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export type AlertSummary = {
@@ -509,7 +459,6 @@ export type AlertSummary = {
   timestamp: string;
 };
 
-/** Parse exactly the app's single JSON argument; allowlist the outbound fields. */
 export async function parseAlert(
   message: unknown,
   timestamp: number,
@@ -530,8 +479,6 @@ export async function parseAlert(
   if (line.event === "error.alert") {
     if (typeof line.fingerprint !== "string" || !line.fingerprint || typeof line.route !== "string")
       return null;
-    // Hash even malformed fingerprints: the original can contain a raw path or
-    // injected exception text. Operators correlate it with the original trace.
     const digest = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(line.fingerprint),
@@ -554,7 +501,6 @@ export async function parseAlert(
       (line.attempts as number) < 1
     )
       return null;
-    // exception may be a bot refusal MESSAGE rather than a class; never use it.
     return {
       event: line.event,
       fingerprint: `queue.failing@${line.job}`,
@@ -607,16 +553,10 @@ type Bucket = {
   requests: number;
   errors: number;
   crashes: number;
-  // Homogeneous validated 40-hex SHA for every counted observation merged
-  // into this bucket. Absent when the bucket mixes builds or contains any
-  // counted observation with unknown attribution: an untagged or invalid
-  // batch, or a restored legacy entry written before provenance existed.
   buildSha?: string;
 };
 type ScriptState = {
   buckets: Bucket[];
-  // Newest event time seen for this script, never rewound by late arrivals.
-  // Absent only for an empty legacy snapshot before its first observation.
   windowEndAt?: number;
   cooldownUntil: number;
   // A page attempt is outstanding: set by observe, cleared by resolve. The
@@ -624,8 +564,6 @@ type ScriptState = {
   // per-fingerprint mute; an unresolved attempt stops blocking after one
   // cooldown so a crashed delivery cannot mute the alarm forever.
   pendingAt?: number;
-  // Fences retried results to the attempt they settle. Restored legacy state
-  // has a pendingAt without an identity and still suppresses until age-out.
   pendingAttemptId?: string;
 };
 
@@ -735,11 +673,6 @@ export class AggregateTracker {
         }
       }
       const merged = [...byAt.values()].sort((a, b) => a.at - b.at);
-      // Legacy writers stored bucket starts, not the newest exact event time.
-      // Derive their endpoint from the newest valid bucket, regardless of array
-      // order. A saved endpoint cannot trail retained counts; an empty legacy
-      // snapshot leaves it unset until the first observation. Keep compatible
-      // pending/cooldown markers and unknown legacy provenance intact.
       const newestBucketAt = merged.at(-1)?.at;
       const savedEndAt =
         Number.isSafeInteger(state.windowEndAt) && state.windowEndAt! >= 0
@@ -790,17 +723,8 @@ export class AggregateTracker {
     // they cannot fill the cap, evict live counts or retry an expired window.
     // Equal timestamps and older buckets still overlapping the cutoff add.
     if (bucketAt + BUCKET_MS <= cutoff) return null;
-    // Provenance is per bucket, not per latest batch: a bucket keeps its
-    // SHA only while every counted observation merged into it shares one
-    // validated SHA. An untagged or invalid batch, or a second validated
-    // build in the same 30-second bucket, clears that bucket to unknown.
-    // A batch contributing no counts never changes provenance.
     const incomingSha = shaFromVersionTag(batch.buildSha);
     const incomingCounts = batch.requests + batch.errors + batch.crashes;
-    // The same bucket time can recur after a different bucket was observed,
-    // so coalesce by bucket time rather than reusing only the last bucket.
-    // Otherwise each revisit appends a duplicate entry and the bucket cap
-    // evicts still-live in-window counts.
     let bucket = state.buckets.find((b) => b.at === bucketAt);
     if (!bucket) {
       bucket = { at: bucketAt, requests: 0, errors: 0, crashes: 0 };
@@ -889,19 +813,11 @@ export class AggregateTracker {
   }
 }
 
-/** Continuous-red health window: pages only after HEALTH_DOWN_MS, then cools down. */
 export class HealthTracker {
   private downSince: number | null = null;
   private cooldownUntil = 0;
   private pendingAt: number | null = null;
-  // Fences retried results to the attempt they settle; see AggregateTracker.
   private pendingAttemptId: string | undefined;
-  // Monotonic source-observation watermark: the newest source timestamp
-  // applied so far. A delayed observation stamped strictly older than this
-  // is ignored before it can clear a newer outage (or its pending page) or
-  // resurrect an outage a newer healthy sample already cleared. Equal
-  // timestamps are not strictly older, so same-time duplicates and retries
-  // still take effect.
   private lastObservedAt: number | null = null;
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -936,25 +852,18 @@ export class HealthTracker {
       : 0;
     this.pendingAt = Number.isSafeInteger(state.pendingAt) ? (state.pendingAt as number) : null;
     this.pendingAttemptId = validAttemptId(state.pendingAttemptId);
-    // Legacy snapshots predate the watermark: they load safely with it unset,
-    // and the first accepted observation after the restore establishes it.
     this.lastObservedAt = Number.isSafeInteger(state.lastObservedAt)
       ? (state.lastObservedAt as number)
       : null;
   }
 
-  /** Identity of the current pending health attempt, if any. */
   pendingAttempt(): string | null {
     return this.pendingAt !== null && this.pendingAttemptId !== undefined
       ? this.pendingAttemptId
       : null;
   }
 
-  /** Returns how long health has been red when a page is due, else null. */
   observe(ok: boolean, at = this.now()): number | null {
-    // Fence observation ordering, not arrival order: a strictly older sample
-    // is a successful no-op (null, nothing mutated) so it can neither clear
-    // a newer outage/pending page nor resurrect a cleared window.
     if (this.lastObservedAt !== null && at < this.lastObservedAt) return null;
     this.lastObservedAt = at;
     if (ok) {
@@ -964,20 +873,16 @@ export class HealthTracker {
       return null;
     }
     if (this.downSince === null) this.downSince = at;
-    // A page attempt is awaiting its result; a lost result ages out after one
-    // cooldown (same bound as the spike pending) instead of wedging the alarm.
     if (this.pendingAt !== null && at - this.pendingAt < HEALTH_COOLDOWN_MS) return null;
     this.pendingAt = null;
     this.pendingAttemptId = undefined;
     const downMs = at - this.downSince;
-    // Strictly over two minutes: exactly HEALTH_DOWN_MS red does not page yet.
     if (downMs <= HEALTH_DOWN_MS || at < this.cooldownUntil) return null;
     this.pendingAt = at;
     this.pendingAttemptId = newAttemptId();
     return downMs;
   }
 
-  /** Arm the cooldown only for a delivered page; a failed POST re-pages next run. */
   resolve(delivered: boolean, attemptId?: unknown): void {
     const resultId = validAttemptId(attemptId);
     if (resultId !== undefined && this.pendingAttemptId !== undefined) {
@@ -1010,7 +915,6 @@ const CRASH_OUTCOMES: ReadonlySet<string> = new Set([
   "scriptNotFound",
 ]);
 
-/** Count one trace without ever reading its request URL, headers or exception text. */
 function batchForTrace(trace: TraceLike, fallbackAt: number): TraceBatch | null {
   if (!trace.scriptName || !APP_SCRIPT_NAMES.has(trace.scriptName)) return null;
   const crashes =
@@ -1040,12 +944,6 @@ function batchForTrace(trace: TraceLike, fallbackAt: number): TraceBatch | null 
   };
 }
 
-// Future-skew slack bound: a wire batch stamped beyond now plus
-// BATCH_FUTURE_SLACK_MS is rejected (null -> 400) so it can neither wipe
-// in-window buckets nor future-date an alert or pending/cooldown marker.
-// Merely-late batches (stamped in the past) are allowed and still count
-// when inside the rolling window; a one-bucket (+30s) skew is within the
-// slack and also counts.
 function validBatch(value: unknown): TraceBatch | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const b = value as Record<string, unknown>;
@@ -1155,7 +1053,6 @@ export class AlertAggregator {
     try {
       body = await request.json();
     } catch {
-      // Unparseable body: malformed, never skew. No payload bytes in the line.
       console.warn("tail observe rejected malformed batch: invalid body");
       return new Response(null, { status: 400 });
     }
@@ -1163,8 +1060,6 @@ export class AlertAggregator {
     if (pathname === "/observe") {
       const batch = validBatch(body);
       if (!batch) {
-        // Status stays 400 either way; the line names the reason so
-        // operators can tell clock skew from payload corruption.
         if (isFutureSkewedBatch(body)) {
           console.warn("tail observe rejected future-skewed batch: timestamp beyond slack");
         } else {
@@ -1173,8 +1068,6 @@ export class AlertAggregator {
         return new Response(null, { status: 400 });
       }
       return this.enqueue(async () => {
-        // Deep-clone: snapshot() shares its bucket arrays with the live
-        // tracker, so an alias would observe the very mutation it must undo.
         const prior = structuredClone(this.tracker.snapshot());
         const alert = this.tracker.observe(batch);
         try {
@@ -1205,8 +1098,6 @@ export class AlertAggregator {
       ) {
         return new Response(null, { status: 400 });
       }
-      // Capture narrowed fields before the closure: property narrowing does
-      // not carry into the queued callback.
       const script = result.script;
       const delivered = result.delivered;
       const attemptId = result.attemptId;
@@ -1243,9 +1134,6 @@ export class AlertAggregator {
     return this.enqueue(async () => {
       const prior = structuredClone(this.health.snapshot());
       const downMs = this.health.observe(ok, at);
-      // A stale observation changes nothing (every mutated field is part of
-      // the snapshot), so there is nothing to publish: skip the write and
-      // answer success instead of persisting an identical value.
       if (JSON.stringify(this.health.snapshot()) === JSON.stringify(prior)) {
         return Response.json(null);
       }
@@ -1265,7 +1153,6 @@ export class AlertAggregator {
   }
 }
 
-/** Bounded, per-isolate five-minute mute. Failed deliveries can be attempted again. */
 export class DeliveryMute {
   private readonly sent = new Map<string, number>();
   private readonly pending = new Map<string, number>();
@@ -1283,13 +1170,12 @@ export class DeliveryMute {
     this.pending.delete(key);
     if (!delivered || at === undefined) return;
     if (this.sent.size >= MAX_TRACKED) this.sent.delete(this.sent.keys().next().value!);
-    // Anchor to the source log, not delivery completion or Tail arrival latency.
     this.sent.set(key, at);
   }
 }
 
 function receiptCorrelation(message: string, alert: AlertSummary) {
-  const line = JSON.parse(message) as Record<string, unknown>; // Already validated by parseAlert.
+  const line = JSON.parse(message) as Record<string, unknown>;
   const synthetic =
     (alert.event === "error.alert" &&
       alert.route === "/__probe/alert" &&
@@ -1395,9 +1281,7 @@ export function createTailWorker(
           result: result.result,
         }),
       );
-    } catch {
-      // Logging cannot change the probe verdict.
-    }
+    } catch {}
     return { ...result, ok };
   }
 
@@ -1415,15 +1299,13 @@ export function createTailWorker(
             content: notificationContent(summary, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
-          redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
+          redirect: "manual",
           signal: AbortSignal.timeout(5000),
         }),
       );
       delivered = response.ok;
       cleanupResponse(response); // Never read/log the message or credential-bearing error response.
-    } catch {
-      /* Transport/timeout: do not log the URL or exception. */
-    }
+    } catch {}
     return {
       delivered,
       receipt: {
@@ -1472,19 +1354,13 @@ export function createTailWorker(
           ...(status !== undefined ? { status } : {}),
         }),
       );
-    } catch {
-      /* Diagnostics never throw. */
-    }
+    } catch {}
   }
   function normalizeSpikeObservation(value: unknown): SpikeObservation | null {
     if (value === null) return null;
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const record = value as Record<string, unknown> & SpikeAlert;
     if (record.event !== "error.spike" || typeof record.script !== "string") return null;
-    // A verdict built from a non-finite, negative, or mistyped count would
-    // page garbage while the local tracker never counts the burst: every
-    // numeric field the alert is built from must be a finite, non-negative
-    // number, otherwise the observation is malformed and falls back.
     for (const field of [
       "requests",
       "errors",
@@ -1514,8 +1390,6 @@ export function createTailWorker(
     const stub = aggregator(env);
     if (!stub) return localObserve();
     try {
-      // One independent deadline covers request plus body parsing: headers
-      // followed by a stalled JSON body expire as a single operation.
       type ObserveOutcome =
         | { fallback: true; failure: AggregatorFallbackClass; status?: number }
         | { data: SpikeObservation | null };
@@ -1532,16 +1406,10 @@ export function createTailWorker(
         try {
           raw = await response.json();
         } catch (error) {
-          // Only malformed JSON warns: a body stream error, dropped
-          // connection, or abort/timeout mid-body rethrows to the silent
-          // outer fallback so on-call chases latency/resets, not parsing.
           if (!(error instanceof SyntaxError)) throw error;
           return { fallback: true as const, failure: "unparseable" as const };
         }
         const spike = normalizeSpikeObservation(raw);
-        // A 200 that parses to anything other than null or a valid spike
-        // alert is a malfunctioning aggregator: fall back to local counts so
-        // it can never suppress the spike page.
         if (raw !== null && spike === null)
           return { fallback: true as const, failure: "wrong-shape" as const };
         return { data: spike };
@@ -1557,8 +1425,6 @@ export function createTailWorker(
       }
       return result.data;
     } catch {
-      // Aggregation is additive: a broken binding falls back to local counts
-      // and must never suppress the per-fingerprint pager.
       return localObserve();
     }
   }
@@ -1586,9 +1452,7 @@ export function createTailWorker(
           }),
         );
         if (response.ok) return;
-      } catch {
-        /* Fall through to the single retry, then give up. */
-      }
+      } catch {}
     }
   }
 
@@ -1611,9 +1475,6 @@ export function createTailWorker(
       "/spike-result",
       source === "local" ? { script, delivered } : { script, delivered, attemptId },
     );
-    // Resolve locally too, whatever the aggregator answered: the observation
-    // may have fallen back to this tracker while the result call recovered,
-    // and a leftover local pending would suppress a failed delivery's retry.
     tracker.resolve(script, delivered, attemptId);
   }
 
@@ -1653,8 +1514,6 @@ export function createTailWorker(
     const stub = aggregator(env);
     if (!stub) return local();
     try {
-      // One independent deadline covers request plus body parsing, matching
-      // observeBatch: expiry takes the existing local fallback.
       type HealthOutcome =
         | { fallback: true; failure: AggregatorFallbackClass; status?: number }
         | { downMs: number | null; attemptId: string | null; source: "aggregator" };
@@ -1676,10 +1535,6 @@ export function createTailWorker(
           if (!(error instanceof SyntaxError)) throw error;
           return { fallback: true as const, failure: "unparseable" as const };
         }
-        // Well-formed answers are exactly null or an object with a numeric
-        // downMs. Anything else on a 200 is a malfunctioning aggregator:
-        // fall back to the local health observation so it can never suppress
-        // the uptime page.
         if (data === null) return { downMs: null, attemptId: null, source: "aggregator" as const };
         if (typeof data !== "object" || data === null || Array.isArray(data))
           return { fallback: true as const, failure: "wrong-shape" as const };
@@ -1706,10 +1561,6 @@ export function createTailWorker(
         );
         return local();
       }
-      // A healthy probe handled durably still ends the local red window:
-      // without this, a fallback-red / aggregator-healthy / fallback-red
-      // sequence pages as continuous red from the first run. Healthy
-      // answers JSON null, so this covers the no-number branch too.
       if (ok) health.observe(true, at);
       return result;
     } catch {
@@ -1745,20 +1596,17 @@ export function createTailWorker(
     } finally {
       try {
         reader.releaseLock();
-      } catch {
-        /* A pending stalled read stays pending with the stream; the caller's independent deadline wins. */
-      }
+      } catch {}
     }
   }
 
-  /** One bounded /up probe. Transport errors and timeouts are status 0. */
   async function probeOnce(target: string): Promise<ProbeResult & { attribution: UpAttribution }> {
     const signal = AbortSignal.timeout(UPTIME_TIMEOUT_MS);
     try {
       const response = await withProbeDeadline(
         send(target, {
           method: "GET",
-          redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
+          redirect: "manual",
           signal,
         }),
         UPTIME_TIMEOUT_MS,
@@ -1789,7 +1637,6 @@ export function createTailWorker(
     }
   }
 
-  /** One bounded synthetic probe. Transport errors and timeouts are status 0. */
   async function probeCheck(base: URL, check: SyntheticCheck): Promise<ProbeResult> {
     const signal = AbortSignal.timeout(UPTIME_TIMEOUT_MS);
     try {
@@ -1830,7 +1677,6 @@ export function createTailWorker(
     }
   }
 
-  /** Deliver one scheduled-prober page through the shared mute + receipt. */
   async function deliverScheduled(
     url: URL,
     alert: UptimeAlert | SyntheticAlert,
@@ -1849,14 +1695,13 @@ export function createTailWorker(
             content: notificationContent(alert, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
-          redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
+          redirect: "manual",
           signal: AbortSignal.timeout(5000),
         }),
       );
       delivered = response.ok;
       cleanupResponse(response);
     } catch {
-      /* Transport/timeout: do not log the URL or exception. */
     } finally {
       mute.finish(key, delivered);
     }
@@ -1884,7 +1729,7 @@ export function createTailWorker(
     try {
       base = new URL(uptimeUrl);
     } catch {
-      return; // Misconfigured target: no synthetic probing work at all.
+      return;
     }
     if (base.protocol !== "https:") return;
     const runCheck = (check: SyntheticCheck) =>
@@ -1908,10 +1753,6 @@ export function createTailWorker(
         ...(attribution.version_id ? { version_id: attribution.version_id } : {}),
         timestamp: new Date().toISOString(),
       };
-      // Mute on check identity only: the status and the build attribution ride
-      // in the payload but must not split the mute, or one flapping check (or
-      // a deploy mid-incident) re-pages on every change. One instance probes
-      // one host, so no target segment.
       await deliverScheduled(url, alert, `${alert.event}:${alert.check}`, uptimeUrl);
     }
   }
@@ -1934,9 +1775,6 @@ export function createTailWorker(
       // count; a one-bucket future skew stays within the slack.
       const wallNow = now();
       const batches = new Map<string, TraceBatch>();
-      // Future-skew drop accounting: one line per invocation reporting that
-      // invocation's dropped count (not a running total). Drop semantics and
-      // the slack bound are unchanged; this counter only names the drops.
       let skewDropped = 0;
       for (const trace of events) {
         const batch = batchForTrace(trace, wallNow);
@@ -1972,23 +1810,13 @@ export function createTailWorker(
           prior.at = Math.max(prior.at, batch.at);
         }
       }
-      // One accounting line per invocation that dropped skewed traces,
-      // reporting that invocation's count. Goes to the log sink like the
-      // delivery receipts — never to the webhook — and carries no trace
-      // payload data. Zero-drop invocations stay silent.
       if (skewDropped > 0) {
         sink(JSON.stringify({ event: "tail.skew_drop", dropped: skewDropped }));
       }
-      // Feed the oldest event-time bucket first, whatever order the
-      // traces arrived in: the rolling window, eviction cutoff and alert
-      // timestamp then match feeding the same traces bucket by bucket.
       const ordered = [...batches.values()].sort((a, b) => a.at - b.at);
       for (const batch of ordered) {
         const observed = await observeBatch(env, batch);
         if (!observed) continue;
-        // The fencing identity and observation source stay internal: strip
-        // both before delivery and receipts so external payloads keep
-        // their long-standing shape.
         const { attemptId, source, ...spike } = observed;
         const { delivered, receipt } = await deliver(url, spike, env.UPTIME_URL);
         await resolveSpike(env, spike.script, delivered, attemptId, source);
@@ -2016,24 +1844,15 @@ export function createTailWorker(
               ...(parsed.route ? { route: parsed.route } : {}),
               ...(parsed.job ? { job: parsed.job } : {}),
               ...(parsed.attempts !== undefined ? { attempts: parsed.attempts } : {}),
-              // Scheduled pages carry only the allowlisted exception class;
-              // request and queue summaries never forward an exception.
               ...(parsed.exception ? { exception: parsed.exception } : {}),
               timestamp: parsed.timestamp,
             };
             const key = `${alert.event}:${alert.fingerprint}`;
-            // Clamp only far-future source timestamps to the local clock: the
-            // page still carries its original timestamp, but suppression can
-            // never stretch past the documented window. Stamps within skew
-            // tolerance (past, on-time, or seconds ahead) keep source-time
-            // semantics so boundary re-emits from the app's own limiter
-            // still coordinate with the Tail mute.
             const nowMs = now();
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
             const { delivered, receipt } = await deliver(url, alert, env.UPTIME_URL);
             mute.finish(key, delivered);
-            // Probe correlation is receipt-only: never send it to the webhook or split the mute key.
             sink(
               JSON.stringify({
                 ...alert,
@@ -2046,15 +1865,10 @@ export function createTailWorker(
       }
     },
     async scheduled(controller: ScheduledController, env: TailEnv): Promise<void> {
-      if (!env.UPTIME_URL) return; // Unconfigured: no probing work at all.
+      if (!env.UPTIME_URL) return;
       const url = webhookUrl(env.OPS_ALERT_WEBHOOK_URL);
-      if (!url) return; // No secret: no probing, no logging, no outbound work.
+      if (!url) return;
       const at = now();
-      // Attribution is read from the /up body already fetched in this run —
-      // never a cached build, never an extra fetch. A healthy run names the
-      // first body's build; a red run names the second attempt's build, so an
-      // unreadable paging-run body pages unattributed instead of blaming the
-      // previous build.
       let upAttribution: UpAttribution = {};
       const target = env.UPTIME_URL;
       const runUp = () => observeProbe("/up", () => probeOnce(target));
@@ -2070,8 +1884,6 @@ export function createTailWorker(
           await observeHealth(env, true, at);
         } else {
           const { downMs, attemptId, source } = await observeHealth(env, false, at);
-          // Red, but not yet red for over two minutes (or cooling down):
-          // no uptime page this run; synthetics below still run.
           if (downMs !== null) {
             const alert: UptimeAlert = {
               event: "uptime.down",
@@ -2092,13 +1904,6 @@ export function createTailWorker(
           }
         }
       }
-      // Synthetics run even when /up is down: each failing main-flow check
-      // is its own signal, muted independently of the uptime page. They keep
-      // their five-minute cadence: only runs landing on a five-minute
-      // boundary probe the main flows, so the per-minute health loop does
-      // not multiply synthetic probe load (or /events throttle hits). The
-      // gate reads the scheduled slot, not the invocation time, so a
-      // boundary run that starts a minute late still probes.
       const slot = Number.isFinite(controller.scheduledTime) ? controller.scheduledTime : at;
       if (new Date(slot).getUTCMinutes() % SYNTHETIC_INTERVAL_MINUTES === 0) {
         await runSynthetics(url, env.UPTIME_URL, upAttribution);

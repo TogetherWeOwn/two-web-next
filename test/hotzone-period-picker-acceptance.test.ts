@@ -1,9 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance-owned RED handoff. Builder must not edit these tests.
-// Missing forms, stale/ambient clocks, local-time shortcuts, cross-signal form
-// actions, redundant reset state, or accepting invalid periods must fail here.
-// Render the real routes and compiled Kit pages; never grep their source.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   committedPeriods,
@@ -40,9 +36,6 @@ for (const twin of ["Hono", "Kit"] as const) {
             `https://period.example.test${path}`,
           );
           expect(control.name).toBe("season");
-          // Exact match: the quarter grammar is uppercase-Q only (season.ts
-          // QUARTER_RE), so a case-insensitive comparison would accept invalid
-          // input and a one-sided toLowerCase() can never pass for quarters.
           expect(control.value).toBe(value);
           expect(label).toMatch(/period|season/i);
           expect(control.disabled).toBe(false);
@@ -51,7 +44,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           expect(help).toMatch(/month|YYYY-MM/);
           expect(help).toMatch(/quarter|YYYY-Q/);
           expect(form.html).toMatch(/<button\b|<input\b[^>]*type=["']submit["']/i);
-          // The picker must be read-only and native, not a CSRF-protected POST.
           expect(form.html).not.toMatch(/name=["'](?:_method|_token|csrf)["']/i);
         },
       );
@@ -59,7 +51,6 @@ for (const twin of ["Hono", "Kit"] as const) {
       it.each(utcPeriodBoundaries)(
         `${path} derives UTC shortcuts at $instant`,
         async ({ instant, month, quarter }) => {
-          // The request clock is deliberately nowhere near the ambient run date.
           const result = await renderPeriodRequest(
             twin,
             `${path}?season=2025`,

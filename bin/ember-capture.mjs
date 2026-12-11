@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Run with node --import tsx. No network other than the validated disposable DB.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -69,7 +68,6 @@ try {
           }
         });
       }
-      // Hotzone and leaderboard GETs append anonymous views outside the seed hash.
       await fixture.client`insert into board_view_logs
         (normalized_board_key, scope, season, result_count)
         values ('hotzones/joins', 'all', 'all', 2)`;
@@ -102,7 +100,6 @@ try {
     }
   }
 } catch (error) {
-  // Fixed code allowlist only, never driver messages or arbitrary exception properties.
   const code = [
     "ECONNREFUSED",
     "28P01",

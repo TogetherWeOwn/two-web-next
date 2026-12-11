@@ -1,6 +1,3 @@
-// Acceptance-owned fixtures: real route/read/render code, synthetic public rows.
-// The proxy is an HTTP/UI harness, not evidence of PostgreSQL predicate semantics;
-// past-archive-search-sql-acceptance.test.ts proves those against real SQL.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -78,8 +75,6 @@ export function archiveRow(id: number, overrides: Partial<PublicEvent> = {}): Pu
   };
 }
 
-// All matching starts tie, including across the 20/5 boundary. Explicit ids
-// interleave nonmatches, so filtering after LIMIT/OFFSET cannot produce 20/5.
 export function archiveRows(): PublicEvent[] {
   return Array.from({ length: 25 }, (_, i) => {
     const n = i + 1;
@@ -199,7 +194,6 @@ export function archiveReadFixture() {
         columns.map((key) => {
           const value = row[key];
           if (!(value instanceof Date)) return value;
-          // Model a finite PostgreSQL timestamp whose JS Date cannot be formatted.
           return Number.isFinite(value.getTime())
             ? value.toISOString()
             : "280000-06-01 20:00:00+00";
@@ -364,8 +358,6 @@ export async function compileArchiveKit() {
             namespace: "acceptance",
           }));
           plugin.onLoad({ filter: /\.ts$/ }, (args) => {
-            // Match resolved files rather than import spelling, so aliases and
-            // explicit extensions keep the same cache/read dependency identity.
             const names = dependencyExports.get(args.path);
             if (!names) return;
             return {

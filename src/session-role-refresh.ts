@@ -50,10 +50,6 @@ export type RoleRecheckConfig = {
   qaFixturesExempt: boolean;
 };
 
-/** The bot-credentialed lookup inputs, read from the request bindings. An
- * absent binding reads as undefined at runtime whatever the Env type
- * promises, so normalize to empty: the refresh treats that as incomplete
- * config and keeps the stored bits. */
 export function roleRecheckConfigFor(env: Env): RoleRecheckConfig {
   return {
     guildId: env.DISCORD_GUILD_ID ?? "",
@@ -86,16 +82,11 @@ export async function refreshSessionRoles(
   // degrades to "not exempt" instead of failing the request before the try.
   if (config?.qaFixturesExempt && isQaFixtureId(row.userId)) return row;
   try {
-    // Incomplete derivation config cannot reproduce the login derivation:
-    // no lookup, no stamp, the stored bits stand. Inside the try (and
-    // null-safe) so even a malformed config can never fail the request.
     if (!config.guildId?.trim() || !config.botToken?.trim()) return row;
     if (!store.roleRecheckDue || !store.applyRoleRecheck) return row;
     // A Postgres get() already answered both questions in its own statement.
     const facts = sessionReadFacts(row, tokenHash);
     if (!(facts ? facts.roleRecheckDue : await store.roleRecheckDue(tokenHash))) return row;
-    // get() also admits short predecessor grace; only a current bearer has a
-    // status key. Grace reads serve the stored bits for their seconds.
     if (!(facts ? facts.statusHash : await store.statusHash(tokenHash))) return row;
     const bits = await recheckGuildRoles({
       guildId: config.guildId,

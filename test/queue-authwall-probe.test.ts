@@ -33,7 +33,6 @@ type Admission = { preview: boolean; redispatch: boolean; evidence: boolean };
 const ALL_ENABLED: Admission = { preview: true, redispatch: true, evidence: true };
 const ALL_DISABLED: Admission = { preview: false, redispatch: false, evidence: false };
 
-/** Fixture transport: each route walled when its flag is on, DB-free 404 when off. */
 function greenFetch(admission: Admission = ALL_ENABLED) {
   return vi.fn(
     async (url: string, init?: { method?: string; headers?: Record<string, string> }) => {
@@ -45,12 +44,10 @@ function greenFetch(admission: Admission = ALL_ENABLED) {
       const bearer = init?.headers?.authorization ?? init?.headers?.Authorization ?? "";
       if (path.startsWith("/auth/qa/")) {
         if (presented !== "fixture-qa-token") return response(404);
-        // Identity-distinct sessions, like the real seam's per-identity rows.
         return response(204, {}, [
           path.endsWith("qa-moderator") ? MODERATOR_SESSION : MEMBER_SESSION,
         ]);
       }
-      // The global same-origin guard runs before every queue admission.
       if (method === "POST" && origin !== STAGING_URL) return response(403);
       if (path === PREVIEW_PATH) {
         if (!admission.preview) return response(404);
@@ -67,7 +64,6 @@ function greenFetch(admission: Admission = ALL_ENABLED) {
         return response(403);
       }
       if (path === SOURCE_EVIDENCE_PATH) {
-        // Write verbs refuse before any flag, session or source read.
         if (method !== "GET") return response(405, { allow: "GET" });
         if (!admission.evidence) return response(404);
         // Session-free by construction: only the runtime bearer admits, and
@@ -80,10 +76,7 @@ function greenFetch(admission: Admission = ALL_ENABLED) {
   );
 }
 
-// 3 guest legs + member login + 3 member legs + moderator login +
-// 3 moderator legs + cross-origin control + method control.
 const EXPECTED_SENDS = 13;
-// 6 preview + 6 redispatch + 3 source-evidence + 2 controls + 1 agreement.
 const EXPECTED_CHECKS = 18;
 
 describe("queue auth-wall probe tool (local fixtures)", () => {
@@ -132,7 +125,6 @@ describe("queue auth-wall probe tool (local fixtures)", () => {
     });
     expect(result.passed).toBe(EXPECTED_CHECKS);
     expect(send).toHaveBeenCalledTimes(EXPECTED_SENDS);
-    // Two QA logins presented the token in a header, never in a URL or body.
     const logins = send.mock.calls.filter(([url]) =>
       new URL(url as string).pathname.startsWith("/auth/qa/"),
     );
@@ -142,14 +134,11 @@ describe("queue auth-wall probe tool (local fixtures)", () => {
       expect(h[QA_HEADER]).toBe("fixture-qa-token");
     }
     expect(JSON.stringify(result)).not.toContain("fixture-qa-token");
-    // The probe sends sessions as Cookie headers but never logs them back.
     expect(JSON.stringify(result)).not.toContain("fixture-member-session");
     expect(JSON.stringify(result)).not.toContain("fixture-moderator-session");
-    // No login request carried a Cookie header: the seam authenticates by header.
     for (const [, init] of logins) {
       expect((init as { headers: Record<string, string> }).headers.Cookie).toBeUndefined();
     }
-    // The probe owns no evidence bearer and sends none.
     for (const [url, init] of send.mock.calls) {
       if (new URL(url as string).pathname !== SOURCE_EVIDENCE_PATH) continue;
       const h = (init as { headers: Record<string, string> }).headers;
@@ -268,7 +257,6 @@ describe("queue auth-wall probe tool (local fixtures)", () => {
     expect(result.failures.map((f: { label: string }) => f.label)).toContain(
       "guest GET preview location",
     );
-    // The provider-controlled target never escapes into the printed report.
     expect(JSON.stringify(result)).not.toContain("evil.example");
     expect(JSON.stringify(result)).not.toContain("provider-secret-9f27");
   });
@@ -313,7 +301,6 @@ describe("queue auth-wall probe tool (local fixtures)", () => {
     const posts = send.mock.calls.filter(
       ([, init]) => (init as { method?: string }).method === "POST",
     );
-    // 2 logins + guest/member/moderator redispatch + 2 controls.
     expect(posts).toHaveLength(7);
     const writes = posts.filter(([url]) =>
       [REDISPATCH_PATH, SOURCE_EVIDENCE_PATH].includes(new URL(url as string).pathname),
@@ -325,11 +312,8 @@ describe("queue auth-wall probe tool (local fixtures)", () => {
     const origins = writes.map(
       ([, init]) => (init as { headers: Record<string, string> }).headers.origin,
     );
-    // The single cross-origin control forges evil.example deliberately.
     expect(origins.filter((o) => o === STAGING_URL)).toHaveLength(4);
     expect(origins.filter((o) => o === "https://evil.example")).toHaveLength(1);
-    // Preview GETs assert their own explicit same-origin Origin; the
-    // session-free evidence GETs send none.
     for (const [url, init] of send.mock.calls) {
       const path = new URL(url as string).pathname;
       const h = (init as { headers: Record<string, string> }).headers;
@@ -367,8 +351,6 @@ function runCli(
   token = "fixture-qa-token",
   args: string[] = [],
 ) {
-  // Preload replaces fetch before the real CLI entry runs. Child environment
-  // contains only a synthetic token; every request is offline, even on failure.
   const preload = `
     const mode = ${JSON.stringify(mode)};
     let sends = 0;
@@ -467,8 +449,6 @@ describe.each([false, true])("queue disposal is inert (wall broken: %s)", (broke
     expect(expected.failed).toBe(broken ? 1 : 0);
     send.mockClear();
     let cancellations = 0;
-    // Plain function, not vi.fn: mock promise tracking would hide a missing
-    // rejection handler by attaching its own handler to the cancel promise.
     const cancel = () => {
       cancellations += 1;
       const error = new Error("dispose failed fixture-qa-token provider-private-text");
@@ -509,7 +489,6 @@ describe.each([false, true])("queue disposal is inert (wall broken: %s)", (broke
       expect(result).toEqual(expected);
       expect(send).toHaveBeenCalledTimes(EXPECTED_SENDS);
       expect(cancellations).toBe(mode === "null-body" ? 0 : EXPECTED_SENDS);
-      // Flush late rejects as well as immediate rejects before removing the listener.
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
       expect(unhandled).toEqual([]);

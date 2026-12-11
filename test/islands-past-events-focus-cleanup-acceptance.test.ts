@@ -299,8 +299,6 @@ describe("Archive focus-cleanup acceptance", () => {
     const snapshot = b.snapshot();
     b.fireTimers();
     await b.settle();
-    // Discriminating: obsolete tracking is released immediately, not when the
-    // abort-ignoring fetch finally settles.
     expect(b.focusListeners.size).toBe(0);
     expect(b.requests[0]!.signal.aborted).toBe(true);
     expect(b.snapshot()).toEqual(snapshot);
@@ -349,7 +347,6 @@ describe("Archive focus-cleanup acceptance", () => {
     b.turn();
     expect(b.focusListeners.size).toBe(1);
     b.turn();
-    // Discriminating: the old read's listener is gone before either settles.
     expect(b.focusListeners.size).toBe(1);
     expect(b.requests[0]!.signal.aborted).toBe(true);
     expect(b.timers).toHaveLength(1);
@@ -379,7 +376,6 @@ describe("Archive focus-cleanup acceptance", () => {
     expect(b.focusListeners.size).toBe(0);
     expect(b.snapshot()).toEqual(firstSnapshot);
     b.turn();
-    // Only the second read owns a listener; the first never leaked.
     expect(b.focusListeners.size).toBe(1);
     const secondSnapshot = b.snapshot();
     b.fireTimers();
@@ -403,7 +399,6 @@ describe("Archive focus-cleanup acceptance", () => {
     b.turn();
     b.turn();
     b.turn();
-    // Discriminating: two obsolete listeners are gone, one current remains.
     expect(b.focusListeners.size).toBe(1);
     expect(b.requests[0]!.signal.aborted).toBe(true);
     expect(b.requests[1]!.signal.aborted).toBe(true);
@@ -433,14 +428,12 @@ describe("Archive focus-cleanup acceptance", () => {
     const snapshot = b.snapshot();
     b.finish(0);
     await b.settle();
-    // The stale read settled late: new tracking, busy and deadline survive.
     expect(b.focusListeners.size).toBe(1);
     expect(b.snapshot()).toEqual(snapshot);
     expect(b.operations).toEqual([]);
     expect(b.live.root.attributes.get("aria-busy")).toBe("true");
     expect(b.live.feedback.textContent).toBe("Loading past events…");
     expect(b.timers).toHaveLength(1);
-    // New focus ownership still works after the obsolete settlement.
     b.outside.focus();
     b.finish(1);
     await b.settle();

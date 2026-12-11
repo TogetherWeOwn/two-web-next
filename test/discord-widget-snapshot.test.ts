@@ -78,7 +78,6 @@ describe("parseDiscordWidgetJson", () => {
       { username: "rick", status: "online" },
       { username: "maria", status: "idle" },
     ]);
-    // Anonymized: no ids, discriminators or avatars survive parsing.
     expect(JSON.stringify(snapshot)).not.toContain("opaque-1");
     expect(JSON.stringify(snapshot)).not.toContain("discriminator");
     expect(JSON.stringify(snapshot)).not.toContain("avatar_url");
@@ -174,7 +173,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     expect(second.html).not.toContain("opaque-1");
     expect(second.html).not.toContain("bot-token");
     expect(second.html).not.toContain("client-secret");
-    // Privacy: the public page renders aggregates only, never member names.
     expect(second.html).not.toContain('data-testid="join-widget-members"');
     expect(second.html).not.toContain("rick");
     expect(second.html).not.toContain("maria");
@@ -215,7 +213,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     expect(warm.html).toContain('data-testid="join-widget-presence"');
     expect(warm.html).toContain("stage-night");
 
-    // Rate-limited at the next verdict window: the presence block stays.
     status = 429;
     h.advance(59_999);
     expect((await h.join()).html).toContain("In Together We Own now");
@@ -230,7 +227,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     expect(limited.html).toContain("In Together We Own as of the last update");
     expect(limited.html).not.toContain("In Together We Own now");
 
-    // Further rate limits must not extend the lifetime of old presence data.
     h.advance(60_000);
     const repeated = await h.join();
     expect(repeated.cacheControl).toBe("no-store");
@@ -271,7 +267,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     const warm = await h.join();
     expect(warm.html).toContain('data-testid="join-widget-presence"');
 
-    // Same isolate, different configured guild: no presence block renders.
     const other = await h.join({ ...env, DISCORD_GUILD_ID: "999999999999999999" });
     expect(other.status).toBe(200);
     expect(other.html).not.toContain('data-testid="join-widget-presence"');
@@ -285,7 +280,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     }));
     const snapshot = parseDiscordWidgetJson(GUILD, widgetPayload({ channels }));
     expect(snapshot?.channels).toHaveLength(100);
-    // Rendered list matches the parser cap.
     const h = harness(async () => Response.json(widgetPayload({ channels })));
     await Promise.all((await h.join()).pending);
     const warm = await h.join();

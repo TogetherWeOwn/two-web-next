@@ -21,7 +21,6 @@ function mdError(body: string, status: 403 | 404 | 410 | 500 | 503): Response {
   return new Response(body, { status, headers });
 }
 
-/** Query and serializer faults use the route's Markdown envelope. */
 async function mdRead<T>(
   request: Request,
   route: string,
@@ -50,7 +49,6 @@ const toMdEvent = (e: {
   status: string;
   goingCount?: number | null;
   goingOccupancy?: number | null;
-  /** Carried through to MdEvent; the detail builder renders the section. */
   accessibilityNotes?: string | null;
   organizer_name?: string | null;
   join_url?: string | null;
@@ -58,11 +56,7 @@ const toMdEvent = (e: {
 }): MdEvent => ({
   ...e,
   goingCount: e.goingCount ?? null,
-  // Feed rows carry no counts, so the full signal stays off there; the
-  // detail row carries both aggregates from withGoing.
   goingOccupancy: e.goingOccupancy ?? null,
-  // The collection filters in SQL and the detail handler refuses drafts
-  // and renders cancellations separately.
   status: e.status as MdEvent["status"],
 });
 
@@ -106,7 +100,6 @@ async function detail(request: Request, env: Env, requestId: string | undefined,
     : markdownOk(request, env.APP_URL, built, FEED_MD_CACHE, robots);
 }
 
-// Both owners charge the shared budget before looking at the key or validator.
 export async function readEventMarkdown(
   request: Request,
   env: Env,

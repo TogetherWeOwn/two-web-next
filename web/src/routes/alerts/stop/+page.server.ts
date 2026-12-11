@@ -30,7 +30,6 @@ async function emailFor(fields: URLSearchParams) {
 }
 
 export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
-  // An HTML form response runs the load again after the action.
   if (request.method !== "POST") setHeaders(privateHeaders);
   const email = await emailFor(url.searchParams);
   if (email) return { valid: true, token: email.token, purpose: email.purpose };

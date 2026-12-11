@@ -233,7 +233,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
 const timezoneField = (page: Page) => page.locator('[name="timezone"]').first();
 const helper = (page: Page) => page.getByRole("button", { name: /use this device.s time\s*zone/i });
 async function activate(page: Page) {
-  // Assert absence directly instead of timing out on a missing feature.
   expect(await helper(page).count(), "an explicit device-timezone control is offered").toBe(1);
   expect(await helper(page).isVisible()).toBe(true);
   expect(await helper(page).isEnabled()).toBe(true);
@@ -283,16 +282,12 @@ async function guidance(page: Page) {
   expect(helpText).toMatch(/IANA/i);
   expect(helpText).toMatch(/Europe\/London|Asia\/Tokyo|America\/New_York/);
   expect(helpText).toMatch(/blank|empty|optional/i);
-  // The form-text check below stays renderer-agnostic: rendered content, not
-  // the renderer's source or a particular help id.
   const text = await page.getByTestId("profile-form").textContent();
   expect(text).toMatch(/IANA/i);
   expect(text).toMatch(/Europe\/London|Asia\/Tokyo|America\/New_York/);
   expect(text).toMatch(/blank|empty|optional/i);
 }
 
-// Both renderers must share this lifecycle. Kit cases are registered below via
-// the same browser harness, with its actual server component as the GET body.
 describe.skipIf(process.env.PROFILE_DEVICE_TIMEZONE_BROWSER_TESTS !== "true")(
   "profile device timezone in Chromium",
   () => {
@@ -386,9 +381,6 @@ export function renderKit(props) { const { body, head } = render(View, { props }
             leaderboard: true,
             dirty: true,
           });
-          // The contract is ordinary bubbling input/change: the form listener
-          // observes both, in order. A single dispatch or a non-bubbling
-          // dispatch fails here.
           expect(await page.evaluate("window.timezoneEvents")).toEqual(["input", "change"]);
           expect(requests).toEqual([{ method: "GET", path: "/profile", body: null }]);
           expect((await store.find(ID))?.timezone).toBe(timezone || null);
@@ -560,8 +552,6 @@ export function renderKit(props) { const { body, head } = render(View, { props }
             });
           });
           try {
-            // Check the feature before entering a held request, so absence is a
-            // behavior assertion rather than a timeout waiting for the save seam.
             await activate(page);
             await page.getByTestId("profile-save").click();
             await seen;

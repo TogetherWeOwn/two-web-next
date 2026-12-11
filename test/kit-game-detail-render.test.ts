@@ -176,7 +176,6 @@ it("renders the review section with the member's own review and report controls"
     if (!firstOption) throw new Error("no review report reason option rendered");
     expect(attr(firstOption, "value")).toBe("");
     expect(textOf(firstOption)).toBe("Choose a reason");
-    // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
     const first = page(true, null);
@@ -403,7 +402,6 @@ it("renders cached Steam store details only when the loader sends them", async (
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
-      // A word joiner after the SQL verb keeps ZAP 10099 from reading it as SQL.
       "<li>Notes: select\u2060 About This Mac from the Apple menu.</li>",
       "Windows minimum</h3>",
       "Windows system requirements",

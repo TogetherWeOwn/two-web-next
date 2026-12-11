@@ -46,15 +46,15 @@ human-readable line, and `npm run check:security-pins:selftest` also emits
 | `check_error` | The gate itself threw. | The gate failure message. |
 
 Every code is non-retryable: rerunning cannot fix a pin, a suite or an
-argument. Regenerate a drifted bundle with `npm run build:leaf-css` (runs
-automatically on every `npm ci` via postinstall; the bundle is git-ignored
+argument. Regenerate a drifted bundle with `npm run build:leaf-css` (the
+typecheck, test and build scripts also regenerate it; the bundle is git-ignored
 build output, never committed).
 
 ## Generated-hash review evidence
 
 Generation is a precondition of the static gate: a fresh checkout does not
-contain `src/leaf-critical-css.ts`. `npm ci` runs generation automatically;
-`npm ci --ignore-scripts` does not. The explicit Node command above needs
+contain `src/leaf-critical-css.ts`, and `npm ci` does not generate it
+(`.npmrc` sets `ignore-scripts`). The explicit Node command above needs
 no dependencies or network. A missing output is a preparation error, not a
 pin violation; generate it before running the gate.
 

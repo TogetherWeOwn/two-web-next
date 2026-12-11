@@ -47,12 +47,6 @@ function writeReturn(c: Ctx): string {
   return fallback;
 }
 
-/**
- * Admin POSTs bounce to the GET form page, never the write URL. Action-only
- * endpoints (publish/cancel/RSVP pause/delete) have no GET form, so they fall back to
- * the page holding their buttons; anything unrecognized falls back to the
- * dashboard. Every candidate re-passes safeNext at the use site.
- */
 function adminWriteReturn(path: string): string | null {
   if (path !== "/admin" && !path.startsWith("/admin/")) return null;
   const rest = path.slice("/admin".length);
@@ -97,7 +91,6 @@ export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Resp
 
 export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
 
-/** Explicit recovery: carries only a safe GET destination, never a submitted body. */
 export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryModel | Response> {
   const publicRefusal = await publicReadGuard(c);
   if (publicRefusal) return publicRefusal;
@@ -136,7 +129,6 @@ export async function recoveryLanding(c: Ctx): Promise<Response> {
   );
 }
 
-/** Every terminal callback clears the pending notice, including denial/failure. */
 export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {
   const { next, cookie } = await takeExpiredWrite(c.req.raw, c.env.SESSION_SECRET);
   c.header("set-cookie", cookie, { append: true });
@@ -171,7 +163,6 @@ export function expiredWriteCookie(
   );
 }
 
-/** Consume only an actual visible document, after all inner access/audit guards. */
 export async function withExpiredWriteBanner(
   request: Request,
   path: string,
@@ -211,7 +202,6 @@ export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
   await next();
   const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env, c.res);
   if (res === c.res) return;
-  // Clear first: assigning over a set response re-merges the old headers.
   c.res = undefined;
   c.res = res;
 }

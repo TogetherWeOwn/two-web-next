@@ -1,6 +1,3 @@
-// Reusable returned-response protector for the Kit Worker facade.
-// Original design and implementation credit: Rick7C2, draft #2092 at
-// eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3 (src/kit-worker-response.ts).
 import {
   isKitFallbackDocument,
   robotsTagFor,

@@ -78,8 +78,6 @@ export async function runErrorRateGate(config, deps = {}) {
     log(
       "::warning::error-rate observation budget expired; evidence is insufficient, not a rate pass",
     );
-    // Only a parsed low sample has the existing procedural exception. Missing
-    // queries/identity or a late response must not gain it by exhausting time.
     return {
       code: lastVerdict === "insufficient" ? 0 : 1,
       attempts,
@@ -91,17 +89,12 @@ export async function runErrorRateGate(config, deps = {}) {
   };
 
   if (config.fixturePayload !== undefined) {
-    // A fixture verdict must never be mistaken for a live one: composite
-    // steps inherit the caller's job env, so ERROR_RATE_FIXTURE could be
-    // set without any action input naming it.
     log(
       "::warning::error-rate gate is judging a rehearsal fixture " +
         "(ERROR_RATE_FIXTURE), not live Cloudflare analytics",
     );
   }
 
-  // Smoke stamps one second beyond its finish to exclude its final inclusive
-  // analytics bucket. Wait only for that boundary, not a blind aggregation soak.
   if (config.windowStartIso !== undefined && config.windowStartIso !== "") {
     const boundaryMs = parseWindowStartIso(config.windowStartIso) + 1;
     let waitMs = boundaryMs - now().getTime();
@@ -109,7 +102,6 @@ export async function runErrorRateGate(config, deps = {}) {
       const remainingMs = deadlineMs - monotonicNow();
       if (waitMs >= remainingMs) return expired(0);
       await sleep(waitMs / 1000);
-      // Timers may resume early; opening the window must not spend an attempt.
       waitMs = boundaryMs - now().getTime();
     }
   }
@@ -214,9 +206,6 @@ export function configFromEnv(env) {
   const accountId = env.CLOUDFLARE_ACCOUNT_ID ?? "";
   const scriptName = env.WORKER_NAME ?? "";
   const versionId = env.NEW_VERSION ?? "";
-  // Fail fast on static misconfiguration: this runs before the soak, so a
-  // typo (threshold 5 for 5 percent, an empty id) surfaces in seconds
-  // instead of after the soak and retry sleeps.
   assertErrorRateIdentifiers({ accountId, scriptName, versionId });
   const windowStartIso = env.ERROR_RATE_WINDOW_START || undefined;
   if (windowStartIso !== undefined) {
@@ -242,10 +231,6 @@ export function configFromEnv(env) {
   };
 }
 
-// Node realpath-resolves the main module for import.meta.url but leaves
-// argv[1] as given, so compare realpaths: the naive URL comparison no-ops
-// (a silent pass for a safety gate) when the action path has a symlinked
-// component, as on self-hosted runners with a symlinked _work directory.
 function isMainModule() {
   if (!process.argv[1]) return false;
   try {

@@ -135,7 +135,6 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
     assert.deepEqual(await eventRows(), [], "refused forms leave no event rows");
     assert.deepEqual(await auditRows(), [], "refused forms leave no audit rows");
 
-    // Create commits a local draft and its audit. The loopback workers have no sync queue binding.
     const keys = [];
     const successCases = [
       [form, "valid unpadded form"],
@@ -196,7 +195,6 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
     );
   } finally {
     try {
-      // The disposable database teardown removes the append-only audit rows.
       await sql`delete from events where created_by in ${sql(actors)}`;
       await sql`delete from web_sessions where token_hash in ${sql([moderator.hash, member.hash])}`;
       await sql`delete from web_throttle_hits where bucket = ${`event-write:${fixtureIp}`}`;

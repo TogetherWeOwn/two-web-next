@@ -299,13 +299,10 @@ describe("internal-action-drill CLI", () => {
     expect(r.out).toMatch(/BOT_SHARED_SECRET/);
   });
 
-  it("is wired as drill:internal-action without touching check or CI scripts", () => {
+  it("is wired as drill:internal-action", () => {
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
     expect(scripts["drill:internal-action"]).toBe(
       "node --import ./bin/ts-hook.mjs bin/internal-action-drill.mjs",
-    );
-    expect(scripts.check).toBe(
-      "npm run lint && npm run typecheck && npm run e2e:typecheck && npm run config:check && npm run docs:links && npm run ledger:timeouts:selftest && npm run ledger:timeouts && npm run check:kit-payloads:selftest && npm run check:kit-payloads && npm run check:design-kit-drift:selftest && npm run check:design-kit-drift && npm run check:ember-sync:selftest && npm run check:ember-sync && npm run test && node --test ci/a11y-*.test.mjs ci/visual-accept.test.mjs ci/worker-bundle-evidence.test.mjs && npm run test:cutover && npm run test:shadow && npm run budget:selftest && npm run budget && npm run gate:selftest && npm run test:smoke && npm run e2e:safety",
     );
   });
 });

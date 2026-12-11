@@ -75,7 +75,6 @@ const BOUNDARY_CASES: BoundaryCase[] = [
   return { label, search, archive: { page: 2, q }, bytes, keepsArchive: bytes <= 512 };
 });
 
-/** The destination each case must emit, spelled out rather than re-derived. */
 function expectedDestination(item: BoundaryCase): string {
   if (!item.keepsArchive) return attendeePageHref(KEY, 2);
   const params = new URLSearchParams("attendees=2");
@@ -186,7 +185,6 @@ function honoFixture() {
   };
 }
 
-/** The roster shell's own markup, from its testid to the section close. */
 function rosterSection(html: string, testid: string): string {
   const start = html.indexOf(`data-testid="${testid}"`);
   expect(start, `roster section ${testid}`).toBeGreaterThanOrEqual(0);
@@ -194,10 +192,6 @@ function rosterSection(html: string, testid: string): string {
   return html.slice(start, end === -1 ? undefined : end);
 }
 
-/**
- * Decode the served link, assert the production auth guard admits it as-is,
- * and return the raw destination the visitor will land on after sign-in.
- */
 function admittedDestination(html: string, testid: string, joinPath: string): string {
   const section = rosterSection(html, testid);
   const match = /href="([^"]+)"/.exec(section);
@@ -325,15 +319,9 @@ export function renderDetail(model) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The cutoff contract, exercised on the real builder
-// ---------------------------------------------------------------------------
-
 describe("auth return boundary byte table", () => {
   it("keeps the fixture on 511 / 512 / 513 UTF-8 bytes", () => {
     expect(BOUNDARY_CASES.map((c) => c.bytes)).toEqual([511, 512, 513]);
-    // Every case is a valid archive search, so none of them is dropped for
-    // an unrelated reason before the byte cutoff is consulted.
     for (const item of BOUNDARY_CASES) expect(archiveContext(item.search)).toEqual(item.archive);
   });
 
@@ -341,8 +329,6 @@ describe("auth return boundary byte table", () => {
     for (const item of BOUNDARY_CASES) {
       const emitted = authReturnHref(KEY, item.archive, 2, MAX_RETURN_DESTINATION_BYTES);
       expect(emitted, item.label).toBe(expectedDestination(item));
-      // The untrimmed candidate is the fixture's advertised size; only the
-      // over-cap case (513) is allowed to emit something shorter.
       const candidate = archiveEventHref(KEY, item.archive, 2);
       expect(new TextEncoder().encode(candidate).byteLength, item.label).toBe(item.bytes);
       const emittedBytes = new TextEncoder().encode(emitted).byteLength;
@@ -389,10 +375,6 @@ describe.each([
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit twin, through the real resolver and compiled presentation
-// ---------------------------------------------------------------------------
-
 describe.each([
   { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
@@ -411,10 +393,6 @@ describe.each([
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Wire-through: the load model hands the same bounded value to the view
-// ---------------------------------------------------------------------------
 
 describe("Kit load model carries the bounded return", () => {
   it.each(BOUNDARY_CASES)("$label", async (item) => {

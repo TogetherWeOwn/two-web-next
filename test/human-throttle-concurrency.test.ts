@@ -76,7 +76,6 @@ describe.skipIf(!raw)("human throttle real-transaction admission", () => {
       const ready = deferred();
       const release = deferred();
       const holder = client.begin(async (tx) => {
-        // Counts can run, but no admission INSERT can finish before release.
         await tx`LOCK TABLE web_throttle_hits IN SHARE MODE`;
         ready.resolve();
         await release.promise;

@@ -188,7 +188,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Never leave a gated sweep dangling into the next test.
   state.releaseLockSweep?.();
   for (const spy of spies) spy.mockRestore();
   __resetReleaseForTests();
@@ -215,8 +214,6 @@ describe("scheduled prune drain settlement before pool cleanup (acceptance)", ()
       await vi.waitFor(() => {
         expect(state.order).toContain("lock:start");
       });
-      // join_attempts has already failed inside the flight. A fail-fast pass
-      // would have rejected and closed the dispatch pool under the sweep.
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(settled, "handler settled while the lock sweep was in flight").toBe(false);
       expect(

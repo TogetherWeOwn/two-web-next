@@ -50,8 +50,6 @@ export function registerMemberLeaderboardRoutes(
     if (!activity.ok) return refused(activity.message);
     const db = await dbFor(c);
     const ranked = await loadMemberRanking(db, window, activity.game, scope.scope, viewer.id);
-    // The relative read already returns its SQL-numbered window (BoardRow):
-    // only the overall ranking still needs numbering from the full list.
     const rows =
       scope.scope === "relative"
         ? (ranked as BoardRow[])
@@ -95,8 +93,6 @@ export function registerMemberLeaderboardRoutes(
       next,
       databaseUnavailable,
     );
-    // After the boundary, outside its capture: the log insert is not a member
-    // read and must neither run inside the capture nor be refused by it.
     const view = c.get("boardView");
     if (!view || c.res.status !== 200) return;
     const { db, ...entry } = view;

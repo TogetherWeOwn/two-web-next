@@ -27,7 +27,6 @@ const fail = (message) => {
   failed = true;
 };
 
-// Exceptions must parse even when none apply: a malformed table is a failure.
 parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
 
 if (!(await signedCookieVectorsCurrent())) {

@@ -53,13 +53,8 @@ const timestamp = Date.parse("2026-10-01T00:00:00Z");
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
 const uptime = "https://next.togetherweown.com/up";
 const upEnv = { OPS_ALERT_WEBHOOK_URL: secret, UPTIME_URL: uptime };
-// The existing budgets, restated as literals so a change to either is
-// visible as a behavior change here rather than silently following
-// the production constant.
 const ATTEMPT_BUDGET_MS = 10_000;
 const RETRY_DELAY_MS = 10_000;
-// Baked into every late failure: if a late error (or anything it
-// names) ever reaches a receipt or a page, this marker surfaces it.
 const lateSecret = `late transport failed for ${secret} body=never-send`;
 
 type Probe = {
@@ -123,8 +118,6 @@ function fixture(
   const lastSynthetic = new Map<string, Behavior>();
 
   const makeResponse = (record: GetRecord, probe: Probe): Response => {
-    // Plain function on purpose: no test-framework tracking may handle
-    // a cleanup promise for production.
     const cancel = (): Promise<void> => {
       record.cancelCalls += 1;
       return Promise.resolve();
@@ -142,9 +135,6 @@ function fixture(
     } as unknown as Response;
   };
 
-  // Plain send (see header): returns the raw promise each behavior
-  // dictates. A "stall" promise never settles on its own and never
-  // reads init.signal, so cooperative abort cannot release it.
   const send = (target: string, init?: RequestInit): Promise<Response> => {
     if (init?.method === "POST") {
       posts.push({ target, body: init.body });
@@ -180,8 +170,6 @@ function fixture(
     },
     mute: new DeliveryMute(() => now),
     now: () => now,
-    // Route every production wait through the (fake) timer queue so
-    // advancing fake time controls deadlines and retry delays alike.
     sleep: (ms: number) => {
       sleeps.push(ms);
       return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -198,10 +186,8 @@ function fixture(
     event,
     advance: (ms: number) => {
       now += ms;
-      event.scheduledTime += ms; // The next cron slot is later by the same step.
+      event.scheduledTime += ms;
     },
-    // Settle a stalled attempt late, with a response whose body cleanup
-    // is counted on the same record as the attempt that produced it.
     resolveStalled: (record: GetRecord, probe: Probe) => {
       record.stalled?.resolve(makeResponse(record, probe));
     },
@@ -237,17 +223,11 @@ const flushMicrotasks = async (rounds = 20) => {
   for (let i = 0; i < rounds; i += 1) await new Promise((r) => setImmediate(r));
 };
 
-// Move fake time, then let real microtask/async work drain without
-// moving the clocks again.
 async function advance(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
   await flushMicrotasks(5);
 }
 
-// Drive one scheduled run to settlement in 1 s fake-time steps. A run
-// still pending after a generous fake budget (several full attempt +
-// retry + delivery cycles) is stalled, not slow: fail with that
-// evidence instead of hanging on the test timeout.
 async function runScheduled(fx: Fx): Promise<void> {
   const run = fx.worker.scheduled(fx.event as never, upEnv);
   const state = tracked(run);
@@ -259,7 +239,6 @@ async function runScheduled(fx: Fx): Promise<void> {
   await run;
 }
 
-// Three failing one-minute runs: health red for 121 s, past the >2 min gate.
 async function runDownPastGate(fx: Fx) {
   await runScheduled(fx);
   fx.advance(60_000);
@@ -301,7 +280,7 @@ describe("acceptance: GET header waits — positive controls (pass before and af
 
   it("synthetics keep their five-minute cadence: a healthy off-boundary run probes only /up", async () => {
     const fx = fixture();
-    fx.advance(60_000); // Minute 1: not a synthetic boundary.
+    fx.advance(60_000);
     await runScheduled(fx);
     expect(getPaths(fx)).toEqual(["/up"]);
     expect(fx.sleeps).toEqual([]);
@@ -312,7 +291,7 @@ describe("acceptance: GET header waits — positive controls (pass before and af
   it("a genuine /up failure retries at 10 s and pages its real status once past the health window", async () => {
     const fx = fixture([respond({ status: 503 })]);
     await runDownPastGate(fx);
-    expect(getsFor(fx, "/up")).toHaveLength(6); // Two attempts per run, three runs.
+    expect(getsFor(fx, "/up")).toHaveLength(6);
     expect(fx.sleeps).toEqual([RETRY_DELAY_MS, RETRY_DELAY_MS, RETRY_DELAY_MS]);
     expect(pageContents(fx)).toEqual([
       { event: "uptime.down", status: 503, down_seconds: 121, timestamp: expect.any(String) },
@@ -378,25 +357,19 @@ describe("acceptance: stalled /up header waits settle within the attempt budget"
     const state = tracked(run);
     await flushMicrotasks(5);
     expect(getPaths(fx)).toEqual(["/up"]);
-    // The cooperative signal is still supplied on the stalled attempt.
     expect(fx.gets[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(state.settled).toBe(false);
 
-    // Just inside the budget the attempt must still be waiting: the
-    // deadline is the existing 10 s, not a shorter invented one.
     await advance(ATTEMPT_BUDGET_MS - 1);
     expect(getPaths(fx)).toEqual(["/up"]);
     expect(fx.sleeps).toEqual([]);
     expect(state.settled).toBe(false);
 
-    // At the budget the attempt expires and the existing retry delay starts.
     await advance(1);
     expect(fx.sleeps).toEqual([RETRY_DELAY_MS]);
     expect(getPaths(fx)).toEqual(["/up"]);
     expect(state.settled).toBe(false);
 
-    // After the delay the second attempt is actually sent, stalls the
-    // same way, and expires on its own 10 s budget.
     await advance(RETRY_DELAY_MS);
     expect(getPaths(fx)).toEqual(["/up", "/up"]);
     expect(fx.gets[1]?.signal).toBeInstanceOf(AbortSignal);
@@ -405,8 +378,6 @@ describe("acceptance: stalled /up header waits settle within the attempt budget"
     await advance(ATTEMPT_BUDGET_MS);
     expect(state.settled).toBe(true);
     await run;
-    // Health was observed (first red run: no page yet) and the
-    // boundary synthetics queued behind /up still ran.
     expect(getPaths(fx)).toEqual(["/up", "/up", "/", "/events", "/join", "/login"]);
     expect(fx.posts).toHaveLength(0);
     expect(fx.sinkLines).toEqual([]);
@@ -420,7 +391,6 @@ describe("acceptance: stalled /up header waits settle within the attempt budget"
     expect(fx.sleeps).toEqual([RETRY_DELAY_MS]);
     expect(fx.posts).toHaveLength(0);
     expect(fx.sinkLines).toEqual([]);
-    // Health stayed healthy: later healthy runs never earn a page.
     fx.advance(183_000);
     await runScheduled(fx);
     expect(fx.posts).toHaveLength(0);
@@ -430,7 +400,7 @@ describe("acceptance: stalled /up header waits settle within the attempt budget"
   it("stalled /up header waits across the health window page uptime.down once with status 0", async () => {
     const fx = fixture([stall]);
     await runDownPastGate(fx);
-    expect(getsFor(fx, "/up")).toHaveLength(6); // Existing two attempts per run, three runs.
+    expect(getsFor(fx, "/up")).toHaveLength(6);
     expect(fx.sleeps).toEqual([RETRY_DELAY_MS, RETRY_DELAY_MS, RETRY_DELAY_MS]);
     expect(pageContents(fx)).toEqual([
       { event: "uptime.down", status: 0, down_seconds: 121, timestamp: expect.any(String) },
@@ -538,18 +508,15 @@ describe("acceptance: late settlements cannot change a settled verdict", () => {
     expect(
       records.filter(({ operation }) => operation === "probe:/events").map((row) => row.result),
     ).toEqual(["timeout", "timeout"]);
-    // Both expired attempts finally answer healthy, after the verdict.
     for (const record of getsFor(fx, "/events")) {
       fx.resolveStalled(record, { status: 200, contentType: "text/html" });
     }
     await flushMicrotasks();
     await advance(60_000);
-    expect(fx.posts).toHaveLength(1); // No duplicate or corrective page.
+    expect(fx.posts).toHaveLength(1);
     expect(fx.sinkLines).toEqual(sinkBefore);
     expect(fx.spanLines).toEqual(spansBefore);
-    expect(getsFor(fx, "/events")).toHaveLength(2); // No extra probe was triggered.
-    // Each late response's body got best-effort cleanup without being
-    // awaited into the settled run.
+    expect(getsFor(fx, "/events")).toHaveLength(2);
     for (const record of getsFor(fx, "/events")) expect(record.cancelCalls).toBe(1);
   });
 
@@ -565,9 +532,7 @@ describe("acceptance: late settlements cannot change a settled verdict", () => {
     const stalled = getsFor(fx, "/up")[0]!;
     fx.resolveStalled(stalled, { status: 503 });
     await flushMicrotasks();
-    expect(stalled.cancelCalls).toBe(1); // Inert cleanup of the late body.
-    // Well past the health window, the late 503 must never have been
-    // observed: subsequent healthy runs stay silent.
+    expect(stalled.cancelCalls).toBe(1);
     fx.advance(183_000);
     await runScheduled(fx);
     expect(fx.posts).toHaveLength(0);

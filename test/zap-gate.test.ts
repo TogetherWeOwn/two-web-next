@@ -187,7 +187,6 @@ describe("ci/zap-gate.mjs", () => {
     const r = summarize(report([scoped]), budget);
     expect(r.alerts).toHaveLength(1);
     expect(r.alerts[0].count).toBe(1);
-    // The surviving Worker-served hit still counts against the Low budget.
     expect(summarize(report([scoped]), { ...budget, maxLow: 0 }).failures).toHaveLength(1);
   });
 
@@ -413,8 +412,6 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
   });
 });
 
-// ZAP 10099's SQL patterns (zaproxy/zap-extensions SourceCodeDisclosureScanRule,
-// main@19d36261), matched against the raw response body like ZAP does.
 const ZAP_SQL_PATTERNS = [
   /select\s+[a-z0-9., "'()*]+\s+from\s+[a-z0-9._, ]+/is,
   /select\s+@@[a-z]+/i,
@@ -459,7 +456,6 @@ describe("checked-in budget: SQL-like prose in game summaries and Steam store li
     // Steam macOS requirements (Rise of the Tomb Raider), shown in the store details.
     "Additional Notes: To check your Mac model, select About This Mac from the Apple menu on your menu bar.",
   ];
-  // ZAP raises at most one 10099 instance per response, with its first match.
   const scan = (body: string) => {
     const evidence = zapSqlEvidence(body);
     return report(

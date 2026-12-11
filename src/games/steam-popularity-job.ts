@@ -139,7 +139,6 @@ async function pollApps<T extends number | { total: number; positive: number }>(
       progress.stop = "run_window";
       break;
     }
-    // Stop reserved calls under another job's block; a failed read counts as blocked.
     const blocked = await steamBlockedSeconds(sql).catch(() => {
       progress.stop = "block_check_failed";
       return 1;

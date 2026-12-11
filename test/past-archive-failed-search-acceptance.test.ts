@@ -53,14 +53,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Miss-block pin the build adds to both twins (see header contract). */
 const PAST_SEARCH_MISS_TESTID = "past-events-search-miss";
 const MISS_QUERY = "no such meeting";
 
 const searchPath = (q: string, page = 1) =>
   `/events/past?${new URLSearchParams({ q, page: String(page) })}`;
 
-/** Extract the miss block by testid; null when the build has not added it yet. */
 function missBlock(html: string): string | null {
   const match = new RegExp(
     `<([a-zA-Z][a-zA-Z0-9]*)[^>]*data-testid="${PAST_SEARCH_MISS_TESTID}"[^>]*>([\\s\\S]*?)</\\1>`,

@@ -34,7 +34,6 @@ export function isWebmcpPilotPath(path: string): boolean {
   );
 }
 
-/** Post-processing injector with the same document gate as the freeze banner. */
 export async function webmcpPilot(c: Ctx, next: Next): Promise<void> {
   await next();
   if (

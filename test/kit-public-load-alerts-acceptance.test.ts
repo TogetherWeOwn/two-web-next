@@ -1,17 +1,3 @@
-// Acceptance: a code bug (plain TypeError) inside a Kit public/member load
-// must never look like a downstream outage. The load path either emits an
-// `error.alert` diagnostic (critical JSON on console.error, class only) or
-// answers a non-503 5xx — it must not silently become a branded 503, and an
-// unbranded raw throw with no diagnostic does not count either.
-//
-// Preservation in the same run: genuine downstream outages still answer a
-// branded 503 with `private, no-store`, branded 400s still answer 400 before
-// any read, and the existing member-read audit failure already emits
-// `error.alert` (negative control proving the diagnostic pipeline works).
-//
-// Fail-first on the pre-fix code: the three "not silent" tests and the
-// members-board outage-branding test are red; the rest are already green and
-// must stay green. Test files only — the paired build changes the load paths.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { emptyGrid } from "../src/hotzones/aggregates";
@@ -51,10 +37,6 @@ async function capture(promise: Promise<unknown>): Promise<Outcome> {
   }
 }
 
-// The core contract: the load failed loudly. Either at least one well-formed,
-// leak-free `error.alert` diagnostic was emitted, or the rejection carries a
-// 5xx status that is not the silent outage 503. A resolved load, a branded
-// 503 with no diagnostic, and a raw throw with no diagnostic all fail here.
 function expectNotSilent(outcome: Outcome) {
   expect(outcome.threw, "a throwing load read must not resolve as a successful board").toBe(true);
   const lines = alertLines();
@@ -125,7 +107,6 @@ describe("Kit public-load failures alert instead of silent 503s (acceptance)", (
       }),
     );
     expectNotSilent(outcome);
-    // A failed board must never be marked publicly cacheable.
     for (const call of setHeaders.mock.calls) {
       expect(call[0]["cache-control"] ?? "").not.toContain("public");
     }

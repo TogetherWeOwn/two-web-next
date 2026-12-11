@@ -147,7 +147,6 @@ function fixture(t, { before = {}, after = {}, report = {} } = {}) {
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "coverage-acceptance-"),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  // Copy the CLI's local module tree so extracting a helper does not break the harness.
   cpSync(join(repo, "ci"), join(root, "ci"), { recursive: true });
   writeFileSync(join(root, "boundary-guard.mjs"), guard);
   const put = (name, value) => {
@@ -334,8 +333,6 @@ test("A2.1 CONTROL: ordinary headers and mixed changes keep new-side numbers", (
   assert.deepEqual([...parseDiff(diff).get("src/ordinary.ts")], [3, 4]);
 });
 
-// A2.1: stripping +++/--- in a hunk loses increment statements and shifts the
-// replacement line after a removed decrement. Hand-calculated new-side IDs.
 for (const [name, body, expected] of [
   ["increment addition is not a file header", "@@ -0,0 +1 @@\n+++counter;", [1]],
   ["removed decrement consumes no new-side line", "@@ -1 +1 @@\n---counter;\n+work();", [1]],
@@ -446,8 +443,6 @@ test("A2.1/A2.4 CLI: multi-hunk/file IDs are stable, numerically sorted, and inc
   assert.equal(f.run(["--json"]).stdout, first.stdout, "identical reruns must be byte-identical");
 });
 
-// A2.2: every malformed fixture retains one valid covered statement, wherever
-// possible. Rejecting only wholly-bad reports would silently erase bad records.
 const invalidReports = [
   ["null report", () => null],
   ["array report", () => []],

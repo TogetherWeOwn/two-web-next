@@ -45,7 +45,6 @@ const eventShape: Record<EventField, z.ZodType> = {
   synced_to_discord: z.boolean(),
 };
 
-/** One published event: the get_event success shape and the list_events row. */
 export const publicApiEventOutputSchema = z.object(eventShape);
 
 const rankShape: Record<RankField, z.ZodType> = {
@@ -60,7 +59,6 @@ const communityShape: Record<CommunityField, z.ZodType> = {
   ranks: z.array(z.object(rankShape)),
 };
 
-/** Community snapshot: unknown collectors read as null, never 0. */
 export const communitySnapshotOutputSchema = z.object(communityShape);
 
 const joinShape: Record<JoinField, z.ZodType> = {
@@ -85,5 +83,4 @@ const collectionShape: Record<CollectionField, z.ZodType> = {
   meta: z.object(metaShape),
 };
 
-/** Published-only collection envelope: rows are never dropped, paging stable. */
 export const publicApiEventCollectionOutputSchema = z.object(collectionShape);

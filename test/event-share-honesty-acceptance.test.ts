@@ -18,8 +18,6 @@ function elements(html: string): Element[] {
 const attr = (node: Element, name: string) => node.attrs.find((a) => a.name === name)?.value;
 const GOOGLE_TARGET =
   "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Chess%20%22night%22%20%26%20friends%20%E2%99%9F&dates=20350110T200000Z%2F20350110T220000Z&details=Public%20description%3B%20not%20part%20of%20the%20native%20payload.&location=The%20lobby";
-// Served-script baseline for both views, including main's time-from-now
-// island; share honesty adds no script or island of its own to this list.
 const EXISTING_SCRIPTS = [
   "/islands/attendees-live.js",
   "/islands/copy-link.js",
@@ -33,7 +31,6 @@ const EXISTING_SCRIPTS = [
 for (const view of SHARE_VIEWS) {
   describe(`${view} event share honesty acceptance`, () => {
     it("provides the canonical URL in an enabled readonly field without relying on JavaScript", async () => {
-      // Catches replacing a manual-copy fallback with another navigation-only anchor.
       const { html, status } = await nativeShareFixture(view);
       expect(status).toBe(200);
       const fields = elements(html).filter(
@@ -51,7 +48,6 @@ for (const view of SHARE_VIEWS) {
     it.each(["published", "past"])(
       "renders %s manual-copy label and hint with a hidden Copy anchor",
       async (status) => {
-        // The one-click anchor is hidden in SSR and only the island reveals it.
         const { html } = await nativeShareFixture(view, { status });
         const nodes = elements(html);
         const field = nodes.find(
@@ -79,7 +75,6 @@ for (const view of SHARE_VIEWS) {
     it.each(["published", "past"])(
       "preserves %s calendar and copy destinations",
       async (status) => {
-        // Literal, independently encoded destinations catch origin/query leakage and URL drift.
         const fixture = await nativeShareFixture(view, { status });
         expect(fixture.status).toBe(200);
         const nodes = elements(fixture.html);
@@ -100,7 +95,6 @@ for (const view of SHARE_VIEWS) {
     );
 
     it("offers no calendar or share action on a moderator draft preview", async () => {
-      // Draft targets reject everyone but moderators, so no action may look shareable.
       const { html, status } = await nativeShareFixture(view, {
         status: "draft",
         viewer: "moderator",
@@ -120,7 +114,6 @@ for (const view of SHARE_VIEWS) {
       expect(inside.some((node) => attr(node, "data-testid") === "event-share-draft-note")).toBe(
         true,
       );
-      // Only the heading and the publication note; no status region either.
       expect(inside.some((node) => attr(node, "role") === "status")).toBe(false);
       expect(inside.filter((node) => !["section", "h2", "p"].includes(node.tagName))).toEqual([]);
       expect(html).not.toContain("data-copy-link=");
@@ -133,7 +126,6 @@ for (const view of SHARE_VIEWS) {
       { status: "draft", viewer: "moderator" as const },
       { status: "past", viewer: "guest" as const },
     ])("adds no script or island to the $viewer $status page", async (options) => {
-      // Catches solving an SSR affordance with another client bundle, inline handler, or hydration.
       const { html, status } = await nativeShareFixture(view, options);
       expect(status).toBe(200);
       const nodes = elements(html);

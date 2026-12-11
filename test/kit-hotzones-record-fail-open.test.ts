@@ -1,6 +1,3 @@
-// Fail-open board-view logging in the Kit hot-zone loads
-// (src/kit-hotzones.ts): a rejected record call never blocks or breaks the
-// board. Hermetic: injected stubs only, no database, no network.
 import { describe, expect, it, vi } from "vitest";
 import { loadHotzoneSignalData, loadHotzonesIndexData } from "../src/kit-hotzones";
 import { emptyGrid } from "../src/hotzones/aggregates";

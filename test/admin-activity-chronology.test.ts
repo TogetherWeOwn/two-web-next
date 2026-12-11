@@ -1,5 +1,3 @@
-// Admin activity-log chronology: UTC labels with exact machine instants, and
-// one unusable timestamp keeps its row visible instead of throwing.
 import { describe, expect, it } from "vitest";
 import { ActivityLogPage } from "../src/admin/pages/activity-log";
 import { parseActivityLogQuery } from "../src/admin/table-list";

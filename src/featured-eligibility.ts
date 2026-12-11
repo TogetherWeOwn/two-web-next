@@ -8,7 +8,6 @@ import { featuredStatus, type FeaturedStatus, type FeaturedWindow } from "./feat
 
 export type FeaturedEligibilityStatus = FeaturedStatus | "unavailable";
 
-/** Admin-only admission: NaN comparisons must not invent a positive verdict. */
 export function featuredEligibilityStatus(
   row: FeaturedWindow,
   now: Date = new Date(),
@@ -43,7 +42,6 @@ export function featuredEligibilityReasonFor(status: FeaturedEligibilityStatus):
   }
 }
 
-/** Mid-sentence fragments for an open saved window bound (lowercase by design). */
 export const FEATURED_OPEN_START_COPY = "no start time — the window has no lower bound";
 export const FEATURED_OPEN_END_COPY = "no end time — the slot does not expire";
 export const FEATURED_WINDOW_RULES_COPY =

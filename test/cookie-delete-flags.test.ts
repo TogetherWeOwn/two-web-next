@@ -49,9 +49,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
   });
 
   it("an admitted /auth/discord/callback denial clears flagged", async () => {
-    // Only admitted (terminal) callback hits clear: an unadmitted stray
-    // sets no cookies at all, so flag hygiene is exercised through a denial
-    // that presents the matching state.
     const storeEnv = { ...env, SESSION_STORE: createMemorySessionStore() } as unknown as Env;
     const start = await app.request("/auth/discord?next=%2Fevents", {}, storeEnv);
     expect(start.status).toBe(302);
@@ -115,8 +112,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
     expect(await denied.text()).toContain("Join cancelled");
     expect(flaggedDeletions(denied)).toEqual([]);
     assertAllFlagged(denied, "GET /join/callback denial");
-    // Non-vacuous: an actual deletion header per journey cookie, each
-    // mirroring the set attributes the scanner requires.
     for (const name of joinCookies) {
       const header = denied.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
       expect(header, `${name} deletion header`).toBeDefined();

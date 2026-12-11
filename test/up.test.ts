@@ -99,7 +99,6 @@ describe("web migration journal comparison", () => {
     const baseline = index("1033") + 1;
     const transition = index("1037") + 1;
     const deferred = index("1038");
-    // Readiness excludes the two grandfathered 0000/0001 ledger rows.
     expect(baseline).toBe(32);
     expect(transition).toBe(36);
     expect(deferred).toBe(36);
@@ -445,8 +444,6 @@ describe("GET /up", () => {
         migration_ledger: null,
         queue: unknownQueue,
       });
-      // Emission proof: the redaction assert below is vacuous when nothing is
-      // logged, so pin the expected warn first (silencing the logger fails here).
       expect(warning).toHaveBeenCalledWith(
         "Health check could not establish database/schema readiness.",
         { exception: "Error" },
@@ -533,7 +530,6 @@ describe("/up required Worker secrets", () => {
         });
         for (const secret of [...REQUIRED_SECRETS, ...secretValues])
           expect(text).not.toContain(secret);
-        // Server-side only, names only.
         expect(warning).toHaveBeenCalledExactlyOnceWith(
           "Health check found required Worker secrets missing.",
           { missing: [name] },
@@ -619,7 +615,6 @@ describe("/up revision marker", () => {
   const marked = (meta: unknown) => ({ ...ready(), CF_VERSION_METADATA: meta }) as Env;
 
   it("adds nothing to the body when the Worker has no version_metadata binding", async () => {
-    // Production declares no binding: its /up body must stay exactly as before.
     const res = await requestApp("/up", {}, ready());
     expect(Object.keys((await res.json()) as object).sort()).toEqual([
       "db",
@@ -886,12 +881,6 @@ describe("/up bounded reads", () => {
   });
 });
 
-// TOG-12860: links GET /up `queue.failed` to the redrive runbook
-// (docs/queue-redrive-runbook.md) against real SQL — the count /up reports is
-// the dead-letter depth `listFailedJobs` inspects newest-first, one confirmed
-// `discardFailedJob` drops it by exactly one, and an unreadable ledger stays
-// `unknown`/`null` on a 200, never a 500. Isolated schema through
-// createLedgerFixture; skipped when DATABASE_URL is unset.
 describe.skipIf(!process.env.DATABASE_URL)("/up queue.failed redrive linkage", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;
   let sql: Awaited<ReturnType<typeof createLedgerFixture>>["sql"];
@@ -1062,7 +1051,6 @@ describe.skipIf(!process.env.DATABASE_URL)("/up queue.failed redrive linkage", (
     const first = await fail("sync-event", "sync-event:e1", "bot down");
     const second = await fail("announcement", null, "bot refused");
 
-    // The /up count and the inspect listing read the same rows.
     expect(await pgQueueDepth(sql)).toMatchObject({ pending: 5, total: 5, failed: 2 });
     expect((await listFailedJobs(sql)).map((r) => r.jobId)).toEqual([second, first]);
 
@@ -1074,7 +1062,6 @@ describe.skipIf(!process.env.DATABASE_URL)("/up queue.failed redrive linkage", (
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "healthy", queue: { failed: 2 } });
 
-    // Backlog crosses the warn threshold: status degrades on pending, failed unmoved.
     await live(25, "surge");
     expect(await pgQueueDepth(sql)).toMatchObject({ pending: 30, total: 30, failed: 2 });
     expect((await listFailedJobs(sql)).map((r) => r.jobId)).toEqual([second, first]);
@@ -1110,7 +1097,6 @@ describe.skipIf(!process.env.DATABASE_URL)("/up queue.failed redrive linkage", (
       expect(body.status).toBe("degraded");
       expect(body.queue).toMatchObject({ status: "unknown", failed: null });
 
-      // Real SQL end to end: the DB gate stays ok, so the route stays 200.
       const res = await requestApp("/up", {}, withStore(redirectMigrations(sql)));
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({

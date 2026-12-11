@@ -78,7 +78,6 @@ describe("member profile base theme", () => {
       'href="/admin" data-testid="profile-admin-link">Moderator admin</a>',
     );
     expect(moderator).toContain('action="/logout"');
-    // Viewing another member's page keeps the viewer's own header actions.
     const other = render({ isOwner: false, isModerator: true });
     expect(other).toContain('data-testid="profile-admin-link"');
     expect(other).toContain('data-testid="profile-signout"');
@@ -87,7 +86,6 @@ describe("member profile base theme", () => {
   it("keeps optional stats absent rather than fabricating empty tiles", () => {
     const html = render();
     expect(html).not.toContain('data-testid="profile-stats"');
-    // Rank comes from member stats only: the header never invents one.
     expect(html).not.toContain('data-testid="profile-rank"');
     expect(html).toContain("Joined June 2024");
   });
@@ -160,7 +158,6 @@ describe("member profile base theme", () => {
     expect(html).toContain(
       'class="profile-chip" data-testid="profile-provenance">From Discord</p>',
     );
-    // Provenance is unconditional, with or without stats.
     expect(render({ stats })).toContain('data-testid="profile-provenance">From Discord');
     expect(html).toContain('class="avatar-initial">PL</span>');
     expect(render({ member: { ...member, username: "x" } })).toContain(

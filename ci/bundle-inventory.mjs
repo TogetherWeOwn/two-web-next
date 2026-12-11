@@ -24,10 +24,6 @@ export const KIT_WORKER_PATH = "web/.svelte-kit/cloudflare/_worker.js";
 export const KIT_SERVER_DIR = "web/.svelte-kit/output/server";
 export const KIT_CLIENT_DIR = "web/.svelte-kit/output/client/_app";
 
-// The only top-level sections a Kit budget plan may define (besides $
-// metadata). Shared by validateKitPlan below and the fragment loader
-// (ci/budget-fragments.mjs), which must reject unknown sections before
-// aggregation can drop them on the floor.
 export const KIT_BUDGET_SECTIONS = ["worker", "server", "client", "startup"];
 
 export const KIT_GROUP_IDS = ["kit.worker", "kit.server.js", "kit.client.js", "kit.client.css"];
@@ -57,8 +53,6 @@ export function isMetadataKey(key) {
   return key.startsWith("$");
 }
 
-// Keep echoed plan keys bounded so diagnostics stay under the 500-char line
-// budget no matter what a malformed budget contains.
 function shortKey(key) {
   return key.length > 100 ? `${key.slice(0, 97)}…` : key;
 }
@@ -82,9 +76,6 @@ function checkGroupShape(group) {
   );
 }
 
-// Validate a Kit budget plan against the canonical inventory. Returns null
-// when the plan is valid, otherwise a short human reason naming the problem.
-// Pure: reads nothing, writes nothing.
 export function validateKitPlan(budget) {
   if (!isObject(budget)) return "budget must be an object";
   for (const key of Object.keys(budget)) {
@@ -125,8 +116,6 @@ export function validateKitPlan(budget) {
   return null;
 }
 
-// Validate a Worker budget plan against the canonical inventory. Returns null
-// when valid, otherwise a short human reason. Pure: reads nothing.
 export function validateWorkerPlan(doc) {
   if (!isObject(doc)) return "budget must be an object";
   for (const key of Object.keys(doc)) {
@@ -153,8 +142,6 @@ export function validateWorkerPlan(doc) {
   return null;
 }
 
-// Parse the shared gate CLI. Returns { options } or { error } where error is
-// a short human reason. Pure: no subprocess, no file access.
 export function parseGateArgs(args) {
   const options = { root: null, format: "human", selftest: false, dryRun: false };
   for (let i = 0; i < args.length; i += 1) {
@@ -194,9 +181,6 @@ export function gateUsage(scriptName) {
   return `Usage: node ${scriptName} [--root <dir>|--root=<dir>] [--format json] [--dry-run] [--selftest]`;
 }
 
-// Build the versioned JSON report. Groups always carry the canonical IDs;
-// measured checks carry rawBytes/gzipBytes; exit 2 carries a fixed error code
-// and a concrete next_action. Deterministic: no timestamps, stable key order.
 export function buildJsonReport({ check, groups, exitCode, error = null, warnings = [] }) {
   const report = {
     version: JSON_VERSION,
@@ -218,7 +202,6 @@ export function buildJsonReport({ check, groups, exitCode, error = null, warning
       }),
     })),
   };
-  // Advisory evidence only when present, so other checkers' reports are unchanged.
   if (warnings.length) report.warnings = [...warnings];
   if (error) {
     report.error = {

@@ -591,8 +591,6 @@ const PRODUCTION_SECRET = /\bsecrets\s*(?:\.\s*|\[\s*['"])PRODUCTION_/i;
 // scheduled run never receives it.
 const GUARDED_PRODUCTION_SECRET =
   /\binputs\.(?:target|environment)\s*==\s*'production'\s*&&\s*secrets\s*\.\s*PRODUCTION_/i;
-// `inputs.target` or `inputs.environment` alone, or with a literal fallback
-// for scheduled runs.
 const TARGET_ENVIRONMENT =
   /^\$\{\{\s*\(?\s*inputs\.(target|environment)\s*(?:\|\|\s*'[A-Za-z-]+'\s*)?\)?\s*\}\}$/;
 
@@ -603,8 +601,6 @@ function stripQuotes(value) {
     .replace(/^(['"])(.*)\1$/, "$2");
 }
 
-// Splits a workflow into the lines outside `jobs:` and one entry per job. The
-// repo's workflows are block-style YAML with two-space indentation.
 function splitWorkflow(text) {
   const outside = [];
   const jobs = [];
@@ -623,8 +619,6 @@ function splitWorkflow(text) {
   return { outside, jobs };
 }
 
-// The raw job-level `environment:` value: a name, an expression, or the
-// `name:` of the block / flow-mapping form. Undefined when none is declared.
 function jobEnvironment(lines) {
   const at = lines.findIndex((line) => /^ {4}environment:/.test(line));
   if (at < 0) return undefined;
@@ -722,7 +716,6 @@ export function productionSecretEnvironmentViolations(text, file) {
       if (id === "preflight" && checksDatabaseSecretScope(file, lines)) continue;
       violations.push(`${file}: job ${id} reads a PRODUCTION_* secret without an environment`);
     } else if (/^production$/i.test(environment)) {
-      // Bound to the protected Environment on every run.
     } else if (TARGET_ENVIRONMENT.test(environment)) {
       for (const line of referencing) {
         if (!GUARDED_PRODUCTION_SECRET.test(line)) {
@@ -767,7 +760,6 @@ test("every job that reads a PRODUCTION_* secret binds the production environmen
       );
     }
   }
-  // The scan is only meaningful if it sees the workflows that carry the secrets.
   for (const expected of [
     "deploy-production.yml",
     "rollback-production.yml",
@@ -976,7 +968,6 @@ test("db-backup selects its environment from the dispatch target, staging by def
   const { jobs } = splitWorkflow(readFileSync(new URL("db-backup.yml", WORKFLOWS), "utf8"));
   const backup = jobs.find((job) => job.id === "backup");
   assert.ok(backup, "expected a backup job");
-  // Scheduled runs carry no inputs, so they fall back to staging.
   assert.equal(jobEnvironment(backup.lines), "${{ inputs.target || 'staging' }}");
 });
 
@@ -1021,8 +1012,6 @@ test("db-backup opts into S3 separately per target and never falls back to stagi
 
 test("db-backup schedule dumps staging; production is manual dispatch only", () => {
   const workflow = readFileSync(new URL("db-backup.yml", WORKFLOWS), "utf8");
-  // The 03:17Z schedule carries no inputs, so `inputs.target || 'staging'`
-  // resolves to staging; production needs a manual dispatch with a target.
   assert.ok(workflow.includes("17 3 * * *"), "expected the 03:17Z cron in db-backup.yml");
   assert.ok(
     workflow.includes("environment: ${{ inputs.target || 'staging' }}"),
@@ -1135,7 +1124,6 @@ test("backup docs name the real R2 key layout from prefix() / manifest_key()", (
   );
 });
 
-// Fixtures mirror the shapes that matter; none contain a real value.
 const FIXTURE_HEAD = `name: fixture
 on:
   workflow_dispatch:
@@ -1203,7 +1191,6 @@ jobs:
           X: \${{ secrets['production_database_url'] }}
         run: true
 `;
-  // Secret names are case-insensitive, so a lowercase spelling is still a read.
   assert.equal(productionSecretEnvironmentViolations(bracket, "fixture.yml").length, 1);
   const bracketUpper = bracket.replace("production_database_url", "PRODUCTION_DATABASE_URL");
   assert.equal(productionSecretEnvironmentViolations(bracketUpper, "fixture.yml").length, 1);
@@ -1243,11 +1230,8 @@ test("target-selected environment requires every mapping to be guarded on inputs
   assert.deepEqual(productionSecretEnvironmentViolations(guarded, "fixture.yml"), []);
   const unguarded = guarded.replace("inputs.target == 'production' && ", "");
   assert.equal(productionSecretEnvironmentViolations(unguarded, "fixture.yml").length, 1);
-  // A guard on something other than the input that selects the Environment
-  // does not count: it could be true while the job is bound to staging.
   const wrongGuard = guarded.replace("inputs.target == 'production'", "env.TARGET == 'production'");
   assert.equal(productionSecretEnvironmentViolations(wrongGuard, "fixture.yml").length, 1);
-  // An expression that cannot be shown to select production is rejected.
   const opaque = guarded.replace("inputs.target || 'staging'", "vars.ENVIRONMENT_NAME");
   assert.equal(productionSecretEnvironmentViolations(opaque, "fixture.yml").length, 1);
 });
@@ -1353,10 +1337,7 @@ export function stagingCloudflareEnvironmentViolations(text, file) {
         `${file}: job ${id} reads a staging Cloudflare secret without an environment`,
       );
     } else if (environment === undefined) {
-      // Staging-pinned local reusable call: pass-through only, the callee's
-      // own jobs are gated independently.
     } else if (/^staging$/i.test(environment)) {
-      // Bound to the staging Environment on every run.
     } else if (selector !== undefined) {
       for (const line of referencing) {
         if (TARGET_GUARDED_STAGING_CLOUDFLARE.exec(line)?.[1] !== selector) {
@@ -1385,8 +1366,6 @@ test("every job that reads a staging Cloudflare secret binds the staging environ
     if (STAGING_CLOUDFLARE_SECRET.test(text)) referencing.push(file);
     violations.push(...stagingCloudflareEnvironmentViolations(text, file));
   }
-  // Composite actions cannot bind an Environment: the environment-bound
-  // caller passes the credentials in as inputs, never a direct read.
   const ACTIONS = new URL("../.github/actions/", import.meta.url);
   for (const entry of readdirSync(ACTIONS, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -1398,7 +1377,6 @@ test("every job that reads a staging Cloudflare secret binds the staging environ
       );
     }
   }
-  // The scan is only meaningful if it sees the workflows that carry the secrets.
   for (const expected of [
     "deploy.yml",
     "gradual-promote-proof.yml",
@@ -1541,7 +1519,6 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
       .replaceAll("secrets.CLOUDFLARE_", "secrets.PRODUCTION_CLOUDFLARE_");
     assert.equal(productionSecretEnvironmentViolations(invalid, "fixture.yml").length, 1, value);
   }
-  // A remote callee's `environment` input has unknown semantics: fail closed.
   const remote = pinned.replace(
     "uses: ./.github/workflows/rollback-production.yml",
     "uses: octo-org/octo-repo/.github/workflows/rollback.yml@main",
@@ -1549,7 +1526,6 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
   assert.deepEqual(stagingCloudflareEnvironmentViolations(remote, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // An expression-driven pin cannot be shown to select staging: fail closed.
   const expression = pinned.replace(
     "environment: staging",
     "environment: ${{ inputs.environment }}",
@@ -1557,12 +1533,10 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
   assert.deepEqual(stagingCloudflareEnvironmentViolations(expression, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // A production pin is not a staging leg: fail closed.
   const production = pinned.replace("environment: staging", "environment: production");
   assert.deepEqual(stagingCloudflareEnvironmentViolations(production, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // No pin at all: fail closed.
   const unpinned = pinned.replace("      environment: staging\n", "");
   assert.deepEqual(stagingCloudflareEnvironmentViolations(unpinned, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
@@ -1621,7 +1595,6 @@ jobs:
           X: \${{ secrets['cloudflare_api_token'] }}
         run: true
 `;
-  // Secret names are case-insensitive, so a lowercase spelling is still a read.
   assert.equal(stagingCloudflareEnvironmentViolations(bracket, "fixture.yml").length, 1);
 });
 
@@ -1642,15 +1615,11 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
     "",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(unguarded, "fixture.yml").length, 1);
-  // A bare `prod && secret || staging-secret` chain is a violation: an empty
-  // production secret is falsy, so a production run would fall back to the
-  // staging credential instead of resolving to ''.
   const bareFallback = guarded.replace(
     "|| inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN || ''",
     "|| secrets.CLOUDFLARE_API_TOKEN",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(bareFallback, "fixture.yml").length, 1);
-  // The guard must pair each staging name with its own PRODUCTION_* twin.
   const mismatched = guarded.replace(
     "secrets.PRODUCTION_CLOUDFLARE_API_TOKEN || inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN",
     "secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID || inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN",
@@ -1661,12 +1630,8 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
   assert.equal(stagingCloudflareEnvironmentViolations(mixedSelectors, "fixture.yml").length, 1);
   const wrongSelector = mixedSelectors.replace("inputs.target ==", "inputs.environment ==");
   assert.equal(stagingCloudflareEnvironmentViolations(wrongSelector, "fixture.yml").length, 1);
-  // An expression that cannot be shown to select staging is rejected.
   const opaque = guarded.replace("inputs.target || 'staging'", "vars.ENVIRONMENT_NAME");
   assert.equal(stagingCloudflareEnvironmentViolations(opaque, "fixture.yml").length, 1);
-  // `inputs.environment` selects the Environment the same way `inputs.target`
-  // does (rollback-production.yml names its input `environment`), so its
-  // guarded mapping passes and its unguarded mapping fails.
   const envGuarded = guarded
     .replaceAll("inputs.target", "inputs.environment")
     .replace(
@@ -1780,11 +1745,6 @@ function extractTypeBlock(source, typeName) {
   return extractTypeBlockRange(source, typeName).block;
 }
 
-// Env must stay `AgentEventsEnv & {...};` on one line, and AgentEventsEnv
-// must stay `= {...};`. A new intersection half before the body (or Omit<...>)
-// or after it (`} & PayEnv`) would otherwise pass silently while Env requires
-// names the gate never checks, which is exactly the drift this pin exists to
-// catch.
 function assertClosedWithSemicolon(source, typeName) {
   const { end } = extractTypeBlockRange(source, typeName);
   const tail = stripCommentsAndStrings(source.slice(end + 1)).trimStart();
@@ -1813,8 +1773,6 @@ function assertEnvIntersectionShape(source) {
   assertClosedWithSemicolon(source, "Env");
 }
 
-// Blank comments and string literals (braces included) so field matching
-// never reads comment text like `// OLD_TOKEN: removed` or a `"..."` value.
 function stripCommentsAndStrings(text) {
   let out = "";
   let i = 0;
@@ -1900,8 +1858,6 @@ function topLevelFields(stripped) {
 }
 
 export function requiredEnvSecretNames(source) {
-  // Env is `AgentEventsEnv & {...}`: both halves contribute required keys.
-  // JobsEnv is deliberately out of scope: it belongs to the jobs Worker.
   assertEnvIntersectionShape(source);
   const blocks = [extractTypeBlock(source, "AgentEventsEnv"), extractTypeBlock(source, "Env")];
   const names = new Set();
