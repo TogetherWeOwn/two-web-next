@@ -81,7 +81,6 @@ describe("capture build isolation", () => {
       const { rolldown } = requireWeb("rolldown");
       const options = captureTransform(flag);
       expect(options.define?.__TWO_LOCAL_CAPTURE__).toBe(flag === "true" ? undefined : "false");
-      // Give the virtual input the Kit workspace's package resolution context.
       const fixtureEntry = resolve("web/.capture-test-entry.ts");
       const bundle = await rolldown({
         input: fixtureEntry,

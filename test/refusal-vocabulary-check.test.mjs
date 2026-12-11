@@ -1,5 +1,3 @@
-// Offline refusal-vocabulary check: the real repo passes, and drift in either
-// direction (code list vs documented table, capitalized error) fails by name.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { documentedCodes, evaluate } from "../ci/check-refusal-vocabulary.mjs";

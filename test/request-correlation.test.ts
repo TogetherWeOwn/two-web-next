@@ -21,14 +21,6 @@ import type {
   UniqueLock,
 } from "../src/jobs/types";
 
-// TOG-10815 adaptation: main's #89 proved correlation through the obsolete W8
-// carrier (EVENT_SYNC_QUEUE binding, SyncMessage with dedupeKey/action). That
-// carrier is deleted on this branch; every route produces the tracked W13
-// sync-event message instead. These cases prove the same requestId contract on
-// the tracked path: build-time idempotency stays the HTTP ID's neighbor, never
-// the ID itself, and the consumer's terminal queue.failing alert carries it.
-
-// Stub only persistence, not dispatch: route -> seam -> carrier remains real.
 vi.mock("../src/admin/db", () => ({ dbFor: async () => ({}) }));
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
@@ -70,11 +62,7 @@ afterEach(() => vi.restoreAllMocks());
 
 type TrackedSync = Extract<QueueMessage, { kind: "sync-event" }>;
 
-/** One real event route with requestLog; the tracked producer returns its message. */
 async function routeSync(method: string, path: string) {
-  // No SYNC_EVENT_QUEUE binding: the producer logs and returns the built
-  // message, so the envelope the route would enqueue stays inspectable
-  // without a database.
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", requestLog);
@@ -115,8 +103,6 @@ describe("request correlation through queue envelopes (local fixtures)", () => {
       const { response } = await routeSync(method, path);
       expect(response.status).toBe(status);
       expect(response.headers.get("x-request-id")).toBe(ID);
-      // Same entry point the route calls after a successful transition: the
-      // tracked message carries the HTTP ID beside a fresh build-time key.
       const message = buildSyncMessage(KEY, "published", ID)!;
       expect(message).toMatchObject({ requestId: ID, eventKey: KEY });
       expect(message.idempotencyKey).not.toBe(ID);
@@ -133,7 +119,6 @@ describe("request correlation through queue envelopes (local fixtures)", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const { response } = await routeSync(method, path);
       expect(response.headers.get("x-request-id")).toBe(ID);
-      // The tracked carrier the route's seam produced for this request.
       const body: TrackedSync = { ...buildSyncMessage(KEY, "published", ID)!, leaseToken: LEASE };
       const prepared = {
         eventKey: KEY,
@@ -181,8 +166,6 @@ describe("request correlation through queue envelopes (local fixtures)", () => {
 
   it("preserves IDs through admin/RSVP seams, rejects invalid metadata, and accepts legacy calls", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // The seams delegate to enqueueEventSync, which returns the tracked
-    // message when the queue is unbound (local fixtures, no database).
     await expect(
       dispatchWriteBack(env, { eventKey: KEY, status: "published" }, ID),
     ).resolves.toBeUndefined();
@@ -205,7 +188,6 @@ describe("request correlation through queue envelopes (local fixtures)", () => {
       { send: async (body: unknown) => void sent.push(body as QueueMessage) },
       ledger,
     );
-    // Build-time idempotency stays positional; correlation is the trailing arg.
     await dispatchSyncEvent(queue, lock, KEY, undefined, undefined, ID);
     await dispatchAnnouncement(queue, { channelKey: "fixture", body: "fixture" }, ID);
     await dispatchRoleAssign(queue, { userId: "fixture-member", roleKey: "fixture" }, ID);

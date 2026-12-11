@@ -43,7 +43,6 @@ describe.skipIf(!process.env.DATABASE_URL)("queue redrive: list / retry-once / d
 
     const all = await listFailedJobs(sql);
     expect(all).toHaveLength(2);
-    // Newest failure first: the announcement failed after the sync-event.
     expect(all[0]!.kind).toBe("announcement");
     expect(all[0]!.jobId).toBe(second);
     expect(all[0]!.key).toBeNull();
@@ -69,8 +68,6 @@ describe.skipIf(!process.env.DATABASE_URL)("queue redrive: list / retry-once / d
     });
     await ledger.failed(failedId, "sync-event", "sync-event:e9", "transport error");
 
-    // The redrive re-dispatches from the original authorized source through
-    // the producer path — a new jobId, never the dead row moved back.
     const sent: unknown[] = [];
     const queue = trackingQueue(
       {
@@ -87,10 +84,8 @@ describe.skipIf(!process.env.DATABASE_URL)("queue redrive: list / retry-once / d
       (r) => r as { job_id: unknown; kind: string; key: string },
     );
     expect(live).toHaveLength(1);
-    // Fresh identity: the live row is not the dead row resurrected.
     expect(String(live[0]!.job_id)).not.toBe(failedId);
     expect(live[0]!.kind).toBe("sync-event");
-    // The dead letter stays as evidence until a confirmed recovery discards it.
     const dead = await listFailedJobs(sql);
     expect(dead.map((r) => r.jobId)).toEqual([failedId]);
     const depth = await pgQueueDepth(sql);
