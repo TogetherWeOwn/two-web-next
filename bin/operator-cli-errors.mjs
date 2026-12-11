@@ -1,4 +1,3 @@
-// Fixed, shared diagnostics: never interpolate argv, URLs or driver errors.
 export const OPERATOR_ERRORS = Object.freeze({
   E_MODE_CONFLICT: {
     message: "--apply and --dry-run conflict; they cannot be used together.",
@@ -87,7 +86,6 @@ export function writeOperatorError(code) {
   return exitCode;
 }
 
-// Also checked against the runbook table, so documentation cannot drift.
 export function operatorErrorTable() {
   return [
     "| Code | Exit | Message | Next action |",

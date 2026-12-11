@@ -1,4 +1,3 @@
-// Unconditional browser oracle. Builder registers this runner in browser CI.
 import { defineConfig } from "vitest/config";
 import root from "../vitest.config";
 

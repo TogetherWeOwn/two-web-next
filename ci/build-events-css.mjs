@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Generate the events stylesheet bundle in its existing cascade order.
-// The generated module is preparation only; no route consumes it yet.
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

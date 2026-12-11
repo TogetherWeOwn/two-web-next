@@ -35,7 +35,6 @@ function keys(value, expected) {
 }
 
 function read(root, path) {
-  // Reject symlinks in any path component, including the evidence itself.
   let current = root;
   for (const part of path.split("/")) {
     assert.ok(part && part !== "." && part !== ".." && !part.includes("\\"), "unsafe path");
@@ -151,8 +150,6 @@ export function measureRoutes(root = resolve(import.meta.dirname, "..")) {
     [...nodes.keys()],
     Array.from({ length: evidence.nodeCount }, (_, i) => i),
   );
-  // App router fan-out is the sole dynamic-edge exclusion. Every generated
-  // node must be dispatched, and all other dynamic edges remain included.
   const dispatch = manifest[appKey].dynamicImports ?? [];
   for (const key of nodes.values()) assert.ok(dispatch.includes(key), "missing router dispatch");
   const bootstrap = list(evidence.bootstrap);
@@ -160,9 +157,6 @@ export function measureRoutes(root = resolve(import.meta.dirname, "..")) {
   for (const file of entries) assert.ok(bootstrap.includes(file), "unaccounted entry");
   for (const file of bootstrap) assert.ok(byFile.has(file), "missing bootstrap file");
   for (const css of list(evidence.stylesheets)) assets.add(assetPath(css));
-  // Aggregate lowering must use the shipping gate's complete _app inventory,
-  // including non-immutable runtime files. Route closure remains graph-backed
-  // and immutable-only; do not silently label runtime files as route costs.
   const aggregateAssets = walk(root, KIT_CLIENT_DIR)
     .filter((p) => /\.(js|css)$/.test(p))
     .map((p) => relative(join(root, OUTPUT, "client"), join(root, p)).replaceAll("\\", "/"));
@@ -211,7 +205,7 @@ export function measureRoutes(root = resolve(import.meta.dirname, "..")) {
     };
   };
   assert.ok(Array.isArray(evidence.unusedNodes), "missing unused node inventory");
-  const referencedNodes = new Set([0, 1]); // Kit retains root layout/error for 404s.
+  const referencedNodes = new Set([0, 1]);
   const unusedNodes = new Set(evidence.unusedNodes);
   assert.equal(unusedNodes.size, evidence.unusedNodes.length, "duplicate unused node");
   for (const index of unusedNodes)
@@ -250,8 +244,6 @@ export function measureRoutes(root = resolve(import.meta.dirname, "..")) {
         referencedNodes.add(index);
         visit(nodes.get(index));
       }
-      // Conservatively charge every unused emitted node and its full closure to
-      // every page. Nothing is excluded from aggregate totals or orphan checks.
       for (const index of unusedNodes) visit(nodes.get(index));
       for (const file of bootstrap) visit(byFile.get(file));
       for (const css of evidence.stylesheets) files.add(css);
@@ -263,7 +255,7 @@ export function measureRoutes(root = resolve(import.meta.dirname, "..")) {
     [...unusedNodes],
     [...nodes.keys()].filter((index) => !referencedNodes.has(index)),
   );
-  same([...used], [...assets]); // orphan graph chunks cannot silently pass
+  same([...used], [...assets]);
   return {
     version: 1,
     scope: ROUTE_SCOPE,
@@ -287,7 +279,6 @@ export function checkRoutes(
 ) {
   try {
     const budget = approvedRouteBudget(root);
-    // The trusted-main ratchet still requires an exact live and measured plan.
     if (!reportOnly) {
       const live = validateRouteBudget(JSON.parse(read(root, ROUTE_BUDGET)));
       assert.deepEqual(live, budget, "live budget differs from approved route plan");

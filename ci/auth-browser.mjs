@@ -194,8 +194,6 @@ try {
     ["auth", "/auth/discord"],
     ["join", "/join/discord"],
   ]) {
-    // The preceding replay deliberately leaves a guest. Establish a live
-    // browser session again before proving join's signed-in re-entry.
     if (flow === "join") {
       await page.goto(`${origin}/auth/discord`);
       assert.ok((await page.textContent("body")).includes("Browser Member"));

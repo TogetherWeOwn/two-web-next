@@ -59,7 +59,7 @@ export function assertNoDuplicateKeys(raw) {
         try {
           return JSON.parse(raw.slice(start, index));
         } catch {
-          return null; // The full JSON.parse below reports malformed input.
+          return null;
         }
       }
       index += char === "\\" ? 2 : 1;

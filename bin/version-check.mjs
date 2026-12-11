@@ -15,13 +15,10 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const SKEW_MS = 5 * 60_000;
 const MAX_VERSION_BYTES = 4 * 1024;
 
-/** Why a `/version` body does not prove `expected`, or null when it does. */
 export function versionMismatch(data, expected, now = Date.now()) {
   if (data === null || typeof data !== "object" || Array.isArray(data))
     return "/version is not a JSON object";
   if (data.sha !== expected) return `/version sha is ${data.sha ?? "null"}, expected ${expected}`;
-  // The route emits Date#toISOString(); anything else Date.parse happens to
-  // accept (a bare "2026", a locale string) is not an upload instant.
   const at = typeof data.deployedAt === "string" ? Date.parse(data.deployedAt) : Number.NaN;
   if (Number.isNaN(at) || new Date(at).toISOString() !== data.deployedAt)
     return "/version deployedAt is not an ISO 8601 UTC timestamp";
@@ -30,7 +27,6 @@ export function versionMismatch(data, expected, now = Date.now()) {
 }
 
 function cancelBody(stream) {
-  // A cancellation failure or stalled cleanup must not delay the next attempt.
   void stream?.cancel().catch(() => undefined);
 }
 
@@ -43,7 +39,6 @@ async function readVersionJson(body) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      // Count bytes delivered by fetch, including when Content-Length is absent.
       if (value.byteLength > bytes.length - length) return undefined;
       bytes.set(value, length);
       length += value.byteLength;

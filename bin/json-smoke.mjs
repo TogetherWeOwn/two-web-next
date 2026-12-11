@@ -31,11 +31,7 @@ const STATUS_COOKIE = "__Host-two_session_status";
 // Never a real credential: the 404-parity probe must be unable to log in.
 const BAD_TOKEN = "json-smoke-bad-token";
 const MISSING_ROUTE = "/auth/json-smoke-missing-route";
-// Well-formed Crockford key with no fixture behind it: the guest gate runs
-// before the row lookup, so this proves guest 401 without staging data.
 const ABSENT_KEY = "0".repeat(26);
-// Show row shape, asserted as a required subset (never exact order) so
-// additive fields stay deploy-safe. `id` must never leave the server.
 const REQUIRED_SHOW_KEYS = [
   "event_key",
   "title",
@@ -88,7 +84,6 @@ export const JSON_SMOKE_EXPOSURE_GUARDS = [
   "malformed show key",
 ];
 
-/** Ledger entries for a run that never probed: every check skipped with one reason. */
 export function skippedLedgerEntries(reason) {
   return JSON_SMOKE_CHECKS.map((check) => ({ check, status: "skip", reason }));
 }
@@ -99,10 +94,6 @@ export function skippedExposureGuards(entries) {
   return entries.filter((entry) => entry?.status === "skip" && guards.has(entry.check));
 }
 
-/** Renders a ledger file as deploy evidence: a markdown section for the step
- * summary on stdout, plus a warning annotation naming every skipped exposure
- * guard on stderr. Stdout is redirected to the summary file, so the warning
- * stays in the job log where annotations pick it up. */
 export function reportLedger(
   ledgerPath,
   heading,
@@ -129,9 +120,6 @@ export function reportLedger(
   }
 }
 
-/** Writes the ledger but never throws: a reporting failure must not fail a
- * passing probe. Returns true on success; on failure emits a warning and
- * returns false so the probe result (not the evidence write) decides the exit. */
 export function tryWriteLedgerFile(
   path,
   origin,
@@ -151,7 +139,6 @@ export function tryWriteLedgerFile(
   }
 }
 
-/** Writes the per-check pass/skip/fail ledger as JSON. Atomic for one run; the deploy step publishes it as evidence. */
 export function writeLedgerFile(path, origin, entries) {
   const passed = entries.filter((entry) => entry.status === "pass").length;
   const failed = entries.filter((entry) => entry.status === "fail").length;
@@ -200,7 +187,6 @@ const cookieNamed = (response, name) => {
   const cookies = setCookiesOf(response)
     .map(parseSetCookie)
     .filter((cookie) => cookie?.name === name);
-  // Duplicates fail the gate, but retain the last value for best-effort cleanup.
   return cookies.length ? { ...cookies.at(-1), duplicate: cookies.length > 1 } : undefined;
 };
 
@@ -244,17 +230,9 @@ export function maskCloudflareRay(html) {
   return html.replace(CLOUDFLARE_PARAMS, () => "window.__CF$cv$params={r:'',t:''}");
 }
 
-// The branded 404 embeds up to three "Happening soon" event suggestions read
-// from the staging database. The two parity probes run seconds apart and can
-// land on different isolates (the suggestion cache is per-isolate, 60 s), so
-// the rows are staging data, not seam signal: normalize the section's inner
-// content (including its static links) and leave every other byte in place.
-// Only inner content is replaced — a page that drops the block, or differs
-// anywhere else, still fails.
 const NOT_FOUND_SUGGESTIONS =
   /(<section\b[^>]*data-testid="error-event-suggestions"[^>]*>)[\s\S]*?(<\/section>)/g;
 
-/** Comparison only. Staging-data suggestion rows are not QA-seam signal. */
 export function maskNotFoundSuggestions(html) {
   return html.replace(NOT_FOUND_SUGGESTIONS, (_, open, close) => `${open}${close}`);
 }
@@ -637,8 +615,6 @@ export async function jsonSmoke(
   if (!cookie) {
     for (const [label] of authed) skip(label, "no QA session");
   } else {
-    // The show check reads the first row of the collection envelope, so the
-    // collection check returns its body and every check runs in order.
     let collection = null;
     for (const [, fn] of authed) {
       const returned = await fn(collection);
@@ -647,10 +623,6 @@ export async function jsonSmoke(
     }
   }
 
-  // Session lifecycle. Runs after the event checks because rotation and logout
-  // consume the QA session. Replays send the session cookie alone: /auth/status
-  // prefers the probe cookie, whose key is stable across rotation, so a replay
-  // that carried it would prove the live session rather than the old token.
   const call = (path, { method = "GET", session, headers = {} } = {}) =>
     fetch(new URL(path, base), {
       method,
@@ -736,8 +708,6 @@ export async function jsonSmoke(
       const page = await call("/", { session: cookie, headers: { accept: "text/html" } });
       const rotatedAt = Date.now();
       const replacement = cookieNamed(page, SESSION_COOKIE);
-      // The server may already have rotated. Cleanup must track the issued value
-      // even when reading the page or checking either status response fails.
       if (replacement?.value) current = replacement.value;
       await page.text();
       const problems = [];
@@ -767,9 +737,6 @@ export async function jsonSmoke(
       while (graceApplies && old.verdict === true) {
         const remaining = rotatedAt + predecessorGraceMs - Date.now();
         if (remaining <= 0) {
-          // The last probe may have started inside the window and returned
-          // a pre-deadline verdict after it; judge one fresh post-deadline
-          // probe instead of that stale verdict.
           old = await authenticates(cookie);
           break;
         }
@@ -852,8 +819,6 @@ export async function jsonSmoke(
       else pass("logout clears cookies");
     }
 
-    // Best-effort teardown after a broken observer. Never probe these bearers
-    // again: doing so could mint more sessions. Bound extra logout attempts.
     const pending = [...cleanupSessions];
     if (pending.length > 8)
       fail(
@@ -927,9 +892,6 @@ export async function jsonSmoke(
     );
   }
 
-  // The ledger is written on failure too: a red deploy keeps its evidence.
-  // Reporting never decides the exit: a failed evidence write warns and the
-  // probe result stands.
   if (ledgerPath) tryWriteLedgerFile(ledgerPath, base.origin, entries, { log, warn });
   log(`json-smoke: ${checks} checks, ${failures} failed, ${skipped} skipped`);
   return failures === 0;
