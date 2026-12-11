@@ -100,10 +100,7 @@ export type SessionStore = {
   ) => Promise<boolean>;
   revoke: (tokenHash: string) => Promise<void>;
   revokeLineage: (statusHash: string) => Promise<void>;
-  /** Fresh login (TOG-12284): revoke every live session for this user except
-   * the freshly issued token, so a pre-login/pre-join token — and any older
-   * concurrent login — cannot survive sign-in. Hash-only, like revoke.
-   * Sign-out-everywhere passes REVOKE_ALL_EXCEPT: a hash that matches no
+  /** Sign-out-everywhere passes REVOKE_ALL_EXCEPT: a hash that matches no
    * row, so the sweep takes the presented session too. */
   revokeUserSessions: (userId: string, exceptTokenHash: string) => Promise<void>;
   /** Expiry GC: delete rows reads can no longer see. Returns rows removed.
@@ -785,10 +782,7 @@ export async function hashToken(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Exact minted bearer shape: `two_` + 43 base64url chars (47 total).
- * Check this on the verified cookie value before hashing or any store call:
- * malformed input is guest/no-op with zero store reads. Never a substitute
- * for signature verification — always verify first, then shape-check. */
+/** Never a substitute for signature verification: always verify first, then shape-check. */
 const SESSION_TOKEN_RE = /^two_[A-Za-z0-9_-]{43}$/;
 
 export function isValidSessionToken(token: unknown): token is string {

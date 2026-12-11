@@ -293,9 +293,6 @@ export async function addGuildMemberDetailed(
   // header/body construction or fetch, so zero Discord requests means no
   // Authorization is ever emitted for it.
   if (!isDiscordId(guildId) || !isDiscordId(userId)) return { result: "failed" };
-  // Fail closed on an unconfigured bot token (TOG-12687): a blank token must
-  // emit zero bot-credentialed calls, so the callers degrade to the invite
-  // fallback instead of sending `Bot ` with nothing after it.
   if (!botToken || botToken.trim().length === 0) return { result: "failed" };
   let res: Response;
   try {

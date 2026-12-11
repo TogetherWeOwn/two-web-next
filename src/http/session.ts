@@ -120,9 +120,6 @@ export async function issueSession(
     expiresAt: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
   };
   const prior = await readPriorToken();
-  // Malformed pre-login bearers never reach the store: the shared
-  // minted-shape gate rejects them before hashing (malformed prior =>
-  // create, never replace).
   const priorHash = isValidSessionToken(prior) ? await hashToken(prior) : null;
   // Serialize the insert+sweep per user (see withFreshLoginUserLock): the
   // second overlapping issuance waits for the first to finish, so the final
@@ -143,10 +140,8 @@ export async function issueSession(
     } else {
       await store.create(replacement);
     }
-    // Session fixation: additionally revoke every other live session for this
-    // user so only the newest survives. The fresh row already exists: a sweep
-    // failure warns and sign-in still succeeds (fail-open on the sweep, never
-    // a logout-on-login). Token-hash-only.
+    // The fresh row already exists: a sweep failure warns and sign-in still
+    // succeeds (fail-open on the sweep, never a logout-on-login).
     try {
       await store.revokeUserSessions(row.userId, tokenHash);
     } catch (err) {
