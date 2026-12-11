@@ -8,7 +8,6 @@ CI runs two independent jobs in `.github/workflows/ci.yml`:
   or top-level stylesheet without an explicit ceiling fails closed. The job
   first rebuilds the served files from `assets/` with
   `ci/minify-assets.mjs --check` and fails on drift.
-  `npm run check` also runs these checks.
 - `lighthouse`: pinned `@lhci/cli`, actual `wrangler dev --local`, three samples per
   page, mobile performance assertions, desktop Lighthouse category scores, and a
   web-standards check. Incomplete collection, desktop accessibility, best
@@ -501,10 +500,6 @@ server-response threshold and is recorded as a warning. Rollback of the evidence
 removes only the archive call, informative audit
 and its config argument, never a budget or failure check.
 
-Hermetic verification: `npm run lighthouse:evidence:selftest` exercises mobile
-then desktop, separate attempts, three samples per planned route, corrupted and
-missing sample evidence, the field allowlist, unchanged resolved Lighthouse
-configuration/scoring, and the real LHCI median assertion.
 
 ### Independent navigation admission and fixture verification
 

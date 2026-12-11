@@ -251,11 +251,10 @@ Read from: [web/package.json](../web/package.json),
   [fixtures](../e2e/fixtures.ts) block non-localhost traffic and the
   [stub worker](../e2e/worker.ts) fakes Discord OAuth; staging-guarded
   journeys run separately.
-- [ci/](../ci/) holds the offline PR and deploy gates run by `npm run check`
-  (for example the config-docs drift check in
-  [ci/check-config-docs.mjs](../ci/check-config-docs.mjs), bundle budgets,
-  accessibility, cutover and shadow selftests). It has no README; the command
-  list lives in `package.json` scripts. Status: active.
+- [ci/](../ci/) holds build and deploy helpers and checks, for example the
+  config-docs drift check in [ci/check-config-docs.mjs](../ci/check-config-docs.mjs).
+  CI runs only what the Makefile and workflows call; the rest run through
+  `package.json` scripts. Status: active.
 - [bin/](../bin/) holds staging-only post-deploy probes such as the
   public-routes smoke ([bin/smoke.mjs](../bin/smoke.mjs)) and the QA session
   JSON smoke ([bin/json-smoke.mjs](../bin/json-smoke.mjs)). Status: active;

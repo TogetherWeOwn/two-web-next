@@ -1443,7 +1443,7 @@ export PGPASSWORD=
 export W1_AGENT_TESTDB=0
 npm run db:migrate
 npm run db:check
-env -u BOT_DATABASE_URL npm run check
+env -u BOT_DATABASE_URL make check
 ```
 
 Never point tests or probes at staging or production databases.
