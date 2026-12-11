@@ -90,7 +90,6 @@ requireDisposableDatabase(databaseUrl);
 const args = process.argv.slice(2);
 const eventBenchmarkOnly = args.length === 1 && args[0] === "--event-read-benchmark";
 if (eventBenchmarkOnly) args.pop();
-// Pull request qualification opts in to the public-voice browser proof.
 const mode = args.length === 2 && args[0] === "--installed-output" ? args[1] : undefined;
 const installedBrowser = mode === "--public-voice-browser";
 const installedAdminRsvp = mode === "--moderator-rsvp-only";
@@ -279,8 +278,6 @@ function fetch(request, env, context) {
     DISCORD_LIVE_SNAPSHOT_SECRET: "fixture-snapshot-value",
   };
   if (installedBrowser) {
-    // Run the documents against separate persisted Workers so the hub starts
-    // cold and the disabled fixture has a working session bridge.
     const browserVars = { ...liveVars, KIT_PARITY_FIXTURE_EVENT_DETAIL: "true" };
     await withPublicVoiceBrowserWorkers({
       startOff: () =>
@@ -322,7 +319,6 @@ async function runEventReadBenchmark() {
   const pullRequestHeadSha = event?.pull_request?.head?.sha ?? null;
   const receipt = await benchmarkKitEventRead({
     databaseUrl,
-    // The guest session decision still requires the Worker to have a signing key.
     startKit: (name, vars) =>
       startWorker(name, worker, assets, FIXTURE_SECRETS.SESSION_SECRET, vars),
     waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
@@ -359,7 +355,6 @@ async function runWorkerParity() {
   }
 
   if (installedBrowser) {
-    // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
     const { EMBER_CUTOVER_VARS } = await import("./kit-cutover-evidence.mjs");
     const {
@@ -632,7 +627,6 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
   assert.equal(home.headers.get("cache-control"), "private, no-store");
   if (homeMarker === "kit") assert.equal(kitHomeHeadingText(homeHtml), "The lobby is open.");
   else assert.match(homeHtml, /<h1 id="home-heading">The lobby is open\.<\/h1>/);
-  // No session-secret binding: a guest still gets the safe invite fallback.
   assert.match(homeHtml, /href="\/discord"[^>]*data-testid="discord-join"/);
   assert.doesNotMatch(homeHtml, /data-testid="join"/);
   assert.doesNotMatch(homeHtml, /data-testid="(?:home-standing|home-event-own-rsvp)"/);
@@ -685,9 +679,6 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
   }
   console.log("PASS generated Worker content-leaf zero-stylesheet contract");
 
-  // The host check requires the Request URL and Host header to agree with
-  // APP_URL. Rewrite both inside the fixture, then call the generated Worker
-  // directly so the HTTP connection never leaves loopback.
   const stagingEntry = join(scratch, "kit-static.mjs");
   await writeFile(
     stagingEntry,
@@ -835,8 +826,6 @@ export default {
   assert.ok((await asset.arrayBuffer()).byteLength > 0, "favicon response has a body");
   console.log("PASS Kit edge public asset response");
 
-  // Ordinary CI exercises the stock build here. The installed-output mode
-  // also runs in cutover qualification and has its own fixture contract.
   if (args.length === 0) {
     const { assertPublicAssetParity } = await import("./fixtures/kit-public-asset-parity.mjs");
     await assertPublicAssetParity({ honoOrigin: hono.origin, kitOrigin: origin });
@@ -865,7 +854,6 @@ export default {
       assert.equal(actual, expected, `${label}: ${name}`);
     }
   }
-  // Neither one-sided nor joint absence may pass as equal.
   const fullHeaders = new Headers(assetHeaders.map((name) => [name, "present"]));
   const missingHeaders = new Headers(fullHeaders);
   missingHeaders.delete("content-security-policy");
@@ -908,7 +896,6 @@ export default {
         fetch(`${origin}${path}`, init),
       ]);
       const label = `${method} ${path} ${validator ?? "unconditional"}`;
-      // Every response (200, 304, 405) keeps production's cache and robots policy.
       const cache = path === immutable ? "public, immutable, max-age=31536000" : "no-cache";
       assert.equal(built.headers.get("cache-control"), cache, `${label}: cache`);
       const robots = built.headers.get("x-robots-tag");
@@ -916,8 +903,6 @@ export default {
       if (["GET", "HEAD"].includes(method)) {
         assert.equal(built.status, validator === etag ? 304 : 200, `${label}: asset status`);
       } else {
-        // The edge refuses other methods on an existing file; caches never
-        // reuse that 405 for a GET.
         assert.equal(built.status, 405, `${label}: edge refusal`);
         assert.equal((await built.arrayBuffer()).byteLength, 0, `${label}: empty refusal`);
       }
@@ -995,7 +980,6 @@ export default {
     }
     let body = normalize(text, worker, requestId);
     if (jsonShape) {
-      // /up carries timings and revision data; compare its JSON shape only.
       try {
         body = JSON.stringify(shape(JSON.parse(text)));
       } catch {
@@ -1239,8 +1223,6 @@ export default {
   }
   await stopCompletedWorkers(workers, [kit, hono, kitWithSession, honoWithSession]);
 
-  // GET and HEAD, with and without a query, across slash variants. /members/
-  // and /up/ are non-page paths; the rest are enabled page variants.
   const pagePaths = [
     "/about/",
     "/faq/",
@@ -1325,8 +1307,6 @@ export default {
   }
   console.log("PASS generated Worker body forwarding");
 
-  // Security controls through the slash variants: the cross-origin gate and
-  // its hardened headers apply identically, and no variant redirects.
   for (const path of ["/events/past/", "/api/x/", "/members/", "/events/past/?page=2"]) {
     const refused = await assertParity(`cross-origin POST ${path}`, path, {
       method: "POST",
@@ -1341,8 +1321,6 @@ export default {
   }
   console.log("PASS generated Worker slash security parity with direct Hono");
 
-  // Canonical/API boundary: API and reserved prefixes with and without a
-  // trailing slash never turn into Kit pages or redirects.
   for (const path of ["/api", "/api/", "/api/events/", "/api/events/past/", "/auth/discord/"]) {
     const res = await assertParity(`GET ${path}`, path);
     assert.ok(res.status < 300 || res.status >= 400, `${path} does not redirect`);
@@ -1446,7 +1424,6 @@ export default {
           ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), undefined],
           ["kit-policy", worker, assets, "true"],
         ].map(async ([name, main, assetsDirectory, flag]) => {
-          // Present synthetic HTTPS authorities without leaving loopback.
           const entry = join(scratch, `${name}.mjs`);
           await writeFile(
             entry,
@@ -1575,8 +1552,6 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
   }
 }
 
-// Buffer Worker output and print it only on failure so all proof modes show
-// the error and close every Worker they started.
 const runProof = eventBenchmarkOnly
   ? runEventReadBenchmark
   : liveSocketOnly
@@ -1585,7 +1560,6 @@ const runProof = eventBenchmarkOnly
       ? runAdminRsvpControls
       : runWorkerParity;
 await withWorkerCleanup(runProof, async (failed) => {
-  // A parallel startup may still be preparing or retrying after its sibling fails.
   startup.abort();
   await Promise.allSettled(starting);
   await cleanUpWorkers(workers, scratch, failed);

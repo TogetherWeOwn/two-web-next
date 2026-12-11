@@ -60,8 +60,6 @@ function diffPath(header) {
   return path.slice(2);
 }
 
-// Only an active hunk contains source. +++/--- outside it are file headers;
-// inside it they are ordinary additions/removals, not a second header.
 export function parseDiff(diff) {
   const added = new Map();
   let file = null;
@@ -70,7 +68,7 @@ export function parseDiff(diff) {
   let newRemaining = 0;
   for (const line of diff.split("\n")) {
     if (oldRemaining || newRemaining) {
-      if (line.startsWith("\\")) continue; // No-newline marker consumes neither side.
+      if (line.startsWith("\\")) continue;
       if (line.startsWith("+") && newRemaining > 0) {
         added.get(file).add(newLine++);
         newRemaining--;
@@ -94,7 +92,6 @@ export function parseDiff(diff) {
       const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (!h) continue;
       if (file === null) {
-        // Deleted files have no new-side lines and cannot affect coverage.
         if (Number(h[4] ?? 1) === 0) continue;
         throw new Error("git_failed");
       }
@@ -108,10 +105,6 @@ export function parseDiff(diff) {
 }
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-// Columns are advisory: only start lines enter the score, and the v8
-// reporter emits an explicit null for unknown positions (its normal output
-// for synthesized ends). Null stays distinct from missing/mistyped columns,
-// which are still malformed.
 const isColumn = (value) => value === null || (Number.isSafeInteger(value) && value >= 0);
 const isPosition = (value) =>
   isRecord(value) && Number.isSafeInteger(value.line) && value.line > 0 && isColumn(value.column);
@@ -128,9 +121,6 @@ function coverageFile(path, root) {
   return rel;
 }
 
-// Admit the entire report before scoring, including unchanged files. Empty maps
-// are legitimate for type-only files; missing maps/hits are not empty evidence.
-// Only statement starts count, not their spans or function/branch counters.
 export function lineCoverage(coverageJson, root = repoRoot) {
   requireEvidence(isRecord(coverageJson));
   const out = new Map();
@@ -145,8 +135,6 @@ export function lineCoverage(coverageJson, root = repoRoot) {
     const statements = new Set();
     for (const [id, loc] of Object.entries(map)) {
       requireEvidence(isRecord(loc) && isPosition(loc.start) && isPosition(loc.end));
-      // Same-line ordering applies only when both columns are known; a null
-      // column is unknown, not zero, so it cannot prove a reversal.
       const columnsKnown =
         Number.isSafeInteger(loc.start.column) && Number.isSafeInteger(loc.end.column);
       requireEvidence(
@@ -174,8 +162,6 @@ export function score(added, coverage) {
     const cov = coverage.get(file);
     for (const line of [...added.get(file)].sort((a, b) => a - b)) {
       addedIds.push(`${file}:${line}`);
-      // Files absent from the report are fully uncovered; lines with no
-      // statement (blanks, braces) are out of scope.
       if (!cov) {
         total += 1;
         missed.push(`${file}:${line}`);
@@ -192,10 +178,6 @@ export function score(added, coverage) {
   return { total, hit, pct, added: addedIds, missed, skipped };
 }
 
-// Missing input fails closed: returns 1 after an ::error:: annotation so a
-// broken `test:coverage` step can never silence this gate with a skip.
-// Docs-only and draft PRs keep their skip via the ci.yml scope guard, which
-// skips the step before this script runs.
 export function requireCoverageInput(coveragePath, exists = existsSync) {
   if (!exists(coveragePath)) {
     console.error(
@@ -398,7 +380,6 @@ function readDiff(base) {
       ),
     );
   } catch {
-    // Never forward Git stderr, paths, command strings or stacks to annotations.
     throw new Error("git_failed");
   }
 }
@@ -436,7 +417,6 @@ function main(args) {
   try {
     coverage = lineCoverage(JSON.parse(readFileSync(coveragePath, "utf8")));
   } catch {
-    // Report validation never includes input values, even in WARN mode.
     return emitError("invalid_coverage", options.json);
   }
   let added;
@@ -463,8 +443,6 @@ function main(args) {
     console.log(
       `patch coverage: ${hit}/${total} added TS lines covered (${pct.toFixed(1)}%, floor ${FLOOR}%).`,
     );
-    // Bound human output by both line count and length; never admit a control
-    // character from a path into a new annotation. JSON retains complete IDs.
     for (const id of missed.slice(0, 30)) console.log(`uncovered: ${humanId(id)}`);
     if (missed.length > 30) console.log(`... and ${missed.length - 30} more uncovered lines.`);
     if (pct < FLOOR) {

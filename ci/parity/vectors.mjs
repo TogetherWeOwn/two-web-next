@@ -9,13 +9,11 @@ export const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export const SAME_ORIGIN = "https://next.togetherweown.com";
 export const CROSS_ORIGIN = "https://parity-cross-origin.example";
 export const FORM = "application/x-www-form-urlencoded";
-/** One byte over 1 MiB: larger than every BODY_LIMIT_BYTES class. */
 export const OVERSIZED_BYTES = 1024 * 1024 + 1;
 export const EVENT_KEY = "01J00000000000000000000001";
 export const MEMBER_ID = "900000000000001398";
 export const IDENTITIES = ["member", "moderator", "expired", "forged"];
 
-// Concrete values for every parameter spelling in the inventory and manifest.
 const PARAMS = {
   ":key": EVENT_KEY,
   ":file{.+\\.md}": `${EVENT_KEY}.md`,
@@ -26,15 +24,12 @@ const PARAMS = {
   ":store": "humble-bundle",
   ":identity": "qa-member",
 };
-// Wildcard middleware registrations have no handler of their own; probe each
-// with one unregistered child so the guard (or the branded 404) answers.
 const WILDCARDS = {
   "/*": "/parity-unregistered",
   "/admin/*": "/admin/parity-unregistered",
   "/admin/queue/*": "/admin/queue/parity-unregistered",
   "/members/*": "/members/parity/unregistered",
 };
-// `{.+...}` params can span `/`: the multi-segment spelling is its own vector.
 const MULTI_SEGMENT = {
   ":file{.+\\.md}": "a/b.md",
   ":file{.+\\.ics}": "a/b.ics",
@@ -58,7 +53,6 @@ function replaceParam(template, value) {
     .split("/")
     .map((segment, index, all) => {
       if (!segment.startsWith(":")) return segment;
-      // Only the last parameter varies; earlier ones keep the fixture value.
       const last = all.findLastIndex((s) => s.startsWith(":"));
       return index === last ? value : PARAMS[segment];
     })
@@ -70,11 +64,6 @@ export function multiSegmentPath(template) {
   return last && MULTI_SEGMENT[last] ? replaceParam(template, MULTI_SEGMENT[last]) : null;
 }
 
-/**
- * Stable, collision-checked file stem for a route template or static path.
- * Never starts with a dot: actions/upload-artifact drops hidden files, so a
- * `.well-known/...` golden would silently vanish from the recording artifact.
- */
 export function slug(path) {
   if (path === "/") return "root";
   return path
@@ -87,9 +76,6 @@ export function slug(path) {
 
 const isBearer = (auth) => auth.endsWith("-bearer");
 const isStagingToken = (auth) => auth === "staging-token";
-// Bearer schemes the fixture can present a valid credential for. Source
-// evidence and agent events are disabled in the fixture env (404 before the
-// bearer check), so a valid token there would record the same response.
 const VALID_BEARER = new Set(["ops-control-bearer"]);
 
 function bearerVectors(method, auth) {
@@ -184,11 +170,6 @@ function unsafeFamily(file, path, method, auth) {
   return vectors.map((vector) => ({ ...base, ...vector }));
 }
 
-/**
- * The full matrix. inventory: test/fixtures/route-inventory.json entries;
- * publicFiles: `/`-rooted paths under public/; kitPaths: ROUTE_MANIFEST GET
- * paths; throttles: { path, method, limit } bursts recorded at limit + 1.
- */
 export function buildVectors({ inventory, publicFiles, kitPaths, throttles }) {
   const templates = new Map();
   for (const entry of inventory) {
@@ -296,7 +277,6 @@ export function listPublicFiles(root) {
   return out.sort();
 }
 
-/** Reads the route sources. Needs `node --import tsx` for the TS manifest. */
 export async function loadVectorInputs(repo) {
   const inventory = JSON.parse(
     readFileSync(join(repo, "test/fixtures/route-inventory.json"), "utf8"),
@@ -313,7 +293,6 @@ export async function loadVectorInputs(repo) {
     { method: "GET", path: "/join/discord", limit: AUTH_THROTTLE_PER_MINUTE },
     { method: "GET", path: "/auth/discord", limit: AUTH_THROTTLE_PER_MINUTE },
     { method: "POST", path: "/logout", limit: WRITE_THROTTLE_PER_MINUTE },
-    // Anonymous public-read budget: production keeps 60 per minute per client.
     { method: "GET", path: "/events", limit: 60 },
   ];
   return { inventory, publicFiles, kitPaths, throttles };

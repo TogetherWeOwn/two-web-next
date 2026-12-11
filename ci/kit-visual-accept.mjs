@@ -38,7 +38,6 @@ import { collectCandidatesBounded, safeDestName } from "./visual-accept-policy.m
 export const KIT_SCREENSHOT_DIR = "e2e/visual/__screenshots-kit__";
 export const HONO_SCREENSHOT_DIR = "e2e/visual/__screenshots__";
 
-// Only exact directory segments inside the artifact establish suite ownership.
 export function destinationName(entry, relativePath) {
   const directories = dirname(relativePath).split(sep);
   if (entry.endsWith(".png") && directories.includes("__screenshots-kit__")) {
@@ -96,12 +95,10 @@ const NO_CANDIDATES_MESSAGE = "kit-visual-accept: no baseline candidates in arti
 
 const planKit = (artifactDir, destDir) => planBaselines(artifactDir, destDir, collectCandidates);
 
-// Kit suite adapter for the shared CLI (ci/visual-accept-cli.mjs).
 export const KIT_ADAPTER = {
   tool: "kit-visual-accept",
   script: "ci/kit-visual-accept.mjs",
   destLabel: KIT_SCREENSHOT_DIR,
-  // The documented run exits 0 when every candidate already matches.
   nothingWrittenFails: false,
   noCandidatesMessage: NO_CANDIDATES_MESSAGE,
   plan: (artifact) => planKit(artifact, join(process.cwd(), KIT_SCREENSHOT_DIR)),

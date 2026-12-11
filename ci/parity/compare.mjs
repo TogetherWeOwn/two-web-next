@@ -22,7 +22,6 @@ export const EXCEPTIONS_DOC = "docs/kit-parity-gates.md";
 const START = "<!-- route-parity-exceptions:start -->";
 const END = "<!-- route-parity-exceptions:end -->";
 
-/** Rows of the approved-exceptions table: `| \`file#vector\` | \`field\` | reason |`. */
 export function parseExceptions(markdown) {
   const start = markdown.indexOf(START);
   const end = markdown.indexOf(END);
@@ -82,7 +81,6 @@ export function loadRecording(dir) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Field-level differences between two vector responses. */
 export function diffResponse(baseline, candidate) {
   const diffs = [];
   for (const field of [

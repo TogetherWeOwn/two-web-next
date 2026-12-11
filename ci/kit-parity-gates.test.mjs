@@ -187,7 +187,6 @@ globalThis.fetch = async (input) => {
         `${name}: ${path}\n${output}`,
       );
     }
-    // Other routes deliberately receive minimal fixtures; failures still propagate.
     assert.equal(status, 1, `${name}: expected nonzero ledger exit\n${output}`);
   }
 });
@@ -317,17 +316,14 @@ test("login journey ownership derives from the manifest", () => {
 });
 
 test("manifest lookup is method-aware, order-independent, and fail-closed", () => {
-  // Probe 2: GET disabled listed before POST enabled must not read as disabled.
   const mixedMethods =
     `{ method: "GET", path: "/e/:key", enabled: false },` +
     ` { method: "POST", path: "/e/:key", enabled: true }`;
   assert.equal(isManifestEnabled(mixedMethods, "/e/:key", "POST"), true);
   assert.equal(isManifestEnabled(mixedMethods, "/e/:key", "GET"), false);
   assert.equal(isManifestEnabled(mixedMethods, "/e/:key"), true);
-  // Probe 3: field order never decides — enabled before path still counts.
   const reordered = `{ method: "GET", enabled: true, path: "/profile" }`;
   assert.equal(isManifestEnabled(reordered, "/profile", "GET"), true);
-  // Unparseable entries throw like expectedMarkerFor, never read as disabled.
   assert.throws(
     () => isManifestEnabled(`{ method: "GET", path: "/profile" }`, "/profile", "GET"),
     /cannot parse ROUTE_MANIFEST/,
@@ -339,9 +335,6 @@ test("manifest lookup is method-aware, order-independent, and fail-closed", () =
 });
 
 test("nested reads objects never blind the manifest parser", () => {
-  // Regression for the flat `\{[^{}]*\}` scan that missed every nested-reads
-  // entry (/admin, /profile, /members/:user, /leaderboards/members) and let
-  // an enabled member board ship on a green ledger with no run.
   const nestedEnabled =
     `{ method: "GET", path: "/leaderboards/members", enabled: true, ` +
     `reads: { resource: "leaderboard", action: "list", route: "leaderboards.members" } }`;
@@ -352,12 +345,10 @@ test("nested reads objects never blind the manifest parser", () => {
   assert.equal(parseManifestEntries(nestedEnabled)[0].path, "/leaderboards/members");
   assert.equal(isManifestEnabled(nestedEnabled, "/leaderboards/members", "GET"), true);
   assert.equal(isManifestEnabled(nestedDisabled, "/admin", "GET"), false);
-  // Field order never decides, even with the nested object first or last.
   const reordered =
     `{ reads: { resource: "profile", action: "view", route: "profile" }, ` +
     `method: "GET", path: "/profile", enabled: true }`;
   assert.equal(isManifestEnabled(reordered, "/profile", "GET"), true);
-  // A nested entry missing its flag still throws, never reads as disabled.
   assert.throws(
     () =>
       isManifestEnabled(
@@ -938,9 +929,6 @@ test("static-leaf contracts pass good fixtures and fail planted mutants", () => 
 });
 
 test("enabled static leaves are covered by the executed parity run", () => {
-  // The catch-all no longer fails the leaves: PARITY_ROUTES carries their
-  // contracts, so the shipped enabled entries are covered runs, and a
-  // synthetic manifest with the leaves disabled keeps the leaf journeys out.
   assert.equal(isCoveredByExecutedRun({ method: "GET", path: "/about" }), true);
   assert.equal(isCoveredByExecutedRun({ method: "GET", path: "/faq" }), true);
   const silent = { write: () => {} };
@@ -951,10 +939,6 @@ test("enabled static leaves are covered by the executed parity run", () => {
       ` { method: "GET", path: "/about", enabled: false, reads: "public" },` +
       ` { method: "GET", path: "/faq", enabled: false, reads: "public" },`,
   });
-  // The leaf unit journeys run against any manifest that lists the leaves
-  // (the expected marker derives from it: null while held, kit once
-  // enabled); the coverage catch-all only fails enabled entries, so the
-  // held leaves stay quiet here.
   const failed = heldJourneys.filter((j) => j.status === "failed");
   assert.ok(
     !failed.some((j) => j.reason?.includes("/about") || j.reason?.includes("/faq")),
@@ -1092,7 +1076,6 @@ test("a future scoped route fails its journey even when never listed", () => {
     byName.get("parity: moderator publish/cancel (/admin/events)").reason,
     /POST \/admin\/events\/:key\/approve/,
   );
-  // The public archive never trips the RSVP scope.
   assert.equal(isInJourneyScope("rsvp", "/events/past"), false);
   assert.equal(isInJourneyScope("admin", "/admin/events/:key/approve"), true);
   assert.equal(isInJourneyScope("profile", "/members/:slug"), true);
@@ -1259,8 +1242,6 @@ test("recovery contract proves the shared shell, safe retry hrefs and private no
     });
     assert.ok(failures.length > 0, `${name} was NOT detected`);
   }
-  // A shared-cacheable recovery fails however the expected cache is pinned:
-  // recovery views carry per-visitor journey state and never go shared.
   const sharedFailures = assertRouteContract({
     label: "recover-mutant-shared-cache",
     html: good,
@@ -1527,7 +1508,6 @@ test("join contract proves every widget state, the flash view and hostile next",
     });
     assert.equal(failures.length, 0, `${name}: ${failures.join("; ")}`);
   }
-  // The flash view renders the banner exactly once and answers private.
   const flashed = shell(facade).replace(
     '<section class="join-layout"',
     '<p class="notice" role="status" data-testid="join-result">You are in.</p>' +
@@ -1541,7 +1521,6 @@ test("join contract proves every widget state, the flash view and hostile next",
     expected: { status: 200, marker: null, contract: "join", cache: "private, no-store" },
   });
   assert.equal(flashFailures.length, 0, flashFailures.join("; "));
-  // A flash view served shared-cacheable is a privacy break, not a pass.
   const sharedFlash = assertRouteContract({
     label: "join/flash-shared-cache",
     html: flashed,
@@ -1560,9 +1539,7 @@ test("join contract proves every widget state, the flash view and hostile next",
   assert.ok(sharedPresence.length > 0, "shared-cache presence must fail independently of the pin");
   const mutants = [
     ["no-oneclick", (html) => html.replace('data-testid="join-oneclick"', 'data-testid="x"')],
-    // Facade and fallback together: the page shows exactly one widget zone.
     ["both-zones", (html) => html.replace("</div></section>", `</div>${fallback}</section>`)],
-    // Presence without its facade link: the live frame has no click target.
     ["presence-without-facade", (html) => html.replace(facade, "")],
     // A hostile next must leave no trace in the one-click href.
     [
@@ -1651,7 +1628,6 @@ test("events contract proves the calendar island, search form, archive link and 
       `${privateCache} must not satisfy the guest cache contract`,
     );
   }
-  // A flash view served shared-cacheable is a privacy break, not a pass.
   const flashed = shell("").replace(
     '<section data-testid="events-calendar"',
     '<p class="notice" role="status" data-testid="join-result">You are in.</p>' +
@@ -1665,7 +1641,6 @@ test("events contract proves the calendar island, search form, archive link and 
     expected: { status: 200, marker: null, contract: "events", cache: "public, max-age=60" },
   });
   assert.ok(sharedFlash.length > 0, "shared-cache flash must fail");
-  // The same flashed view answers private with no failure.
   const privateFlash = assertRouteContract({
     label: "events/flash-private",
     html: flashed,
@@ -1691,9 +1666,6 @@ test("events contract proves the calendar island, search form, archive link and 
     ],
     ["no-subscribe", (html) => html.replace('data-testid="events-subscribe"', 'data-testid="x"')],
     ["no-markdown", (html) => html.replace('href="/events.md"', 'href="/x.md"')],
-    // The <link rel="canonical"> element itself must name /events: nav and
-    // form `/events"` substrings alone never satisfy it, so a canonical at
-    // the archive or the site root must FAIL.
     [
       "canonical-archive-target",
       (html) =>

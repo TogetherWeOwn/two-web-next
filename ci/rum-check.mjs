@@ -29,9 +29,7 @@ const REPORT_SITES = [
   ["webmail.two.gg", "CF_RUM_WEBMAIL_SITE_TAG"],
 ];
 
-// One total deadline for headers and body, even when the transport ignores abort.
 export const RUM_TRANSPORT_TIMEOUT_MS = 10_000;
-// Limit decoded response bytes before JSON parsing; the query returns at most one group.
 export const RUM_MAX_RESPONSE_BYTES = 64 * 1024;
 // Cloudflare GraphQL's default rate window; never retry early to fit the job.
 export const RUM_RATE_LIMIT_COOLDOWN_MS = 300_000;
@@ -68,7 +66,6 @@ function invalid(reason) {
   throw new Error(`Response invalid: ${reason}`);
 }
 
-// Broken data is distinct from a valid empty result.
 function admitRumGroup(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     invalid("empty response");
@@ -137,11 +134,8 @@ function tableLines(rows, enoughData) {
 
 function cancelBody(target) {
   try {
-    // Cleanup must never hold settlement hostage or surface a late rejection.
     void Promise.resolve(target?.cancel()).catch(() => undefined);
-  } catch {
-    // A throwing disposal is also best-effort; the classified outcome is unchanged.
-  }
+  } catch {}
 }
 
 async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
@@ -153,7 +147,6 @@ async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
   const deadline = new Promise((resolve) => {
     timer = setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
   });
-  // Transport work never emits: only the winner below may reach the summary path.
   const transport = (async () => {
     try {
       res = await fetchImpl("https://api.cloudflare.com/client/v4/graphql", {
@@ -164,7 +157,6 @@ async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
       return { kind: "query-failed" };
     }
     if (stopped) {
-      // Headers may arrive after the deadline when an injected fetch ignores abort.
       cancelBody(res?.body);
       return { kind: "timeout" };
     }
@@ -194,7 +186,6 @@ async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
   })();
   let result;
   try {
-    // Promise.race observes late transport failures as well as timely completion.
     result = await Promise.race([transport, deadline]);
     return result;
   } finally {
@@ -206,9 +197,7 @@ async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
     }
     try {
       reader?.releaseLock();
-    } catch {
-      // An uncooperative reader cannot delay or replace the settled outcome.
-    }
+    } catch {}
   }
 }
 
@@ -257,7 +246,6 @@ function rateLimitWaitMs(header) {
   return Math.max(1000, wait);
 }
 
-// Summaries are bounded fixed-shape strings: no provider payloads, credentials or identity.
 export async function runRumCheck({
   env = process.env,
   fetchImpl = fetch,
@@ -303,7 +291,6 @@ export async function runRumCheck({
   const { res, body, jsonFailed } = result;
   const errorCount = Array.isArray(body?.errors) ? body.errors.length : 0;
   if (!res.ok || errorCount > 0) {
-    // Provider error text is omitted on purpose; a non-JSON gateway page keeps its HTTP status.
     const summary = `## Real-user Web Vitals\n\nQuery failed (HTTP ${res.status}, ${errorCount} GraphQL error(s)). Budgets not evaluated.`;
     const retryWait =
       res.status === 429 && result.bodyComplete
@@ -384,7 +371,6 @@ async function reportHostCollection(env, until) {
   const { minSamples = DEFAULT_MIN_SAMPLES } = JSON.parse(
     readFileSync("ci/rum-budget.json", "utf8"),
   );
-  // The apex query has finished, including any rate-limit retry. Each supplemental site gets one bounded attempt.
   const rows = await Promise.all(
     sites.map(async ({ host, site }) => {
       if (!site) return `| ${host} | **not-configured** | — | Missing site tag |`;

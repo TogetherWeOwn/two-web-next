@@ -73,8 +73,6 @@ describe("RSVP outcome focus in Chromium", {
         now: new Date("2029-01-01T00:00:00Z"),
       }),
     );
-    // Seat-holder variants for the withdraw paths: paused events render the
-    // withdraw/leave control beside the paused status and no join control.
     const holder = (rsvpOpen, status) =>
       pageHtml(
         renderRsvp({
@@ -263,8 +261,6 @@ describe("RSVP outcome focus in Chromium", {
     assert.equal(await member.focused(), "BODY");
   });
 
-  // A paused event may render no join control after a withdraw, so the
-  // paused status itself is the focus landing spot — never the body.
   for (const [path, control] of [
     ["/paused-going", "rsvp-withdraw"],
     ["/paused-waitlisted", "waitlist-leave"],
