@@ -55,6 +55,10 @@ export function gameDetailOrShareSlugFromPath(path: string): string | undefined 
   return gameSlugFromPath(path) ?? gameShareSlugFromPath(path);
 }
 
+export function gameMarkdownSlugFromPath(path: string): string | undefined {
+  if (path.endsWith(".md")) return gameSlugFromPath(path.slice(0, -".md".length));
+}
+
 export function catalogNotFound(request: Request): Response {
   return new Response(request.method === "HEAD" ? null : "Not found", {
     status: 404,

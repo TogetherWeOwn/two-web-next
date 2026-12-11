@@ -31,6 +31,11 @@ type CatalogGameOptions = {
   enqueueHydration?: boolean;
 };
 
+function igdbGameUrl(value: unknown): string | undefined {
+  const { data: slug } = igdbSlug.safeParse(value);
+  return slug ? `https://www.igdb.com/games/${slug}` : undefined;
+}
+
 export async function loadCatalogGame(
   db: Db,
   slug: string,
@@ -95,12 +100,12 @@ export async function loadCatalogGame(
       ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + 1`),
     );
   }
-  const { data: providerSlug } = igdbSlug.safeParse(game.details?.igdbSlug);
+  const igdbUrl = igdbGameUrl(game.details?.igdbSlug);
   const steamAppId = game.steam_app_id == null ? null : Number(game.steam_app_id);
   return {
     igdbId: game.igdb_id,
     name: game.name,
-    ...(providerSlug ? { igdbUrl: `https://www.igdb.com/games/${providerSlug}` } : {}),
+    ...(igdbUrl ? { igdbUrl } : {}),
     summary: game.summary && breakSqlVerbs(game.summary),
     coverUrl: cachedIgdbCover(game.cover_url),
     platforms: game.platforms,
@@ -354,6 +359,35 @@ export async function publishedGameTitle(db: Db, slug: string): Promise<string |
     sql`SELECT name FROM games WHERE slug = ${slug} AND ${publishedGames}`,
   );
   return game?.name ?? null;
+}
+
+/** Public facts for the Markdown alternate, including when cached details are stale. */
+export async function readCatalogGameFacts(db: Db, slug: string) {
+  const [game] = await db.execute<{
+    name: string;
+    summary: string | null;
+    platforms: string[];
+    genres: string[];
+    release_date: string | null;
+    developers: GameDetails["developers"] | null;
+    publishers: GameDetails["publishers"] | null;
+    igdb_slug: unknown;
+  }>(sql`
+    SELECT name, summary, platforms, genres, release_date::text,
+      details->'developers' AS developers, details->'publishers' AS publishers,
+      details->'igdbSlug' AS igdb_slug
+    FROM games WHERE slug = ${slug} AND ${publishedGames}`);
+  if (!game?.name) return null;
+  return {
+    name: game.name,
+    summary: game.summary && breakSqlVerbs(game.summary),
+    platforms: game.platforms,
+    genres: game.genres,
+    releaseDate: game.release_date,
+    developers: game.developers ?? [],
+    publishers: game.publishers ?? [],
+    igdbUrl: igdbGameUrl(game.igdb_slug),
+  };
 }
 
 export async function countCatalogGames(db: Db) {

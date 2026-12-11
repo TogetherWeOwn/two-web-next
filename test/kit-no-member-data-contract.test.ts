@@ -381,6 +381,8 @@ type BundleLoads = {
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
   gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
+  gameMarkdown: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
+  gameMarkdownHead: BundleLoads["gameMarkdown"];
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
@@ -470,6 +472,7 @@ beforeAll(async () => {
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
+        `export { GET as gameMarkdown, HEAD as gameMarkdownHead } from ${JSON.stringify(route("web/src/routes/games/[slug].md/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
@@ -1018,6 +1021,143 @@ describe("Kit game share anonymous payload", () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
     expect(execute).toHaveBeenCalledTimes(2);
     assertNoMemberBytes(bytes.toString("latin1"), path);
+  });
+});
+
+describe("Kit game Markdown anonymous payload", () => {
+  const [fixture] = catalogPayloads;
+  const slug = "example-game";
+  const origin = "https://next.example.test";
+  const canonical = `${origin}${fixture.path}`;
+  const markdown = `${canonical}.md`;
+  const args = (request: Request, requestedSlug = slug) => ({
+    request,
+    params: { slug: requestedSlug },
+  });
+
+  it("advertises a working alternate in the game document head", async () => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const renderer = await createKitSsrRenderer("web/src/routes/games/[slug]/+page.svelte");
+    useEnv(baseEnv({ [fixture.flag]: "true", ADMIN_DB: { execute: async () => [fixture.row] } }));
+    try {
+      const data = await loads.gameLoad({ ...guestArgs(canonical), params: { slug } });
+      const html = renderer.renderPage(data);
+      const head = html.split("</head>")[0];
+      const alternate = head?.match(
+        /<link rel="alternate" type="text\/markdown"[^>]+href="([^"]+)"/,
+      );
+      expect(alternate?.[1]).toBe(`${fixture.path}.md`);
+      const response = await loads.gameMarkdown(args(new Request(new URL(alternate![1]!, origin))));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("# Example Game");
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it("serves public facts and canonical GET and HEAD from a single read even when stale", async () => {
+    const execute = vi.fn(async (_query: SQL) => [
+      {
+        ...fixture.row,
+        stale: true,
+        summary: "Players select from a roster.\n<em>\n[example](https://elsewhere.example)",
+        developers: ["Fixture Studio"],
+        publishers: ["Fixture Publisher"],
+        igdb_slug: fixture.row.details.igdbSlug,
+        session: PROBE_SESSION,
+      },
+    ]);
+    useEnv(
+      baseEnv({
+        [fixture.flag]: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://game-data.example.test",
+        GDA_API_KEY: PROBE_SESSION,
+        DEALS_HUB_ENABLED: "true",
+        GAME_REVIEWS_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    const fetch = vi.fn(() => {
+      throw new Error("unexpected upstream fetch");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const get = await loads.gameMarkdown(args(new Request(`${markdown}?ref=example`)));
+    const head = await loads.gameMarkdownHead(args(new Request(markdown, { method: "HEAD" })));
+    expect(get.status).toBe(200);
+    expect(head.status).toBe(200);
+    expect(head.headers).toEqual(get.headers);
+    expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("link")).toBe(`<${canonical}>; rel="canonical"`);
+    expect(get.headers.get("etag")).toBeTruthy();
+    expect(await head.text()).toBe("");
+    const body = await get.text();
+    for (const line of [
+      "# Example Game",
+      `Canonical: <${canonical}>`,
+      "Players select\u2060 from a roster. \\<em> \\[example\\](https://elsewhere.example)",
+      "- Platforms: PC (Microsoft Windows)",
+      "- Genres: Adventure",
+      "- Developer: Fixture Studio",
+      "- Publisher: Fixture Publisher",
+      "- First release: 2025-02-01",
+      "[View on IGDB.com](https://www.igdb.com/games/example-game--1)",
+    ])
+      expect(body).toContain(line);
+    assertNoMemberBytes(body, markdown);
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    const dialect = new PgDialect();
+    for (const [query] of execute.mock.calls) {
+      const { sql, params } = dialect.sqlToQuery(query);
+      expect(sql.trim()).toMatch(/^SELECT name, summary, platforms, genres, release_date::text/);
+      expect(sql).toMatch(/FROM games WHERE slug = \$1 AND allowlisted AND fetched_at IS NOT NULL/);
+      expect(params).toEqual([slug]);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(shared().pending).toHaveLength(0);
+  });
+
+  it("refuses malformed, unknown and unpublished game paths with noindex", async () => {
+    const execute = vi.fn(async () => []);
+    const expectRefusal = async (response: Response) => {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    };
+    useEnv(baseEnv({ ADMIN_DB: { execute } }));
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown))));
+    useEnv(baseEnv({ [fixture.flag]: "true", ADMIN_DB: { execute } }));
+    await expectRefusal(
+      await loads.gameMarkdown(args(new Request(`${origin}/games/Bad.md`), "Bad")),
+    );
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown), "mismatch")));
+    expect(execute).not.toHaveBeenCalled();
+
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown))));
+    const head = await loads.gameMarkdownHead(args(new Request(markdown, { method: "HEAD" })));
+    await expectRefusal(head);
+    expect(await head.text()).toBe("");
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("credits IGDB when an older published row has no valid provider slug", async () => {
+    const appUrl = "https://togetherweown.com";
+    useEnv(
+      baseEnv({
+        APP_URL: appUrl,
+        [fixture.flag]: "true",
+        ADMIN_DB: { execute: async () => [{ ...fixture.row, igdb_slug: "//elsewhere.example" }] },
+      }),
+    );
+    const response = await loads.gameMarkdown(args(new Request(`${appUrl}${fixture.path}.md`)));
+    expect(response.status).toBe(200);
+    expect(response.headers.has("x-robots-tag")).toBe(false);
+    const body = await response.text();
+    expect(body).toContain("[View on IGDB.com](https://www.igdb.com)");
+    expect(body).not.toContain("elsewhere.example");
   });
 });
 
