@@ -3025,6 +3025,66 @@ describe("Kit games browse anonymous payloads", () => {
     }
   });
 
+  it("keeps Steam Deck Verified on the canonical URL, sort and page links", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv({ ...filtersEnv(execute, false), GAME_EXTRAS_ENABLED: "true" });
+    const setHeaders = vi.fn();
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?page=2&ref=x&deck=verified&sort=name`),
+      setHeaders,
+    });
+    const href = "/games?deck=verified";
+    expect(data).toMatchObject({
+      canonical: `${origin}${href}&sort=name&page=2`,
+      prevHref: `${href}&sort=name`,
+      nextHref: `${href}&sort=name&page=3`,
+      filters: { deckVerified: true, active: true },
+      sorts: expect.arrayContaining([
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const queries = execute.mock.calls.map(([statement]) => new PgDialect().sqlToQuery(statement));
+    const deck = queries.filter(({ sql }) => sql.includes("game_steam_store_details"));
+    expect(deck).toHaveLength(1);
+    expect(deck[0]!.params).toContain("verified");
+  });
+
+  it("only accepts a single Verified value when Games Filters and Game Extras are on", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv({ ...filtersEnv(execute, false), GAME_EXTRAS_ENABLED: "true" });
+    for (const search of [
+      "deck=",
+      "deck=playable",
+      "deck=Verified",
+      "deck=verified&deck=verified",
+    ]) {
+      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${search}`))).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+    useEnv(filtersEnv(execute, false));
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?deck=verified`))).rejects.toMatchObject(
+      {
+        status: 404,
+      },
+    );
+    expect(execute).not.toHaveBeenCalled();
+
+    const plain = await loads.gamesLoad(guestArgs(`${origin}/games`));
+    expect(plain).toMatchObject({ filters: { deckVerified: null } });
+    useEnv({
+      ...filtersEnv(execute, false),
+      GAMES_FILTERS_ENABLED: "false",
+      GAME_EXTRAS_ENABLED: "true",
+    });
+    const filtersOff = await loads.gamesLoad(guestArgs(`${origin}/games?deck=verified`));
+    expect(filtersOff).toMatchObject({ canonical: `${origin}/games`, filters: null });
+    for (const [statement] of execute.mock.calls) {
+      expect(new PgDialect().sqlToQuery(statement).sql).not.toContain("game_steam_store_details");
+    }
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [

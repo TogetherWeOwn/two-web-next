@@ -22,6 +22,7 @@ import { gdaClient } from "../../../../src/games/gda";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { gamesIndexLinked } from "../../../../src/games/routes";
 import { observeGamesBrowse } from "../../../../src/http/request-observation";
+import { gameExtrasEnabled } from "../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -58,9 +59,10 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
   const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
+  const deckAvailable = gameExtrasEnabled(env);
   const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
   if (cleaned) redirect(303, cleaned);
-  const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
+  const query = filtersOn ? parseGamesQuery(url.searchParams, deals, deckAvailable) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultGamesSort(query ?? undefined)) as GamesIndexSort;
@@ -137,7 +139,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services) : null,
+    filters: query
+      ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services, deckAvailable)
+      : null,
     clearSubscriptionHref:
       subscriptionUnavailable && query
         ? gamesIndexHref(sort, 1, {
