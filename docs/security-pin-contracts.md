@@ -53,8 +53,8 @@ build output, never committed).
 ## Generated-hash review evidence
 
 Generation is a precondition of the static gate: a fresh checkout does not
-contain `src/leaf-critical-css.ts`. `npm ci` runs generation automatically;
-`npm ci --ignore-scripts` does not. The explicit Node command above needs
+contain `src/leaf-critical-css.ts`, and `npm ci` does not generate it
+(`.npmrc` sets `ignore-scripts`). The explicit Node command above needs
 no dependencies or network. A missing output is a preparation error, not a
 pin violation; generate it before running the gate.
 
