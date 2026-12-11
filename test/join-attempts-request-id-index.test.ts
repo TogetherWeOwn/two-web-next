@@ -31,7 +31,6 @@ const createsIndex = new RegExp(
   "i",
 );
 
-/** The one migration file creating the pinned index, discovered by content. */
 async function indexMigration(): Promise<{ file: string; sql: string }> {
   const dir = fileURLToPath(new URL("drizzle/", root).href);
   const files = (await readdir(dir)).filter((name) => name.endsWith(".sql")).sort();
@@ -64,8 +63,6 @@ it("declares a non-unique request_id index in the Drizzle schema, adding no colu
     ["request_id"],
   );
   expect(declared!.config.unique ?? false).toBe(false);
-  // Plain btree, or partial only on request_id IS NOT NULL: either serves an
-  // equality probe; any other predicate could silently exclude searched rows.
   predicateOf(
     declared!.config.where ? new PgDialect().sqlToQuery(declared!.config.where).sql : undefined,
   );
@@ -136,7 +133,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
   let raw: ReturnType<typeof postgres>;
 
   beforeAll(async () => {
-    // Applies the full journal to a fresh schema, including the new migration.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     client = fixture.client;
     // The fixture client carries Drizzle's date serializers; the jobs prune
@@ -151,8 +147,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
       connection: { search_path: fixture.schemaName },
       onnotice: () => {},
     });
-    // A retained-window population of distinct request ids, plus the null
-    // request_id rows older terminal paths still leave behind.
     await client`
       insert into join_attempts (outcome, source, request_id, discord_id, created_at)
       select case g % 3 when 0 then 'joined' when 1 then 'failed' else 'already_member' end,
@@ -186,8 +180,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
   it("applies twice over a pre-existing same-named index without replacing it or losing rows", async () => {
     const { sql: migration } = await indexMigration();
     await client.begin(async (tx) => {
-      // Recreate an equivalent definition under the pinned name first, as an
-      // imported/legacy schema could already carry it.
       await tx.unsafe(`drop index "${INDEX_NAME}"`);
       await tx.unsafe(`create index "${INDEX_NAME}" on "join_attempts" (request_id)`);
       const snapshot = () => tx`
@@ -210,8 +202,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
 
   async function plan(statement: string, params: (string | number)[] = []): Promise<string> {
     return client.begin(async (tx) => {
-      // Prove a usable access path, not production cost superiority on a
-      // fixture-sized table. SET LOCAL keeps the setting inside this tx.
       await tx`set local enable_seqscan = off`;
       const rows = await tx.unsafe<{ "QUERY PLAN": string }[]>(`EXPLAIN ${statement}`, params);
       return rows.map((row) => row["QUERY PLAN"]).join("\n");
@@ -219,17 +209,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
   }
 
   it("uses the index for the request_id arm of the admin viewer's exact-match search", async () => {
-    // listJoinAttempts with q set adds `(discord_id = q OR request_id = q)`
-    // inside the retention window, newest first, one page plus its lookahead.
-    // A BitmapOr needs an index on BOTH arms; both now exist
-    // (join_attempts_discord_id_idx and this index), so the verbatim OR can
-    // resolve each arm from its own index. On this fixture (8,500 analyzed
-    // rows) the natural plan and the enable_seqscan=off plan below both
-    // choose a BitmapOr over the two indexes with created_at kept as a heap
-    // filter before the sort/limit; at other sizes the planner may choose
-    // differently. What this test pins is the usable request_id access path
-    // — in the verbatim OR shape and on its own, in the search's window,
-    // order and limit shape — not a cost claim.
     const since = new Date(Date.parse(NOW) - 90 * 86_400_000).toISOString();
     expect(
       await plan(
@@ -260,8 +239,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
       requestId: "req-write-1",
       discordId: "100000000000009001",
     });
-    // A second terminal row may carry the same request id: the index is a
-    // search aid, never a uniqueness constraint on the write-once trail.
     await recordAttempt(sql, {
       outcome: "added",
       source: "join",
@@ -333,7 +310,6 @@ describe.skipIf(!process.env.DATABASE_URL)("request_id index (agent-testdb)", ()
     const remaining = await client<{ request_id: string }[]>`
       select request_id from join_attempts where request_id like 'req-prune-%' order by created_at`;
     expect(remaining.map((row) => row.request_id)).toEqual(["req-prune-edge", "req-prune-fresh"]);
-    // The retained population is untouched by a prune with this cutoff.
     expect(await listJoinAttempts(fixture.db, { q: "req-4242", now: new Date(NOW) })).toHaveLength(
       1,
     );

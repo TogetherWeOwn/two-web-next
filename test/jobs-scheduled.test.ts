@@ -24,7 +24,7 @@ vi.mock(import("../src/jobs/cron"), async (importOriginal) => {
     reconcileEvents: (deps: Parameters<typeof actual.reconcileEvents>[0]) =>
       actual.reconcileEvents({
         ...deps,
-        writeTransaction: undefined, // this fixture substitutes the write phase
+        writeTransaction: undefined,
         events: {
           ...deps.events,
           closeFinished: async () => 0,
@@ -56,8 +56,6 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
     sql = fixture.client;
     state.keys = ["first", "second"];
     const schemaName = fixture.schemaName;
-    // Redirect only worker-created pools into this owned schema. Every pool
-    // still has the worker's max:1 setting and must validate before connecting.
     vi.mocked(postgres).mockImplementation(((raw: string, options: postgres.Options<{}>) => {
       const url = testDatabaseUrl(raw);
       return realPostgres(url.href, {
@@ -84,9 +82,6 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
         throw new Error("later send failed");
       accepted.push(message);
     });
-    // One poison key is isolated per key: the pass resolves instead of
-    // rejecting, the accepted row stays, and the failed send's compensated
-    // ledger row does not.
     await expect(handleScheduled(controller(RECONCILE_CRON), env)).resolves.toBeUndefined();
     expect(accepted).toHaveLength(1);
     const rows = await sql`select job_id, key from queue_jobs`;
@@ -95,9 +90,6 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
     expect(
       await sql`select key from job_unique_locks where key = ${uniqueKey("first")}`,
     ).toHaveLength(1);
-    // Per-key isolation has released the failed send's advisory lock and
-    // compensated its ledger row; this accepted job stays observable while
-    // the failed send's compensated ledger row does not.
     state.keys = [];
     await handleScheduled(controller(RECONCILE_CRON), env);
     expect(await sql`select job_id from queue_jobs`).toHaveLength(1);
@@ -115,10 +107,6 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
       const env = envFor(async () => {
         throw new Error("queue down");
       });
-      // Total outage (every key fails, nothing accepted/absorbed) must reject
-      // so handleScheduled emits its redacted scheduled.failing page instead
-      // of resolving silently. A single poison key still resolves (acceptance
-      // pin); this multi-key threshold keeps that contract intact.
       await expect(handleScheduled(controller(RECONCILE_CRON), env)).rejects.toThrow("queue down");
       const lines = errorCalls
         .filter((args) => args.length === 1 && typeof args[0] === "string")
@@ -126,7 +114,6 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
         .filter((line) => line.event === "scheduled.failing");
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ job: "events:reconcile", exception: "Error" });
-      // Per-key redacted warns fired; the info pass log is skipped on throw.
       expect(warnSpy).toHaveBeenCalledTimes(2);
       expect(infoSpy).not.toHaveBeenCalled();
       expect(await sql`select job_id from queue_jobs`).toHaveLength(0);

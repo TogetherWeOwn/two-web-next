@@ -167,7 +167,6 @@ function island(
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
   };
-  // Bare globals and window.* share the same controllable timers.
   runInNewContext(binder, sandbox);
   const byName = new Map(registered.map((t) => [t.name, t]));
   return {
@@ -305,7 +304,6 @@ describe("model-context bounds acceptance", () => {
     const tool = b.byName.get("two_get_community")!;
     const pending = tool.execute({});
     pending.catch(() => {});
-    // Flush the synchronous fetch kickoff before asserting timers.
     await Promise.resolve();
     expect(
       b.boundedTimers().length,
@@ -519,7 +517,6 @@ describe("model-context bounds acceptance", () => {
     });
     const b = island(async () => gate);
     const first = b.byName.get("two_get_community")!.execute({});
-    // Silence the harness-owned gate; the island must fence it, not leak it.
     gate.catch(() => {});
     first.catch(() => {});
     await Promise.resolve();
