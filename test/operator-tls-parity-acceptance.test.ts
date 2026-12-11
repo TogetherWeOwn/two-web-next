@@ -1,23 +1,3 @@
-// Operator TLS parity acceptance: both destructive CLIs (erase-member and
-// revoke-sessions) enforce one shared TLS floor, and that floor is the erase
-// floor. Sliced from the roadmap M192 operator-hardening slice at pin
-// d8fe53590. The chase loops stay uncapped by design; this file pins only the
-// shared TLS floor and its identical outcomes.
-//
-// Contract for the build:
-// - Shared parse/validate/client TLS logic lives in bin/operator-db-core.mjs;
-//   both CLIs import and use it.
-// - erase-member behavior is unchanged (it already defines the floor).
-// - revoke-sessions is raised to that floor: the TLS-verification override is
-//   refused on every host (not only remote ones), a remote URL without
-//   verify-full TLS is refused (never silently defaulted), and remote client
-//   construction throws unless the effective TLS is verify-full.
-// - --target mismatch outcomes are identical in both CLIs (already true; pinned
-//   here so the shared-core move cannot regress them).
-//
-// These tests fail on current code (revoke-sessions allows what erase-member
-// refuses, and the shared core does not exist) and pass after the build.
-// Hermetic: validate/client unit calls plus source scans. No database.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";

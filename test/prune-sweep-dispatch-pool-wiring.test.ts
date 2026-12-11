@@ -36,10 +36,6 @@ vi.mock("postgres", () => {
     state.clients.push(record);
     state.beginCounts.push(0);
     type Settings = { lock: string; statement: string };
-    // Every query records the scope that issued it: `c<n>` for pool-level
-    // calls, `c<n>/begin#<k>` for transactions, `/sp#<k>` suffixes for
-    // savepoints. The flight is client 0's first begin; the dispatch pool is
-    // client 1.
     const makeTag =
       (settings: Settings, scope: string) =>
       async (

@@ -52,7 +52,6 @@ function memStores(now: Date, jobUniqueLocks: LockSweeper): StoresWithLocks {
   };
 }
 
-/** In-memory lock table implementing the pinned expiry semantics. */
 function memLockTable() {
   const rows: { key: string; expiresAt: Date }[] = [];
   const calls: Date[] = [];
@@ -87,7 +86,6 @@ describe("daily prune sweeps expired unique locks (memory, no DB)", () => {
 
     expect(counts.jobUniqueLocks).toBe(2);
     expect(locks.rows.map((r) => r.key)).toEqual(["live-lease"]);
-    // Swept by expiry at the pass time itself, never a 90-day retention cutoff.
     expect(locks.calls).toEqual([now, now]);
   });
 
@@ -153,8 +151,6 @@ describe("daily prune sweeps expired unique locks (memory, no DB)", () => {
   });
 });
 
-// The shared fixture validates testDatabaseUrl() before constructing a driver,
-// pins credentials/port, and migrates only its owned schema (no public writes).
 describe.skipIf(!process.env.DATABASE_URL)("unique-lock sweep (test Postgres)", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -187,7 +183,6 @@ describe.skipIf(!process.env.DATABASE_URL)("unique-lock sweep (test Postgres)", 
     expect(counts.jobUniqueLocks).toBe(2);
     expect(await lockKeys()).toEqual(["sweep-live-lease", "sweep-unrelated-live"]);
 
-    // Positive control: a surviving live lease still blocks a second acquire.
     expect(await pgUniqueLock(sql).acquire("sweep-live-lease", 300)).toBeNull();
 
     const second = (await pruneModelTables(pgPruneStores(sql), new Date())) as CountsWithLocks;
@@ -202,9 +197,8 @@ describe.skipIf(!process.env.DATABASE_URL)("unique-lock sweep (test Postgres)", 
 
     const first = await lock.acquire(key, 300);
     expect(first).toEqual(expect.any(String));
-    expect(await lock.acquire(key, 300)).toBeNull(); // live lease holds
+    expect(await lock.acquire(key, 300)).toBeNull();
 
-    // The daily pass must not disturb the live lease.
     const during = (await pruneModelTables(pgPruneStores(sql), new Date())) as CountsWithLocks;
     expect(during.jobUniqueLocks).toBe(0);
     expect(await lockKeys()).toEqual([key]);
@@ -214,15 +208,11 @@ describe.skipIf(!process.env.DATABASE_URL)("unique-lock sweep (test Postgres)", 
     const second = await lock.acquire(key, 300);
     expect(second).toEqual(expect.any(String));
 
-    // The lease expires and the key is never dispatched again: without a
-    // sweeper this row would linger forever.
     await sql`update job_unique_locks set expires_at = clock_timestamp() - interval '1 second' where key = ${key}`;
     const after = (await pruneModelTables(pgPruneStores(sql), new Date())) as CountsWithLocks;
     expect(after.jobUniqueLocks).toBe(1);
     expect(await lockKeys()).toEqual([]);
 
-    // The swept key is immediately usable again, and the stale lease token
-    // still cannot release its successor (fenced release unchanged).
     const third = await lock.acquire(key, 300);
     expect(third).toEqual(expect.any(String));
     await lock.release(key, second!);

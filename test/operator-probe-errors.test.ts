@@ -84,7 +84,6 @@ function runCountReads(tool: Tool, args: string[]) {
   );
   expect(result.error).toBeUndefined();
   expect(result.signal).toBeNull();
-  // Fail closed on a missing report: an empty fd 3 read must never become 0.
   const report = String(result.output[3]);
   expect(report).toMatch(/^\d+$/);
   const reads = Number(report);
