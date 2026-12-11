@@ -8,8 +8,6 @@ import { STAGING_ORIGIN } from "../operator-constants.mjs";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 
 async function writeFixtureWorker(entry, worker, operatorId) {
-  // Use the exact staging URL inside the Worker only. The driver connects over
-  // loopback and the sole queue binding is an in-request outbox.
   await writeFile(
     entry,
     `import { withEnv } from "cloudflare:workers";
@@ -185,8 +183,6 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.equal(await throttleHits(), 30, `${owner} denied requests keep an exhausted bucket`);
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
 
-      // Force the append to fail on the disposable DB while the source is
-      // replayable. Each owner must refuse before reaching the stub outbox.
       await sql`alter table activity_log add constraint fixture_redispatch_audit_failure
         check (description is distinct from 'queue.failed.redispatch') not valid`;
       try {
@@ -351,7 +347,6 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       for (const id of deadJobs) {
         await sql`delete from queue_failed_jobs where job_id = ${id}`;
       }
-      // The append-only receipts leave with the job's disposable database.
       await sql`delete from web_sessions where user_id in (${operatorId}, ${moderatorId}, ${memberId})`;
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     } finally {

@@ -15,8 +15,6 @@ export async function assertServingPostcheckRollback({
   try {
     const withFault = await readAclState();
     assert.notDeepEqual(withFault, before);
-    // The forward plan omits public schema ACLs. This extra authority is
-    // checked only after the replacement grants and revokes have run.
     await assert.rejects(isolate("forward", forward), {
       code: "ERR_ASSERTION",
       message: "Unexpected serving role authority",

@@ -1,12 +1,9 @@
-// Do not announce LHCI readiness until the actual local worker has populated SSR.
-// A 200 homepage fallback is not an admissible performance measurement.
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 
 const origin = "http://127.0.0.1:8787";
 const key = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const paths = ["/", "/events", `/e/${key}`, "/join", "/about", "/faq", "/rules", "/privacy"];
-// Static leaves have no fixture data: admit the real page heading, not an error or fallback.
 const staticHeadings = {
   "/join": "Join Together We Own",
   "/about": "About Together We Own",
@@ -21,9 +18,6 @@ function assertFixtureContent(path, response, html, before, after) {
   assert.equal(response.redirected, false, `${path}: fixture redirect`);
   assert.match(response.headers.get("content-type") || "", /text\/html/, `${path}: HTML required`);
   if (["/", "/about", "/faq", "/rules", "/privacy"].includes(path)) {
-    // Content leaves and the homepage inline the stylesheets: the real app
-    // rules must be present in the style block instead of a stylesheet link.
-    // The homepage reuses the leaf bundle, so it carries the hero rules.
     assert.match(
       html,
       path === "/"
@@ -120,8 +114,6 @@ function assertFixtureContent(path, response, html, before, after) {
       );
     }
     for (const [index, [, instant]] of times.entries()) {
-      // Both detail and calendar expose the two-hour end. Normalize only that
-      // endpoint; retain the request-time/epoch guard for every rendered instant.
       const startsAt = Date.parse(instant) - (range && index === 1 ? 7200_000 : 0);
       assert.ok(
         startsAt >= before + 7 * 86400_000 && startsAt <= after + 7 * 86400_000,
@@ -132,7 +124,6 @@ function assertFixtureContent(path, response, html, before, after) {
 }
 
 async function probeFixture(urls, fetchPage = fetch) {
-  // Validate the ENTIRE set before the first fetch, including redirects below.
   assert.deepEqual(
     urls,
     paths.map((path) => `${origin}${path}`),
@@ -187,9 +178,6 @@ function startFixture(
   let startup = "";
   let deadline;
   const admission = new Promise((resolve, reject) => {
-    // LHCI only warns and proceeds when its unchanged 60s readiness wait expires.
-    // Exit before that permissive fallback; this is a stricter local admission
-    // watchdog, not an extension of the collection/startup timeout.
     deadline = setTimeout(
       () => reject(new Error("Local Lighthouse content admission exceeded 55s")),
       55000,
@@ -200,7 +188,7 @@ function startFixture(
       if (!stopped && !checking && /Ready on http:\/\/127\.0\.0\.1:8787/.test(startup)) {
         checking = true;
         probeFixture(urls, fetchPage).then(() => {
-          if (exited || stopped) return; // Never publish late readiness after shutdown/failure.
+          if (exited || stopped) return;
           clearTimeout(deadline);
           admitted = true;
           output.write(`${readyPattern}\n`);
@@ -240,8 +228,6 @@ if (require.main === module) {
   admission.catch((error) => {
     console.error(`Lighthouse fixture content admission failed: ${error.message}`);
     stop();
-    // A still-pending probe must not keep us alive until LHCI's warn-and-continue
-    // readiness timeout. All owned descendants have received shutdown first.
     process.exit(1);
   });
 }

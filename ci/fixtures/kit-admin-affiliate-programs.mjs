@@ -20,8 +20,6 @@ const fixtureEmber = "x-fixture-affiliate-ember";
 
 export async function prepareAffiliateProgramsFixture(worker, scratch) {
   const entry = join(scratch, "kit-affiliates.mjs");
-  // Reach the Admin/Ember host checks through the installed Worker while the
-  // actual transport and database remain on loopback.
   await writeFile(
     entry,
     `import { withEnv } from "cloudflare:workers";
@@ -80,7 +78,6 @@ async function assertAffiliateOriginRules(kit) {
 }
 
 export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, databaseUrl }) {
-  // The caller has already checked that this is the disposable loopback database.
   const sql = postgres(databaseUrl, { max: 1 });
   const actor = 900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`);
   const [moderator, member] = [String(actor), String(actor + 1n)];
@@ -132,8 +129,6 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
   }
 
   async function rejectAudits(run) {
-    // Refuse only new receipts for these two routes and restore both tables
-    // even if a request or assertion fails.
     await sql.begin(async (tx) => {
       await tx`alter table member_data_access_logs add constraint fixture_affiliate_read_audit_failure
         check (route <> 'admin.affiliate-programs.index') not valid`;
@@ -350,7 +345,6 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
       await sql`delete from web_session_grace where user_id in ${sql([moderator, member])}`;
       await sql`delete from web_sessions where user_id in ${sql([moderator, member])}`;
       await sql`delete from web_throttle_hits where bucket in ${sql(buckets)}`;
-      // Access and activity receipts are append-only in the disposable DB.
     } finally {
       await sql.end({ timeout: 1 });
     }

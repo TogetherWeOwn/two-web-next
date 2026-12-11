@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// This writer uses only builtins and trusted main source. It never runs an
-// artifact, installs a package, merges a PR, updates main, or force-pushes.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -68,7 +66,7 @@ export function assertLowerOnly(base, next) {
       expectedUnits[i].ceiling[key] = candidate[i].ceiling[key];
     }
   }
-  same(expected, next); // no comments, inventory, maxFiles, server or floor edits
+  same(expected, next);
 }
 
 export function propose(report, base, previous = base) {
@@ -112,7 +110,6 @@ export function propose(report, base, previous = base) {
       const target = targetBytes(measured[key], step);
       if (target > ceiling[limit])
         shortfalls.push({ path, id, kind, limit, ceiling: ceiling[limit], target });
-      // STRICTLY more than one step. At exactly one step we do nothing.
       if (ceiling[limit] - target > step) {
         changes.push({
           path,
@@ -129,7 +126,7 @@ export function propose(report, base, previous = base) {
     }
   }
   assertLowerOnly(base, files);
-  assertLowerOnly(previous, files); // never re-raise an earlier draft's lowering
+  assertLowerOnly(previous, files);
   return { files, changes, shortfalls };
 }
 
@@ -292,7 +289,7 @@ export async function publish({ api, report, repository }) {
           ["added", "modified"].includes(file.status),
         "non-client branch change",
       );
-    same(await load(firstSha), base); // newer human/main ceiling revision wins
+    same(await load(firstSha), base);
     previous = await load(head);
     const saved = await api("GET", `${prefix}/contents/${decisionPath(firstSha)}?ref=${head}`);
     assert.equal(saved.encoding, "base64");
@@ -309,15 +306,13 @@ export async function publish({ api, report, repository }) {
   ).map((path) => ({ path, contents: Buffer.from(json(proposal.files[path])).toString("base64") }));
   const decision = measuredDecision(report, base, proposal, history);
   assert.ok(Buffer.byteLength(decision) <= 2 * 1024 * 1024, "oversized decision");
-  parseDecision(decision); // validate the extended history before any writes
+  parseDecision(decision);
   additions.push({
     path: decisionPath(firstSha),
     contents: Buffer.from(decision).toString("base64"),
   });
   if ((await main()) !== report.sha) return { status: "stale-main" };
   if (!prs.length) {
-    // A stable ref plus workflow concurrency prevents duplicate PRs. An orphan
-    // or human branch is never adopted or overwritten: creation must succeed.
     await api("POST", `${prefix}/git/refs`, { ref: `refs/heads/${BRANCH}`, sha: head });
   } else {
     const live = await api("GET", `${prefix}/pulls/${prs[0].number}`);
@@ -353,7 +348,6 @@ export async function publish({ api, report, repository }) {
       firstSha,
       "PR changed during commit; stop promotion and recheck exact-head gates",
     );
-    // PR head metadata may lag a successful commit; the branch ref is authoritative.
     const ref = await api("GET", `${prefix}/git/ref/heads/${BRANCH}`);
     assert.equal(ref.object.sha, sha, "branch changed during commit");
     return { status: "updated", sha, number: prs[0].number };

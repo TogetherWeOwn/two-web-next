@@ -41,7 +41,6 @@ try {
   let heldResolve;
   let statusCalls = 0;
   let patchCalls = 0;
-  // Generated test-only loopback certificate; never trusts a remote environment.
   execFileSync(
     "openssl",
     [
@@ -95,7 +94,6 @@ try {
           assert.equal(path, "/auth/discord");
           assert.equal(req.headers["x-fixture-stopped-redirect"], "1");
         }
-        // Application rotation has committed, but no HTTP headers/cookie delivered yet.
         if (path === "/" && holdHome) {
           holdHome = false;
           heldResolve();
@@ -164,9 +162,6 @@ try {
     ]);
     return result;
   }
-  // Profile/admin page views rotate the bearer: after a navigation the jar
-  // holds the successor, not the login-time token. Expire/revoke the current
-  // bearer so the test targets the live session.
   async function currentTokenHash() {
     const jar = (await context.cookies()).find((c) => c.name === "__Host-two_session");
     assert.ok(jar, "expected a session cookie in the jar");
@@ -179,7 +174,6 @@ try {
   for (const page of [a, b]) page.on("pageerror", (error) => errors.push(error.message));
   const url = (path) => f.env.APP_URL + path;
 
-  // Two tabs share genuine signed Secure/__Host cookies on the loopback runtime.
   const initial = await login();
   await a.goto(url("/"));
   await b.goto(url("/"));
@@ -210,7 +204,6 @@ try {
   await b.unroute("**/auth/status");
   console.log("PASS outages, network failure and malformed status cannot assert logout");
 
-  // Focus/visibility bursts coalesce and storage fallback always rechecks authority.
   const beforeBurst = statusCalls;
   await b.evaluate(() => {
     for (let i = 0; i < 20; i++) window.dispatchEvent(new Event("focus"));
@@ -250,7 +243,6 @@ try {
   await navigation;
   console.log("PASS two-tab delayed rotation-cookie probe: no false logout, no old-token grace");
 
-  // Refused logout keeps the editor and its in-memory draft; retry is explicit.
   await a.goto(url("/profile?edit=1"));
   await a.waitForFunction(() => !!window.TwoAuth);
   await a.evaluate(() => {
@@ -334,13 +326,11 @@ try {
     "PASS refused/network logout draft retention, accessible explicit retry and no duplicates",
   );
 
-  // Fake clocks freeze Date.now() for sibling pages in the same context, so the deadline pages get their own.
   const timed = await browser.newContext({ serviceWorkers: "block", ignoreHTTPSErrors: true });
   timed.setDefaultTimeout(8000);
   timed.setDefaultNavigationTimeout(12000);
   await timed.route("**/*", guard);
   await timed.addCookies(await context.cookies());
-  // Fake-clock logout deadline: a hung or late logout shows uncertainty, keeps drafts, never publishes or redirects.
   const T0 = Date.UTC(2026, 9, 11, 12, 0, 0);
   const COUNT_RECHECKS = `(() => {
     const post = BroadcastChannel.prototype.postMessage;
@@ -411,7 +401,6 @@ try {
     assert.equal(await page.getByLabel("Timezone", { exact: true }).inputValue(), "UTC");
   }
 
-  // Hung logout: the real request never settles; the deadline shows uncertainty without waiting for it.
   const hung = await deadlinePage({ hold: false, draft: "Hung logout draft" });
   let releaseHung;
   let hungRequests = 0;
@@ -456,7 +445,6 @@ try {
   assert.equal(snapshot.rechecks, 0);
   await hung.close();
 
-  // A refusal or network failure before the deadline cancels the timer; no notice appears later.
   for (const outcome of [503, 0]) {
     const settled = await deadlinePage({ hold: true, draft: `Settled ${outcome} draft` });
     await submitLogout(settled);
@@ -478,7 +466,6 @@ try {
     await settled.close();
   }
 
-  // Confirmation before the deadline keeps the existing success redirect and one broadcast.
   const early = await deadlinePage({ hold: true, draft: "Early logout draft" });
   await submitLogout(early);
   await until(async () => (await logoutState(early)).posts === 1, "early logout not sent");
@@ -496,7 +483,6 @@ try {
   await early.clock.resume();
   await early.close();
 
-  // Late success after the deadline cannot publish, redirect, clear the notice or re-post.
   const late = await deadlinePage({ hold: true, draft: "Late logout draft" });
   await submitLogout(late);
   await until(async () => (await logoutState(late)).posts === 1, "late logout not sent");
@@ -519,7 +505,6 @@ try {
   await late.clock.resume();
   await late.close();
 
-  // Late refusal after the deadline cannot overwrite the timeout notice.
   const refusedLate = await deadlinePage({ hold: true, draft: "Refused late draft" });
   await submitLogout(refusedLate);
   await until(async () => (await logoutState(refusedLate)).posts === 1, "refused late not sent");
@@ -541,10 +526,8 @@ try {
     "PASS logout deadline: hung, duplicate, early confirmation, late success and late refusal",
   );
 
-  // The deadline pages rotated the earlier session in their own context; sign in again so this logout revokes a live row.
   const live = await login();
   assert.ok(await f.sessions.get(live.tokenHash));
-  // Successful retry from the editor still revokes the session and notifies the other tab.
   await logoutButton.focus();
   await a.keyboard.press("Enter");
   await a.waitForURL(url("/"));
@@ -555,7 +538,6 @@ try {
   assert.equal(await b.locator('form[action="/logout"]').count(), 0);
   console.log("PASS two-tab logout synchronization to guest render");
 
-  // A failed expired save preserves all three draft fields; no automatic/double retry.
   await login();
   const profileResponse = await a.goto(url("/profile?edit=1"));
   assert.equal(profileResponse.status(), 200);
@@ -603,9 +585,6 @@ try {
   await a.keyboard.press("Enter");
   await a.getByRole("link", { name: "Complete mocked authorization" }).click();
   await a.waitForURL(url("/profile?edit=1"));
-  // The profile save is a JSON fetch, so its bounce arms no pending notice
-  // (only a genuine form-POST bounce does): the return shows no banner, and
-  // never a recovery link back to the expired-session landing.
   assert.equal(await a.getByTestId("auth-error").count(), 0);
   assert.equal(await a.locator('a[href*="/auth/recover"]').count(), 0);
   await a.screenshot({ path: "artifacts/session-recovery/post-login-banner.png", fullPage: true });
@@ -617,7 +596,6 @@ try {
     "PASS keyboard-accessible recovery, mocked OAuth original-page return and one-shot banner",
   );
 
-  // Revoked profile tab vetoes a background navigation and keeps its draft reachable.
   await login();
   await b.goto(url("/profile"));
   await b.getByRole("textbox", { name: /^Bio\b/ }).fill("Revoked-tab draft");
@@ -668,8 +646,6 @@ try {
         schemaVersion: AUTH_EVIDENCE_SCHEMA_VERSION,
         runtime: "local HTTPS loopback",
         outbound: "mocked OAuth; external redirects blocked",
-        // Each ID below is recorded only because every assertion above
-        // passed; never copy the whole array.
         checks: [
           SESSION_RECOVERY_CHECK_IDS[0],
           SESSION_RECOVERY_CHECK_IDS[1],

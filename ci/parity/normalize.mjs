@@ -1,11 +1,7 @@
-// Response normalisation for route-parity goldens. Pure: no I/O, so
-// ci/parity/parity.test.mjs pins every masking rule.
 import { createHash } from "node:crypto";
 
 export const MASK = "<masked>";
-/** Per-request values that never belong to the contract. */
 export const MASKED_HEADERS = new Set(["date", "x-request-id", "cf-ray"]);
-/** Added by ci/parity/harness.ts; moved out of the header set. */
 export const HARNESS_HEADERS = ["x-parity-route", "x-parity-alerts", "x-parity-outbound"];
 const CSP_HEADERS = new Set(["content-security-policy", "content-security-policy-report-only"]);
 const NONCE_SOURCE = /'nonce-[^']*'/g;
@@ -28,7 +24,6 @@ export function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-/** node:http rawHeaders ([name, value, ...]) into a contract record. */
 export function normalizeHeaders(rawHeaders) {
   const headers = {};
   const setCookies = [];
@@ -64,7 +59,6 @@ export function normalizeHeaders(rawHeaders) {
   };
 }
 
-/** Name and attributes kept; the value is masked (empty stays empty: a deletion). */
 export function normalizeSetCookie(header) {
   const [pair = "", ...attributes] = header.split(";").map((part) => part.trim());
   const eq = pair.indexOf("=");
@@ -79,7 +73,6 @@ function mergeShapes(shapes) {
   return { oneOf: unique.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) };
 }
 
-/** Keys and value types, not values: the comparison for data-dependent JSON. */
 export function jsonShape(value) {
   if (value === null) return "null";
   if (Array.isArray(value)) return value.length === 0 ? [] : [mergeShapes(value.map(jsonShape))];
@@ -93,11 +86,6 @@ export function jsonShape(value) {
   return typeof value;
 }
 
-/**
- * Body record: sha256 of the normalised bytes, plus the JSON shape for JSON.
- * Nonces and the request id are masked first; both are per-request values a
- * second renderer cannot reproduce.
- */
 export function describeBody(buffer, contentType, requestId) {
   if (buffer.length === 0) return { kind: "empty", bytes: 0 };
   const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
@@ -116,7 +104,6 @@ export function describeBody(buffer, contentType, requestId) {
   return body;
 }
 
-/** Same FNV-1a 64 as ci/parity/harness.ts stableHex: the request id the harness derives. */
 export function stableHex(value) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(value)) {
@@ -126,7 +113,6 @@ export function stableHex(value) {
   return hash.toString(16).padStart(16, "0");
 }
 
-/** A per-vector client address, so throttle buckets never span vectors. */
 export function clientAddress(vectorKey) {
   const hex = stableHex(`client:${vectorKey}`);
   const octet = (offset) => Number.parseInt(hex.slice(offset, offset + 2), 16);

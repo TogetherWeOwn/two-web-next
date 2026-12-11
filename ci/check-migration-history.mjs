@@ -70,8 +70,6 @@ function validateInventory(files) {
 }
 
 export function formatLock(files) {
-  // Separate path and checksum fields: a slug containing "keys" is not a
-  // credential assignment and must not trip the full-history secret scan.
   const migrations = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, hash]) => ({ path, sha256: hash }));
@@ -165,13 +163,10 @@ export function checkMigrations(root, base, target = base) {
   validateLock(readRegular(root, lockFile), current, lockFile);
   const previous = validatedBaseline(root, base);
   const targetFiles = target === base ? previous : validatedBaseline(root, target);
-  // Both the target and candidate must preserve inherited history.
   for (const [path, hash] of Object.entries(previous)) {
     if (!(path in targetFiles) || targetFiles[path] !== hash)
       throw new Error(`target changed inherited migration: ${path}`);
   }
-  // Bootstrap is allowed only before guard adoption; even then, every SQL file
-  // already in the base is immutable. Updating the lock never blesses edits.
   for (const [path, hash] of Object.entries(previous)) {
     if (!(path in current)) throw new Error(`historical migration deleted/renamed: ${path}`);
     if (current[path] !== hash) throw new Error(`historical SQL is immutable: ${path}`);
@@ -202,24 +197,18 @@ export function resolveBaseline(root, env = process.env) {
     const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
     if (env.GITHUB_EVENT_NAME === "pull_request") base = event.pull_request?.base?.sha;
     else if (env.GITHUB_EVENT_NAME === "push") base = event.before;
-    // A queue commit is unmerged: baseline it against the exact parent the
-    // queue will merge onto, same role as the PR base SHA above.
     else if (env.GITHUB_EVENT_NAME === "merge_group") base = event.merge_group?.base_sha;
-    // Dispatch and scheduled runs have no event base: use the main tip.
     else if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" && env.GITHUB_EVENT_NAME !== "schedule")
       throw new Error("unsupported CI event for historical baseline");
     if (base !== "origin/main" && !/^[0-9a-f]{40}$/.test(base ?? ""))
       throw new Error("missing/invalid CI base SHA");
     if (base === "origin/main") {
-      // Fetch the actual branch name rather than relying on the remote default HEAD.
       git(root, ["fetch", "--no-tags", "origin", "main"]);
       base = "FETCH_HEAD";
     } else {
       try {
         git(root, ["cat-file", "-e", `${base}^{commit}`]);
       } catch {
-        // actions/checkout is shallow. Fetch only the event's immutable SHA;
-        // neither a PR-controlled ref nor the candidate's lock is the baseline.
         git(root, ["fetch", "--no-tags", "--depth=1", "origin", base]);
       }
     }

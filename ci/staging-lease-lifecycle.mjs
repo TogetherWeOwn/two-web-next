@@ -8,15 +8,6 @@ function sameLease(a, b) {
   );
 }
 
-/**
- * The caller authorizes each request and supplies the reservation parser, which
- * returns the lease identity with issuedAtMs and expiresAtMs. Replacement starts
- * at or after the prior expiry. If a caller creates leases outside this helper,
- * it must never reuse an issuance time for the same owner, SHA and allocation.
- * Keep the original lease as the expected record for retry or retirement.
- * The lane adapter must exclude every staging mutation in `deploy-staging` for
- * the full async callback. Only a successful read of absent state returns null.
- */
 export function createStagingLeaseLifecycle({
   inMutationLane,
   readLease,

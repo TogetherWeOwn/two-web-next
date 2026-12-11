@@ -22,7 +22,6 @@ async function readProviderJson(response, signal, maxBytes) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing provider response body");
   const cancel = () => {
-    // Cancel closes pending reads immediately. The source's cleanup may stall.
     void reader.cancel().catch(() => {});
   };
   const deadline = addAbortListener(signal, cancel);
@@ -34,7 +33,6 @@ async function readProviderJson(response, signal, maxBytes) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
       if (done) return JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
-      // Count decoded response bytes, including chunked or compressed replies.
       if (value.byteLength > maxBytes - length) throw new Error("Provider response too large");
       bytes.set(value, length);
       length += value.byteLength;
@@ -129,8 +127,6 @@ export async function requireForwardStaging(env, fetchImpl = fetch) {
     }
     if (!live) throw new Error("Staging secret history has no verified tagged predecessor");
   }
-  // Same-SHA dispatch can still change staging route flags or repair a partial
-  // rollout. The exact CI and all other admission gates still apply.
   if (target === live) return live;
 
   const comparison = await get(

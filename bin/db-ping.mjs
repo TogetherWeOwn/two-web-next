@@ -41,8 +41,6 @@ async function main() {
   // This standalone process owns its environment. Discard ambient libpq
   // settings before driver construction, including PGAPPNAME/PGSSLMODE.
   for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
-  // The driver prints some protocol errors (e.g. "Unknown Auth") straight to
-  // the console; the only permitted output is the one JSON result below.
   for (const method of ["log", "info", "warn", "error", "debug", "trace"])
     console[method] = () => {};
   try {
@@ -53,14 +51,9 @@ async function main() {
   }
 }
 if (process.argv.slice(2).includes("--help")) {
-  // Discovery only: usage to stdout, exit 0, zero side effects — no config
-  // read, no driver import, no probe. Checked before main() so --help is
-  // never parsed as a positional refusal.
   process.stdout.write(`${USAGE}\n`, () => process.exit(0));
 } else {
   const { exitCode, ...output } = await main();
-  // Flush the one bounded result before exiting, even if a broken driver left
-  // a socket/timer alive. runDbPing has already attempted bounded owned cleanup.
   const stream = output.ok ? process.stdout : process.stderr;
   stream.write(`${JSON.stringify(output)}\n`, () => process.exit(exitCode));
 }

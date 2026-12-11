@@ -8,7 +8,6 @@ import {
 import { isProductionDatabaseUrl, LOCAL_HOSTS, TLS_OVERRIDE_REFUSAL } from "./operator-db-core.mjs";
 
 export const SEED_OWNER = "seed-staging-calendar-v1";
-// Snowflake source of truth: ci/operator-constants.mjs (usernames are fixture-only).
 export const SEED_USERS = [
   { id: QA_MEMBER_DISCORD_ID, username: "seed-qa-member" },
   { id: QA_MODERATOR_DISCORD_ID, username: "seed-qa-moderator" },
@@ -75,8 +74,6 @@ export function validateEnvironment(env) {
     !app.hash &&
     !app.username &&
     !app.password;
-  // Loopback app hosts are single-sourced with the operator floor; the
-  // test-database hostname is never an application host.
   const localApp =
     appHost !== "agent-testdb" &&
     LOCAL_HOSTS.has(appHost) &&
@@ -103,9 +100,6 @@ export function validateEnvironment(env) {
   } catch {
     throw new Error("Refusing seed: invalid PostgreSQL credentials encoding.");
   }
-  // A driver query parameter must not redirect a checked URL to another host/database.
-  // `require` passes through here so remote URLs fail at the TLS floor below
-  // with a verify-full refusal; local/test URLs keep their existing behavior.
   for (const [key, value] of db.searchParams) {
     if (key === "sslmode" && ["require", "verify-full"].includes(value)) continue;
     if (key === "sslrootcert" && value === "system") continue;
@@ -121,10 +115,6 @@ export function validateEnvironment(env) {
   const host = hostname(db.hostname);
   const deniedHosts = list(env.SEED_PRODUCTION_DB_HOSTS).map(hostname);
   const deniedNames = list(env.SEED_PRODUCTION_DB_NAMES);
-  // Production detection is single-sourced with the operator floor (import,
-  // not copy): the shared prod regex/names plus the seed-configured denylists.
-  // Seed keeps outright refusal with no --target escape. The host leg wins, so
-  // probe the host with a safe name to pick the refusal without a local copy.
   const sharedProd = isProductionDatabaseUrl(env.DATABASE_URL);
   const sharedProdHost =
     sharedProd && isProductionDatabaseUrl(`postgres://seed-guard@${db.hostname}/seedguard`);
@@ -139,8 +129,6 @@ export function validateEnvironment(env) {
     !db.password &&
     (!db.port || db.port === "5432");
   if (!testDb) {
-    // No staging endpoint is committed in this repo. Remote execution needs an
-    // operator-verified staging allowlist AND the independently verified prod denylist.
     if (
       !stagingApp ||
       !env.SEED_STAGING_DB_HOST ||
@@ -157,9 +145,6 @@ export function validateEnvironment(env) {
       !stagingProvider
     )
       throw new Error("Refusing seed: database is not the allowlisted staging endpoint.");
-    // Operator TLS floor: remote URLs need verify-full (or the sslrootcert
-    // alias); `require` is refused, never silently defaulted. Local/test URLs
-    // return above and keep their existing behavior.
     const mode = db.searchParams.get("sslmode");
     const verified =
       mode === "verify-full" || (mode === null && db.searchParams.has("sslrootcert"));
@@ -239,7 +224,6 @@ export function summarize(seed) {
 
 export async function applySeed(sql, seed) {
   return sql.begin(async (tx) => {
-    // Serialise seed runs, including the featured natural key (no unique index).
     await tx`SELECT pg_advisory_xact_lock(11163, 1)`;
     const keys = seed.events.map((e) => e.event_key);
     const collisions =
@@ -313,8 +297,6 @@ export function createSeedClient(postgres, raw) {
   const local = LOCAL_HOSTS.has(hostname(url.hostname));
   const mode = url.searchParams.get("sslmode");
   const effective = url.searchParams.has("sslrootcert") ? "verify-full" : mode || false;
-  // Operator TLS floor: remote clients require verify-full, like the core.
-  // Local/test clients keep their existing behavior (no TLS by default).
   if (!local && effective !== "verify-full")
     throw new Error("Refusing seed: remote client requires verify-full TLS.");
   // Query parameters (sslrootcert, sslmode) are already folded into `ssl`; a
@@ -331,7 +313,6 @@ export function createSeedClient(postgres, raw) {
     database: decodeURIComponent(url.pathname.slice(1)),
     username: decodeURIComponent(url.username),
     port: Number(url.port || 5432),
-    // Empty passwords and omitted ports must not fall back to PG* credentials.
     password: () => decodeURIComponent(url.password),
     ssl: local ? effective || false : "verify-full",
     target_session_attrs: "read-write",

@@ -336,9 +336,6 @@ test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromiu
     ),
     "the RSVP step must run the Chromium gate with readable spec stdout beside its TAP report",
   );
-  // Spec stdout is additive evidence: the TAP file still feeds the verifier
-  // below, the gate runs exactly once, and its exit status must not be
-  // hidden behind a pipe, tee, redirection or fallback.
   const rsvpRun =
     step.split("\n").find((line) => line.includes(RSVP_FILE) && line.includes("node --test")) ?? "";
   assert.equal(
@@ -496,7 +493,6 @@ test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Ch
   assert.match(row ?? "", /TAP-verified in `a11y`/);
 });
 
-// Every browser gate is named *_BROWSER_TESTS, so the scan keys on that name.
 async function browserGatedSuites() {
   const found = [];
   for (const dir of ["test", "ci"]) {
@@ -571,9 +567,6 @@ async function browserVitestConfigs() {
 test("every browser-gated suite and browser Vitest config is registered in SUITES", async () => {
   const gated = await browserGatedSuites();
   assert.deepEqual(unregisteredGated(gated, SUITES, BESPOKE_GATED_EXCEPTIONS), []);
-  // Set equality, not just a subset: a discovery that finds nothing (a
-  // drifted pattern or directory) must fail on the registered configs it
-  // stopped finding, not pass vacuously.
   const discovered = await browserVitestConfigs();
   assert.deepEqual(unregisteredConfigs(discovered, SUITES), []);
   assert.deepEqual(
@@ -591,13 +584,10 @@ test("the reverse registry scan rejects planted removals and additions (fixture)
     env: "A11Y_BROWSER_TESTS",
   };
   const withoutRefused = SUITES.filter((suite) => suite.file !== refused.file);
-  // Planted removal: dropping a SUITES entry must surface its gated file.
   assert.deepEqual(unregisteredGated([refused], withoutRefused, []), [
     `${refused.file} (A11Y_BROWSER_TESTS)`,
   ]);
   assert.deepEqual(unregisteredGated([refused], SUITES, []), []);
-  // A newly gated file nobody registered is unregistered, and renaming the
-  // gate env on a registered file does not silently inherit its entry.
   assert.deepEqual(
     unregisteredGated(
       [{ file: "test/planted-browser.test.ts", env: "PLANTED_BROWSER_TESTS" }],
@@ -610,7 +600,6 @@ test("the reverse registry scan rejects planted removals and additions (fixture)
     unregisteredGated([{ file: refused.file, env: "RENAMED_BROWSER_TESTS" }], SUITES, []),
     [`${refused.file} (RENAMED_BROWSER_TESTS)`],
   );
-  // The bespoke exception covers only its exact file and env.
   assert.deepEqual(
     unregisteredGated([{ file: RSVP_FILE, env: RSVP_ENV }], SUITES, BESPOKE_GATED_EXCEPTIONS),
     [],

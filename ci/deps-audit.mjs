@@ -7,9 +7,6 @@ import registry from "./deps-audit-registry.cjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const knownSeverities = new Set(["info", "low", "moderate", "high", "critical"]);
-// Every lockfile root audited by the gate. "." is the repository root,
-// "web" is the Kit workspace at web/. Keys in the printed result and the
-// optional allowlist `lockfile` scope use exactly these labels.
 const lockfileLabels = [".", "web"];
 // A single attempt can catch a registry-edge stall that a fresh attempt sails
 // through (npm normally answers in seconds), so retry the *execution* of
@@ -217,8 +214,6 @@ export class RegistryTransportExhausted extends Error {
   }
 }
 
-// fd 3 is a journal of synchronous preload snapshots. Parse every entry so a
-// malformed/truncated journal stays blocking; the last snapshot survives kills.
 function readBoundary(audit) {
   try {
     const lines = (audit.output?.[3] ?? "").trim().split("\n");
@@ -321,9 +316,6 @@ export function auditOneLockfile({
     if (observedBoundary(boundary) && boundary.permanent === true) {
       throw new Error(`Registry advisory response was not schema-validated for "${label}"`);
     }
-    // A timeout is transport only while an observed bulk request is pending and
-    // no permanent failure has been seen. Unknown local stalls can retry, but
-    // can never make the exhausted sequence outage-eligible.
     if (audit.error !== undefined) {
       if (audit.error.code === "ETIMEDOUT") {
         const transport = classifyRegistryTransport(boundary, true);
@@ -336,9 +328,6 @@ export function auditOneLockfile({
       }
       throw new Error(`npm audit did not complete successfully for "${label}"`);
     }
-    // Crashed or signal-killed runs (OOM, runner kill) retry bounded like
-    // before, but a bare non-0/1 exit is never transport: exhaustion stays
-    // blocking.
     if (![0, 1].includes(audit.status)) {
       allTransport = false;
       if (attempt === attempts) break;
@@ -384,8 +373,6 @@ export function auditOneLockfile({
 // real npm with a real preload. The production CLI calls this with no
 // arguments and therefore always audits with the 120s bound and 5s/15s delays.
 export function runAudit({ timeoutMs = auditTimeoutMs, retryDelaysMs = auditRetryDelaysMs } = {}) {
-  // One owned parent cache; each lockfile gets its own fresh child cache so a
-  // retained advisory severity in one lockfile cannot leak into the other.
   const cacheParent = mkdtempSync(
     join(
       process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? process.env.PAPERCLIP_SCRATCH_DIR ?? tmpdir(),
@@ -416,9 +403,6 @@ export function runAudit({ timeoutMs = auditTimeoutMs, retryDelaysMs = auditRetr
           retryDelaysMs,
         });
       } catch (error) {
-        // An outage in one lockfile must not hide an advisory in the other:
-        // record it as unavailable (never clean) and keep auditing. Permanent
-        // failures still throw immediately and fail closed on every event.
         if (error instanceof RegistryTransportExhausted) {
           results[label] = {
             unavailable: true,
@@ -432,9 +416,6 @@ export function runAudit({ timeoutMs = auditTimeoutMs, retryDelaysMs = auditRetr
         throw error;
       }
     }
-    // Do not print raw registry responses or stderr; only policy findings.
-    // One result per lockfile, keyed by the lockfile label. stdout stays pure
-    // JSON; annotations go to stderr so JSON consumers never see them.
     console.log(JSON.stringify(results, null, 2));
     const warnOutage = ({ label, kind, attempts }) =>
       console.error(

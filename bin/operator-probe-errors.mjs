@@ -1,5 +1,3 @@
-// Refusal-only contract shared by the two offline operator probes. Callers pass
-// literal codes, never caught messages, argv, paths, config values or env names.
 export const OPERATOR_PROBE_CONTRACT = "docs/operator-probes.md";
 export const OPERATOR_PROBE_MAX_INPUT_BYTES = 1_000_000;
 

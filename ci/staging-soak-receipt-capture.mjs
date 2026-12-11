@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Archive one `staging-soak/1` receipt for the staging Worker serving a main
-// SHA, inside Actions where the analytics credential lives. `resolve` checks the
-// exact-SHA deploy and first-attempt E2E evidence and names the E2E run whose
-// retained /version pair the caller downloads. `capture` samples and writes the
-// receipt. Neither command prints the receipt.
 import { appendFileSync, closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,8 +33,6 @@ export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now }
   if (!SHA.test(sha ?? "") || !RUN_ID.test(deployRunId ?? "") || !token || !repository) {
     throw new Error("Missing soak inputs");
   }
-  // Journeys, quality, the soak floor and the red-history refusal, including a
-  // manual qualification run titled for the SHA.
   const [{ runId }] = await requireStagingEvidence(
     { repository, sha },
     { token, fetchImpl, nowMs: now(), workflows: ["e2e-staging.yml"], allowManual: true },
@@ -66,8 +59,6 @@ export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now }
   return { sha, deploy, e2e, upload, workerVersion: versionInStep(log, upload) };
 }
 
-// The Worker upload step of the named deploy attempt. Run start includes time
-// queued on the staging lock, so only the step bounds the upload.
 async function uploadStep(repository, deploy, token, fetchImpl) {
   const response = await fetchImpl(
     `https://api.github.com/repos/${repository}/actions/runs/${deploy.id}/attempts/${deploy.run_attempt}/jobs?per_page=100`,
@@ -160,7 +151,6 @@ export function soakEvidence({ sha, deploy, e2e }, { before, after }, workerVers
   };
 }
 
-// Artifact bytes stay out of logs: a parse error can quote its input.
 function readIdentity(dir, phase) {
   try {
     const fd = openSync(join(dir, `critical.${phase}.json`), "r");
@@ -193,7 +183,6 @@ async function main([command, identityDir, out]) {
     after: readIdentity(identityDir, "after"),
   };
   requireUploadInStep(runs.upload, pair.before);
-  // The UUID the named upload printed; the helper requires /up to serve it.
   const evidence = soakEvidence(runs, pair, runs.workerVersion);
   const receipt = await captureStagingSoakReceipt(evidence, {
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,

@@ -26,10 +26,6 @@ import {
 const publicRoot = fileURLToPath(new URL("../public/", import.meta.url)).replace(/\/$/, "");
 const buttonSelector = `[data-testid="${ids.button}"]`;
 const statusSelector = `[data-testid="${ids.status}"]`;
-// Existing RSVP, attendance and copy features have their own effects/contracts.
-// Execute the device-zone island and every other detail island, allowing either
-// an added time island or integration into event-device-timezone.js. All bytes
-// come from the real renderer's script tags and checked-in public/, not assets/.
 const unrelated = new Set([
   "rsvp-button.js",
   "copy-link.js",
@@ -87,10 +83,6 @@ async function open(t, twin, options = {}) {
       scripts.includes("/islands/event-device-timezone.js"),
       "U2_FIXTURE_DEVICE_ZONE: real mount still wires the existing island",
     );
-  // Keep structured data; the route handler below aborts every /islands/
-  // fetch so no renderer script runs except the islands this test injects
-  // itself via addScriptTag. No rewritten HTML copy: serve rendered.html
-  // unchanged (plus Kit CSS) so JSON-LD stays verbatim.
   let html = rendered.html;
   let css = kit.css;
   if (twin === "Kit") {
@@ -103,7 +95,6 @@ async function open(t, twin, options = {}) {
   if (css) html = html.replace("</head>", `<style>${css}</style></head>`);
   if (spec.corrupt) {
     html = html.replaceAll(spec.corrupt[0], spec.corrupt[1]);
-    // Poison a numeric duplicate too, if the enhancement transports epoch ms.
     const replacement = Date.parse(spec.corrupt[1]);
     html = html.replaceAll(
       String(Date.parse(spec.corrupt[0])),
@@ -128,8 +119,6 @@ async function open(t, twin, options = {}) {
     if (enhanced) requests.push(request.url());
   });
   if (spec.javaScriptEnabled !== false) {
-    // install() alone ticks in real time. Pause at the literal instant before
-    // navigation so the +/-1 ms boundary cases and checked-at equality are real.
     await page.clock.install({ time: new Date(Date.parse(spec.now) - 60_000) });
     await page.clock.pauseAt(new Date(spec.now));
     await page.addInitScript((failure) => {
@@ -207,8 +196,6 @@ async function open(t, twin, options = {}) {
       await route.fulfill({ contentType: "text/html", body: html });
       return;
     }
-    // Suppress the renderer's executable island fetches; the test injects the
-    // chosen island bytes itself via addScriptTag after navigation.
     if (url.origin === scheduleOrigin && url.pathname.startsWith("/islands/")) {
       await route.abort();
       return;
@@ -234,7 +221,7 @@ async function open(t, twin, options = {}) {
     await route.abort();
   });
   await page.goto(scheduleOrigin + schedulePath);
-  await page.evaluate(() => document.fonts.ready); // Finish loading the document's fonts first.
+  await page.evaluate(() => document.fonts.ready);
   enhanced = true;
   if (spec.javaScriptEnabled !== false) {
     for (const src of scripts)
@@ -516,7 +503,6 @@ for (const twin of ["Hono", "Kit"]) {
         const button = opened.page.locator(buttonSelector);
         if ((await button.isVisible()) && !(await button.isDisabled())) {
           const result = await activate(opened.page);
-          // Intl is optional if the implementation can truthfully use UTC.
           if (failure !== "missing-intl")
             assert.match(result.text, /unavailable|cannot|could not|unable|invalid/i);
         }
@@ -534,8 +520,6 @@ for (const twin of ["Hono", "Kit"]) {
       it(`U2.8 ${name}: no false countdown, exception or unbounded result`, async (t) => {
         const opened = await open(t, twin, { corrupt });
         const button = opened.page.locator(buttonSelector);
-        // Require a real server mount, not a synthetic test node. A binder may
-        // remove or hide the unusable action after rejecting the corrupt input.
         assert.ok(opened.html.includes(`data-testid="${ids.button}"`), "U2_ACTION_MISSING");
         if ((await button.isVisible()) && !(await button.isDisabled())) {
           const { text } = await activate(opened.page);

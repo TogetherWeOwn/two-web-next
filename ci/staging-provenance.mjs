@@ -1,5 +1,3 @@
-// Bind qualification to the deploy title's candidate, never workflow_run.head_sha.
-// Live observations are single attempts: a mismatch is adverse evidence, not a retry.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -53,7 +51,6 @@ async function readDeployJobs(body) {
       const { done, value } = await reader.read();
       if (done) return new Response(bytes.subarray(0, size)).json();
       if (value.byteLength > bytes.length - size) {
-        // Request cancellation without delaying full smoke on the transport.
         void reader.cancel().catch(() => undefined);
         return null;
       }
@@ -65,8 +62,6 @@ async function readDeployJobs(body) {
   }
 }
 
-// Only the exact successful deploy attempt can prove that its smoke scope
-// was checked against adjacent staging. Old workflows lack the forward guard.
 export async function deploySmokeWasScoped(run, repository, fetchImpl = fetch) {
   if (
     run?.path !== ".github/workflows/deploy.yml" ||
@@ -81,7 +76,6 @@ export async function deploySmokeWasScoped(run, repository, fetchImpl = fetch) {
     return false;
 
   try {
-    // Public Actions metadata. A missing response or proof runs full E2E.
     const response = await fetchImpl(
       `https://api.github.com/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
       { redirect: "error", signal: AbortSignal.timeout(10_000) },
@@ -145,7 +139,6 @@ async function readIdentityText(body) {
       if (text.length > MAX_IDENTITY_LENGTH) break;
       if (done) return text;
     }
-    // Cancellation is best-effort and must not delay or replace the refusal.
     void reader.cancel().catch(() => undefined);
     throw new Error("Staging identity response too large");
   } finally {
@@ -209,11 +202,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (eventName === "workflow_run" && !isSha(mainSha)) {
         throw new Error("Invalid main SHA for staging qualification");
       }
-      // The workflow already proved ancestry against this exact main tip.
-      // This also catches runs created after their main push pruned the queue.
       const supersedingMainSha =
         eventName === "workflow_run" && mainSha !== expected ? mainSha : "";
-      // A confirmed staging mismatch can also skip automatic qualification.
       const identity =
         eventName === "workflow_run" && !supersedingMainSha
           ? await readStagingIdentity().catch(() => {
@@ -239,14 +229,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const identity = await observeStaging({ expected, previous });
       mkdirSync(dirname(evidence), { recursive: true });
       writeFileSync(`${evidence}.${phase}.json`, `${JSON.stringify(identity)}\n`);
-      // A ledger names the served candidate only after the entire set was observed.
       if (phase === "after" && commitPath) writeFileSync(commitPath, `${identity.sha}\n`);
       console.log(`Staging candidate identity verified (${phase})`);
     } else {
       throw new Error("Invalid staging provenance command");
     }
   } catch {
-    // Never echo an origin response, event title, token or arbitrary exception body.
     console.error("::error::Staging provenance refused; qualification is not evidence");
     process.exitCode = 1;
   }

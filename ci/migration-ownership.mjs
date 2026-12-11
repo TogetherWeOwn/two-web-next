@@ -67,8 +67,6 @@ const OWNER_QUERY = `
 `;
 
 export function validateOwnershipRows(rows, { isSuperuser = false } = {}) {
-  // A superuser ALTERs any relation, so ownership never blocks it. Keep the
-  // bypass explicit instead of depending on pg_has_role's superuser rules.
   if (isSuperuser) return [];
   const reviewed = new Set(REVIEWED_OBJECTS);
   const errors = [];
@@ -86,10 +84,6 @@ export function validateOwnershipRows(rows, { isSuperuser = false } = {}) {
   return errors;
 }
 
-// Intentional preflight refusal. The runner surfaces only this class to the
-// operator; every other error from the guard queries is a driver failure
-// and must stay masked behind safeMigrationError. The message names objects
-// and owner roles only — infrastructure identifiers, never credentials.
 export class OwnershipRefusal extends Error {}
 
 export async function assertMigratorOwnership(client) {

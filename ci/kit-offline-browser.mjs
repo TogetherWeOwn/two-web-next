@@ -18,7 +18,6 @@ const assetTypes = new Map([
   [".ico", "image/x-icon"],
 ]);
 
-// Resolve both the requested file and its root, so symlinks cannot escape.
 export async function readFixtureAsset(directory, pathname, { allowJavaScript = false } = {}) {
   let decoded;
   try {
@@ -44,7 +43,6 @@ export async function readFixtureAsset(directory, pathname, { allowJavaScript = 
   }
 }
 
-// Module-scope `Date` for the bundled server only; the process global is untouched.
 export function fixedDateBanner(now) {
   if (!Number.isSafeInteger(now) || Number.isNaN(new Date(now).getTime())) {
     throw new Error("Fixture now must be epoch milliseconds");

@@ -10,16 +10,12 @@ const base = require("./lighthouserc.cjs");
 const { sampleMatrix, assertionsByUrl } = require("./lighthouse-samples.cjs");
 const { isServerTiming } = require("./lighthouse-serving-values.cjs");
 
-// Exact allowlist, like e2e/staging-guard.mjs: https, no port, no credentials,
-// no path, query or hash. Anything else fails closed.
 const ALLOWED_ORIGINS = Object.freeze([
   "https://next.togetherweown.com",
   "https://togetherweown.com",
   "https://www.togetherweown.com",
 ]);
 
-// The one route ci/lighthouserc.cjs fills with a fixture event. Production keys
-// are ULIDs; staging may also publish `seed-calendar-NN` demo keys.
 const EVENT_PATH = /^\/e\/[A-Za-z0-9-]{1,64}$/;
 
 const SERVER_KEYS = ["startServerCommand", "startServerReadyPattern", "startServerReadyTimeout"];
@@ -45,8 +41,6 @@ function requireAllowedOrigin(raw) {
   } catch {
     throw new Error(refusal);
   }
-  // `new URL` hides an empty `?`/`#`, a default `:443`, letter case and
-  // surrounding whitespace, so also require the raw text to be the origin.
   if (
     (raw !== url.origin && raw !== `${url.origin}/`) ||
     url.protocol !== "https:" ||
@@ -70,7 +64,6 @@ function requireEventPath(path) {
   return path;
 }
 
-/** The route paths of ci/lighthouserc.cjs, in order, with the event slot named. */
 function configuredPaths() {
   const paths = base.ci.collect.url.map((entry) => {
     const url = new URL(entry);
@@ -82,10 +75,6 @@ function configuredPaths() {
   return paths;
 }
 
-/**
- * The paths to measure on the origin: ci/lighthouserc.cjs's routes with the
- * fixture event swapped for `eventPath`, or dropped when none was discovered.
- */
 function plannedPaths(eventPath) {
   const paths = [];
   for (const path of configuredPaths()) {
@@ -97,14 +86,12 @@ function plannedPaths(eventPath) {
 
 function buildConfig({ origin, eventPath } = {}) {
   const root = requireAllowedOrigin(origin);
-  // Deep clone: later edits (or lhci's own key rewriting) never reach the CI config.
   const ci = structuredClone(base.ci);
   for (const key of SERVER_KEYS) delete ci.collect[key];
   ci.collect.url = plannedPaths(eventPath).map((path) => `${root}${path}`);
   return { ci };
 }
 
-/** `lhci --config` entry: the origin and discovered event come from the runner's env. */
 function configFromEnv(env = process.env) {
   return buildConfig({
     origin: env.LIGHTHOUSE_ORIGIN,
@@ -120,12 +107,6 @@ function configFromEnv(env = process.env) {
 // so discovery filters that prefix with no extra request and no cache change.
 // Thresholds, budgets and the fail-closed unmeasured-route verdict are untouched.
 const STAGING_FIXTURE_TITLE_PREFIX = "Staging E2E ";
-// Cancelled events keep their feed row with a `Cancelled: ` title prefix
-// (src/events/feeds.ts RSS_CANCELLED_TITLE_PREFIX), so a cancelled staging
-// fixture reads `Cancelled: Staging E2E ...` and the bare fixture prefix
-// misses it. Strip one `Cancelled: ` prefix before the fixture check so
-// cancelled fixtures stay fixtures; genuine `Cancelled: ...` titles still
-// verify live (404/410 tolerated) as before.
 const CANCELLED_TITLE_PREFIX = "Cancelled: ";
 
 function decodeXmlEntities(value) {
@@ -153,10 +134,9 @@ function eventItemsFromRss(xml) {
     if (!link) continue;
     let path;
     try {
-      // Only the path is used: the host is always the validated origin.
       path = new URL(link[1].trim()).pathname;
     } catch {
-      continue; // Not a URL (the channel link is, but guard anyway).
+      continue;
     }
     if (!EVENT_PATH.test(path)) continue;
     const title = item.match(/<title>([\s\S]*?)<\/title>/);
@@ -234,8 +214,6 @@ function discoveryBudget(origin, fetchImpl, options) {
       check();
       if (requests >= DISCOVERY_MAX_REQUESTS) throw exhausted();
       requests += 1;
-      // GET only, no credentials; redirects are findings, not followed. The
-      // remaining overall deadline also aborts response-body consumption.
       const signal = AbortSignal.timeout(
         Math.max(1, Math.ceil(Math.min(DISCOVERY_TIMEOUT_MS, deadline - now()))),
       );
@@ -268,7 +246,6 @@ function discoveryBudget(origin, fetchImpl, options) {
 }
 
 async function getText(origin, path, budget) {
-  // Exhausted throttling falls through to another source, not to a pass.
   for (let attempt = 0; ; attempt += 1) {
     const response = await budget.get(path);
     if (response.status !== 429) {
@@ -288,7 +265,6 @@ function isStagingFixturePage(html) {
 }
 
 async function getCandidateAfterThrottle(path, budget) {
-  // Try an alternate candidate after the fourth 429, within the shared budget.
   for (let attempt = 0; ; attempt += 1) {
     const response = await budget.get(path);
     if (response.status !== 429) return response;
@@ -298,18 +274,9 @@ async function getCandidateAfterThrottle(path, budget) {
   }
 }
 
-/**
- * First listed candidate whose page answers 200 with non-fixture content. A
- * 404/410 means the listing outlived the event (cancelled after the cached
- * feed was built): try the next listing. A 429 retries with backoff honoring
- * Retry-After, then another candidate may supply real coverage. Any other
- * status throws; exhausted throttling stays incomplete unless a pick succeeds.
- */
 async function pickStableCandidate(origin, paths, budget, tally, seen) {
   for (const path of paths) {
     budget.check();
-    // Already rejected in an earlier pass (title filter, gone, fixture page):
-    // skip without another request or a second tally count.
     if (seen?.has(path)) continue;
     const response = await getCandidateAfterThrottle(path, budget);
     if (response.status === 429) {
@@ -335,26 +302,11 @@ async function pickStableCandidate(origin, paths, budget, tally, seen) {
   return null;
 }
 
-/**
- * Finds one stable published event on the origin: /events.rss first, then the
- * /events list. Staging-journey fixtures are filtered by feed
- * title before any request; each remaining candidate is verified live so a
- * feed entry cached before a cancel is never measured. Returns `{ path,
- * source }`, or `{ path: null, reason }` when the origin answers 200 but
- * lists no stable event. A 429 retries with backoff honoring Retry-After.
- * If no alternate event verifies, exhausted throttling or the shared budget
- * throws: incomplete discovery must not shrink the quality gate's route plan.
- */
 async function discoverEventPath(origin, fetchImpl = fetch, options = {}) {
   const root = requireAllowedOrigin(origin);
   const budget = discoveryBudget(root, fetchImpl, options);
   const tally = { fixtures: 0, gone: 0, throttled: 0 };
-  // Paths rejected in the RSS pass are never re-requested in the /events
-  // pass: the listing carries no titles, so without this the fallback would
-  // fetch the same fixture or stale pages again and count them twice.
   const rejected = new Set();
-  // A throttled source can fall through to a healthy alternate. Remember
-  // incomplete reads so they cannot masquerade as a legitimate empty feed.
   const throttledSources = [];
   let items = [];
   try {
@@ -412,15 +364,6 @@ const METRICS = [
   ["first-contentful-paint", "FCP ms"],
 ];
 
-// Marginal-breach retry band for the staging-quality mobile LCP gate
-// (measurement-variance hardening). When the origin collect is complete and
-// the ONLY error-level assertion is `/` largest-contentful-paint within a
-// narrow band over budget, the runner retries the whole collect once and
-// gates on the retry, preserving both tables. A systematic regression fails
-// twice and stays red. The band derives from the budget in
-// ci/lighthouserc.cjs (single source; never copied here): strictly between
-// the budget and budget * (1 + MARGINAL_BAND_RATIO) — currently (2000, 2200).
-// Budgets themselves are untouched.
 const MARGINAL_BAND_RATIO = 0.1;
 const MARGINAL_AUDIT = "largest-contentful-paint";
 const MARGINAL_PATH = "/";
@@ -437,15 +380,6 @@ function marginalBandMax(budget = lcpBudget()) {
   return budget * (1 + MARGINAL_BAND_RATIO);
 }
 
-/**
- * True when a full-evidence breach qualifies for one bounded retry: the only
- * error-level failure is `/` LCP strictly inside (budget, bandMax) and every
- * other route is pass/warn-only (the skipped event row excepted). Complete
- * evidence is a precondition the caller checks via the sample matrix. Any
- * read error, incomplete run, non-LCP error (including a dragged-down
- * categories:performance error on `/`), far-over LCP, or unattributed error
- * fails closed to "not marginal" — the gate stays red without a retry.
- */
 function isMarginalLcpBreach({ rows, assertions, budget = lcpBudget() }) {
   const bandMax = budget * (1 + MARGINAL_BAND_RATIO);
   const no = (reason) => ({ marginal: false, reason, budget, bandMax, actual: null });
@@ -488,9 +422,6 @@ function isMarginalLcpBreach({ rows, assertions, budget = lcpBudget() }) {
       return no(`${row.path} has an error-level failure`);
     }
   }
-  // No hidden errors: every raw error-level assertion must surface in the
-  // rows (a fan-out duplicate would only add rows, which are already
-  // constrained above; fewer row errors than raw errors means one hid).
   const rowErrors = rows
     .flatMap((row) => row.failed ?? [])
     .filter((failure) => failure.level === "error").length;
@@ -513,8 +444,6 @@ function median(values) {
 }
 
 const number = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
-// Per-field validators for the stored audit details. Numeric fields accept numbers
-// only: a numeric-looking string is not evidence, however it got into the artifact.
 const SERVING_FIELDS = {
   timestamp: (v) =>
     typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v),
@@ -525,9 +454,6 @@ const SERVING_FIELDS = {
   serverWaitMs: number,
 };
 
-// One navigation's allowlisted serving evidence, from the informative
-// `main-document-timing` audit of its LHR. Anything missing or off-shape is
-// "unknown": never a guess, and never a raw header.
 function servingEvidence(lhr) {
   const details = lhr?.audits?.["main-document-timing"]?.details;
   return Object.fromEntries(
@@ -538,12 +464,6 @@ function servingEvidence(lhr) {
   );
 }
 
-/**
- * Per-route verdicts from the lhci output. `lhrs` are parsed lhr-*.json files,
- * `assertions` the parsed assertion-results.json (failed assertions only).
- * A route with no run is a fail, never a pass; the skipped event route is
- * reported as skipped with its reason.
- */
 function summarizeRoutes({ origin, eventPath, skipReason, lhrs, assertions }) {
   const root = requireAllowedOrigin(origin);
   const collect = buildConfig({ origin, eventPath }).ci.collect;
@@ -556,10 +476,6 @@ function summarizeRoutes({ origin, eventPath, skipReason, lhrs, assertions }) {
     const medians = Object.fromEntries(
       METRICS.map(([id]) => [id, median(runs.map((lhr) => lhr.audits?.[id]?.numericValue))]),
     );
-    // Every per-run value, for every route — including passes. LHCI logs `all
-    // values` only for warn/fail assertions and the desktop step clears the
-    // mobile per-run LHRs, so without this the next variance investigation is
-    // blind on pass runs. Collection order; null where an audit is missing.
     const samples = Object.fromEntries(
       METRICS.map(([id]) => [id, runs.map((lhr) => lhr.audits?.[id]?.numericValue ?? null)]),
     );

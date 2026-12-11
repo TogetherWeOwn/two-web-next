@@ -182,8 +182,6 @@ function stubProductionApi(evidence, seen = {}) {
       };
     }
     if (parsed.pathname.endsWith("/workflows/e2e-staging.yml/runs")) {
-      // Reviewer mode ages a staging pass when one names the SHA; this stub
-      // models a reviewer-approved promotion with no staging evidence yet.
       return { ok: true, json: async () => ({ total_count: 0, workflow_runs: [] }) };
     }
     seen.ci = (seen.ci ?? 0) + 1;
@@ -422,7 +420,6 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
       fileURLToPath(new URL("../test/fixtures/route-inventory.json", import.meta.url)),
       join(dir, "test/fixtures/route-inventory.json"),
     );
-    // Kit route directory names reserve their namespace too.
     mkdirSync(join(dir, "web/src/routes/deals"), { recursive: true });
     writeFileSync(join(dir, "wrangler.jsonc"), root);
     writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
@@ -437,8 +434,6 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /::error::Kit candidate KIT_ROUTE_ARCHIVE/);
 
-    // Edge serving is checked against the checkout's own public/ files and
-    // route inventory: a file at a Worker route, or HTML, refuses.
     kit.vars.KIT_ROUTE_ARCHIVE = "false";
     kit.assets.run_worker_first = false;
     writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
@@ -576,8 +571,6 @@ for (const botBinding of [
     const hyperdrive = [{ binding: "DB", id: provisionedId }];
     if (Array.isArray(botBinding)) hyperdrive.push(...botBinding);
     else if (botBinding !== undefined) hyperdrive.push(botBinding);
-    // undefined botBinding leaves BOT_DB absent; other non-array shapes are
-    // appended so the BOT_DB count/shape check fails instead of passing.
     assert.throws(() => assertProductionTarget(targetConfig(hyperdrive)), /BOT_DB.*one valid id/);
   });
 }
@@ -759,7 +752,6 @@ for (const value of [
   "12345678123412341234123456789abc",
   "{12345678-1234-1234-1234-123456789abc}",
   "ABCDEF12-1234-1234-1234-123456789ABC",
-  // Shell metacharacters must never reach the rollback command as an argument.
   "12345678-1234-1234-1234-123456789abc; printf HARMLESS",
   "$(printf HARMLESS)",
   "`printf HARMLESS`",
@@ -852,8 +844,6 @@ test("both Environment gate jobs inherit contents and Actions read permissions",
     "utf8",
   );
   assert.match(workflow, /^permissions:\n  contents: read\n  actions: read\n/m);
-  // The post-deploy `release` call (release.yml) is the only job override: it
-  // needs only Actions read for promotion proof and contents write to tag/release.
   const release = workflow.slice(workflow.indexOf("\n  release:\n"));
   const releaseLines = release
     .split("\n")
@@ -899,9 +889,6 @@ test("preflight checkouts materialize ci and wrangler.jsonc for the production g
   // preflight tree must contain it (ci/production-deploy-gate.mjs:260).
   const gate = readFileSync(new URL("./production-deploy-gate.mjs", import.meta.url), "utf8");
   assert.match(gate, /\.\.\/wrangler\.jsonc/);
-  // Negative control: the promotion resolver needs only ci/ files, so it
-  // succeeds on the same sparse tree — it proves the checkout works and the
-  // gate is the step that needs the extra root file.
   const resolver = readFileSync(new URL("./resolve-promotion-sha.mjs", import.meta.url), "utf8");
   assert.ok(!resolver.includes("wrangler"), "resolver must not need wrangler.jsonc");
   assert.ok(!resolver.includes("../"), "resolver must not read outside ci/");
@@ -956,12 +943,6 @@ test("production workflow uses hosted runners and production-only secrets", () =
   assert.ok(!soak.includes("wrangler "), "staging-soak never runs wrangler");
   assert.ok(!/secrets\.PRODUCTION_/.test(soak), "staging-soak never sees production secrets");
   assert.match(soak, /run: node ci\/production-deploy-gate\.mjs --staging-soak\n/);
-  // Credentials check, required-secrets preflight, rollback-target check,
-  // production Tail deploy, version upload, promotion and the auto-rollback
-  // explicit secret map: all production-only. The regression check keeps
-  // the production account id for its baseline query but reads analytics
-  // with the repo-level read-only token, so only the account id appears
-  // there.
   for (const [key, count] of Object.entries({
     CLOUDFLARE_API_TOKEN: 10,
     CLOUDFLARE_ACCOUNT_ID: 11,
@@ -995,8 +976,6 @@ test("production workflow uses hosted runners and production-only secrets", () =
     workflow,
     /versions upload --env production --tag "\$\{DEPLOY_SHA:\?\}-\$\{GITHUB_RUN_ID:\?\}-\$\{GITHUB_RUN_ATTEMPT:\?\}"/,
   );
-  // Promotion lives in the shared composite action: the caller only passes
-  // the tag built from the exact same three parts as the upload tag above.
   const call = workflow.slice(gradual, gradual + 800);
   assert.match(call, /worker-name: two-web-next-production/);
   assert.match(
@@ -1022,7 +1001,6 @@ function* workflowExpressions(value, isCondition = false) {
       if (start === undefined) {
         if (token === "${{") start = index + token.length;
       } else if (token === "'") {
-        // A doubled quote toggles twice, leaving us inside the string.
         quoted = !quoted;
       } else if (token === "}}" && !quoted) {
         yield value.slice(start, index);
@@ -1035,7 +1013,6 @@ function* workflowExpressions(value, isCondition = false) {
 }
 
 function* deployExpressions({ steps, ...job }) {
-  // Only the job and its steps have `if` conditions with optional delimiters.
   for (const { if: condition, ...fields } of [job, ...steps]) {
     yield* workflowExpressions(condition, true);
     yield* workflowExpressions(fields);
@@ -1051,7 +1028,6 @@ function assertProductionBaselineScope(workflow) {
   assert.match(baseline.run, /echo "failed=\$baseline" >> "\$GITHUB_OUTPUT"/);
   assert.doesNotMatch(baseline.run, /GITHUB_ENV/);
 
-  // The regression job has its own missing-baseline policy; only check the deploy job here.
   const consumers = [
     "Gradual promotion 5-50-100 with automatic rollback",
     "Verify public routes on the promoted version",
@@ -1077,7 +1053,6 @@ function assertProductionBaselineScope(workflow) {
   }
   let baselineRefs = 0;
   for (const expression of deployExpressions(deploy)) {
-    // Skip quoted literals and property names. Only read `steps` by literal step ID.
     const lookups =
       /'(?:[^']|'')*'|\.\s*[\w-]+|(?<![\w-])(steps)(?![\w-])(?:\s*(?:\.\s*([\w-]+)|\[\s*'([\w-]+)'\s*\]))?/gi;
     for (const [, context, property, index] of expression.matchAll(lookups)) {
@@ -1114,8 +1089,6 @@ test("protected deploy admission requires the recovery pins for the selected mod
   assert.equal(jobs.preflight.outputs.cutover_run, "${{ steps.cutover.outputs.run_id }}");
   assert.equal(jobs.preflight.outputs.cutover_attempt, "${{ steps.cutover.outputs.run_attempt }}");
 
-  // Exercise the checked-in expression with successful dependencies. Actions
-  // resolves a missing job output to an empty string.
   const admit = new Function("needs", "inputs", "cancelled", `return (${deploy.if})`);
   const receipt = {
     sha: enabled.DEPLOY_SHA,
@@ -1227,8 +1200,6 @@ test("shared gradual action promotes 5-50-100 with per-stage gates and auto-roll
     new URL("../.github/actions/gradual-promote/action.yml", import.meta.url),
     "utf8",
   );
-  // Ladder order: record rollback target, resolve the new id, then each
-  // stage deploys, gates, and rolls back before the next stage starts.
   const order = [
     "Record pre-promote rollback target",
     "Resolve promoted version id",
@@ -1278,8 +1249,6 @@ test("shared gradual action promotes 5-50-100 with per-stage gates and auto-roll
   assert.equal((action.match(/echo "restored=true" >> "\$GITHUB_OUTPUT"/g) ?? []).length, 3);
   assert.ok(action.includes("&& steps.rollback-5.outputs.restored != 'true'"));
   assert.ok(action.includes("&& steps.rollback-50.outputs.restored != 'true'"));
-  // A failed rollback must never count as restored: conclusion-based
-  // stand-down guards would treat failure as done.
   assert.ok(!action.includes("rollback-5.conclusion == 'skipped'"));
   assert.ok(!action.includes("rollback-50.conclusion == 'skipped'"));
   assert.equal((action.match(/timeout 120 npx wrangler rollback/g) ?? []).length, 3);
@@ -1287,15 +1256,8 @@ test("shared gradual action promotes 5-50-100 with per-stage gates and auto-roll
     (action.match(/: "\$\{PREV_VERSION:\?missing pre-promote rollback target\}"/g) ?? []).length,
     3,
   );
-  // Four smoke loops exit 0 on success and exit 1 when retries run out;
-  // three rollback steps exit 1 after restoring the pre-promote version.
   assert.equal((action.match(/^            exit 0$/gm) ?? []).length, 4);
   assert.equal((action.match(/^        exit 1$/gm) ?? []).length, 7);
-  // Canary stages probe the new version directly; the final stage also probes
-  // live traffic. No curl one-offs, no trigger or full deploys.
-  // The override pins probes to the new version in the checker's quoted
-  // worker="uuid" shape; the checker rejects an unquoted value before any
-  // probe, so an unquoted shell would fail every canary gate into rollback.
   assert.equal(
     (action.match(/--version-override "\$WORKER_NAME=\\"\$NEW_VERSION\\""/g) ?? []).length,
     3,
@@ -1318,23 +1280,16 @@ test("rollback stand-down retries promote failures, cancellations and failed res
   )?.[1];
   assert.ok(guard50, "rollback-50 has an if: guard");
   assert.ok(guard100, "rollback-100 has an if: guard");
-  // Both guards run on failure or cancellation with a recorded target.
   for (const guard of [guard50, guard100]) {
     assert.match(guard, /\(failure\(\) \|\| cancelled\(\)\)/);
     assert.match(guard, /steps\.rollback-target\.conclusion == 'success'/);
   }
-  // Stand-down is success-explicit: only outputs.restored == 'true' holds the
-  // next rollback back. Empty means skipped (earlier stage never ran) or a
-  // failed/cancelled restore that never reached the echo.
   const wouldRun50 = (restored5) => restored5 !== "true";
   const wouldRun100 = (restored5, restored50) => restored5 !== "true" && restored50 !== "true";
   assert.ok(guard50.includes("steps.rollback-5.outputs.restored != 'true'"));
   assert.ok(guard100.includes("steps.rollback-5.outputs.restored != 'true'"));
   assert.ok(guard100.includes("steps.rollback-50.outputs.restored != 'true'"));
   const cases = [
-    // [label, restored5, restored50, run50, run100]
-    // A failed or cancelled restore never reaches the echo, so its output is
-    // empty — exactly like a skipped step — and the next rollback retries.
     ["promote failure before any rollback", "", "", true, true],
     ["cancelled before any rollback", undefined, undefined, true, true],
     ["failed 5 percent restore leaves no output so 50 retries", "", "", true, true],
@@ -1353,8 +1308,6 @@ test("rollback workflow reuses the production gate with no wider permissions", (
     new URL("../.github/workflows/rollback-production.yml", import.meta.url),
     "utf8",
   );
-  // Manual dispatch or a call from automation: no push, PR, release or
-  // completion trigger of its own.
   assert.match(workflow, /\n  workflow_dispatch:\n/);
   assert.match(workflow, /\n  workflow_call:\n/);
   assert.ok(!workflow.includes("push:"));
@@ -1367,9 +1320,6 @@ test("rollback workflow reuses the production gate with no wider permissions", (
   );
   assert.match(workflow, /^  preflight:/m);
   assert.match(workflow, /^  rollback-production:/m);
-  // The chosen Environment gate (production in either approval mode, or
-  // staging); never cancelled. Preflight validates the name before the job
-  // binds it, so a typo cannot auto-create an unprotected Environment.
   assert.match(workflow, /environment:\n      name: \$\{\{ inputs\.environment \}\}\n/);
   assert.match(workflow, /options: \[production, staging\]/);
   assert.match(workflow, /cancel-in-progress: false/);
@@ -1381,33 +1331,21 @@ test("rollback workflow reuses the production gate with no wider permissions", (
     preflightJob.indexOf("run: node ci/rollback-target.mjs --environment") <
       preflightJob.indexOf("run: node ci/production-deploy-gate.mjs --rollback"),
   );
-  // Same rollback request gate in both jobs.
   assert.equal(
     (workflow.match(/run: node ci\/production-deploy-gate\.mjs --rollback\n/g) ?? []).length,
     2,
   );
-  // version_id validation runs before the rollback command, in both jobs.
   assert.equal(
     (workflow.match(/run: node ci\/production-deploy-gate\.mjs --version-id\n/g) ?? []).length,
     2,
   );
-  // Preflight, rollback-production and notify all use hosted runners.
   assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 3);
   assert.equal(
     workflow.split("ubuntu-latest").length - 1,
     3,
     "ubuntu-latest only in the three runner declarations",
   );
-  // Each environment gets only its own credentials: production secrets only
-  // when the environment is exactly production, staging (repo-level)
-  // secrets for any non-production environment. The inverse guard keeps an
-  // empty production secret resolving to '' (a loud credentials-check
-  // failure) instead of falling back to the staging name. Staging passes
-  // its repo secret under its own name via the declared workflow_call secret.
-  // Credential check before the mutation.
   for (const key of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
-    // Credentials check, live-version guard, rollback target-version secrets
-    // preflight and the rollback itself.
     const selector = `\${{ inputs.environment == 'production' && secrets.PRODUCTION_${key} || inputs.environment != 'production' && secrets.${key} || '' }}`;
     assert.equal(workflow.split(selector).length - 1, 4);
     assert.equal((workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length, 4);
@@ -1429,9 +1367,6 @@ test("rollback workflow reuses the production gate with no wider permissions", (
       credentialCheck < targetSecrets &&
       targetSecrets < rollback,
   );
-  // The rollback deploys the recorded version's own bindings: moderator and
-  // dry-run checks validate the dispatch SHA and must never gate it, and the
-  // secrets check must read the target version, never the latest listing.
   assert.ok(
     !workflow.includes("run: npm run check:worker-moderators-production"),
     "rollback must not gate on the dispatch SHA moderator config",
@@ -1448,7 +1383,6 @@ test("rollback workflow reuses the production gate with no wider permissions", (
       );
     }
   }
-  // The input never interpolates into a run: block; it travels inputs -> env.
   for (const line of workflow.split("\n")) {
     if (line.trimStart().startsWith("run:") && line.includes("inputs.version_id")) {
       assert.fail(`input interpolates into a run: block: ${line}`);
@@ -1546,8 +1480,6 @@ test("production promotion and rollback mutations share one static non-cancellin
     new URL("../.github/workflows/rollback-production.yml", import.meta.url),
     "utf8",
   );
-  // Production always shares the promotion lock. Ordinary staging rollback
-  // shares deploy.yml's; the main drill caller already holds it across both legs.
   const rollbackSelector =
     "${{ inputs.environment == 'staging' && ((github.workflow == 'staging-rollback-drill' && github.ref == 'refs/heads/main') && format('staging-drill-leg-{0}', github.run_id) || 'deploy-staging') || 'production-worker-mutation' }}";
   assert.deepEqual(
@@ -1577,9 +1509,7 @@ test("production promotion and rollback mutations share one static non-cancellin
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
     assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
-    // A cancelling lock would let a queued run kill the active Worker mutation.
     assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);
-    // The lock is independent of run/ref: no expression and no run-specific suffix.
     assert.ok(!blocks[0].group.includes("${{"), `${label} mutation lock must be static`);
     for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
       assert.ok(
@@ -1605,9 +1535,6 @@ test("shared production mutation lock never nests at workflow level nor leaks in
     new URL("../.github/workflows/rollback-production.yml", import.meta.url),
     "utf8",
   );
-  // Workflow-level groups stay distinct and non-cancelling, so the run never
-  // nests the shared job-level group. Only the trusted main staging drill gets
-  // a run-unique caller group; rollback-target.test.mjs covers each selector leg.
   for (const [label, workflow, expected] of [
     [
       "deploy-production.yml",
@@ -1630,8 +1557,6 @@ test("shared production mutation lock never nests at workflow level nor leaks in
       `${label} must not nest the shared mutation lock at workflow level`,
     );
   }
-  // Only the Worker-mutating jobs hold the critical lock: preflight gates and
-  // the release-notes call must never hold it.
   const deployMutation = deploy.slice(
     deploy.indexOf("\n  deploy-production:\n"),
     deploy.indexOf("\n  release:\n"),
@@ -1653,9 +1578,6 @@ test("shared production mutation lock never nests at workflow level nor leaks in
 });
 
 test("rollback smoke enforces the same public-route set as the gradual live gate", () => {
-  // The deploy-time live gate now lives in the shared gradual action; the
-  // manual rollback keeps its own copy. Both must run the same shared
-  // checker with the same retries, so the two gates cannot drift.
   const action = readFileSync(
     new URL("../.github/actions/gradual-promote/action.yml", import.meta.url),
     "utf8",
@@ -1676,8 +1598,6 @@ test("rollback smoke enforces the same public-route set as the gradual live gate
     assert.match(step, /for i in 1 2 3 4 5 6/);
     assert.ok(!step.includes("curl "));
   }
-  // The action threads --allow-indexable through env (same flag, same
-  // checker); the rollback passes it for production only.
   assert.match(live, /\$INDEXABLE/);
   assert.match(
     action,
@@ -1687,8 +1607,6 @@ test("rollback smoke enforces the same public-route set as the gradual live gate
     manual,
     /if \[ "\$ROLLBACK_INDEXABLE" = "true" \]; then indexable=\(--allow-indexable\); fi/,
   );
-  // The gradual live gate probes the production domain through env, like the
-  // rollback probes the environment's origin from ci/rollback-target.mjs.
   assert.ok(live.includes('node bin/smoke.mjs "https://$DOMAIN"'));
   assert.ok(
     manual.includes(
@@ -1698,13 +1616,11 @@ test("rollback smoke enforces the same public-route set as the gradual live gate
   assert.match(rollback, /ROLLBACK_ORIGIN: \$\{\{ steps\.target\.outputs\.origin \}\}/);
 });
 
-// Automated approval mode (repo variable PRODUCTION_AUTO_APPROVE=true).
 const autoEnvironment = {
   name: "production",
   deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
   protection_rules: [{ type: "branch_policy" }],
 };
-// workflow_run runs record main's tip as head_sha; the run-name names the deployed commit.
 const tipSha = "c".repeat(40);
 function stagingRun(file, id, overrides = {}) {
   return {
@@ -1718,7 +1634,6 @@ function stagingRun(file, id, overrides = {}) {
     status: "completed",
     conclusion: "success",
     run_attempt: 1,
-    // Long past the 30-minute soak floor unless a test overrides it.
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
@@ -1758,7 +1673,6 @@ function stubAutoApi(staging, environment = autoEnvironment, seen = {}) {
     for (const file of ["deploy.yml", "e2e-staging.yml"]) {
       if (parsed.pathname.endsWith(`/workflows/${file}/runs`)) {
         seen[file] = (seen[file] ?? 0) + 1;
-        // head_sha is main's tip for workflow_run runs: never filter on it.
         assert.equal(parsed.searchParams.get("head_sha"), null);
         assert.equal(parsed.searchParams.get("branch"), "main");
         const page = Number(parsed.searchParams.get("page"));
@@ -1774,7 +1688,6 @@ function stubAutoApi(staging, environment = autoEnvironment, seen = {}) {
       }
     }
     const jobsOf = parsed.pathname.match(/\/actions\/runs\/(\d+)\/jobs$/)?.[1];
-    // Only e2e-staging run ids answer here; CI run job lookups fall through.
     if (jobsOf && (staging["e2e-staging.yml"] ?? []).some((run) => String(run.id) === jobsOf)) {
       const jobs = staging.jobs?.[jobsOf] ?? e2eJobs(staging.journeys?.[jobsOf]);
       return { ok: true, json: async () => ({ jobs }) };
@@ -1991,7 +1904,6 @@ for (const [name, pattern, mutate] of [
     /e2e-staging\.yml run 1 on [0-9a-f]{40} failed or was re-run/,
     (s) => {
       const other = { display_title: `e2e-staging deploy ${"e".repeat(40)}` };
-      // Filler IDs stay clear of the candidate's passing run 200.
       for (let id = 650; id > 300; id -= 1) {
         s["e2e-staging.yml"].push(stagingRun("e2e-staging.yml", id, other));
       }
@@ -2063,7 +1975,6 @@ test("auto-approve's staging quality job and steps are the ones the workflows ru
       uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
     },
   );
-  // Inspect the Git object resolved by the caller's pin.
   const quality = execFileSync("git", ["show", `${revision}:${workflow}`], {
     cwd: new URL("..", import.meta.url),
     encoding: "utf8",
@@ -2153,7 +2064,6 @@ for (const job of ["preflight", "rollback-production"]) {
 }
 
 test("gates the promoted DEPLOY_SHA, never the dispatch-time GITHUB_SHA", async () => {
-  // greenEnv carries a different GITHUB_SHA (main tip); evidence and checkout are for DEPLOY_SHA.
   const result = await checkGreen(ciEvidence());
   assert.equal(result.sha, dispatchSha);
 });
@@ -2179,7 +2089,6 @@ test("rollback-production passes the legacy scripts ref to both reusable and sta
   for (const gate of gates) {
     assert.match(gate.split("\n      - ")[0], /DEPLOY_SHA: \$\{\{ env\.LEGACY_SCRIPTS_REF \}\}/);
   }
-  // Both checkouts use the same scripts commit the gate verifies.
   assert.equal(rollback.split("ref: ${{ env.LEGACY_SCRIPTS_REF }}").length - 1, 2);
 });
 
@@ -2195,8 +2104,6 @@ test("each gradual stage also judges the new version's live error rate before ro
     new URL("../.github/actions/gradual-promote/action.yml", import.meta.url),
     "utf8",
   );
-  // The live gate sits between the stage's smoke gate and its rollback
-  // step, so a fail verdict reaches the same failure-driven rollback.
   const order = [
     "Health and SLO gate at 5 percent",
     "Live error-rate gate at 5 percent",
@@ -2215,8 +2122,6 @@ test("each gradual stage also judges the new version's live error rate before ro
     at = next;
   }
   assert.equal((action.match(/id: error-rate-(5|50|100)\n/g) ?? []).length, 3);
-  // End-of-line anchor: a trailing `|| true` on the run line would
-  // neutralize the gate while an unanchored count stays green.
   assert.equal((action.match(/node "\$ACTION_PATH\/error-rate-gate\.mjs"$/gm) ?? []).length, 3);
   // The gate reads analytics with the same caller-supplied token/account
   // pair as the wrangler steps; the rehearsal-only fixture override must
@@ -2226,10 +2131,6 @@ test("each gradual stage also judges the new version's live error rate before ro
     3,
   );
   assert.ok(!action.includes("ERROR_RATE_FIXTURE"));
-  // Per-step wiring: enabled-only guard (whole line, so `&& false` fails),
-  // the promoted version (never the rollback target), and the exact env
-  // names configFromEnv parses. Count pins alone let a renamed env var or
-  // a repointed NEW_VERSION merge green.
   const stepBlock = (name) => {
     const start = action.indexOf(`    - name: ${name}\n`);
     assert.ok(start >= 0, `step missing: ${name}`);
@@ -2237,12 +2138,6 @@ test("each gradual stage also judges the new version's live error rate before ro
     const next = rest.indexOf("\n    - name: ");
     return next < 0 ? rest : rest.slice(0, next);
   };
-  // Each smoke gate records when it finished, 1s past the finish: a
-  // whole-second stamp would round down, and the analytics lower bound
-  // is inclusive, so probes sent in the final second would still count.
-  // The error-rate gate starts its judged window there, so the stage's
-  // own probes never count. The stamp must fail closed: an empty value
-  // would read as "no recorded start" and revive the trailing window.
   assert.equal(
     (
       action.match(
@@ -2285,7 +2180,6 @@ test("each gradual stage also judges the new version's live error rate before ro
       assert.ok(block.includes(envLine), `gate ${pct} env: ${envLine}`);
     }
     assert.ok(!block.includes("rollback-target"), `gate ${pct} must not read the rollback target`);
-    // A swallowed failure would never reach the rollback step.
     assert.ok(!block.includes("continue-on-error"), `gate ${pct} must not swallow its failure`);
   }
 });
@@ -2295,21 +2189,13 @@ test("the staging rehearsal requires the elevated-rate verdict, not any non-zero
     new URL("../.github/workflows/error-rate-gate-rehearsal.yml", import.meta.url),
     "utf8",
   );
-  // Manual-only staging proof; it must never gain an automatic trigger.
   assert.match(rehearsal, /on:\n  workflow_dispatch:\n/);
-  // The simulated half counts as a halt only when the gate judged the
-  // fixture's exact elevated sample (200 requests, 80 errors): a malformed
-  // fixture also exits non-zero, with verdict=error, and must not read as
-  // a successful rehearsal.
   assert.ok(
     rehearsal.includes('grep -F "error-rate requests=200 errors=80 rate=0.4000 verdict=fail"'),
     "rehearsal must require the elevated-rate fail verdict line",
   );
 });
 
-// Native automatic production promotion: triggers, live equality, soak/red,
-// pending migrations and hold with expiry. Each rule below is pinned in this
-// workflow-structure suite (with test/probe-workflows.test.ts) per the card.
 test("automatic promotion accepts dispatch, workflow_run and schedule on main only", () => {
   assert.deepEqual([...AUTOMATIC_PROMOTION_EVENTS].sort(), [
     "schedule",
@@ -2332,8 +2218,6 @@ test("automatic promotion accepts dispatch, workflow_run and schedule on main on
       event,
     );
   }
-  // Automatic triggers without auto-approve have no reviewer to approve the
-  // Environment, so they must refuse before any deploy.
   for (const event of ["workflow_run", "schedule"]) {
     assert.throws(
       () =>
@@ -2363,25 +2247,20 @@ test("production hold: empty passes, active holds, expired passes, far-future an
       assertProductionHold({ PRODUCTION_HOLD_UNTIL: empty }, { nowMs: now }),
     );
   }
-  // Active hold (now < value, within 24h) refuses.
   assert.throws(
     () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-10-19T15:00:00Z" }, { nowMs: now }),
     /held until 2026-10-19T15:00:00Z/,
   );
-  // Expired hold (now >= value) passes.
   assert.doesNotThrow(() =>
     assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-10-19T13:59:59Z" }, { nowMs: now }),
   );
   assert.doesNotThrow(() =>
     assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-10-19T14:00:00Z" }, { nowMs: now }),
   );
-  // More than 24h ahead refuses even though it is a future hold.
   assert.throws(
     () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-10-20T14:00:01Z" }, { nowMs: now }),
     /more than 24h ahead/,
   );
-  // Exactly 24h ahead is the boundary and passes the far-future check
-  // (but still holds, since now < value).
   assert.throws(
     () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-10-20T14:00:00Z" }, { nowMs: now }),
     /held until/,
@@ -2392,7 +2271,6 @@ test("production hold: empty passes, active holds, expired passes, far-future an
       /ISO-8601 UTC/,
     );
   }
-  // Impossible calendar dates match the shape but never parse: still refuse.
   assert.throws(
     () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-13-01T00:00:00Z" }, { nowMs: now }),
     /valid UTC timestamp/,
@@ -2474,7 +2352,6 @@ test("live commit reports unknown for invalid revisions or a failed fetch", asyn
 test("live commit reports unknown for empty, malformed JSON and invalid UTF-8 bodies", async () => {
   const sha = "c".repeat(40);
   const truncated = `{"revision":{"commit":"${sha}"}`;
-  // Lossy decoding would preserve valid JSON and its otherwise usable revision.
   const invalidUtf8 = Buffer.concat([
     Buffer.from('{"note":"'),
     Buffer.from([0xff]),
@@ -2580,7 +2457,6 @@ test("production journal reads retain tags and timestamps at both commits", asyn
         encoding: "base64",
         content: encoded.match(/.{1,60}/g).join("\n"),
       });
-      // The ASCII envelope and its JSON whitespace occupy one byte per character.
       return new Response(entries === target ? envelope.padEnd(256 * 1024, " ") : envelope);
     },
   });
@@ -2593,7 +2469,6 @@ test("production journal reads cancel an oversized Contents stream", async () =>
   const liveSha = "b".repeat(40);
   const journal = { encoding: "base64", content: Buffer.from('{"entries":[]}').toString("base64") };
   const envelope = Buffer.from(JSON.stringify(journal));
-  // Trailing JSON whitespace makes the response valid at the limit and one byte over.
   const chunks = [envelope, Buffer.alloc(256 * 1024 - envelope.length, " "), Buffer.from(" ")];
   let pulls = 0;
   let cancelled = false;
@@ -2731,7 +2606,6 @@ test("unknown target web end fails closed on timestamp-less web entries", () => 
   assert.equal(targetWebEndUnknown([]), false);
   assert.equal(targetWebEndUnknown([{ tag: "1000_a" }]), true);
   assert.equal(targetWebEndUnknown([{ tag: "1000_a", when: "1000" }]), true);
-  // Grandfathered non-web entries stay outside the proof.
   assert.equal(targetWebEndUnknown([{ tag: "0000_init" }]), false);
 });
 
@@ -2745,7 +2619,6 @@ test("ledger-pending tags are target web entries missing from the applied set", 
   assert.deepEqual(pendingLedgerTags(target, [1, 1000, 1001, 1002]), []);
   assert.deepEqual(pendingLedgerTags(target, [1, 1000, 1001, 1002, 9999999999999]), []);
   assert.deepEqual(pendingLedgerTags(target, [1, 1000, 9999999999999]), ["1001_b", "1002_c"]);
-  // A newer foreign row cannot hide a missing web migration: inclusion, not a max.
   assert.deepEqual(pendingLedgerTags(target, [9999999999999]), ["1000_a", "1001_b", "1002_c"]);
   assert.deepEqual(pendingLedgerTags(target, []), ["1000_a", "1001_b", "1002_c"]);
   assert.throws(() => pendingLedgerTags(target, null), /migration_ledger/);
@@ -2760,8 +2633,6 @@ test("ledger state requires a current database and the applied set", () => {
   assert.deepEqual(readLedgerState({ db: "ok", pending_migrations: 0, migration_ledger: [] }), []);
   for (const body of [
     { db: "error", pending_migrations: null, migration_ledger: null },
-    // Isolated db arm: pending and ledger are valid, only db is bad. Deleting
-    // the body?.db !== "ok" disjunct in readLedgerState must turn this red.
     { db: "error", pending_migrations: 0, migration_ledger: [1000, 1001] },
     { db: "ok", pending_migrations: 1, migration_ledger: [1000, 1001] },
     { db: "ok", pending_migrations: 0, migration_ledger: null },
@@ -2816,15 +2687,11 @@ test("live ledger read rejects non-2xx responses before reading the body", async
 });
 
 test("pending migrations stop the promotion with a migrator-blocked error (CLI)", () => {
-  // The workflow step message must name db-migrate.yml and the blocker.
   const gate = readFileSync(new URL("./production-deploy-gate.mjs", import.meta.url), "utf8");
   assert.match(gate, /run db-migrate\.yml first/);
   assert.match(gate, /least-privilege migrator/);
 });
 
-// Spawned CLI branch tests: behavior pins, not source greps. Neutralizing the
-// pending-stop, inverting the already_live output, dropping the live retry, or
-// collapsing the auto/manual split must fail here.
 function spawnGateCli(args, env, stub) {
   const dir = mkdtempSync(join(tmpdir(), "gate-cli-"));
   const output = join(dir, "output");
@@ -2942,7 +2809,6 @@ test("already-live CLI reports exact GITHUB_OUTPUT for live, stale and unreadabl
   assert.equal(stale.status, 0);
   assert.equal(stale.written, `already_live=false\nlive_sha=${live}\n`);
   assert.match(stale.stdout, /promoting/);
-  // An unreadable /up never counts as live: fail open toward deploying.
   const down = spawnGateCli(["--already-live"], { DEPLOY_SHA: target, PRODUCTION_ORIGIN: origin }, [
     { match: "/up", fail: true },
   ]);
@@ -2991,8 +2857,6 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
   assert.match(stopped.stderr, /0001_b/);
   assert.match(stopped.stderr, /run db-migrate\.yml first/);
   assert.match(stopped.stderr, /migrations_applied=true/);
-  // The workflow renders the boolean input default as the string "false",
-  // so only the exact "true" confirmation releases the stop.
   const defaulted = spawnGateCli(
     ["--check-migrations"],
     { ...base, MIGRATIONS_APPLIED: "false" },
@@ -3000,8 +2864,6 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
   );
   assert.equal(defaulted.status, 1);
   assert.match(defaulted.stderr, /run db-migrate\.yml first/);
-  // After db-migrate applied the entries, the operator-confirmed re-dispatch
-  // continues with an audited log line naming the pending tags.
   const continued = spawnGateCli(
     ["--check-migrations"],
     { ...base, MIGRATIONS_APPLIED: "true" },
@@ -3019,7 +2881,6 @@ test("check-migrations CLI keeps automatic promotion blocked on pending entries"
     { match: `ref=${target}`, body: journalBody(["0000_a", "0001_b"]) },
     { match: `ref=${live}`, body: journalBody(["0000_a"]) },
   ];
-  // An operator confirmation must never release an automatic run.
   for (const event of ["workflow_run", "schedule"]) {
     const result = spawnGateCli(
       ["--check-migrations"],
@@ -3049,15 +2910,10 @@ test("check-migrations CLI refuses unknown-live manual promotion without audited
     PRODUCTION_ORIGIN: "http://stub.invalid",
     MIGRATIONS_APPLIED: "",
   };
-  // The live commit stays unreadable after every retry: a manual dispatch
-  // must not promote past an unknown live state on a warning alone. The
-  // refusal names the audited continuation that releases it.
   const refused = spawnGateCli(["--check-migrations"], base, down);
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /unknown/i);
   assert.match(refused.stderr, /migrations_applied=true/);
-  // The workflow renders the boolean input default as the string "false",
-  // so only the exact "true" confirmation releases the refusal.
   const defaulted = spawnGateCli(
     ["--check-migrations"],
     { ...base, MIGRATIONS_APPLIED: "false" },
@@ -3095,9 +2951,6 @@ test("check-migrations CLI requires audited confirmation for explicit recovery a
     stubs,
   );
   assert.equal(continued.status, 0);
-  // The continuation is auditable from the log alone: it is a manual
-  // continuation, against an unknown live commit, for this target, on the
-  // operator's named confirmation.
   assert.match(continued.stdout, /Manual continuation/);
   assert.match(continued.stdout, /unknown/i);
   assert.ok(continued.stdout.includes(target));
@@ -3120,8 +2973,6 @@ test("check-migrations CLI keeps automatic promotion halted on unknown live", ()
   );
   assert.equal(halted.status, 1);
   assert.match(halted.stderr, /halting automatic promotion for a later retry/);
-  // An operator confirmation must never release an automatic run: the
-  // audited continuation is manual-only, automatic runs wait for a retry.
   for (const event of ["workflow_run", "schedule"]) {
     const confirmed = spawnGateCli(
       ["--check-migrations"],
@@ -3147,9 +2998,6 @@ test("check-migrations CLI recovers when an unreadable live commit succeeds on r
     { match: `ref=${target}`, body: journalBody(["0000_a"]) },
     { match: `ref=${live}`, body: journalBody(["0000_a"]) },
   ];
-  // A flapping /up that recovers on the third read proceeds to the journal
-  // comparison: a single-read implementation would treat live as unknown
-  // and refuse here instead.
   const recovered = spawnGateCli(
     ["--check-migrations"],
     {
@@ -3186,7 +3034,6 @@ test("check-migrations CLI halts closed with a ledger reason when the ledger is 
     GITHUB_TOKEN: "t",
     PRODUCTION_ORIGIN: "http://stub.invalid",
   };
-  // Automatic: stays stopped, keeps the migrator-blocked reason, names the ledger failure.
   const automatic = spawnGateCli(
     ["--check-migrations"],
     { ...base, GITHUB_EVENT_NAME: "schedule" },
@@ -3196,7 +3043,6 @@ test("check-migrations CLI halts closed with a ledger reason when the ledger is 
   assert.match(automatic.stderr, /ledger/i);
   assert.match(automatic.stderr, /0001_b/);
   assert.match(automatic.stderr, /least-privilege migrator/);
-  // Manual: keeps the db-migrate guidance and the audited continuation.
   const manual = spawnGateCli(
     ["--check-migrations"],
     { ...base, GITHUB_EVENT_NAME: "workflow_dispatch" },
@@ -3317,7 +3163,6 @@ test("check-migrations CLI halts closed when the live Worker predates the ledger
   assert.match(result.stderr, /migration_ledger/);
 });
 
-// Rollback gate (rollback-production.yml --rollback), per environment.
 test("production rollback skips staging evidence under auto-approve: it serves a prior version", async () => {
   const seen = {};
   const evidence = await checkRollbackGate(

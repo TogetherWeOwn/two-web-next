@@ -23,7 +23,6 @@ const encoded = new URLSearchParams({ q: query }).toString();
 const firstPage = `/events/past?${encoded}`;
 const bookmark = `/events/past?page=2&${encoded}`;
 const records = Array.from({ length: 23 }, (_, index) => {
-  // The newest row matches only if SQL treats the percent sign as a wildcard.
   const decoy = index === 22;
   const day = decoy ? 24 : 23 - index;
   return {
@@ -97,11 +96,8 @@ function assertArchive(html, path, page, expected, label) {
   return actual;
 }
 
-/** Called by the installed-output runner after it validates the disposable database URL. */
 export async function assertArchiveRollback({ worker, scratch, databaseUrl, start }) {
   const entry = join(scratch, "kit-archive-rollback.mjs");
-  // The archive selector admits only the canonical HTTPS authority. Present it
-  // inside the installed Worker while the client and database stay on loopback.
   await writeFile(
     entry,
     `import { withEnv } from "cloudflare:workers";

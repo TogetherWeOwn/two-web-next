@@ -29,8 +29,6 @@ export const PLANETSCALE_PRODUCTION_BRANCH_ID = "mmzi498bs6m5";
 
 const branchIdOf = (username) => username.split(".").pop() ?? "";
 
-// A production URL in the staging secret must fail closed: staging migrations
-// run automatically on every push to main with no reviewers.
 const isProductionIdentity = (url) =>
   /^[a-z0-9-]+\.pg\.psdb\.cloud$/.test(url.hostname) &&
   (url.hostname === PLANETSCALE_PRODUCTION_HOST ||
@@ -49,10 +47,6 @@ const refuse = (message) => {
 };
 
 export function migrationConfig(env, { testDatabase = false } = {}) {
-  // Single admission source: the contract owner is assertMigrationAdmission
-  // (ci/migration-admission.mjs). Re-throw as MigrationError so CLI masking
-  // in safeMigrationError keeps the specific operator-facing message.
-  // Gate before URL parsing, driver construction, or any database work.
   try {
     assertMigrationAdmission(env);
   } catch (error) {
@@ -106,9 +100,6 @@ export function migrationConnectionConfig(env, target, identity, { testDatabase 
   ) {
     refuse("Migrations require the pinned direct production PlanetScale endpoint; value withheld.");
   }
-  // Disposable test databases carry no TLS params or password; their strict
-  // hostname/principal check above is the whole gate. Live targets always
-  // need credentials and verified TLS.
   if (
     !testDatabase &&
     (!url.username ||
@@ -134,8 +125,6 @@ export async function assertProductionIdentity(connection, config, summary = () 
   if (config.target !== "production") return;
   const [actual] = await connection`select pg_catalog.current_database()::text as database,
     session_user::text as authenticated, current_user::text as effective`;
-  // Fingerprint the approved database and role, rather than putting either
-  // name in Actions step metadata. PostgreSQL identifiers cannot contain NUL.
   if (
     !actual ||
     actual.database !== config.url.pathname.slice(1) ||
@@ -202,7 +191,6 @@ function pendingAfterPrefix(applied, migrations) {
   return migrations.slice(applied.length);
 }
 
-// The readiness installer calls this under the web migration and ledger locks.
 export async function assertMigrationPrefix(client, tag) {
   const migrations = journal();
   const rows = await client`select hash, created_at from drizzle.__drizzle_migrations
@@ -215,7 +203,6 @@ export async function assertMigrationPrefix(client, tag) {
 
 export function safeMigrationError(error) {
   if (error instanceof MigrationError) return error.message;
-  // Never log driver errors: they can contain URLs, credentials, SQL or row data.
   return "Migration failed; database details withheld. Stop and investigate with the authorized database operator; do not substitute credentials.";
 }
 
@@ -237,16 +224,6 @@ export function isDriverConnectionRaceCrash(error) {
   );
 }
 
-// Capture the driver race crash for a bounded window. Returns the captured
-// crashes and a release function; the caller must release in a finally so a
-// late crash cannot leak into unrelated work, and must yield to the event
-// loop before releasing so a pending crash lands inside the window.
-// Merely adding a listener is not enough under `node --test`: the runner
-// attributes every emitted uncaughtException to the running test through its
-// own plain listener, so the capture temporarily replaces the listener set
-// (Node 22/24 use a plain listener, not a capture callback) and restores it
-// on release. Anything that does not match the exact driver race signature
-// restores the listeners and rethrows to crash loudly.
 export function captureDriverRaceCrashes() {
   const crashes = [];
   const saved = process.rawListeners("uncaughtException");
@@ -318,22 +295,12 @@ export async function runMigration(mode, env = process.env, options = {}) {
     },
   });
   const plan = async (connection) => {
-    // Surface only intentional refusals as MigrationError so the operator CLI
-    // names the offending default ACL instead of masking it as withheld
-    // driver details. The refusal names grantees and privileges only, never
-    // credentials. Any other error is a driver failure: re-throw it unchanged
-    // so safeMigrationError masks it instead of echoing driver text.
     try {
       await assertRuntimeDefaultAcl(connection);
     } catch (error) {
       if (error instanceof DefaultAclRefusal) refuse(error.message);
       throw error;
     }
-    // Same surfacing rule as the default-ACL guard: a reviewed object the
-    // migrator cannot ALTER (owned by a role it does not inherit) must
-    // refuse here, named, instead of failing inside the apply transaction
-    // behind the masked driver message. plan() also runs under the apply
-    // lock before any DDL, so apply stays covered without a second call.
     try {
       await assertMigratorOwnership(connection);
     } catch (error) {
@@ -348,8 +315,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
   };
   try {
     if (mode !== "apply") {
-      // In production, a dropped connection must not resume on a new session
-      // after the identity check, even for a read-only plan or verification.
       const pending =
         config.target === "production"
           ? await client.begin("read only", async (transaction) => {
@@ -365,11 +330,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
     // https://www.postgresql.org/docs/17/explicit-locking.html#ADVISORY-LOCKS
     const apply = async (transaction) => {
       await assertProductionIdentity(transaction, config, summary);
-      // Defense in depth with the startup pin in migrationClient: even when
-      // the role/database default search_path or DateStyle is hostile, this
-      // transaction applies canonical SQL to `public`. Never ALTER ROLE or
-      // DATABASE defaults as a fix; owned test fixtures may set hostile
-      // defaults to prove the pin.
       await transaction.unsafe("SET LOCAL search_path = public");
       await transaction.unsafe("SET LOCAL datestyle = 'ISO, YMD'");
       await transaction.unsafe("SET LOCAL standard_conforming_strings = on");
@@ -405,9 +365,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
       await transaction`create table if not exists drizzle.__drizzle_migrations (
         id serial primary key, hash text not null, created_at bigint
       )`;
-      // A default ACL that fired on this bootstrap (or an older exposed
-      // ledger) must roll the whole transaction back before any migration
-      // statement runs. Surface only the intentional refusal, as in plan.
       try {
         await assertRuntimeLedgerAcl(transaction);
       } catch (error) {
@@ -423,8 +380,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
       postCheck(remaining);
       return remaining;
     };
-    // The locked production check must see commits made after the
-    // identity read, even when the role or database defaults to a fixed snapshot.
     const remaining =
       config.target === "production"
         ? await client.begin("isolation level read committed", apply)
@@ -437,12 +392,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // A connection lost mid-migration can additionally surface the driver race
-  // crash after the runner already rejected: swallow only that signature and
-  // fail closed instead of dumping a raw driver stack. The natural
-  // fail-closed rejection still carries the disposition; a crash landing
-  // after it settled must not print twice or override success. A crash
-  // landing first settles too, so a second stray crash cannot print again.
   let settled = false;
   process.on("uncaughtException", (error) => {
     if (!isDriverConnectionRaceCrash(error)) throw error;

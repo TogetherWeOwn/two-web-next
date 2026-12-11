@@ -94,8 +94,6 @@ export function readWranglerKeys(text) {
   function visitEnvironment(value) {
     if (!value || typeof value !== "object") return;
     for (const key of Object.keys(value.vars ?? {})) keys.add(key);
-    // Secret names only (never values): `secrets.required` declares names at
-    // the root and per named environment (not inherited between them).
     for (const name of value.secrets?.required ?? []) {
       if (typeof name === "string") keys.add(name);
     }
@@ -196,8 +194,6 @@ export function readTailWranglerVars(text) {
   function visitEnvironment(value) {
     if (!value || typeof value !== "object") return;
     for (const key of Object.keys(value.vars ?? {})) keys.add(key);
-    // Secret names only (never values), at the root and per named
-    // environment (not inherited between them).
     for (const name of value.secrets?.required ?? []) {
       if (typeof name === "string") keys.add(name);
     }
@@ -291,8 +287,6 @@ export function readTailDocKeys(text) {
         "Tail config rows need name, kind, environments, default and failure behaviour",
       );
     }
-    // Uppercase Env-style keys and lowercase service/script aliases share one
-    // table so a misspelled alias cannot hide behind the app inventory.
     const match = /^`([A-Za-z][A-Za-z0-9_-]*)`$/.exec(cells[0]);
     if (!match) throw new Error(`Invalid tail config row name: ${cells[0]} (docs/config.md)`);
     if (keys.has(match[1]))

@@ -30,8 +30,6 @@
 // bounded counts plus a safe next_action and never include report bodies,
 // query values, headers, snippets or absolute paths.
 
-// Collection evidence is keyed by the configured URL, never by pathname or by
-// upload's median files. A redirect belongs to its request, not its destination.
 function reportUrl(value) {
   if (typeof value !== "string" || !value) return null;
   try {
@@ -43,10 +41,6 @@ function reportUrl(value) {
   }
 }
 
-// Full UTC ISO with time: 2026-10-24T12:00:01.000Z (milliseconds optional but
-// the trailing Z and the time part are required). Calendar-invalid dates like
-// 2026-02-30 parse in JS by rolling over to March, so the value must
-// round-trip through Date to prove it names a real navigation instant.
 function isValidFetchTime(value) {
   if (typeof value !== "string" || !value) return false;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value)) return false;
@@ -94,9 +88,6 @@ function sameStringSet(a, b) {
 function expectedSettings(collect) {
   const settings = collect?.settings;
   if (!settings || typeof settings !== "object") return null;
-  // Desktop: the collect settings carry preset:"desktop" plus the asserted
-  // categories/skips; form factor, screen and throttling come from the
-  // preset's resolved defaults, never from a `preset` field in the LHR.
   if (settings.preset === "desktop") {
     return {
       profile: "desktop",
@@ -109,8 +100,6 @@ function expectedSettings(collect) {
       blockedUrlPatterns: settings.blockedUrlPatterns,
     };
   }
-  // Mobile (and any explicit non-preset config): the collect settings are the
-  // expected resolved values.
   if (!settings.formFactor && !settings.throttling && !settings.screenEmulation) return null;
   return {
     profile: settings.formFactor ?? "mobile",
@@ -162,8 +151,6 @@ function settingsMatch(configSettings, expected) {
     if (!sameStringSet(configSettings.onlyCategories, expected.onlyCategories)) return false;
   }
   if (!sameStringSet(configSettings.skipAudits ?? [], expected.skipAudits ?? [])) return false;
-  // Blocked patterns only constrain deployed runs that configure them; a
-  // fixture run (no patterns configured) accepts the resolver default null.
   if (expected.blockedUrlPatterns !== undefined) {
     if (!sameStringSet(configSettings.blockedUrlPatterns ?? [], expected.blockedUrlPatterns)) {
       return false;
@@ -209,15 +196,10 @@ function sampleMatrix(lhrs, collect) {
   const rejectionCounts = {};
   const seenNavigations = new Set();
   for (const lhr of lhrs) {
-    // Malformed inputs (unparsed leftovers, null, arrays, crashed runs) are
-    // missing evidence with a bounded code, never a crash or a silent skip.
     if (!lhr || typeof lhr !== "object" || Array.isArray(lhr) || lhr.runtimeError) {
       bump(rejectionCounts, "invalid_report");
       continue;
     }
-    // Navigation identity: explicit requested URL plus a real navigation
-    // timestamp. No fallback to finalUrl: a report without its request cannot
-    // prove which planned slot it fills.
     const requested = reportUrl(lhr.requestedUrl);
     if (lhr.gatherMode !== "navigation" || !isValidFetchTime(lhr.fetchTime) || !requested) {
       bump(rejectionCounts, "invalid_identity");
@@ -245,8 +227,6 @@ function sampleMatrix(lhrs, collect) {
       bump(rejectionCounts, "unplanned_request");
       continue;
     }
-    // Same-origin redirects are valid evidence. Malformed/foreign destinations
-    // are not, even if another URL field happens to match the plan.
     if (
       [lhr.finalUrl, lhr.finalDisplayedUrl].some((value) => {
         if (value === undefined) return false;
@@ -257,9 +237,6 @@ function sampleMatrix(lhrs, collect) {
       bump(rejectionCounts, "invalid_redirect");
       continue;
     }
-    // One navigation fills one quota slot: the same requested URL plus the
-    // same navigation timestamp is a duplicate even when scores, audits,
-    // durations or filenames differ.
     const identity = `${requested} ${lhr.fetchTime}`;
     if (seenNavigations.has(identity)) {
       bump(rejectionCounts, "duplicate_navigation");
@@ -286,14 +263,10 @@ function evidenceLines(matrix) {
     lines.push(`- rejected: ${summary}`);
   }
   const action = matrix.next_action ?? nextActionFor(matrix);
-  // Bounded by construction: counts and one fixed remediation line, never
-  // report contents. Callers slice defensively anyway.
   lines.push(`- ${action}`);
   return lines;
 }
 
-// LHCI assertions can name a final URL shared by multiple requested URLs. Fan
-// out to all affected requests rather than overwriting the earlier mapping.
 function assertionsByUrl(matrix, assertions) {
   const targets = new Map();
   for (const row of matrix.rows) {
@@ -316,10 +289,6 @@ function assertionsByUrl(matrix, assertions) {
   return failures;
 }
 
-// Read-only fixture verification: count top-level per-run reports without
-// clearing, rewriting, archiving or launching anything. Nested attempt
-// archives are never read as current evidence. Malformed files get a bounded
-// invalid_report count rather than disappearing from diagnostics.
 function checkFixtureDirectory(dir, collect, profile) {
   const { readdirSync, readFileSync } = require("node:fs");
   const { join } = require("node:path");
@@ -370,10 +339,6 @@ function checkFixtureDirectory(dir, collect, profile) {
   };
 }
 
-// Strict check-fixture flag parsing: exactly --check-fixture <dir> --format
-// json, no collection overrides, no unknown flags. Returns { ok, dir } or
-// { ok: false }. Callers fail with invalid_arguments before any collection or
-// network action.
 function parseCheckFixtureArgs(flags) {
   if (!Array.isArray(flags) || flags.length !== 4) return { ok: false };
   const [check, dir, format, value] = flags;

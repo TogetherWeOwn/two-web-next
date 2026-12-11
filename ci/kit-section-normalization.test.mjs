@@ -11,14 +11,6 @@ import {
   stripHydrationMarkers as contractStrip,
 } from "./kit-section-contract.mjs";
 
-// The parity normalization exists twice by hand-synced comment:
-// ci/kit-section-contract.mjs (importable) and ci/kit-preview-e2e.mjs
-// (runs on import, so no test can import its copy directly). This file pins
-// behavioral agreement between the two copies on a fixture matrix. The e2e
-// copy is reached without executing the script by extracting its three
-// function declarations (anchored, brace-matched, fail-closed) into a scratch
-// module that is dynamically imported; if the e2e copy is renamed or
-// restructured, extraction throws instead of silently passing.
 const e2eSource = readFileSync(new URL("./kit-preview-e2e.mjs", import.meta.url), "utf8");
 
 function extractBlock(source, anchor) {
@@ -94,9 +86,6 @@ test("hydration markers: simple, nested, and splice-together agree", () => {
     "<div><!--[1--><!--[2--><p>x</p><!--]--><!--]--></div>",
     "<div><p>x</p></div>",
   );
-  // Fixed-point proof: a single global replace leaves `<!--[-->` behind
-  // (the inner removal splices a fresh marker together), so the loop must run
-  // to a fixed point.
   agreeStrip("spliced marker needs the fixed point", "<!--[" + "<!--]-->" + "-->", "");
   agreeStrip("dash-only marker", "<!--[--->", "");
   // Only hydration markers strip: a bare Svelte empty comment survives both
@@ -109,9 +98,6 @@ test("boolean attributes: bare, empty, and true agree on presence", () => {
     agree(`boolean serialization of ${input}`, input, "<input disabled>");
   }
   agree("selected true", '<option selected="true">x</option>', "<option selected>x</option>");
-  // Whitespace-lookahead proof: ="" and ="true" followed by another attribute
-  // (routine serializer output) must strip, pinning the \s alternative of
-  // (?=[\s>]) — not just the > alternative every other fixture exercises.
   agree(
     "empty/true before another attribute",
     '<span data-avatar="" aria-hidden="true" class="avatar">x</span>',

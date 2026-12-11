@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// W16 shadow run (TOG-9698): read-only guest GETs against the legacy VPS
-// canonical and the Next candidate, one record per path per cycle.
-// Never authenticates, never follows redirects, never sends a body.
 import { appendFile, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { APEX_ORIGIN, STAGING_ORIGIN } from "./operator-constants.mjs";
@@ -75,7 +72,6 @@ export function parseArgs(argv) {
 
 const isLoopback = (h) => h === "127.0.0.1" || h === "localhost" || h === "[::1]";
 
-// Replace the origin so that the only expected difference (host) cancels out.
 const normalize = (value, origin) => (value ?? "").split(origin).join("«origin»");
 const first = (html, re) => re.exec(html)?.[1]?.replace(/\s+/g, " ").trim() ?? null;
 
@@ -96,8 +92,6 @@ export function describe(response, body, origin) {
   };
 }
 
-// Fields compared exactly; bodyBytes only past a 25% spread. Cache-Control is
-// informational because edge layers rewrite it differently.
 const STRICT = ["status", "contentType", "location", "title", "h1", "canonical"];
 
 export function diff(a, b) {

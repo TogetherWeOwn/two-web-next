@@ -22,9 +22,6 @@ const visited = new Set();
 const helpers = new Set();
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts"];
 
-// Linear scan past JS trivia, optionally including closing parens for the
-// concatenation check. An alternation regex over the same trivia backtracks
-// exponentially on repeated `//`. Line comments end at any JS line terminator.
 function skipTrivia(source, from, closingParens = false) {
   let i = from;
   while (i < source.length) {
@@ -50,9 +47,6 @@ while (pending.length) {
   if (visited.has(file)) continue;
   visited.add(file);
   const source = readFileSync(file, "utf8");
-  // A continuation can hide even the relative prefix from the literal scan.
-  // Don't try to cook JS strings: any continued JS/TS source runs smoke instead.
-  // The e2e tree also holds binary screenshots, whose bytes aren't JS strings.
   if (extensions.some((ext) => file.endsWith(ext)) && /\\[\r\n\u2028\u2029]/.test(source)) {
     throw new Error("Cannot resolve a continued helper path");
   }
@@ -66,29 +60,19 @@ while (pending.length) {
     }
   }
   if (/`\.\.?\/[^`\n]*\n/.test(source)) throw new Error("Cannot resolve a multiline helper path");
-  // No line or keyword restriction: the specifier may follow `from` on the
-  // next line. Deliberately include import-like comments rather than trying
-  // to lex JS with a regex and accidentally hiding real imports.
   for (const match of source.matchAll(/(["'`])(\.\.?\/[^"'`\r\n]*)\1/g)) {
     const specifier = match[2];
     const target = posix.normalize(posix.join(posix.dirname(file), specifier)).replace(/\/+$/, "");
     if (/[\\$]/.test(specifier)) {
-      // Don't infer variable dataflow. Opaque test paths, escaped paths, or
-      // opaque relative paths in a file with dynamic imports all run smoke.
-      // A plain file-reader template (no dynamic import) is not a module path.
       if (/\\/.test(specifier) || /^test(\/|$)/.test(target) || hasModuleCall) {
         throw new Error("Cannot resolve an escaped or computed helper import");
       }
       continue;
     }
     if (!/^(test|e2e)(\/|$)/.test(target)) continue;
-    // A relative prefix may feed import(variable) later, so don't infer a
-    // complete dependency from a concatenated string, even outside import().
     if (source[skipTrivia(source, match.index + match[0].length, true)] === "+") {
       throw new Error("Cannot resolve a concatenated helper path");
     }
-    // Include all possible source counterparts, even absent ones: deleted or
-    // renamed helpers must still run smoke against their old import path.
     const stem = target.replace(/(?:\.d)?\.(?:[cm]?[jt]sx?)$/, "");
     const candidates = [target, stem, ...extensions.map((ext) => stem + ext)];
     candidates.push(...extensions.map((ext) => `${target}/index${ext}`));

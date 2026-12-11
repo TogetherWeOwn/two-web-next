@@ -45,10 +45,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const VITEST_TEST_DIRS = ["test"];
 
-// Keep two offset-aligned views: comments become whitespace in both, and
-// quoted strings become whitespace only in `code`. Key/bracket discovery
-// uses code; the entry parser gets the original strings without comments.
-// This also prevents removing a comment from joining two separate tokens.
 function excludeArrayBody(text, configPath) {
   let clean = "";
   let code = "";
@@ -104,10 +100,6 @@ function excludeArrayBody(text, configPath) {
   assert.fail(`${configPath} exclude block never closes`);
 }
 
-// Consume complete comma-separated entries, not just quoted substrings:
-// concatenation, variables, calls and unknown spreads can exclude files too.
-// Only plain strings (no escapes/interpolation) and the known defaults spread
-// are supported; everything else fails closed instead of hiding an orphan.
 function rawVitestExcludes(root) {
   const configPath = join(root, "vitest.config.ts");
   if (!existsSync(configPath)) return [];
@@ -142,9 +134,6 @@ function assertSupportedExcludes(entries, root) {
       /^[\w\-./*]+$/.test(e),
       `${join(root, "vitest.config.ts")} has an exclude this gate cannot expand (${e}): use a literal or a * / ** glob`,
     );
-    // tinyglobby normalizes patterns before matching. Rather than partially
-    // reimplement normalization (especially around glob/.. segments), reject
-    // non-canonical spellings before either literal or glob expansion.
     assert.ok(
       e.split("/").every((part) => part && part !== "." && part !== ".."),
       `${join(root, "vitest.config.ts")} has a non-canonical exclude (${e}): use root-relative paths without empty, . or .. segments`,
@@ -200,12 +189,7 @@ function collectHaystack(root) {
   return parts.join("\n");
 }
 
-// A file outside test/ is reachable when some script or workflow step names
-// its full relative path, or a `*`-glob covering it (e.g. the check job runs
-// `node --test ci/a11y-*.test.mjs`, which covers the whole a11y family).
 function globToRegExp(glob) {
-  // `*` stays inside one path segment, `**` crosses directories (`**/`
-  // also matches zero directories, so `test/**` covers `test/a.test.ts`).
   let out = "";
   for (let i = 0; i < glob.length; ) {
     if (glob.startsWith("**/", i)) {
@@ -297,11 +281,6 @@ function listPlaywrightSpecs(root) {
   return [...new Set(out)].sort();
 }
 
-// Let YAML decode run scalars before any shell scan: folded, plain and
-// quoted multiline values can all join a script name or forwarded arguments
-// across physical lines. Re-express each decoded value as a literal block so
-// every existing scanner sees the same shell text and step/default ancestry.
-// Only this in-memory view changes; files on disk remain untouched.
 function workflowShellView(text, name) {
   const doc = parseDocument(text);
   assert.equal(doc.errors.length, 0, `${name} is not valid YAML: ${doc.errors[0]?.message}`);
@@ -345,7 +324,6 @@ function workflowShellView(text, name) {
       }
     }
   }
-  // Preserve the existing fail-closed diagnostic for a step outside a job.
   if (isSeq(doc.contents)) collectSteps(doc.contents);
   visit(doc, {
     Pair(_, pair) {
@@ -358,7 +336,6 @@ function workflowShellView(text, name) {
             (!isMap(pair.value) || (!pair.value.anchor && !pair.value.tag))),
         `${name} has an anchored or tagged directory control, or an alias, this gate cannot model`,
       );
-      // Normalize only the actual workflow, job and step directory controls.
       if (directoryKeys.has(pair)) {
         edits.push({
           start: pair.key.range[0],
@@ -369,15 +346,11 @@ function workflowShellView(text, name) {
       if (pair.key.value !== "run" || !isScalar(pair.value)) return;
       const node = pair.value;
       if (typeof node.value !== "string") return;
-      // YAML properties precede the scalar range and would survive rewriting,
-      // hiding its block header from the cwd auditor while discovery sees it.
       assert.ok(
         !stepRuns.has(pair) || (!pair.key.anchor && !pair.key.tag && !node.anchor && !node.tag),
         `${name} has an anchored or tagged run command this gate cannot model`,
       );
       if (!stepRuns.has(pair)) {
-        // A metadata key named run is not a step's executable field. Mask its
-        // value in the shared view before either discovery or attribution.
         const newline = text.slice(node.range[0], node.range[1]).endsWith("\n") ? "\n" : "";
         edits.push({ start: node.range[0], end: node.range[1], replacement: `""${newline}` });
         return;
@@ -398,15 +371,10 @@ function workflowShellView(text, name) {
           `${name} has an ambiguous quoted run command; this gate cannot model it`,
         );
       }
-      // Structural scanners consume the same decoded key as YAML discovery.
       edits.push({ start: pair.key.range[0], end: pair.key.range[1], replacement: "run" });
       const lineStart = text.lastIndexOf("\n", pair.key.range[0] - 1) + 1;
       const indent = " ".repeat(pair.key.range[0] - lineStart + 2);
-      // Chomping does not affect command arguments; retain internal newlines,
-      // including blank lines and more-indented folded content, exactly.
       const script = node.value.replace(/\n+$/, "");
-      // Explicit indentation prevents a more-indented first shell command
-      // from setting the YAML block threshold above subsequent commands.
       const replacement = `: |2\n${script
         .split("\n")
         .map((line) => `${indent}${line}`)
@@ -499,10 +467,6 @@ function npmFlagKind(token) {
   return "other";
 }
 
-// Split shell text into tokens: whitespace-separated, cut at the first
-// unquoted `&`/`|`/`;` (a chained command is a separate occurrence), quotes
-// stripped. An unterminated quote runs to the cut, which can only add a
-// spurious token, never hide a `--` (loud, never a silent miss).
 function splitShellTokens(segment) {
   const tokens = [];
   let cur = "";
@@ -641,17 +605,13 @@ function parseNpmRunOccurrences(text) {
         redirectAt(i);
         i++;
       } else if (/^\d*[<>]/.test(tokens[i])) {
-        if (/^\d*[<>]+$/.test(tokens[i])) i++; // bare operator: skip its target
+        if (/^\d*[<>]+$/.test(tokens[i])) i++;
       } else if (kinds[i] === "other") {
         forwarding = true;
       }
     }
     out.push({ name, forwarding, redirect, unknown, index: m.index });
   }
-  // Check shell-word boundaries before returning any discovered scripts. A
-  // continuation disappears in the shell. Workflow text still has YAML block
-  // indentation, so conservatively remove indentation after a continuation too;
-  // this can reject indented shell words rather than credit an ambiguous run.
   const words = text.replace(/\\\r?\n[ \t]*/g, "");
   for (const match of words.matchAll(/--grep(?==|\s|$)/g)) {
     let i = match.index + match[0].length;
@@ -773,25 +733,17 @@ function stripYamlComment(line) {
   return hash === -1 ? line : line.slice(0, hash);
 }
 
-// A workflow file's `run: |` script lines: literal blocks are shell, not YAML
-// keys, so structural scans skip them (a heredoc can hold `- ` or
-// `working-directory:` lines that mean nothing to Actions) while the `cd`
-// scan reads only them. `run: ">"` and `run: foo | bar` are inline values,
-// not blocks, and never match.
 function literalScriptLines(lines) {
   const content = new Set();
   for (let i = 0; i < lines.length; i++) {
     const m = /^(\s*)(-\s+)?run\s*:\s*[|>]([1-9])?.*$/.exec(lines[i]);
     if (!m) continue;
     const indent = m[1].length + (m[2]?.length ?? 0);
-    // Honor explicit indentation relative to the mapping key, including a
-    // same-line sequence marker. Otherwise YAML detects it from the first
-    // content line. A more-indented first command must not hide later lines.
     let threshold = m[3] ? indent + Number(m[3]) : null;
     for (let j = i + 1; j < lines.length; j++) {
       if (lines[j].trim() === "") continue;
       if (threshold === null) {
-        if (indentOf(lines[j]) <= indent) break; // empty block
+        if (indentOf(lines[j]) <= indent) break;
         threshold = indentOf(lines[j]);
       }
       if (indentOf(lines[j]) < threshold) break;
@@ -805,7 +757,6 @@ function indentOf(line) {
   return /^\s*/.exec(line)[0].length;
 }
 
-// First non-blank line at or above `indent`, starting at `from`.
 function blockEnd(lines, from, indent) {
   let end = from;
   while (end < lines.length) {
@@ -822,9 +773,6 @@ function blockEnd(lines, from, indent) {
 const STEP_ITEM_RE =
   /^\s*-\s*($|run\s*:|name\s*:|uses\s*:|id\s*:|if\s*:|working-directory\s*:|shell\s*:|env\s*:|with\s*:|continue-on-error\s*:|timeout-minutes\s*:)/;
 
-// The step block containing lines[idx]: step keys above and below `run:` (a
-// `working-directory:` may follow the command), bounded by indentation.
-// Null when no step item opens above the line.
 function stepBlockBounds(lines, idx, content) {
   let start;
   if (!content.has(idx) && STEP_ITEM_RE.test(lines[idx])) start = idx;
@@ -843,9 +791,6 @@ function stepBlockBounds(lines, idx, content) {
   return { start, end: blockEnd(lines, idx + 1, indentOf(lines[start])) };
 }
 
-// The job block enclosing a step: hop from the step to its `steps:` list,
-// then to the job id, verified as a direct child of `jobs:`. Null when the
-// ancestry is not a normal job (failing closed at the caller).
 function jobBlockBounds(lines, stepStart, stepIndent, content) {
   let list = stepStart - 1;
   while (
@@ -879,8 +824,6 @@ function jobBlockBounds(lines, stepStart, stepIndent, content) {
   return { start: job, end: blockEnd(lines, job + 1, jobIndent) };
 }
 
-// Nearest structural line above idx (skipping blanks and run-script
-// content): the parent key, or -1 at the top level.
 function parentLine(lines, idx, content) {
   const indent = indentOf(lines[idx]);
   let p = idx - 1;
@@ -889,7 +832,6 @@ function parentLine(lines, idx, content) {
   return p;
 }
 
-// `key:` lines in [from, to) whose parent is parentIdx (-1 for top level).
 function childKeys(lines, from, to, parentIdx, key, content) {
   const found = [];
   const re = new RegExp(`^\\s*${key}\\s*:(.*)$`);
@@ -903,8 +845,6 @@ function childKeys(lines, from, to, parentIdx, key, content) {
   return found;
 }
 
-// `working-directory:` values that still mean the repo root (mirrors the
-// `--prefix=.` exemption: `.` is the same directory, not a redirect).
 function isRootCwd(value) {
   const v = value
     .trim()
@@ -915,10 +855,6 @@ function isRootCwd(value) {
   );
 }
 
-// `working-directory:` under a `defaults:` key parented at parentIdx: the
-// `defaults: { run: { working-directory: X } }` chain. Inline flow values
-// fail closed only when they carry working-directory (a `shell:`-only flow
-// changes nothing about the directory).
 function defaultsCwdAt(lines, from, to, parentIdx, content, where, tail) {
   for (const d of childKeys(lines, from, to, parentIdx, "defaults", content)) {
     const rest = d.rest.trim();
@@ -942,8 +878,6 @@ function defaultsCwdAt(lines, from, to, parentIdx, content, where, tail) {
   return null;
 }
 
-// `run:` script slices of a step block: the inline command plus literal-block
-// content lines. Each slice is scanned from `from` (past the `run:` key).
 function stepScriptSlices(lines, start, end, content) {
   const slices = [];
   for (let i = start; i < end; i++) {
@@ -953,19 +887,14 @@ function stepScriptSlices(lines, start, end, content) {
     }
     const m = /^\s*(?:-\s+)?run\s*:\s*(.*)$/.exec(lines[i]);
     if (!m) continue;
-    if (/^[|>][1-9]?[+-]?\s*(#.*)?$/.test(m[1])) continue; // block header: no script here
+    if (/^[|>][1-9]?[+-]?\s*(#.*)?$/.test(m[1])) continue;
     slices.push({ idx: i, from: lines[i].length - m[1].length });
   }
   return slices;
 }
 
-// Read whole shell words, including empty/concatenated quoted assignment
-// values and escaped spaces. Quoted separators are data, not command starts.
 const CWD_SHELL_WORD_RE = /(?:[^\s;&|()'"`\\]+|'[^']*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\\.)+/y;
 
-// Only recognize cwd commands and their prefixes, not arbitrary shell code.
-// Repeated command/builtin wrappers still run in the same shell. Reject cwd
-// changes conservatively even if a branch might not execute.
 function shellChangesCwd(line) {
   let commandStart = true;
   let options = null;
@@ -1017,10 +946,6 @@ function shellChangesCwd(line) {
 const ROOT_CWD_REMEDIATION =
   "this gate cannot resolve playwright runs outside the repo root; run the step or script at the root or teach ci/test-inventory.mjs the new form";
 
-// Heredoc opener (`<<EOF`, `<<'EOF'`, `<<-EOF`): body lines up to the marker
-// are data, so a bare `cd` line inside one is not a directory change. The
-// `<<` must sit outside quotes (`<<<` herestrings are single-line and never
-// match); the marker itself may be quoted.
 function heredocMarker(line) {
   let quote = null;
   for (let i = 0; i < line.length; i++) {
@@ -1037,9 +962,6 @@ function heredocMarker(line) {
   return null;
 }
 
-// Apply the same cwd guard to workflow shells and package scripts. Only the
-// prefix before an invocation matters. Heredoc data and command substitutions
-// do not move the caller; directory-stack builtins do, just like cd.
 function assertRootShellCwd(prefix, where) {
   let heredoc = null;
   for (const line of prefix.replace(/\\\r?\n/g, " ").split("\n")) {
@@ -1155,9 +1077,6 @@ function auditScriptCwd(scripts, invoked) {
   }
 }
 
-// Split an argument string on whitespace, respecting single/double quotes.
-// Anything fancier (escapes, nested quotes) fails closed: the invocation is
-// rewritten as plain tokens or the gate learns the new form.
 function tokenizeArgs(text, source) {
   const tokens = text.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
   return tokens.map((t) => {
@@ -1289,16 +1208,12 @@ function parsePlaywrightInvocations(root, workflowFiles, scripts, invoked) {
       const end = tail.search(/&&|\|\||;/);
       const args = end === -1 ? tail : tail.slice(0, end);
       parseTokens(tokenizeArgs(args, `script ${name}`), `script ${name}`);
-      // Arguments already consumed are not independent command invocations.
       occurrences.lastIndex += args.length;
     }
   }
   return found;
 }
 
-// Offset-aligned views like excludeArrayBody: comments become whitespace in
-// both, quoted strings become whitespace only in `code`. Structure discovery
-// uses code; literal values are read from clean.
 function splitCodeViews(text, label) {
   let clean = "";
   let code = "";
@@ -1364,8 +1279,6 @@ function findDefineConfigBody(text, configPath) {
   return { clean: clean.slice(open + 1, end), code: code.slice(open + 1, end) };
 }
 
-// Split an object/array body on top-level commas (depth counts `{`/`[` in
-// the string-blind view, so commas in strings never split).
 function splitTopLevel(bodyCode) {
   const parts = [];
   let depth = 0;
@@ -1410,7 +1323,7 @@ function parseStringArray(valueClean, valueCode, configPath, what) {
   const out = [];
   for (const { start, end: e } of splitTopLevel(innerCode)) {
     const entry = innerClean.slice(start, e).trim();
-    if (!entry) continue; // trailing comma
+    if (!entry) continue;
     out.push(parsePlainString(entry, configPath, what));
   }
   return out;
@@ -1438,12 +1351,6 @@ function parseConfigImports(text, configPath) {
   return imports;
 }
 
-// A selection key spelled any way but a plain identifier fails closed. The
-// key above is read from the string-blind code view, where `"testDir"` is
-// blank space and `["testDir"]` is brackets around blank space, so both
-// would otherwise skip silently and fall back to wider defaults. Quoted
-// non-selection keys (`"name"`) are known-safe and stay ignored; any
-// computed `[...]` key fails because its runtime name is unknowable.
 function failOnNonPlainSelectionKey(keyClean, configPath) {
   const quoted = keyClean.match(/^(['"`])\s*(testDir|testMatch|testIgnore|projects)\s*\1$/);
   if (quoted) {
@@ -1458,9 +1365,6 @@ function failOnNonPlainSelectionKey(keyClean, configPath) {
   }
 }
 
-// Parse one project's top-level testDir/testMatch/testIgnore. A spread at
-// project top level fails closed (it could carry selection keys); spreads
-// inside nested `use:` blocks are ignored with the rest of `use`.
 function parseProjectObject(objClean, objCode, configPath) {
   const out = {};
   for (const { start, end } of splitTopLevel(objCode)) {
@@ -1628,8 +1532,6 @@ function posixJoin(dir, rel) {
   return stack.join("/") || ".";
 }
 
-// Single-level `{a,b}` brace expansion. Nested, empty or unbalanced braces
-// fail closed instead of silently matching nothing.
 function expandBraces(pattern, configPath) {
   let out = [pattern];
   for (let i = 0; i < out.length; i += 1) {
@@ -1752,17 +1654,12 @@ function configMatchesFile(parsed, configRel, file) {
   });
 }
 
-// Resolve one relative import specifier to a repo-relative path under e2e/,
-// or null when it points elsewhere or nowhere (a broken import is the
-// typechecker's finding, not this gate's).
 function resolveRelativeImport(spec, importer, root) {
   if (!spec.startsWith(".")) return null;
   const base = dirname(importer).replaceAll("\\", "/");
   const joined = posixJoin(base, spec);
   const candidates = [joined];
   if (spec.endsWith(".js")) candidates.push(`${joined.slice(0, -3)}.ts`);
-  // A trailing `.visual` (as in `./member-board-viewer.visual`) is a
-  // basename, not an extension: only known extensions suppress probing.
   if (!/\.(ts|mts|cts|js|mjs|cjs|json)$/.test(joined)) {
     candidates.push(
       `${joined}.ts`,
@@ -1777,9 +1674,7 @@ function resolveRelativeImport(spec, importer, root) {
     if (c === "e2e" || c.startsWith("e2e/")) {
       try {
         if (existsSync(join(root, c)) && statSync(join(root, c)).isFile()) return c;
-      } catch {
-        // A file that vanishes mid-check is not an edge; the next gate run rereads.
-      }
+      } catch {}
     }
   }
   return null;
@@ -1850,7 +1745,6 @@ function collectSpecImports(root, file) {
         if (from) {
           scan = scan.slice(from.index + from[0].length);
         } else if (/=/.test(scan)) {
-          // `import type X = ...` (import-equals): complete and type-only.
           const semi = scan.indexOf(";");
           scan = semi === -1 ? "" : scan.slice(semi + 1);
         } else {
@@ -1864,15 +1758,12 @@ function collectSpecImports(root, file) {
           scan = rest.slice(from.index + from[0].length);
         } else if (/^\s*[{*]/.test(rest)) {
           if (rest.includes("}")) {
-            // Terminated local `export type { X };`: scan the remainder.
             scan = rest.slice(rest.indexOf("}") + 1);
           } else {
             inTypeReexport = true;
             continue;
           }
         }
-        // else: `export type Alias = ...` is a local alias, not an import;
-        // fall through and scan the whole line.
       }
     } else if (inTypeImport) {
       const from = fromClause(scan);
@@ -1892,10 +1783,6 @@ function collectSpecImports(root, file) {
       }
     }
     const tailBefore = stmtTail;
-    // Every `from "..."` belongs to the nearest preceding `import`/`export`
-    // (strings stripped, so a keyword inside a path or literal cannot
-    // misattribute the leader). With no leader the clause is unclassifiable
-    // and keeps current behavior (an edge).
     for (const m of scan.matchAll(/\bfrom\s*(['"])([^'"]+)\1/g)) {
       const context = stripQuotedSpans(`${tailBefore}\n${scan.slice(0, m.index)}`);
       const leaders = [...context.matchAll(/\b(import|export)\b/g)];
@@ -1905,22 +1792,17 @@ function collectSpecImports(root, file) {
       }
       const last = leaders[leaders.length - 1];
       const bindings = context.slice(last.index + last[0].length);
-      // Statement-level `import/export type ... from` (mid-line, where the
-      // line-start skipper above cannot see it): the `type` modifier erases
-      // the whole clause. A bare `type` alone is a value named `type`.
       if (/^\s*type\b/.test(bindings) && !/^\s*type\s*$/.test(bindings)) continue;
       const hasStar = bindings.includes("*");
       const rest = bindings
         .replace(/\btype\s+[\w$]+(?:\s+as\s+[\w$]+)?/g, "")
         .replace(/[,{}*\s]/g, "");
-      if (!hasStar && !/[\w$]/.test(rest)) continue; // all inline-`type`: erased.
+      if (!hasStar && !/[\w$]/.test(rest)) continue;
       if (last[1] === "import") ambiguous.add(m[2]);
       else specs.add(m[2]);
     }
     for (const m of scan.matchAll(/\bimport\s*(['"])([^'"]+)\1/g)) specs.add(m[2]);
     for (const m of scan.matchAll(/\brequire\s*\(\s*(['"])([^'"]+)\1/g)) {
-      // `import X = require("./s")` loads only when X is used (oracle), so
-      // it is ambiguous like a named import; a bare require() call is an edge.
       const context = stripQuotedSpans(`${tailBefore}\n${scan.slice(0, m.index)}`);
       if (/import\s+(?!type\b)[\w$]+\s*=\s*$/.test(context)) ambiguous.add(m[2]);
       else specs.add(m[2]);
@@ -1940,7 +1822,7 @@ function collectSpecImports(root, file) {
     const resolved = resolveRelativeImport(spec, file, root);
     if (!resolved || genuine.has(resolved)) continue;
     if (!/\.spec\.ts$/.test(resolved) && !/\.visual\.ts$/.test(resolved)) {
-      out.push(resolved); // helper targets keep current behavior (see above).
+      out.push(resolved);
       continue;
     }
     assert.fail(
@@ -1971,10 +1853,6 @@ export function inventory(root = repoRoot) {
       // command itself still names it.
       if (smokeExcluded.has(file) && !referencedInCi(file, smokeCmd)) via = null;
     } else if (file.startsWith("tier0/")) {
-      // Tier-0 suites run only from the report-only step via their own
-      // config: reachable only while that wiring still names the config or
-      // the script (the haystack holds script bodies, not names, so match
-      // the config path the script invokes).
       via = "npm run test:tier0";
       if (!haystack.includes("tier0/vitest.config.ts") && !haystack.includes("test:tier0"))
         via = null;
@@ -2394,8 +2272,6 @@ function selftest() {
     }
   });
 
-  // Each fixture keeps a non-excluded sibling to catch over-broad directory
-  // matching as well as a silently reachable excluded suite.
   const excludeFixture = (config, error) => {
     const dir = mkdtempSync(join(tmpdir(), "test-inventory-"));
     try {
@@ -2551,10 +2427,6 @@ function selftest() {
     }
   });
 
-  // The events-index → member-board-viewer pattern, fixture-level: the
-  // entrypoint is pinned by testMatch, the suite runs only through its
-  // import. Cutting the import (second fixture) must orphan the suite.
-  // Never proved by touching the real import.
   check("playwright import edge marks visual reachable; cut edge orphans it", () => {
     const setup = (dir, withEdge) => {
       writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: {} }));
@@ -3594,8 +3466,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // The same forwarding nested in an invoked script body fails closed too:
-    // without the scan, `b` reads as an unfiltered run and `y` as reachable.
     const nested = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
       writeFileSync(
@@ -3713,7 +3583,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         rmSync(dir, { recursive: true, force: true });
       }
     }
-    // Control: a quoted non-selection key stays ignored, not fatal.
     const control = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
       writeFileSync(join(control, "package.json"), JSON.stringify({ scripts: {} }));
@@ -3765,7 +3634,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         rmSync(dir, { recursive: true, force: true });
       }
     }
-    // Control: a literal-anchored star the oracle agrees on stays allowed.
     const controls = [
       {
         name: "literal-anchored star",
@@ -3801,9 +3669,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
     }
   });
 
-  // Local type syntax must not swallow a following runtime import edge: an
-  // alias, a terminated local export, and a shared-line type import all leave
-  // the entry's `./suite.visual` edge (and the type-only target orphaned).
   check("playwright local type syntax keeps import edges", () => {
     const entries = [
       {
@@ -3903,9 +3768,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         run: "npm run a",
         throws: /cannot expand/,
       },
-      // Separate-value flags (`--prefix .`) consume the next token, before
-      // and after the name; `--prefix=.` is the same directory, so only the
-      // forwarding fails closed here, not the redirect.
       {
         name: "separate value after name",
         scripts: { b: pw },
@@ -4095,7 +3957,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         ),
         throws: /cannot resolve/,
       },
-      // Inherited job and workflow defaults move the step too.
       {
         name: "job defaults",
         workflow:
@@ -4124,8 +3985,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
           `      - run: ${pwRun}\n`,
         throws: /cannot resolve/,
       },
-      // The step's own shell: same-line, earlier-line, subshell, env-prefixed
-      // and `command`-prefixed cds all move the run.
       {
         name: "same-line cd",
         workflow: stdJob(`      - run: cd web && ${pwRun}\n`),
@@ -4151,8 +4010,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         workflow: stdJob(`      - run: command cd web && ${pwRun}\n`),
         throws: /cannot resolve/,
       },
-      // A quoted `<<EOF` is not a heredoc opener: the real cd below it is
-      // still found.
       {
         name: "quoted heredoc opener does not hide cd",
         workflow: stdJob(
@@ -4160,7 +4017,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         ),
         throws: /cannot resolve/,
       },
-      // A cd after the heredoc closes is a real directory change.
       {
         name: "cd after closed heredoc",
         workflow: stdJob(
@@ -4180,7 +4036,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         ),
         throws: /cannot resolve/,
       },
-      // Unattributable executions fail closed instead of reading as root.
       {
         name: "step outside any job",
         workflow: `- run: ${pwRun}\n`,
@@ -4191,7 +4046,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         workflow: "name: ci\nenv:\n  X: npm run e2e\n",
         orphans: ["e2e/x.spec.ts", "e2e/y.spec.ts"],
       },
-      // Controls: explicit roots, overrides, and precise attribution.
       {
         name: "step working-directory dot is root",
         workflow: stdJob(`      - run: ${pwRun}\n        working-directory: .\n`),
@@ -4575,9 +4429,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         scripts: { b: "playwright test; time cd e2e/sub" },
         clean: true,
       },
-      // Controls: compound syntax alone does not move cwd, changes in a child
-      // shell do not move its parent, later changes cannot affect an earlier
-      // run, and local-only scripts are not CI.
       {
         name: "workflow compound without cwd change",
         run: JSON.stringify("{ echo cd e2e/sub; }; npx playwright test"),
@@ -4683,9 +4534,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         expect: "throw",
       },
       { name: "import-equals", head: 'import X = require("./suite.visual");', expect: "throw" },
-      // Inline `type` specifiers are erased deterministically: no edge, and
-      // no failure. Unmarked re-exports, require calls and dynamic literal
-      // imports load the module and stay edges.
       {
         name: "inline type-only",
         head: 'import { type A } from "./suite.visual";',
@@ -4709,8 +4557,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         head: 'await import("./suite.visual");',
         expect: "reachable",
       },
-      // A mid-line `import type` after a genuine edge: the classifier (not
-      // the line-start skipper) must skip the type-only clause.
       {
         name: "mid-line type import after edge",
         head: 'import "./suite.visual"; import type { T } from "./other.visual";',

@@ -33,8 +33,6 @@ function tarball(dir, name, files) {
 const markerScript = (marker) =>
   `node -e "require('fs').writeFileSync(require('path').join(process.env.INIT_CWD, '${marker}'), '1')"`;
 
-// A loopback registry with fixed publication times. Harmless by construction:
-// it serves two tiny packages, never forwards, and listens on 127.0.0.1 only.
 function startRegistry(scratch, now) {
   const day = 24 * 3600 * 1000;
   const packages = {};
@@ -112,7 +110,6 @@ function startRegistry(scratch, now) {
 }
 
 function npmEnv(scratch, registry, policy) {
-  // No inherited tokens, user config or cache: the fixtures see only loopback.
   mkdirSync(join(scratch, "home"), { recursive: true });
   writeFileSync(join(scratch, "user.npmrc"), "");
   writeFileSync(join(scratch, "global.npmrc"), "");
@@ -131,8 +128,6 @@ function npmEnv(scratch, registry, policy) {
   };
 }
 
-// Asynchronous on purpose: the loopback registry lives in this process, so a
-// blocking spawn would starve its event loop and every request would hang.
 function runNpm(args, cwd, env) {
   return new Promise((ok) => {
     const child = spawn("npm", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -218,7 +213,6 @@ export async function runNpmFixtures({ log = console.log, env = process.env } = 
     must("npm reports min-release-age=3", reportedAge === "3", reportedAge);
     must("npm reports ignore-scripts=true", reportedScripts === "true", reportedScripts);
 
-    // 2. enforcement: a config value alone is not proof.
     registry = await startRegistry(scratch, Date.now());
     const run = async (name, pol, args) => {
       const root = project(scratch, name);

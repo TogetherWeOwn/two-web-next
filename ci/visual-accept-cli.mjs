@@ -1,23 +1,3 @@
-// Shared command line for ci/visual-accept.mjs and ci/kit-visual-accept.mjs:
-//   node ci/<script> [--dry-run] [--format json] <artifact-dir>
-// Flags may sit before or after the positional, each at most once. Anything
-// else starting with "-" is refused (exit 2) before the artifact is read or a
-// baseline written.
-//
-// Order of checks: flags (UNKNOWN_FLAG), then the positional count
-// (MISSING_ARG, EXTRA_ARGS), then the artifact directory (ARTIFACT_NOT_FOUND),
-// then planning (NO_CANDIDATES, COLLISION, STALE_COPY_CONFLICT, boundary
-// codes, IO_ERROR), then the only writes. Usage errors exit 2, refusals and
-// no-ops exit 1, success 0.
-//
-// --dry-run prints the plan and writes nothing. --format json replaces the
-// human output with one versioned verdict line on stdout (stderr stays empty),
-// except MISSING_ARG, which has no artifact to judge and stays a stderr usage error.
-// No output carries an absolute path, file bytes or a stack: files are named
-// by destination filename or artifact-relative path, errors by fixed code.
-//
-// Adapters (see HONO_ADAPTER and KIT_ADAPTER) supply the suite's plan/apply
-// and its compatible human wording; this module never imports either suite.
 import { statSync } from "node:fs";
 import {
   MAX_DIAGNOSTIC_BYTES,
@@ -67,10 +47,6 @@ const NEXT_ACTION = {
   ARTIFACT_LIMIT: "Narrow the artifact to the failed run's screenshots and rerun.",
 };
 
-// Parses argv (without node and script) into flags and positionals. Never
-// touches the filesystem. `error` is the first failing check in documented
-// order, or null. Each flag is accepted at most once: a repeat is most likely
-// a pasted typo, so it fails like any other unknown flag.
 export function parseInvocation(argv) {
   let dryRun = false;
   let json = false;
@@ -92,7 +68,6 @@ export function parseInvocation(argv) {
         index += 1;
       } else {
         badFlag = true;
-        // A bad value (for example xml) belongs to --format, not to the path.
         if (index + 1 < argv.length && !argv[index + 1].startsWith("-")) index += 1;
       }
     } else if (token.startsWith("-")) {
@@ -125,8 +100,6 @@ function errnoToken(error) {
   return typeof code === "string" && /^E[A-Z0-9]{2,15}$/.test(code) ? code : null;
 }
 
-// Sources are absolute or cwd-relative under the artifact root; print them
-// artifact-relative with forward slashes.
 function relativeSource(root, path) {
   return safeRelativePath(root, path);
 }
@@ -180,7 +153,6 @@ function boundedJson(payload) {
 
 function boundedHuman(value, maxBytes) {
   if (Buffer.byteLength(value) <= maxBytes) return value;
-  // Keep the machine-readable refusal and next action after a truncated list.
   const codeAt = value.lastIndexOf("\ncode=");
   const suffix = codeAt === -1 ? "" : value.slice(codeAt + 1);
   const body = codeAt === -1 ? value : value.slice(0, codeAt);
@@ -307,15 +279,10 @@ function dryRunHuman(adapter, plan, outcome, root) {
   return `${lines.join("\n")}\n${codeLines(outcome)}`;
 }
 
-// Runs one invocation. Returns `{ status, stdout, stderr }`; the caller prints
-// and sets the exit code. All filesystem access goes through the adapter after
-// argument and artifact-directory validation.
 export function runCli(adapter, argv) {
   const flags = parseInvocation(argv);
   if (flags.error !== null) {
     const outcome = usageOutcome(flags.error);
-    // With no artifact named there is no verdict to report: MISSING_ARG always
-    // prints the human usage error on stderr, even beside --format json.
     const asJson = flags.json && flags.error !== CODES.MISSING_ARG;
     return finish(adapter, { ...flags, json: asJson }, outcome, {
       stderr: `${usageLine(adapter)}\n${codeLines(outcome)}`,

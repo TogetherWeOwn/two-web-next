@@ -1,4 +1,3 @@
-// Test-only subprocess fixture. Never use a real transport or inherited QA env.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mock } from "node:test";
 import { setImmediate as yieldTurn } from "node:timers/promises";
@@ -104,8 +103,6 @@ function response({ label, status = 200, html = "", cookie = false, fault = fals
           return;
         }
         if (fault && config.fault === "oversize") {
-          // Authenticated prefix makes a silent truncation look valid: it must
-          // still fail oversize, and stop reading rather than buffer all 4 MiB.
           if (chunks === 0) controller.enqueue(encoder.encode(html));
           if (chunks < 256) {
             const chunk = encoder.encode("\u{1f642}".repeat(4_096));
@@ -206,8 +203,6 @@ try {
       mkdirSync(`test-results/auth-perf-ledger.${config.outputFault}`);
     }
   }
-  // A pending promise never escapes this child. The outer runner also has an
-  // OS timeout; neither guard turns a stalled probe into a successful receipt.
   Promise.resolve(
     runLive({
       env: { AUTH_PERF_URL: "https://fixture.test", E2E_QA_TOKEN: qaCanary, ...config.env },
@@ -232,7 +227,6 @@ try {
     mock.timers.tick(1_000);
     await drain();
   }
-  // Directory obstacles aren't artifacts. Do not attempt to read them as files.
   files = config.outputFault ? {} : artifacts();
   signalsAtSettlement = signals.map(({ label, signal }) => ({ label, aborted: signal.aborted }));
   disposalsAtSettlement = [...disposals];

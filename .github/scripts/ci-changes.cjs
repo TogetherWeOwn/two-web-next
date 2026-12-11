@@ -1,5 +1,3 @@
-// Unknown paths run every job; recognized source and test paths run the jobs they feed.
-// A single-package project has no package graph to walk, so this maps paths to gates directly.
 const fs = require("node:fs");
 
 const INERT = [
@@ -9,11 +7,8 @@ const INERT = [
   /^LICENSE$/,
 ];
 
-// Manifests, lockfiles, and toolchain pins change what every job builds, at any depth.
 const RUNS_EVERYTHING = new Set(["Makefile", "justfile", ".tool-versions"]);
 
-// Production code feeds every gate. Test code is compiled by typecheck and run by test,
-// but production builds never contain it.
 const SOURCE_DIRS = ["src", "web", "edge", "tail", "lib", "integrations", "drizzle", "sql", "public", "assets", "content", "vendor", "ci", "bin", "tools"];
 const TEST_DIRS = ["test", "tier0", "e2e"];
 const inDirs = (file, dirs) => dirs.some((dir) => file === dir || file.startsWith(`${dir}/`));
@@ -48,7 +43,6 @@ function decide(files, full) {
       typecheck: has("typecheck"),
       build: has("build"),
       test: has("test"),
-      // Empty means every package the Test job covers.
       test_packages: "",
     },
   };

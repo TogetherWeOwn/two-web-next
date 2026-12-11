@@ -1,9 +1,3 @@
-// Production deploys run on every merge and apply migrations before the new code
-// serves, so the version still live must keep working against the new schema and
-// a failed deploy must be able to roll back. A migration that drops or renames a
-// table or column, or adds a NOT NULL column with no default, breaks one of those.
-// Do those in two releases (expand, then contract) and mark the contracting
-// migration with a `-- contract: <what stopped using it>` comment.
 const { execFileSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 

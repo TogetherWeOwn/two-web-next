@@ -1,6 +1,3 @@
-// Disposable database fixture for route-parity recordings. Every value here
-// is a non-secret test constant: the database is a throwaway clone and the
-// Worker runs only on loopback.
 import { generateSignedCookie } from "hono/cookie";
 import { EVENT_KEY, MEMBER_ID } from "./vectors.mjs";
 
@@ -15,12 +12,8 @@ export const WRONG_QA_TOKEN = "parity-wrong-qa-token-same-length-as-the-real-one
 export const SESSION_COOKIE = "__Host-two_session";
 const FAR_FUTURE = "2099-12-31T00:00:00Z";
 const LONG_PAST = "2020-01-02T00:00:00Z";
-// Feeds and affiliate settings publish updated_at, so a column default of
-// now() would change the goldens on every recording day. Pinned before the
-// harness epoch.
 const SEEDED_AT = "2026-06-01T00:00:00Z";
 
-/** Minted bearer shape (`two_` + 43 base64url characters). */
 const token = (label) => `two_${label.padEnd(43, "0")}`;
 export const SESSIONS = {
   member: {
@@ -48,7 +41,6 @@ async function hashToken(value) {
   return Buffer.from(digest).toString("hex");
 }
 
-/** Cookie header per identity; `forged` carries a bad signature. */
 export async function identityCookies() {
   const signed = async (value) => {
     const header = await generateSignedCookie(
@@ -67,7 +59,6 @@ export async function identityCookies() {
   };
 }
 
-/** Seed the template database once. Rows mirror e2e/seed.mjs plus two users, one profile and three sessions. */
 export async function seedTemplate(sql) {
   const events = [
     [EVENT_KEY, "E2E Community Night", "2099-01-01T18:00:00Z", "2099-01-01T20:00:00Z"],
@@ -97,8 +88,6 @@ export async function seedTemplate(sql) {
       values (${key}, ${title}, 'Route-parity fixture', ${starts}, ${ends}, 'UTC', 'published', 10, true,
         ${SEEDED_AT}, ${SEEDED_AT})`;
   }
-  // Profile pages read `users`: without these rows a signed-in member's
-  // /profile and /members/:user record the branded 404, not the page.
   for (const { userId, username } of [SESSIONS.member, SESSIONS.moderator]) {
     await sql`
       insert into users (id, username, avatar, member, created_at, updated_at)
@@ -112,10 +101,6 @@ export async function seedTemplate(sql) {
   await snapshotSeed(sql);
 }
 
-/**
- * Copy every public table and sequence into `parity_seed` and define
- * `parity_seed.reset()`, which puts them back. Clones inherit both.
- */
 async function snapshotSeed(sql) {
   await sql.unsafe(`
     create schema parity_seed;
@@ -159,19 +144,10 @@ async function insertSessions(sql) {
   }
 }
 
-/** Per clone: live sessions start now, inside the database's 24-hour absolute cap. */
 export async function refreshClone(sql) {
   await sql`update web_sessions set created_at = now() where expires_at > now()`;
 }
 
-/**
- * Before every vector: restore the seeded rows and sequences. Without this a
- * vector would see what earlier vectors left behind: a rotated (deleted)
- * session, a queued job that `/up` ages by the database clock, or a profile
- * or event a signed-in write changed. Each golden then depends only on its
- * own request, so a candidate that differs on one write cannot shift the
- * goldens of later routes.
- */
 export async function resetState(sql) {
   await sql`select parity_seed.reset()`;
   await refreshClone(sql);

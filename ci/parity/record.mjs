@@ -42,7 +42,6 @@ import { goldenJson, packRecording } from "./golden.mjs";
 import { buildVectors, loadVectorInputs, SAME_ORIGIN } from "./vectors.mjs";
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-/** Inputs whose git trees decide whether a golden directory still applies. */
 export const RUNTIME_INPUTS = [
   "src",
   "public",
@@ -197,7 +196,6 @@ function requestHeaders(vector, context) {
   return headers;
 }
 
-/** What the golden keeps about the request: the variant, never a cookie or token value. */
 function requestRecord(vector, headers) {
   const kept = { ...headers };
   delete kept["x-parity-vector"];
@@ -205,7 +203,6 @@ function requestRecord(vector, headers) {
   if (kept.cookie) kept.cookie = `<identity:${vector.identity}>`;
   if (kept["x-two-qa-auth"]) kept["x-two-qa-auth"] = `<qa-token:${vector.qaToken}>`;
   if (vector.bearer) kept.authorization = `<bearer:${vector.bearer}>`;
-  // The If-None-Match vectors echo the ETag the target served, so the same mask applies.
   if (kept["if-none-match"]) kept["if-none-match"] = maskAssetEtag(kept["if-none-match"]);
   if (vector.bodyBytes) kept["content-length"] = String(vector.bodyBytes);
   return { method: vector.method, path: vector.path, headers: kept };
@@ -244,7 +241,6 @@ async function runVector(port, vector, context, tailLabel) {
     outbound: normalized.outbound,
   };
   if (vector.repeat) response.repeatStatuses = statuses;
-  // Opt-in raw digest: the normalised body hash cannot prove byte equality.
   if (context.rawStaticBodies && vector.file.startsWith("static/") && vector.method !== "HEAD")
     response.rawSha256 = sha256(res.body);
   // The plain GET runs before its If-None-Match siblings (vectors.mjs order),

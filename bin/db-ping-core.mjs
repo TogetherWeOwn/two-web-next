@@ -3,8 +3,6 @@ import { isIP } from "node:net";
 export const PROBE_TIMEOUT_MS = 5000;
 export const CLEANUP_TIMEOUT_MS = 1000;
 
-// Only explicit URL endpoint fields and a small TLS allowlist reach the driver.
-// URL query parameters must not become connection/credential overrides.
 export function parseDatabaseUrl(value) {
   if (typeof value !== "string" || !value || /[\s\u0000-\u001f\u007f]/u.test(value))
     throw new Error();
@@ -40,7 +38,6 @@ export function parseDatabaseUrl(value) {
       ? false
       : mode;
   return {
-    // Arrays also prevent the driver's colon splitting from mangling IPv6.
     host: [host],
     port: [port],
     username,
@@ -85,7 +82,6 @@ export async function runDbPing({
   let sql;
   let outcome = result("DB_PING_FAILED");
   try {
-    // One deadline includes lazy connection establishment and query execution.
     await bounded(async () => {
       sql = createClient({
         ...endpoint,

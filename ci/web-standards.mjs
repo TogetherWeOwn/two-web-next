@@ -36,20 +36,12 @@ export const paths = [
 const readyPattern = "Lighthouse fixture content admitted";
 const maxLinks = 300;
 const maxMalformedPerRoute = 10;
-// Malformed href preview cap: the finding names the head of the href (at most
-// the contracted 120 characters) while a pathological run of one repeated
-// character can never dominate the finding text.
 const malformedPreviewLength = 60;
 const reportMessageLength = 300;
 const argErrorLength = 500;
-// Admission limits, not truncated-success coverage: reject oversized or complex
-// documents before full-tree construction can monopolize the event loop.
 export const MAX_HTML_BODY_BYTES = 1_048_576;
 export const MAX_HTML_ELEMENTS = 10_000;
 export const MAX_HTML_DEPTH = 256;
-// parse5 compares every new attribute name on a tag with the earlier ones
-// before any tree hook runs, so one tag with many names is quadratic and cannot
-// be interrupted by a deadline check. Real tags carry a few dozen at most.
 export const MAX_HTML_ATTRIBUTES_PER_TAG = 1_000;
 
 function analysisError(code) {
@@ -62,10 +54,6 @@ function checkAnalysisDeadline(deadlineAt) {
   if (performance.now() >= deadlineAt) throw analysisError("LINKS_TIMEOUT");
 }
 
-// Use the parser's own tokenizer, not a second HTML scanner: comments, raw
-// text, foreign content and quoted values must share exactly the same grammar.
-// parse5 is pinned at 8.0.1. Its internal _createAttr hook runs before attribute
-// name deduplication (_leaveAttrName); counting at tag emission would be too late.
 class BoundedAttributeTokenizer extends Tokenizer {
   constructor(options, handler, deadlineAt) {
     super(options, handler);
@@ -92,9 +80,6 @@ function admitHtml(html, deadlineAt) {
     throw analysisError("ROUTE_BODY_TOO_LARGE");
 }
 
-// parse5's supported adapter hooks run during tree construction, not after it.
-// Bound allocated elements and depth before the next insertion; the wall-clock
-// checks share the route's remaining budget instead of starting a fresh timer.
 function boundedTreeAdapter(deadlineAt) {
   let elements = 0;
   const depths = new WeakMap();
@@ -147,9 +132,6 @@ export function htmlFindings(path, html) {
   return out;
 }
 
-// Classify one raw href against the audited document URL with browser URL
-// semantics. Never throws on any input and never fetches: external URLs are
-// reported, never followed, and the fixed fixture-origin authority is unchanged.
 export function classifyHref(href, documentUrl) {
   try {
     if (typeof href !== "string") return { kind: "malformed" };
@@ -163,8 +145,6 @@ export function classifyHref(href, documentUrl) {
     if (url.origin !== base.origin) return { kind: "external" };
     const target = `${url.pathname}${url.search}`;
     try {
-      // Only the pathname is percent-decoded for lookup; a bare % in a query
-      // is a valid browser URL and must not become a false malformed finding.
       decodeURI(url.pathname);
     } catch {
       return { kind: "malformed" };
@@ -233,12 +213,6 @@ export function internalLinks(html, documentUrl) {
   return splitDocumentLinks(html, documentUrl).internal;
 }
 
-// Source-derived route matchers, with honest limits: these patterns come from
-// static route registrations (app.get/app.all/app.on) found in src/, so they
-// cannot see routes built dynamically at runtime, redirects, middleware
-// rewrites, handlers registered any other way, or routes served only in
-// production. A matcher miss means "no static registration found", not proof
-// that the Worker would 404; the link check stays fail-closed on a miss.
 export function routeMatchers(srcDir = "src") {
   const patterns = new Set(["/about", "/faq", "/admin"]);
   const adminDir = join(srcDir, "admin");
@@ -247,8 +221,6 @@ export function routeMatchers(srcDir = "src") {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
       else if (/\.(ts|tsx)$/.test(name)) {
-        // Sub-apps mount under a prefix (src/index.tsx: app.route("/admin", adminApp())).
-        // Routes defined in src/admin/ serve under /admin, not at the root.
         const prefix = full === adminDir || full.startsWith(`${adminDir}/`) ? "/admin" : "";
         for (const m of readFileSync(full, "utf8").matchAll(
           /\.(?:get|all|on)\(\s*["'`](\/[^"'`]*)["'`]/g,
@@ -269,9 +241,6 @@ export function routeMatchers(srcDir = "src") {
   });
 }
 
-// Kit pages on deployed origins use file-based routes. Match literal segments
-// and required single-segment params. Endpoints, in particular the Kit fallback,
-// provide no evidence that an arbitrary link resolves.
 function kitPageMatchers() {
   return globSync("**/+page.svelte", { cwd: "web/src/routes" }).flatMap((file) => {
     const segments = file
@@ -288,11 +257,6 @@ function kitPageMatchers() {
   });
 }
 
-// URL canonicalization stays separate from public-file lookup: a link only
-// resolves on a registered route match or an admitted regular file under the
-// intended public root. Encoded dot segments, above-root traversal, malformed
-// escapes, directories and out-of-root symlink targets never resolve. In-root
-// dot segments, harmless escapes and in-root symlinks still resolve.
 export function linkResolves(link, matchers, publicDir = "public") {
   try {
     if (typeof link !== "string") return false;
@@ -339,7 +303,6 @@ function linkPathname(link) {
 }
 
 function isMalformedLink(link) {
-  // This phase accepts classified internal targets, never raw URL authorities.
   if (typeof link !== "string" || !link.startsWith("/") || link.startsWith("//")) return true;
   try {
     decodeURI(linkPathname(link));
@@ -349,8 +312,6 @@ function isMalformedLink(link) {
   }
 }
 
-// Never echo an unparseable authority: it may contain userinfo credentials.
-// Only a bounded root-relative pathname is useful as a diagnostic preview.
 function malformedPreview(raw) {
   if (typeof raw !== "string" || !raw.startsWith("/") || raw.startsWith("//"))
     return "[invalid href]";
@@ -400,10 +361,6 @@ export function linkFindings(links, matchers, publicDir = "public") {
   return linkFindingRecords(links, matchers, publicDir).map((record) => record.detail);
 }
 
-// Per-route settlement deadline: headers AND the full body must settle within
-// this long, or the route becomes a route-named timeout finding instead of
-// stalling the collector until the enclosing workflow times out. It is a total
-// deadline, not an idle timer: a dripping body cannot keep resetting it.
 export const ROUTE_READ_TIMEOUT_MS = 15_000;
 
 function routeTimeoutError(timeoutMs) {
@@ -415,9 +372,7 @@ function routeTimeoutError(timeoutMs) {
 async function cancelBody(res) {
   try {
     await res?.body?.cancel?.();
-  } catch {
-    // Best-effort cleanup only; the timeout error below carries the failure.
-  }
+  } catch {}
 }
 
 async function readBodyText(res, refs) {
@@ -439,22 +394,16 @@ async function readBodyText(res, refs) {
         byteChunks.push(value);
       }
       if (received > MAX_HTML_BODY_BYTES) {
-        // The verdict is known: cancel in the background (a stalled cancel must
-        // not hold the collector) before the lock is released below.
         try {
           reader.cancel()?.catch?.(() => {});
-        } catch {
-          // Best-effort cleanup only.
-        }
+        } catch {}
         throw analysisError("ROUTE_BODY_TOO_LARGE");
       }
     }
   } finally {
     try {
       reader.releaseLock();
-    } catch {
-      // Already cancelled on the deadline path; nothing left to release.
-    }
+    } catch {}
   }
   if (!byteChunks.length) return textChunks.join("");
   const total = byteChunks.reduce((n, c) => n + c.byteLength, 0);
@@ -474,25 +423,17 @@ export async function fetchRoute(fetchImpl, url, options = {}) {
   const deadline = new Promise((_, reject) => {
     failDeadline = reject;
   });
-  // The deadline always has a listener, so a late settlement after the caller
-  // moved on never surfaces as an unhandled rejection.
   deadline.catch(() => {});
   const refs = {};
   let res;
   const timer = setTimeout(() => {
     try {
       controller.abort();
-    } catch {
-      // Aborting is best-effort; the deadline rejection below is the signal.
-    }
-    // A body that ignores the abort signal still settles: cancel the reader so
-    // the raced read below resolves instead of hanging on the stream.
+    } catch {}
     try {
       const cancelled = refs.reader?.cancel();
       if (cancelled?.catch) cancelled.catch(() => {});
-    } catch {
-      // Reader already released or never created; the deadline still applies.
-    }
+    } catch {}
     failDeadline(routeTimeoutError(timeoutMs));
   }, timeoutMs);
   timer.unref?.();
@@ -509,13 +450,9 @@ export async function fetchRoute(fetchImpl, url, options = {}) {
     if (err?.code === "ROUTE_BODY_TOO_LARGE") throw err;
     try {
       await refs.reader?.cancel();
-    } catch {
-      // Already cancelled on the deadline path; nothing further to release.
-    }
+    } catch {}
     await cancelBody(res);
     if (err?.code === "ROUTE_READ_TIMEOUT") throw err;
-    // The fetch settled (abort rejection, reset connection) only because the
-    // deadline fired first: report the timeout, not the abort fallout.
     if (controller.signal.aborted) throw routeTimeoutError(timeoutMs);
     throw err;
   }
@@ -554,7 +491,6 @@ export async function collectStandards(options = {}) {
     let status;
     let headers;
     let html;
-    // One budget per route: link analysis spends what the fetch left over.
     const deadlineAt = performance.now() + timeoutMs;
     try {
       ({ status, headers, html } = await fetchRoute(fetchImpl, base + path, { timeoutMs }));
@@ -623,8 +559,6 @@ export async function collectStandards(options = {}) {
   return { findings, links, findingRecords };
 }
 
-// Versioned machine-readable report. Messages are bounded input detail;
-// next_action is static per code and carries no input-derived text.
 export const STANDARDS_REPORT_VERSION = 1;
 
 const NEXT_ACTION_BY_CODE = {
@@ -721,9 +655,6 @@ function previewArg(value) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-// Flag validation runs before any spawn, fetch or write: unknown flags,
-// positionals, missing or wrong values, repeated value flags and
-// non-allowlisted origins all fail here with a bounded BAD_ARGS error.
 export function parseArgs(argv = []) {
   const args = { format: "human", dryRun: false, selftest: false, origin: null };
   let formatSeen = false;
@@ -835,7 +766,6 @@ function selftest() {
     "/nope",
     "/events/a/b/c",
     "/about-us",
-    // Admin routes mount under /admin (src/index.tsx), never at the root.
     "/activity-log",
     "/join-attempts/1",
     "/featured/new",
@@ -907,8 +837,6 @@ async function waitForServer(child) {
 }
 
 async function main() {
-  // Flags are validated before any spawn, fetch or write: bad flags fail fast
-  // without starting the fixture worker or touching the summary file.
   let args;
   try {
     args = parseArgs(process.argv.slice(2));
@@ -921,7 +849,6 @@ async function main() {
     printDryRun(args.format, args.origin);
     return;
   }
-  // --origin <allowlisted origin>: check a deployed site (no fixture worker; DB-free routes only).
   const deployed = args.origin;
   const base = deployed ?? origin;
   const routes = deployed ? paths.filter((p) => !p.startsWith("/e/")) : paths;
@@ -937,9 +864,6 @@ async function main() {
   let totalCollected = 0;
   try {
     if (child) await waitForServer(child);
-    // Every route read runs under the per-route deadline; a timed-out route
-    // becomes a route-named finding and later routes still run, so the summary
-    // below is always reached.
     const {
       findings: routeFindings,
       links,
@@ -968,9 +892,7 @@ async function main() {
     if (child)
       try {
         process.kill(-child.pid, "SIGTERM");
-      } catch {
-        // The fixture worker already exited; nothing left to terminate.
-      }
+      } catch {}
   }
   const lines = [
     "## Web standards",
@@ -997,16 +919,12 @@ async function main() {
           }),
         )
       : lines.join("\n");
-  // POSIX pipes write asynchronously. Publish the complete report before exit.
   await new Promise((resolve, reject) => {
     process.stdout.write(`${output}\n`, (err) => (err ? reject(err) : resolve()));
   });
   process.exit(findings.length ? 1 : 0);
 }
 
-// Import-safe: running the collector (fixture spawn, process.exit) happens only
-// when this file is the invoked script. Importing it for fetchRoute /
-// collectStandards never starts work.
 const invokedDirectly = (() => {
   try {
     return !!process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;

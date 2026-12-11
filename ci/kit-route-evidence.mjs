@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Runs only in the credential-free build. The checker consumes JSON, never
-// imports executable build artifacts. Kit's manifest supplies actual layout
-// resets, error boundaries, endpoint-only routes and node indexes.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";

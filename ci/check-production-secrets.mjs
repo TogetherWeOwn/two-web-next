@@ -158,7 +158,6 @@ function assertRollbackVersionIdFormat(versionId) {
 }
 
 function listProductionSecretJson() {
-  // --format json prints names only; this command never reads values.
   try {
     return execFileSync(
       "npx",
@@ -167,10 +166,6 @@ function listProductionSecretJson() {
         encoding: "utf8",
         timeout: 60_000,
         maxBuffer: 1024 * 1024,
-        // Capture the child's stdout/stderr instead of inheriting them: the
-        // child's streams are untrusted input and must never reach our own
-        // stdout/stderr. Only the returned stdout is parsed; anything the
-        // child writes to stderr is discarded here.
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
@@ -197,9 +192,6 @@ export function rollbackWorkerName(value) {
 }
 
 function listRollbackVersionJson() {
-  // Reads the recorded target version's bindings, never the latest version's
-  // listing. The id is gate-validated upstream and re-validated here; it
-  // travels as a single exec argument, never through a shell.
   assertRollbackVersionIdFormat(process.env.ROLLBACK_VERSION_ID);
   const worker = rollbackWorkerName(process.env.ROLLBACK_WORKER_NAME);
   try {
@@ -210,10 +202,6 @@ function listRollbackVersionJson() {
         encoding: "utf8",
         timeout: 60_000,
         maxBuffer: 1024 * 1024,
-        // Capture the child's stdout/stderr instead of inheriting them: the
-        // child's streams are untrusted input and must never reach our own
-        // stdout/stderr. Only the returned stdout is parsed; anything the
-        // child writes to stderr is discarded here.
         stdio: ["ignore", "pipe", "pipe"],
       },
     );

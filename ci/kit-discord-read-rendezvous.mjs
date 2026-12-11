@@ -1,4 +1,3 @@
-// This rendezvous is used only by the loopback Kit browser fixture.
 export function createDiscordReadRendezvous({
   now = () => performance.now(),
   pause = () => new Promise((resolve) => setTimeout(resolve, 10)),

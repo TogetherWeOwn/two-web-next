@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Only a validated v1 lone-10062 High verdict can authorize the workflow's
-// existing single rescan. Markdown, report names and caller policy cannot.
 import { pathToFileURL } from "node:url";
 import { readJsonFile, validRetryVerdict } from "./zap-verdict.mjs";
 

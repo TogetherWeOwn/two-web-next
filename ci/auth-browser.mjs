@@ -187,15 +187,10 @@ try {
   assert.deepEqual(calls, ["exchange", "identity", "join"]);
   checks.push(AUTH_BROWSER_CHECK_IDS[0]);
 
-  // AUTH_BROWSER_CHECK_IDS index map: 0 sign-in CTA, 1/2 auth re-entry/replay,
-  // 3/4 join re-entry/replay, 5 consent denial. Each ID is pushed only after
-  // its assertions above pass; never copy the whole array.
   for (const [flow, start] of [
     ["auth", "/auth/discord"],
     ["join", "/join/discord"],
   ]) {
-    // The preceding replay deliberately leaves a guest. Establish a live
-    // browser session again before proving join's signed-in re-entry.
     if (flow === "join") {
       await page.goto(`${origin}/auth/discord`);
       assert.ok((await page.textContent("body")).includes("Browser Member"));

@@ -22,8 +22,6 @@ export function quoteIdentifier(value) {
   return `"${value}"`;
 }
 
-// Maps are trusted SQL configuration, not data or command-line SQL. Both
-// connections enforce read-only transactions, including custom projections.
 export function validateMap(map) {
   if (!Array.isArray(map) || map.length === 0) fail("invalid_map");
   const names = new Set();
@@ -62,12 +60,6 @@ export function validateMap(map) {
   return map;
 }
 
-// Static same-database refusal: normalized host/port/dbname compare. This runs
-// on validated URLs before the map loads and before any connection opens, so a
-// same-DB invocation can never read-only report MATCH. Usernames, passwords and
-// query parameters never distinguish one database from another. DNS aliases can
-// still resolve distinct strings to one database; the importers pair this with
-// a live lock-domain probe, while verify stays a pure URL-identity check.
 export function assertDistinctDatabases(legacyRaw, nextRaw) {
   const endpoint = (raw) => {
     const url = new URL(raw);
@@ -89,7 +81,6 @@ export function assertDistinctDatabases(legacyRaw, nextRaw) {
 
 function projection(table, side) {
   const keys = table.keys.map((f, i) => `(${f[side]})::text COLLATE "C" AS k${i}`);
-  // Keep SQL NULL distinct from JSON null with a discriminator per field.
   const values = table.columns.map((f) => `jsonb_build_array((${f[side]}) IS NULL, (${f[side]}))`);
   const where = table[side].where ? ` WHERE ${table[side].where}` : "";
   // JSONB renders object properties deterministically and preserves numeric and
@@ -204,8 +195,6 @@ export async function verify({ legacy, next, map, batchSize = 1000, detailLimit 
     detailLimit > 10000
   )
     fail("invalid_limit");
-  // Each side has one consistent snapshot covering all tables. The cutover
-  // operator must freeze writers: two independent DB snapshots are not atomic.
   return legacy.begin("isolation level repeatable read read only", async (left) =>
     next.begin("isolation level repeatable read read only", async (right) => {
       for (const tx of [left, right]) {
@@ -313,9 +302,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
         ? JSON.parse(await readFile(options.mapPath, "utf8"))
         : defaultTableMap(options),
     );
-    // Notices and driver errors can contain SQL values/URLs. Never print them.
-    // Validate both endpoints before refusing or connecting: per-parameter
-    // channel-binding errors must win over the same-database refusal.
     const parse = (raw) => {
       const url = new URL(raw);
       if (
@@ -336,8 +322,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     };
     const legacyUrl = parse(env.LEGACY_DATABASE_URL);
     const nextUrl = parse(env.DATABASE_URL);
-    // Refuse before opening any connection: pointed at one database twice,
-    // verify would read-only report MATCH.
     assertDistinctDatabases(legacyUrl.href, nextUrl.href);
     const connect = (url) =>
       postgres(url.href, {

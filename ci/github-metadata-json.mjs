@@ -22,7 +22,6 @@ export async function readGitHubMetadataJson(body) {
       size += value.byteLength;
     }
   } finally {
-    // An upstream cleanup promise must not delay a known refusal.
     if (!complete) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

@@ -1,17 +1,3 @@
-// Shared versioned schema for auth browser evidence receipts.
-//
-// Both producers (ci/auth-browser.mjs, ci/session-recovery-browser.mjs) and
-// verifiers (ci/require-auth-browser-evidence.mjs,
-// ci/require-session-recovery-evidence.mjs) consume these definitions, so a
-// receipt is valid only when its checks are exactly the stable IDs the suite
-// records after each assertion succeeds. Numeric placeholders, duplicates,
-// missing entries and substituted strings all fail closed at the verifier.
-//
-// Adding a suite assertion means appending its ID here AND recording that ID
-// in the producer after the new assertion passes; the verifier rejects any
-// receipt whose check set differs. Producers reference IDs individually
-// (never a whole-array copy), so a schema addition forces a matching
-// producer assertion instead of silently passing.
 export const AUTH_EVIDENCE_SCHEMA_VERSION = 1;
 
 export const AUTH_BROWSER_CHECK_IDS = Object.freeze([

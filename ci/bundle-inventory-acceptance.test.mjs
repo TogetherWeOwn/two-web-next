@@ -71,9 +71,7 @@ const WORKER_FITS = "main Worker bundle fits";
 function cleanup(root) {
   try {
     rmSync(root, { recursive: true, force: true });
-  } catch {
-    // Best effort; scratch is run-owned.
-  }
+  } catch {}
 }
 
 function assertCannotEnforce(result, groupRe, label) {
@@ -226,8 +224,6 @@ function checkById(parsed, id, label) {
   return found;
 }
 
-// --- Kit inventory REDs (via run API) ---------------------------------------
-
 test("RED kit: empty worker map cannot enforce (exit 2), never fits", (t) => {
   const fx = makeKitFixture({
     budgetMutate: (b) => {
@@ -378,8 +374,6 @@ test("RED kit: invalid plan is checked before file reads (no ok lines)", (t) => 
   assertCannotEnforce(result, /worker|plan|inventory/i, "invalid plan before reads");
   assertNoOkLines(result, "invalid plan before reads");
 });
-
-// --- Worker inventory REDs (via run API) ------------------------------------
 
 test("RED worker: budgets without dist/worker.js cannot enforce (2)", (t) => {
   const fx = makeWorkerFixture({
@@ -536,8 +530,6 @@ test("RED worker: invalid plan is checked before file reads (no ok lines)", (t) 
   );
   assertNoOkLines(result, "invalid plan before reads");
 });
-
-// --- Versioned JSON contract (via CLI --root --format json) ------------------
 
 test("RED kit: --format json emits versioned report with stable IDs (exit 0)", (t) => {
   const fx = makeKitFixture();
@@ -867,8 +859,6 @@ test("RED json: repeated --format json runs are byte-identical (idempotent)", (t
   assert.equal(second.stdout, first.stdout, "JSON measurement must be idempotent");
 });
 
-// --- Flags: unknown/wrong fail before writes ---------------------------------
-
 test("CONTROL kit: unknown flag fails (2) before any file write", (t) => {
   const fx = makeKitFixture();
   t.after(() => cleanup(fx.root));
@@ -1024,8 +1014,6 @@ test("CONTROL --dry-run is either rejected or the same read-only measurement", (
   assert.ok(sameSnapshot(before, snapshotFs(kitFx.root)), "accepted --dry-run must not write");
 });
 
-// --- Read-only / idempotent measurement --------------------------------------
-
 test("CONTROL kit: measuring is read-only and idempotent", (t) => {
   const fx = makeKitFixture();
   t.after(() => cleanup(fx.root));
@@ -1047,8 +1035,6 @@ test("CONTROL worker: measuring is read-only and idempotent", (t) => {
   assert.deepEqual(second, first, "repeated measurement must be identical");
   assert.ok(sameSnapshot(before, snapshotFs(fx.root)), "measuring must not write files");
 });
-
-// --- CONTROLs: preserved behavior --------------------------------------------
 
 test("CONTROL kit: nested assets counted, sourcemaps excluded (exit 0)", (t) => {
   const bigMap = Buffer.from("m".repeat(100_000));

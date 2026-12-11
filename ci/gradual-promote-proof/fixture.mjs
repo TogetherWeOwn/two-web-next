@@ -1,22 +1,3 @@
-// Synthetic no-data Worker fixture for the gradual-promotion proof harness.
-//
-// This file is the entire Worker. It has no imports and reads only three
-// bindings supplied by the generated proof config: CF_VERSION_METADATA
-// (version attribution), PROOF_MODE ("ok" or "fail-up") and PROOF_LABEL.
-// There is deliberately no database, queue, service, asset or secret
-// binding: proof-lib.mjs refuses to generate a config that adds one.
-//
-// The route table satisfies the real deploy smoke checker (bin/smoke.mjs,
-// 24 GETs) so the pinned gradual-promote action runs its genuine gates
-// against this fixture instead of the live site. The fail-up mode makes
-// /up answer 503 with a down envelope, which is a real health failure the
-// checker rejects on status and body shape.
-//
-// Every response carries x-proof-version-id / x-proof-version-tag /
-// x-proof-label / x-proof-mode from the version-metadata binding and the
-// per-version vars, so a probe can prove which uploaded version served it
-// rather than inferring attribution from a bare HTTP 200.
-
 const HTML_PAGES = {
   "/": "<h1>The lobby is open.</h1><p>Synthetic gradual-promotion proof fixture.</p>",
   "/about": "<h1>About Together We Own</h1><p>Synthetic proof fixture page.</p>",
@@ -72,9 +53,6 @@ export function handleProofRequest(request, env = {}) {
     return new Response(
       JSON.stringify({
         ...body,
-        // Top-level revision mirrors src/up-revision.ts so the real smoke
-        // checker can attribute an overridden probe to this exact version.
-        // commit is null: proof tags are not deploy SHAs.
         revision: {
           version_id: typeof metadata.id === "string" ? metadata.id : null,
           commit: null,
@@ -156,8 +134,6 @@ export function handleProofRequest(request, env = {}) {
     );
   }
 
-  // Shape-only redirect targets: the smoke checker uses redirect: "manual"
-  // and never follows either Location, so the fixture invite need not exist.
   if (path === "/discord") {
     return new Response(null, {
       status: 302,
@@ -172,11 +148,6 @@ export function handleProofRequest(request, env = {}) {
     });
   }
 
-  // Session-free public read API: collection envelope, one missing event
-  // (404 not_found), community snapshot, join handoff, and discovery
-  // document, mirroring the healthy fixtures in test/smoke.test.mjs. The
-  // real checker asserts each envelope shape and the OpenAPI marker, not
-  // fixture contents.
   if (path === "/api/public/events") {
     return new Response(
       '{"data":[],"page":1,"limit":20,"meta":{"current_page":1,"per_page":20,"total":0,"last_page":1}}',
@@ -187,8 +158,6 @@ export function handleProofRequest(request, env = {}) {
     );
   }
 
-  // The fixed probe key exists in no database: 404 not_found like the
-  // real handler (src/public-data/routes.ts).
   if (path === "/api/public/events/00000000000000000000000001") {
     return new Response(
       '{"error":{"code":"not_found","message":"No published event with that key."}}',

@@ -51,15 +51,6 @@ test("missing client output fails closed, never green", () => {
   );
 });
 
-// --- Acceptance: empty or incompletely enumerated build output ------------
-// Exit semantics (script header): 0 fits, 1 breach, 2 cannot enforce.
-// A required asset group (server JS, client JS, client CSS) that is absent,
-// empty, or only partly enumerated proves nothing about size, so each case
-// must return 2 with a bounded diagnostic naming the group — never the
-// current "0 files fit under every ceiling" green. Every fixture below
-// supplies a VALID budget and Worker first, so a red result can only come
-// from the named group, not from the missing-budget branch.
-
 const WORKER_BODY = Buffer.from(`/* worker */\n${"x".repeat(1000)}`);
 const SERVER_BODY = Buffer.from(`/* server chunk */\n${"w".repeat(800)}`);
 const JS_BODY = Buffer.from(`console.log(1);\n${"y".repeat(500)}`);
@@ -84,7 +75,6 @@ function writeFixtureFile(root, relative, body) {
   writeFileSync(full, body);
 }
 
-// Builds a complete, valid tree; each test then removes exactly one thing.
 function makeFixture({
   server = [{ name: "chunks/server.js", body: SERVER_BODY }],
   clientJs = [{ name: "immutable/client.js", body: JS_BODY }],
@@ -137,9 +127,7 @@ function makeFixture({
     cleanup() {
       try {
         rmSync(root, { recursive: true, force: true });
-      } catch {
-        // Deep-tree fixtures exceed PATH_MAX for path-based removal too.
-      }
+      } catch {}
       if (existsSync(root)) spawnSync("rm", ["-rf", root]);
     },
   };
@@ -171,7 +159,6 @@ function assertCannotEnforce(result, groupRe, label) {
 }
 
 test("acceptance: existing but empty server JS output cannot enforce (exit 2)", (t) => {
-  // A lone sourcemap is not server JS: zero real files must not read as fits.
   const fx = makeFixture({
     server: [],
     extraFiles: [{ path: join(SERVER_DIR, "chunks/server.js.map"), body: Buffer.from("{}") }],
@@ -204,13 +191,6 @@ test("acceptance: missing client output dir cannot enforce with a valid budget",
   assertCannotEnforce(fx.runCaptured(), /client/i, "missing client output");
 });
 
-// Enumeration failure injection that works as root (chmod 000 does not):
-// nest directories until the joined absolute path passes Linux PATH_MAX
-// (4096), so enumerating the deep subtree fails with ENAMETOOLONG. The
-// top-level assets still enumerate, so only an implementation that
-// propagates enumeration failures — instead of swallowing them and
-// totalling what it happened to find — can return 2 here. Ceilings are
-// generous in these two tests so size can never be the cause.
 function addUnenumerableDeepTree(baseDir, body) {
   const component = "d".repeat(180);
   const levels = Math.max(4, Math.ceil((4300 - baseDir.length) / (component.length + 1)) + 1);
@@ -265,7 +245,6 @@ test("acceptance: nested assets are all discovered and counted (exit 0)", (t) =>
     0,
     `expected fits (0), got ${result.code}\nerrors: ${result.errors.join("\n")}`,
   );
-  // Exact-fit ceilings plus these counts pin that nested files were counted.
   assert.ok(result.logs.some((line) => line.includes("ok server js: 2/2 files")));
   assert.ok(result.logs.some((line) => line.includes("ok client js: 2/2 files")));
   assert.ok(result.logs.some((line) => line.includes("ok client css: 2/2 files")));
@@ -353,9 +332,6 @@ test("acceptance: a client size overage warns without claiming a fit", (t) => {
   assert.ok(result.errors.some((line) => /client js/i.test(line)));
 });
 
-// The shipping plan is the aggregation of ci/budgets/kit/*.json (one unit
-// per fragment); serialize it here so fixtures can copy it into a scratch
-// root as a legacy single file, exactly as SHIPPING_BUDGET_BYTES below.
 const shippingBudgetText = JSON.stringify(
   loadKitBudget(fileURLToPath(new URL("../", import.meta.url))),
 );
@@ -363,8 +339,6 @@ const shippingClientBudget = JSON.parse(shippingBudgetText).client.js;
 
 function makeClientShippingFixture(body, historical = false) {
   const fx = makeFixture({ clientJs: [{ name: "immutable/client.js", body }] });
-  // Fixed historic evidence uses its pinned allocation; current boundaries use
-  // the actual shipping plan. Neither budget is derived from the fixture body.
   const budget = JSON.parse(shippingBudgetText);
   if (historical) budget.client = INITIAL_CLIENT_BUDGET;
   writeFixtureFile(fx.root, "ci/kit-perf-budget.json", JSON.stringify(budget));
@@ -436,10 +410,6 @@ test("shipping budget: client gzip warns independently of raw", (t) => {
   ]);
 });
 
-// Retain fixed client evidence against the pre-ratchet allocation, not budgets
-// derived from fixture bodies. Server/Worker budgets still use shipping values.
-// Current-plan controls below independently verify the measured decision chain
-// and every current client ceiling, including legitimate generated decreases.
 const SHIPPING_BUDGET_BYTES = Buffer.from(
   JSON.stringify({ ...JSON.parse(shippingBudgetText), client: INITIAL_CLIENT_BUDGET }),
 );
@@ -606,17 +576,6 @@ test("historical client budget: client gzip allocation is explicitly approved", 
 });
 const SHIPPING_SERVER_RAW_CAP = JSON.parse(SHIPPING_BUDGET_BYTES.toString("utf8")).server.js
   .maxRawBytes;
-// 1213440 is the admin UTC chronology remeasure: 1213135 raw worst of the
-// composed-stack builds; the previous 1212416 cap rejects by 719.
-// 1232896 admits the restored-write notice (#2113) and the stale-save
-// rejection (#2112) composed on main with the theme migration (#2032):
-// main-tip CI measured 1232399 raw (run 42939882535); 1232384 rejects by 15.
-// 1233408 admits the operator-settings warning (#2111) merged after that
-// sizing: main-tip CI measured 1233211 raw (run 42954334978); 1232896 rejects by 315.
-// 1233920 admits the content display face leaf growth (#2120): exact-head
-// CI measured 1233453 raw (run 42985471999); the 1233408 step rejects by 45.
-// 1234944 admits the HTML wire-streaming helper: exact-head CI `d020bf0e1`
-// measured 1234582 raw (run 43343222288); the 1234432 step rejects by 150.
 const SHIPPING_SERVER_RAW_ALLOCATIONS = {
   1212416: { intervalBytes: 1212373, exactBytes: 1212416, overBytes: 1212417 },
   1213440: { intervalBytes: 1213135, exactBytes: 1213440, overBytes: 1213441 },
@@ -699,8 +658,6 @@ function makeShippingFixture(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "kit-perf-shipping-"),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  // Copy the supplied plan byte-for-byte, including every unrelated group. Never pass it through makeFixture(), groupBudget() or
-  // budgetOverrides.
   writeFixtureFile(root, "ci/kit-perf-budget.json", budgetBytes);
   const bodies = Object.fromEntries(
     Object.entries(SHIPPING_BASES).map(([id, body]) => [
@@ -1666,8 +1623,6 @@ for (const { name, group, axis, bytes, ceiling, breach = false, unsupported } of
     if (unsupported) assert.fail(unsupported);
     const fx = makeShippingFixture(t, group, axis, bytes);
     const result = runJson(fx.root);
-    // Every Kit byte and count ceiling is advisory: an overage warns, exits 0,
-    // and never claims every asset fits.
     assert.equal(result.code, 0, result.errors.join("\n"));
     assert.equal(result.report.exitCode, 0);
     assert.equal(result.report.ok, true);
@@ -1694,7 +1649,6 @@ for (const { name, group, axis, bytes, ceiling, breach = false, unsupported } of
       if (entry.id === group) {
         assert.equal(check[axis === "files" ? "files" : `${axis}Bytes`], bytes);
       }
-      // A refusal on one axis must leave the other axis and count in bounds.
       for (const [key, maxKey] of [
         ["rawBytes", "maxRawBytes"],
         ["gzipBytes", "maxGzipBytes"],
@@ -1817,7 +1771,6 @@ test("client JS and Worker gzip overages warn and exit 0", (t) => {
     assert.equal(result.warnings.length, 1);
     assert.match(result.warnings[0], expected);
     writeFileSync(budgetPath, JSON.stringify({ ...JSON.parse(readFileSync(budgetPath, "utf8")) }));
-    // Restore for the next mutation.
     budget.client.js.maxGzipBytes = gzipSync(JS_BODY).length;
     budget.client.css.maxGzipBytes = gzipSync(CSS_BODY).length;
     budget.worker["_worker.js"].maxGzipBytes = gzipSync(WORKER_BODY).length;
@@ -1854,7 +1807,6 @@ test("client CSS byte advisories retain measurements and do not mask missing evi
     assert.equal(human.errors.length, json.report.warnings.length);
     assert.ok(!human.logs.some((line) => line.includes("every Kit asset fits")));
   }
-  // An earlier server advisory must not mask missing client JS evidence.
   const mixed = makeFixture({
     clientJs: [],
     budgetOverrides: { serverJs: { maxRawBytes: SERVER_BODY.length - 1 } },

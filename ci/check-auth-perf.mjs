@@ -159,7 +159,6 @@ function firstSessionCookie(setCookieText) {
   return pair ?? null;
 }
 
-// Resource bounds, not performance budgets: timing still ends at headers.
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_BODY_BYTES = 1_048_576;
 const ERRORS = {
@@ -208,13 +207,11 @@ function failure(code) {
   return { code, retryable, next_action };
 }
 
-// Cleanup is best effort, never a second await boundary. Both synchronous
-// throws and abandoned cleanup rejections are consumed without inspecting text.
 function cleanup(action) {
   try {
     Promise.resolve(action()).catch(() => undefined);
   } catch {
-    return; // A broken disposer must not replace the classified probe result.
+    return;
   }
 }
 
@@ -268,11 +265,10 @@ async function probeRequest({ url, options, login = false, fetchImpl, now, secre
     try {
       const response = await fetchImpl(url, { ...options, signal: controller.signal });
       if (finished) {
-        dispose(response); // An abort-ignoring transport can yield headers late.
+        dispose(response);
         return { elapsedMs: null, status: null, error: failure("transport_timeout") };
       }
       res = response;
-      // Do not include body delivery in the calibrated server-response metric.
       if (!login) elapsedMs = Math.round(now() - started);
       status =
         Number.isInteger(res.status) && res.status >= 100 && res.status <= 599 ? res.status : null;
@@ -285,8 +281,6 @@ async function probeRequest({ url, options, login = false, fetchImpl, now, secre
       if (login) {
         return cookie ? { cookie } : { error: failure("missing_cookie") };
       }
-      // Response metadata is untrusted too: only a classification reaches
-      // assertJourney/receipts, never the original header or response URL.
       const contentType = /text\/html/.test(res.headers.get("content-type") ?? "")
         ? "text/html"
         : "non_html";
@@ -398,7 +392,7 @@ export async function runLive({
       if (login.error) {
         failJourney(journey, login.error);
         for (const slot of journey.measurements) slot.error = login.error;
-        return finish(2); // No retries or later login after credential refusal.
+        return finish(2);
       }
       jar = login.cookie;
     }
@@ -422,7 +416,6 @@ export async function runLive({
         failJourney(journey, sample.error);
         break;
       }
-      // Exactly one login per identity; each read replays the fresh bare pair.
       if (sample.cookie) jar = sample.cookie;
       observed.push(sample);
       console.log(
@@ -533,7 +526,6 @@ function selftest() {
     console.log(`PASS ${name}`);
   };
 
-  // Budget shape: the shipped file must name at least the two journeys.
   const { budget, error } = loadBudget();
   check("shipped budget loads", budget !== undefined, error ?? "");
   check("member-rsvp journey budgeted", isObject(budget.journeys["member-rsvp"]));
@@ -594,9 +586,6 @@ function selftest() {
       budget: adminBudget,
     }).length === 0,
   );
-  // Forced-failure proof: a slow sample, a cookie-stripped guest body and a
-  // bounce/refusal status must each FAIL. A gate that cannot fail on a
-  // planted break proves nothing.
   const slow = assertJourney({
     id: "member-rsvp",
     samples: [memberGood, memberGood, sample({ elapsedMs: memberBudget.maxSingleMs + 1 })],

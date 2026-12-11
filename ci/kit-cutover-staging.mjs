@@ -57,7 +57,6 @@ const configFor = (profile) =>
   profile === "kit" || profile === "hono" ? "wrangler.json" : `wrangler.${profile}.json`;
 
 function cancelBody(stream) {
-  // Disposal can fail after an abort. Keep the status or reader error authoritative.
   void stream?.cancel().catch(() => undefined);
 }
 
@@ -96,7 +95,6 @@ async function readWorkersResponse(response, { settings, strictUtf8 }) {
     throw new Error("staging Workers API response was not valid JSON");
   }
   assert.ok(body?.success === true, "staging Workers API returned an error");
-  // Only HTTP 404 proves that the script is absent.
   if (settings) {
     assert.ok(
       body.result && typeof body.result === "object" && !Array.isArray(body.result),
@@ -145,8 +143,6 @@ export async function verifyServed(
 ) {
   const attempts = 6;
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    // Readiness and public routes are separate requests. During Worker
-    // propagation, one can reach the target while another reaches the prior version.
     let failure = "staging failed exact version and ledger verification";
     const ready = await probeReady(origin, prefixes, {
       version,

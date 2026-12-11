@@ -247,7 +247,6 @@ export async function assertEventCancellation({
           "the queue sees the committed event and moderator audit when it receives the job",
         );
 
-        // Settle the trapped job so its lease cannot mask a dispatch on replay.
         assert.ok(committed.lease?.owner_token, "the dispatch owns a sync lease");
         assert.equal(message.leaseToken, committed.lease.owner_token);
         await sql.begin(async (tx) => {

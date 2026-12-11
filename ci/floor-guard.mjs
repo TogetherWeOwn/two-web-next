@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// floor-guard.mjs — diff-scoped enforcement of the CONSTRAINTS.md floor.
-//
-// The literal CONSTRAINTS.md name in this header keeps ci/change-scope.sh
-// treating floor edits as gate inputs, not prose: a CONSTRAINTS.md-only
-// change still runs the full suite.
-//
-// Detects the five bar-lowering moves: a weakened threshold in
-// CONSTRAINTS.md, a test made easier (skip added, test file deleted,
-// assertion stripped from a surviving test), a silenced checker (a new
-// suppression comment), unfinished work (a stub), a new Exceptions row.
-// Tightening the bar is silent; loosening it fails.
-//
-// Usage: node ci/floor-guard.mjs [--base <ref>]   (default base: origin/main)
-// Exit codes: 0 clean, 1 at least one floor violation, 2 guard could not run.
-// A 2 must never read as a 0.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -23,14 +8,9 @@ import { parse } from "@babel/parser";
 // Silenced checker — extend for the ecosystem; biome-ignore is this repo's form.
 const SUPPRESSIONS =
   /@ts-ignore|@ts-nocheck|eslint-disable|biome-ignore|# *noqa|# *type: *ignore|istanbul ignore|nosemgrep|gitleaks:allow|Stryker disable/;
-// Unfinished work in source and test code; generated output and prose are not
-// reliable places to distinguish a real stub from a string or explanation.
 const CODE_PATH = /\.(?:[cm]?[jt]sx?|py|sh|go|rs)$/i;
 const STUBS =
   /throw new (Error|NotImplemented).*[Nn]ot implemented|catch\s*\(\w*\)\s*\{\s*\}|catch\s*\{\s*\}|\bTODO\b|\bpass\s*# *stub/;
-// Use the parser already installed for the timeout and payload guards. Complete
-// before/after test sources distinguish options from fixture data, ignore prose,
-// and count syntax nodes independently of line wrapping. Never execute sources.
 const JS_PATH = /\.[cm]?[jt]sx?$/i;
 const TEST_API = new Set(["describe", "context", "suite", "it", "test"]);
 const SKIP_NAMES = new Set(["skip", "todo"]);
@@ -47,8 +27,6 @@ function skipInventory(source, file) {
       text: lines[anchor.loc.start.line - 1],
     });
   if (!JS_PATH.test(file)) {
-    // Keep all legacy spellings outside the JS parser's scope, including
-    // Python decorators and Go's capitalized method. No new language parser.
     for (const [index, text] of lines.entries()) {
       if (/^\s*(?:#|\/\/)/.test(text)) continue;
       const calls =
@@ -89,11 +67,6 @@ function skipInventory(source, file) {
     if (isCall(node)) return isTest(node.callee);
     return false;
   };
-  // Walk one member-access chain for a skip segment, never through a call
-  // result: each registration call in a builder chain (it.skip.each) is
-  // visited on its own, so descending into call objects would double count.
-  // Any-object, like the legacy .skip() call coverage; alias and ternary
-  // routes add their own test-root check via isSkipMember.
   const chainSkip = (node) => {
     let current = unwrap(node);
     let gated = null;
@@ -182,8 +155,6 @@ function scanSkips(added, removed, sources) {
     const plus = added.filter((line) => line.file === file);
     const minus = removed.filter((line) => line.file === file);
     const source = sources?.get(file);
-    // guardDiff's fixture API accepts complete source fragments. The CLI always
-    // supplies full files, including unchanged context across zero-context hunks.
     const origin = minus[0]?.from ?? file;
     const before =
       TEST_PATH.test(origin) && CODE_PATH.test(origin)
@@ -194,8 +165,6 @@ function scanSkips(added, removed, sources) {
       !source || plus.some((line) => line.line >= skip.first && line.line <= skip.last);
     for (const skip of after.filter((skip) => !skip.conditional && touched(skip)))
       flag(findings, "test-made-easier", file, skip.text);
-    // Only executable registrations grant credits. Compare individual nodes,
-    // not lines; packing or expanding two registrations cannot alter the count.
     const conditional = after.filter((skip) => skip.conditional);
     const previous = before.filter((skip) => skip.conditional).length;
     const tightened = Math.max(
@@ -211,10 +180,6 @@ function scanSkips(added, removed, sources) {
   }
   return findings;
 }
-// *-selftest scripts are CI-executed checks too (ci/*-selftest.mjs, .sh and
-// extensionless forms, plus dotted and nested variants such as
-// ci/example.selftest.cjs and ci/backup-restore-proof/selftest.py),
-// so deleting or stripping them trips the same floor as a *.test.* file.
 const TEST_PATH = /\.(test|spec)\.|_test\.|test_|[-./]selftest(?=\.|$)/;
 const CONSTRAINTS_FILE = /CONSTRAINTS\.md$/;
 const ASSERTIONS = /\b(expect|assert|should)\b/;
@@ -256,7 +221,6 @@ function stillRunnable(from, to) {
   if (VITEST_RE.test(from)) return VITEST_RE.test(to);
   if (TIER0_RE.test(from)) return TIER0_RE.test(to);
   if (E2E_SPEC_RE.test(from)) return E2E_SPEC_RE.test(to);
-  // Enumerated runners fail closed: any rename needs a test-deleted waiver.
   if (E2E_SAFETY_RE.test(from)) return to === from;
   if (isCiSelftest(from)) {
     if (CI_A11Y_RE.test(from)) return CI_A11Y_RE.test(to);
@@ -265,21 +229,6 @@ function stillRunnable(from, to) {
   return TEST_PATH.test(to) && CODE_PATH.test(to);
 }
 
-// Parse a unified diff into added/removed lines plus deleted file paths.
-// Handles `+++ b/<path>` attribution, `+++ /dev/null` deletions, and the
-// `git diff --no-index /dev/null <f>` form used for untracked files.
-// Git's default rename detection turns a `git mv` into `rename from X` /
-// `rename to Y` headers: a 100% rename carries no ---/+++ lines at all and a
-// partial rename attributes its hunks to the destination, so both forms are
-// handled here. A move whose source is a test path but whose destination no
-// longer runs under the runner globs (non-test path, a non-runner suffix such
-// as `*.test.ts.disabled`, or a test-looking name outside the runner globs
-// such as `docs/a.test.ts` or `test/a.test.js`) counts as a deletion and
-// needs the usual `test-deleted` waiver. Removed lines in a renamed file keep
-// the destination as their pairing key and carry the old path separately, so
-// `assertion-removed` still pairs a one-for-one swap in a moved test; the
-// test-path check, waiver lookup and finding label read the origin. A move
-// that keeps a runnable test path stays silent.
 export function parseDiff(diff) {
   const added = [];
   const removed = [];
@@ -302,10 +251,6 @@ export function parseDiff(diff) {
       if (renameFrom && TEST_PATH.test(renameFrom) && !stillRunnable(renameFrom, renameTo)) {
         deletedFiles.push(renameFrom);
       }
-      // A pure move of the floor file carries no hunks, so no threshold row is
-      // ever examined: leaving the CONSTRAINTS.md name blinds every
-      // CONSTRAINTS check on this and later diffs. Treat it as deleting the
-      // floor file, cleared by the same threshold-removed waiver.
       if (renameFrom && CONSTRAINTS_FILE.test(renameFrom) && !CONSTRAINTS_FILE.test(renameTo)) {
         deletedFiles.push(renameFrom);
       }
@@ -328,10 +273,6 @@ export function parseDiff(diff) {
     } else if (line.startsWith("+") && !line.startsWith("+++")) {
       added.push({ file, text: line.slice(1), line: newLine++ });
     } else if (line.startsWith("-") && !line.startsWith("---")) {
-      // In a renamed file the hunk keeps the destination as its pairing key
-      // and carries the old path separately; in a pure deletion (file reset
-      // to "") there is no origin, so a deleted test reports test-deleted
-      // only, not assertion-removed on top.
       removed.push({
         file,
         from: renameFrom && file ? renameFrom : undefined,
@@ -349,14 +290,6 @@ export function parseDiff(diff) {
 const flag = (findings, rule, file, text) =>
   findings.push({ rule, file, text: text.trim().slice(0, 120) });
 
-// A .constraintsignore at the repo root (one glob per line, `#` comments)
-// exempts a path from the suppression and stub content rules only — the
-// guard's own pattern lists must name the forms they detect. Test skips,
-// thresholds, exception rows and deleted tests are never ignorable:
-// exempting those would silence the bar itself rather than a false positive.
-// The guard's own test file is listed so its pattern literals and fixtures do
-// not trip silenced-checker or unfinished-work; its fixtures avoid the
-// contiguous skip literal so a real skip added there still fails.
 export function globToRegExp(glob) {
   return new RegExp(
     `^${glob
@@ -379,7 +312,6 @@ export function scanAdded(added, ignore = [], removed = [], sources) {
   const findings = scanSkips(added, removed, sources);
   const ignored = ignore.map(globToRegExp);
   for (const { file, text } of added) {
-    // Exception rows are never ignorable, even when the file is listed.
     if (CONSTRAINTS_FILE.test(file) && /^\| *(W|E)\d+ *\|/.test(text))
       flag(findings, "new-exception", file, text);
     const isIgnored = ignored.some((re) => re.test(file));
@@ -391,16 +323,6 @@ export function scanAdded(added, ignore = [], removed = [], sources) {
   return findings;
 }
 
-// A removed assertion paired with an assertion added in the same test file
-// is a replacement (strengthening), not a strip: only the net excess is
-// flagged, so a vacuous placeholder can be swapped for a real pin without
-// tripping the floor, while a genuine strip stays loud.
-// Merge-queue squash messages hard-wrap the PR body at ~72 columns, so a
-// long `Floor-waiver:` trailer arrives as a first line plus non-blank
-// continuation lines. Unfold those continuations before matching, or a
-// verbatim body waiver would pass pr-lint yet fail floor-guard in the queue.
-// Real paths never contain spaces, so wrap-inserted spaces inside the path
-// are stripped; reason whitespace collapses to single spaces.
 export function unfoldFloorWaiverLines(messages) {
   const lines = messages.split(/\r?\n/);
   const unfolded = [];
@@ -426,11 +348,6 @@ export function parseFloorWaivers(messages) {
   const waivers = new Map();
   for (const raw of unfoldFloorWaiverLines(messages)) {
     const line = raw.replace(/\s+/g, " ").trim();
-    // threshold-removed names a full table label, which usually has spaces
-    // ("Coverage of changed lines"), so it takes the whole text up to the
-    // reason separator. The path-based rules target single paths
-    // (test/a.test.ts, .constraintsignore): the middle group allows spaces so
-    // a mid-path wrap still parses, then wrap-inserted spaces are stripped.
     const labelMatch = line.match(/^Floor-waiver: threshold-removed (.+?) -- (.+)$/);
     if (labelMatch && labelMatch[1].trim() && labelMatch[2].trim()) {
       if (!waivers.has("threshold-removed")) waivers.set("threshold-removed", new Set());
@@ -459,8 +376,6 @@ export function scanRemoved(removed, added = [], waivers = new Map()) {
   }
   const paired = new Map();
   for (const { file, from, text } of removed) {
-    // Pairing stays keyed by the destination (where the replacement lands);
-    // the test-path check, waiver lookup and finding label read the origin.
     const origin = from ?? file;
     if (TEST_PATH.test(origin) && ASSERTIONS.test(text)) {
       if (waivers.get("assertion-removed")?.has(origin)) continue;
@@ -480,10 +395,6 @@ export function scanDeleted(deletedFiles, waivers = new Map()) {
   for (const file of deletedFiles) {
     if (TEST_PATH.test(file) && !waivers.get("test-deleted")?.has(file))
       flag(findings, "test-deleted", file, "(test file deleted)");
-    // Deleting CONSTRAINTS.md removes every enforced threshold at once: the
-    // per-row hunks carry file "" so checkThresholds never sees them, and the
-    // path only lands here. A legitimate removal passes only with a reasoned
-    // `Floor-waiver: threshold-removed CONSTRAINTS.md -- <reason>` trailer.
     if (
       CONSTRAINTS_FILE.test(file) &&
       !waivers.get("threshold-removed")?.has(file) &&
@@ -499,14 +410,6 @@ export function scanDeleted(deletedFiles, waivers = new Map()) {
   return findings;
 }
 
-// A number in CONSTRAINTS.md that went down. Rows pair by label first; a row
-// whose label vanished pairs by its Checked-by cell, so renaming a dimension
-// while lowering it still reads as a lowering. An enforced row (one whose
-// Checked-by cell names a command in backticks, and which is not an exception
-// row) with no successor at all is a removal of the bar itself. Header,
-// separator, exception and non-command rows are not enforced rows. A
-// legitimate rename or removal passes only with a reasoned
-// `Floor-waiver: threshold-removed <Dimension> -- <reason>` trailer.
 export function checkThresholds(removed, added, waivers = new Map()) {
   const findings = [];
   const nums = (s) => (s.match(/\d+(\.\d+)?/g) || []).map(Number);
@@ -527,11 +430,6 @@ export function checkThresholds(removed, added, waivers = new Map()) {
     const b = nums(before);
     return nums(after).some((n, i) => b[i] !== undefined && n < b[i]);
   };
-  // Removed rows read the origin: a rename carries the destination as `file`
-  // (the old path is only in `from`), so filtering on `file` would miss a
-  // CONSTRAINTS.md moved to another name. Added rows stay on `file`, so a
-  // move leaves the rows unpaired and they flag as threshold-removed unless
-  // waived; findings name the origin so the waiver target is clear.
   const originOf = (l) => l.from ?? l.file;
   const removedRows = removed.filter(
     (l) => CONSTRAINTS_FILE.test(originOf(l)) && isEnforcedRow(l.text),
@@ -567,11 +465,6 @@ export function checkThresholds(removed, added, waivers = new Map()) {
   return findings;
 }
 
-// Added `.constraintsignore` lines are new exemptions from the HARD gate, so
-// they fail unless a reasoned `Floor-waiver: new-exemption .constraintsignore
-// -- <reason>` trailer covers the file. Comment and blank lines are not
-// exemptions. `baseIgnore` is the ignore list at the merge base: entries that
-// predate the branch are grandfathered, entries the branch adds are flagged.
 export function scanIgnoreAdditions(added, baseIgnore = [], waivers = new Map()) {
   const findings = [];
   if (waivers.get("new-exemption")?.has(".constraintsignore")) return findings;
@@ -604,9 +497,6 @@ function main() {
     return i > -1 && argv[i + 1] ? argv[i + 1] : "origin/main";
   })();
 
-  // spawnSync, not execFileSync: `git diff` exits 1 whenever a diff exists,
-  // and execFileSync discards stdout on non-zero exit — which would make the
-  // guard blind to every violation and always report clean.
   const git = (args, allowDiff = false) => {
     const r = spawnSync("git", args, {
       encoding: "utf8",
@@ -616,8 +506,6 @@ function main() {
     return r.stdout ?? "";
   };
 
-  // Merge base; bail to exit 2 rather than pretending a shallow or
-  // rootless clone is clean.
   const mergeBase = git(["merge-base", base, "HEAD"])?.trim();
   if (!mergeBase) {
     console.error(`floor-guard: no merge base against ${base}`);
@@ -631,8 +519,6 @@ function main() {
   }
   const waivers = parseFloorWaivers(commitMessages);
 
-  // Every active waiver is surfaced in the log and the job summary, so a
-  // self-approved exemption is visible to the reviewer, not silent.
   if (waivers.size > 0) {
     const lines = [...waivers.entries()].flatMap(([rule, files]) =>
       [...files].map((f) => `Floor-waiver: ${rule} ${f}`),
@@ -652,8 +538,6 @@ function main() {
     }
   }
 
-  // Unified diff plus untracked files (git diff alone cannot see new files).
-  // Any failed diff is a guard failure, never an empty/clean result.
   const tracked = git(["diff", "--unified=0", mergeBase, "--"], true);
   const untrackedFiles = git(["ls-files", "--others", "--exclude-standard"]);
   if (tracked === null || untrackedFiles === null) {
@@ -669,18 +553,9 @@ function main() {
     process.exit(2);
   }
   const untracked = untrackedParts.join("\n");
-  // The working-tree ignore list comes from the checked-out repo (git top
-  // level), not from this script's location: in CI they coincide, but reading
-  // the script's own tree would miss the branch's ignore edits and break the
-  // new-exemption waiver path under test.
   const repoRoot =
     git(["rev-parse", "--show-toplevel"])?.trim() ||
     resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  // The ignore list is pinned to the merge base: entries the branch adds take
-  // effect only behind a reasoned new-exemption waiver (flagged by
-  // scanIgnoreAdditions otherwise), so an author cannot silently waive the
-  // HARD gate with an ignore edit. A missing file at the base is not an
-  // error; it means nothing is grandfathered.
   const baseIgnore = (git(["show", `${mergeBase}:.constraintsignore`]) ?? "")
     .split("\n")
     .map((l) => l.trim())

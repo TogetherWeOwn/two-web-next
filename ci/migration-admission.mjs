@@ -1,11 +1,3 @@
-// Admission for the web-migration runner (ci/db-migrate.mjs), checked before URL
-// parsing, driver construction, or any database work.
-// - Both targets run only from the reviewed main branch.
-// - Production migrates inside the production deploy (scripts/deploy.sh); no pin
-//   or approval gates it. The runner's identity pin, advisory lock and
-//   exact-prefix history check still apply.
-// - STAGING_MIGRATION_HOLD === "false" releases staging; every other value
-//   (absent, empty, "true", malformed) holds it. Exact-string match only.
 class AdmissionError extends Error {}
 
 const refuse = (message) => {

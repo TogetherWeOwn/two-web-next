@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Staging-only operator probe: admin POST auth-wall parity across the three
-// legs — guest bounces to session recovery, member 403s on the moderator bit,
-// moderator reads the dashboard. Mirrors bin/alert-probe.mjs conventions:
-// staging-only target, QA_AUTH_TOKEN from env only (never argv), redacted
-// JSON result (statuses and fixed redirect classes — never raw locations,
-// tokens, cookies or bodies), nonzero exit claims nothing.
-//
-// Throttle budget: 2 qa-login hits (10/min shared) + 18 admin-write hits
-// (30/min) per run. POST bodies are empty: every expectation is decided by
-// the same-origin middleware or the admin guard, before any handler touches
-// the database, so the probe writes nothing.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGING_ORIGIN } from "../ci/operator-constants.mjs";
@@ -38,7 +27,6 @@ Exit codes:
   exit 1  any check failed, a QA login was refused, an argument was passed,
           or the probe errored`;
 
-// All nine admin mutation routes behind the admin guard (src/admin/routes.tsx).
 export const ADMIN_POST_PATHS = [
   "/admin/events",
   "/admin/events/ZZZ",
@@ -51,7 +39,6 @@ export const ADMIN_POST_PATHS = [
   "/admin/featured/1/delete",
 ];
 
-/** First session-cookie value from a login response, or null. */
 export function sessionCookieValue(res) {
   for (const raw of res.headers.getSetCookie?.() ?? []) {
     if (raw.startsWith(SESSION_COOKIE)) return raw.split(";")[0];
@@ -60,11 +47,9 @@ export function sessionCookieValue(res) {
 }
 
 function discard(res) {
-  // Disposal is best-effort: never wait for it or expose its exception text.
   try {
     void Promise.resolve(res.body?.cancel()).catch(() => undefined);
   } catch {
-    // A synchronous cancellation failure must not decide the auth-wall verdict.
     return;
   }
 }
@@ -75,7 +60,6 @@ function check(label, actual, expected) {
 }
 
 function locationShape(location) {
-  // Fixed vocabulary only: no provider-controlled bytes enter the report.
   if (location === null) return null;
   if (location === "") return "empty";
   if (location.startsWith("//")) return "network-path";
@@ -101,7 +85,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       signal: AbortSignal.timeout(10_000),
     });
 
-  // Guest leg: every mutation POST bounces to session recovery with an empty body.
   for (const path of ADMIN_POST_PATHS) {
     const res = await unsafe(path);
     const location = res.headers.get("location");
@@ -115,7 +98,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       pass: recovery,
     });
   }
-  // Guest control A: forged cross-origin write keeps the 403, never a bounce.
   {
     const res = await send(`${baseUrl}${ADMIN_POST_PATHS[0]}`, {
       method: "POST",
@@ -143,8 +125,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     );
   }
 
-  // Member leg: qa-member signs in, then every mutation POST 403s on the
-  // moderator bit — never a login loop, never a write.
   const login = async (identity) => {
     const res = await send(`${baseUrl}/auth/qa/${identity}`, {
       method: "POST",
@@ -166,7 +146,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     checks.push(checkLocation(`member POST ${path} location`, res.headers.get("location"), null));
   }
 
-  // Moderator control: the same wall admits qa-moderator to the dashboard.
   const moderatorCookie = await login("qa-moderator");
   {
     const res = await send(`${baseUrl}/admin`, {
@@ -190,9 +169,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
 
 async function main() {
   if (process.argv.slice(2).includes("--help")) {
-    // Discovery only: usage to stdout, exit 0, zero side effects — no token
-    // read, no login, no probe. Checked before the argv refusal so --help is
-    // never parsed as a positional.
     console.log(USAGE);
     return;
   }
@@ -204,7 +180,6 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
-    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(
       "Admin auth-wall probe failed. Check the staging QA gate, throttle budget and deployment; no outcome claimed.",
     );

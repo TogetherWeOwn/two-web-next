@@ -42,10 +42,6 @@ function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// JSON.parse keeps the last of two identical keys, which would hide an
-// ambiguous report. This scan refuses any object that repeats a key. It only
-// adds duplicate detection: JSON.parse stays the validity authority, so the
-// scan must never throw on malformed input.
 export function assertNoDuplicateKeys(raw) {
   const frames = [];
   let index = 0;
@@ -59,7 +55,7 @@ export function assertNoDuplicateKeys(raw) {
         try {
           return JSON.parse(raw.slice(start, index));
         } catch {
-          return null; // The full JSON.parse below reports malformed input.
+          return null;
         }
       }
       index += char === "\\" ? 2 : 1;

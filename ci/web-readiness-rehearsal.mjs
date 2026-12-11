@@ -123,8 +123,6 @@ async function checkUp(
   console.info(`${build.sha} /up: HTTP ${status}, pending=${pending}, rows=${rows}`);
 }
 
-// The migration selftest owns both disposable databases and validates the
-// target before connecting. Every fixture login changes only the identity.
 export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
   const login = `runtime_${randomUUID().replaceAll("-", "")}`;
   const queries = [];
@@ -145,8 +143,6 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       }
     };
     const cutoverUp = async (expected, relation, serving = reader) => {
-      // A future web migration outside the reviewed window requires the full
-      // current journal, even when this historical fixture is a valid prefix.
       const hasNewRequirement = webTags.some(
         (tag) =>
           tag.slice(0, 4) > "1038" &&
@@ -219,7 +215,6 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       loginUrl.username = role;
       loginUrl.password = "";
       const sql = postgres(loginUrl.href, {
-        // Keep SELECT * safe across the 1036 column addition on the same connection.
         ...cutover.databaseOptions,
         port: 5432,
         max: 2,
@@ -357,8 +352,6 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     await owner`GRANT SELECT ON web_readiness.migration_timestamps TO ${owner(login)}`;
     await probeWorkloads(owner, reader);
 
-    // Keep the real ledger current and the newest projected row visible.
-    // Hiding the required 1033 row alone must fail the /up check used by Web and Jobs.
     const required = old.history.at(-1);
     await owner`CREATE OR REPLACE VIEW web_readiness.migration_timestamps AS
       SELECT created_at FROM drizzle.__drizzle_migrations

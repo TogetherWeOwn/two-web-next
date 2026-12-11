@@ -571,7 +571,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     () => selection({ ...catalogReissue, CUTOVER_MODE: "auth" }),
     /requires Auth refresh or catalog/,
   );
-  // A catalog reissue reads the full committed ledger. An Auth refresh reissue keeps its window.
   const { entries: journal } = JSON.parse(
     readFileSync(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"),
   );
@@ -644,7 +643,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   verifyAuthVersion(steamVersion, steamCatalog);
   steamBinding.text = "false";
   assert.throws(() => verifyAuthVersion(steamVersion, steamCatalog), /unexpected Steam store/);
-  // Promotion requires the serving catalog profile and map, not just Auth.
   const reissuePin = { mode: "catalog", sourceSha, digest: undoDigest, reissue: kit };
   const authOnly = version(kit, undoDigest, "true");
   const activation = { mode: "catalog", undo: kit, undoDigest, gameReviews: true };
@@ -677,7 +675,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() =>
     verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
   );
-  // Secret updates: only listed credentials and the GDA trio, with the GDA origin re-pinned.
   const current = new Map(bindings.map((binding) => [binding.name, binding]));
   const gda = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: "k", GDA_ENABLED: "true" };
   verifySecretUpdates({ ...gda, TWITCH_CLIENT_SECRET: "rotated" }, current);
@@ -687,7 +684,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     version(kit, undoDigest, "true").resources.bindings.map((b) => [b.name, b]),
   );
   verifySecretUpdates({ TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "s" }, authOnlyBindings);
-  // An existing secret-backed flag is not rotatable, even when already a secret.
   const flagSecret = new Map([
     ...current,
     ["GAME_REVIEWS_ENABLED", { name: "GAME_REVIEWS_ENABLED", type: "secret_text" }],
@@ -714,7 +710,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     ["GDA_API_URL", { name: "GDA_API_URL", type: "plain_text" }],
   ]);
   assert.throws(() => verifySecretUpdates(gda, plainGda), /non-secret binding/);
-  // Promotion allocates under the production environment only.
   assert.deepEqual(reissueDeployArgs(kit), [
     "versions",
     "deploy",
@@ -1175,7 +1170,6 @@ test("a newer main tip and a newer staging allocation have different effects on 
       fetchImpl: trustedReads({ fetchImpl }, { run, deployments: () => allocations }),
     });
 
-  // A successor takes 100% after A's E2E passes and one second before A's floor.
   const replacement = {
     id: "66666666-6666-6666-6666-666666666666",
     created_on: new Date(floor - 1000).toISOString(),
@@ -1185,7 +1179,6 @@ test("a newer main tip and a newer staging allocation have different effects on 
   await assert.rejects(sample(floor - 1, [first]), /has not soaked 30 minutes/);
   assert.equal(analyticsReads, 0);
 
-  // The same executed E2E and isolated proof pair if only main advances.
   const receipt = await sample(floor, [first]);
   assert.equal(receipt.sha, proof.identity.sourceSha);
   assert.equal(receipt.allocationId, first.id);

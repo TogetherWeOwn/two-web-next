@@ -56,9 +56,6 @@ function listFilesRecursive(dir) {
   return out;
 }
 
-// Runs the CLI with cwd set to a scratch workspace so the relative
-// e2e/visual/__screenshots__ destination stays inside scratch. Returns the
-// spawn result plus the scratch destination directory path.
 function runAccept(workspace, artifactDir) {
   const result = spawnSync(process.execPath, [SCRIPT.pathname, artifactDir], {
     encoding: "utf8",
@@ -72,10 +69,8 @@ function runAccept(workspace, artifactDir) {
 test("duplicate actual baselines for one destination are refused before any write", () => {
   const workspace = scratchRoot("visual-accept-collision-");
   const artifact = join(workspace, "artifact");
-  // Two admitted candidates in different subtrees flatten to the same name.
   writeBytes(join(artifact, "test-results-visual", "a", "home-actual.png"), "candidate-a-bytes");
   writeBytes(join(artifact, "test-results-visual", "b", "home-actual.png"), "candidate-b-bytes");
-  // A pre-existing baseline that must survive the refusal byte-for-byte.
   writeBytes(join(workspace, "e2e", "visual", "__screenshots__", "home.png"), "baseline-bytes");
   writeBytes(join(workspace, "e2e", "visual", "__screenshots__", "other.png"), "other-bytes");
   const before = listFilesRecursive(join(workspace, "e2e", "visual", "__screenshots__"));
@@ -92,8 +87,6 @@ test("duplicate actual baselines for one destination are refused before any writ
 test("a reviewed actual supersedes a stale committed copy of the same destination", () => {
   const workspace = scratchRoot("visual-accept-precedence-");
   const artifact = join(workspace, "artifact");
-  // The failure artifact carries the whole __screenshots__ dir (stale committed
-  // copies) next to the reviewed actuals; the actual must win, not refuse.
   writeBytes(join(artifact, "test-results-visual", "run", "home-actual.png"), "actual-bytes");
   writeBytes(
     join(artifact, "run", "e2e", "visual", "__screenshots__", "home.png"),
@@ -119,8 +112,6 @@ test("a reviewed actual supersedes a stale committed copy of the same destinatio
 test("a changed page next to a full committed screenshots dir is accepted", () => {
   const workspace = scratchRoot("visual-accept-real-layout-");
   const artifact = join(workspace, "artifact");
-  // Real e2e-failure artifact layout: every committed baseline is present
-  // under e2e/visual/__screenshots__/, plus the reviewed actual rendering.
   writeBytes(join(artifact, "e2e", "visual", "__screenshots__", "home-desktop.png"), "committed");
   writeBytes(join(artifact, "e2e", "visual", "__screenshots__", "about.png"), "committed-about");
   writeBytes(
@@ -235,9 +226,6 @@ test("acceptBaselines reports counts and throws a diagnostic on collision", () =
   assert.throws(() => acceptBaselines(artifact, join(root, "dest2")), /home\.png/);
 });
 
-// Shared behavioral contract: an artifact copy is not a reviewed replacement,
-// and only suite segments *inside* the artifact establish image ownership.
-// Keep this matrix in the already CI-routed suite; neither helper is mocked.
 const ACCEPTANCE_SUITES = [
   {
     name: "Hono",
@@ -305,9 +293,6 @@ function writeMixedArtifact(artifact) {
   writeBytes(join(artifact, "test-results-kit-visual/events/kit-events-diff.png"), "not-reviewed");
 }
 
-// Permission bits do not make files unreadable when CI runs as root. Inject
-// EACCES at the real fs read/copy boundary in a child; retain real discovery,
-// planning and writes, so a write-before-read regression leaves visible bytes.
 const UNREADABLE_CANDIDATE_RUNNER = `
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -563,13 +548,6 @@ test("Kit: lookalike-only suite directories do not admit Hono actuals", (t) => {
   assert.deepEqual(baselineBytes(dest), { "kit.png": "reviewed-kit" });
 });
 
-// Independent boundary handoff. Only synthetic bytes in run-owned trees; no
-// image baselines, browser, database or downloaded artifact is involved.
-// The CLI contract is the shared runner's versioned verdict
-// { version, tool, mode, ok, code, next_action, destinations, sources } plus
-// the dry-run plan; boundary refusals carry a fixed code and a bounded safe
-// relative path. Plans are deterministic across extraction roots, discovery
-// order and mode.
 const BOUNDARY_SUITES = ACCEPTANCE_SUITES.map((suite) => ({
   ...suite,
   id: suite.name.toLowerCase(),
@@ -588,8 +566,6 @@ function boundaryFixture(t, suite) {
   return { root, workspace, artifact, outside, dest: join(workspace, suite.snapshots) };
 }
 
-// Never follow links while observing the fixture. Include directories and file
-// mtimes so a failed preflight cannot hide mkdir or identical-byte rewrites.
 function boundaryTree(root) {
   const rows = [];
   function walk(path, relative) {
@@ -1027,7 +1003,6 @@ for (const suite of BOUNDARY_SUITES) {
     writeBytes(join(f.artifact, suite.actuals, "a-page-actual.png"), "actual");
     const unreadable = join(f.artifact, suite.actuals, "z-unreadable-actual.png");
     writeBytes(unreadable, "unreadable-source");
-    // Inject only the read failure: permission bits are ineffective under root.
     const preload = `
       import fs from "node:fs";
       import { syncBuiltinESMExports } from "node:module";
@@ -1154,10 +1129,6 @@ for (const suite of BOUNDARY_SUITES) {
     });
   }
 }
-// CLI contract (flags, dry run, stable codes). Black-box coverage of both
-// scripts lives in test/visual-accept-cli-safety-acceptance.test.ts; these
-// selftests pin the parser and the properties that file does not: the dry-run
-// plan equals what a real run writes, and I/O failures never echo paths.
 const CLI_SUITES = [
   {
     name: "Hono",

@@ -1,28 +1,4 @@
 #!/usr/bin/env node
-// Staging-only operator probe: queue auth-wall parity across the three
-// operator legs — preview admission, redispatch admission and the
-// source-evidence bearer wall. Mirrors bin/admin-authwall-probe.mjs
-// conventions: staging-only target, QA_AUTH_TOKEN from env only (never
-// argv), redacted JSON result (statuses and fixed redirect classes — never
-// raw locations, tokens, cookies or bodies), nonzero exit claims nothing.
-//
-// QA identities can never satisfy the operator boundary, so the probe never
-// holds an operator session and never expects 200: each route reports its
-// own admission state from the guest leg (disabled 404 or walled), and the
-// member/moderator legs must agree with it. Preview and redispatch share
-// one flag and one operator ID, so their states must agree too;
-// source-evidence is independently flagged. When a guest leg is unexpected
-// (neither walled nor disabled), the member/moderator legs still assert the
-// walled expectation, so a leak reads as failures, not silence.
-//
-// Throttle budget: 2 qa-login hits (10/min shared) + 0 admin-write hits.
-// Every redispatch POST refuses before the shared throttle (guest/member in
-// the panel gate, non-operator moderator in the pre-throttle refusal), both
-// controls refuse before any throttle or flag read, and preview,
-// source-evidence and the login gate spend nothing else. Bodies are empty:
-// every expectation is decided by the same-origin middleware, the admission
-// gates or the panel/operator guards, before any handler touches the
-// database, so the probe writes nothing beyond the two QA sessions.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGING_ORIGIN } from "../ci/operator-constants.mjs";
@@ -31,14 +7,10 @@ export const STAGING_URL = STAGING_ORIGIN;
 export const QA_HEADER = "X-TWO-QA-Auth";
 const SESSION_COOKIE = "__Host-two_session=";
 
-// One canonical failure selector per operator route. The shape is valid, so
-// a 404 on these legs means disabled admission, never a malformed id: the
-// guest/member/moderator legs refuse before any id lookup.
 export const PREVIEW_PATH = "/admin/queue/failed/7/preview";
 export const REDISPATCH_PATH = "/admin/queue/failed/7/redispatch";
 export const SOURCE_EVIDENCE_PATH = "/admin/queue/source-evidence/7";
 
-/** First session-cookie value from a login response, or null. */
 export function sessionCookieValue(res) {
   for (const raw of res.headers.getSetCookie?.() ?? []) {
     if (raw.startsWith(SESSION_COOKIE)) return raw.split(";")[0];
@@ -47,11 +19,9 @@ export function sessionCookieValue(res) {
 }
 
 function discard(res) {
-  // Disposal is best-effort: never wait for it or expose its exception text.
   try {
     void Promise.resolve(res.body?.cancel()).catch(() => undefined);
   } catch {
-    // A synchronous cancellation failure must not decide the auth-wall verdict.
     return;
   }
 }
@@ -62,7 +32,6 @@ function check(label, actual, expected) {
 }
 
 function locationShape(location) {
-  // Fixed vocabulary only: no provider-controlled bytes enter the report.
   if (location === null) return null;
   if (location === "") return "empty";
   if (location.startsWith("//")) return "network-path";
@@ -85,9 +54,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
-  // Preview GETs assert their own explicit same-origin Origin (GET has no
-  // global guard); source-evidence GETs send none (the bearer wall ignores
-  // it, and the path has no other middleware).
   const previewGet = (path, extra = {}) => get(path, { origin: baseUrl, ...extra });
   const unsafe = (path, origin, extra = {}) =>
     send(`${baseUrl}${path}`, {
@@ -98,8 +64,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       signal: AbortSignal.timeout(10_000),
     });
 
-  // Guest legs first: no session needed, and each one names its route's
-  // admission state for the member/moderator legs below.
   const guestPreview = await previewGet(PREVIEW_PATH);
   const guestPreviewLocation = guestPreview.headers.get("location");
   discard(guestPreview);
@@ -169,9 +133,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     return cookie;
   };
 
-  // Member leg: a signed-in non-moderator meets the panel gate (403) on the
-  // session routes and the bearer wall (403) on the session-free route —
-  // never advice, never a dispatch, never evidence.
   const memberCookie = await login("qa-member");
   {
     const res = await previewGet(PREVIEW_PATH, { Cookie: memberCookie });
@@ -193,10 +154,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     checks.push(check("member GET source-evidence status", res.status, evidenceWalled ? 403 : 404));
   }
 
-  // Moderator leg: qa-moderator is a general moderator, never the dedicated
-  // operator, so the same 403s prove the operator boundary holds without an
-  // operator session. Status-only: the 403 source (panel gate vs operator
-  // boundary) is pinned by the route tests, not this drill.
   const moderatorCookie = await login("qa-moderator");
   {
     const res = await previewGet(PREVIEW_PATH, { Cookie: moderatorCookie });
@@ -222,23 +179,17 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     );
   }
 
-  // Control A: a forged cross-origin write keeps the outer 403, never a
-  // bounce and never a disabled 404 — the global guard runs first.
   {
     const res = await unsafe(REDISPATCH_PATH, "https://evil.example");
     discard(res);
     checks.push(check("guest POST without trusted origin status", res.status, 403));
   }
-  // Control B: the evidence path refuses write verbs before any flag,
-  // session or source read, enabled or not.
   {
     const res = await unsafe(SOURCE_EVIDENCE_PATH, baseUrl);
     discard(res);
     checks.push(check("guest POST source-evidence status", res.status, 405));
   }
 
-  // Preview and redispatch share one flag and one operator ID: their guest
-  // legs must agree. Source-evidence is independently flagged.
   checks.push({
     label: "preview/redispatch admission agreement",
     actual: `${previewState}/${redispatchState}`,
@@ -279,7 +230,6 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
-    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(
       "Queue auth-wall probe failed. Check the staging QA gate, throttle budget and deployment; no outcome claimed.",
     );
