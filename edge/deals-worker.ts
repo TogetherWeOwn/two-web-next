@@ -15,15 +15,12 @@ type Env = {
 
 const statusHeader = "x-two-deals-cache";
 const versionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-// Same representation variants as the About edge: eligible viewers all get the
-// same unencoded document from the fixed-header fill.
 const knownVary = new Set(
   "accept-encoding cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz".split(
     " ",
   ),
 );
 
-/** The edge TTL the origin granted this document, or 0 when it is not storable. */
 function documentTtl(response: Response, appUrl: string): number {
   const { headers } = response;
   const vary = headers.get("vary");
@@ -68,7 +65,6 @@ export default {
       return outgoing(await env.ORIGIN.fetch(request), request);
     }
 
-    // A new edge version retires every old key, including fills still in flight.
     const keyUrl = new URL(request.url);
     keyUrl.searchParams.set("__two_edge", version);
     const key = new Request(keyUrl);

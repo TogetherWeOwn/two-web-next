@@ -11,7 +11,6 @@
     }
 
     image.addEventListener("error", fallback);
-    // Cached failures can finish before this deferred script attaches its listener.
     if (image.complete && image.naturalWidth === 0) fallback();
   });
 })();

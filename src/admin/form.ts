@@ -9,8 +9,6 @@ function formData(body: Record<string, string | File>): Record<string, unknown> 
   return out;
 }
 
-// A malformed multipart body rejects the parse: answer 400 instead of throwing
-// into the alerting 500 path. Null means the caller must refuse the write.
 export async function parsedForm(
   c: Context<QueuePreviewVars>,
 ): Promise<Record<string, unknown> | null> {

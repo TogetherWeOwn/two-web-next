@@ -1,4 +1,3 @@
-// Roster search/sort and other navigation must not silently discard event edits.
 (function () {
   "use strict";
   function query(selector) {
@@ -12,7 +11,6 @@
   }
 
   var initial = snapshot();
-  // A rejected Save re-renders the draft, not a new persisted baseline.
   var draft = editor.hasAttribute("data-event-draft");
   // One synchronous starting point for a rejected document, not a pageshow
   // reset or an async validation result that could overwrite a newer draft.
@@ -23,11 +21,9 @@
   // in this document). Departure protection stays armed; only a normal,
   // explicit activation of the recovery link exempts that one trip.
   var leavingForRecovery = false;
-  // Cancels repeat Saves; the bound stops an aborted navigation stranding the form.
   var SUBMIT_LOCK_MS = 10000;
   var locked = false;
   var lockTimer = null;
-  // Both renderers provide an empty live region outside the busy form.
   var status = query("[data-admin-save-status]");
   function announce(message) {
     if (status) status.textContent = message;
@@ -36,7 +32,6 @@
     clearTimeout(lockTimer);
     lockTimer = null;
     locked = false;
-    // The Save departure never happened, so its one-shot exemption lapses too.
     saving = false;
     editor.removeAttribute("aria-busy");
   }
@@ -62,7 +57,6 @@
     // Persisted form values can be restored after pageshow, without edit events.
     if (reviewLink) setTimeout(syncReview, 0);
   });
-  // Same bar as safeNext (src/join/service.ts): a same-origin path or nothing.
   function samePath(raw) {
     // A single leading slash with no backslash or whitespace is rooted on
     // this origin; it cannot be a protocol-relative or scheme URL.
@@ -109,7 +103,6 @@
     notice.focus();
   });
   var reviewLink = query('[data-testid="review-event"]');
-  // Both renderers emit the canonical saved-review URL ending in ?review=1.
   var reviewHref = reviewLink && reviewLink.href;
   function syncReview() {
     if (reviewLink)
@@ -119,14 +112,11 @@
     saving = false;
     syncReview();
   }
-  // New-tab/context-menu opens need href ready; activation covers silent edits too.
   if (reviewLink) reviewLink.onclick = syncReview;
   syncReview();
   editor.addEventListener("input", onEdit);
   editor.addEventListener("change", onEdit);
   window.addEventListener("beforeunload", function (event) {
-    // Only Save or a normal, explicit recovery activation exempts one trip.
-    // Modified/middle recovery clicks keep the current-document guard.
     if (saving || leavingForRecovery) {
       saving = leavingForRecovery = false;
       return;

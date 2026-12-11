@@ -1,4 +1,3 @@
-// The endpoint owns the guarded read boundary, like the other API families.
 export const KIT_ADMIN_FEATURED_LEGACY_ROUTES = [
   { method: "GET", path: "/admin/featured-contents", enabled: true, reads: "public" },
   { method: "GET", path: "/admin/featured-contents/create", enabled: true, reads: "public" },

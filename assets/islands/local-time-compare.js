@@ -59,7 +59,6 @@
   }
   refresh();
   button.addEventListener("click", () => {
-    // Re-read the saved zone at activation, and use one instant for all rows.
     const parts = formats();
     if (!parts) {
       status()?.remove();
@@ -90,7 +89,6 @@
       existing.replaceChildren(...children);
       return;
     }
-    // Fill before inserting so the first announcement carries the full result.
     const created = document.createElement("p");
     created.setAttribute("role", "status");
     created.replaceChildren(...children);

@@ -1,5 +1,3 @@
-// Admin events-list screen (split from pages.tsx; zero behavior change).
-
 import type { FC } from "hono/jsx";
 import type { EventListRow } from "../store";
 import { goingCountText } from "../../islands/contracts";
@@ -40,12 +38,6 @@ const EventSortHeader: FC<{ label: string; sort: EventSort; query: EventListQuer
   );
 };
 
-/**
- * Going-only seat fill for one admin list row. Maybe/Waitlist/Not going never
- * occupy a seat (same rule as the fill filter); uncapped events show "N going".
- * A capped event at or over capacity carries a Full badge, and an
- * over-capacity row (more Going than seats) carries an Over capacity badge.
- */
 const EventFillCell: FC<{ row: EventListRow }> = ({ row }) => (
   <td data-testid={`event-fill-${row.eventKey}`}>
     {goingCountText(row.goingCount, row.capacity)}
@@ -58,8 +50,6 @@ const EventFillCell: FC<{ row: EventListRow }> = ({ row }) => (
   </td>
 );
 
-// §4a: the ISO disambiguator matches the Starts (UTC) cell; unrenderable
-// starts take no suffix.
 const eventRowIso = (r: EventListRow): string | null =>
   Number.isFinite(r.startsAt.getTime()) ? r.startsAt.toISOString() : null;
 
@@ -67,8 +57,6 @@ export const EventsPage: FC<{
   rows: EventListRow[];
   query: EventListQuery;
   hasNext: boolean;
-  // Same-title rows share one page; precomputed once so every action name on
-  // the page uses the same duplicate set. Defaults to the rendered rows.
   duplicates?: ReadonlySet<string>;
 }> = ({ rows, query, hasNext, duplicates = pageTitleDuplicates(rows) }) => (
   <Shell title="Events">

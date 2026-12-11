@@ -21,8 +21,6 @@
     )
       return;
     event.preventDefault();
-    // The control stays in the DOM (hidden while its frame shows), so the
-    // guard is on the load itself: repeat clicks never stack a second frame.
     if (frame) return;
     if (guidance) guidance.remove();
     frame = document.createElement("iframe");
@@ -104,8 +102,6 @@
       clearTimeout(timer);
       guide(false);
     });
-    // Append beside the snapshot and hide the strap in its place: replacing
-    // .join-preview's children here would erase the presence section.
     if (slot) slot.hidden = true;
     preview.appendChild(frame);
   });

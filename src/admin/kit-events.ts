@@ -74,12 +74,10 @@ export function serializeEventListRow(row: EventListRow): KitEventListRow {
   };
 }
 
-/** Slice the over-fetched page to the page size and shape rows for SSR. */
 export function buildEventListView(
   query: EventListQuery,
   fetched: EventListRow[],
 ): KitEventListView {
-  // §4a: same-title rows share one page; only those pause names take the ISO suffix.
   const duplicates = pageTitleDuplicates(fetched.slice(0, EVENT_PAGE_SIZE));
   const pauseReviews: Record<string, string> = {};
   for (const row of fetched.slice(0, EVENT_PAGE_SIZE)) {

@@ -35,7 +35,6 @@ import type { FeaturedEditRow } from "./store-featured";
 
 /** The edit-form values the Hono featuredValues() helper renders. */
 export type KitFeaturedEditValues = {
-  /** Hidden stale-save carrier: the digest of the row as displayed. */
   [SAVE_BASELINE_FIELD]: string;
   title: string;
   body: string;
@@ -53,7 +52,6 @@ export type KitFeaturedEditView = {
   title: string;
   values: KitFeaturedEditValues;
   status: FeaturedEligibilityStatus;
-  /** Resolve shared copy server-side; even csr=false emits a structural client chunk. */
   eligibilityReason: string;
   startsAtLabel: string;
   endsAtLabel: string;
@@ -61,17 +59,13 @@ export type KitFeaturedEditView = {
   visible: boolean;
   startsAt: string | null;
   endsAt: string | null;
-  /** Exact saved SQL text of each bound (null when open); the panel shows it when the instant is undecodable (BC, infinity). */
   startsAtText: string | null;
   endsAtText: string | null;
   updatedAt: string;
   /** Saved eligibility evaluation instant (Hono prints now, not updatedAt). */
   checkedAt: string;
-  /** Homepage-policy preview src (null when the homepage suppresses the image). */
   imageSrc: string | null;
-  /** Homepage alt fallback (imageAlt?.trim() || title). */
   imageAlt: string;
-  /** Stored-link judged preview href (null when the homepage suppresses the link). */
   previewUrl: string | null;
 };
 
@@ -85,9 +79,7 @@ export type KitFeaturedEditDeps = {
   db: Db | null;
   get: (db: Db, id: number) => Promise<FeaturedEditRow | null>;
   now?: Date;
-  /** Site origin for the shared image policy (load passes env.APP_URL). */
   appUrl?: string;
-  /** Extra allowed image hosts (load passes env.FEATURED_IMAGE_HOSTS). */
   imageHosts?: string;
 };
 
@@ -127,9 +119,6 @@ export async function resolveKitFeaturedEdit(
   // stored-link policy so the preview cannot link what the homepage hides.
   // The form value below stays raw so the moderator can correct the link.
   const previewUrl = safeStoredLink({ url: row.url }).url;
-  // BC and infinite bounds decode to Dates toISOString() cannot render; the
-  // shared display helper keeps the ISO for finite instants and falls back to
-  // the exact saved text so the load never throws on them.
   const startBound = featuredBoundDisplay(row.startsAt, row.startsAtText);
   const endBound = featuredBoundDisplay(row.endsAt, row.endsAtText);
   const status = featuredEligibilityStatus(row, now);
@@ -170,7 +159,6 @@ export async function resolveKitFeaturedEdit(
       endsAt: endBound.kind === "instant" ? endBound.iso : null,
       startsAtText: row.startsAtText ?? null,
       endsAtText: row.endsAtText ?? null,
-      // A legacy nonfinite stamp stays loadable (and repairable) instead of throwing.
       updatedAt: Number.isFinite(row.updatedAt.getTime()) ? row.updatedAt.toISOString() : "",
       checkedAt: now.toISOString(),
       imageSrc,
