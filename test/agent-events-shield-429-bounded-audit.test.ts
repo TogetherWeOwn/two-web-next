@@ -1,19 +1,3 @@
-// Bounded outer-shield refusal audit regressions.
-//
-// The merged 429-audit path awaits a plain INSERT outside the bucket lock, so a
-// stalled audit (row lock or slow execution) stalls the refusal indefinitely.
-// These owned regressions pin the bounded write: the refusal audit runs in its
-// own transaction with lock + statement timeouts derived from cfg.lockWaitMs,
-// a timed-out audit answers retryable 503 operation_busy with the same
-// request_id, and unrelated errors still throw.
-//
-// The refusal audit is sampled (~1%): every test below forces the sample so
-// the bounded-write assertions stay deterministic (see the beforeEach). Flood
-// boundedness itself is pinned by the sampled-acceptance suites, not here.
-//
-// Hermetic and DB-free: in-memory fake agent-event store plus an
-// INSERT-recording wrapper. Never edit
-// test/agent-events-shield-429-audit-acceptance.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
 import {
@@ -74,7 +58,6 @@ function boundedSql(
     if (head.includes("INSERT INTO agent_event_hits")) counts.hitInserts += 1;
     if (head.includes("INSERT INTO agent_event_audits")) {
       counts.auditInserts += 1;
-      // Fail only the shield refusal audit so admission setup still commits.
       const operation = args[2] as string | null;
       if (
         auditFailuresLeft > 0 &&
@@ -146,10 +129,6 @@ function setup(
 const shieldRows = (rec: BoundedRecording) =>
   rec.rows.filter((r) => r.reason_code === "rate_limited");
 
-// The shield refusal audit is sampled (~1%, see src/agent-events/shield.ts).
-// Force the sample in every case so the bounded-write pins below stay
-// deterministic; the sampling bound itself is pinned by the acceptance
-// suites, not here.
 beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0);
   __resetShieldRefusalCountersForTests();
@@ -170,10 +149,7 @@ describe("bounded outer-shield refusal audit", () => {
     expect(refused.status).toBe(503);
     expect(refused.body.reason).toBe("operation_busy");
     expect(refused.body.request_id).toMatch(ULID);
-    // No denied/rate_limited row: the timed-out audit committed nothing, and
-    // the sampled refusal is a retryable 503 rather than stalling.
     expect(shieldRows(rec)).toHaveLength(0);
-    // The refused hit still writes no hit row.
     expect(fake.hits).toHaveLength(1);
   });
 
@@ -215,7 +191,6 @@ describe("bounded outer-shield refusal audit", () => {
     });
     expect(shieldRows(rec)[0]!.request_id).toBe(refused.body.request_id);
     expect(fake.hits).toHaveLength(1);
-    // Credentialed refusals keep the privacy-safe class: hash, never raw bytes.
     const credential = "shield-bounded-credential-alpha";
     const { rec: rec2, call: call2 } = setup(1);
     expect((await call2(credential, ip)).status).toBe(401);
@@ -228,25 +203,16 @@ describe("bounded outer-shield refusal audit", () => {
   });
 
   it("refusal counters increment on every refusal and each refusal warns with class + outcome", async () => {
-    // The counters are the volume signal for the ~99% of refusals that write
-    // no audit row: deleting the increment must fail this pin. The warn is
-    // token-bucketed, not sampled: every refusal warns (or sheds) regardless
-    // of the audit sampler below.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { rec, call } = setup(1);
       const ip = "198.51.100.77";
 
-      // Admitted (grantless 401) hits are not shield refusals: no count.
-      // Sampler forced off for the admission so its own pre-auth warn does
-      // not pollute the shield-warn pins below.
       vi.mocked(Math.random).mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
       expect((await call(null, ip)).status).toBe(401);
       expect(shieldRefusalCounters).toEqual({ credential: 0, anonymous: 0 });
       expect(warn).not.toHaveBeenCalled();
 
-      // Sampler forced on for the refusals: three refusals, three rows,
-      // three warns carrying the bucket class + outcome, no identity.
       vi.mocked(Math.random).mockReturnValue(0);
       for (let expected = 1; expected <= 3; expected++) {
         const refused = await call(null, ip);
@@ -262,8 +228,6 @@ describe("bounded outer-shield refusal audit", () => {
       }
       expect(shieldRows(rec)).toHaveLength(3);
 
-      // Sampler forced off: two more refusals still count and still warn,
-      // but write no row. The count is the only durable volume signal left.
       vi.mocked(Math.random).mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
       expect((await call(null, ip)).status).toBe(429);
       expect((await call(null, ip)).status).toBe(429);
@@ -279,9 +243,6 @@ describe("bounded outer-shield refusal audit", () => {
       ]);
       expect(shieldRows(rec)).toHaveLength(3);
 
-      // Credentialed refusals count under their own class. The credential
-      // bucket is new, so spend it with one (unsampled, silent) admission
-      // before refusing.
       vi.mocked(Math.random).mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
       expect((await call("shield-counter-credential", ip)).status).toBe(401);
       vi.mocked(Math.random).mockReturnValue(0);
@@ -312,11 +273,7 @@ describe("bounded outer-shield refusal audit", () => {
     const unsafeBefore = rec.unsafeStatements.length;
     expect((await call(null, ip)).status).toBe(429);
 
-    // The bucket transaction takes its one advisory lock; the bounded audit
-    // transaction takes none.
     expect(rec.counts.advisoryLocks - locksBefore).toBe(1);
-    // The audit boundary sets positive lock and statement timeouts derived
-    // from the admission config, still outside the bucket lock.
     const auditTimeouts = rec.unsafeStatements.slice(unsafeBefore).join("\n");
     expect(auditTimeouts).toContain("lock_timeout");
     expect(auditTimeouts).toContain("statement_timeout");
@@ -329,8 +286,6 @@ describe("bounded outer-shield refusal audit", () => {
     expect(admitted.status).toBe(401);
     expect(admitted.body.reason).toBe("unauthenticated");
     expect(admitted.body.request_id).toMatch(ULID);
-    // Grant-first pre-auth refusal: no digest, no grant lookup, zero audit
-    // rows. The envelope still carries the admission request_id.
     expect(rec.rows).toHaveLength(0);
     expect(shieldRows(rec)).toHaveLength(0);
     expect(fake.hits.map((h) => h.bucket)).toEqual(["shield:ip:198.51.100.75"]);

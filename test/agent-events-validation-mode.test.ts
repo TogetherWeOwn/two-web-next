@@ -23,7 +23,6 @@ describe("agent event field validation mode", () => {
       ok: false,
       errors: { ends_at: expect.any(Array) },
     });
-    // This validates shape only: dispatch must still compare effective instants.
     expect(validateFields(fields, "update")).toMatchObject({ ok: true });
   });
 

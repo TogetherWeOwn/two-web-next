@@ -26,7 +26,6 @@ function request(env: Env, headers: Record<string, string> = {}, method = "POST"
 }
 
 const noDependencies = () => ({
-  // Any accidental DB, lock or bot operation fails this local-fixture test.
   bot: {} as BotClient,
   events: {} as EventStore,
   lock: {} as UniqueLock,
@@ -113,8 +112,6 @@ describe("staging alert probe gates", () => {
   it.each(missingQueueCases)(
     "missing queue is an explicit 503 probe_queue_unavailable, not a successful probe %#",
     async (headers) => {
-      // No INTERNAL_ACTION_QUEUE on staging: the queue check precedes probe-id
-      // validation, so even a malformed explicit probe id is a 503 here.
       const res = await request(staging, headers);
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: "probe_queue_unavailable" });

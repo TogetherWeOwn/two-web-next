@@ -113,10 +113,6 @@ describe("Hostile bytes inside the stored join URL stay inert", () => {
   it("escapes markup in both copies of the URL", () => {
     const evil = "https://meet.example.test/<script>alert(1)</script>";
     const body = mdEvent(APP_URL, mdRow({ join_url: evil, join_instructions: null }));
-    // Exact pin: every `<` in both the label and the destination copy carries
-    // its `\` escape, so no tag, closer, or autolink node can open. A bare
-    // `not.toContain("<script>")` cannot say this: the escaped `\<script>`
-    // contains that substring.
     const escaped = "https://meet.example.test/\\<script>alert(1)\\</script>";
     expect(body.split("\n").find((l) => l.startsWith("- Join:"))).toBe(
       `- Join: \\[${escaped}\\](${escaped})`,

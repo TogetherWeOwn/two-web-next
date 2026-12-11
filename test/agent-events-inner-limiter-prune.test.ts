@@ -9,19 +9,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Acceptance: the inner agent-events limiter (`rateLimit`) prunes expired
-// `agent_event_hits` rows (older than 5 minutes) on every verdict — admissions
-// and refusals alike — capped at 1000 rows per pass (the outer shield's
-// standard), without the prune stalling admission behind the bucket advisory
-// locks. A denied-only period must therefore drain the expired backlog in
-// capped batches instead of leaving it until the next admitted request, and
-// one pass must never delete an unbounded backlog. Throttle verdicts and
-// budgets are unchanged: a refusal still inserts no hit, and the retry
-// envelope keeps its shape.
-//
-// Live against the guarded test database in a throwaway schema. Skipped when
-// DATABASE_URL is unset. Never point this at production or staging.
-
 const CAP = 1000;
 
 const cfg = (overrides: Partial<IngressConfig> = {}): IngressConfig => ({
@@ -94,7 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)("inner limiter prune (test database)"
     expect(await bucketCount(`read:${g.id}`)).toBe(1);
     expect(await bucketCount("service-read")).toBe(1);
     expect(await expiredCount()).toBe(0);
-    // Rows inside the 5-minute retention window are not expired and survive.
     expect(await bucketCount("prune:fresh-control")).toBe(1);
   });
 
@@ -133,18 +119,14 @@ describe.skipIf(!process.env.DATABASE_URL)("inner limiter prune (test database)"
     const g = grant();
     await seedExpired("prune:stale-refused", 3);
     await seedHits("prune:fresh-refused", 1, "4 minutes");
-    // Spend the read budget so the measured call is refused.
     await seedHits(`read:${g.id}`, 2, "10 seconds");
 
     const refused = await rateLimit(sql, cfg({ readsPerMinute: 2 }), g, "read");
 
     expect(refused?.status).toBe(429);
     expect(refused?.body.reason).toBe("rate_limited");
-    // The refusal itself is the prune pass: expired rows drain even though
-    // no request was admitted.
     expect(await expiredCount()).toBe(0);
     expect(await bucketCount("prune:fresh-refused")).toBe(1);
-    // Still no charge on refusal.
     expect(await bucketCount(`read:${g.id}`)).toBe(2);
     expect(await bucketCount("service-read")).toBe(0);
   });
@@ -157,8 +139,6 @@ describe.skipIf(!process.env.DATABASE_URL)("inner limiter prune (test database)"
 
     const first = await rateLimit(sql, limited, g, "read");
     expect(first?.status).toBe(429);
-    // Exactly one capped batch: an uncapped prune would leave 0 here, a
-    // refuse-skipping prune would leave the full backlog.
     expect(await expiredCount()).toBe(5);
 
     const second = await rateLimit(sql, limited, g, "read");
@@ -208,8 +188,6 @@ describe.skipIf(!process.env.DATABASE_URL)("inner limiter prune (test database)"
           timer = setTimeout(() => resolve("timeout"), 2500);
         }),
       ]);
-      // No SKIP LOCKED on this table: lock_timeout defers the entire batch,
-      // including the two unlocked rows. Admission already committed.
       expect(settled).toBe("call");
       expect(await call).toBeNull();
       expect(await bucketCount(`read:${g.id}`)).toBe(1);
@@ -220,10 +198,8 @@ describe.skipIf(!process.env.DATABASE_URL)("inner limiter prune (test database)"
       if (timer) clearTimeout(timer);
       await holder.unsafe("ROLLBACK");
       await holder.end();
-      // Let a blocked call settle after the lock release so no work dangles.
       await call?.catch(() => null);
     }
-    // Recovery is a real later admission pass, not a test-side DELETE.
     expect(await rateLimit(sql, cfg(), g, "read")).toBeNull();
     expect(await expiredCount()).toBe(0);
     expect(await bucketCount(`read:${g.id}`)).toBe(2);
