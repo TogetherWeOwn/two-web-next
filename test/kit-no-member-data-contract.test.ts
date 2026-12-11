@@ -2891,13 +2891,13 @@ describe("Kit games browse anonymous payloads", () => {
       const execute = vi
         .fn()
         .mockResolvedValue([])
-        .mockResolvedValueOnce(rows)
-        .mockResolvedValueOnce([])
         .mockImplementationOnce(async () => {
           if (failUpcoming) throw new Error(PROBE_USERNAME);
           return [upcoming];
         })
-        .mockResolvedValueOnce([recent]);
+        .mockResolvedValueOnce([recent])
+        .mockResolvedValueOnce(rows)
+        .mockResolvedValueOnce([]);
       useEnv(filtersEnv(execute, false));
       const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
       expect(data).toMatchObject({

@@ -20,7 +20,7 @@ On December 4, 2026, `page-read` retrieved the [GG.deals home](https://gg.deals/
 | News, keyshops, gift cards and extension promotions | — | Skipped. The index is for games and official-store offers. |
 
 Ember sections wrap on narrow screens. The catalog keeps its mobile columns, empty states and IGDB credit. Empty sections are omitted.
-Discount order covers the first 100 eligible Steam offers. The landing page adds two release lookups and, when GDA is enabled, one offer lookup and one GDA batch with an 800 ms deadline. Account and affiliate flows are out of scope.
+Discount order covers the first 100 eligible Steam offers by game name, not every offer. The landing page adds two release lookups and, when GDA is enabled, one offer lookup and one GDA batch with an 800 ms deadline. Account and affiliate flows are out of scope.
 
 ## Production routing readback
 

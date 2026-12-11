@@ -70,7 +70,8 @@ async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Pro
   }
 }
 
-async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: boolean) {
+async function gamesDiscovery(deals: boolean) {
+  const db = await catalogDb(env);
   const client = deals ? gdaReadClient(env) : null;
   const releasePreview = (preset: "upcoming" | "new") =>
     readDiscoverySection(
@@ -157,19 +158,22 @@ export const load = (async ({ request, url, setHeaders }) => {
       ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
     ],
   };
-  const { games, hasNext, themes, discovery } = subscriptionUnavailable
-    ? { games: [], hasNext: false, themes: [] as string[], discovery: null }
+  // Started before the observed read so a slow Game Data API does not skew browse timings.
+  const discoveryRead =
+    !subscriptionUnavailable && filtersOn && href === "/games" && !sortParam && !pageParam
+      ? gamesDiscovery(deals).catch(() => null)
+      : null;
+  const { games, hasNext, themes } = subscriptionUnavailable
+    ? { games: [], hasNext: false, themes: [] as string[] }
     : await observeGamesBrowse(request, async () => {
         const db = await catalogDb(env);
-        const [index, themes, discovery] = await Promise.all([
+        const [index, themes] = await Promise.all([
           listGamesIndex(db, options),
           query ? listPublishedGameThemes(db) : [],
-          filtersOn && href === "/games" && !sortParam && !pageParam
-            ? gamesDiscovery(db, deals)
-            : null,
         ]);
-        return { ...index, themes, discovery };
+        return { ...index, themes };
       });
+  const discovery = await discoveryRead;
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
   if (community || services) setHeaders({ "cache-control": "no-store" });
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw

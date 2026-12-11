@@ -68,7 +68,8 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
   {#if data.collection}<p>{data.collection.description}</p>{/if}
   {#if data.discovery}
     {@const d = data.discovery}
-    <p><a href="#browse-games">Skip to catalog filters</a></p>
+    {@const shelves = d.featured || d.best.length || d.lows.length || d.upcoming.length || d.recent.length || popular.length || d.free.length}
+    {#if shelves}<p><a href="#browse-games">Skip to catalog filters</a></p>{/if}
     {@render shelf("Featured deal", d.featured ? [d.featured] : [], undefined, true)}
     {@render shelf("Current discounts", d.best)}
     {@render shelf("Recent recorded lows", d.lows)}
@@ -76,7 +77,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     {@render shelf("New releases", d.recent, "/games?preset=new")}
     {@render shelf("Popular with members", popular)}
     {@render shelf("Free offers", d.free, "/games?preset=free")}
-    <h2 id="browse-games">Browse all games</h2>
+    {#if shelves}<h2 id="browse-games">Browse all games</h2>{/if}
   {/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
