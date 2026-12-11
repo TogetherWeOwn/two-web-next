@@ -1,9 +1,3 @@
-/**
- * past-events island contract: archive testids, copy and page-turn requests.
- * Part of the island contract family; re-exported from `./contracts` so
- * existing import paths keep working.
- */
-
 export const pastEventsUrl = (page: number, q = ""): string => {
   const params = new URLSearchParams();
   if (page > 1) params.set("page", String(page));
@@ -11,8 +5,6 @@ export const pastEventsUrl = (page: number, q = ""): string => {
   const search = params.toString();
   return `/events/past${search ? `?${search}` : ""}`;
 };
-
-/* ---------------------------------------------------------------- past-events */
 
 export const PAST_EVENTS_ISLAND = "past-events";
 export const PAST_EVENTS_PAGE_SIZE = 20;
@@ -41,7 +33,6 @@ export function pastEventsState(
   if (rowCount > 0) return "populated";
   if (totalPages === 0) return q ? "search-miss" : "empty";
   if (page > totalPages) return "out-of-range";
-  // The count includes in-range rows that the read may refuse to render.
   return "unreadable";
 }
 
@@ -66,7 +57,6 @@ export function pastEventsOutOfRangeCopy(page: number, totalPages: number): stri
   return `Page ${page} is outside the archive. There ${totalPages === 1 ? "is" : "are"} ${totalPages} ${totalPages === 1 ? "page" : "pages"}.`;
 }
 
-/** Page turns read SSR HTML; the archive never fetches viewer answers. */
 export function pastEventsRequest(page: number): { method: "GET"; url: string } {
   return { method: "GET", url: pastEventsUrl(page) };
 }

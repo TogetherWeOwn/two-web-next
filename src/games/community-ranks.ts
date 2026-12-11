@@ -9,8 +9,6 @@ import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { type GameRank, readGameRanks } from "./global-ranks";
 
-// Community ranks count our own accounts, never public sources. Each rank orders
-// rounded counts, and a game below the publication floor gets no rank.
 export const COMMUNITY_RANK_SOURCES = {
   rank_community_most_wanted: {
     label: "Most wanted",
@@ -104,7 +102,6 @@ export async function handleCommunityRanksScheduled(controller: ScheduledControl
   }
 }
 
-// Callers publish these only where members can manage their opt-out.
 export function readCommunityRanks(db: Db, igdbId: number): Promise<CommunityRank[]> {
   return readGameRanks(db, igdbId, "community", COMMUNITY_RANK_SOURCES);
 }

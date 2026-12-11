@@ -51,21 +51,10 @@ export function gridTotal(cells: HeatGrid): number {
   return total;
 }
 
-// Outcomes that mean a join succeeded (added or already a member).
 export const JOIN_SUCCESS_OUTCOMES = ["added", "already_member"] as const;
 
-// Statement timeout for the public aggregate reads (fail fast, never hold the response).
 export const JOINS_GRID_STATEMENT_TIMEOUT_MS = 2000;
 
-// Joins 7x24 cells from real web data in the season window.
-// SQL-side aggregation only: one grouped count (at most 168 rows) plus one
-// event count, never per-user rows. Only `added`/`already_member` outcomes
-// count as joins; denied/error/degraded attempts never do. Attempts from
-// opted-out members never count: the left join on `profiles` drops rows
-// whose `discord_id` maps to `leaderboard_opt_out = true`, while null
-// discord_ids and absent profile rows still count. See joinsRetentionNote
-// for how the daily prune limits the history available in older windows.
-// `db = null` (DB-free render) yields an empty grid, never a 500.
 export async function loadJoinsGrid(
   db: Db | null,
   window: SeasonWindow,
@@ -88,8 +77,6 @@ export async function loadJoinsGrid(
   const dow = sql`extract(dow from ${joinAttempts.createdAt} at time zone 'UTC')::int`;
   const hr = sql`extract(hour from ${joinAttempts.createdAt} at time zone 'UTC')::int`;
   const { buckets, eventCount } = await db.transaction(async (tx) => {
-    // SET LOCAL takes a literal, not a bind param; the value is the numeric
-    // constant above, so there is no injection surface.
     await tx.execute(
       sql.raw(`SET LOCAL statement_timeout = '${JOINS_GRID_STATEMENT_TIMEOUT_MS}ms'`),
     );
@@ -151,9 +138,6 @@ export function joinsRetentionNote(window: SeasonWindow, now: Date = new Date())
   return `${policy} ${coverage} Scheduled gatherings are counted separately.`;
 }
 
-// --- WhatPulse-seeded prior (voice/games, estimates) ---
-
-// Contract seed for the rollup (by contract, not import).
 const PRIOR_SEED_BASE = 0x22857;
 
 function hashSignal(signal: string): number {
@@ -176,11 +160,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-// Deterministic WhatPulse-seeded prior for voice/games with rollup semantics
-// by contract: same 7x24 shape, same seed derivation, same weekly
-// re-weight (each weekday normalized to equal weight so no weekday dominates
-// the week). Pure function of signal; the season window does not move the
-// prior (the seeded priors keep their own re-weight schedule).
 export function priorGrid(signal: "voice" | "games"): { cells: HeatGrid; total: number } {
   const rand = mulberry32((PRIOR_SEED_BASE + hashSignal(signal)) >>> 0);
   const cells = emptyGrid();
@@ -188,12 +167,10 @@ export function priorGrid(signal: "voice" | "games"): { cells: HeatGrid; total: 
     let rowTotal = 0;
     const raw: number[] = [];
     for (let hour = 0; hour < 24; hour++) {
-      // Base activity curve: evenings busier than dawn, plus seeded jitter.
       const curve = 8 + 10 * Math.exp(-((hour - 20) ** 2) / 18) + 4 * rand();
       raw.push(curve);
       rowTotal += curve;
     }
-    // Weekly re-weight: each weekday carries 1/7 of the week (row sums to 100).
     for (let hour = 0; hour < 24; hour++) {
       cells[weekday]![hour]! = Math.max(1, Math.round((raw[hour]! / rowTotal) * 100));
     }

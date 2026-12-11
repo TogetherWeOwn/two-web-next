@@ -51,7 +51,7 @@ export class LiveGuildHub {
     const config = liveIngressConfig(env);
     if (!config) return;
     this.#guildId = config.guildId;
-    const kv = ctx.storage.kv; // Synchronous SQLite KV and the DO output gate order publication.
+    const kv = ctx.storage.kv;
     const initial = kv.get<LiveWatermarks>(WATERMARKS) ?? { applied: 0, minimum: 0 };
     if (
       !Number.isSafeInteger(initial.applied) ||
@@ -87,11 +87,9 @@ export class LiveGuildHub {
       return new Response(null, { status: 404 });
     }
     if (!this.#sequence || !this.#guildId) return new Response(null, { status: 503 });
-    // Only the Worker binding makes this request, from capped and verified bytes.
     const delta = decodeLiveDelta(await request.arrayBuffer(), this.#guildId);
     if (!delta) return new Response(null, { status: 400 });
     const outcome = await this.#sequence.ingest(delta.seq, delta, () => {
-      // A warm gap can hide a revocation even after the newest lease expires.
       if (!this.#publicUntil) return;
       this.#publicUntil = 0;
       this.#sockets.invalidate();
@@ -132,8 +130,6 @@ export class LiveGuildHub {
 
   #refreshPublic(): Promise<boolean> {
     if (!this.#sequence || !this.#publicRooms) return Promise.resolve(false);
-    // Concurrent commands share a covering observation. Each command resumes
-    // its own authorization before it can install a new socket lease.
     return (this.#publicPull ??= this.#pullPublic(this.#sequence).finally(() => {
       this.#publicPull = null;
     }));
@@ -146,7 +142,6 @@ export class LiveGuildHub {
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     const now = Date.now();
     if (now < after) return false;
-    // A reconstruction shares the same browser pull budget.
     kv.put(SOCKET_PULL_AFTER, now + SOCKET_RECOVERY_INTERVAL_MS);
     const proof = await sequence.refresh();
     if (proof?.validUntil === undefined) return false;
@@ -172,8 +167,6 @@ export class LiveGuildHub {
   }
 
   alarm(): Promise<void> {
-    // Passive sockets can outlive the most recent proof. Keep the local marker
-    // until a gap or reconstruction so a later gap still withdraws them.
     return this.#sockets.expire(this.#publicUntil);
   }
 }

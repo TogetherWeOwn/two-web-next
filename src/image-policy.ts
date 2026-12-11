@@ -71,7 +71,6 @@ export function featuredLinkRefusal(raw: string): FeaturedLinkRefusal | null {
   return null;
 }
 
-/** True for a plain, non-deceptive absolute http(s) link (any explicit port). */
 export function isSafeFeaturedLink(raw: string): boolean {
   if (featuredLinkRefusal(raw) !== null) return false;
   // Noncanonical scheme slashes ("https:///a@b", "https:a@b", "https:/a@b")
@@ -89,9 +88,6 @@ export function isSafeFeaturedLink(raw: string): boolean {
 }
 
 export function isFeaturedImageUrl(raw: string, configured?: string): boolean {
-  // URL() normalizes IP spellings, credentials and ports; reject ambiguous
-  // backslashes/control characters — and any userinfo in the authority —
-  // before parsing. No DNS or network fetch.
   if (!/^https:\/\//i.test(raw) || /[\\\u0000- \u007f]/.test(raw)) return false;
   if (hasUrlUserinfo(raw)) return false;
   try {

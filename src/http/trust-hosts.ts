@@ -9,8 +9,6 @@ export function normalizeHost(raw: string | null | undefined): string | null {
   if (match[2] !== undefined && Number(match[2]) > 65535) return null;
   if (value.startsWith("[")) {
     try {
-      // URL validates and canonicalizes IPv6; strip brackets on both sides
-      // of the comparison (URL.hostname retains them).
       return new URL(`http://${value}`).hostname.slice(1, -1);
     } catch {
       return null;
@@ -26,7 +24,6 @@ export function normalizeHost(raw: string | null | undefined): string | null {
   return hostname;
 }
 
-/** The trusted hostname for this environment; null when misconfigured. */
 export function trustedHost(appUrl: string): string | null {
   try {
     const url = new URL(appUrl);

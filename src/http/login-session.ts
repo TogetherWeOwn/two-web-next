@@ -25,13 +25,11 @@ export type LoginSessionIo = {
   appendCookie: (line: string) => void;
 };
 
-// The roster uses the same database selection as session storage.
 function rosterSqlFor(env: Env): { sql: Sql | null; close?: () => Promise<void> } {
   const injected = (env as EnvWithRoster).ROSTER_STORE;
   if (injected) return { sql: injected };
   const url = databaseUrl(env);
   if (!url) return { sql: null };
-  // upsertRosterUser sets a tighter 500 ms transaction-local bound.
   const client = postgres(url, databaseOptions);
   return {
     sql: client as unknown as Sql,
@@ -39,8 +37,6 @@ function rosterSqlFor(env: Env): { sql: Sql | null; close?: () => Promise<void> 
   };
 }
 
-/** Refresh the roster, rotate the login session and emit its cookies.
- * Resolves true when the auth-status probe cookie was emitted. */
 export async function issueLoginSession(
   { request, env, requestId, appendCookie }: LoginSessionIo,
   store: SessionStore,
@@ -58,11 +54,9 @@ export async function issueLoginSession(
         member: row.member,
       });
     } finally {
-      // Only close the dedicated client.
       await roster.close?.();
     }
   } catch (err) {
-    // Driver messages can carry DSN fragments; the class name is the whole story here.
     console.warn("roster upsert failed", {
       request_id: requestId,
       exception: (err as Error)?.constructor?.name ?? "unknown",

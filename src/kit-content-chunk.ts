@@ -14,11 +14,6 @@
 // the leaf block owns the canvas (body background, overscroll, bar tint)
 // with no external request. Every other route resolves untouched.
 export function transformContentLeafChunk(html: string): string {
-  // Strip render-blocking stylesheet links (the Tailwind/layout asset) in any
-  // attribute order or quote style. Alternate, canonical, preload-as-font,
-  // manifest and icon links carry no rel=stylesheet and survive. A second
-  // pass drops preload-as-style the same way: neither form may ship on a
-  // content leaf.
   const withoutStylesheets = html
     .replace(/<link\b[^>]*\brel\s*=\s*(["'])stylesheet\1[^>]*>\s*/gi, "")
     .replace(/<link\b[^>]*\bas\s*=\s*(["'])style\1[^>]*>\s*/gi, "");
