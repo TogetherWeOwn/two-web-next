@@ -30,8 +30,6 @@ const lead = $derived(
     ? ""
     : `${problem.endsWith(".") ? problem : `${problem}.`} Show the board without filters, or head back to the homepage.`,
 );
-// The layout's validated request id (x-request-id and the http.request line),
-// rendered on the filter refusal as ErrorShell renders it everywhere else.
 const supportReference = $derived(page.data?.requestId);
 </script>
 

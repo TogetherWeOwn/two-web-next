@@ -21,7 +21,6 @@ export const csr = false;
 // error(503) proves what Kit sends, since SvelteKit ignores the helper's
 // status:503 Error property.
 export const load: PageServerLoad = async ({ url, request, locals, setHeaders }) => {
-  // Admission stays outside the outage catch: 422 is not a database failure.
   if ([...(url.searchParams.get("q") ?? "")].length > MAX_QUERY_LENGTH) {
     setHeaders({ "cache-control": "private, no-store" });
     error(422, EVENTS_SEARCH_TOO_LONG_COPY);
@@ -39,9 +38,6 @@ export const load: PageServerLoad = async ({ url, request, locals, setHeaders })
       dbForFn: dbFor,
       listPastFn: listPast,
       request,
-      // The dispatch's served request id: the 503 page and x-request-id
-      // carry this same value, so the alert must name it too
-      // (safeRequestId inside the alert drops anything unvalidated).
       requestId: locals.requestId,
     });
     // Projected before returning: Kit serializes load data into __data.json

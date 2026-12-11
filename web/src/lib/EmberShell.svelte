@@ -20,7 +20,6 @@ let {
   accountChrome?: Snippet;
   authenticated?: boolean;
   hideAccount?: boolean;
-  /** Keep pages with an exact script contract on the fragment menu. */
   menuFallbackOnly?: boolean;
   children: Snippet;
 } = $props();

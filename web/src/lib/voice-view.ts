@@ -24,7 +24,6 @@ export function visibleCount(rooms: readonly Room[]) {
   return rooms.reduce((sum, room) => sum + room.count, 0);
 }
 
-// Keep the kit's sentence budget without truncating time, count or scope labels.
 function eventPhrase(title: string, suffix: string, other: string) {
   const limit = 119 - suffix.length - (other ? other.length + 1 : 0);
   if (limit < 2) return "See what's on next.";

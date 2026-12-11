@@ -25,8 +25,6 @@ import type { PageServerLoad } from "./$types";
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, setHeaders }) => {
-  // Layout and page loads run concurrently; wait for moderator admission
-  // before opening the database or starting the audited member read.
   await parent();
   const db = await dbFor({ env });
   const outcome = await resolveKitJoinAttemptDetail(params.id, { db, get: getJoinAttempt });

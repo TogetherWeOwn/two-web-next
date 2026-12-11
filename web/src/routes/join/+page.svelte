@@ -23,8 +23,6 @@ const {
   notice,
 } = $derived(data);
 const { HOME_JOIN_RESULT_COPY, JOIN_INTRO } = $derived(data.joinCopy);
-// The island binder is a plain script tag, not hydration: with csr=false the
-// no-JS contract (links, presence or fallback copy in the raw fetch body) holds.
 const island = '<script src="/islands/join-widget.js" defer></' + "script>";
 </script>
 

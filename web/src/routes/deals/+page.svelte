@@ -94,7 +94,6 @@ function dealsHref(store: string | null, price: Price) {
     margin: 0.5rem 0 1rem;
   }
 
-  /* Include links rendered by the deal cards, disclosure and attribution. */
   :global(.deals-page a:not(.btn)) {
     min-height: 44px;
     display: inline-flex;

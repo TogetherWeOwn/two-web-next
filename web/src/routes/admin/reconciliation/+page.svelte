@@ -1,5 +1,4 @@
 <script lang="ts">
-// Adapted from the reconciliation screens in PR #2033 by Rick7C2.
 import AdminShell from "#lib/AdminShell.svelte";
 import { resolutionLabel } from "./labels";
 import type { PageProps } from "./$types";

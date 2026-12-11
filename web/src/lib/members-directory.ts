@@ -66,7 +66,6 @@ function selectDirectory(params: URLSearchParams): DirectorySelection {
 }
 
 function searchable(text: string) {
-  // Lowercasing alone can give a query and its match different sigma forms.
   return text.normalize("NFKC").toLowerCase().replaceAll("ς", "σ");
 }
 
@@ -99,7 +98,6 @@ export function projectMembersDirectory(
   const active = visible.filter((member) => member.active);
   const term = searchable(selection.query);
   const handleTerm = term.replace(/^@/, "");
-  // Active is the default browse view, not a limit on who can be found by search.
   const browse = selection.filter === "active" && !term ? active : visible;
   const population = selection.filter === "guides" ? guides : browse;
   const results = term

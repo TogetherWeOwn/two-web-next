@@ -17,7 +17,6 @@ let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
 const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
-// Pinned to UTC so the server HTML does not depend on the host zone.
 const eventFormat = new Intl.DateTimeFormat("en", {
   weekday: "short",
   month: "short",
@@ -29,12 +28,8 @@ const eventFormat = new Intl.DateTimeFormat("en", {
   timeZoneName: "short",
 });
 const numberFormat = new Intl.NumberFormat("en");
-// IGDB's screenshot preset returns 555 × 312 for large originals. The compact
-// preset fits the original into 284 × 160 without cropping.
 const thumbnailWidth = 555;
 const thumbnailHeight = 312;
-// Match the gallery's auto-fit tracks and the shared main padding so the
-// browser can select a source before layout, including with scripting off.
 function gallerySizes(count: number) {
   const sizes: string[] = [];
   if (count >= 3) sizes.push("(40rem <= width <= 46rem) calc((100vw - 4rem) / 3)");
@@ -178,7 +173,6 @@ const hasFacts = $derived(
       {@const cover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
       {@const retinaCover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
       <picture class="game-cover">
-        <!-- Both 17vw and the 5rem minimum track must fit within 90px. The second width check compares 5rem with 90px. -->
         <source media="(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)" srcset={`${cover} 1x, ${retinaCover} 2x`} />
         <img src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
       </picture>

@@ -23,10 +23,8 @@ export function adminReadRetryHref(
       return null;
     const href = pathname + search;
     if ((search !== "" && !search.startsWith("?")) || /[\\\u0000- \u007f#]/.test(href)) return null;
-    // Preserve the encoded query (including duplicates), but never the fragment.
     return href;
   } catch {
-    // Even a malformed URL/getter must leave the error boundary recoverable.
     return null;
   }
 }
