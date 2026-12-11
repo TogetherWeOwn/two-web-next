@@ -62,7 +62,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
       })
       .returning();
     id = row!.id;
-    // Retain sub-millisecond database precision through a full-form save too.
     await fixture.client`update featured_contents
       set created_at = '2026-01-01T00:00:00.123456Z'::timestamptz where id = ${id}`;
   });
@@ -102,8 +101,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
     try {
       await fixture.db.transaction(async (tx) => {
         const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
-        // A nested store transaction is a savepoint on this real connection.
-        // Hold its successful mutation + audit uncommitted while writer 2 starts.
         await first(tx as unknown as Db);
         pending = second().then(
           (value) => ({ value }),
@@ -112,7 +109,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
         await waitForBlocked(holder!.pid);
       });
     } finally {
-      // Rollback/commit releases the lock even if the barrier assertion fails.
       await pending;
     }
     const outcome = await pending!;
@@ -239,8 +235,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
     const before = await getFeatured(fixture.db, id);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(initialUpdatedAt);
-    // Every accepted full-form save consumes its displayed version, even when
-    // its content is unchanged. A frozen clock must not revalidate an old tab.
     const first = new Date(initialUpdatedAt.getTime() + 1);
     expect(await updateFeatured(fixture.db, firstActor, id, form)).toEqual({
       ...before,
@@ -260,7 +254,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
   });
 
   it("two full-form saves from one baseline: the first wins, the second waits then is refused stale", async () => {
-    // Both tabs displayed this stored row, so both submit the same token.
     const baseline = await featuredSaveBaseline((await getFeatured(fixture.db, id))!);
     const before = await metadata();
     const loser = {
@@ -278,7 +271,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
         ),
     );
     expect(outcome).toBeInstanceOf(StaleSaveError);
-    // The refusal carries the locked, committed winner row for draft recovery.
     expect((outcome as StaleSaveError<{ title: string }>).current?.title).toBe("Winner title");
     expect(await getFeatured(fixture.db, id)).toMatchObject({
       title: "Winner title",
@@ -304,7 +296,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
     const original = (await getFeatured(fixture.db, id))!;
     const baseline = await featuredSaveBaseline(original);
     vi.useFakeTimers({ toFake: ["Date"] });
-    // A frozen clock must still never reissue the version an old tab displayed.
     vi.setSystemTime(initialUpdatedAt);
     await updateFeatured(fixture.db, firstActor, id, { ...form, title: "Changed" }, baseline);
     const changed = (await getFeatured(fixture.db, id))!;
@@ -339,7 +330,6 @@ describe.skipIf(!url)("featured write serialization (owned Postgres schema)", ()
         expect(await getFeatured(fixture.db, id)).toEqual(before);
         expect(await metadata()).toEqual(beforeMetadata);
         expect(await audits()).toHaveLength(0);
-        // The rollback also releases the lock for the next successful writer.
         await updateFeatured(fixture.db, firstActor, id, { ...form, title: "After rollback" });
         expect(await audits()).toHaveLength(1);
       } finally {

@@ -60,7 +60,6 @@ function runFixtureScript(script, databaseUrl, { timeoutMs = 8000 } = {}) {
   mkdirSync(work);
   const result = spawnSync(process.execPath, [join(repoRoot, script)], {
     env: {
-      // Scrubbed: no inherited DATABASE_URL, QA token, or PG* settings.
       PATH: process.env.PATH ?? "",
       KIT_WORKER_TEST_DATABASE_URL: databaseUrl,
       PAPERCLIP_RUN_SCRATCH_DIR: directory,
@@ -434,8 +433,6 @@ describe("fixture admission IPv6 loopback acceptance", () => {
       );
       expect(shared.length).toBeGreaterThan(0);
       for (const spec of shared) {
-        // Resolve relative to the consumer that declares it; all three must
-        // resolve to the same helper file.
         const candidates = [E2E_SCRIPT, DEV_SCRIPT, SMOKE_SCRIPT].map((script) =>
           join(repoRoot, dirname(script), spec),
         );

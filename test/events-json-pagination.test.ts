@@ -18,8 +18,6 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// All-digit keys, one per seed row (same shape as the paging pins in
-// test/events.test.ts, so no secret scanner trips).
 const key = (n: number) => String(n).padStart(26, "0");
 
 type JsonRow = { event_key: string; going_count: number };
@@ -93,8 +91,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events.json page clamp (agent-testdb
     return (await res.json()) as Collection;
   };
 
-  // Seven published rows over consecutive days: per_page=3 gives three pages
-  // (3/3/1), earliest-first, so the last page holds exactly key(7).
   const seedSeven = () =>
     db.insert(events).values(
       Array.from({ length: 7 }, (_, i) => ({

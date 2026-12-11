@@ -23,7 +23,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Only transport and pool construction are substituted.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -199,8 +198,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ data: { title: "Renamed night" } });
 
-      // The edit commits the title and marks the revision dirty; it never writes
-      // the mirror's own columns, so the consumer is the only thing that clears it.
       const afterEdit = await mirrorState();
       expect(afterEdit.event).toEqual({
         ...before.event,
@@ -264,7 +261,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ];
       expect(Object.keys(edit).sort()).toEqual(Object.keys(publish).sort());
       expect(Object.keys(cancel).sort()).toEqual(Object.keys(publish).sort());
-      // One build-time key per mutation: an edit is never folded into a neighbour.
       expect(new Set(carriers.map((m) => m.idempotencyKey)).size).toBe(3);
       expect(bot.upsertEvent.mock.calls.map(([payload]) => payload)).toEqual([
         expect.objectContaining({ eventKey, name: "Game night" }),

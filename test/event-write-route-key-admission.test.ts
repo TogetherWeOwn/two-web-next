@@ -3,20 +3,6 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /events/:key/rsvp-pause
 // route-inventory: POST /events/:key/rsvp-reopen
-// JSON sibling of the admin event route-key admission: PATCH /events/:key and
-// the publish/cancel/rsvp-pause/rsvp-reopen transitions pass the decoded :key
-// to the same store writers the HTML admin routes use, so they refuse
-// malformed keys with the same eventKeyAllowed contract and the same 404
-// not_found the other JSON event routes answer. The check sits after the
-// moderator gate (guests still 401, non-moderators still 403) and before the
-// first store call — and before body parsing on PATCH, so a malformed key
-// with a malformed body still 404s instead of 422ing.
-//
-// Hermetic: the store writers, the public read-back and the write-back
-// dispatch are test doubles, the session reader is injected, and ADMIN_DB is
-// a proxy that throws if any SQL runs (same shape as
-// test/event-write-malformed-form-body.test.ts). A refused key that reached
-// the store would 500 instead of 404, and the writer spies would fire.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -44,8 +30,6 @@ vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
 
 const APP_URL = "https://next.example.test";
 const VALID_ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-// ULID-length keys with a non-Crockford final char, built without retaining
-// the high-entropy literal (a committed literal tripped the secrets scanner).
 const nonCrockford = (tail: string) => VALID_ULID.slice(0, 25) + tail;
 
 const row = {

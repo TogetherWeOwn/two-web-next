@@ -57,7 +57,6 @@ const row = {
   location: "Voice",
   timezone: "Europe/London",
   capacity: 8,
-  // Winter in London: wall time equals UTC, so merged PATCH defaults are exact.
   startsAt: new Date("2030-01-01T18:00:00Z"),
   endsAt: new Date("2030-01-01T19:00:00Z"),
   discordEventId: "123456789012345678",
@@ -112,10 +111,6 @@ registerEventRoutes(
   async () => moderator,
 );
 
-// Test-only harness, not a production route: parses with the permissive
-// empty-default (no `onMalformedForm: "throw"`) and writes whatever comes
-// out. A malformed form must arrive here as `{}` and be written + dispatched;
-// the production routes must never let that happen.
 const permissive = new Hono<{ Bindings: EnvWithAdminDb }>();
 permissive.patch("/control/:key", async (c) => {
   const patch = await parseBody(c);
@@ -143,8 +138,6 @@ beforeEach(() => {
     row: saved(input),
     writeBack: null,
   }));
-  // PATCH merges through the real pure seam against the fixture row (no SQL),
-  // so admission pins keep exercising production validation.
   vi.mocked(patchEvent).mockImplementation(async (_db, _actor, _key, patch) => {
     const updated = saved(mergePatchInput(row, patch));
     vi.mocked(getPublicEvent).mockResolvedValue({ ...updated, goingCount: 0, goingOccupancy: 0 });
@@ -167,7 +160,6 @@ async function write(method: Method, body: BodyInit, contentType?: string): Prom
   );
 }
 
-/** A request whose bytes carry no Content-Type header at all. */
 async function writeWithoutContentType(method: Method, bodyText: string): Promise<Response> {
   const req = new Request(new URL(pathFor(method), APP_URL), {
     method,
@@ -187,16 +179,10 @@ function expectNoMutationOrDispatch() {
 
 async function expectExact422(res: Response, message: string) {
   expect(res.status).toBe(422);
-  // Exact envelope: the bare mount has no requestLog context, so no
-  // request_id key is carried (additive-correlation rule).
   expect(await res.json()).toEqual({ error: "invalid", fields: { body: message } });
   expectNoMutationOrDispatch();
 }
 
-// Every shape that is not a JSON object: malformed bytes, empty bytes, and
-// each JSON scalar/array spelling. Mirrors the DB-level invalidBodies in
-// test/event-patch-admission.test.ts so the hermetic pins cannot drift
-// from the suite that proves no row, audit, or sync write happened.
 const nonObjectJson = [
   ["malformed JSON", '{"title":'],
   ["empty JSON", ""],
@@ -278,10 +264,6 @@ describe("controls", () => {
   });
 
   it("negative control: the same malformed bytes through the empty-default parser become an empty write", async () => {
-    // Without `onMalformedForm: "throw"` the malformed multipart body parses
-    // to `{}`, the empty PATCH merges cleanly against the stored row, and the
-    // nothing-changed edit is written and dispatched — the exact failure the
-    // production 422 pins above exist to prevent.
     const res = await permissive.request(
       `/control/${KEY}`,
       {

@@ -1,11 +1,3 @@
-// Builder-owned: the published featured read's deadline rejects to
-// cachedFeatured, which logs the one home-pattern warn and serves [].
-//
-// The legacy visible path keeps its swallowing deadline (never throws); only
-// the published base (homepage guest cache) propagates, so a transport stall
-// warns exactly like a read throw: bounded `ReadFailure`, validated request
-// id, never driver text. Mutation check: flipping the deadline back to
-// `resolve([])` re-silences the stall and this test fails on the missing warn.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -13,7 +5,6 @@ import { FEATURED_READ_DEADLINE_MS } from "../src/featured";
 import { __resetHomeGuestCacheForTests, cachedFeatured } from "../src/home-cache";
 
 const NOW = new Date("2030-07-04T18:00:00Z");
-// Allowlisted synthetic ULID (see .gitleaks.toml).
 const RID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 const baseEnv: Env = {
