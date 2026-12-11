@@ -82,7 +82,6 @@ function profileOf(name) {
   return PROFILES[name];
 }
 
-// Every regular file under the asset directory, sorted; links fail closed.
 function assetFiles(root, directory, prefix = "") {
   if (!prefix) {
     let parent = root;
@@ -217,7 +216,6 @@ export function createInventory(root, directory, context, profileName = "hono") 
       ...(project ? { projectLockfile: file(root, at("package-lock.json")) } : {}),
     },
     metafile: { ...metaFile, path: "bundle-meta.json" },
-    // v1 permits one runtime JS module; maps are archived evidence, not runtime.
     bundle: {
       algorithm: "sha256",
       sha256: outputs.find((item) => item.path === entry).sha256,
@@ -246,8 +244,6 @@ export function verifyInventory(root, directory, expected, profileName = "hono")
   return { inventory: actual, inventorySha256: sha256(raw) };
 }
 
-// Only call after verifying the artifact and its expected identity. Presence is
-// conservative: even entirely tree-shaken metafile inputs count as present.
 export function packageFinding(inventory, name) {
   assert.equal(inventory.schema, SCHEMA);
   if (inventory.packages.some((pkg) => pkg.name === name)) return "present";
@@ -262,7 +258,6 @@ export function readWranglerOutput(path) {
     const stat = fstatSync(fd);
     assert.ok(stat.isFile(), "Wrangler output must be a regular file");
     assert.ok(stat.size <= maxWranglerOutputBytes, "Wrangler output too large");
-    // Read one extra byte to detect growth after fstat without buffering the whole file.
     const buffer = Buffer.alloc(maxWranglerOutputBytes + 1);
     let length = 0;
     while (length < buffer.length) {
