@@ -277,7 +277,7 @@ DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next \
   npm test -- test/import-verify.test.ts
 
 # Full repo check without an inherited DB URL (live suites skip explicitly).
-env -u DATABASE_URL npm run check
+env -u DATABASE_URL make check
 ```
 
 The focused fixture owns randomly named legacy/Next schemas, loads synthetic
