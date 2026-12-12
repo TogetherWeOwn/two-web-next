@@ -127,8 +127,6 @@ describe("builder: the fallback render keeps moderators in admin chrome", () => 
   }
 
   async function initBoundaryRender(): Promise<void> {
-    // Render the LIST-covering boundary: under the [id]-only move mutant this
-    // lookup finds nothing and every render test below fails with it.
     const { path } = requireListErrorBoundary();
     const worktree = `${root}/`;
     const scratch = mkdtempSync(join(tmpdir(), "kit-join-attempt-error-chrome-"));

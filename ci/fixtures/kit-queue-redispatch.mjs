@@ -351,7 +351,6 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       for (const id of deadJobs) {
         await sql`delete from queue_failed_jobs where job_id = ${id}`;
       }
-      // The append-only receipts leave with the job's disposable database.
       await sql`delete from web_sessions where user_id in (${operatorId}, ${moderatorId}, ${memberId})`;
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     } finally {

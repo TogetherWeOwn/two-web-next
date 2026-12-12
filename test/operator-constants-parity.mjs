@@ -53,7 +53,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CANONICAL_FILE = "ci/operator-constants.mjs";
 const CANONICAL_SPEC = "../ci/operator-constants.mjs";
 
-// Byte-identical pins of the production literals. The build changes no value.
 const PIN_STAGING_ORIGIN = "https://next.togetherweown.com";
 const PIN_APEX_ORIGIN = "https://togetherweown.com";
 const PIN_WWW_ORIGIN = "https://www.togetherweown.com";
@@ -308,8 +307,6 @@ test("shadow-compare carries no origin literal of its own", () => {
 
 test("kit-parity runtime carries no staging host literal of its own", () => {
   const source = read("ci/kit-parity-gates.mjs");
-  // The runtime section ends where the unit-mode fixtures begin; fixture HTML
-  // keeps byte-equal literals on purpose.
   const fixturesAt = source.indexOf("function goodFixture()");
   assert.ok(
     fixturesAt > 0,
@@ -512,22 +509,6 @@ test("src/qa.ts QA identities track the canonical snowflakes", async () => {
   );
 });
 
-test("staging census QA target tracks the canonical member snowflake", async () => {
-  const constants = await canonical();
-  const workflow = read(".github/workflows/staging-census.yml");
-  const hits = [...workflow.matchAll(/user_id\s*=\s*'([^']+)'/g)].map((match) => match[1]);
-  assert.ok(hits.length >= 1, "staging census must still target a QA user id");
-  for (const hit of hits) {
-    assert.equal(
-      hit,
-      constants.QA_MEMBER_DISCORD_ID,
-      `staging census user id ${hit} drifted from ${CANONICAL_FILE} (member snowflake)`,
-    );
-  }
-});
-
-// Per-site exact QA identity: each site names the canonical export it must
-// track, so a member/moderator swap at any one site fails.
 const E2E_QA_FIXTURES = [
   ["e2e/staging/fixtures.ts", "QA_MEMBER_DISCORD_ID"],
   ["e2e/profile.spec.ts", "QA_MEMBER_DISCORD_ID"],
@@ -602,7 +583,6 @@ const SMOKE_FIXTURES_IMPORTING_PROBE_KEY = [
   "test/smoke.test.mjs",
   "test/smoke-public-api-acceptance.test.mjs",
   "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
-  "test/promotion-smoke-identity-acceptance.test.mjs",
   "ci/gradual-promote-gate-acceptance.test.mjs",
 ];
 
@@ -623,8 +603,6 @@ for (const rel of SMOKE_FIXTURES_IMPORTING_PROBE_KEY) {
 }
 
 test("gradual-promote proof fixture keeps its pinned probe route byte-equal to SMOKE_PROBE_KEY", async () => {
-  // The fixture is a standalone Worker ("no imports"), so it cannot import the
-  // key; this pin is the single-source check instead.
   const { SMOKE_PROBE_KEY } = await import("../bin/smoke.mjs");
   const source = read("ci/gradual-promote-proof/fixture.mjs");
   const routes = source.match(/"\/api\/public\/events\/[^"]*"/g) ?? [];

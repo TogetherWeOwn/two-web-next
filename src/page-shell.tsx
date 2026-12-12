@@ -21,8 +21,7 @@ export const Layout: FC<
     shareTitle?: string;
     shareDescription?: string | null;
     robots?: string;
-    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule";
-    /** Rooted path of the curated Markdown alternate (A2), e.g. `/about.md`. */
+    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | "recovery";
     markdownAlternate?: string;
     head?: Child;
     /**
@@ -50,12 +49,6 @@ export const Layout: FC<
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {theme && theme !== "content" ? (
-          // First network hint: the Mona Sans LCP text must be discovered
-          // with the first document chunk, not after the ~19 KB inlined style
-          // block below. Late discovery left the simulated font completion at
-          // the paint boundary and flipped `/` mobile LCP between FCP and
-          // FCP + ~450 ms across staging runs. Mona Sans is the only
-          // preloaded family (kit §2); serif and mono are display-optional.
           <link
             rel="preload"
             href="/fonts/mona-sans-latin-wght.woff2"
@@ -167,8 +160,6 @@ const signInUrl = (returnTo: string | null) =>
 // guests and non-members cannot open the board, so they are not offered it.
 export const SiteHeader: FC<
   PropsWithChildren<{
-    // HeaderSession is type-only: the header reads .member and .username,
-    // both present, so narrow crossings render identically to full sessions.
     session?: Session | HeaderSession | null;
     active?: "home" | "events" | "event" | "leaderboard";
     loginReturnTo?: string | null;
@@ -262,7 +253,7 @@ export const RecoveryShell: FC<
     supportingContent?: PropsWithChildren["children"];
   }>
 > = ({ title, headingId, code, robots, headerCta, supportingContent, children }) => (
-  <Layout title={`${title} — Together We Own`} robots={robots} theme="home">
+  <Layout title={`${title} — Together We Own`} robots={robots} theme="recovery">
     <SiteHeader cta={headerCta} />
     <main id="main" tabindex={-1}>
       <section class="hero recovery-hero" aria-labelledby={headingId}>
@@ -301,8 +292,6 @@ export type Notice =
   | "signin_unavailable"
   | null;
 
-// Notice sentences live in ./home-copy (shared with the Kit home route);
-// this re-export keeps every existing importer untouched.
 export const NOTICES: Record<Exclude<Notice, null>, string> = HOME_NOTICES;
 
 // One-shot join confirmation (legacy join_result flash → data-testid="join-result",
@@ -329,9 +318,6 @@ export const JoinResultBanner: FC<{ result: JoinResult }> = ({ result }) => (
 // directly so the re-export list stays exactly the previous export list.
 export const JOIN_HREF = "/join";
 
-// The .md alternate sits next to the leaf path by construction (A2: one media
-// type per route, so the alternate is the same path plus `.md`). Derived here
-// so the four leaf screens cannot ship a mismatched pair.
 const leafMarkdownAlternate = (canonical: string): string | undefined => {
   try {
     return `${new URL(canonical).pathname}.md`;

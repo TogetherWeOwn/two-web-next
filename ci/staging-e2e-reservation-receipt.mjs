@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { parseWindowStartIso } from "../.github/actions/gradual-promote/gradual-promote.mjs";
+import { parseWindowStartIso } from "./gradual-promote/gradual-promote.mjs";
 
 const REFUSED = "Staging E2E reservation binding refused";
 
@@ -27,7 +27,6 @@ export function bindStagingE2eReservation(receipt, evidence) {
     if (Object.hasOwn(receipt, "reservation")) throw new Error(REFUSED);
     if (startRead === null && completionRead === null) return receipt;
 
-    // Validate and bind one plain-data copy of each input so later reads cannot diverge.
     const snapshot = ({ record, verifiedOwnerId }) => structuredClone({ record, verifiedOwnerId });
     const before = snapshot(startRead);
     const after = snapshot(completionRead);
@@ -45,8 +44,6 @@ export function bindStagingE2eReservation(receipt, evidence) {
         e2eSha: receipt.sha,
       }) === true;
 
-    // Ordinary admission reopens at expiry. Reserved evidence needs an active
-    // lease through completion and the same canonical lease at both reads.
     if (
       startedAtMs >= completedAtMs ||
       reservation.sha !== receipt.sha ||

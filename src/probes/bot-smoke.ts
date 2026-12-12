@@ -42,11 +42,6 @@ export type SmokeArgs =
   // receiver, TOG-12973): skip role.assign and event.upsert, which they refuse.
   | { announcementOnly: true; channelKey: string; runId?: string };
 
-/**
- * Stable machine IDs for the smoke checks, shared by the plan the CLI prints
- * and the report the run produces. Labels are human text and may be reworded;
- * IDs are the contract agent callers match on.
- */
 export const SMOKE_CHECK_IDS = {
   roleAssign: "role-assign-ok",
   announcementPost: "announcement-post-ok",
@@ -62,11 +57,6 @@ export type SmokePlanCheck = { id: string; label: string };
 
 export type SmokeReport = { checks: SmokeCheck[]; failures: string[]; ok: boolean };
 
-/**
- * Resolve the staging bot base URL, refusing production. Throws
- * BotTerminalError (exit 2: misconfigured) on a missing/malformed URL or when
- * it targets the production host named by `productionUrl`.
- */
 export function stagingEndpoint(rawUrl: string | undefined, productionUrl?: string): string {
   if (!rawUrl || rawUrl.trim() === "") {
     throw new BotTerminalError(
@@ -96,7 +86,6 @@ export function stagingEndpoint(rawUrl: string | undefined, productionUrl?: stri
   };
   const target = parse(rawUrl, "BOT_ENDPOINT_URL");
   const production = parse(productionUrl, "BOT_PRODUCTION_URL");
-  // DNS names are case-insensitive, and a trailing root dot names the same host.
   const hostname = (url: URL) => url.hostname.toLowerCase().replace(/\.$/, "");
   if (hostname(target) === hostname(production)) {
     throw new BotTerminalError(
@@ -138,15 +127,7 @@ type PreparedSmokeRun = {
   } | null;
 };
 
-/**
- * Prepare and validate the entire chosen run before its first effect. Both
- * the plan and the run go through here, so a plan the CLI prints is a run the
- * apply would attempt. Throws BotTerminalError on an invalid input.
- */
 function prepareSmokeRun(args: SmokeArgs, now: () => Date): PreparedSmokeRun {
-  // A named run replays byte-identical payloads: the stamp derives from the
-  // identity instead of the wall clock, so two applies a minute apart sign
-  // the same bytes under the same carriers. Unnamed runs keep the wall clock.
   const runId = args.runId;
   const at = runId === undefined ? now() : derivePayloadAt(runId);
   const announcement = {
@@ -172,11 +153,6 @@ function prepareSmokeRun(args: SmokeArgs, now: () => Date): PreparedSmokeRun {
   return { announcement, roleAssignment, event };
 }
 
-/**
- * The checks an apply of these args would run, with the same stable IDs the
- * report carries. No client calls, no clock reads beyond validation. Throws
- * BotTerminalError on an invalid input, like the run itself.
- */
 export function planBotSmoke(
   args: SmokeArgs,
   now: () => Date = () => new Date(),
@@ -238,10 +214,8 @@ export async function runBotSmoke(
   };
 
   if (args.runId !== undefined) validateRunId(args.runId);
-  // Reuse these payloads below so a late invalid key cannot leave a partial run.
   const { announcement, roleAssignment, event } = prepareSmokeRun(args, now);
 
-  // role.assign — natural idempotency, no key.
   if (roleAssignment !== null) {
     const role = await attempt(() => client.assignRole(roleAssignment));
     if (!role.ok) {
@@ -317,7 +291,6 @@ export async function runBotSmoke(
 
   if (event === null) return { checks, failures, ok: failures.length === 0 };
 
-  // event.upsert — fresh event key per run by default, so a run creates rather than updates.
   const idempotencyKey =
     args.runId === undefined ? crypto.randomUUID() : deriveUuid(args.runId, "smoke:event");
   const result = await attempt(() => client.upsertEvent(event, idempotencyKey));

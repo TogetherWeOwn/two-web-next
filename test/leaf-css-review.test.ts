@@ -261,7 +261,6 @@ exec "$REAL_GIT" "$@"
     const { dir, base, commit, run } = fixture();
     writeFileSync(join(dir, "public/theme.css"), ".hero { display: flex; }");
     const head = commit();
-    // Dirty worktree bytes must not masquerade as reviewed head bytes.
     writeFileSync(join(dir, "public/theme.css"), "uncommitted");
     const result = run(head);
     expect(result.status, result.stderr).toBe(0);
@@ -337,7 +336,6 @@ exec "$REAL_GIT" "$@"
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 0; } }");
     const head = commit();
-    // Dirty worktree bytes must not masquerade as reviewed head bytes.
     writeFileSync(join(dir, "assets/leaf-only.css"), "uncommitted");
     const result = run(head);
     expect(result.status, result.stdout + result.stderr).toBe(0);
@@ -357,7 +355,6 @@ exec "$REAL_GIT" "$@"
       ":root { --accent: lime; }",
       ".hero { display: grid; }",
     ];
-    // Pin the seam bytes' effect on the evidence, so an empty/wrong copy fails.
     expect(report.base).toMatchObject({ sha: base, sha256: hash(rules) });
     expect(report.head).toMatchObject({
       sha: head,
@@ -376,8 +373,6 @@ exec "$REAL_GIT" "$@"
       ),
     );
     mkdirSync(join(dir, "assets"));
-    // Both revisions carry the seam with different bytes: a HEAD read would
-    // snapshot base with head's bytes, and a working-tree read with uncommitted bytes.
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 1px; } }");
     const seamBase = commit();
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 0; } }");
@@ -402,18 +397,5 @@ exec "$REAL_GIT" "$@"
       sha: head,
       sha256: hash([...rules, "@media print { .leaf { margin: 0; } }"]),
     });
-  });
-
-  it("compares the merge queue's base and head revisions on merge_group runs", () => {
-    // merge_group payloads carry no pull_request SHAs and no `before`, so a
-    // chain without merge_group refs resolves both args to github.sha and the
-    // CLI reports changed:false for every queued change.
-    const workflow = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
-    const stepStart = workflow.indexOf("Generated leaf-CSS and CSP hash review delta");
-    expect(stepStart).toBeGreaterThan(-1);
-    const stepEnd = workflow.indexOf("- name:", stepStart + 1);
-    const step = workflow.slice(stepStart, stepEnd === -1 ? undefined : stepEnd);
-    expect(step).toContain("github.event.merge_group.base_sha");
-    expect(step).toContain("github.event.merge_group.head_sha");
   });
 });

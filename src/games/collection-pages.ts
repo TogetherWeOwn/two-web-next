@@ -1,9 +1,8 @@
 import type { Env } from "../env";
 import { GAMES_PRESETS, type GamesPreset } from "./browse-filters";
 
-type CollectionPreset = Exclude<GamesPreset, "popular">;
+type CollectionPreset = Exclude<GamesPreset, "popular" | "preorders">;
 
-/** Search landing copy for each browse preset; `popular` is the plain `/games` page. */
 export const GAMES_COLLECTION_PAGES = {
   new: {
     title: "New game releases",
@@ -45,7 +44,6 @@ type CollectionFlags = Pick<
   | "DEALS_HUB_ENABLED"
 >;
 
-/** Collection landing pages are live only while every browse flag is on. */
 export function gamesCollectionsOn(env: CollectionFlags): boolean {
   return [
     env.IGDB_GAMES_ENABLED,
@@ -55,7 +53,6 @@ export function gamesCollectionsOn(env: CollectionFlags): boolean {
   ].every((flag) => flag === "true");
 }
 
-/** Presets whose first page is indexable, or none while any browse flag is off. */
 export function indexedGamesCollections(env: CollectionFlags): CollectionPreset[] {
   if (!gamesCollectionsOn(env)) return [];
   const deals = env.DEALS_HUB_ENABLED === "true";
@@ -64,7 +61,6 @@ export function indexedGamesCollections(env: CollectionFlags): CollectionPreset[
   );
 }
 
-/** IGDB genre names, stored verbatim in `games.genres`, mapped to their landing page titles. */
 export const GAMES_GENRE_PAGES: Record<string, string> = {
   Adventure: "Adventure games",
   Arcade: "Arcade games",
@@ -91,14 +87,8 @@ export const GAMES_GENRE_PAGES: Record<string, string> = {
   "Visual Novel": "Visual novels",
 };
 
-/** The one canonical path of a genre's landing page. */
 export const gamesGenreHref = (genre: string) => `/games?${new URLSearchParams({ genre })}`;
 
-/**
- * A game page's shown genres, each with its landing page link while collection pages are on,
- * or null while they are off. Only genres in the game's catalog row link: the landing page
- * filters catalog rows, so a genre only the Game Data API supplies could lead to an empty page.
- */
 export function gameGenreLinks(
   env: CollectionFlags,
   shown: readonly string[],
@@ -122,11 +112,6 @@ function genrePage(genre: string) {
   };
 }
 
-/**
- * Landing copy when the raw query is exactly one indexed collection in its canonical
- * encoding (`?preset=<preset>` or `?genre=<IGDB genre>`), else null. Any other parameter,
- * including `page=1` or a tracking parameter, keeps the page generic.
- */
 export function gamesCollectionFor(env: CollectionFlags, search: string) {
   if (!gamesCollectionsOn(env)) return null;
   const params = [...new URLSearchParams(search)];

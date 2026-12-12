@@ -1,7 +1,3 @@
-// Profile stats must read the bot-owned `web_v1` views through the bot
-// database (BOT_DATABASE_URL then BOT_DB), never the web database — the same
-// source rule as homepage counts. The web DB holds no `web_v1` views, so a
-// web-DB read fails and the stats block stays hidden in production.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
@@ -40,8 +36,6 @@ const milestoneRows = [
 ];
 
 vi.mock("drizzle-orm/postgres-js", async (importOriginal) => {
-  // Keep the real exports (PostgresJsDatabase, etc.): src/db/member-reads.ts
-  // needs them to classify the injected client. Only the client factory is doubled.
   const real = await importOriginal<typeof import("drizzle-orm/postgres-js")>();
   return {
     ...real,

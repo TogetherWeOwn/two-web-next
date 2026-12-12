@@ -71,7 +71,6 @@ import {
 } from "../src/events/rsvp";
 import type { QueueMessage } from "../src/jobs/types";
 
-// RSVP route tests isolate dispatch; other suites prove the real producer.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -93,7 +92,6 @@ import {
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
-// Well-formed key no seeded event ever uses.
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 async function cookieFor(store: SessionStore, userId: string): Promise<string> {
@@ -127,9 +125,6 @@ describe("rsvp lock-busy test containment", () => {
   });
 
   it("pins the member-lock timeout magnitude the busy proofs rely on", () => {
-    // Mirrors test/performance-budgets-snapshot.test.ts: the busy cases'
-    // database-side self-release (7s) only discriminates a 5s wait from a
-    // 20s one while this stays 5000.
     expect(RSVP_LOCK_TIMEOUT_MS).toBe(5000);
   });
 });
@@ -157,9 +152,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
   } as unknown as Env;
 
   beforeAll(async () => {
-    // Pool width: the measured transaction, the assertion queries and the
-    // pg_stat_activity observer each need their own connection while a
-    // separate holder pool keeps the advisory lock.
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
     client = fixture.client;
@@ -223,8 +215,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     return { id: row!.id, key };
   }
 
-  // Hold `rsvp-write:<userId>` on a second connection until the returned
-  // release runs. Resolves only once the lock is actually held.
   async function holdMemberLock(userId: string) {
     const url = testDatabaseUrl(raw!);
     const holder = postgres(url.href, {
@@ -246,16 +236,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     };
   }
 
-  // Hold `rsvp-write:<userId>` on a database-side self-release schedule.
-  // The await resolves only once the lock is actually held; the returned
-  // `done` promise resolves once the holder has slept `delaySecs` on the
-  // database clock (inside its open transaction, so the lock stays held
-  // throughout) and rolled back. The handle is a plain object (not a nested
-  // promise) because await flattens Promise<Promise<T>> and would wait out
-  // the whole self-release instead of just the handshake. A measured wait
-  // honoring the 5s lock_timeout answers limited before that release; a wait
-  // ignoring it is still blocked at release time, sees the lock free, and is
-  // judged normally instead.
   async function holdMemberLockDbDelayed(
     userId: string,
     delaySecs: number,
@@ -277,9 +257,7 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
       } finally {
         try {
           await holder.unsafe("ROLLBACK");
-        } catch {
-          // Already closed; the lock is gone either way.
-        }
+        } catch {}
         await holder.end({ timeout: 1 }).catch(() => {});
       }
     })();
@@ -364,9 +342,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     let pending: Promise<RsvpWriteResult> | undefined;
     try {
       pending = writeRsvp(db, ev.key, user, "going");
-      // Explicit coordination: wait until a backend is actually queued on an
-      // advisory lock before releasing, so this control proves the queued
-      // path (wait, then judge normally) rather than a race past the holder.
       await expect
         .poll(
           async () => {
@@ -382,8 +357,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     } finally {
       await release();
     }
-    // Direct await: the queued wait resolves once the holder releases, then
-    // the write is judged normally. No JavaScript timer bounds this path.
     const result = await pending!;
     expect(result).toEqual({
       ok: true,
@@ -403,30 +376,16 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     let pending: Promise<RsvpWriteResult> | undefined;
     try {
       pending = writeRsvp(db, ev.key, user, "going");
-      // Direct await: the 5s database lock_timeout settles this before the
-      // holder's 7s database-side self-release. Arrival of the limited
-      // verdict before that release IS the magnitude proof: a wait ignoring
-      // the 5s bound would still be blocked at 7s and be judged normally.
       const busy = await pending;
 
-      // Every assertion below runs before the self-release resolves.
-      // The existing limited verdict: never an admission, never a thrown
-      // lock error.
       expect(busy).toEqual({ ok: false, reason: "limited", retryAfter: 1 });
-      // The busy pass is free and writes nothing.
       expect(await hits(user)).toBe(0);
       expect(await rowsFor(ev.id, user)).toHaveLength(0);
     } finally {
-      // Wait out the holder's database-side schedule so no work dangles
-      // into the next test (on the unbounded path it now completes and
-      // writes; beforeEach clears it).
       await holderDone;
       await pending?.catch(() => null);
     }
 
-    // After release, normal admission resumes. Discard any row/hit a
-    // still-blocked call landed once released (the unbounded path); the
-    // assertions below measure only post-busy behaviour once fixed.
     await client`delete from web_throttle_hits where bucket = ${`rsvp-write:${user}`}`;
     await db.delete(rsvps).where(eq(rsvps.eventId, ev.id));
     expect((await writeRsvp(db, ev.key, user, "going")).ok).toBe(true);
@@ -443,13 +402,9 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     let pending: ReturnType<typeof withdrawRsvp> | undefined;
     try {
       pending = withdrawRsvp(db, ev.key, user);
-      // Limited before the holder's 7s self-release proves the 5s bound;
-      // an over-long wait would be judged normally instead (see above).
       const busy = await pending;
 
-      // Every assertion below runs before the self-release resolves.
       expect(busy).toEqual({ limited: true, retryAfter: 1 });
-      // The busy pass is free and deletes nothing: the row survives.
       expect(await hits(user)).toBe(0);
       expect(await rowsFor(ev.id, user)).toHaveLength(1);
     } finally {
@@ -457,8 +412,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
       await pending?.catch(() => null);
     }
 
-    // After release, a withdraw still works. Re-seed the row first in case a
-    // still-blocked call deleted it once released (the unbounded path).
     await client`delete from web_throttle_hits where bucket = ${`rsvp-write:${user}`}`;
     if ((await rowsFor(ev.id, user)).length === 0) {
       expect((await writeRsvp(db, ev.key, user, "going")).ok).toBe(true);
@@ -475,7 +428,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
   it("a busy write spends no budget: the full budget is still there after release", async () => {
     const ev = await seed();
     const user = "busy-budget";
-    // Fill all but one slot of the shared budget.
     await client`insert into web_throttle_hits (bucket, at)
       select ${`rsvp-write:${user}`}, clock_timestamp()
       from generate_series(1, ${RSVP_RATE_LIMIT.maxAttempts - 1})`;
@@ -484,8 +436,6 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     let pending: Promise<RsvpWriteResult> | undefined;
     try {
       pending = writeRsvp(db, ev.key, user, "going");
-      // Limited before the holder's 7s self-release proves the 5s bound;
-      // an over-long wait would be judged normally instead (see above).
       const busy = await pending;
       expect(busy).toEqual({ ok: false, reason: "limited", retryAfter: 1 });
       expect(await hits(user)).toBe(RSVP_RATE_LIMIT.maxAttempts - 1);
@@ -495,14 +445,11 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
       await pending?.catch(() => null);
     }
 
-    // Discard any hit/row a still-blocked call landed once released (the
-    // unbounded path), back to the seeded all-but-one state.
     await db.delete(rsvps).where(eq(rsvps.eventId, ev.id));
     await client`delete from web_throttle_hits where bucket = ${`rsvp-write:${user}`}`;
     await client`insert into web_throttle_hits (bucket, at)
       select ${`rsvp-write:${user}`}, clock_timestamp()
       from generate_series(1, ${RSVP_RATE_LIMIT.maxAttempts - 1})`;
-    // The one remaining slot admits exactly one write; the next refuses.
     expect((await writeRsvp(db, ev.key, user, "going")).ok).toBe(true);
     const refused = await writeRsvp(db, ev.key, user, "maybe");
     expect(refused.ok).toBe(false);
@@ -517,11 +464,8 @@ describe.skipIf(!raw)("rsvp advisory-lock waits are busy-bounded (test database)
     let pending: Promise<Response> | undefined;
     try {
       pending = put(ev.key, user, "going");
-      // 429 before the holder's 7s self-release proves the 5s bound; an
-      // over-long wait would be judged normally instead (see above).
       const response = await pending;
 
-      // Every assertion below runs before the self-release resolves.
       expect(response.status).toBe(429);
       expect(response.headers.get("retry-after")).toBe("1");
       expect(await hits(user)).toBe(0);

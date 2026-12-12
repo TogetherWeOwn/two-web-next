@@ -36,7 +36,6 @@ export const kitCalendarCss: Plugin = {
   },
 };
 
-// Bundle the actual Kit SSR adapter once per test worker.
 export function renderKitEvents(...args: Parameters<KitRender>): ReturnType<KitRender> {
   loaded ??= (async () => {
     const { compile } = webRequire("svelte/compiler");
@@ -90,14 +89,13 @@ export function gameRow(id: number, game: string, past = false, month?: string) 
   };
 }
 
-// SQL is the only data boundary replaced. Resolver, predicates, paging, model,
-// both route adapters and the shared renderer are real. No external connection.
 export function gameRecoveryFixture(
   options: {
     empty?: boolean;
     failed?: boolean;
     upcomingRows?: ReturnType<typeof gameRow>[];
     pastRows?: ReturnType<typeof gameRow>[];
+    catalogSlugsFor?: (name: string) => string[];
   } = {},
 ) {
   let failed = options.failed ?? false;
@@ -121,6 +119,9 @@ export function gameRecoveryFixture(
   };
   const db = drizzle(async (sql, params) => {
     queries.push({ sql, params: [...params] });
+    if (sql.includes('from "games"') && options.catalogSlugsFor) {
+      return { rows: options.catalogSlugsFor(String(params[0])).map((slug) => [slug]) };
+    }
     if (sql.includes('from "rsvps"')) return { rows: [] };
     if (/^select\s+distinct/i.test(sql)) {
       const limit = Number(params.at(-1));
@@ -146,9 +147,6 @@ export function gameRecoveryFixture(
       const text = query.slice(1, -1).replace(/\\(.)/g, "$1").toLowerCase();
       rows = rows.filter((r) => `${r.title} ${r.description}`.toLowerCase().includes(text));
     }
-    // Month-grid reads (limit 200) carry [now, to, from, 200]: only rows
-    // overlapping the grid survive, like the real `startsAt < to AND
-    // endsAt > from` predicate. Global list/count reads keep all upcoming.
     if (!/^select count/i.test(sql) && Number(params.at(-1)) === 200) {
       const toRaw = params.at(-3);
       const fromRaw = params.at(-2);
@@ -220,8 +218,6 @@ export function gameRecoveryFixture(
 }
 
 export function decodedText(html: string) {
-  // Text comparison for synthetic rendered fixtures, never an HTML sanitizer.
-  // Walk markup tokens and raw-text elements before decoding text exactly once.
   let cursor = 0;
   let rawTag: string | undefined;
   let text = "";
@@ -283,7 +279,6 @@ export function decodedText(html: string) {
 }
 
 export function emptyRegion(html: string) {
-  // Rendered HTML boundary only. Scope away from static navigation/icons.
   return (
     /<([a-z]+)\b[^>]*data-testid="events-empty-[^"]+"[^>]*>([\s\S]*?)<\/\1>/.exec(html)?.[0] ?? ""
   );

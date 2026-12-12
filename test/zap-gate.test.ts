@@ -6,7 +6,7 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
-import { breakSqlVerbs } from "../src/games/catalog";
+import { breakSqlVerbs } from "../src/games/sql-verbs";
 
 const report = (alerts: object[]) => ({
   site: [{ "@name": "https://next.togetherweown.com", alerts }],
@@ -187,7 +187,6 @@ describe("ci/zap-gate.mjs", () => {
     const r = summarize(report([scoped]), budget);
     expect(r.alerts).toHaveLength(1);
     expect(r.alerts[0].count).toBe(1);
-    // The surviving Worker-served hit still counts against the Low budget.
     expect(summarize(report([scoped]), { ...budget, maxLow: 0 }).failures).toHaveLength(1);
   });
 
@@ -413,8 +412,6 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
   });
 });
 
-// ZAP 10099's SQL patterns (zaproxy/zap-extensions SourceCodeDisclosureScanRule,
-// main@19d36261), matched against the raw response body like ZAP does.
 const ZAP_SQL_PATTERNS = [
   /select\s+[a-z0-9., "'()*]+\s+from\s+[a-z0-9._, ]+/is,
   /select\s+@@[a-z]+/i,
@@ -445,7 +442,7 @@ const ZAP_SQL_PATTERNS = [
 const zapSqlEvidence = (body: string) =>
   ZAP_SQL_PATTERNS.map((pattern) => pattern.exec(body)?.[0]).find(Boolean) ?? null;
 
-describe("checked-in budget: SQL-like prose in game summaries", () => {
+describe("checked-in budget: SQL-like prose in game summaries and Steam store lines", () => {
   const budget = JSON.parse(
     readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
   );
@@ -456,8 +453,9 @@ describe("checked-in budget: SQL-like prose in game summaries", () => {
     "Select what game modes you want to play from an ever growing list.",
     "Insert coins, update your rig set by set, drop table scraps and create index cards on the go (" +
       "then revoke trust on sight.",
+    // Steam macOS requirements (Rise of the Tomb Raider), shown in the store details.
+    "Additional Notes: To check your Mac model, select About This Mac from the Apple menu on your menu bar.",
   ];
-  // ZAP raises at most one 10099 instance per response, with its first match.
   const scan = (body: string) => {
     const evidence = zapSqlEvidence(body);
     return report(

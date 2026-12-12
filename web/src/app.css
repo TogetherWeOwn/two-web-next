@@ -7,8 +7,10 @@
 @layer theme, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-/* Generated @theme and unlayered operator hooks from the pinned kit CSS.
- * Keep the surface/raised Kit mapping; Hono's canvas is a different role. */
+/* Shared brand roles also exist in the leaf adapter. Keep the Kit semantic
+ * hooks in the unlayered stylesheet below. */
+@import "../../public/theme-tokens.css" layer(theme);
+/* Generated @theme roles and unlayered operator hooks from the pinned kit CSS. */
 @import "./ember-theme.css";
 
 /* Utility classes live in Kit components, not prose in server helpers.
@@ -42,59 +44,48 @@
  * the html canvas (overscroll) and body from the generated Kit roles. */
 :root {
   color-scheme: dark;
+  --ember-panel: linear-gradient(var(--color-g2), var(--color-g1));
 }
 
 html {
-  background-color: var(--color-lobby-surface);
+  background-color: var(--color-g0);
   color: var(--color-lobby-ink);
 }
 
 html body {
-  background-color: var(--color-lobby-surface);
+  background-color: var(--color-g0);
   color: var(--color-lobby-ink);
 }
 
-/* Hono keeps its light admin palette. Kit's shared admin chrome adapts only
- * help/footer ink and the repeat surface to the root layout's dark canvas.
- * The light ink is set directly on those elements: overriding --muted on the
- * shell would also recolor the dashboard's light resource cards
- * (.card p uses var(--muted) on #fffdf8), dropping them to 1.81:1. */
-.kit-admin .brand {
-  color: var(--color-lobby-ink);
-  outline-color: currentColor;
+/* Styled-shell site footer: the pinned Ember footer roles (vendor/design-kit
+ * tokens.css canvas, hair-1, tertiary text, link and focus ring) through the
+ * .base-theme variables. Content leaves strip this sheet and keep the leaf
+ * CSS footer. These selectors outrank the theme.css footer, link and focus rules. */
+.base-theme footer.site-footer {
+  background: var(--g0);
+  border-top: 1px solid var(--color-hair1);
+  color: var(--t3);
 }
-.kit-admin :is(.reconciliation-focus, .reconciliation-error a):focus-visible {
-  outline-color: var(--color-lobby-focus);
+.base-theme footer.site-footer nav a {
+  color: var(--ember);
 }
-.kit-admin :is(.facts .card h2 a, p.notice) {
-  color: var(--ink);
+.base-theme footer.site-footer nav a:hover {
+  color: var(--accent-hi);
 }
-.kit-admin :is(.field .hint, .hint) {
-  color: var(--color-lobby-muted);
+.base-theme footer.site-footer a:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
-.kit-admin footer {
-  color: var(--color-lobby-muted);
-}
-.kit-admin fieldset {
-  background: var(--color-lobby-raised);
+@media (forced-colors: active) {
+  .base-theme footer.site-footer {
+    border-top-color: CanvasText;
+  }
+  .base-theme footer.site-footer a:focus-visible {
+    outline-color: Highlight;
+  }
 }
 
-/* Use the dark admin roles for event validation without retheming other notices. */
-.kit-admin .notice[data-admin-validation-summary] {
-  background: var(--color-lobby-raised);
-  border-left-color: var(--color-lobby-accent);
-  color: var(--color-lobby-ink);
-}
-.kit-admin .notice[data-admin-validation-summary] a {
-  color: var(--color-lobby-accent);
-}
-.kit-admin .notice[data-admin-validation-summary]:focus-visible,
-.kit-admin .notice[data-admin-validation-summary] a:focus-visible,
-.kit-admin
-  :is(#f-accessibility-notes, #f-organizer-name, #f-join-url, #f-join-instructions):focus-visible {
-  outline-color: var(--color-lobby-focus);
-}
-.kit-admin [data-event-editor][data-event-draft] .field .error,
-.kit-admin [data-event-editor] [data-event-text-limit] + .error {
-  color: var(--color-danger);
+:where(.base-theme) {
+  --theme-page: var(--color-g0);
+  --theme-schedule-page: var(--color-g0);
 }

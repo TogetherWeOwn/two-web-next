@@ -22,7 +22,6 @@ const dealsLinked = dealsLink();
 </footer>
 
 <style>
-  /* The home and Ember shells load the design tokens in ember-palette.css. */
   footer.ember-footer {
     background: var(--two-color-bg-canvas);
     border-top: 1px solid var(--two-color-hair-1);

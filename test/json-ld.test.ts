@@ -1,6 +1,3 @@
-// A1: Organization/WebSite identities + Event JSON-LD improvements.
-// Pure unit tests: no DB, no network. The builders must keep JSON parseable
-// even with adversarial </script> content and must match the visible page.
 import { describe, expect, it } from "vitest";
 import {
   buildEventNode,
@@ -37,7 +34,6 @@ describe("seo-json-ld identities", () => {
   it("uses stable @id values derived from the app URL", () => {
     expect(organizationId(APP_URL)).toBe(`${BASE}/#organization`);
     expect(websiteId(APP_URL)).toBe(`${BASE}/#website`);
-    // Trailing-slash APP_URL must not leak a double slash.
     expect(organizationId(BASE)).toBe(organizationId(APP_URL));
     expect(websiteId(BASE)).toBe(websiteId(APP_URL));
   });
@@ -98,7 +94,6 @@ describe("seo-json-ld event node", () => {
     expect(node.eventStatus).toBe("https://schema.org/EventScheduled");
     const serialized = JSON.stringify(node);
     expect(serialized).not.toMatch(/"Person"|attendee|performer/i);
-    // No attendee names leak into the node.
     expect(serialized).not.toContain("member");
   });
 
@@ -251,7 +246,6 @@ describe("event page JSON-LD blocks", () => {
     const res = await app.request(`/e/${eventInput.eventKey}`, {}, env);
     expect(res.status).toBe(200);
     const html = await res.text();
-    // The hostile title is visible as text but must never close the script.
     expect(html).toContain("Chess");
     expect(html).not.toContain("</script><script>alert");
     expect(html).toContain('data-testid="event-jsonld"');
@@ -270,7 +264,6 @@ describe("event page JSON-LD blocks", () => {
       organizer: { "@id": `${BASE}/#organization` },
       eventAttendanceMode: "https://schema.org/OnlineEventAttendanceMode",
     });
-    // Description matches the visible copy; no attendee data leaks.
     expect(event.description).toBe("Bring a friend & a board.");
     expect(JSON.stringify(event)).not.toMatch(/"Person"|attendee|performer/i);
     const site = JSON.parse(bodies.find((b) => b.includes("WebSite")) ?? bodies[1]!) as {

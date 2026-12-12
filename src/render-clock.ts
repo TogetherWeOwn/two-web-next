@@ -1,8 +1,6 @@
 import type {} from "./render-clock-build.d.ts";
 import { fixtureRequest } from "./fixture-origin";
 
-// Only the generated local fixture build defines this. Runtime bindings and
-// request input cannot turn a shipped Worker into a capture build.
 const captureBuild = typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true;
 export const SSR_CAPTURE_INSTANT = "2098-12-31T20:00:00Z";
 export const SSR_CAPTURE_HEADER = "x-two-ssr-clock";
@@ -38,7 +36,6 @@ export function capturePathCovered(path: string): boolean {
 }
 
 function captureUrlCovered(url: URL): boolean {
-  // Moderator saved-review guidance uses live editor readiness, not a frozen row.
   return (
     capturePathCovered(url.pathname) &&
     !(url.pathname.startsWith("/e/") && url.searchParams.has("review"))
@@ -47,7 +44,6 @@ function captureUrlCovered(url: URL): boolean {
 
 export function captureRefusal(request: Request, env: RenderClockEnv): Response | undefined {
   const url = new URL(request.url);
-  // Asset loads are not capture rows and never carry the qualification marker.
   const asset = /\.(?:css|js|woff2?|png|svg|ico|webmanifest)$/.test(url.pathname);
   if (!captureRequest(request, env) || captureUrlCovered(url) || asset) return;
   return new Response("SSR capture clock is not qualified for this route.\n", {
@@ -65,8 +61,6 @@ export function captureResponse(
   const headers = new Headers(response.headers);
   headers.delete(SSR_CAPTURE_HEADER);
   headers.set("cache-control", "private, no-store");
-  // A missing event can render wall-time suggestions. Refusals, redirects,
-  // framework data requests and outages are not proof of a frozen HTML view.
   if (
     captureUrlCovered(new URL(request.url)) &&
     [200, 410].includes(response.status) &&

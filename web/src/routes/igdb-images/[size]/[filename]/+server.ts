@@ -1,8 +1,8 @@
 import { waitUntil } from "cloudflare:workers";
-import { serveIgdbImage } from "../../../../../../src/games/igdb-images";
+import { serveIgdbImage } from "../../../../../../src/games/igdb-image-proxy";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ request }) =>
-  serveIgdbImage(request, await caches.open("igdb-images"), waitUntil);
+  serveIgdbImage(request, () => caches.open("igdb-images"), waitUntil);
 
 export const HEAD = GET;

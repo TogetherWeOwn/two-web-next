@@ -69,9 +69,6 @@ test("version override pins every gradual-promotion probe to the new version", a
 });
 
 test("version override refuses a healthy /up that identifies another Worker version", async (t) => {
-  // Ignored-override attribution: the stub answers healthy with the old
-  // version while the probe pins the candidate UUID, so the checker must
-  // fail even though every existing readiness assertion would pass.
   const override = 'two-web-next-production="22345678-1234-1234-1234-123456789abc"';
   const oldVersion = "11111111-2222-3333-4444-555555555555";
   const { url, requests } = await stub(t, (route, result) => {
@@ -123,7 +120,6 @@ test("version override refuses missing or malformed revision metadata", async (t
 });
 
 test("version override refuses the same commit served as a different version", async (t) => {
-  // Commit equality is not identity: the candidate UUID must match exactly.
   const override = 'two-web-next-production="22345678-1234-1234-1234-123456789abc"';
   const commit = "0123456789abcdef0123456789abcdef01234567";
   const { url } = await stub(t, (route, result) => {
@@ -142,7 +138,6 @@ test("version override refuses the same commit served as a different version", a
 });
 
 test("version override still requires every readiness assertion", async (t) => {
-  // The candidate version answers, but unhealthy: identity alone never passes.
   const uuid = "22345678-1234-1234-1234-123456789abc";
   const override = `two-web-next-production="${uuid}"`;
   const { url } = await stub(t, (route, result) => {
@@ -309,8 +304,6 @@ for (const path of Object.keys(fixtures)) {
 for (const [header, path, expected] of [
   ["content-security-policy", "/events.rss", "nonempty Content-Security-Policy"],
   ["x-content-type-options", "/discord", "X-Content-Type-Options nosniff"],
-  // The static security headers apply to every response, not only HTML:
-  // one non-HTML route and one HTML route pin the unconditional scope.
   ["referrer-policy", "/events.rss", "Referrer-Policy strict-origin-when-cross-origin"],
   ["x-frame-options", "/about", "X-Frame-Options DENY"],
   ["x-robots-tag", "/about", "staging X-Robots-Tag noindex/none (unscoped)"],
@@ -331,8 +324,6 @@ for (const [header, path, expected] of [
 
 for (const [header, path, wrong, expected] of [
   ["referrer-policy", "/about", "unsafe-url", "Referrer-Policy strict-origin-when-cross-origin"],
-  // SAMEORIGIN is the wrong value, not an acceptable spelling of DENY; the
-  // redirect response pins the check outside HTML routes like nosniff above.
   ["x-frame-options", "/discord", "SAMEORIGIN", "X-Frame-Options DENY"],
 ]) {
   test(`rejects wrong ${header} on ${path}`, async (t) => {
@@ -362,7 +353,6 @@ for (const path of Object.keys(fixtures).filter((path) => fixtures[path][1])) {
 
 test("a broken single-event error envelope served with HTTP 404 fails only that entry", async (t) => {
   const brokenBodies = [
-    // A success envelope where the missing-event error belongs.
     JSON.stringify({
       event_key: SMOKE_PROBE_KEY,
       title: "Fixture game night",
@@ -371,17 +361,11 @@ test("a broken single-event error envelope served with HTTP 404 fails only that 
       synced_to_discord: false,
       going_count: 3,
     }),
-    // Empty object: no envelope at all.
     "{}",
-    // A collection array instead of the error object.
     "[]",
-    // Wrong error code.
     JSON.stringify({ error: { code: "unavailable", message: "Event data is unavailable." } }),
-    // Missing message.
     JSON.stringify({ error: { code: "not_found" } }),
-    // Empty message.
     JSON.stringify({ error: { code: "not_found", message: "" } }),
-    // Not JSON at all.
     "event is temporarily unavailable",
   ];
   for (const body of brokenBodies) {
@@ -401,19 +385,11 @@ test("a broken single-event error envelope served with HTTP 404 fails only that 
 });
 
 test("a broken single-event HTML detail fails only that entry", async (t) => {
-  // GET /e/:key (src/events/routes-detail.tsx) must answer the branded
-  // missing-event page for the fixed probe key: a success body, the JSON
-  // error envelope, an unbranded page, a wrong status, or a wrong
-  // Content-Type fails this entry only while the neighbouring HTML and
-  // JSON probes keep passing.
   const broken = [
     ["<h1>Fixture game night</h1>", 200],
     ['{"error":{"code":"not_found","message":"No published event with that key."}}', 404],
     ["<h1>Something went wrong</h1>", 404],
     ["<title>We cannot find that page — Together We Own</title>", 200],
-    // Branded body with the right status but the wrong Content-Type: pins
-    // the probe's type: "text/html" assertion (bin/smoke.mjs), which no
-    // body/status mutation exercises.
     [
       "<title>We cannot find that page — Together We Own</title>",
       404,
@@ -453,21 +429,15 @@ test("a broken single-event HTML detail fails only that entry", async (t) => {
 
 test("a broken community snapshot served with HTTP 200 fails only that entry", async (t) => {
   const brokenBodies = [
-    // The public error envelope, mis-served as a success.
     JSON.stringify({ error: { code: "unavailable", message: "Event data is unavailable." } }),
-    // Empty object: no envelope at all.
     "{}",
-    // Ranks is not an array.
     JSON.stringify({ member_count: 123, online_count: 12, ranks: {} }),
-    // Counts with the wrong types (unknown must read as null, never "0").
     JSON.stringify({ member_count: "123", online_count: 12, ranks: [] }),
-    // Rank row missing its member_count.
     JSON.stringify({
       member_count: 123,
       online_count: 12,
       ranks: [{ key: "veterans", label: "Veterans" }],
     }),
-    // Not JSON at all.
     "community snapshot unavailable",
   ];
   for (const body of brokenBodies) {
@@ -484,18 +454,13 @@ test("a broken community snapshot served with HTTP 200 fails only that entry", a
 
 test("a broken join handoff served with HTTP 200 fails only that entry", async (t) => {
   const brokenBodies = [
-    // The public error envelope, mis-served as a success.
     JSON.stringify({ error: { code: "rate_limited", message: "Too many requests." } }),
-    // Empty object: no envelope at all.
     "{}",
-    // Missing invite.
     JSON.stringify({ intro: "Approve once with Discord and we will add you to the server." }),
-    // Non-HTTPS invite.
     JSON.stringify({
       intro: "Approve once with Discord and we will add you to the server.",
       invite_url: "http://discord.gg/fixture",
     }),
-    // Not JSON at all.
     "join handoff unavailable",
   ];
   for (const body of brokenBodies) {
@@ -571,9 +536,6 @@ test("rejects a split-line robots Sitemap directive with a comment before the UR
   );
 });
 
-// Comment parity with the cutover robots gate: comments are stripped
-// before the anchored Sitemap match, so a trailing comment after a real
-// same-origin Sitemap line stays a pass, never a failure.
 test("passes a same-origin robots Sitemap line with a trailing comment", async (t) => {
   const { url } = await stub(t, (route, result) => {
     if (route === "/robots.txt")
@@ -681,10 +643,8 @@ test("security.txt assertions parse fields on both protocols", () => {
     policy,
     "",
   ].join("\n");
-  // Exact producer output passes on both protocols.
   assert.deepEqual(securityTxtAssertions(httpsBody, https), []);
   assert.deepEqual(securityTxtAssertions(httpBody, http), []);
-  // A commented-out correct line cannot satisfy a missing or stale field.
   assert.equal(
     securityTxtAssertions(
       `# Expires: ${SMOKE_SECURITY_TXT_EXPIRES}\nExpires: 2026-10-01T00:00:00Z\nCanonical: https://example.test/.well-known/security.txt\n`,
@@ -705,14 +665,12 @@ test("security.txt assertions parse fields on both protocols", () => {
     securityTxtAssertions(`${httpsBody}Expires: ${SMOKE_SECURITY_TXT_EXPIRES}\n`, https).length,
     1,
   );
-  // A previous reviewed pin passes when listed, and fails when it is not.
   const rotated = httpsBody.replace(
     `Expires: ${SMOKE_SECURITY_TXT_EXPIRES}`,
     "Expires: 2026-10-01T00:00:00Z",
   );
   assert.deepEqual(securityTxtAssertions(rotated, https, ["2026-10-01T00:00:00Z"]), []);
   assert.equal(securityTxtAssertions(rotated, https).length, 1);
-  // https requires the same-origin Canonical; http rejects any Canonical.
   assert.equal(
     securityTxtAssertions(
       httpsBody.replace(
@@ -738,9 +696,6 @@ test("security.txt assertions parse fields on both protocols", () => {
 test("security.txt passes in both indexing modes", async (t) => {
   for (const allowIndexable of [false, true]) {
     const { url } = await stub(t, (route, result) => {
-      // Apex posture for the indexable run: strip the staging noindex from
-      // indexable HTML leaves; the archive and branded 404 keep theirs.
-      // security.txt is text/plain, so neither mode touches its headers.
       if (
         allowIndexable &&
         (route === "/events/past" ||
@@ -753,8 +708,6 @@ test("security.txt passes in both indexing modes", async (t) => {
     });
     const result = await run(url, { allowIndexable });
     assert.equal(result.ok, true, `allowIndexable=${allowIndexable}: ${result.output}`);
-    // The security.txt route itself passes in both modes: a failure here
-    // would name it explicitly.
     assert.ok(
       result.output.includes("PASS /.well-known/security.txt"),
       `allowIndexable=${allowIndexable}: ${result.output}`,
@@ -1306,9 +1259,6 @@ test("accepts rendered healthy, degraded, unknown and unconfigured /up envelopes
   const { upBody } = await import(
     `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
   );
-  // Critical ready-wait is fail-closed only with failOnReadyWaitCritical
-  // (S6, staging deploy only) and covered below; every other rendered
-  // severity passes.
   for (const state of ["healthy", "warning", "degraded", "unknown", "unconfigured"]) {
     const body = await upBody(
       state === "unconfigured"
@@ -1327,7 +1277,6 @@ test("accepts rendered healthy, degraded, unknown and unconfigured /up envelopes
             };
           },
     );
-    // The envelope's queue slice comes from the real renderer; DB readiness fields are set explicitly.
     const ready = { ...body, db: "ok", pending_migrations: 0 };
     const expectedSeverity = ["unknown", "unconfigured"].includes(state)
       ? "unknown"
@@ -1393,10 +1342,6 @@ test("critical ready-wait without an age still fails closed without leaking the 
 });
 
 test("without the ready-wait flag a critical envelope warns and passes (production/rollback posture)", async (t) => {
-  // Production promote (gradual-promote --version-override stages) and
-  // post-rollback smoke omit --fail-on-ready-wait-critical: the age reflects
-  // shared queue_jobs state, not the version under test, so a stuck queue
-  // must not block its own fix. Flag-less invocation warns and passes.
   const { url } = await stub(t, (route, result) => {
     if (route === "/up")
       result.body =
@@ -1431,11 +1376,6 @@ test("CLI --fail-on-ready-wait-critical gates staging while the flag-less CLI pa
   );
 });
 
-// Acceptance: a blind queue-observability path must not pass the staging
-// fail-closed gate. /up itself is unchanged (unknown stays HTTP 200 /
-// healthy at the route); only the staging smoke verdict changes, and only
-// with failOnReadyWaitCritical. Without the flag the legacy pass is kept
-// so production/rollback smokes can still ship a fix for a blind queue.
 test("fails closed on rendered unknown queue/readiness with the staging flag; flag-less passes", async (t) => {
   const bundle = await build({
     entryPoints: ["src/up.ts"],
@@ -1461,8 +1401,6 @@ test("fails closed on rendered unknown queue/readiness with the staging flag; fl
     critical_at: 100,
     detail: null,
   };
-  // Throwing measureQueue (broken observability) and unconfigured ledger
-  // (null) are the two real producers of the unknown envelope.
   const measureQueue = async () => {
     throw new Error("fixture outage");
   };
@@ -1472,7 +1410,6 @@ test("fails closed on rendered unknown queue/readiness with the staging flag; fl
   ]) {
     const body = await upBody(measure);
     const ready = { ...body, db: "ok", pending_migrations: 0 };
-    // /up payload unchanged: queue slice is exactly the unknown envelope.
     assert.deepEqual(ready.queue, { ...unknownQueue, detail }, state);
     assert.equal(ready.queue.status, "unknown", state);
     assert.equal(ready.queue.ready_wait_severity, "unknown", state);
@@ -1490,9 +1427,6 @@ test("fails closed on rendered unknown queue/readiness with the staging flag; fl
 });
 
 test("staging flag fails closed when either queue.status or ready_wait_severity alone is unknown", async (t) => {
-  // The smoke consumes JSON, not the renderer, so each readiness field is
-  // gated independently: either one reporting unknown (including an older
-  // envelope with no severity field at all) is a blind queue.
   const base = { status: "healthy", db: "ok", pending_migrations: 0 };
   const cases = [
     [
@@ -1591,16 +1525,6 @@ test("CLI --fail-on-ready-wait-critical fails an unknown queue envelope while th
   assert.ok(ungated.output.includes("PASS /up"), ungated.output);
 });
 
-// Acceptance: with the staging flag, ready_wait_severity admits only the
-// documented passing strings (healthy / warning; src/up-queue.ts
-// ReadyWaitSeverity, docs/runbook.md). Every other field in these fixtures
-// is valid, and the positive controls below change nothing but the
-// severity, so a failure here can only come from the severity contract.
-// Absent, null, wrong-type and unrecognized severities fail closed on
-// either a healthy or a degraded queue.status; without the flag the
-// legacy production/rollback pass is preserved. Diagnostics must stay
-// fixed safe metadata: a severity drawn from the response body (the
-// sentinel strings) must never appear in the output.
 test("staging flag fails closed on absent or malformed ready_wait_severity with an otherwise-valid queue", async (t) => {
   const stringSentinel = "malformedseveritysentinel9x7";
   const objectSentinel = "objectseveritysentinel9x7";
@@ -1651,10 +1575,6 @@ test("staging flag fails closed on absent or malformed ready_wait_severity with 
 });
 
 test("staging flag admits only healthy/warning severities on an otherwise-valid queue", async (t) => {
-  // Paired controls on the exact fixture shape above: healthy and warning
-  // pass with the flag on either queue.status, and the literal
-  // critical/unknown refusals are retained (their exact diagnostics are
-  // pinned by the earlier tests).
   const controls = [
     ["healthy", null, true],
     ["warning", 301, true],
@@ -1784,8 +1704,6 @@ for (const body of [
 }
 
 test("accepts a critical backlog as degraded, never down", async (t) => {
-  // QUEUE_CRITICAL_AT (100) stays degraded: a backlog is RSVP lag, not an
-  // outage (src/up.ts). The gate asserts the 200 + origin + no-store triple.
   const { url } = await stub(t, (route, result) => {
     if (route === "/up")
       result.body =
@@ -1861,9 +1779,6 @@ test("failed 0, null and missing do not fail the dead-letter gate on their own",
 });
 
 test("retained dead letters pass when the pre-deploy baseline covers them", async (t) => {
-  // Staging serves retained rows (queue.failed 19 on 2026-10-18): the
-  // promotion workflows capture that count before mutating, so history
-  // passes and only growth fails.
   for (const [failed, failedBaseline] of [
     [19, 19],
     [19, 25],
@@ -1916,8 +1831,6 @@ test("CLI --failed-baseline and SMOKE_FAILED_BASELINE cover retained rows", asyn
     if (previous === undefined) delete process.env.SMOKE_FAILED_BASELINE;
     else process.env.SMOKE_FAILED_BASELINE = previous;
   }
-  // An empty SMOKE_FAILED_BASELINE is the workflows' unreadable-/up fallback:
-  // it maps to no baseline, so ad-hoc runs keep the absolute gate.
   const previousEmpty = process.env.SMOKE_FAILED_BASELINE;
   process.env.SMOKE_FAILED_BASELINE = "";
   try {
@@ -1931,7 +1844,6 @@ test("CLI --failed-baseline and SMOKE_FAILED_BASELINE cover retained rows", asyn
     if (previousEmpty === undefined) delete process.env.SMOKE_FAILED_BASELINE;
     else process.env.SMOKE_FAILED_BASELINE = previousEmpty;
   }
-  // An explicit flag wins over the environment in either direction.
   const previousBoth = process.env.SMOKE_FAILED_BASELINE;
   process.env.SMOKE_FAILED_BASELINE = "18";
   try {
@@ -1958,14 +1870,12 @@ test("allow-missing-baseline skips the dead-letter gate when the baseline is unr
       result.body =
         '{"status":"healthy","db":"ok","pending_migrations":0,"queue":{"status":"healthy","warn_at":20,"critical_at":100,"failed":19}}';
   });
-  // Unit surface: no baseline + opt-in skips, without it the absolute gate fires.
   const skipped = await run(url, { allowMissingBaseline: true });
   assert.equal(skipped.ok, true, skipped.output);
   assert.ok(skipped.output.includes("SKIP /up dead-letter gate"), skipped.output);
   assert.ok(skipped.output.includes("PASS /up"), skipped.output);
   const strict = await run(url);
   assert.equal(strict.ok, false, strict.output);
-  // CLI surface: empty env (the workflow fallback) + opt-in skips.
   const previousBaseline = process.env.SMOKE_FAILED_BASELINE;
   const previousAllow = process.env.SMOKE_ALLOW_MISSING_BASELINE;
   process.env.SMOKE_FAILED_BASELINE = "";
@@ -1983,9 +1893,6 @@ test("allow-missing-baseline skips the dead-letter gate when the baseline is unr
   const flagged = await cli([url, "--allow-missing-baseline"]);
   assert.equal(flagged.code, 0, flagged.output);
   assert.match(flagged.output, /SKIP \/up dead-letter gate/);
-  // A readable baseline with allow-missing still enforces growth: the
-  // workflows set both together, so `if (allowMissingBaseline)` alone would
-  // silently disable the gate. Growth fails, at-baseline passes without SKIP.
   const { url: grownUrl } = await stub(t, (route, result) => {
     if (route === "/up")
       result.body =
@@ -2289,9 +2196,6 @@ test("invalid input is rejected before making requests", async () => {
 });
 
 test("allowIndexable passes apex HTML without the staging noindex", async (t) => {
-  // Apex serving apex omits X-Robots-Tag on indexable leaves (src/headers.ts
-  // robotsTagFor); the archive and branded 404 stay meta-noindex, which this
-  // header probe skips.
   const { url, requests } = await stub(t, (route, result) => {
     if (
       route === "/events/past" ||

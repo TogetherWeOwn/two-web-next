@@ -1,7 +1,3 @@
-// Throttle fail-open log line (src/throttle.ts exceptionClass): a store
-// rejection logs only a bounded, de-newlined class name. Non-Error throws,
-// non-string names and empty names degrade to "unknown" and still allow the
-// request, never a 500.
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

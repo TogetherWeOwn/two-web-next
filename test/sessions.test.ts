@@ -24,7 +24,6 @@ const row = () => ({
   expiresAt: new Date(Date.now() + 3600_000),
 });
 
-/** Every store implementation must honor the same contract. */
 function contract(name: string, make: () => SessionStore | Promise<SessionStore>) {
   describe(`${name} session store`, () => {
     let store: SessionStore;
@@ -54,8 +53,6 @@ function contract(name: string, make: () => SessionStore | Promise<SessionStore>
     });
 
     it("preserves the status key across repeated and no-op rotation without reviving old login tokens", async () => {
-      // Moderator steps down across the chain, never up: rotation carries
-      // the least-privileged combination of caller and source bits.
       const original = { ...row(), moderator: true };
       await store.create(original);
       const statusHash = (await store.statusHash(original.tokenHash))!;
@@ -74,9 +71,6 @@ function contract(name: string, make: () => SessionStore | Promise<SessionStore>
           moderator: replacement.moderator,
         });
         if (source.tokenHash !== replacement.tokenHash) {
-          // Immediate predecessor stays valid for 10s while its successor is
-          // live, with the same least-privileged combination as the
-          // successor; the status key never authenticates.
           expect(await store.get(source.tokenHash)).toMatchObject({
             userId: "42",
             moderator: source.moderator && replacement.moderator,
@@ -84,8 +78,6 @@ function contract(name: string, make: () => SessionStore | Promise<SessionStore>
           expect(await store.statusHash(source.tokenHash)).toBeNull();
         }
       }
-      // Only the immediate predecessor keeps grace: the grandparent was pruned
-      // when its successor rotated, so it reads missing even inside 10s.
       expect(await store.get(original.tokenHash)).toBeNull();
       expect(await store.get(first.tokenHash)).toMatchObject({ userId: "42" });
       const replay = row();
@@ -93,9 +85,7 @@ function contract(name: string, make: () => SessionStore | Promise<SessionStore>
       expect(await store.get(replay.tokenHash)).toBeNull();
       expect(await store.statusHash(replay.tokenHash)).toBeNull();
       expect(await store.isActive(statusHash)).toBe(true);
-      // A replacement's login hash does not become a second probe key.
       expect(await store.isActive(second.tokenHash)).toBe(false);
-      // A revoked successor grants nothing through its predecessor.
       await store.revoke(second.tokenHash);
       expect(await store.get(first.tokenHash)).toBeNull();
       expect(await store.get(second.tokenHash)).toBeNull();
@@ -168,12 +158,9 @@ function contract(name: string, make: () => SessionStore | Promise<SessionStore>
       await store.create(s);
       const replacement = { ...row(), moderator: true };
       expect(await store.rotate(s.tokenHash, replacement)).toBe(true);
-      // Immediate predecessor keeps 10s grace with its own row while live.
       expect(await store.get(s.tokenHash)).toMatchObject({ moderator: s.moderator });
       expect(await store.get(replacement.tokenHash)).toMatchObject({ moderator: true });
-      // Second rotation of the same old token fails: no double-spend.
       expect(await store.rotate(s.tokenHash, row())).toBe(false);
-      // Revoking the successor ends predecessor grace: no replay after revoke.
       await store.revoke(replacement.tokenHash);
       expect(await store.get(s.tokenHash)).toBeNull();
       expect(await store.get(replacement.tokenHash)).toBeNull();
@@ -225,13 +212,10 @@ it("memory status follows the replacement's expiry boundary, never the retired l
   const replacement = { ...row(), expiresAt: new Date(now + 2000) };
   await store.create(original);
   expect(await store.rotate(original.tokenHash, replacement)).toBe(true);
-  // Grace holds while the predecessor's own 1s expiry has not elapsed.
   expect(await store.get(original.tokenHash)).toMatchObject({ userId: "42" });
   now = replacement.expiresAt.getTime() - 1;
   expect(await store.isActive(original.tokenHash)).toBe(true);
   expect(await store.statusHash(replacement.tokenHash)).toBe(original.tokenHash);
-  // The predecessor's own expiry bounds grace: at +1999ms the 10s grace window
-  // is still open but the 1s original expiry has passed, so it reads missing.
   expect(await store.get(original.tokenHash)).toBeNull();
   expect(await store.get(replacement.tokenHash)).not.toBeNull();
   now++;
@@ -241,7 +225,6 @@ it("memory status follows the replacement's expiry boundary, never the retired l
   expect(await store.rotate(replacement.tokenHash, row())).toBe(false);
 });
 
-// Isolated schema on agent-testdb or CI service containers only, never public.
 describe.skipIf(!url)("postgres", () => {
   let fixture: JobsFixture | undefined;
   let sql: Sql;

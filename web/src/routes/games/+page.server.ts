@@ -10,15 +10,28 @@ import {
 import {
   GAMES_FILTER_SORTS,
   GAMES_PRESETS,
-  type GamesQuery,
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
-import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb, lowestGamePrices } from "../../../../src/games/catalog";
+import {
+  defaultGamesSort,
+  gamesFilterForm,
+  gamesIndexHref,
+  normalizeGamesSearch,
+} from "../../../../src/games/browse-form";
+import {
+  catalogDb,
+  listPublishedGameThemes,
+  loadCatalogDeals,
+} from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
+import { gdaClient } from "../../../../src/games/gda";
+import { discoveryDealCards, gdaReadClient } from "../../../../src/games/gda-read";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { gamesIndexLinked } from "../../../../src/games/routes";
+import { observeGamesBrowse } from "../../../../src/http/request-observation";
+import { gameExtrasEnabled } from "../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -33,6 +46,7 @@ const SORT_LABELS = {
   soonest: "Releasing soonest",
   price: "Lowest price",
   "most-played": "Most played (Global)",
+  "top-sellers": "Top sellers (Global)",
   "most-wanted": "Most wanted (Community)",
 } satisfies Record<GamesIndexSort, string>;
 
@@ -48,31 +62,61 @@ function single(url: URL, name: string): string | undefined | null {
   return repeat === undefined ? value : null;
 }
 
-const defaultSort = (query?: GamesQuery) =>
-  query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
-
-function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
-  const params = new URLSearchParams(query?.params);
-  if (sort !== defaultSort(query)) params.set("sort", sort);
-  if (page > 1) params.set("page", String(page));
-  const search = params.toString();
-  return search ? `/games?${search}` : "/games";
+async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Promise<T[]> {
+  try {
+    return await read;
+  } catch {
+    console.warn({ event: "games_discovery_unavailable", section });
+    return [];
+  }
 }
 
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
-  if (env.IGDB_GAMES_ENABLED !== "true" || env.GAMES_INDEX_ENABLED !== "true") {
+async function gamesDiscovery(deals: boolean) {
+  const db = await catalogDb(env);
+  const client = deals ? gdaReadClient(env) : null;
+  const releasePreview = (preset: "upcoming" | "new") =>
+    readDiscoverySection(
+      preset,
+      listGamesIndex(db, { ...GAMES_PRESETS[preset], page: 1, community: false }).then(
+        ({ games }) => games.slice(0, 4),
+      ),
+    );
+  const [upcoming, recent, offers] = await Promise.all([
+    releasePreview("upcoming"),
+    releasePreview("new"),
+    client
+      ? readDiscoverySection(
+          "offers",
+          loadCatalogDeals(db, undefined, "steam").then((local) =>
+            discoveryDealCards(client, local),
+          ),
+        )
+      : [],
+  ]);
+  const paid = offers.filter((offer) => !offer.free);
+  return {
+    featured: paid[0] ?? null,
+    best: paid.slice(1, 5),
+    lows: paid.filter((offer) => offer.recentLow).slice(0, 4),
+    upcoming,
+    recent,
+    free: offers.filter((offer) => offer.free).slice(0, 4),
+  };
+}
+
+export const load = (async ({ request, url, setHeaders }) => {
+  if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
-  // Filters stay unparsed until the browse filters launch.
   const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
+  const deckAvailable = gameExtrasEnabled(env);
   const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
   if (cleaned) redirect(303, cleaned);
-  const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
+  const query = filtersOn ? parseGamesQuery(url.searchParams, deals, deckAvailable) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
-  const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
-  // Publish Community counts and ranks only where members can manage their opt-out.
+  const sort = (sortParam ?? defaultGamesSort(query ?? undefined)) as GamesIndexSort;
   const community = steamLinkingOrigin(env) === url.origin;
   const rankSorts =
     env.GAME_RANKS_ENABLED === "true"
@@ -94,32 +138,52 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
-  const db = await catalogDb(env);
-  const { games, hasNext } = await listGamesIndex(db, {
+  const href = gamesIndexHref(sort, page, query);
+  const gda = filtersOn ? gdaClient(env, { timeoutMs: 4_000 }) : null;
+  const services = query?.filters.subscription;
+  const memberships =
+    gda && services
+      ? await Promise.all(services.map((service) => gda.subscriptionGameIds(service)))
+      : undefined;
+  const subscriptionUnavailable =
+    !!services && (!memberships || memberships.some((result) => !result.ok));
+  const options = {
     sort,
     page,
     community,
     filters: query?.filters,
     deals,
-  });
-  if (!games.length && page > 1) error(404, "Games page not found");
-  const prices = deals
-    ? await lowestGamePrices(
-        db,
-        games.map(({ slug }) => slug),
-      )
-    : null;
-  if (community) setHeaders({ "cache-control": "no-store" });
-  const href = gamesIndexHref(sort, page, query);
-  // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
-  // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
+    includeCardPrices: true,
+    subscriptionIds: memberships && [
+      ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
+    ],
+  };
+  // Started before the observed read so a slow Game Data API does not skew browse timings.
+  const discoveryRead =
+    !subscriptionUnavailable && filtersOn && href === "/games" && !sortParam && !pageParam
+      ? gamesDiscovery(deals).catch(() => null)
+      : null;
+  const { games, hasNext, themes } = subscriptionUnavailable
+    ? { games: [], hasNext: false, themes: [] as string[] }
+    : await observeGamesBrowse(request, async () => {
+        const db = await catalogDb(env);
+        const [index, themes] = await Promise.all([
+          listGamesIndex(db, options),
+          query ? listPublishedGameThemes(db) : [],
+        ]);
+        return { ...index, themes };
+      });
+  const discovery = await discoveryRead;
+  if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
+  if (community || services) setHeaders({ "cache-control": "no-store" });
   const collection = games.length ? gamesCollectionFor(env, url.search) : null;
   if (!games.length || (href !== "/games" && !collection)) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
   }
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
-    games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
+    games,
+    discovery,
     sort,
     page,
     preset: query?.preset ?? null,
@@ -130,13 +194,22 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       href: gamesIndexHref(value, 1, query),
       current: value === sort,
     })),
-    prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
+    prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort) : null,
+    filters: query
+      ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services, deckAvailable)
+      : null,
+    clearSubscriptionHref:
+      subscriptionUnavailable && query
+        ? gamesIndexHref(sort, 1, {
+            ...query,
+            params: query.params.filter(([name]) => name !== "subscription"),
+          })
+        : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
     },
   };
-};
+}) satisfies PageServerLoad;

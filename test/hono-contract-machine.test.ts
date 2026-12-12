@@ -1,9 +1,6 @@
 // route-inventory: POST /mcp
 // route-inventory: OPTIONS /mcp
 // route-inventory: POST /api/agent-events
-// Missing HTTP cases only; existing machine suites own the denial-envelope,
-// payload-depth, grant and result-budget matrices. These are app.request
-// characterizations, not built-Worker or migration parity qualification.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -28,8 +25,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Same transaction wrapper as the existing route doubles. Refuse unexpected
-// statements so an admission or database read cannot pass unnoticed.
 function spentBudget() {
   const query = vi.fn(async (strings: TemplateStringsArray) => {
     const statement = strings.join("?");
@@ -67,8 +62,6 @@ describe("Hono machine HTTP contracts", () => {
     expect(budget.store).not.toHaveBeenCalled();
     expect(storeRead).not.toHaveBeenCalled();
 
-    // Same registered POST and same spent store: a bounded batch reaches
-    // admission and gets 429 rather than the batch parser's 400.
     const bounded = await app.request(
       "/mcp",
       { method: "POST", headers: rpcHeaders, body: "[]" },
@@ -204,8 +197,6 @@ describe("Hono machine HTTP contracts", () => {
           },
         );
         await entered;
-        // The tool remains unresolved. Any global middleware that buffers the
-        // stream causes this await to hit the test timeout rather than pass.
         const response = await responsePromise;
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toContain("text/event-stream");

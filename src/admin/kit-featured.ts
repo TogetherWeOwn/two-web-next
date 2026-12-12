@@ -24,7 +24,6 @@ import {
 } from "./featured-list-query";
 import type { ListParams } from "./table-list";
 
-/** The FeaturedRow fields the list view reads (structural, so this stays light). */
 export type KitFeaturedSourceRow = {
   id: number;
   title: string;

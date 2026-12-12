@@ -18,8 +18,6 @@ import {
   stubSigninDiscord,
 } from "./helpers/signin-roster";
 
-// Observe runtime ownership without replacing SQL execution. Only route-created
-// clients are redirected into this test's schema; all driver limits survive.
 const runtime = vi.hoisted(() => ({
   enabled: false,
   schema: "",
@@ -58,8 +56,6 @@ const raw = process.env.DATABASE_URL;
 const url = raw ? testDatabaseUrl(raw) : undefined;
 const WAIT_MS = 5_000;
 
-// These are test-owned pools. Startup limits are deliberately disabled, so a
-// server-side cancellation here cannot be credited to an ambient role default.
 describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
   let schema: string;
   let name: string;
@@ -89,8 +85,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       connection: { ...connection, application_name: name },
     });
     closeShared = vi.spyOn(shared, "end");
-    // Mandatory sessions and one-shot journeys use real SQL too, on a distinct
-    // pool so a parked optional write cannot serialize the observer behind it.
     session = postgres(url!.href, { ...options, connection });
     await migrate(session as unknown as Sql);
     for (const statement of usersMigration.split("--> statement-breakpoint"))
@@ -102,9 +96,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
   });
   afterEach(async () => {
     runtime.enabled = false;
-    // Force only our own fixtures down on RED, never a production/shared store.
-    // Closing a socket need not interrupt pg_sleep immediately; cancel our
-    // identified fixture backends before dropping their schema.
     if (control)
       await control`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
       WHERE datname = current_database() AND application_name IN (${name}, ${runtime.name})
@@ -181,7 +172,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           const response = await settledWithin(pending, WAIT_MS);
           expect(response, "sign-in still waited on the parked optional row lock").not.toBeNull();
           await expectIssued(response!, caller, store);
-          // Snapshot before releasing the holder: a response-only race is not cancellation.
           expect(await active()).toBe(0);
           expect(await row(expected.userId)).toEqual({
             id: expected.userId,
@@ -197,10 +187,8 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           expect(await settings()).toEqual(before);
         });
       } finally {
-        // The holder has released even when the baseline assertion failed.
         if (pending) await pending;
       }
-      // No abandoned write may land after release. A later *new* login can refresh.
       expect(await row(expected.userId)).toMatchObject({ username: "Old name", member: false });
       const retry = await prepareSignin(
         caller,
@@ -223,8 +211,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       const expected = identity(caller);
       await seed(expected.userId);
       const before = await settings();
-      // A real server-side stall without a row-lock wait. Removing lock_timeout
-      // alone cannot make this pass; statement_timeout/cancellation must work too.
       await shared.unsafe(`CREATE FUNCTION "${schema}".slow_roster() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN PERFORM pg_sleep(20); RETURN NEW; END $$`);
       await shared.unsafe(
@@ -261,7 +247,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           member: true,
         });
       } finally {
-        // On RED only, cancel the test-owned sleeping backend rather than waiting 20s.
         if (await active())
           await control`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
           WHERE datname = current_database() AND application_name = ${name} AND state = 'active'`;
@@ -283,7 +268,7 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
         caller,
         signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() }),
       );
-      const lease = await shared.reserve(); // Occupy the only connection, without a server lock.
+      const lease = await shared.reserve();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const pending = invoke();
       try {
@@ -320,9 +305,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
     "%s applies finite SQL settings only to the optional write and restores a reusable injected pool",
     async (caller) => {
       const expected = identity(caller);
-      // This fixture constraint observes the *effective settings inside the real
-      // INSERT*, not source text or SQL literals. A failed guard cannot hide as a
-      // warn-and-continue success: the refreshed row is required below.
       await shared.unsafe(`ALTER TABLE users ADD CONSTRAINT roster_scoped_bounds CHECK (
       current_setting('statement_timeout')::interval > interval '0 seconds' AND
       current_setting('statement_timeout')::interval <= interval '5 seconds' AND
@@ -345,9 +327,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
         avatar: expected.avatar,
         member: true,
       });
-      // The null throttle store intentionally warns once per guarded request
-      // (fail-open allow); this lifecycle test only owns roster silence, so it
-      // filters that contracted line before asserting nothing else warned.
       const unexpected = warn.mock.calls.filter(
         ([msg]) => msg !== "Throttle store unavailable; allowing the request.",
       );
@@ -362,7 +341,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
     async (caller) => {
       const expected = identity(caller);
       await seed(expected.userId);
-      // Nonzero existing settings must be restored, not reset to hard-coded zero.
       await shared.unsafe("SET statement_timeout = '27s'");
       await shared.unsafe("SET lock_timeout = '23s'");
       const before = await settings();
@@ -377,7 +355,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
         member: true,
       });
       expect(await settings()).toEqual(before);
-      // A fixture-only constraint makes the next real statement reject immediately.
       await shared.unsafe(
         "ALTER TABLE users ADD CONSTRAINT refuse_roster CHECK (username = 'fixture-only') NOT VALID",
       );

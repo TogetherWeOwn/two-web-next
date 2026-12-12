@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 // @ts-expect-error Standalone tooling has no declaration file.
@@ -328,23 +329,126 @@ describe("CLI --require-collection", () => {
 });
 
 describe("rum-web-vitals workflow", () => {
-  const workflow = parse(
-    readFileSync(resolve(root, ".github/workflows/rum-web-vitals.yml"), "utf8"),
-  );
-  const job = workflow.jobs["web-vitals"];
+  const command = ["node", "ci/rum-check.mjs", "--require-collection", "--report-host-collection"];
 
-  it("runs the exact required-collection command without continue-on-error", () => {
-    const runSteps = job.steps.filter((s: { run?: string }) => s.run?.includes("rum-check"));
-    expect(runSteps).toHaveLength(1);
-    expect(runSteps[0].run.trim()).toBe("node ci/rum-check.mjs --require-collection");
-    for (const step of job.steps) expect(step["continue-on-error"]).toBeUndefined();
-    expect(job["continue-on-error"]).toBeUndefined();
+  const statusTag = "status-site-fixture";
+  const webmailTag = "webmail-site-fixture";
+  const providerMarker = "private-provider-diagnostic";
+  const hostEnv = { CF_RUM_STATUS_SITE_TAG: statusTag, CF_RUM_WEBMAIL_SITE_TAG: webmailTag };
+  const failure = { ...bodyFor(50, null), errors: [{ message: providerMarker }] };
+  const empty = { data: { viewer: { accounts: [{ rumWebVitalsEventsAdaptiveGroups: [] }] } } };
+  const runWorkflow = (fixtures: Record<string, unknown>, tags = hostEnv) => {
+    const dir = mkdtempSync(join(tmpdir(), "rum-workflow-"));
+    const requestsPath = join(dir, "requests.jsonl");
+    const summaryPath = join(dir, "summary.md");
+    const preload = `
+      import { appendFileSync } from "node:fs";
+      const fixtures = ${JSON.stringify(fixtures)};
+      globalThis.fetch = async (url, { body }) => {
+        const request = JSON.parse(body);
+        appendFileSync(${JSON.stringify(requestsPath)}, JSON.stringify(request) + "\\n");
+        const response = fixtures[request.variables.site];
+        if (response === undefined) throw new Error("Unexpected fixture query");
+        return Response.json(response);
+      };
+    `;
+    try {
+      const run = spawnSync(
+        process.execPath,
+        ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, ...command.slice(1)],
+        {
+          cwd: root,
+          env: { PATH: process.env.PATH ?? "", ...env, ...tags, GITHUB_STEP_SUMMARY: summaryPath },
+          encoding: "utf8",
+          timeout: 20_000,
+        },
+      );
+      const summary = readFileSync(summaryPath, "utf8");
+      const requests = readFileSync(requestsPath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(summary).toBe(run.stdout);
+      for (const marker of [...Object.values(env), statusTag, webmailTag, providerMarker]) {
+        expect(`${run.stdout}${run.stderr}`).not.toContain(marker);
+      }
+      return { summary, requests, code: run.status };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it.each([
+    [failure, empty, "unavailable", "—", "insufficient", 0],
+    [bodyFor(50, null), failure, "healthy", 50, "unavailable", "—"],
+    [bodyFor(-1, null), bodyFor(50, null), "unavailable", "—", "healthy", 50],
+  ])(
+    "publishes isolated supplemental results with a passing apex (%#)",
+    (status, webmail, statusHealth, statusCount, webmailHealth, webmailCount) => {
+      const result = runWorkflow({
+        [env.CF_RUM_SITE_TAG]: bodyFor(50),
+        [statusTag]: status,
+        [webmailTag]: webmail,
+      });
+      expect(result.code).toBe(0);
+      expect(result.summary).toContain("Collection health: **healthy** (required)");
+      expect(result.summary).toContain("Metric verdict: **pass**");
+      expect(result.summary).toContain(
+        `| status.togetherweown.com | **${statusHealth}** | ${statusCount} |`,
+      );
+      expect(result.summary).toContain(
+        `| webmail.two.gg | **${webmailHealth}** | ${webmailCount} |`,
+      );
+      expect(
+        result.summary.match(/^\| (status\.togetherweown\.com|webmail\.two\.gg) \|/gm),
+      ).toHaveLength(2);
+      expect(result.requests.map(({ variables }) => variables.site)).toEqual([
+        env.CF_RUM_SITE_TAG,
+        statusTag,
+        webmailTag,
+      ]);
+      const [apex, ...hosts] = result.requests;
+      expect(apex.query).toContain("quantiles");
+      for (const host of hosts) {
+        expect(host.query).toContain("limit: 1, filter: { siteTag: $site");
+        expect(host.query).not.toContain("quantiles");
+        expect(host.variables).toEqual({ ...apex.variables, site: host.variables.site });
+      }
+    },
+  );
+
+  it("prints both missing-tag results when the required apex has insufficient data", () => {
+    const result = runWorkflow(
+      { [env.CF_RUM_SITE_TAG]: empty },
+      { CF_RUM_STATUS_SITE_TAG: "", CF_RUM_WEBMAIL_SITE_TAG: " " },
+    );
+    expect(result.code).toBe(2);
+    expect(result.summary).toContain("Collection health: **insufficient** (required)");
+    expect(result.summary).toContain("| status.togetherweown.com | **not-configured** | — |");
+    expect(result.summary).toContain("| webmail.two.gg | **not-configured** | — |");
+    expect(result.requests).toHaveLength(1);
   });
 
-  it("keeps the schedule, timeout and read-only permissions", () => {
-    expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * *" }]);
-    expect(job["timeout-minutes"]).toBe(8);
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(job.permissions).toBeUndefined();
+  it("still queries the webmail tag when status reuses the apex tag and apex is over budget", () => {
+    const result = runWorkflow(
+      {
+        [env.CF_RUM_SITE_TAG]: bodyFor(50, {
+          ...goodQuantiles,
+          largestContentfulPaintP75: 3_000_000,
+        }),
+        [webmailTag]: bodyFor(50, null),
+      },
+      { ...hostEnv, CF_RUM_STATUS_SITE_TAG: env.CF_RUM_SITE_TAG },
+    );
+    expect(result.code).toBe(1);
+    expect(result.summary).toContain("Metric verdict: **over-budget**");
+    expect(result.summary).toContain(
+      "| status.togetherweown.com | **unavailable** | — | Site tag must be distinct |",
+    );
+    expect(result.summary).toContain("| webmail.two.gg | **healthy** | 50 |");
+    expect(result.requests.map(({ variables }) => variables.site)).toEqual([
+      env.CF_RUM_SITE_TAG,
+      webmailTag,
+    ]);
   });
 });

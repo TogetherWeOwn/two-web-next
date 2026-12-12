@@ -24,7 +24,6 @@ import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { parseRenderedPage, renderedElements, renderedText } from "./rendered-page.mjs";
 
 export const PARITY_ROUTES = [
-  // Compare guest structure, not live viewer-specific content.
   { path: "/", expectStatus: 200, expectMarker: "manifest", contract: "home" },
   {
     path: "/events/past",
@@ -102,6 +101,7 @@ export const PARITY_ROUTES = [
     cache: "public, max-age=3600",
     compareSection: null,
   },
+  { path: "/tools/game-picker", expectStatus: 200, expectMarker: "manifest", contract: "picker" },
   // Hot-zone heatmaps: public aggregates, Kit-owned with the same
   // reads as the Hono handlers. No byte section compare: the joins grid reads
   // live join_attempts/event rows, so Hono vs Kit bytes differ by design;
@@ -205,8 +205,6 @@ export const PARITY_ROUTES = [
   },
 ];
 
-// Staging-allowlisted preview hosts: the staging Worker and preview Workers
-// only. Apex, production or arbitrary hosts are never a valid parity pair.
 const STAGING_HOST = new URL(STAGING_ORIGIN).hostname;
 export function isAllowlistedHost(hostname) {
   if (hostname === STAGING_HOST) return true;
@@ -387,9 +385,6 @@ export function parseManifestEntries(manifestSource) {
     if (end === -1) break;
     const block = manifestSource.slice(i, end + 1);
     i = end + 1;
-    // Only quoted-path blocks are manifest entries: this skips the
-    // OwnedRoute interface (`path: string`) and prose comments mentioning
-    // "path:", while still throwing on a real entry that omits a field.
     if (!/path:\s*"/.test(block)) continue;
     const method = block.match(/method:\s*"([^"]+)"/)?.[1];
     const path = block.match(/path:\s*"([^"]+)"/)?.[1];
@@ -442,11 +437,6 @@ export function isCoveredByExecutedRun(entry) {
   const base = entry.path.split(/[?#]/)[0];
   const routeBases = PARITY_ROUTES.map((route) => route.path.split(/[?#]/)[0]);
   if (!base.includes(":")) return routeBases.some((routeBase) => base === routeBase);
-  // A `:param` pattern family (e.g. GET /events/:key) is never covered by a
-  // static sibling run (/events/past owns its own handler): only a concrete
-  // parity instance of the pattern itself covers it, and only when every
-  // `:param` position carries a numeric id segment — an id instance of the
-  // pattern handler, never a static word that names a different page.
   const patternParts = base.split("/");
   return routeBases.some((routeBase) => {
     if (!pathsMatchStructurally(base, routeBase)) return false;
@@ -480,17 +470,6 @@ export function isInJourneyScope(scope, entryPath) {
   return false;
 }
 
-// Each login journey lists the REAL method+path pairs it exercises — the
-// read pages plus the mutation routes — never a bare page literal:
-// - RSVP: GET /e/:key (detail page), POST /e/:key/rsvp (form override),
-//   PUT + DELETE /events/:key/rsvp (src/events/routes-rsvp.tsx:115-125)
-// - Admin: GET + POST /admin/events, GET /admin/events/new,
-//   GET + POST /admin/events/:key, POST /admin/events/:key/publish,
-//   /cancel, /rsvp-pause, /rsvp-reopen (src/admin/routes.tsx:306-471; each
-//   action is its own route, not the :key POST family)
-// - Profile: GET /profile (own read), GET /members/:user (other read),
-//   PATCH + POST /members/:user
-//   (src/profiles/routes-reads.tsx:36-37, routes-writes.tsx:140-142)
 export const LOGIN_JOURNEYS = [
   {
     name: "member RSVP going/withdraw (/e/:key)",
@@ -567,8 +546,6 @@ export function hasKitGuestChrome(html, href = "/auth/discord?next=%2Fevents") {
   );
 }
 
-// One assertion set per route response. Returns an array of failure labels
-// (empty = pass). Pure: no I/O, no network.
 export function assertRouteContract({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -576,6 +553,8 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(`${label}: status ${status} !== ${expected.status}`);
     return failures;
   }
+  if (expected.contract === "picker" && status === 404)
+    return get("x-two-renderer") === null ? [] : [`${label}: unexpected renderer marker`];
   const contentType = get("content-type") ?? "";
   if (!/text\/html/.test(contentType))
     failures.push(`${label}: content-type ${contentType} is not HTML`);
@@ -632,6 +611,16 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(...assertAboutContract(label, html, get, expected));
   } else if (contract === "faq") {
     failures.push(...assertFaqContract(label, html, get, expected));
+  } else if (contract === "picker") {
+    const page = parseRenderedPage(html);
+    const [heading] = renderedElements(page, { tag: "h1" });
+    const hasPlatforms = [...renderedElements(page, { tag: "input" })].some(({ attrs }) =>
+      attrs.some(({ name, value }) => name === "name" && value === "platforms"),
+    );
+    if (!heading || renderedText(heading).trim() !== "Game Picker" || !hasPlatforms)
+      failures.push(`${label}: game picker heading and platform controls present`);
+    if (get("set-cookie") !== null || get("cache-control") !== "no-store")
+      failures.push(`${label}: game picker must be cookieless and no-store`);
   } else if (contract === "hotzones") {
     if (!/hot zone/i.test(html)) failures.push(`${label}: hot-zone heading present`);
     if (!html.includes("<table>")) failures.push(`${label}: 7x24 grid table present`);
@@ -648,9 +637,11 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
   const emberHeader = expected.marker === "kit" && (contract === "join" || contract === "events");
   const signInHref = contract === "events" ? "/auth/discord?next=%2Fevents" : "/auth/discord";
-  if (!(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest")))
+  if (
+    contract !== "picker" &&
+    !(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest"))
+  )
     failures.push(`${label}: guest account chrome`);
-  // Check the logout control, not copy that may appear in guest content.
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))
     failures.push(`${label}: guest page must not show Sign out`);
   const secretHits = scrubSecrets(html);
@@ -722,8 +713,6 @@ function assertJoinContract(label, html, get, expected) {
   const hasLoad = html.includes('data-testid="join-widget-load"');
   const hasFallback = html.includes('data-testid="join-widget-fallback"');
   const hasPresence = html.includes('data-testid="join-widget-presence"');
-  // Exactly one zone: the facade link and the static fallback never co-render,
-  // and presence rides the facade link (the live frame needs its click target).
   if (hasLoad === hasFallback)
     failures.push(`${label}: exactly one widget zone (facade link xor fallback)`);
   if (hasPresence && !hasLoad)
@@ -988,8 +977,6 @@ function assertFaqContract(label, html, get, expected) {
     strap: "New here? Start here",
     testids: ["faq-list"],
     joinTestid: "faq-join",
-    // The first question group proves the shared FAQ source renders, not an
-    // empty shell around the join action.
     extras: [[`id="faq-getting-in"`, "first question group present"]],
   });
 }
@@ -1001,8 +988,6 @@ export function allowsEndedMemberBoardCopy(path) {
   return season?.kind === "window" && Date.now() >= season.end.getTime();
 }
 
-// The old open copy stays valid during rollout, including recovery text, but
-// cannot also claim the season ended. Only a completed window gets ended copy.
 export function memberBoardEmptyText(scope, allowEnded = false) {
   const viewer = scope === "relative" ? "You are not" : "Nobody is";
   const prefix = `${viewer} ranked for this season and game`.replaceAll(" ", String.raw`\s+`);
@@ -1303,7 +1288,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       `${JSON.stringify(recoverMarker)} for /auth/recover\n`,
   );
 
-  // Positive control: the good fixture passes every helper.
   const goodFailures = assertRouteContract({
     label: "unit/good-fixture",
     html: goodFixture(),
@@ -1317,8 +1301,15 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     goodFailures.join("; ") || null,
   );
 
-  // Forced-failure proof: each planted mutant must FAIL its helper. A gate
-  // that cannot fail on a planted break proves nothing.
+  const picker = assertRouteContract({
+    label: "unit/game-picker",
+    html: goodFixture().replace("</main>", '<h1>Game Picker</h1><input name="platforms"></main>'),
+    headers: { "content-type": "text/html", "x-two-renderer": "kit", "cache-control": "no-store" },
+    status: 200,
+    expected: { status: 200, marker: "kit", contract: "picker" },
+  });
+  push("unit: game picker fixture passes", picker.length ? "failed" : "passed", picker[0]);
+
   const mutants = [
     [
       "no-main",
@@ -1412,7 +1403,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       failures.join("; ") || null,
     );
   }
-  // Flash view: the banner renders once and the response goes private.
   const joinFlashed = joinShell(joinFacade).replace(
     '<section class="join-layout"',
     '<p class="notice" role="status" data-testid="join-result">You are in.</p>' +
@@ -1482,11 +1472,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Events-list fixture: the guest flash-free render both renderers serve —
-  // island identity, view toggles, search form, archive + subscribe links,
-  // markdown alternate and the events canonical. Rows are live reads, so the
-  // fixture carries no cards; seeded rows are pinned hermetically instead
-  // (test/kit-events-calendar-parity.test.ts, acceptance journey).
   const eventsChrome = guestChrome(eventsMarker, "/auth/discord?next=%2Fevents");
   const eventsShell = (inner) =>
     `<html><head><link rel="canonical" href="https://next.togetherweown.com/events">` +
@@ -1577,9 +1562,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
           'href="webcal://evil.example/events.ics"',
         ),
     ],
-    // A canonical pointing at the archive (or the site root) must FAIL: the
-    // <link rel="canonical"> element itself has to name /events, so nav and
-    // form `/events"` substrings alone never satisfy it.
     [
       "canonical-archive-target",
       (html) =>
@@ -1671,11 +1653,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Recovery outcome fixtures: one per entry point (expired session via GET
-  // /auth/recover, denied consent via /join/callback). Both carry the shared
-  // shell and answer private, no-store — recovery views set and clear
-  // per-visitor journey cookies, so a shared-cacheable recovery is a privacy
-  // break however the expected cache is pinned.
   const recoverShell = (retryHref, inviteHref, title, message) =>
     `<html><head></head>` +
     `<body><a class="skip-link" href="#main">Skip</a>` +
@@ -2251,7 +2228,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     }
   }
 
-  // Exercise the home contract in CI even when preview credentials are absent.
   if (parseManifestEntries(manifestSource).some((entry) => entry.path === "/")) {
     const homeMarker = expectedMarkerFor(manifestSource, "/");
     const join = '<a href="/auth/discord" data-testid="join">Join with Discord</a>';
@@ -2316,7 +2292,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     markerFailures.length > 0 ? null : "marker mismatch was NOT detected",
   );
 
-  // Preview origins can serve readiness from either owner during rollout.
   const readinessFailures = [null, "kit"].flatMap((marker) =>
     assertReadinessContract({
       label: "unit /up",
@@ -2452,9 +2427,7 @@ export function writeLedger(
   if (stepSummaryPath) {
     try {
       appendFileSync(resolve(stepSummaryPath), `\n${md}\n`);
-    } catch {
-      // Step summaries are best-effort outside Actions.
-    }
+    } catch {}
   }
   const ledgerText = JSON.stringify(summary);
   const secretHits = scrubSecrets(ledgerText);
@@ -2568,6 +2541,7 @@ async function runPreviewMode(
       continue;
     }
     const kitHtml = kitRes.status === route.expectStatus ? await kitRes.text() : "";
+    const honoStatus = route.contract === "picker" ? 404 : route.expectStatus;
     const honoHtml = honoRes.status === route.expectStatus ? await honoRes.text() : "";
     const expected = {
       status: route.expectStatus,
@@ -2607,7 +2581,7 @@ async function runPreviewMode(
       html: honoHtml,
       headers: honoRes.headers,
       status: honoRes.status,
-      expected: { ...expected, marker: null },
+      expected: { ...expected, status: honoStatus, marker: null },
     });
     journeys.push({
       name: `preview Hono ${route.path}: no Kit marker`,
@@ -2615,9 +2589,6 @@ async function runPreviewMode(
       reason: honoFailures.join("; ").slice(0, 200) || null,
     });
     if (kitRes.status === 200 && honoRes.status === 200) {
-      // A null compareSection is a loud skip with a reason, never a quiet
-      // green: some routes (join's environment-dependent widget zone) prove
-      // structure on both sides instead of equal bytes.
       if (route.compareSection === null || route.compareSection === undefined) {
         journeys.push({
           name: `preview ${route.path}: sections match`,
@@ -2702,7 +2673,6 @@ function selftest() {
     count += 1;
     console.log(`PASS ${name}`);
   };
-  // Pairing + allowlist.
   check("neither URL is unit mode", validatePreviewPair("", "").mode === "unit");
   check(
     "one-sided kit exits before fetch",
@@ -2738,7 +2708,6 @@ function selftest() {
     validatePreviewPair("https://a.workers.dev/events", "https://next.togetherweown.com/").ok ===
       false,
   );
-  // Ledger verdicts mirror the staging gate: quiet green is impossible.
   check("empty ledger verdict", summarizeLedger([]).verdict === "empty");
   check(
     "all-skipped verdict",
@@ -2748,7 +2717,6 @@ function selftest() {
     "fail verdict",
     summarizeLedger([{ name: "a", status: "failed", reason: "r" }]).verdict === "fail",
   );
-  // Secret scrub.
   check("token hit", scrubSecrets("X-TWO-QA-Auth: abc").length === 1);
   check("clean text", scrubSecrets("Welcome, guest").length === 0);
   console.log(`kit-parity-gates selftest: ${count} cases passed.`);

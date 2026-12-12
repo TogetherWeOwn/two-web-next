@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Offline documentation safety checks; no recovery command is executed.
 const rollback = readFileSync(new URL("../docs/cutover-rollback.md", import.meta.url), "utf8");
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
 const gates = readFileSync(new URL("../docs/cutover-gates.md", import.meta.url), "utf8");
@@ -352,9 +351,6 @@ describe("watch companions match current production probes", () => {
       "Record the production app `revision.version_id`",
     );
     expect(runbook).not.toMatch(/Production `\/up` has no\s+`revision`/);
-    expect(runbook.replace(/\s+/g, " ")).toContain(
-      "On staging the deploy job logs it in `Record live revision (rollback pointer)`",
-    );
     expect(runbook).toContain("--name two-web-next-production");
     expect(runbook).toContain("rollback-version-id");
     expect(runbook).not.toMatch(/Both staging.*live Workers report their own Version ID/s);

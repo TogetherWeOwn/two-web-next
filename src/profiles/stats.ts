@@ -19,9 +19,7 @@ export type MemberStats = {
     streakDays: number | null;
     isFoundingRegular: boolean;
   };
-  /** Membership read failed: no fact on this object is valid; render unavailable. */
   membershipUnavailable?: boolean;
-  /** Milestones read failed: membership facts are valid; milestones read as unavailable. */
   milestonesUnavailable?: boolean;
 };
 type VoiceSeedingReader = (
@@ -31,23 +29,17 @@ type VoiceSeedingReader = (
   requestId: unknown,
 ) => Promise<Pick<MemberStats, "voiceSeeding">>;
 export type MemberStatsSource = (id: string, signal: AbortSignal) => Promise<MemberStats | null>;
-// Re-exported from the import-clean limits module so server and test imports
-// of stats.ts keep working; the Kit twin imports the cap from there directly.
 export { MEMBER_MILESTONES_CAP, MEMBER_STATS_BUDGET_MS };
 
 export function visibleProfileStats(
   stats: MemberStats | null,
   leaderboardOptOut?: boolean,
 ): MemberStats | null {
-  // A Web opt-out takes effect while the bot's copy may still be stale.
   if (!leaderboardOptOut || !stats?.voiceSeeding) return stats;
   const { voiceSeeding: _voiceSeeding, ...visible } = stats;
   return visible;
 }
 
-// Membership unknown: every fact reads null and the twins render the
-// unavailable state instead of the stats grid. isCurrentMember is a
-// placeholder the renderers never read on this path, so it invents nothing.
 const statsUnavailable = (): MemberStats => ({
   joinedAt: null,
   tenureDays: null,
@@ -80,11 +72,6 @@ export const warnStatsUnavailable = (
   });
 };
 
-// One budget for connection setup and all stats reads, not one per query.
-// The budget aborts; the source decides: expiry trips the signal and the
-// source settles its timeout outcome (partial facts or unavailable), so no
-// race can discard a membership the source already holds. Sources must settle
-// promptly after abort — the readers below do via abortableQuery.
 export async function memberStatsWithBudget(
   source: MemberStatsSource,
   id: string,
@@ -103,8 +90,6 @@ export async function memberStatsWithBudget(
   }
 }
 
-// Only a dedicated stats client belongs here: force-closing it on expiry
-// cancels in-flight SQL and connection attempts without touching the audit DB.
 export async function readOwnedMemberStats(
   db: Pick<Db, "execute" | "$client">,
   id: string,
@@ -148,14 +133,12 @@ async function readMemberMilestones(
   owned: boolean,
 ): Promise<Pick<MemberStats, "milestones" | "milestonesTruncated" | "milestonesUnavailable">> {
   try {
-    // The 101st row distinguishes a capped display from the full list.
     const query = () =>
       connection.execute(sql`
           select member_id, milestone, occurred_at, detail from web_v1.member_milestones
           where member_id = ${id} order by occurred_at desc, milestone asc, detail asc nulls last
           limit ${sql.raw(String(MEMBER_MILESTONES_CAP + 1))}
         `);
-    // The audited permit itself settles on abort for reads we can cancel.
     const rows = await (owned
       ? keyedMemberRead(query, signal)
       : abortableQuery(signal, keyedMemberRead(query)));
@@ -178,7 +161,6 @@ async function readMemberMilestones(
       }),
     };
   } catch (err) {
-    // Keep membership facts on any optional read failure, including a budget trip.
     warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
     return { milestones: [], milestonesTruncated: false, milestonesUnavailable: true };
   }
@@ -231,9 +213,6 @@ async function readStatsWithinBudget(
     signal.throwIfAborted();
     const milestonesRead = readMemberMilestones(connection, id, signal, requestId, owned);
     if (owned && readVoiceSeeding) {
-      // Start both reads on the dedicated client. The driver can pipeline
-      // them with separate protocol Syncs, so one failure preserves the other
-      // result. Only this owned client is closed if the budget expires.
       const seedingRead = Promise.resolve().then(() =>
         readVoiceSeeding(connection, id, signal, requestId),
       );

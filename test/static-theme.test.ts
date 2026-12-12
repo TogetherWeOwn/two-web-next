@@ -61,14 +61,10 @@ it.each(paths)(
     if (path === "/join") {
       expect(html).toContain('rel="stylesheet" href="/theme.css"');
     } else {
-      // Content leaves inline the stylesheets: no render-blocking CSS
-      // requests, with the real rules verifiable inside the style block.
       expect(html).toContain("<style>");
       expect(html).toContain(".content-page");
       expect(html).not.toContain('rel="stylesheet"');
     }
-    // Only the join shell still preloads Mona Sans; content
-    // leaves render no display text so they preload no font.
     if (path === "/join") {
       expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
     } else {
@@ -97,23 +93,16 @@ it("keeps versioned privacy HTML and the rules date unchanged inside the content
   expect(privacy).toContain(
     `<div data-testid="privacy-policy">${renderPolicyMarkdown(POLICY_MARKDOWN)}</div>`,
   );
-  expect(privacy).toContain('data-testid="privacy-version">Version 13');
+  expect(privacy).toContain('data-testid="privacy-version">Version 15');
   const rules = await (await app.request("/rules", {}, env)).text();
   expect(rules).toContain('<time datetime="2026-09-01">1 September 2026</time>');
   expect(rules.match(/<li class="card">/g)).toHaveLength(5);
 });
 
 it("/faq skips rendering offscreen sections until scrolled near (LCP)", async () => {
-  // /faq is the stable ~2.3 s LCP outlier because it carries by far the most
-  // below-fold DOM (8 sections, 15 cards); its LCP element (h1) sits outside
-  // these subtrees, so first paint is unaffected. Sibling leaves showed only
-  // 15-70 ms margins inside demonstrated runner noise (e.g. /about measured
-  // 1003 ms then 2043 ms on consecutive heads with no app change), so no
-  // defect was found there to fix.
   const html = await (await app.request("/faq", {}, env)).text();
   const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
   expect(style).toContain("contain-intrinsic-size:auto 20rem");
-  // Minified bundle: the attribute value may be unquoted.
   expect(style).toMatch(
     /\[data-testid=["']?faq-list["']?\]>section\s*\{[^}]*content-visibility:\s*auto/,
   );
@@ -144,10 +133,6 @@ it("keeps the join targets, guarded return path, widget and fallback in the auth
 it.each(["/events"])(
   "%s is not a static leaf: without a database it fails closed",
   async (path) => {
-    // The schedule opts into its own theme (base-theme schedule-theme), covered
-    // with local fixtures in page-shells.test.ts; it never borrows the content shell.
-    // The no-database refusal is the shared branded 503 (homepage-theme error
-    // shell), which ships the shared theme stylesheet like every branded error page.
     const response = await app.request(path, {}, env);
     expect(response.status).toBe(503);
     const html = await response.text();

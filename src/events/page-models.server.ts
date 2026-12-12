@@ -1,5 +1,7 @@
-// Framework-neutral, server-only page models for public event pages.
+import { and, eq, isNotNull } from "drizzle-orm";
+import { games as catalogGames } from "../db/catalog-schema";
 import type { Db } from "../db/index";
+import { gameSlugFromPath } from "../games/routes";
 import type { CalendarPhaseRecorder } from "../request-log";
 import {
   calendarEmptyState,
@@ -35,21 +37,17 @@ import { MAX_QUERY_LENGTH, matchQuery, recordSearch } from "./search-log";
 
 export interface CalendarPageInput {
   q: string;
-  /** Raw `game` facet input; the effective game resolves against the distinct
-   * published list at read time (blank/unknown degrades to unfiltered). */
   game: string;
   searching: boolean;
   view: "list" | "calendar";
   past: boolean;
   page: number;
   jumpKey: string;
-  /** NUL-stripped `?event=` was present, even when overlong and unusable for lookup. */
   jumpRequested: boolean;
   month: string | null;
   queryTooLong: boolean;
 }
 
-/** Normalize bounded URL state before a framework-specific route loads data. */
 export function resolveCalendarInput(input: {
   q?: string | null;
   game?: string | null;
@@ -61,7 +59,6 @@ export function resolveCalendarInput(input: {
 }): CalendarPageInput {
   const rawQuery = input.q ?? "";
   const queryTooLong = [...rawQuery].length > MAX_QUERY_LENGTH;
-  // The screen and SQL must agree that a NUL-only query is not a search.
   const q = rawQuery.replaceAll(String.fromCharCode(0), "");
   const searching = !queryTooLong && matchQuery(q) !== null;
   const view = searching ? "list" : input.view === "calendar" ? "calendar" : "list";
@@ -95,10 +92,31 @@ export interface CalendarPageModel {
   discordFailed: boolean;
   /** Persisted Discord success epoch (ms), or 0 for a known cold failure. */
   discordSnapshotAt?: number | null;
-  /** Distinct published games backing the facet select (one bounded read). */
   games: string[];
-  /** Effective facet: the canonical stored game, or null when unfiltered. */
   gameFilter: string | null;
+  gameCatalogHref?: string;
+}
+
+async function selectedGameCatalogHref(db: Db, game: string): Promise<string | undefined> {
+  try {
+    const matches = await db
+      .select({ slug: catalogGames.slug })
+      .from(catalogGames)
+      .where(
+        and(
+          eq(catalogGames.name, game),
+          eq(catalogGames.allowlisted, true),
+          isNotNull(catalogGames.fetchedAt),
+        ),
+      )
+      .limit(2);
+    const [match] = matches;
+    if (!match || matches.length !== 1) return;
+    const href = `/games/${match.slug}`;
+    return gameSlugFromPath(href) ? href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -111,10 +129,9 @@ export async function loadCalendarPageModel(args: {
   input: CalendarPageInput;
   includeDrafts: boolean;
   discord: DiscordEventsSource;
+  linkCatalogGame?: boolean;
   now?: Date;
-  /** Correlation id for the `event_search` line and the demand-record warn; omitted when absent or invalid. */
   requestId?: string | null;
-  /** Optional request-local diagnostics; framework callers outside staging omit it. */
   phases?: CalendarPhaseRecorder;
 }): Promise<CalendarPageModel> {
   const { db, input, includeDrafts, discord, requestId, phases } = args;
@@ -147,25 +164,18 @@ export async function loadCalendarPageModel(args: {
     }
   };
   const canonicalReads = async () => {
-    // A blank game input resolves to no filter whatever the list holds, so the
-    // facet read runs beside the page reads instead of ahead of them: one
-    // fewer sequential database round trip on the plain `/events` render.
     const gamesRead = listPublishedGames(db);
-    // Observed here so a rank-jump failure cannot leave it unhandled; the
-    // Promise.all below still rejects with it.
     gamesRead.catch(() => undefined);
     const gameResolved = (rawGame ?? "").trim() === "" ? null : await gamesRead;
     const gameFilter = resolveGameFilter(gameResolved ?? [], rawGame);
     const opts = { includeDrafts, search: match, game: gameFilter };
 
-    // Grid day-jumps resolve the list page holding the card, even past page one.
     let listPage = view === "calendar" ? 1 : page;
     if (view === "list" && jumpKey !== "") {
       const rank = await rankUpcoming(db, jumpKey, now, opts);
       if (rank !== null) listPage = Math.floor(rank / EVENTS_UPCOMING_PAGE_SIZE) + 1;
     }
 
-    // Independent reads start together like the homepage (perf(home) #856).
     const upcomingRead = listUpcoming(db, now, opts, listPage);
     if (view === "list" && listPage === 1) releaseDedupe();
     const [games, upcomingPage, localPast] = await Promise.all([
@@ -179,9 +189,6 @@ export async function loadCalendarPageModel(args: {
     const rows = await (phases
       ? phases.measure("discord_snapshot", () => discord.upcoming(now))
       : discord.upcoming(now));
-    // On list page one the lookup joins the read group the page reads are
-    // still queued for, instead of opening its own round trip after them. When
-    // the canonical reads failed the model rejects, so the lookup never starts.
     await dedupeReleased;
     if (canonicalFailed) return { discordRows: rows, persistedIds: new Set<string>() };
     const persisted = async () =>
@@ -267,7 +274,6 @@ export async function loadCalendarPageModel(args: {
   // indexable copy of page one — so the robots decision sees the request flag.
   const robots = searching || state.page > 1 || jumpRequested ? "noindex, follow" : undefined;
   const emptyState = calendarEmptyState({
-    // A recognized game narrows the empty claim, not text-search demand below.
     searching: searching || gameFilter !== null,
     upcomingEmpty: totalUpcoming === 0 && transients.length === 0,
     pastEmpty: localPast.length === 0 && !localPast.hadDiscardedRows,
@@ -285,11 +291,14 @@ export async function loadCalendarPageModel(args: {
     if (entry) {
       try {
         console.info("event_search", entry);
-      } catch {
-        /* a down logger is an unrecorded search, never a broken page */
-      }
+      } catch {}
     }
   }
+
+  const gameCatalogHref =
+    args.linkCatalogGame && gameFilter !== null
+      ? await selectedGameCatalogHref(db, gameFilter)
+      : undefined;
 
   return {
     state,
@@ -305,5 +314,6 @@ export async function loadCalendarPageModel(args: {
     ...(discordSnapshotAt === undefined ? {} : { discordSnapshotAt }),
     games,
     gameFilter,
+    ...(gameCatalogHref === undefined ? {} : { gameCatalogHref }),
   };
 }

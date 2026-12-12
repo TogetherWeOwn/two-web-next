@@ -442,7 +442,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // Cap first: refuse an oversized editorial body before spending admin-write throttle.
     requestBodyLimit("featured"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    submitFeaturedCreate,
+    (c) => submitFeaturedCreate(c),
   );
 
   admin.get("/featured/:id", async (c) => {

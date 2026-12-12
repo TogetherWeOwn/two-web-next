@@ -44,7 +44,6 @@ export function isRedStagingRun(run) {
   return run.status === "completed" && RED_CONCLUSIONS.has(run.conclusion);
 }
 
-// Run-names (see the workflow headers): the deployed commit is the title's SHA.
 export const deployTitle = (sha) => `deploy ${sha}`;
 export const e2eTitle = (sha) => `e2e-staging deploy ${sha}`;
 
@@ -156,8 +155,6 @@ export async function resolvePromotionSha({
     if (!sha || decided.has(sha)) continue;
     decided.add(sha);
     if (run.status !== "completed" || run.conclusion !== "success") continue;
-    // A newer red staging run blocks this older green: staging is not
-    // currently healthy, so there is nothing safe to promote automatically.
     if (seenNewerRed) continue;
     // A commit with any red or re-run staging verdict is never evidence.
     if (redShas.has(sha)) continue;
@@ -167,12 +164,6 @@ export async function resolvePromotionSha({
     const completedAt = runCompletedAtMs(run);
     if (!Number.isFinite(completedAt) || nowMs - completedAt < PROMOTION_SOAK_MS) continue;
     const { jobs = [] } = await get(`/actions/runs/${run.id}/jobs?per_page=100`);
-    // Both gates must have passed on this deploy: journeys and the web quality gate.
-    // The quality evidence must match the production gate exactly: one
-    // stagingQualityJob whose web standards step executed successfully.
-    // A green job with skipped/failed/missing standards is ineligible
-    // evidence, like any other valid ineligibility, and falls through to an
-    // older eligible SHA (or null) instead of refusing the whole selection.
     const journeysOk = jobs.some(
       (job) =>
         (job.name === "staging-journeys" || job.name.startsWith("staging-journeys / ")) &&
@@ -187,8 +178,6 @@ export async function resolvePromotionSha({
       (quality.steps ?? []).some((step) => step.name === name && step.conclusion === "success"),
     );
     if (!executed) continue;
-    // The window above can miss an older red run of this commit; its whole
-    // history decides (stagingRunsSinceCommit).
     const history = await stagingRunsSinceCommit({ get, sha });
     if (history.some((past) => titleShaOf(past) === sha && isRedStagingRun(past))) continue;
     return sha;
@@ -214,10 +203,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         token: process.env.GITHUB_TOKEN,
       }));
     if (!shaPattern.test(sha ?? "")) {
-      // Automatic triggers (workflow_run, schedule) run daily even when
-      // there is nothing soaked and green to promote: exit cleanly with an
-      // empty sha so the workflow skips the deploy instead of going red.
-      // A manual dispatch with no candidate is still an error.
       if (!input && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
         reportPromotionSkip(
           "no-soaked-green",

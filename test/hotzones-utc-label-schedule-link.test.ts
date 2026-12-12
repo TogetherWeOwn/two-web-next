@@ -19,7 +19,6 @@ describe("hot-zone grid UTC labelling", () => {
     const html = renderHotzoneGrid(emptyGrid(), "Join activity for season all");
     expect(html).toContain(`<caption>Join activity for season all${UTC_SUFFIX}</caption>`);
     expect(html).toContain(`aria-label="Join activity for season all${UTC_SUFFIX}"`);
-    // Hour cells themselves stay bare 00-23; the axis corner names the zone.
     expect(html).toContain('<th scope="col">Day (UTC)</th>');
     expect(html).toContain('<th scope="col">00</th>');
     expect(html).toContain('<th scope="col">23</th>');
@@ -45,7 +44,6 @@ describe("hot-zone grid UTC labelling", () => {
       expect(html).toContain(`<caption>${base}${UTC_SUFFIX}</caption>`);
       expect(html).toContain(`aria-label="${base}${UTC_SUFFIX}"`);
     }
-    // The season-shortcut help still describes the shortcuts, unchanged.
     expect(html).toContain("Shortcuts use UTC.");
   });
 
@@ -85,7 +83,6 @@ describe("schedule head hot-zones link", () => {
     const html = String(CalendarHead({ state: { ...state }, appUrl: "https://example.test" }));
     const hits = [...html.matchAll(/<a href="\/hotzones">Hot zones<\/a>/g)];
     expect(hits).toHaveLength(1);
-    // Beside the archive/feed links in the same head paragraph, after .ics.
     const ics = html.indexOf("Download calendar (.ics)");
     const rss = html.indexOf("RSS feed");
     expect(rss).toBeGreaterThanOrEqual(0);

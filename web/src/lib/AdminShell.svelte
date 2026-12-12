@@ -23,10 +23,8 @@ export function adminReadRetryHref(
       return null;
     const href = pathname + search;
     if ((search !== "" && !search.startsWith("?")) || /[\\\u0000- \u007f#]/.test(href)) return null;
-    // Preserve the encoded query (including duplicates), but never the fragment.
     return href;
   } catch {
-    // Even a malformed URL/getter must leave the error boundary recoverable.
     return null;
   }
 }
@@ -83,3 +81,83 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
 </footer>
 </div>
+
+<style>
+  /* The moderator shell loads the old document stylesheet for layout. Map
+   * its chrome, form surfaces and status colors onto the same Kit roles. */
+  .kit-admin {
+    --ink: var(--color-lobby-ink);
+    --paper: var(--color-g0);
+    --brand: var(--color-lobby-accent);
+    --muted: var(--color-lobby-muted);
+    color: var(--ink);
+    accent-color: var(--brand);
+
+    :global {
+      a {
+        color: var(--brand);
+      }
+
+      .brand {
+        color: var(--ink);
+      }
+
+      .skip-link {
+        background: var(--color-lobby-raised);
+        color: var(--ink);
+      }
+
+      .btn {
+        background: var(--brand) linear-gradient(135deg, var(--color-accent-hi), var(--brand));
+        color: var(--color-on-accent);
+      }
+
+      .btn:hover {
+        background: var(--color-accent-hi);
+      }
+
+      :is(.card, fieldset, .rsvp-review[open]) {
+        background: var(--color-lobby-raised);
+        border-color: var(--color-lobby-line);
+      }
+
+      .notice {
+        background: var(--color-lobby-raised);
+        color: var(--ink);
+      }
+
+      :is(.bar, section, th, td) {
+        border-color: var(--color-lobby-line);
+      }
+
+      :is(.field .hint, .hint) {
+        color: var(--muted);
+      }
+
+      .field :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+        background: var(--paper);
+        color: var(--ink);
+        border: 1px solid var(--color-lobby-line);
+      }
+
+      .field .error {
+        color: var(--color-danger);
+      }
+
+      .featured-status-live {
+        color: var(--color-ok);
+      }
+
+      .featured-status-scheduled {
+        color: var(--color-lobby-accent);
+      }
+
+      :focus-visible {
+        outline-color: var(--color-lobby-focus);
+        @media (forced-colors: active) {
+          outline-color: Highlight;
+        }
+      }
+    }
+  }
+</style>

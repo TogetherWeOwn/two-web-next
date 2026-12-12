@@ -1,4 +1,3 @@
-// Build a caller-supplied route in a disposable copy, never in the source tree.
 import { execFile, execFileSync } from "node:child_process";
 import {
   cp,
@@ -22,7 +21,6 @@ function inside(root, path) {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-// Never traverse a copied link while creating a destination.
 async function rejectLinkAncestors(root, path) {
   let current = root;
   for (const part of relative(root, path).split(sep)) {
@@ -39,7 +37,6 @@ async function rejectLinkAncestors(root, path) {
   }
 }
 
-// Reject absolute, escaping, and dangling links before any copied code executes.
 async function validateLinks(root, directory = root) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
@@ -56,7 +53,6 @@ async function validateLinks(root, directory = root) {
   }
 }
 
-/** The callback receives { root, output }; its fixture route exists only in root. */
 export async function withKitBrowserFixture(
   { source = process.cwd(), page, pageServer, csr = false },
   callback,
@@ -82,8 +78,6 @@ export async function withKitBrowserFixture(
       const dest = join(root, dir);
       await rejectLinkAncestors(root, dest);
       if (process.platform === "linux") {
-        // Native copying avoids Node's per-file async copy overhead for the two
-        // installed trees. Reflinks are copy-on-write and preserve fixture isolation.
         await mkdir(dirname(dest), { recursive: true });
         await execFileAsync("cp", ["-RPT", "--reflink=auto", "--", join(source, dir), dest]);
       } else {

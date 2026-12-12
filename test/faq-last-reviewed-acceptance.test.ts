@@ -42,8 +42,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// The configured review date. Optional, YYYY-MM-DD, mirroring
-// RULES_LAST_UPDATED: unset/empty hides silently, malformed warns and hides.
 const FAQ_ENV_KEY = "FAQ_LAST_REVIEWED";
 const WARNING = "Invalid community.faq_last_reviewed — hiding /faq stamp";
 
@@ -56,7 +54,6 @@ type Fixture = {
   shouldWarn: boolean;
 };
 
-// Valid, missing, malformed and leap-edge dates: the acceptance net.
 const FIXTURES: Fixture[] = [
   {
     name: "valid",
@@ -110,13 +107,10 @@ const SECTION_IDS = [
   "faq-privacy",
 ];
 const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => question));
-const QUESTION_COUNT = 18;
+const QUESTION_COUNT = 20;
 const JOIN_CHROME =
   '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>';
 
-// The Kit page data shape after the build: app URL, shared questions, and the
-// validated stamp (null hides). Before the build faqPageData takes only the
-// app URL and returns no stamp, so the mapping tests RED on valid dates.
 type FaqDataWithStamp = { appUrl: string; faqs: typeof FAQS; lastReviewed?: Stamp };
 
 function faqData(raw: string | undefined): FaqDataWithStamp {
@@ -157,9 +151,6 @@ type KitFaqHarness = {
   applicationModules: string[];
 };
 
-// Bundle the real load and SSR page together. Only the Workers binding is
-// replaced: env/event proxies reject unexpected dependency or session reads.
-// #lib/* resolves through the web alias, relative src/* through the worktree.
 async function buildKitFaqBundle(): Promise<KitFaqHarness> {
   const worktree = fileURLToPath(new URL("../", import.meta.url));
   const scratch = mkdtempSync(join(tmpdir(), "kit-faq-review-"));
@@ -244,9 +235,6 @@ export function renderPage(data) {
   }
 }
 
-// The question list both renderers must agree on. The list is a div (not a
-// section), so the shared sectionOf helper cannot anchor it: extract by tag
-// depth instead, then apply the shared framework-tolerant treatment.
 function faqListOf(html: string): string {
   const start = html.indexOf('<div data-testid="faq-list">');
   if (start === -1) throw new Error("faq list is missing");
@@ -275,7 +263,6 @@ function faqListOf(html: string): string {
 function expectStamp(html: string, iso: string, label: string): void {
   expect(html).toContain('data-testid="faq-last-reviewed"');
   expect(html).toContain(`Last reviewed <time datetime="${iso}">${label}</time>`);
-  // The stamp sits after the lead and before the list, mirroring /rules.
   const lead = html.indexOf('<p class="lead">');
   const stamp = html.indexOf('data-testid="faq-last-reviewed"');
   const list = html.indexOf('data-testid="faq-list"');
@@ -508,7 +495,6 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toMatch(/__Host-two_session\s*=/);
     expect(html).not.toMatch(/DISCORD_BOT_TOKEN/i);
-    // The stamp is static HTML: present in the raw SSR body, no island.
     expect(html).toContain('data-testid="faq-last-reviewed"');
   });
 
@@ -523,8 +509,6 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // The stamp is config-driven: dropping FAQ_LAST_REVIEWED (or APP_URL)
-    // must fail this pin rather than silently hide the date.
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

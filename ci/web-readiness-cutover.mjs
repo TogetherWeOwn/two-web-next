@@ -44,8 +44,6 @@ export async function buildCutoverApps(root) {
           bundle.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
             path: join(process.cwd(), "web/src/lib/server/hono.ts"),
           }));
-          // The scratch bundle sees only the root node_modules. Keep the
-          // pinned Kit API and request store in their installed workspace.
           bundle.onResolve(
             { filter: /^@sveltejs\/kit(?:\/(hooks|internal\/server))?$/ },
             ({ path }) => ({
@@ -59,6 +57,7 @@ export async function buildCutoverApps(root) {
           bundle.onLoad({ filter: /^workers$/, namespace: "cutover-fixture" }, () => ({
             contents: `
               export let env;
+              export class WorkerEntrypoint {}
               export function setEnv(bindings) { env = bindings; }
               export function waitUntil(promise) { void promise; }
             `,
@@ -94,7 +93,6 @@ export async function buildCutoverApps(root) {
               url: new URL(url),
               isDataRequest: false,
             };
-            // Kit normally creates this request store before invoking handle.
             return with_request_store({ event, state: {} }, () =>
               handle({
                 event,

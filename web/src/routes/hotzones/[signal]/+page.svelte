@@ -1,6 +1,7 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
 import { canonicalUrl } from "../../../../../src/seo";
+import "../hotzones.css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -20,7 +21,6 @@ const {
 const destination = $derived(
   season === "all" ? `/hotzones/${signal}` : `/hotzones/${signal}?season=${season}`,
 );
-// Back and cross-signal links keep the selected season; absent/all stays canonical.
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 
@@ -32,7 +32,7 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   description="When {signal} activity peaks, by hour and weekday."
   theme="schedule"
   activeNav="events"
-  mainClass="events-page"
+  mainClass="events-page kit-hotzones"
   loginReturnTo={destination}
 >
   {#snippet accountChrome()}
@@ -48,7 +48,7 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
     {#if retentionNote}<p>{retentionNote}</p>{/if}
   {/if}
   {@html periodPickerHtml}
-  <nav aria-label="Hot zones">
+  <nav class="hotzone-signals" aria-label="Hot zones">
     <p><a href="/hotzones{qs}">All hot zones</a> · <a href="/hotzones/joins{qs}" aria-current={signal === "joins" ? "page" : undefined}>joins</a> · <a href="/hotzones/voice{qs}" aria-current={signal === "voice" ? "page" : undefined}>voice</a> · <a href="/hotzones/games{qs}" aria-current={signal === "games" ? "page" : undefined}>games</a></p>
   </nav>
   {@html gridHtml}

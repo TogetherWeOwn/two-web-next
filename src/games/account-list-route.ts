@@ -6,7 +6,6 @@ import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind, isPriceAlert, type PriceAlert } from "./account-lists";
 import { catalogBuildEnabled } from "./routes";
 
-// POST /account/games: a member edits their own game wishlist or ignore list. Flag-off.
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";
 const SAVED = "/profile#account-games";
 const NOT_SAVED = "/profile?games=not-saved#account-games";
@@ -26,7 +25,6 @@ export const accountGameListsEnabled = (env: Flags) =>
   env.IGDB_GAMES_ENABLED === "true" &&
   steamSyncEnabled(env);
 
-/** Price alerts sit on wishlist entries, so they also need the lists on. */
 export const accountPriceAlertsEnabled = (env: Flags) =>
   accountGameListsEnabled(env) && env.ACCOUNT_PRICE_ALERTS_ENABLED === "true";
 
@@ -42,7 +40,6 @@ export type AccountGameListDeps = {
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;
-  /** Removal matches the caller's own entries, so a delisted game can still go. */
   remove: (memberId: string, slug: string) => Promise<void>;
   setAlert: (memberId: string, slug: string, alert: PriceAlert | null) => Promise<boolean>;
   changeEmail?: (memberId: string, address: string | null) => Promise<boolean>;
@@ -55,7 +52,6 @@ function reply(status: number, location?: string) {
   return new Response(null, { status, headers });
 }
 
-/** Accept a bare slug, a /games/<slug> path or a same-site game URL. */
 export function gameSlugFrom(value: string, origin: string): string | null {
   const raw = value.trim();
   if (raw.length > 200) return null;
@@ -64,11 +60,9 @@ export function gameSlugFrom(value: string, origin: string): string | null {
   return slug && slug.length <= 55 ? slug : null;
 }
 
-/** Parse the alert fields: "off" clears; a USD price such as 9.99 needs a channel. */
 export function priceAlertFrom(form: URLSearchParams): PriceAlert | null | undefined {
   const values = form.getAll("alert");
   const channels = form.getAll("channel");
-  // Ambiguous or unknown fields refuse rather than silently change preferences.
   if (values.length !== 1 || channels.some((c) => c !== "email" && c !== "discord"))
     return undefined;
   const value = values[0]?.trim();
@@ -86,7 +80,6 @@ export function priceAlertFrom(form: URLSearchParams): PriceAlert | null | undef
 async function readForm(request: Request): Promise<URLSearchParams | null> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/x-www-form-urlencoded") return null;
-  // Streams at most MAX_BODY_BYTES wire bytes, with or without Content-Length.
   const body = await readCappedBody(request, MAX_BODY_BYTES);
   return body.truncated ? null : new URLSearchParams(body.text);
 }

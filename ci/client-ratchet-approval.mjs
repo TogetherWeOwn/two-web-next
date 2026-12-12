@@ -9,7 +9,6 @@ import { ROUTE_BUDGET, validateRouteBudget } from "./kit-route-budget.mjs";
 
 export const INITIAL_CLIENT_BUDGET = {
   js: { maxRawBytes: 261632, maxGzipBytes: 104448, maxFiles: 55 },
-  // CSS raw 3584: ci/budgets/decisions/kit-perf/2026-11-11-admin-validation-css-raw.md
   css: { maxRawBytes: 3584, maxGzipBytes: 1280, maxFiles: 4 },
 };
 export const INITIAL_ROUTE_DECISION =
@@ -21,6 +20,7 @@ export const ADMIN_RSVP_ROUTE_DECISION = "2026-11-25-admin-rsvp-endpoints.json";
 const STAGING_VOICE_ROUTE_DECISION = "2026-11-29-staging-voice-probes.json";
 export const ADMIN_ACTION_RETIREMENT = "2026-12-01-admin-action-retirement.json";
 const TERMS_MARKDOWN_ROUTE_DECISION = "2026-12-04-terms-markdown.json";
+const TOOL_MARKDOWN_ROUTE_DECISION = "2026-12-05-tool-markdown.json";
 const plan = (files) => ({
   client: {
     js: files[CLIENT_FILES[0]].client.js,
@@ -75,6 +75,7 @@ export function approvedClientPlan(root) {
     STAGING_VOICE_ROUTE_DECISION,
     ADMIN_ACTION_RETIREMENT,
     TERMS_MARKDOWN_ROUTE_DECISION,
+    TOOL_MARKDOWN_ROUTE_DECISION,
   ].filter((name) => decisions.includes(name));
   while (pending.length || inventoryDecisions.length) {
     const index = pending.findIndex((record) => isDeepStrictEqual(record.before, approved));

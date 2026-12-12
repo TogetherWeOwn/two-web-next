@@ -33,15 +33,12 @@ import CalendarGrid from "./CalendarGrid.svelte";
 import CalendarList from "./CalendarList.svelte";
 import CalendarPastDrawer from "./CalendarPastDrawer.svelte";
 
-// The caller supplies public, already-filtered presentation data and computes
-// the empty/miss/month flags using the same snapshot as the rows and grid.
-// gapPast is a public preview with each event's effective display timezone;
-// past and upcoming follow the separately projected calendar-list contracts.
 let {
   state,
   appUrl,
   games,
   gameFilter,
+  gameCatalogHref,
   past,
   gapPast,
   upcoming,
@@ -68,6 +65,7 @@ let {
   appUrl: string;
   games: string[];
   gameFilter: string | null;
+  gameCatalogHref?: string;
   past: CalendarPersistedCard[];
   gapPast: { eventKey: string; title: string; startsAt: Date; timezone: string; status: string }[];
   upcoming: CalendarListCard[];
@@ -113,7 +111,7 @@ let showPartial = $derived(
       {/if}
     </p>
   {/if}
-  <CalendarControls {state} {appUrl} {games} {gameFilter} {searching} pastCount={past.length} {emptyState} {hasVisibleResults} {outOfRange} {showPartial} {pageUnreadable} {searchMiss} {island} />
+  <CalendarControls {state} {appUrl} {games} {gameFilter} {gameCatalogHref} {searching} pastCount={past.length} {emptyState} {hasVisibleResults} {outOfRange} {showPartial} {pageUnreadable} {searchMiss} {island} />
   <p role="status" {...{ [EVENTS_CAL_FEEDBACK]: true }}></p>
   <div>
     <p role="status" data-testid={EVENTS_READ_STATUS_TESTID}></p>

@@ -89,7 +89,6 @@ function normalizePath(path: string): string {
 
 function isMachinePath(path: string, method: string): boolean {
   if (path === "/api" || path.startsWith("/api/")) return true;
-  // Match jsonOnlyEventRequest: browser GET/HEAD pages still negotiate.
   if (method === "GET" || method === "HEAD") return path === "/events.json";
   if (method === "POST") {
     return (
@@ -125,9 +124,6 @@ function parseAccept(header: string | null): AcceptRange[] {
   });
 }
 
-// The most specific range determines each representation's quality, including
-// q=0 exclusions; only then compare the supported responses. Mirrors
-// outageRepresentation in src/error-responses.tsx.
 function prefersJson(ranges: AcceptRange[]): boolean {
   const supports = ["text/html", "application/json"];
   const candidates = supports.map((type) => {
@@ -152,7 +148,6 @@ function prefersJson(ranges: AcceptRange[]): boolean {
   return preferred.type === "application/json";
 }
 
-/** Feeds stay "text"; machine contracts stay "json"; browser pages negotiate. */
 export function negotiateKitError(request: Request): "json" | "html" | "text" {
   const path = normalizePath(new URL(request.url).pathname);
   if (isFeedPath(path)) return "text";

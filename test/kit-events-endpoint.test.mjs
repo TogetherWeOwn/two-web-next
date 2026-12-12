@@ -1,10 +1,11 @@
-// Exercise the real GET and loadEventsPage, not a copy of the endpoint.
-// Like the admin-load tests, bundle the route without Kit's generated tsconfig.
-// Only framework/data boundaries and the deliberately failing renderer are seams.
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderKitEvents as realRender } from "./helpers/calendar-game-recovery";
+import { loadCalendarPageModel } from "../src/events/page-models.server";
+import {
+  gameRecoveryFixture,
+  renderKitEvents as realRender,
+} from "./helpers/calendar-game-recovery";
 import { gathering } from "./helpers/calendar-multiday-acceptance";
 
 const modelModule = fileURLToPath(new URL("../src/events/page-models.server.ts", import.meta.url));
@@ -18,10 +19,11 @@ const virtualModules = new Map([
   [
     "workers",
     `export const env = {
-      APP_URL: "https://example.test", DISCORD_INVITE_URL: "https://discord.gg/example"
+      APP_URL: "https://example.test", DISCORD_INVITE_URL: "https://discord.gg/example",
+      get IGDB_GAMES_ENABLED() { return globalThis.__kitEventsEndpoint.gamesEnabled; }
     };`,
   ],
-  ["db", "export async function dbFor() { return {}; }"],
+  ["db", "export async function dbFor() { return globalThis.__kitEventsEndpoint.db ?? {}; }"],
   [
     "session",
     `export const kitEventsSessionFor = () => async () => null;
@@ -137,9 +139,6 @@ function requestEvent(options = {}) {
   const event = {
     request,
     url: new URL(request.url),
-    // The binding threads locals.requestId into the load (the dispatch sets
-    // it on the Kit branch); this harness drives the endpoint without the
-    // dispatch, so locals carries no id, exactly like a headerless request.
     locals: { restoredWrite },
     cookies: { delete: deleteCookie },
     setHeaders(values) {
@@ -154,14 +153,11 @@ async function expectUnavailable(event) {
     () => null,
     (error) => error,
   );
-  // A helper's ordinary Error with status:503 is not a Kit HttpError: Kit
-  // would turn that into a 500. Require the framework error boundary too.
   expect(failure).toBeInstanceOf(HttpError);
   expect(failure).toMatchObject({
     status: 503,
     body: { message: "Events temporarily unavailable" },
   });
-  // Prove this was a late failure, after the real load read its model.
   expect(seams.model).toHaveBeenCalledOnce();
   expect(seams.render).toHaveBeenCalledOnce();
 }
@@ -174,6 +170,66 @@ function expectPrivate(headers) {
 function failRendering() {
   seams.render.mockRejectedValueOnce(new Error("render failed after the model loaded"));
 }
+
+describe("Kit events selected-game catalog link", () => {
+  it.each([
+    { scenario: "unique", search: "?game=chess", slugs: ["chess-classic"], reads: 1, link: true },
+    {
+      scenario: "fragment",
+      search: "?game=Chess",
+      slugs: ["chess-classic"],
+      reads: 1,
+      link: true,
+      island: true,
+    },
+    { scenario: "no match", search: "?game=Chess", slugs: [], reads: 1 },
+    {
+      scenario: "ambiguous",
+      search: "?game=Chess",
+      slugs: ["chess-classic", "another-chess"],
+      reads: 1,
+    },
+    { scenario: "unavailable", search: "?game=Chess", reads: 1 },
+    {
+      scenario: "disabled",
+      search: "?game=Chess",
+      slugs: ["chess-classic"],
+      reads: 0,
+      disabled: true,
+    },
+    { scenario: "unknown filter", search: "?game=Unknown", slugs: ["chess-classic"], reads: 0 },
+    { scenario: "unfiltered", search: "", slugs: ["chess-classic"], reads: 0 },
+  ])(
+    "renders the calendar for a $scenario catalog lookup",
+    async ({ search, slugs, reads, link, island, disabled }) => {
+      const fixture = gameRecoveryFixture({
+        catalogSlugsFor: () => {
+          if (!slugs) throw new Error("catalog unavailable");
+          return slugs;
+        },
+      });
+      seams.gamesEnabled = disabled ? "false" : "true";
+      seams.db = fixture.db;
+      seams.model.mockImplementationOnce(loadCalendarPageModel);
+      const response = await GET(requestEvent({ search, island }).event);
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(html).toContain('<link rel="canonical" href="https://example.test/events"');
+      expect(html).toContain("Chess fixture night");
+      expect(html.includes("Go fixture night")).toBe(!search.toLowerCase().includes("chess"));
+      expect(html.includes('href="/games/chess-classic"')).toBe(link === true);
+      if (!link) expect(html).not.toContain('href="/games/');
+      const catalogQueries = fixture.queries.filter(({ sql }) => sql.includes('from "games"'));
+      expect(catalogQueries).toHaveLength(reads);
+      if (reads) {
+        expect(catalogQueries[0].sql).toBe(
+          'select "slug" from "games" where ("games"."name" = $1 and "games"."allowlisted" = $2 and "games"."fetched_at" is not null) limit $3',
+        );
+        expect(catalogQueries[0].params).toEqual(["Chess", true, 2]);
+      }
+    },
+  );
+});
 
 describe("Kit events endpoint late-failure contract", () => {
   it("replaces anonymous success-cache headers with private no-store on render failure", async () => {

@@ -242,8 +242,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
       ),
       {
         begin: async (run: (tx: never) => Promise<unknown>) => run(sql as never),
-        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );

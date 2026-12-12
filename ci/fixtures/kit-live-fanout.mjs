@@ -193,7 +193,6 @@ export async function verifyPublicFanout(origin, appOrigin, databaseUrl, secret)
     assert.equal(revocationStatus, 204);
     assert.equal(closed.code, 1008);
     assert.deepEqual(member.frames, [], "revoked exact row receives no fan-out");
-    // No extra revision from either the restricted allowlisted room or the unlisted room.
     assert.deepEqual(guest.frames, []);
 
     await source(snapshot(40, 4), true);
@@ -217,7 +216,7 @@ export async function verifyPublicFanout(origin, appOrigin, databaseUrl, secret)
     assert.equal(await ingest(origin, 46, leave("106")), 409, "reject a stale covering snapshot");
     const generation = await source(snapshot(46, 5));
     assert.equal(await ingest(origin, 46, leave("106")), 204, "recover with a fresh observation");
-    await delay(5_100); // Leave time for the independent browser pull throttle.
+    await delay(5_100);
     assert.deepEqual(guest.frames, [], "raw recovery must not publish a baseline");
     await source(snapshot(45, 5));
     guest.resync();
@@ -247,7 +246,6 @@ export async function verifyPublicFanout(origin, appOrigin, databaseUrl, secret)
     await observer.frame(projected("snapshot", 1, 5));
     const renewal = snapshot(48, 5, new Date(Date.now() + 5_000).toISOString());
     const renewedUntil = Date.parse(renewal.observed_at) + 30_000;
-    // Keep the instance warm while resync renews only the requesting socket.
     const keepWarm = async () => {
       for (let i = 0; i < 8; i++) {
         await delay(4_000);
@@ -264,7 +262,6 @@ export async function verifyPublicFanout(origin, appOrigin, databaseUrl, secret)
         }
       }
     };
-    // Register withdrawal after the same-revision reply has been consumed.
     const [withdrawnAt] = await Promise.all([
       observer.frame(frames.withdrawal, 35_000),
       keepWarm(),
@@ -408,7 +405,6 @@ export async function verifyPublicFanout(origin, appOrigin, databaseUrl, secret)
       "PASS installed Kit pre-expiry resync with warm, socket-woken and producer-woken hubs",
     );
 
-    // Withdrawal can arrive before the last command's cooldown or the guild pull budget ends.
     await delay(5_100);
     await source(snapshot(cursor, 5));
     guest.resync();

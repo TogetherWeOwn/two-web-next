@@ -36,7 +36,6 @@ import { parseJsonLines } from "./helpers/parse-json-lines";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TIMESTAMP = Date.parse("2026-10-01T00:00:00Z");
-// Synthetic values that must never reach a source line.
 const SECRET_MESSAGE =
   "connect postgres://synthetic.invalid/never-connected failed for " +
   "event synthetic-event-key and member synthetic-member-id";
@@ -54,7 +53,6 @@ const state = vi.hoisted(() => ({
   lockGranted: true,
   attempts: 0,
   clients: [] as { ended: boolean; endCalls: number }[],
-  // Per construction-attempt index: throw this instead of returning a client.
   constructionErrors: [] as (Error | undefined)[],
   endError: undefined as Error | undefined,
   reconcile: vi.fn(),
@@ -106,7 +104,6 @@ const envFor = (): JobsEnv =>
     CF_VERSION_METADATA: { tag: SHA },
   }) as unknown as JobsEnv;
 
-// No DATABASE_URL and no database binding: pool setup itself must throw.
 const envMissingDb = (): JobsEnv =>
   ({
     SYNC_EVENT_QUEUE: { send: async () => {} },

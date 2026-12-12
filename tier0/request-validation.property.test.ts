@@ -25,17 +25,11 @@ import { isModerator, parseModeratorRoleIds } from "../src/roles";
 const OPTIONS = { seed: 19263, numRuns: 100 };
 const PROD_URL = "https://app.example.test";
 
-// ---------------------------------------------------------------------------
-// join: source + next validators (src/join/service.ts)
-// ---------------------------------------------------------------------------
-
-/** Independent oracle for sanitizeSource: the documented legacy shape. */
 function sourceOracle(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   return /^[a-z0-9][a-z0-9:_-]{0,63}$/i.test(raw) ? raw : null;
 }
 
-/** C0 controls and DEL, checked by code point so no control escape silences a checker. */
 function hasControlByte(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -44,7 +38,6 @@ function hasControlByte(value: string): boolean {
   return false;
 }
 
-/** Independent oracle for safeNext: the documented SafeRedirect shape. */
 function nextOracle(raw: unknown): string | null {
   if (typeof raw !== "string" || raw === "" || /\s/.test(raw) || hasControlByte(raw)) return null;
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return null;
@@ -141,11 +134,6 @@ describe("tier-0 join request validators", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// events: keys, paging, calendar input, search, RSVP status
-// ---------------------------------------------------------------------------
-
-// Crockford base32 without I/L/O/U, matching the ULID_KEY literal.
 const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ulidLike = fc
   .array(fc.constantFrom(...ULID_ALPHABET), { minLength: 26, maxLength: 26 })
@@ -207,7 +195,6 @@ describe("tier-0 event key validators", () => {
           fc.constantFrom("IIIIIIIIIIIIIIIIIIIIIIIIII", "OOOOOOOOOOOOOOOOOOOOOOOOOO", ""),
         ),
         (key) => {
-          // I and O are outside the ULID alphabet, so these never canonicalise.
           if (!/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(key)) {
             expect(canonicalEventKey(key)).toBeNull();
             expect(eventKeyAllowed(key, PROD_URL)).toBe(false);
@@ -320,7 +307,6 @@ describe("tier-0 calendar input resolver", () => {
         const resolved = resolveCalendarInput({ event });
         const stripped = (event ?? "").replaceAll(String.fromCharCode(0), "");
         expect(resolved.jumpKey.includes(String.fromCharCode(0))).toBe(false);
-        // The flag follows the stripped key: a NUL-only ?event= requests nothing.
         expect(resolved.jumpRequested).toBe(stripped !== "");
         if (stripped !== "" && stripped.length <= 64) expect(resolved.jumpKey).toBe(stripped);
         else expect(resolved.jumpKey).toBe("");
@@ -373,10 +359,6 @@ describe("tier-0 RSVP status guard", () => {
       expect(isRsvpStatus(near)).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// profiles: write validation (src/profiles/validation.ts)
-// ---------------------------------------------------------------------------
 
 const SAFE_CHAR = fc.constantFrom("a", "Z", "0", " ", "-", "_", ".", "é", "中");
 const safeText = (max: number) =>
@@ -538,10 +520,6 @@ describe("tier-0 profile write validation", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// roles: moderator allowlist parsing (src/roles.ts)
-// ---------------------------------------------------------------------------
 
 const SNOWFLAKE = () =>
   fc

@@ -21,8 +21,6 @@ const template = readFileSync(new URL("../web/src/error.html", import.meta.url),
 const substituteFallback = (status: number): string =>
   template.replace(/%sveltekit\.status%/g, () => String(status));
 
-// The exact production policy for a decorated Kit response, optionally with
-// the fallback allowlist the dispatch applies after reading the body.
 const productionCsp = (widened: boolean): string => {
   const headers = securityHeadersFor({ path: "/events", method: "GET" });
   const found = headers.find(([name]) => name === "Content-Security-Policy");

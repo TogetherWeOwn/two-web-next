@@ -27,8 +27,6 @@ import { SUBSCRIPTION_GUIDANCE } from "../../../../../src/events/subscription-co
 import { canonicalUrl } from "../../../../../src/seo";
 import type { PageProps } from "./$types";
 
-// Markup contract of PastEventsPage (src/events/pages.tsx): the island
-// script, test ids and copy are shared, so the existing E2E and island apply.
 let { data }: PageProps = $props();
 const { rows, page, hasMore, totalPages, appUrl, q = "" } = $derived(data);
 const destination = $derived(pastEventsUrl(page, q));
@@ -80,9 +78,6 @@ const islands =
       <p role="status" aria-atomic="true" data-copy-toast data-testid="subscription-copy-status"></p>
       <p>{SUBSCRIPTION_GUIDANCE[2]}</p>
     </details>
-    <!-- Plain GET navigation outside the binder's swapped zones: submitting
-        starts from page 1 with JS off, and fragment turns never swallow it.
-        Same shape as the calendar search form. -->
     <form method="get" action="/events/past" role="search">
       <label class="sr-only" for="past-events-search-input">Search past events</label>
       <input id="past-events-search-input" type="search" name="q" value={q} placeholder="Search past events" />
@@ -114,6 +109,98 @@ const islands =
 <!-- The archive cards are server-only; include their presentation in the
      route stylesheet so it is available to the browser. -->
 <style>
+  :global {
+    .base-theme [data-testid="past-events"] {
+      .subscription-help {
+        background: var(--g2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-m);
+        padding: var(--space-2) var(--space-4);
+      }
+
+      .subscription-help summary {
+        color: var(--t1);
+        font-weight: var(--font-weight-semibold);
+        min-block-size: 44px;
+        padding-block: var(--space-inset-tight);
+        cursor: pointer;
+      }
+
+      .subscription-help summary::marker {
+        color: var(--ember);
+      }
+
+      .subscription-help[open] summary {
+        color: var(--ember);
+        border-block-end: 1px solid var(--color-hair2);
+      }
+
+      .subscription-help summary:hover {
+        color: var(--accent-hi);
+      }
+
+      .subscription-help label {
+        color: var(--t1);
+        font-weight: var(--font-weight-medium);
+      }
+
+      .subscription-help p {
+        color: var(--t2);
+        margin-block: var(--space-3);
+      }
+
+      .subscription-copy {
+        gap: var(--space-3);
+        margin-block-start: var(--space-2);
+      }
+
+      .subscription-copy input {
+        background: var(--g0);
+        color: var(--t1);
+        border-color: var(--t3);
+        border-radius: var(--radius-s);
+        min-block-size: 44px;
+        font: var(--text-small) / var(--leading-body) var(--font-data);
+        padding-inline: var(--space-3);
+      }
+
+      .subscription-copy button {
+        border-radius: var(--radius-s);
+      }
+
+      [data-copy-toast]:empty {
+        margin: 0;
+      }
+
+      [data-copy-toast]:not(:empty) {
+        background: var(--g3);
+        color: var(--t1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-s);
+        padding: var(--space-2) var(--space-3);
+      }
+
+      [data-archive-pager] {
+        align-items: center;
+        gap: var(--space-3);
+        color: var(--t2);
+      }
+
+      [data-archive-page] {
+        background: var(--g2);
+        color: var(--ember);
+        border: 1px solid var(--t3);
+        border-radius: var(--radius-s);
+        padding-inline: var(--space-4);
+      }
+
+      [data-archive-page]:hover {
+        background: var(--g3);
+        color: var(--accent-hi);
+      }
+    }
+  }
+
   :global([data-testid="past-events"] .event-title) {
     display: flex;
     align-items: flex-start;

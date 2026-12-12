@@ -122,8 +122,6 @@ function branded(status: number, message = "branded"): Error & { status: number 
   return Object.assign(new Error(message), { status });
 }
 
-// --- shared event fakes ----------------------------------------------------
-
 function eventRow(status: string): PublicEvent {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
@@ -206,9 +204,6 @@ const memberBoardSession = (member: boolean) => ({
 
 const dummyReader = (async () => null) as unknown as SessionReader;
 
-// Redirect leaves run through the full app (the auth module imports the app
-// root, so it cannot be mounted standalone). Database bindings refuse: the
-// leaves stay 302 when everything behind them is down.
 function leafEnv() {
   const refuse = (): never => {
     throw new Error("redirect must not read a database binding");
@@ -233,8 +228,6 @@ function leafEnv() {
     },
   } as unknown as Env;
 }
-
-// --- 1. Kit event-states outcomes -------------------------------------------
 
 describe("Kit event-states header contract", () => {
   it("RED: draft 403 emits private, no-store", async () => {
@@ -306,8 +299,6 @@ describe("Kit event-states header contract", () => {
     expect(seen[0]!).not.toHaveProperty("cache-control");
   });
 });
-
-// --- 2. Kit live detail outcomes (the resolver the binding calls) -----------
 
 describe("Kit live detail header contract", () => {
   it("RED: draft 403 emits private, no-store", async () => {
@@ -403,8 +394,6 @@ describe("Kit live detail header contract", () => {
     expect(seen[0]!.vary).toBe("Cookie");
   });
 });
-
-// --- 3. Kit hotzones error outcomes ------------------------------------------
 
 describe("Kit hotzones error headers", () => {
   it("RED: index answers bad-season 400 with private, no-store", async () => {
@@ -522,8 +511,6 @@ describe("Kit hotzones error headers", () => {
   });
 });
 
-// --- 4. Kit hotzones success Vary --------------------------------------------
-
 describe("Kit hotzones success Vary", () => {
   const grid = () => ({ cells: [], total: 0, eventCount: 0 }) as never;
 
@@ -576,8 +563,6 @@ describe("Kit hotzones success Vary", () => {
     expect(seen[0]!.vary).toBe("Cookie");
   });
 });
-
-// --- 5. Kit member-board outcomes ---------------------------------------------
 
 describe("Kit member-board headers", () => {
   it("RED: non-member 403 emits private, no-store", async () => {
@@ -740,8 +725,6 @@ describe("Kit member-board headers", () => {
     expect(seen[0]!["cache-control"]).toBe(NO_STORE);
   });
 });
-
-// --- 6. Kit past-archive outcomes ---------------------------------------------
 
 describe("Kit past-archive headers", () => {
   const fakeDb = {} as Db;
@@ -965,8 +948,6 @@ describe("Hono error-envelope twins", () => {
 
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe(`/e/${KEY}`);
-    // The member-read boundary stamps every response it releases, 301s
-    // included. The build must not touch redirect behavior.
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
@@ -999,10 +980,6 @@ describe("Hono past-archive twins", () => {
     expect(response.headers.get("cache-control")).toBe("no-store, private");
   });
 
-  // Executed route legs on a pg-proxy fake behind the ADMIN_DB seam: no
-  // database. An empty archive still takes the fresh-render arm that sets
-  // cache-control, so it distinguishes the guard from its inversion or an
-  // unconditional set.
   const pastApp = (): Hono<{ Bindings: Env }> => {
     const app = new Hono<{ Bindings: Env }>();
     registerCalendarRoutes(app, dummyReader, dummyReader);
@@ -1029,8 +1006,6 @@ describe("Hono past-archive twins", () => {
     expect(response.headers.get("vary")).toBeNull();
   });
 });
-
-// --- 10. Redirect leaves -------------------------------------------------------
 
 describe("redirect leaves", () => {
   it("RED: /login emits no-store, private", async () => {
@@ -1064,8 +1039,6 @@ describe("redirect leaves", () => {
   });
 });
 
-// --- 11. Binding and dispatch locks --------------------------------------------
-
 describe("binding and dispatch locks", () => {
   it("GREEN: leaderboards 302 arm keeps its no-store plus Vary: Cookie", () => {
     const binding = read("web/src/routes/leaderboards/members/+page.server.ts");
@@ -1082,8 +1055,6 @@ describe("binding and dispatch locks", () => {
       /if \(!isHotzoneSignal\(params\.signal\)\) \{[\s\S]*?error\(\d+, "[^"]*"\);/,
     ],
   ])("RED: hotzone signal binding %s pre-check arm sets its own no-store", (_name, arm) => {
-    // Each pre-check arm bypasses the helper, so it must carry its own
-    // setHeaders: scope to the arm's block, not a window before the anchor.
     const binding = read("web/src/routes/hotzones/[signal]/+page.server.ts");
     const block = binding.match(arm)?.[0] ?? "";
 

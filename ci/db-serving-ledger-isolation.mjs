@@ -156,7 +156,6 @@ function aclId({ kind, name, column, right, grantor }) {
 
 async function assertIsolated(tx, login, end = originalEnd) {
   await assertServingLedgerIsolation(tx, login);
-  // Verify required rights independently of direct ACL rows and membership.
   const [row] = await tx`select bool_and(case
     when kind = 'sequence' then has_sequence_privilege(${login}::text, 'public.' || name, "right")
     when "column" <> '' then has_column_privilege(${login}::text, 'public.' || name, "column", "right")
@@ -325,7 +324,6 @@ export async function runServingIsolation(operation, end, env, options = {}) {
             plan.artifact,
           );
         }
-        // Add the replacement path before removing the original one in both directions.
         await changeEdges(tx, login, forward ? plan.add : plan.remove, true, aclChange);
         await changeEdges(tx, login, plan.membership, !forward, membershipChange);
         await changeEdges(tx, login, forward ? plan.remove : plan.add, false, aclChange);
@@ -343,7 +341,6 @@ export async function runServingIsolation(operation, end, env, options = {}) {
       closeFailed = true;
     }
   }
-  // Reaching this point requires acknowledgement from begin() after COMMIT.
   if (closeFailed) throw new ServingIsolationCleanupError(outcome);
   return outcome;
 }

@@ -1,8 +1,7 @@
-import { parseWindowStartIso } from "../.github/actions/gradual-promote/gradual-promote.mjs";
+import { parseWindowStartIso } from "./gradual-promote/gradual-promote.mjs";
 import { EXPECTED_VERSION_ID_PATTERN } from "../bin/smoke.mjs";
 import { isSha } from "./staging-provenance.mjs";
 
-// Budget for staged E2E and the 30-minute post-E2E soak after allocation.
 const MAX_RESERVATION_MS = 60 * 60_000;
 const FIELDS = ["sha", "allocationId", "ownerId", "issuedAt", "expiresAt"];
 
@@ -17,7 +16,6 @@ function reservationTime(value) {
   return parseWindowStartIso(value);
 }
 
-/** Parse a decoded reservation record. Throws on malformed or overlong records. */
 export function parseStagingReservation(record) {
   if (
     record === null ||
@@ -70,7 +68,6 @@ export function canAdmitStagingOperation(record, context) {
     if (verifiedOwnerId !== reservation.ownerId || nowMs < reservation.issuedAtMs) return false;
     if (nowMs >= reservation.expiresAtMs) return true;
 
-    // Even a redeploy of the same SHA can replace the reserved allocation.
     return (
       operation === "e2e" &&
       e2eSha === reservation.sha &&

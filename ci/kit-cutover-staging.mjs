@@ -17,6 +17,7 @@ import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
+import { proveEventsEdge } from "./fixtures/kit-events-edge-proof.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
@@ -56,7 +57,6 @@ const configFor = (profile) =>
   profile === "kit" || profile === "hono" ? "wrangler.json" : `wrangler.${profile}.json`;
 
 function cancelBody(stream) {
-  // Disposal can fail after an abort. Keep the status or reader error authoritative.
   void stream?.cancel().catch(() => undefined);
 }
 
@@ -95,7 +95,6 @@ async function readWorkersResponse(response, { settings, strictUtf8 }) {
     throw new Error("staging Workers API response was not valid JSON");
   }
   assert.ok(body?.success === true, "staging Workers API returned an error");
-  // Only HTTP 404 proves that the script is absent.
   if (settings) {
     assert.ok(
       body.result && typeof body.result === "object" && !Array.isArray(body.result),
@@ -144,8 +143,6 @@ export async function verifyServed(
 ) {
   const attempts = 6;
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    // Readiness and public routes are separate requests. During Worker
-    // propagation, one can reach the target while another reaches the prior version.
     let failure = "staging failed exact version and ledger verification";
     const ready = await probeReady(origin, prefixes, {
       version,
@@ -365,41 +362,78 @@ async function verifyCatalogServing(origin, enabled, steamExtras) {
   };
   const fetchPage = async (path, status) => (await fetchRoute(path, status)).text();
   const status = enabled ? 200 : 404;
-  const [deals, game, sitemap, markdown, head, discovery, unmatched] = await Promise.all([
+  const gameMarkdownPath = `${gamePath}.md`;
+  const [
+    deals,
+    game,
+    sitemap,
+    dealsMarkdown,
+    dealsHead,
+    discovery,
+    gameMarkdown,
+    gameHead,
+    missing,
+  ] = await Promise.all([
     fetchPage("/deals", status),
     fetchPage(gamePath, status),
     fetchPage("/sitemap_index.xml", 200),
     fetchRoute("/deals.md", status),
     fetchRoute("/deals.md", status, "HEAD"),
     fetchPage("/llms.txt", 200),
-    fetchRoute(`${gamePath}.md`, 404),
+    fetchRoute(gameMarkdownPath, status),
+    fetchRoute(gameMarkdownPath, status, "HEAD"),
+    fetchRoute("/games/missing-cutover-fixture.md", 404),
   ]);
   assert.equal(discovery.includes(String(new URL("/deals.md", origin))), enabled);
-  assert.equal(await head.text(), "");
-  for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
-    assert.equal(head.headers.get(header), markdown.headers.get(header), header);
+  for (const [get, head] of [
+    [dealsMarkdown, dealsHead],
+    [gameMarkdown, gameHead],
+  ]) {
+    assert.equal(await head.text(), "");
+    for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
+      assert.equal(head.headers.get(header), get.headers.get(header), header);
+    }
+    if (enabled) {
+      assert.equal(get.headers.get("content-type"), "text/markdown; charset=utf-8");
+      assert.equal(head.headers.get("content-type"), get.headers.get("content-type"));
+    }
   }
-  for (const response of [markdown, unmatched]) {
+  for (const response of [dealsMarkdown, gameMarkdown, missing]) {
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
   for (const path of ["/deals", gamePath])
     assert.equal(sitemap.includes(`<loc>${new URL(path, origin)}</loc>`), enabled);
+  const [dealsBody, gameBody] = await Promise.all([
+    dealsMarkdown.text(),
+    gameMarkdown.text(),
+    missing.text(),
+  ]);
   if (enabled) {
     assert.match(deals, /<link rel="alternate" type="text\/markdown"[^>]*href="\/deals\.md"/);
     assert.match(deals, /store\.steampowered\.com\/app\/1091500/);
     assert.match(game, /Catalog cutover fixture/);
     assert.match(game, /www\.igdb\.com/);
-    assert.equal(markdown.headers.get("content-type"), "text/markdown; charset=utf-8");
-    assert.equal(head.headers.get("content-type"), markdown.headers.get("content-type"));
-    assert.equal(markdown.headers.get("link"), `<${new URL("/deals", origin)}>; rel="canonical"`);
-    const body = await markdown.text();
+    assert.equal(
+      dealsMarkdown.headers.get("link"),
+      `<${new URL("/deals", origin)}>; rel="canonical"`,
+    );
     assert.match(
-      body,
+      dealsBody,
       /Catalog cutover fixture.+store\.steampowered\.com\/app\/1091500.+USD\s12\.34/,
     );
-    assert.match(body, /Disclosure: Together We Own/);
-    assert.match(body, /Game data by IGDB\.com/);
+    assert.match(dealsBody, /Disclosure: Together We Own/);
+    assert.match(dealsBody, /Game data by IGDB\.com/);
+    assert.match(
+      game,
+      /<link rel="alternate" type="text\/markdown"[^>]*href="\/games\/cyberpunk-2077\.md"/,
+    );
+    assert.equal(
+      gameMarkdown.headers.get("link"),
+      `<${new URL(gamePath, origin)}>; rel="canonical"`,
+    );
+    assert.match(gameBody, /^# Catalog cutover fixture\n/);
+    assert.match(gameBody, /\[View on IGDB\.com\]\(https:\/\/www\.igdb\.com(?:\/games\/[^)]+)?\)/);
     if (steamExtras) {
       assert.match(game, /id="game-steam-store"/);
       assert.match(game, /Steam platforms/);
@@ -428,6 +462,7 @@ export async function exercise(
     wait = delay,
     checkAdmin = assertStagedAdminServing,
     authJourney = stagedAuthJourney,
+    checkEdge,
   } = {},
 ) {
   const catalog = profile === "catalog";
@@ -471,6 +506,10 @@ export async function exercise(
     run("versions", "deploy", `${kit}@100%`, "--yes");
     try {
       await capture(state, "kit", kit);
+      if (checkEdge) {
+        await checkEdge();
+        proof.eventsEdge = kit;
+      }
       for (let i = 0; i < 3; i++) {
         await wait(20_000);
         await ready(origin, prefixes, { version: kit, commit: identity.sourceSha, state });
@@ -574,12 +613,27 @@ export async function rehearseIsolatedCutover(
     phase = "same-script staged uploads";
     await deploy(dir, scratch, proof, origin, inputs, api, secrets, profile);
     phase = "exact readiness, route smoke and guarded undo";
-    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile, steamExtras });
+    const eventsEdge = process.env.QUALIFY_EVENTS_EDGE === "true";
+    assert.ok(!eventsEdge || catalog, "events edge qualification requires catalog");
+    const checkEdge = eventsEdge
+      ? () =>
+          proveEventsEdge({
+            proof,
+            origin,
+            owner,
+            api,
+            configPath: join(scratch, "events-edge.json"),
+            sessionSecret: secrets.SESSION_SECRET,
+          })
+      : undefined;
+    const checkOptions = { profile, steamExtras, checkEdge };
+    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, checkOptions);
     publishProof = async () => {
       verifyStagingProof(proof, {
         ...identity,
         mode: profile === "all-off" ? "kit" : profile,
         gameReviews,
+        eventsEdge,
       });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };

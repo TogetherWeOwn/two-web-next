@@ -86,9 +86,6 @@ describe("admin write admission (guard bypass kill)", () => {
       const res = await app.request(path, { ...form(body), headers }, baseEnv);
       expect(res.status, `POST ${path}`).toBe(403);
       const text = await res.text();
-      // Harness paths that match the shared 403 helper's machine-only
-      // event-write shapes keep the JSON envelope; the rest negotiate to
-      // the branded page (production admin paths always negotiate).
       if (path === "/events" || path.endsWith("/publish") || path.endsWith("/cancel")) {
         expect(JSON.parse(text), `POST ${path}`).toMatchObject({ error: "forbidden" });
       } else {
@@ -107,8 +104,6 @@ describe("admin write admission (guard bypass kill)", () => {
       { ...form({ title: "x" }), headers: { cookie } },
       baseEnv,
     );
-    // 503 proves the gate admitted a moderator and the store seam refused
-    // without a database; a bypassed gate turns the 403 above into this 503.
     expect(res.status).toBe(503);
   });
 });

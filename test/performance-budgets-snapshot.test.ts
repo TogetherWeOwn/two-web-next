@@ -23,20 +23,6 @@ const qualityBudget = JSON.parse(
   mobilePerformance: number;
   categories: Record<string, number>;
 };
-const stagingWorkflow = readFileSync(
-  new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-  "utf8",
-);
-const originWorkflow = readFileSync(
-  new URL("../.github/workflows/web-quality-origin.yml", import.meta.url),
-  "utf8",
-);
-const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-const promotionResolver = readFileSync(
-  new URL("../ci/resolve-promotion-sha.mjs", import.meta.url),
-  "utf8",
-);
-// Comma-grouped thousands ("1,500 ms") and plain ("1500 ms") are the same bound.
 const flat = doc.replace(/,/g, "");
 const lineFor = (label: RegExp): string => {
   const line = flat.split("\n").find((line) => label.test(line));
@@ -44,7 +30,6 @@ const lineFor = (label: RegExp): string => {
   return line!;
 };
 const rowFor = lineFor;
-// Whole-number match: "500 ms" must not match inside "1500 ms".
 const num = (ms: number): RegExp => new RegExp(`(^|\\D)${ms} ms`);
 
 describe("performance budgets snapshot path", () => {
@@ -100,7 +85,6 @@ describe("performance budgets snapshot path", () => {
         audit === "cumulative-layout-shift"
           ? String(assertion.maxNumericValue)
           : `${assertion.maxNumericValue} ms`;
-      // Exact cell match: a substring check cannot tell "200 ms" from "1200 ms".
       expect(cells[2], `threshold cell for ${label}`).toBe(ceiling);
       expect(cells[3], `severity cell for ${label}`).toBe(
         severity === "warn" ? "warning" : severity,
@@ -125,76 +109,5 @@ describe("performance budgets snapshot path", () => {
         .map((cell) => cell.trim());
       expect(cells[2], `${category} floor cell`).toBe(`${score} (${score * 100}%)`);
     }
-  });
-
-  it("bounds each deployed-origin Lighthouse collection within the quality job budget", () => {
-    expect(originWorkflow).toMatch(/\n    timeout-minutes: 60\n/);
-    for (const name of [
-      "Lighthouse performance budgets (mobile, ci/lighthouserc.cjs)",
-      "Lighthouse quality scores (desktop, categories vs ci/quality-budget.json)",
-    ]) {
-      const block = originWorkflow.split(`      - name: ${name}\n`)[1]?.split(/\n      - /)[0];
-      expect(block, `Missing origin workflow step: ${name}`).toBeDefined();
-      expect(block).toMatch(/(?:^|\n)        timeout-minutes: 15\n/);
-    }
-    const preserve = originWorkflow.indexOf("      - name: Preserve interrupted mobile samples\n");
-    expect(preserve).toBeGreaterThan(
-      originWorkflow.indexOf("      - name: Lighthouse performance budgets"),
-    );
-    expect(preserve).toBeLessThan(
-      originWorkflow.indexOf("      - name: Lighthouse quality scores"),
-    );
-    const block = originWorkflow.slice(preserve).split(/\n      - /)[0];
-    expect(block).toContain("!cancelled() && steps.mobile.outcome == 'failure'");
-    expect(block).toContain("bash ci/lighthouse-preserve-mobile.sh");
-  });
-
-  it("distinguishes staging journeys from blocking quality and standards checks", () => {
-    expect(doc).toMatch(/`staging-journeys`[^\n]*critical journey/i);
-    expect(doc).toMatch(/`staging-quality`[^\n]*Lighthouse/i);
-    expect(doc).toMatch(/\| Web standards \([^\n]*blocks/i);
-    expect(doc).not.toMatch(/continue-on-error/);
-    expect(stagingWorkflow).toContain("name: staging-journeys");
-    expect(stagingWorkflow).toContain("name: staging-quality");
-    // Pin workflow behaviour, not comment prose: rewrapping a header comment
-    // must not fail this test, while a gating change must.
-    const journeysBlock = stagingWorkflow
-      .split("    name: staging-journeys\n")[1]
-      ?.split("\n  staging-quality:\n")[0];
-    expect(journeysBlock, "staging-journeys job block").toBeDefined();
-    expect(journeysBlock!).toContain("needs.scope.outputs.skip_e2e != 'true'");
-    const qualityBlock = stagingWorkflow.split("    name: staging-quality\n")[1];
-    expect(qualityBlock, "staging-quality job block").toBeDefined();
-    expect(qualityBlock!).not.toContain("skip_e2e");
-    const originStep = (name: string): string => {
-      const block = originWorkflow.split(`      - name: ${name}\n`)[1]?.split(/\n      - /)[0];
-      expect(block, `Missing origin workflow step: ${name}`).toBeDefined();
-      return block as string;
-    };
-    const mobileStep = originStep("Lighthouse performance budgets (mobile, ci/lighthouserc.cjs)");
-    const desktopStep = originStep(
-      "Lighthouse quality scores (desktop, categories vs ci/quality-budget.json)",
-    );
-    const standardsStep = originStep(
-      "Web standards (security headers, HTML basics, internal links)",
-    );
-    expect(mobileStep).toContain("continue-on-error: true");
-    expect(desktopStep).toContain("continue-on-error: true");
-    // Web standards blocks since the staging edge preserves Worker headers.
-    expect(standardsStep).not.toContain("continue-on-error");
-    expect(standardsStep).toContain("run: npm run standards -- --origin");
-    expect(ciWorkflow).toContain(
-      "name: Web standards (security headers, HTML basics, internal links)",
-    );
-    const ciStandards = ciWorkflow
-      .split("name: Web standards (security headers, HTML basics, internal links)")[1]!
-      .split("- name:")[0]!;
-    expect(ciStandards).not.toContain("continue-on-error");
-    expect(promotionResolver).toContain("staging-journeys");
-    expect(promotionResolver).toContain('from "./production-deploy-gate.mjs"');
-    expect(promotionResolver).toContain("stagingQualityJob");
-    expect(promotionResolver).toContain("stagingQualitySteps");
-    expect(promotionResolver).toContain("qualityJobs.length !== 1");
-    expect(promotionResolver).not.toContain('passed("staging-quality")');
   });
 });

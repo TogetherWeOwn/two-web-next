@@ -18,6 +18,11 @@ import { resolveCalendarInput } from "./events/page-models.server";
 import { searchContext, type SearchSegment } from "./events/search-context";
 import { matchQuery } from "./events/search-log";
 import { fetchPublicReadGuard as kitPublicReadGuard } from "./events/routes-shared";
+import {
+  durationSince,
+  observePastArchiveRead,
+  type PastArchiveRead,
+} from "./http/request-observation";
 
 export { kitPublicReadGuard };
 
@@ -65,6 +70,7 @@ export async function dispatchPastArchiveRequest(
   if (source && key) {
     const hit = readAnonCache(key, source, now);
     if (hit) {
+      observePastArchiveRead(request, { mode: "browse", outcome: "cache_hit" });
       const headers = new Headers({ "cache-control": hit.cacheControl });
       headers.set(
         "cache-control",
@@ -138,6 +144,8 @@ export interface PastArchiveLoadArgs<Row = never> {
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   listPastFn: PastArchiveListPast<Row>;
   now?: Date;
+  /** The same Request the Kit hook observes, when called through the live binding. */
+  request?: Request;
   /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
@@ -176,6 +184,7 @@ export async function loadPastArchivePage<Row>({
   dbForFn,
   listPastFn,
   now,
+  request,
   requestId,
 }: PastArchiveLoadArgs<Row>): Promise<{
   rows: Row[];
@@ -191,23 +200,38 @@ export async function loadPastArchivePage<Row>({
     throw Object.assign(new Error("Search query too long"), { status: 422 });
   }
   const q = matchQuery(input.q);
-  let db: Db | null;
+  const mode = input.searching ? "search" : "browse";
+  const record = (read: PastArchiveRead) => {
+    if (request) observePastArchiveRead(request, read);
+  };
+  // dbFor constructs the client. A lazy connection opened by listPast counts in query time.
+  const acquireStarted = performance.now();
+  let db: Db;
   try {
-    db = await dbForFn({ env });
+    const acquired = await dbForFn({ env });
+    if (!acquired) throw pastArchiveUnavailable();
+    db = acquired;
   } catch (err) {
+    record({ mode, outcome: "db_error", db_acquire_ms: durationSince(acquireStarted) });
     reportPastArchiveLoadFailure(err, setHeaders, requestId);
   }
-  if (!db) {
-    setHeaders({ "cache-control": "private, no-store" });
-    throw pastArchiveUnavailable();
-  }
+  const dbAcquireMs = durationSince(acquireStarted);
   const page = normalizePastPage(Number.parseInt(pageParam ?? "1", 10));
+  const queryStarted = performance.now();
+  let queryCompleted = false;
   try {
     const { rows, hasMore, totalPages } = q
       ? await listPastFn(db, page, now ?? new Date(), q)
       : now
         ? await listPastFn(db, page, now)
         : await listPastFn(db, page);
+    queryCompleted = true;
+    record({
+      mode,
+      outcome: "ok",
+      db_acquire_ms: dbAcquireMs,
+      archive_query_ms: durationSince(queryStarted),
+    });
     setHeaders({
       "cache-control": input.searching ? "private, no-store" : "public, max-age=300",
       "x-two-past-cacheable": String(!input.searching && rows.length > 0),
@@ -218,6 +242,14 @@ export async function loadPastArchivePage<Row>({
     });
     return { rows, page, hasMore, totalPages, appUrl: env.APP_URL, q: q ?? "" };
   } catch (err) {
+    if (!queryCompleted) {
+      record({
+        mode,
+        outcome: "query_error",
+        db_acquire_ms: dbAcquireMs,
+        archive_query_ms: durationSince(queryStarted),
+      });
+    }
     reportPastArchiveLoadFailure(err, setHeaders, requestId);
   }
 }

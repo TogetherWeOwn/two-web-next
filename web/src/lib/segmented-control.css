@@ -5,7 +5,7 @@
   display: inline-flex;
   box-sizing: border-box;
   padding: --theme(--space-1);
-  border: 1px solid --theme(--color-hair1);
+  border: 1px solid var(--t3, --theme(--color-t3));
   border-radius: --theme(--radius-pill);
   background: var(--g1, --theme(--color-g1));
 }
@@ -26,8 +26,9 @@
 }
 
 .segments > a[aria-current="page"] {
-  background: var(--g3, --theme(--color-g3));
-  color: var(--t1, --theme(--color-t1));
+  background: var(--ember, --theme(--color-ember));
+  color: var(--on-accent, --theme(--color-on-accent));
+  font-weight: --theme(--font-weight-semibold);
 }
 .segments > a:focus-visible {
   outline: --theme(--focus-width) solid var(--focus-ring);
@@ -40,7 +41,14 @@
 @media (hover: hover) {
   .segments > a:hover {
     color: var(--t1, --theme(--color-t1));
+    text-decoration: underline;
   }
+  .segments > a[aria-current="page"]:hover {
+    color: var(--on-accent, --theme(--color-on-accent));
+  }
+}
+.segments > a:active {
+  text-decoration: underline double;
 }
 
 @media (max-width: 390px) {
@@ -54,8 +62,7 @@
 }
 
 @media (forced-colors: active) {
-  .segments > a[aria-current="page"]:not(:focus-visible) {
-    outline: 1px solid CanvasText;
-    outline-offset: -1px;
+  .segments > a[aria-current="page"] {
+    text-decoration-line: underline;
   }
 }

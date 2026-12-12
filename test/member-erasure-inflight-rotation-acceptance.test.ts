@@ -1,29 +1,3 @@
-// Acceptance suite: member erasure must also remove the successors of
-// rotations that were already in flight when erasure reached its session
-// removal. A rotation holds its source row, deletes it and inserts a
-// different successor in one statement; an erasure statement whose snapshot
-// predates that commit cannot see the successor, so a single-pass session
-// deletion reports success while the erased member stays signed in.
-//
-// Contract pinned here:
-// (1) a successful erase leaves neither an in-flight rotation's source nor
-//     its successor authenticatable, the stable status probe is inactive,
-//     and no physical session row for the member remains;
-// (2) several pre-existing in-flight rotations converge in the same erase
-//     with truthful accumulated web_sessions counts (rows the erase itself
-//     physically deleted), without touching another member;
-// (3) the six-table transaction stays atomic: ordinary deletion, a repeat
-//     apply returning zero, a read-only dry-run, and a whole-transaction
-//     rollback on a database failure;
-// (4) erasure is not a tombstone: a genuinely new sign-in afterwards works.
-//
-// The races are ordered with held row locks, never sleeps-as-proof: holder
-// transactions lock the session rows, the contenders are started in a chosen
-// order, their lock waits are observed in pg_stat_activity, and only then is
-// each holder released. The erased member's plain (non-rotating) session
-// stays held until every rotation has committed, which keeps erasure
-// verifiably in flight at its competing session removal while the
-// successors are minted.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   countMemberRows,
@@ -89,8 +63,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
 
   const sql = () => fixture.client as unknown as Parameters<typeof eraseMember>[0];
 
-  // Seed the four non-session erasure tables; sessions go through the real
-  // store so status hashes and rotation lineage match production rows.
   const seedMember = async (id: string, username: string) => {
     await fixture.client`insert into users (id, username, member) values (${id}, ${username}, true)`;
     await fixture.client`insert into profiles (user_id, bio, games, timezone)
@@ -101,7 +73,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       values ('added', 'site', ${`request-${id}`}, ${id})`;
   };
 
-  // Physical rows, live or not: erasure is deletion, not a revocation stamp.
   const sessionRows = async (userId: string) => {
     const [row] = await fixture.client<{ n: number }[]>`select count(*)::int as n
       from web_sessions where user_id = ${userId}`;
@@ -135,8 +106,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     return { locked, release, done };
   }
 
-  // Count backends waiting on a lock held by one of the holders, directly or
-  // queued behind another waiter of theirs.
   async function lockWaiters(holderPids: number[]) {
     const rows = await fixture.client<{ pid: number; blockers: number[] }[]>`
       select pid, pg_blocking_pids(pid) as blockers from pg_stat_activity
@@ -173,8 +142,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     await store.create(session("race-bystander", BYSTANDER));
     const stableStatus = await store.statusHash("race-source");
     expect(stableStatus).not.toBeNull();
-    // The stable probe survives ordinary rotation by design; capture it now
-    // so the post-erasure check proves erasure, not rotation, ended it.
     expect(await store.isActive(stableStatus!)).toBe(true);
 
     const sourceHold = holdRow("race-source");
@@ -184,12 +151,8 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     let erasureSettled = false;
     try {
       const holderPids = [await sourceHold.locked, await plainHold.locked];
-      // The rotation is already in flight, parked on its held source.
       rotation = store.rotate("race-source", session("race-successor"));
       await waitForLockWaiters(holderPids, 1);
-      // Erasure starts behind it; its earlier tables do not contend for the
-      // held session rows, so the second waiter proves erasure has reached
-      // the competing session removal with the rotation still in flight.
       erasure = eraseMember(sql(), VICTIM, { dryRun: false }).then(
         (counts) => {
           erasureSettled = true;
@@ -204,8 +167,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
 
       sourceHold.release();
       await sourceHold.done;
-      // The queued rotation mints its successor while erasure is still in
-      // flight against the other held row.
       expect(await rotation).toBe(true);
       expect(erasureSettled).toBe(false);
       expect(await store.get("race-successor")).not.toBeNull();
@@ -213,10 +174,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       plainHold.release();
       await plainHold.done;
 
-      // Truthful accumulated count: rotation deleted the source itself, so
-      // erasure physically deleted the plain session and the successor.
-      // Pass count depends on the race interleaving, so pin the counts plus
-      // the pass invariants rather than an exact pass array.
       const raced = await erasure!;
       expect(raced).toMatchObject({
         users: 1,
@@ -236,16 +193,13 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       expect(await store.get("race-successor")).toBeNull();
       expect(await store.get("race-plain")).toBeNull();
       expect(await store.isActive(stableStatus!)).toBe(false);
-      // The minted successor cannot be rotated back to life afterwards.
       expect(await store.rotate("race-successor", session("race-revival"))).toBe(false);
       expect(await store.get("race-revival")).toBeNull();
-      // Repeat apply is a no-op across all six tables.
       await expect(eraseMember(sql(), VICTIM, { dryRun: false })).resolves.toEqual({
         ...ZERO,
         passes: 1,
         deletesPerPass: [0],
       });
-      // The other member is untouched everywhere.
       expect(await countMemberRows(sql(), BYSTANDER)).toEqual({
         users: 1,
         profiles: 1,
@@ -305,8 +259,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       );
       await waitForLockWaiters(holderPids, sources.length + 1);
 
-      // Every already-in-flight rotation commits a successor while erasure
-      // is still held in flight by the plain session.
       for (const [i, hold] of sourceHolds.entries()) {
         hold.release();
         await hold.done;
@@ -314,8 +266,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       }
       expect(erasureSettled).toBe(false);
       for (const successor of successors) expect(await store.get(successor)).not.toBeNull();
-      // Another member's ordinary rotation proceeds and stays valid: scope
-      // is the erased member only, even mid-erasure.
       expect(
         await store.rotate(
           "multi-bystander-source",
@@ -326,9 +276,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       plainHold.release();
       await plainHold.done;
 
-      // Plain session plus all three successors, accumulated truthfully.
-      // Pass count depends on the race interleaving, so pin the counts plus
-      // the pass invariants rather than an exact pass array.
       const multi = await erasure!;
       expect(multi).toMatchObject({
         users: 1,
@@ -425,11 +372,9 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       passes: 0,
       deletesPerPass: [],
     });
-    // Legitimate rotation yields one live successor and its predecessor grace.
     expect(await store.rotate("dry-source", session("dry-successor"))).toBe(true);
     expect(await store.get("dry-source")).toMatchObject({ userId: VICTIM });
     expect(await store.get("dry-successor")).toMatchObject({ userId: VICTIM });
-    // Dry-run wrote nothing and still reports the rotated shape truthfully.
     await expect(eraseMember(sql(), VICTIM, { dryRun: true })).resolves.toEqual({
       users: 1,
       profiles: 1,
@@ -444,7 +389,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     expect(await store.get("dry-source")).toMatchObject({ userId: VICTIM });
     expect(await sessionRows(VICTIM)).toBe(2);
 
-    // Sequential order: erasure removes both live sessions and the grace row.
     await expect(eraseMember(sql(), VICTIM, { dryRun: false })).resolves.toEqual({
       users: 1,
       profiles: 1,
@@ -465,8 +409,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       deletesPerPass: [0],
     });
 
-    // Boundary: erasure is not a tombstone or a sign-in ban. A genuinely new
-    // session created after erasure authenticates normally.
     await store.create(session("dry-new-signin"));
     expect(await store.get("dry-new-signin")).toMatchObject({ userId: VICTIM });
   });
@@ -488,9 +430,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       event_echo_members: 0,
     });
 
-    // Fail the last of the six deletions from inside the database: every
-    // earlier deletion in the transaction must be rolled back with it, and
-    // no successful counts may be returned.
     await fixture.client.unsafe(
       `create function erasure_rollback_guard() returns trigger language plpgsql as 'begin raise exception ''synthetic erasure failure''; end'`,
     );
@@ -508,7 +447,6 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       await fixture.client.unsafe(`drop trigger if exists erasure_rollback_guard on join_attempts`);
       await fixture.client.unsafe(`drop function if exists erasure_rollback_guard()`);
     }
-    // With the failure removed the same erase succeeds against intact rows.
     await expect(eraseMember(sql(), VICTIM, { dryRun: false })).resolves.toEqual({
       ...before,
       passes: 1,

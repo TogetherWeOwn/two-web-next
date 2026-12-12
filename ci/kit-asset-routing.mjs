@@ -15,6 +15,9 @@ const repo = fileURLToPath(new URL("..", import.meta.url));
 
 export const KIT_RUN_WORKER_FIRST = false;
 
+export const SHORT_TTL_ASSET =
+  /^\/(?:[^/]+\.css|islands\/[^/]+\.js|icons\/[^/]+\.png|favicon\.svg|favicon\.ico|logo\.svg|site\.webmanifest)$/;
+
 const STATIC_EXTENSION = /\.(?:css|js|woff2|png|svg|ico|webmanifest|txt)$/;
 
 export function publicAssetPaths(root = join(repo, "public")) {
@@ -42,7 +45,6 @@ function routePatterns(inventory) {
     });
 }
 
-/** First path segments the Worker owns: route inventory plus Kit route dirs. */
 function reservedSegments(inventory, kitRouteDirs) {
   const segments = inventory.map(({ path }) => path.split("/")[1] ?? "");
   return new Set(
@@ -52,8 +54,6 @@ function reservedSegments(inventory, kitRouteDirs) {
   );
 }
 
-// Throws unless every public/ file is a plain static asset outside any Worker
-// route or first segment (route inventory plus web/src/routes dir names).
 export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = []) {
   const routes = routePatterns(inventory);
   const reserved = reservedSegments(inventory, kitRouteDirs);
@@ -73,7 +73,6 @@ export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = [
 }
 
 export function assertCheckoutEdgeAssets(root = repo) {
-  // Kit's static dir would also land in the asset directory, unreviewed.
   if (existsSync(join(root, "web/static"))) throw new Error("web/static is not edge-reviewed");
   const inventory = JSON.parse(
     readFileSync(join(root, "test/fixtures/route-inventory.json"), "utf8"),

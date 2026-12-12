@@ -21,7 +21,7 @@
 // does not roll back, because readiness still probes the version directly.
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runErrorRateGate } from "../.github/actions/gradual-promote/error-rate-gate.mjs";
+import { runErrorRateGate } from "./gradual-promote/error-rate-gate.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 
 export const WATCH_DEFAULTS = {
@@ -36,8 +36,6 @@ export const WATCH_DEFAULTS = {
 const VERSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_READINESS_BYTES = 16 * 1024;
 
-// One readiness probe: "ok", "superseded" (another version serves) or a
-// miss reason.
 export async function probeReadiness({ origin, versionId, fetchImpl = fetch }) {
   let response;
   let body;
@@ -58,7 +56,6 @@ export async function probeReadiness({ origin, versionId, fetchImpl = fetch }) {
         if (done) break;
         bytes += value.byteLength;
         if (bytes > MAX_READINESS_BYTES) {
-          // Cancellation must not delay or replace the miss verdict.
           void reader.cancel().catch(() => {});
           return { state: "miss", reason: "oversized /up response" };
         }
@@ -120,7 +117,6 @@ export async function watchProduction(config, deps = {}) {
     const nextRateAt = (handled + 1) * rateEveryMs;
     const nextAt = Math.min(nextProbeAt, nextRateAt, durationMs);
     if (before < nextAt) {
-      // Timers can wake early; retain the deadline and recheck eligibility.
       await sleep(Math.max(1, Math.ceil(nextAt - before)) / 1000);
       continue;
     }

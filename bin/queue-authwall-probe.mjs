@@ -38,7 +38,6 @@ export const PREVIEW_PATH = "/admin/queue/failed/7/preview";
 export const REDISPATCH_PATH = "/admin/queue/failed/7/redispatch";
 export const SOURCE_EVIDENCE_PATH = "/admin/queue/source-evidence/7";
 
-/** First session-cookie value from a login response, or null. */
 export function sessionCookieValue(res) {
   for (const raw of res.headers.getSetCookie?.() ?? []) {
     if (raw.startsWith(SESSION_COOKIE)) return raw.split(";")[0];
@@ -62,7 +61,6 @@ function check(label, actual, expected) {
 }
 
 function locationShape(location) {
-  // Fixed vocabulary only: no provider-controlled bytes enter the report.
   if (location === null) return null;
   if (location === "") return "empty";
   if (location.startsWith("//")) return "network-path";
@@ -85,9 +83,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
-  // Preview GETs assert their own explicit same-origin Origin (GET has no
-  // global guard); source-evidence GETs send none (the bearer wall ignores
-  // it, and the path has no other middleware).
   const previewGet = (path, extra = {}) => get(path, { origin: baseUrl, ...extra });
   const unsafe = (path, origin, extra = {}) =>
     send(`${baseUrl}${path}`, {
@@ -98,8 +93,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       signal: AbortSignal.timeout(10_000),
     });
 
-  // Guest legs first: no session needed, and each one names its route's
-  // admission state for the member/moderator legs below.
   const guestPreview = await previewGet(PREVIEW_PATH);
   const guestPreviewLocation = guestPreview.headers.get("location");
   discard(guestPreview);
@@ -237,8 +230,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     checks.push(check("guest POST source-evidence status", res.status, 405));
   }
 
-  // Preview and redispatch share one flag and one operator ID: their guest
-  // legs must agree. Source-evidence is independently flagged.
   checks.push({
     label: "preview/redispatch admission agreement",
     actual: `${previewState}/${redispatchState}`,
@@ -279,7 +270,6 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
-    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(
       "Queue auth-wall probe failed. Check the staging QA gate, throttle budget and deployment; no outcome claimed.",
     );

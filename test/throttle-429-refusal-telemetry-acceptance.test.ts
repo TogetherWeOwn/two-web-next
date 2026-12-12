@@ -89,7 +89,6 @@ function memorySql(opts: { count: number; wait?: number }): Sql {
   return tag as unknown as Sql;
 }
 
-/** First verdict transaction hits a held advisory lock (55P03); the prune then succeeds. */
 function busyThenHealthySql(): Sql {
   let begins = 0;
   const tag = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {
@@ -112,7 +111,6 @@ function busyThenHealthySql(): Sql {
   return tag as unknown as Sql;
 }
 
-/** In-handler guard form (GET), on the real auth bucket + budget. */
 function authProbe(store: () => Promise<Sql | null>, ip = IP_V4) {
   const app = new Hono<{ Bindings: EnvWithThrottle }>();
   app.get("/probe-auth", async (c) => {
@@ -128,7 +126,6 @@ function authProbe(store: () => Promise<Sql | null>, ip = IP_V4) {
     );
 }
 
-/** Middleware form (POST), on the real write bucket + budget. */
 function writeProbe(store: () => Promise<Sql | null>) {
   const app = new Hono<{ Bindings: EnvWithThrottle }>();
   app.post("/probe-write", throttle(WRITE_BUCKET, WRITE_THROTTLE_PER_MINUTE), (c) =>
@@ -269,7 +266,6 @@ describe("throttle 429 refusal telemetry (failing-first)", () => {
       expect(Object.keys(payload as Record<string, unknown>).sort()).toEqual(["dropped"]);
       expect((payload as { dropped: number }).dropped).toBeGreaterThanOrEqual(1);
     }
-    // Rate limiting proven: strictly fewer warns than refusals.
     expect(warn.mock.calls.length).toBeLessThan(ATTEMPTS);
     for (const [, payload] of warn.mock.calls.filter(
       (call: unknown[]) => call[0] === "throttle.refused",

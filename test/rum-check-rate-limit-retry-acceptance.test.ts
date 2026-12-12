@@ -460,14 +460,6 @@ describe("per-attempt and whole-job bounds", () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
-
-  it("keeps the scheduled read-only job at eight minutes without changing budgets", () => {
-    const workflow = parse(readFileSync(".github/workflows/rum-web-vitals.yml", "utf8"));
-    expect(workflow.jobs["web-vitals"]["timeout-minutes"]).toBe(8);
-    expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * *" }]);
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(JSON.parse(readFileSync("ci/rum-budget.json", "utf8"))).toEqual(budget);
-  });
 });
 
 describe("real CLI entry point with fixture-only fetch and accelerated cooldown", () => {
@@ -476,9 +468,6 @@ describe("real CLI entry point with fixture-only fetch and accelerated cooldown"
     ["repeat429", 1],
     ["over-budget", 1],
   ] as const)("runs the wrapper and exits correctly for 429 -> %s", (outcome, code) => {
-    // Run the actual entry point, not a source-text match. The preload replaces
-    // fetch entirely and accelerates ONLY the cooldown; transport deadlines stay
-    // real. The child inherits only synthetic environment, no host credentials.
     const preload = `
       import { setTimeout as realTimeout } from 'node:timers';
       let calls = 0;
@@ -516,8 +505,6 @@ describe("real CLI entry point with fixture-only fetch and accelerated cooldown"
 });
 
 describe("obsolete HTTP-date Retry-After admission", () => {
-  // Treating a valid obsolete date as malformed can retry before the provider's
-  // requested delay; permissive date normalization can admit impossible dates.
   it.each([
     ["RFC850", "Friday, 23-Oct-26 12:00:07 GMT", "2026-10-23T12:00:00Z"],
     ["asctime", "Fri Oct 23 12:00:07 2026", "2026-10-23T12:00:00Z"],

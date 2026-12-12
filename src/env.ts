@@ -2,10 +2,7 @@ import type { QueueMessage } from "./jobs/types";
 
 export type Env = AgentEventsEnv & {
   APP_URL: string;
-  // Event writes use the same W13 queue as scheduled reconciliation. Optional
-  // only for local/test environments without a transport.
   SYNC_EVENT_QUEUE?: Pick<Queue<QueueMessage>, "send">;
-  // Worker-first static assets: fetched only after the host guard admits the request.
   ASSETS?: Pick<Fetcher, "fetch">;
   // Worker Version metadata binding (`version_metadata`). Declared for the
   // staging and production web Workers and the staging jobs Worker; absent
@@ -24,7 +21,7 @@ export type Env = AgentEventsEnv & {
   GAME_PRICES_ENABLED?: string;
   GAME_EXTRAS_ENABLED?: string;
   GAME_RANKS_ENABLED?: string;
-  // Game Data API client (src/games/gda.ts), off by default.
+  GDA_GLOBAL_RANK_ENABLED?: string;
   GDA_ENABLED?: string;
   GDA_API_URL?: string;
   GDA_API_KEY?: string;
@@ -37,15 +34,10 @@ export type Env = AgentEventsEnv & {
   ACCOUNT_GAME_LISTS_ENABLED?: string;
   ACCOUNT_PRICE_ALERTS_ENABLED?: string;
   ACCOUNT_GAME_RETENTION_ENABLED?: string;
-  /** Secret, 32+ chars: seals price alert stop links (src/games/alert-stop.ts). */
   ALERT_STOP_SECRET?: string;
   PRICE_ALERT_MAILER?: Fetcher;
   DISCORD_INVITE_URL: string;
-  // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
-  // hides the stamp instead of 500ing (ports two-web TOG-7323).
   RULES_LAST_UPDATED?: string;
-  // Optional: surfaces the "Last reviewed" stamp on /faq (YYYY-MM-DD). Empty or unparseable
-  // hides the stamp instead of 500ing, mirroring /rules.
   FAQ_LAST_REVIEWED?: string;
   // Hyperdrive → shared Postgres for web reads, agent events, sessions,
   // roster writes and /up. DATABASE_URL overrides it for local/dev use. An
@@ -70,15 +62,10 @@ export type Env = AgentEventsEnv & {
   BOT_DATABASE_URL?: string;
   DISCORD_MODERATOR_ROLE_IDS?: string;
   QA_AUTH_TOKEN?: string;
-  // Runtime-only staging self-move fixture. All three are unset by default.
   STAGING_VOICE_MOVE_ENABLED?: string;
   STAGING_VOICE_MOVE_MEMBER_ID?: string;
   STAGING_VOICE_MOVE_CHANNEL_IDS?: string;
-  // Optional runtime-only bot control bearer for the read-only operator panel.
-  // Unset/short values leave it dark; never provisioned by checked-in config.
   OPS_CONTROL_TOKEN?: string;
-  // Separate default-off operational read boundary. No grant or principal is
-  // provisioned here; both settings require independent security review.
   QUEUE_RECONCILE_PREVIEW_ENABLED?: string;
   QUEUE_RECONCILE_OPERATOR_ID?: string;
   // Evidence-only source/cache verifier (runtime-only, never checked-in
@@ -91,9 +78,7 @@ export type Env = AgentEventsEnv & {
   SOURCE_EVIDENCE_VERIFIER_INCIDENT_ID?: string;
   SOURCE_EVIDENCE_VERIFIER_ISSUED_AT?: string;
   SOURCE_EVIDENCE_VERIFIER_EXPIRES_AT?: string;
-  // Selects the exact Kit source-evidence endpoint independently of verifier admission.
   KIT_ROUTE_ADMIN_SOURCE_EVIDENCE?: string;
-  // The staging alert probe uses the same internal queue as JobsEnv, without a DB fixture.
   INTERNAL_ACTION_QUEUE?: Queue<QueueMessage>;
   // CSP violation sink (TOG-10107): fraction of valid reports (0.0–1.0)
   // written to the log. Unset or unparseable falls back to 1.0 (log
@@ -116,63 +101,40 @@ export type Env = AgentEventsEnv & {
   // redundant for this entry (rollback is enabled: false). Honoured only
   // for an http loopback APP_URL (src/route-ownership.ts fixtureManifestFor).
   KIT_PARITY_FIXTURE_MEMBER_BOARD?: string;
-  // Kit parity fixture only (same loopback worker, never deployed): enables
-  // the live event detail (GET /e/:key) in the fixture manifest so the RSVP
-  // companion's executed journey runs the Kit load. The shipped detail entry
-  // stays disabled until the companion passes; honoured only for an http
-  // loopback APP_URL (src/route-ownership.ts fixtureManifestFor).
   KIT_PARITY_FIXTURE_EVENT_DETAIL?: string;
-  // Loopback Kit parity fixture only; the shipped join entry stays disabled.
   KIT_PARITY_FIXTURE_JOIN?: string;
-  // Loopback Kit parity fixture only; serves GET /admin for dashboard captures.
   KIT_PARITY_FIXTURE_ADMIN_DASHBOARD?: string;
-  // Loopback Kit parity fixture only; serves the synthetic attendance record.
   KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE?: string;
-  // Generated local capture build only; no deployed config defines the build gate.
   SSR_CAPTURE_FIXTURE?: string;
-  // Archive and static are default-off Kit rollout controls for the canonical
-  // staging and production origins. Only the literal string "true" opts in.
   KIT_ROUTE_ARCHIVE?: string;
   KIT_ROUTE_STATIC?: string;
-  // These rollout controls remain staging-only.
   KIT_ROUTE_EVENTS?: string;
   KIT_ROUTE_HOME?: string;
   KIT_ROUTE_JOIN?: string;
   KIT_ROUTE_EMBER_PAGES?: string;
-  // Only the literal string "true" serves the retired directory 404s in Kit.
   KIT_ROUTE_MEMBERS_NOT_FOUND?: string;
   DISCORD_LIVE_SOCKET_ENABLED?: string;
   // Browser auth endpoints. Only the literal string "true" opts in.
   KIT_ROUTE_AUTH?: string;
-  // ICS, RSS and event collection JSON reads. Only the literal string "true" opts in.
   KIT_ROUTE_FEEDS?: string;
   // Static machine-readable text and vanity redirects. Unset keeps Hono.
   KIT_ROUTE_STATIC_TEXT?: string;
   KIT_ROUTE_EVENT_JSON?: string;
   KIT_ROUTE_PUBLIC_API?: string;
-  // Default off. Generic Hotzones signal refusals only.
   KIT_ROUTE_HOTZONE_SIGNAL?: string;
-  // Public MCP POST and OPTIONS. Only the literal string "true" opts in.
   KIT_ROUTE_MCP?: string;
   // RSVP and moderator event mutations. Only the literal string "true" opts in.
   KIT_ROUTE_EVENT_WRITES?: string;
-  // Default off. Public event Markdown collection and detail GET/HEAD.
   KIT_ROUTE_EVENT_MARKDOWN?: string;
-  // Robots and sitemap reads. Only the literal string "true" opts in.
   KIT_ROUTE_SEO?: string;
   // RFC 9116 disclosure file. Only the literal string "true" opts in.
   KIT_ROUTE_SECURITY_TXT?: string;
-  // Admin serving integration is accepted only on canonical staging or loopback.
   KIT_ROUTE_ADMIN?: string;
-  // Exact queue preview GET on canonical staging or HTTP loopback. Default off.
   KIT_ROUTE_ADMIN_QUEUE_PREVIEW?: string;
   // Owner-only profile PATCH and native form POST. Only "true" opts in.
   KIT_ROUTE_PROFILE_WRITES?: string;
-  // Ownership of the staging operator's one-row queue redispatch POST.
   KIT_ROUTE_ADMIN_QUEUE_REDISPATCH?: string;
-  // Controls core operations ownership on staging and loopback.
   KIT_ROUTE_OPS?: string;
-  // Exact POST /api/agent-events. Only the literal string "true" opts in.
   KIT_ROUTE_AGENT_EVENTS?: string;
   // B1 read-only WebMCP pilot: only the exact strings "true"/"1" inject the
   // model-context island on the four pilot pages; unset or anything else
@@ -230,12 +192,9 @@ export type AgentEventsEnv = {
   BOT_ENDPOINT_URL?: string;
   BOT_KEY_ID?: string;
   BOT_SHARED_SECRET?: string;
-  // Kill switch, default off: an unconfigured environment answers 404 ingress_disabled.
   AGENT_EVENTS_ENABLED?: string;
-  // The one admitted caller. Env-only, no default: unset denies every grant (wrong_caller).
   AGENT_EVENTS_CALLER_AGENT_ID?: string;
   AGENT_EVENTS_GUILD_ID?: string;
   AGENT_EVENTS_PRODUCTION_GUILD_ID?: string;
-  // Outer shield budget (two-web `agent-events.route_per_minute`, default 60).
   AGENT_EVENTS_ROUTE_PER_MINUTE?: string;
 };

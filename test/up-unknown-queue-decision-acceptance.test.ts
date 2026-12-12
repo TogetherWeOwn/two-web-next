@@ -1,15 +1,4 @@
 // route-inventory: GET /up
-// Unknown queue decision: a dead ledger must not read as healthy.
-// Decided behavior: top-level `degraded` on unknown, keeping HTTP 200.
-// Rationale: unknown joins the existing queue-only degraded family
-// (pending >= 20 already returns degraded + 200), so dashboards that poll
-// top-level status see blindness instead of health. HTTP stays 200 because
-// readiness (db, migrations, config) is independent of queue observability;
-// the uptime prober (200 + x-two-origin) stays green, so this page does not
-// double with the direct scheduled failing signal. Never a 500: the queue
-// read can never sink the endpoint. Queue slice, thresholds and the
-// class-only warn shape stay exactly as before, and the staging smoke keeps
-// failing closed on queue.status / ready_wait_severity unknown.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

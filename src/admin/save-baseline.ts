@@ -19,7 +19,6 @@ export function isSaveBaseline(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
-// Legacy nonfinite dates stay repairable rather than throwing during a GET.
 function instant(value: Date | null | undefined): string | null {
   if (value == null) return null;
   return Number.isFinite(value.getTime()) ? value.toISOString() : "nonfinite";

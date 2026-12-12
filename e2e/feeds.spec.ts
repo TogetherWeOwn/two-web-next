@@ -21,9 +21,6 @@ test("public feeds and SEO endpoints answer unauthenticated GETs", async ({ requ
   expect(sitemapBody).toContain('<?xml version="1.0" encoding="UTF-8"?>');
   expect(sitemapBody).toContain("<urlset");
   expect(sitemapBody).toContain("</urlset>");
-  // Static entries render with or without a database (a DB outage degrades to
-  // the static set, never a 500), so this loc pin holds with zero fixtures.
-  // The local worker serves the virtual staging origin (e2e/worker.ts).
   expect(sitemapBody).toContain(`<loc>${STAGING_APP_URL}/join</loc>`);
   expect(sitemapBody).toContain(`<loc>${eventUrl}</loc>`);
 
@@ -32,8 +29,6 @@ test("public feeds and SEO endpoints answer unauthenticated GETs", async ({ requ
   expect(robots.headers()["content-type"]).toContain("text/plain");
   const robotsBody = await robots.text();
   expect(robotsBody).toContain("User-agent: *");
-  // Each environment advertises its own host (src/seo.ts buildRobots); the
-  // local worker maps requests to the virtual staging origin.
   expect(robotsBody).toContain(`Sitemap: ${STAGING_APP_URL}/sitemap_index.xml`);
 
   const rss = await request.get("/events.rss");
@@ -58,6 +53,3 @@ test("public feeds and SEO endpoints answer unauthenticated GETs", async ({ requ
   expect(icsBody).toContain("END:VCALENDAR");
   expect(icsBody).toContain(`\r\nUID:${eventKey}@${new URL(STAGING_APP_URL).host}\r\n`);
 });
-
-// Published per-event RSS/ICS coverage lives in the event-rsvp journey while
-// that journey's owned fixture is published.

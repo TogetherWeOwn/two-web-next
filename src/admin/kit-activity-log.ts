@@ -25,7 +25,6 @@ import { formatAdminTime } from "./chronology";
 
 export { formatActivityCauser } from "./table-list";
 
-/** Kit row: exact UTC ISO text, or null when the timestamp is unusable. */
 export type KitActivityLogRow = Omit<ActivityLogViewerRow, "createdAt"> & {
   createdAt: string | null;
 };
@@ -43,11 +42,9 @@ export interface ActivityLogLoadArgs {
   setHeaders: (headers: Record<string, string>) => void;
   dbForFn?: (c: { env: Env }) => Promise<Db | null>;
   listFn?: ActivityLogListFn;
-  /** Validated dispatch id for error.alert correlation; absent in legacy calls. */
   requestId?: string;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function activityLogUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Admin temporarily unavailable"), { status: 503 });
 }

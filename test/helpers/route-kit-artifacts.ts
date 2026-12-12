@@ -1,7 +1,6 @@
 import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// Structural prerequisites only: passing this check does not certify migration parity.
 export function assertTargetArtifacts(root: string, target: unknown) {
   if (
     typeof target !== "string" ||
@@ -31,7 +30,6 @@ export function assertTargetArtifacts(root: string, target: unknown) {
   }
   const routeSegments = target.split("/").filter((segment) => !/^\(.*\)$/.test(segment));
   if (routeSegments.some((segment) => /\[(?:\.\.\.)?[\w-]+=[\w-]+\]/.test(segment))) {
-    // Matcher registry resolution is outside this structural check's supported subset.
     throw new Error("Named matcher targets are unsupported");
   }
 }

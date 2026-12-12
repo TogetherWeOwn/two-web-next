@@ -12,7 +12,6 @@ import app from "./app";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const DRAFT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAB";
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAC";
@@ -86,7 +85,6 @@ function makeCaseSensitiveDb(rows: FakeRow[]) {
           return chain;
         },
         execute(): unknown {
-          // RSVP aggregates are out of scope here: no going rows, zero counts.
           if (chain.table !== "events") return [];
           const bound = boundStrings(chain.predicate).filter((s) => s !== "published");
           const matched = rows.filter(
@@ -189,9 +187,6 @@ describe("events.json event-key alias (hermetic)", () => {
 
   const lower = KEY.toLowerCase();
   const mixed = `${KEY.slice(0, 13).toLowerCase()}${KEY.slice(13)}`;
-  // Hand-built %XX sequences (encodeURIComponent is the identity on this
-  // alphabet), so the request line carries real percent-escapes that the
-  // framework must decode before admission and canonicalization.
   const encoded = lower.replace(/a/g, "%61").replace(/f/g, "%66");
 
   it("upper, lower and mixed-case aliases read identical data, totals and ETags", async () => {

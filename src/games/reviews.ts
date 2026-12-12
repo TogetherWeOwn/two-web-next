@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, type SQLWrapper, sql } from "drizzle-orm";
 import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
 import { keyedMemberRead } from "../member-reads";
@@ -17,7 +17,6 @@ type Decision = Exclude<ReviewStatus, "pending">;
 export type ReviewInput = { rating: number; body: string | null };
 
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
-/** A new revision at least 1 ms past the last: moderation compares revisions to the millisecond. */
 const nextRevision = sql`greatest(clock_timestamp(),
   date_trunc('milliseconds', ${gameReviews.updatedAt}) + interval '1 millisecond')`;
 const gameId = (slug: string) =>
@@ -36,7 +35,6 @@ const deleteReview = (db: Pick<Db, "delete">, memberId: string, slug: string, re
     )
     .returning({ id: gameReviews.id, status: gameReviews.status });
 
-/** Parses a member's write. The caller must have sent `consent: true`. */
 export function parseReviewInput(value: unknown): ReviewInput | null {
   if (typeof value !== "object" || value === null) return null;
   const { rating, body = null, consent, ...rest } = value as Record<string, unknown>;
@@ -49,59 +47,92 @@ export function parseReviewInput(value: unknown): ReviewInput | null {
   return { rating: rating as number, body: text };
 }
 
-/** The game page's reviews: the public feed, plus the caller's own review only when they may write. */
 export async function reviewSection(
-  store: Pick<ReturnType<typeof gameReviewStore>, "publicReviews" | "ownReview">,
+  store: Pick<ReturnType<typeof gameReviewStore>, "publicReviews" | "memberReviews">,
   member: string | number,
   slug: string,
 ) {
-  const writer = typeof member === "string";
-  const own = writer ? await store.ownReview(member, slug) : null;
-  return { ...(await store.publicReviews(slug)), writer, own };
+  if (typeof member === "string") {
+    return { ...(await store.memberReviews(member, slug)), writer: true };
+  }
+  return { ...(await store.publicReviews(slug)), writer: false, own: null };
+}
+
+function publicReviewRows(db: Db, igdbId: SQLWrapper) {
+  return db
+    .select({
+      id: gameReviews.id,
+      rating: gameReviews.rating,
+      body: gameReviews.body,
+      createdAt: gameReviews.createdAt,
+      total: sql<number>`count(*) OVER ()`.mapWith(Number).as("total"),
+      average: sql<string>`avg(${gameReviews.rating}) OVER ()`.as("average"),
+    })
+    .from(gameReviews)
+    .where(and(eq(gameReviews.igdbId, igdbId), eq(gameReviews.status, "visible")))
+    .orderBy(desc(gameReviews.createdAt), asc(gameReviews.id))
+    .limit(PUBLIC_REVIEWS_LIMIT);
+}
+
+function publicReviewFeed(rows: Awaited<ReturnType<typeof publicReviewRows>>) {
+  const total = rows[0]?.total ?? 0;
+  const score =
+    total >= MIN_REVIEWS_FOR_SCORE
+      ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
+      : null;
+  return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+}
+
+function ownReviewRow(db: Db, memberId: string, igdbId: SQLWrapper) {
+  return db
+    .select({
+      id: gameReviews.id,
+      rating: gameReviews.rating,
+      body: gameReviews.body,
+      status: gameReviews.status,
+    })
+    .from(gameReviews)
+    .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, igdbId)))
+    .limit(1);
 }
 
 export function gameReviewStore(db: Db) {
   return {
-    /** Visible reviews and the aggregate score for one published game, from one snapshot. */
     async publicReviews(slug: string) {
-      // Window aggregates run before LIMIT, so the score always matches the full visible set.
-      const rows = await db
-        .select({
-          id: gameReviews.id,
-          rating: gameReviews.rating,
-          body: gameReviews.body,
-          createdAt: gameReviews.createdAt,
-          total: sql<number>`count(*) OVER ()`.mapWith(Number),
-          average: sql<string>`avg(${gameReviews.rating}) OVER ()`,
-        })
-        .from(gameReviews)
-        .where(and(eq(gameReviews.igdbId, gameId(slug)), eq(gameReviews.status, "visible")))
-        .orderBy(desc(gameReviews.createdAt), asc(gameReviews.id))
-        .limit(PUBLIC_REVIEWS_LIMIT);
-      const total = rows[0]?.total ?? 0;
-      const score =
-        total >= MIN_REVIEWS_FOR_SCORE
-          ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
-          : null;
-      return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+      return publicReviewFeed(await publicReviewRows(db, gameId(slug)));
     },
 
-    /** The caller's own review of a published game in any status, for their edit form only. */
-    async ownReview(memberId: string, slug: string) {
-      const [row] = await db
+    async memberReviews(memberId: string, slug: string) {
+      const visible = publicReviewRows(db, games.igdbId).as("visible_reviews");
+      const own = ownReviewRow(db, memberId, games.igdbId).as("own_review");
+      const rows = await db
         .select({
-          id: gameReviews.id,
-          rating: gameReviews.rating,
-          body: gameReviews.body,
-          status: gameReviews.status,
+          review: {
+            id: visible.id,
+            rating: visible.rating,
+            body: visible.body,
+            createdAt: visible.createdAt,
+            total: visible.total,
+            average: visible.average,
+          },
+          own: { id: own.id, rating: own.rating, body: own.body, status: own.status },
         })
-        .from(gameReviews)
-        .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, gameId(slug))))
-        .limit(1);
+        .from(games)
+        .leftJoinLateral(visible, sql`true`)
+        .leftJoinLateral(own, sql`true`)
+        .where(and(eq(games.slug, slug), published))
+        .orderBy(desc(visible.createdAt), asc(visible.id));
+      return {
+        ...publicReviewFeed(rows.flatMap(({ review }) => (review ? [review] : []))),
+        own: rows[0]?.own ?? null,
+      };
+    },
+
+    async ownReview(memberId: string, slug: string) {
+      const [row] = await ownReviewRow(db, memberId, gameId(slug));
       return row ?? null;
     },
 
-    /** Writes or replaces the caller's review. Every write waits for moderation again. */
     async save(memberId: string, slug: string, input: ReviewInput): Promise<boolean> {
       const rows = await db.execute(sql`
         INSERT INTO ${gameReviews} (member_id, igdb_id, rating, body)
@@ -118,7 +149,6 @@ export function gameReviewStore(db: Db) {
       return (await deleteReview(db, memberId, slug)).length === 1;
     },
 
-    /** Fulfils a verified support request, including for a delisted game or former member. */
     async removeForSupport(memberId: string, slug: string, requestedAt: Date, actorId: string) {
       return db.transaction(async (tx) => {
         await boundModeratorWrite(tx);
@@ -128,7 +158,6 @@ export function gameReviewStore(db: Db) {
           subjectType: "GameReview",
           subjectId: deleted.id,
           causerId: actorId,
-          // Support deletions follow the same retention window as moderation decisions.
           description: "admin.game-reviews.decide",
           properties: { status: { before: deleted.status, after: "deleted" } },
         });
@@ -141,7 +170,6 @@ export function gameReviewStore(db: Db) {
      * game. Reports never hide a review by themselves; a moderator decides.
      */
     async report(reporterId: string, slug: string, reviewId: string, reason: ReviewReportReason) {
-      // A repeat report is a no-op but still answers true for an eligible review.
       const rows = await db.execute(sql`
         WITH target AS (
           SELECT r.id FROM ${gameReviews} r
@@ -160,13 +188,8 @@ export function gameReviewStore(db: Db) {
       return rows.length === 1;
     },
 
-    /**
-     * The moderator queue, oldest revision first: pending reviews and reported visible
-     * ones. Reports come back as counts per reason; neither author nor reporter is shown.
-     */
     async moderationQueue() {
       const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
-      // One snapshot, so the reports that queued a review are the ones counted and audited.
       const read = async (tx: Db) => {
         const rows = await keyedMemberRead(() =>
           tx

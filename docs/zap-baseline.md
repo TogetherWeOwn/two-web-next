@@ -1,11 +1,11 @@
 # OWASP ZAP baseline (staging)
 
-`.github/workflows/zap-staging.yml` runs the official ZAP image's
+The `zap-staging.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs it now) ran the official ZAP image's
 `zap-baseline.py` (passive rules, 3-minute spider) against the staging Worker,
 `https://next.togetherweown.com`. It never targets production: the job refuses
 any other host.
 
-- **After every staging deploy:** `e2e-staging.yml` calls it as the
+- **After every staging deploy (historical):** the removed `e2e-staging.yml` called it as the
   `zap-baseline` job. If the gate fails, the e2e-staging run fails, and
   `ci/resolve-promotion-sha.mjs` and `ci/production-deploy-gate.mjs` will not
   promote that commit to production.
@@ -73,10 +73,12 @@ any other host.
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.
   Plugin 10099 (Source Code Disclosure) has no exception. Third-party game
-  summaries such as "players select from a roster" used to trip its SQL
-  patterns, so `loadCatalogGame` puts a word joiner (U+2060) after each SQL
-  verb. The text reads the same, no SQL pattern matches it, and any other
-  10099 hit still fails the gate.
+  summaries such as "players select from a roster" and Steam requirement
+  notes such as "select About This Mac from the Apple menu" used to trip its
+  SQL patterns, so `breakSqlVerbs` (`src/games/sql-verbs.ts`) puts a word
+  joiner (U+2060) after each SQL verb in the summary and in every Steam store
+  detail line. The text reads the same, no SQL pattern matches it, and any
+  other 10099 hit still fails the gate.
   Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 

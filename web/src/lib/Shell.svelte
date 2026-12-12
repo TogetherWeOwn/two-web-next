@@ -13,6 +13,7 @@ let {
   shareImage,
   exactTitle,
   theme,
+  scheduleStyles,
   footerCredit,
   leafCss,
   activeNav,
@@ -34,12 +35,10 @@ let {
   shareImage?: { url: string; alt: string };
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  scheduleStyles?: boolean;
   footerCredit?: Snippet;
-  /** Inlined leaf CSS for the content shell; see SiteMetadata for why this
-    arrives as load data instead of an import. */
   leafCss?: string;
   activeNav?: "home" | "events" | "event" | "leaderboard";
-  /** Already-available membership from the page load; offers the board link. */
   member?: boolean;
   mainClass?: string;
   loginReturnTo?: string | null;
@@ -48,9 +47,7 @@ let {
   authenticated?: boolean;
   /** Drop the account area entirely, as Hono account={false} does on sessionless pages. */
   hideAccount?: boolean;
-  /** Keep surfaces such as sign-in recovery on the fragment menu. */
   menuFallbackOnly?: boolean;
-  /** Trusted root-layout display bit; shows the restored-write notice first in main. */
   restoredWrite?: boolean;
   children: Snippet;
 } = $props();
@@ -67,7 +64,7 @@ const shellClass = $derived(
 );
 </script>
 
-<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {leafCss} />
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {leafCss} />
 <!-- Open Lobby chrome: colours resolve through src/app.css semantic tokens
   (bg-lobby-*/text-lobby-*/font-sans); no hard-coded palette values here. A
   restyle is a token swap in that one file. The content theme is the

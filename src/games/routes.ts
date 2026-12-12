@@ -1,8 +1,9 @@
+import type { Env } from "../env";
+
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 export const DEALS_MARKDOWN_PATH = "/deals.md";
 
-// The 1033 compat packet forces the catalog off regardless of the flags.
 export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
 }
@@ -12,11 +13,22 @@ export function dealsHubLinked(flag: string | undefined): boolean {
   return catalogBuildEnabled() && flag === "true";
 }
 
+export function gamesIndexLinked(games: string | undefined, index: string | undefined): boolean {
+  return catalogBuildEnabled() && games === "true" && index === "true";
+}
+
+export function gamesBrowseHref(
+  env: Pick<Env, "IGDB_GAMES_ENABLED" | "GAMES_INDEX_ENABLED" | "DEALS_HUB_ENABLED">,
+): "/games" | "/deals?view=games" | null {
+  if (!catalogBuildEnabled() || env.IGDB_GAMES_ENABLED !== "true") return null;
+  if (env.GAMES_INDEX_ENABLED === "true") return "/games";
+  return env.DEALS_HUB_ENABLED === "true" ? "/deals?view=games" : null;
+}
+
 const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
   if (!path.includes("%")) return false;
-  // Encoded aliases are rejected too. Canonical matches always use the literal path.
   try {
     return catalogPrefix.test(decodeURIComponent(path));
   } catch {
@@ -39,6 +51,10 @@ export function gameShareSlugFromPath(path: string): string | undefined {
 
 export function gameDetailOrShareSlugFromPath(path: string): string | undefined {
   return gameSlugFromPath(path) ?? gameShareSlugFromPath(path);
+}
+
+export function gameMarkdownSlugFromPath(path: string): string | undefined {
+  if (path.endsWith(".md")) return gameSlugFromPath(path.slice(0, -".md".length));
 }
 
 export function catalogNotFound(request: Request): Response {

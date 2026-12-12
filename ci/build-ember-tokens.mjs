@@ -18,6 +18,10 @@ export const ARTIFACTS = [
 
 // Authored consumers of the shared Hono sheets (also loaded by the Kit shell).
 // Add new consumer sheets here so token drift checks include their role reads.
+export const SCHEDULE_CONSUMERS = [
+  "public/kit-events-controls.css",
+  "public/kit-events-schedule.css",
+];
 export const HONO_CONSUMERS = [
   "assets/styles.css",
   "assets/theme.css",
@@ -25,7 +29,7 @@ export const HONO_CONSUMERS = [
   "public/event-theme.css",
   "public/profile-theme.css",
   "public/schedule-theme.css",
-  "public/kit-events-controls.css",
+  ...SCHEDULE_CONSUMERS,
   "web/src/app.css",
 ];
 
@@ -133,8 +137,6 @@ export function parseKit(css) {
       if (values.has(name)) throw new Error(`duplicate kit declaration ${name}`);
       if (reduced && !name.startsWith("--two-motion-"))
         throw new Error("unknown reduced-motion role");
-      // The pinned formatter resolves references. A changed formatter needs a
-      // deliberate adapter update, not silently unresolved dependencies.
       if (/var\(|[<>]|!important/.test(value))
         throw new Error(`unresolved or unsafe kit value ${name}`);
       values.set(name, value.trim());
@@ -167,7 +169,6 @@ export function roleDeclarations(kit, roles = ROLES) {
     aliases.add(alias);
     const value = kit.base.get(`--two-${source}`);
     if (value === undefined) throw new Error(`missing kit role --two-${source}`);
-    // Preserve the measured local fallback without inventing a kit font role.
     const resolved = /^font-(display|ui)$/.test(alias)
       ? value.replace(/,/, ', "Mona Sans Fallback",')
       : value;
@@ -196,12 +197,14 @@ export function generate(root = ROOT) {
     HONO_CONSUMERS.map((path) => [path, readFileSync(join(root, path), "utf8")]),
   );
   const roleReads = (css) => [...css.matchAll(/var\(\s*--([\w-]+)/g)].map((match) => match[1]);
-  const controlsPath = "public/kit-events-controls.css";
-  const scheduleReads = new Set(roleReads(consumers.get(controlsPath)));
-  const sharedReads = new Set(
-    [...consumers].flatMap(([path, css]) => (path === controlsPath ? [] : roleReads(css))),
+  const scheduleReads = new Set(
+    SCHEDULE_CONSUMERS.flatMap((path) => roleReads(consumers.get(path))),
   );
-  // Keep media-overridden aliases in the shared base/reduced-motion rules.
+  const sharedReads = new Set(
+    [...consumers].flatMap(([path, css]) =>
+      SCHEDULE_CONSUMERS.includes(path) ? [] : roleReads(css),
+    ),
+  );
   const isSharedRole = ([alias, source]) =>
     sharedReads.has(alias) || (scheduleReads.has(alias) && kit.reduced.has(`--two-${source}`));
   const honoRoles = roles.filter(isSharedRole);
@@ -232,7 +235,6 @@ export function generate(root = ROOT) {
   const declarations = (selected) =>
     selected
       .map(([alias, , value]) => {
-        // Share equal pinned stacks, but follow either role if the kit diverges.
         return `--${alias}:${alias === "font-ui" && value === display && selected.some(([name]) => name === "font-display") ? "var(--font-display)" : value};`;
       })
       .join("");
@@ -306,8 +308,6 @@ export function generate(root = ROOT) {
     return `var(--${alias},${value})`;
   });
   if (usedHeroAliases.size !== heroAliases.size) throw new Error("unused hero alias");
-  // Component styles can read theme variables without using Tailwind utilities.
-  // Retain those variables even when Tailwind's utility scanner cannot see them.
   const rankColors = [1, 2, 3, 4, 5, "off"]
     .map((arc) => `--two-color-rank-arc-${arc}:${get(`color-rank-arc-${arc}`)};`)
     .join("");

@@ -1,6 +1,3 @@
-// Kit home port contract: GET / renders from the shared server models with
-// independently degraded panels — session-aware header, join notices, flash,
-// featured content, upcoming events and bot-owned count/rank views.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,15 +27,12 @@ function read(p: string): string {
 describe("Kit home port: shared server models, no duplicated content", () => {
   it("loads every panel from the shared Hono-side readers", () => {
     const server = read(serverPath) + read(join(root, "src/kit-home-panels.ts"));
-    expect(server).toContain("readCounts");
+    expect(server).toContain("readKitHomeCounts");
     expect(server).toContain("cachedHomeUpcoming");
     expect(server).toContain("discordEventsSource");
     expect(server).toContain("cachedFeatured");
     expect(server).toContain("dbFor");
     expect(server).toContain("inviteDestination");
-    // Session, notice, flash and cache policy ride the framework-free
-    // response helper (which itself calls resolveHomePageState and
-    // applyHomeFlashConsumption, pinned behaviorally below).
     expect(server).toContain("applyHomeResponsePolicy");
   });
 
@@ -84,22 +78,14 @@ describe("Kit home port: request posture", () => {
   it("stays server-rendered with no client bundle", () => {
     const server = read(serverPath);
     expect(server).toContain("csr = false");
-    // private, no-store is asserted behaviorally through
-    // applyHomeResponsePolicy below, not via substring (the load comment also
-    // contains the phrase, so a grep cannot pin the header).
   });
 
   it("delegates session, notice, flash and cache policy to the shared helper", () => {
     const server = read(serverPath);
-    // Call-site pins (with the call paren/keys) so the import line alone
-    // cannot satisfy them.
     expect(server).toContain("applyHomeResponsePolicy({");
     expect(server).toContain('noticeRaw: url.searchParams.get("n")');
     expect(server).toContain("method: request.method");
     expect(server).toContain("cookieName: JOIN_RESULT_COOKIE");
-    // The load stays a thin binding: no inline session mapping, flash
-    // resolution, consumption call or direct cache header that could drift
-    // from the helper.
     expect(server).not.toContain("resolveHomePageState({");
     expect(server).not.toContain("applyHomeFlashConsumption({");
     expect(server).not.toContain('setHeaders({ "cache-control"');
@@ -137,7 +123,6 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     expect(page).toContain('action="/logout"');
     expect(page).toContain("Signed in");
     expect(page).toContain('class="who"');
-    // Session outage keeps the guest header while the hero offers the invite.
     expect(page).toContain("sessionUnavailable");
     expect(page).toContain("Join with an invite link");
     // The hero gates Open Discord on membership: a bare `{:else if session}`
@@ -187,12 +172,9 @@ describe("Kit home port: header, hero and metadata chrome", () => {
 
   it("keeps each panel independently degraded", () => {
     const page = read(pagePath);
-    // Missing snapshots hide counts; stale snapshots carry their observation time.
     expect(page).toContain("{#if countsSnapshot}");
     expect(page).toContain("countsSnapshot.observedAt");
-    // An empty ladder still names the ranks; a zero rank reads unclaimed.
     expect(page).toContain("unclaimed");
-    // Featured renders only for visible rows; an empty events read states why.
     expect(page).toContain("featured.length > 0");
     expect(page).toContain("upcomingEvents.length > 0");
     expect(page).toContain('"unavailable"');

@@ -107,7 +107,6 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.event_echo_members": ["DELETE", "INSERT", "SELECT"],
   "public.bot_reconciliation_intents": ["INSERT", "SELECT", "UPDATE"],
   "public.announcement_send_claims": ["INSERT", "SELECT", "UPDATE"],
-  // Dormant offers leave through the RSVP cascade, not direct runtime DELETE.
   "public.waitlist_offers": ["INSERT", "SELECT", "UPDATE"],
   "public.games": [
     "SELECT",
@@ -126,6 +125,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.game_deals": ["SELECT"],
   "public.game_price_history": [],
   "public.game_member_stats": ["INSERT", "SELECT", "UPDATE"],
+  "public.game_steam_chart_state": ["INSERT", "SELECT", "UPDATE(requested_at)"],
   "public.game_page_views": ["INSERT", "SELECT", "UPDATE(views)"],
   "public.game_steam_apps": ["INSERT", "SELECT", "UPDATE"],
   "public.game_steam_player_samples": ["DELETE", "INSERT", "SELECT"],
@@ -292,9 +292,6 @@ export function validateLedgerAclRows(rows) {
   return errors;
 }
 
-// Intentional preflight refusals. The runner surfaces only this class to the
-// operator; every other error from the guard queries is a driver failure and
-// must stay masked behind safeMigrationError.
 export class DefaultAclRefusal extends Error {}
 
 export async function assertRuntimeDefaultAcl(client) {
@@ -317,8 +314,6 @@ export async function assertRuntimeLedgerAcl(client) {
   await checkLedgerAcl(client, null);
 }
 
-// Use the login from the serving binding, not the observer's session user
-// or the conventional grants role. The caller binds it to the target first.
 export async function assertServingLedgerIsolation(client, login) {
   if (typeof login !== "string" || !login) {
     throw new DefaultAclRefusal("Serving ledger isolation requires the configured runtime login.");
@@ -333,9 +328,6 @@ async function checkLedgerAcl(client, login) {
     throw new DefaultAclRefusal(`Migration default-ACL guard refused: ${errors.join("; ")}`);
 }
 
-// PostgreSQL identifier characters include non-ASCII letters (PG lexes
-// high-bit bytes as identifier characters), so the census and the lexer below
-// accept U+0080-U+FFFF as identifier start/continuation.
 const identifier = '(?:"(?:[^"]|"")*"|[A-Za-z_\\u0080-\\uFFFF][A-Za-z0-9_$\\u0080-\\uFFFF]*)';
 const relation = `(${identifier}(?:\\s*\\.\\s*${identifier})?)`;
 
@@ -371,15 +363,11 @@ const relation = `(${identifier}(?:\\s*\\.\\s*${identifier})?)`;
 //   an E-string, including ambiguous ones.
 const DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/;
 const QUOTE_ABSORBING_CHAR = /[A-Za-z0-9_$\u0080-\uFFFF]/;
-// PostgreSQL scan.l: newline is CR or LF; non_newline_space includes VT.
-// Share the exact classes between comment stripping and statement splitting.
 const PG_NEWLINE = /[\r\n]/;
 const PG_NON_NEWLINE_SPACE = /[ \t\f\v]/;
 
 class UnterminatedSqlError extends Error {}
 
-// Valid SQL the guard refuses to model; surfaced with its reason like
-// unterminated input.
 class UnsupportedSqlError extends Error {}
 
 function stripComments(sql) {
@@ -387,9 +375,6 @@ function stripComments(sql) {
   let index = 0;
   let state = "normal";
   let quoteIsEscapeString = false;
-  // Null when no E-string gap is open, otherwise whether a newline followed
-  // the E-string. A bare quote opening on a newline gap rejects (see the
-  // lexer rules above).
   let eGapNewline = null;
   let dollarTag = "";
   let blockDepth = 0;
@@ -464,13 +449,9 @@ function stripComments(sql) {
       continue;
     }
     if (rest.startsWith("--")) {
-      // A line comment preserves a pending E-string gap: PostgreSQL
-      // continuation survives it (its newline terminates the comment).
       state = "line-comment";
       index += 2;
     } else if (rest.startsWith("/*")) {
-      // A block comment breaks continuation in PostgreSQL, so it breaks the
-      // pending gap too.
       eGapNewline = null;
       state = "block-comment";
       blockDepth = 1;
@@ -494,8 +475,6 @@ function stripComments(sql) {
       output += char;
       index += 1;
     } else {
-      // Whitespace (and its newlines) extends an E-string gap; anything else
-      // — including a dollar-quote opener — ends it.
       if (PG_NEWLINE.test(char)) {
         if (eGapNewline === false) eGapNewline = true;
       } else if (!PG_NON_NEWLINE_SPACE.test(char)) {
@@ -524,9 +503,6 @@ function splitStatements(sql) {
   let current = "";
   let state = "normal";
   let quoteIsEscapeString = false;
-  // Same E-string gap rule as stripComments, on comment-stripped text: a
-  // block comment has become a space here, so any whitespace-plus-newline
-  // gap after an E-string rejects, including ambiguous ones.
   let eGapNewline = null;
   let dollarTag = "";
   for (let index = 0; index < sql.length; index += 1) {
@@ -637,11 +613,6 @@ function createdObjects(sql, errors) {
         objects.push({ name, kind: "table" });
         const leaf = name.slice("public.".length);
         const tableBody = statement.slice(table[0].length);
-        // Quoted spellings ("serial", "pg_catalog"."int8") create the same
-        // backing sequences as unquoted ones, so the census accepts both. The
-        // type boundary is a negative lookahead rather than \b because \b
-        // matches between a word char and $ (serial$x is one identifier) and
-        // never matches after a closing quote.
         const catalogPrefix = '(?:(?:pg_catalog|"pg_catalog")\\s*\\.\\s*)?';
         const serialType =
           '"(?:smallserial|serial2|serial4|serial|bigserial|serial8)"|smallserial|serial2|serial4|serial|bigserial|serial8';
@@ -867,10 +838,6 @@ export function validateMigrationSql(fileName, source) {
     if (/^\s*REVOKE\b/i.test(statement)) {
       errors.push("REVOKE is outside the reviewed per-migration rights contract");
     }
-    // Persisted configuration outlives the migration: ALTER DATABASE ... SET
-    // standard_conforming_strings=off would poison every later session the
-    // lexer assumes escapes-free, and ALTER SYSTEM rewrites the cluster
-    // configuration file. Both are outside the per-migration contract.
     if (/^\s*ALTER\s+DATABASE\b[\s\S]*\b(?:SET|RESET)\b/i.test(statement)) {
       errors.push(
         "ALTER DATABASE configuration defaults are forbidden in runtime-rights migrations",
@@ -883,7 +850,6 @@ export function validateMigrationSql(fileName, source) {
 
   const objects = createdObjects(sql, errors);
   const grants = grantStatements(sql, errors);
-  // Each reviewed extension belongs to its exact migration path.
   const additional = Object.hasOwn(RIGHTS_EXTENSIONS, fileName) ? RIGHTS_EXTENSIONS[fileName] : {};
   for (const name of Object.keys(additional)) {
     if (objects.some((object) => object.kind === "table" && object.name === name)) {

@@ -80,14 +80,7 @@ function fakeState() {
   };
 }
 
-type ResultMode =
-  // Every aggregator call is forwarded untouched.
-  | "forward"
-  // The first result call fails before the DO sees it; the retry applies.
-  | "lose-before-apply"
-  // The first result call is applied by the DO, then its acknowledgement
-  // is lost; the retry is held in flight until the test releases it.
-  | "apply-then-lose";
+type ResultMode = "forward" | "lose-before-apply" | "apply-then-lose";
 
 function harness(resultPath: "/spike-result" | "/health-result", mode: ResultMode) {
   let now = t0;
@@ -124,9 +117,6 @@ function harness(resultPath: "/spike-result" | "/health-result", mode: ResultMod
     return forward(url, init);
   };
 
-  // Webhook deliveries by POST index: first uses firstStatus, second is
-  // held in flight until released with secondStatus, later ones succeed.
-  // GETs are /up probes and always answer red.
   let posts = 0;
   let firstStatus = 500;
   let secondStatus = 500;
@@ -193,8 +183,6 @@ function harness(resultPath: "/spike-result" | "/health-result", mode: ResultMod
   };
 }
 
-// Minute 1 of the hour: off the five-minute synthetic boundary, so a
-// scheduled run is health probing only.
 const healthEvent = { cron: "* * * * *", scheduledTime: t0 + 60_000, noRetry() {} };
 
 describe("retried spike results settle only their own attempt", () => {
@@ -211,8 +199,6 @@ describe("retried spike results settle only their own attempt", () => {
     await h.worker.tail(burst(later), h.env);
     expect(afterCooldownBurst).toBe(1);
     expect(h.contents()).toHaveLength(2);
-    // The external payload is exactly the long-standing spike shape: the
-    // fencing identity is internal and must not appear in it.
     expect(h.contents()[0]).toEqual({
       event: "error.spike",
       script: "two-web-next",
@@ -244,19 +230,19 @@ describe("retried spike results settle only their own attempt", () => {
   it("A applied-then-lost, B admitted, A retry: C stays suppressed until B settles, then a failed B reattempts", async () => {
     const h = harness("/spike-result", "apply-then-lose");
     const aRun = h.worker.tail(burst(t0), h.env);
-    await h.retryStarted; // A's failed result applied; its retry is held.
+    await h.retryStarted;
     h.setNow(t0 + 60_000);
     const bRun = h.worker.tail(burst(t0 + 60_000), h.env);
-    await h.secondDeliveryStarted; // B admitted; its delivery is held.
+    await h.secondDeliveryStarted;
     h.releaseRetry();
-    await aRun; // A's stale retry has now landed against pending B.
+    await aRun;
     h.setNow(t0 + 120_000);
-    await h.worker.tail(burst(t0 + 120_000), h.env); // C
+    await h.worker.tail(burst(t0 + 120_000), h.env);
     const pagesAfterC = h.contents().length;
-    h.releaseSecondDelivery(); // B's delivery fails; B settles as failed.
+    h.releaseSecondDelivery();
     await bRun;
     h.setNow(t0 + 180_000);
-    await h.worker.tail(burst(t0 + 180_000), h.env); // D reattempt after B.
+    await h.worker.tail(burst(t0 + 180_000), h.env);
     expect(pagesAfterC).toBe(2);
     expect(h.contents()).toHaveLength(3);
     expect(JSON.stringify(h.contents())).not.toMatch(/never-send|example\.test/);
@@ -269,11 +255,11 @@ describe("retried spike results settle only their own attempt", () => {
     h.setNow(t0 + 60_000);
     const bRun = h.worker.tail(burst(t0 + 60_000), h.env);
     await h.secondDeliveryStarted;
-    h.restartAggregator(); // Same storage, fresh instance: state restores.
+    h.restartAggregator();
     h.releaseRetry();
     await aRun;
     h.setNow(t0 + 120_000);
-    await h.worker.tail(burst(t0 + 120_000), h.env); // C
+    await h.worker.tail(burst(t0 + 120_000), h.env);
     const pagesAfterC = h.contents().length;
     h.releaseSecondDelivery();
     await bRun;
@@ -282,19 +268,19 @@ describe("retried spike results settle only their own attempt", () => {
 
   it("a stale delivered result never arms a cooldown for a newer attempt", async () => {
     const h = harness("/spike-result", "apply-then-lose");
-    h.setDeliveryStatuses(200, 500); // A delivered; B will fail.
+    h.setDeliveryStatuses(200, 500);
     const aRun = h.worker.tail(burst(t0), h.env);
-    await h.retryStarted; // A's delivered result applied (cooldown armed).
+    await h.retryStarted;
     const bAt = t0 + SPIKE_COOLDOWN_MS + 60_000;
     h.setNow(bAt);
-    const bRun = h.worker.tail(burst(bAt), h.env); // Past A's cooldown: B.
+    const bRun = h.worker.tail(burst(bAt), h.env);
     await h.secondDeliveryStarted;
     h.releaseRetry();
-    await aRun; // A's stale delivered retry lands against pending B.
-    h.releaseSecondDelivery(); // B's own delivery fails; B settles failed.
+    await aRun;
+    h.releaseSecondDelivery();
     await bRun;
     h.setNow(bAt + 60_000);
-    await h.worker.tail(burst(bAt + 60_000), h.env); // C reattempts B.
+    await h.worker.tail(burst(bAt + 60_000), h.env);
     expect(h.contents()).toHaveLength(3);
   });
 
@@ -302,7 +288,6 @@ describe("retried spike results settle only their own attempt", () => {
     const h = harness("/spike-result", "forward");
     h.setDeliveryStatuses(200, 200);
     h.releaseSecondDelivery();
-    // Snapshot shape written before attempt fencing existed.
     h.store.set("scripts", {
       "two-web-next": { buckets: [], cooldownUntil: 0, pendingAt: t0 },
     });
@@ -329,8 +314,8 @@ describe("retried health results settle only their own attempt", () => {
     const h = harness("/health-result", "lose-before-apply");
     h.releaseSecondDelivery();
     await redRun(h, t0);
-    await redRun(h, t0 + 121_000); // A pages; delivery fails.
-    await redRun(h, t0 + 181_000); // Reattempt pages again.
+    await redRun(h, t0 + 121_000);
+    await redRun(h, t0 + 181_000);
     expect(h.contents()).toHaveLength(2);
     expect(h.contents()[0]).toMatchObject({ event: "uptime.down", status: 503 });
     expect(Object.keys(h.contents()[0]).sort()).toEqual(
@@ -343,17 +328,17 @@ describe("retried health results settle only their own attempt", () => {
     await redRun(h, t0);
     h.setNow(t0 + 121_000);
     const aRun = h.worker.scheduled(healthEvent as never, h.env);
-    await h.retryStarted; // A's failed result applied; its retry is held.
+    await h.retryStarted;
     h.setNow(t0 + 181_000);
     const bRun = h.worker.scheduled(healthEvent as never, h.env);
-    await h.secondDeliveryStarted; // B admitted; its delivery is held.
+    await h.secondDeliveryStarted;
     h.releaseRetry();
-    await aRun; // A's stale retry has now landed against pending B.
-    await redRun(h, t0 + 241_000); // C
+    await aRun;
+    await redRun(h, t0 + 241_000);
     const pagesAfterC = h.contents().length;
-    h.releaseSecondDelivery(); // B's delivery fails; B settles as failed.
+    h.releaseSecondDelivery();
     await bRun;
-    await redRun(h, t0 + 301_000); // D reattempt after B.
+    await redRun(h, t0 + 301_000);
     expect(pagesAfterC).toBe(2);
     expect(h.contents()).toHaveLength(3);
   });
@@ -370,7 +355,7 @@ describe("retried health results settle only their own attempt", () => {
     h.restartAggregator();
     h.releaseRetry();
     await aRun;
-    await redRun(h, t0 + 241_000); // C
+    await redRun(h, t0 + 241_000);
     const pagesAfterC = h.contents().length;
     h.releaseSecondDelivery();
     await bRun;
@@ -379,20 +364,20 @@ describe("retried health results settle only their own attempt", () => {
 
   it("a stale delivered health result never arms a cooldown for a newer attempt", async () => {
     const h = harness("/health-result", "apply-then-lose");
-    h.setDeliveryStatuses(200, 500); // A delivered; B will fail.
+    h.setDeliveryStatuses(200, 500);
     await redRun(h, t0);
     h.setNow(t0 + 121_000);
     const aRun = h.worker.scheduled(healthEvent as never, h.env);
-    await h.retryStarted; // A's delivered result applied (cooldown armed).
+    await h.retryStarted;
     const bAt = t0 + 121_000 + HEALTH_COOLDOWN_MS + 60_000;
     h.setNow(bAt);
-    const bRun = h.worker.scheduled(healthEvent as never, h.env); // B.
+    const bRun = h.worker.scheduled(healthEvent as never, h.env);
     await h.secondDeliveryStarted;
     h.releaseRetry();
-    await aRun; // A's stale delivered retry lands against pending B.
-    h.releaseSecondDelivery(); // B's own delivery fails; B settles failed.
+    await aRun;
+    h.releaseSecondDelivery();
     await bRun;
-    await redRun(h, bAt + 60_000); // C reattempts B.
+    await redRun(h, bAt + 60_000);
     expect(h.contents()).toHaveLength(3);
   });
 
@@ -400,7 +385,6 @@ describe("retried health results settle only their own attempt", () => {
     const h = harness("/health-result", "forward");
     h.setDeliveryStatuses(200, 200);
     h.releaseSecondDelivery();
-    // Snapshot shape written before attempt fencing existed.
     h.store.set("health", { downSince: t0, cooldownUntil: 0, pendingAt: t0 + 121_000 });
     await redRun(h, t0 + 181_000);
     const whileLegacyPending = h.contents().length;
@@ -429,9 +413,9 @@ describe("local fallback without the aggregator binding is preserved", () => {
       sleep: async () => {},
     });
     const env = { OPS_ALERT_WEBHOOK_URL: secret };
-    await worker.tail(burst(t0), env as never); // A fails.
-    await worker.tail(burst(t0 + 60_000), env as never); // B delivers.
-    await worker.tail(burst(t0 + 120_000), env as never); // Cooling down.
+    await worker.tail(burst(t0), env as never);
+    await worker.tail(burst(t0 + 60_000), env as never);
+    await worker.tail(burst(t0 + 120_000), env as never);
     expect(posts).toBe(2);
   });
 });

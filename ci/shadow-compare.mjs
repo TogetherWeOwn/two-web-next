@@ -96,8 +96,6 @@ export function describe(response, body, origin) {
   };
 }
 
-// Fields compared exactly; bodyBytes only past a 25% spread. Cache-Control is
-// informational because edge layers rewrite it differently.
 const STRICT = ["status", "contentType", "location", "title", "h1", "canonical"];
 
 export function diff(a, b) {

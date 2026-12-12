@@ -18,7 +18,6 @@ async function observe(origin, event, signal) {
     assert.equal(response.status, 200, "disconnect observation endpoint");
     events = await response.json();
     if (events.includes(event)) return events;
-    // The observer can run before the other request's callback is scheduled.
     await delay(25);
   } while (!signal.aborted);
   assert.fail(`Timed out waiting for ${event}. Worker observed ${JSON.stringify(events)}`);
@@ -35,7 +34,6 @@ async function checkDisconnect(origin, owner) {
       "content-length": Buffer.byteLength(body),
     },
   });
-  // Retain request errors through teardown, including if the header wait fails.
   let clientError;
   client.on("error", (error) => {
     clientError = error;
@@ -59,8 +57,6 @@ async function checkDisconnect(origin, owner) {
     const { socket } = client;
     assert.ok(socket && !socket.destroyed && !response.complete, "MCP HTTP exchange is open");
 
-    // Reset the dedicated TCP connection. A FIN can leave the peer's write
-    // side open; cancelling a Web Streams reader would stay inside the Worker.
     const closed = once(socket, "close", { signal: AbortSignal.timeout(2_000) });
     socket.resetAndDestroy();
     await closed;
@@ -104,7 +100,6 @@ export default machineDisconnectWorker(inner, ${JSON.stringify(probePath)});`,
         script: bundle.outputFiles[0].text,
         bindings: owner === "kit" ? { KIT_ROUTE_MCP: "true" } : {},
         compatibilityDate: "2026-09-29",
-        // ADR 0002 §7. This fixture predates the 2026-11-17 default.
         compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
         // Wrangler's dev proxy can keep its upstream request open after the
         // downstream socket closes. Connect straight to workerd instead.

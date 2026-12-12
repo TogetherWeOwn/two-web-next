@@ -2,12 +2,6 @@
 // route-inventory: POST /admin/events/:key
 // route-inventory: POST /admin/featured
 // route-inventory: GET /admin
-// Expired-session recovery for admin writes (TOG-12399): a bearer with no
-// live row is an expired guest, not a forbidden member. Native form POSTs
-// bounce through expiredWriteBounce to a safe GET destination with no write;
-// GET guests keep the bare login redirect; JSON callers keep 401 with a
-// recovery link. The tab-sync probe runs on moderator reads so the editor
-// island can keep the draft reachable, and the one-shot banner lands once.
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
@@ -67,7 +61,6 @@ async function cookieFor(
   return { cookie: serialized.split(";")[0]!, tokenHash };
 }
 
-/** Any store touch throws: a 303 proves the guard bounced before the handler. */
 const untouchedDb = () =>
   new Proxy(
     {},
@@ -78,7 +71,6 @@ const untouchedDb = () =>
     },
   );
 
-/** Mounted like production (same-origin gate + /admin prefix), minus the DB. */
 function mountedApp(store: SessionStore) {
   const app = new Hono<{ Bindings: Env }>();
   app.use("*", sameOrigin);
@@ -89,8 +81,6 @@ function mountedApp(store: SessionStore) {
 }
 
 function appWithStore(store: SessionStore) {
-  // Sessions resolve from memory; the admin tables stay unconfigured, which is
-  // enough: the bounce happens in the guard, and the dashboard degrades.
   return {
     request: (path: string, init?: RequestInit) =>
       production.request(new URL(path, APP_URL), init, { ...env, SESSION_STORE: store }),
@@ -114,7 +104,6 @@ describe("expired admin writes recover instead of 403ing", () => {
     });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
-    // The genuine bounce arms its own pending notice for the edit page.
     const armed = res.headers
       .getSetCookie()
       .filter((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="));
@@ -223,7 +212,6 @@ describe("expired admin writes recover instead of 403ing", () => {
       },
       body: new URLSearchParams({ title: "x" }),
     });
-    // Not a bounce: the handler ran (and 503s with no admin DB configured).
     expect(live.status).toBe(503);
   });
 
@@ -277,7 +265,6 @@ describe("admin recovery round trip", () => {
       expect(bounce.headers.get("location")).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
       expect(f.state.writes).toBe(0);
 
-      // The bounce's pending notice rides through the landing untouched.
       let jar = mergeCookies("", bounce);
       const landing = await f.request(bounce.headers.get("location")!, {
         headers: { cookie: jar },
@@ -334,7 +321,6 @@ describe("admin editor session-expiry island", () => {
     expect(notice!.focused).toBe(true);
     expect(b.inserted).toHaveLength(1);
     expect(b.inserted[0]!.before).toBe(b.editor);
-    // The draft is untouched and the notice renders only once.
     expect(b.values.get("title")).toBe("Unsaved headline");
     b.expireSession();
     expect(
@@ -373,9 +359,7 @@ describe("admin editor session-expiry island", () => {
     guarded.values.set("title", "Unsaved headline");
     expect(guarded.navigate("sort").preventDefault).toHaveBeenCalledOnce();
     guarded.expireSession();
-    // Expiry alone must not disarm the guard: an unrelated departure still prompts.
     expect(guarded.navigate("sort").preventDefault).toHaveBeenCalledOnce();
-    // The explicit recovery activation releases exactly that one departure.
     guarded.clickRecovery();
     expect(guarded.navigate("sort").preventDefault).not.toHaveBeenCalled();
     expect(guarded.navigate("sort").preventDefault).toHaveBeenCalledOnce();

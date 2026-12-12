@@ -114,8 +114,6 @@ const VOID_ELEMENTS = new Set([
   "wbr",
 ]);
 
-// A stable recovery hook moved inside any data-cal-zone fails: fragment swaps
-// must never re-create the controls or the status line.
 function assertOutsideZones(body: string, markers: string[]): void {
   const tagRe = /<[^>]+>/g;
   const stack: boolean[] = [];
@@ -161,18 +159,13 @@ describe.each([
     const retry = elementFor(body, RETRY_TESTID);
     const clear = elementFor(body, CLEAR_TESTID);
     const status = elementFor(body, STATUS_TESTID);
-    // Keyboard-reachable by construction: native controls, never a div with a
-    // handler. Hidden until the binder observes a failed read.
     expect(retry.startsWith("<button") || retry.startsWith("<a ")).toBe(true);
     expect(clear.startsWith("<button") || clear.startsWith("<a ")).toBe(true);
     expect(retry).toMatch(/\shidden(=""|\s|>|\/)/);
     expect(clear).toMatch(/\shidden(=""|\s|>|\/)/);
     expect(retry).not.toContain('tabindex="-1"');
     expect(clear).not.toContain('tabindex="-1"');
-    // The status announces politely and starts empty: the binder names the
-    // attempted destination only when a read actually fails.
     expect(status).toContain('role="status"');
-    // Recovery never joins a fragment swap: swaps must not re-create it.
     assertOutsideZones(body, [
       `data-testid="${RETRY_TESTID}"`,
       `data-testid="${CLEAR_TESTID}"`,

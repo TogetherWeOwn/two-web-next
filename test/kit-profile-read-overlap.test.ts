@@ -1,6 +1,3 @@
-// Kit profile read overlap: the bot-database stats read never waits behind a
-// web-database read it does not depend on, and a failure answers only after
-// every started read settles. Hermetic: deferred fakes, no database.
 import { describe, expect, it } from "vitest";
 import { resolveKitProfile, type KitProfileRequest } from "../src/profiles/kit";
 import type { MemberStats } from "../src/profiles/stats";
@@ -38,7 +35,6 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-// Records every read in issue order; each read waits until the test settles it.
 function harness() {
   const log: string[] = [];
   const finds = new Map<string, Deferred<MemberView | null>>();

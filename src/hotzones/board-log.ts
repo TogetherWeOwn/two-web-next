@@ -14,16 +14,12 @@ import { boardViewLogs } from "../db/admin-schema";
 import { nonSensitiveRead } from "../member-reads";
 import { safeRequestId } from "../request-log";
 
-// Single source of truth lives in src/jobs/constants.ts; re-exported here so
-// existing imports keep working while the prune pass reads the same constant.
 export { BOARD_VIEW_LOG_RETENTION_DAYS } from "../jobs/constants";
 
 /** Write deadline: logging must never hold the response (a locked table would wait forever). */
 export const BOARD_LOG_WRITE_DEADLINE_MS = 500;
-/** DB-side cap, shorter than the response deadline, so a blocked INSERT is cancelled server-side. */
 export const BOARD_LOG_DB_TIMEOUT_MS = 400;
 
-/** Never throws, never waits past the deadline. Logs the error class only, plus the validated request_id so the line joins to `http.request`. */
 export async function recordBoardView(
   db: Db | null,
   opts: { boardKey: string; scope: string; season: string; resultCount: number },
@@ -75,11 +71,6 @@ export async function recordBoardView(
   }
 }
 
-/**
- * Age prune for anonymous board views (90-day retention, MassPrunable shape):
- * strictly older than the cutoff goes (`occurred_at < cutoff`), cutoff-exact
- * rows survive. Batched by PRUNE_DELETE_BATCH_SIZE via the caller's loop.
- */
 export async function pruneBoardViewsOlderThan(
   db: Pick<Db, "execute">,
   cutoff: Date,

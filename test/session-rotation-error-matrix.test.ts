@@ -21,8 +21,6 @@ const EVENTS_PATH = "/events";
 const DRAFT_TITLE = "Private draft chess night";
 const PRIVATE_DETAIL = "private rotation detail";
 
-// Hermetic draft-event read: the only query the gated ICS route needs
-// before it checks the session is the single event row by key.
 function draftDb() {
   const row: typeof events.$inferSelect = {
     id: 1,
@@ -74,9 +72,6 @@ async function fixture(actor: typeof MEMBER) {
   return { store, cookie, bindings };
 }
 
-// Hermetic calendar read: the /events collection renders from empty rows, so a
-// guest render after rotate resolves false reaches 200 without a real database.
-// Search analytics uses a transaction; the pg-proxy fixture has no real SQL.
 function calendarDb() {
   const db = drizzle(async () => ({ rows: [] })) as unknown as Db;
   Object.assign(db, {
@@ -100,7 +95,6 @@ const pgError = (code: string) =>
   Object.assign(new Error(PRIVATE_DETAIL), { name: "PostgresError", code });
 const refused = () => Object.assign(new Error(PRIVATE_DETAIL), { code: "ECONNREFUSED" });
 
-// Rotation failures that are NOT classified database outages today.
 const GENERIC_ROTATE_ERRORS: [string, () => Error][] = [
   ["a plain Error", () => new Error(PRIVATE_DETAIL)],
   ["a TypeError", () => new TypeError(PRIVATE_DETAIL)],
@@ -152,8 +146,6 @@ describe("rotation errors map to the outage treatment", () => {
   it.each(GENERIC_ROTATE_ERRORS)(
     "/events answers 503 (not a 500 or guest render) when rotate throws %s",
     async (_label, makeError) => {
-      // The 503 returns before any calendar read, so the draft-only fixture
-      // is sufficient: reaching the calendar reads would throw, not 503.
       const { store, cookie, bindings } = await fixture(MEMBER);
       const rotate = vi.spyOn(store, "rotate").mockRejectedValue(makeError());
       const res = await app.request(EVENTS_PATH, { headers: { cookie } }, bindings);
@@ -231,8 +223,6 @@ describe("legitimately absent sessions keep the guest treatment", () => {
   );
 
   it("a rotation that cleanly finds no live row stays guest, not an outage", async () => {
-    // The row vanished between the session read and rotation (revoked or
-    // expired mid-request): rotate resolves false instead of throwing.
     const home = await fixture(MEMBER);
     vi.spyOn(home.store, "rotate").mockImplementation(async (hash) => {
       await home.store.revoke(hash);
@@ -294,15 +284,11 @@ describe("positive controls", () => {
   });
 });
 
-// cookieFor returns the `name=value` pair; the bearer is the signed value's
-// token segment before the signature dot.
 function cookieToken(cookie: string): string {
   const value = decodeURIComponent(cookie.split("=")[1]!);
   return value.split(".")[0]!;
 }
 
-// Recreate the cookie's row as already-expired: revoke the live row and
-// insert an expired one under the same token hash.
 async function expireOnlyRow(
   store: ReturnType<typeof createMemorySessionStore>,
   tokenHash: string,

@@ -79,11 +79,6 @@ it("covers all twelve import tables, requires a fixed cutoff and declares no unr
   expect(() => defaultTableMap({ cutoff: "2026-07-02';SELECT 1--" })).toThrow(
     "fixed_cutoff_required",
   );
-  // Every gap is closed by an importer-backed projection: users/events in
-  // test/import-verify-importers.test.ts, content/funnel in
-  // test/import-verify-content-funnel.test.ts, audit in
-  // test/import-verify-audit.test.ts, and the full chain in
-  // test/import-verify-chain.test.ts.
   for (const table of map) expect(table.mappingGaps ?? [], table.name).toEqual([]);
   expect(
     map.find((t) => t.name === "agent_event_grants")!.columns.find((f) => f.name === "disabled")!
@@ -143,7 +138,6 @@ it("static guard refuses normalized equivalent endpoints and defers distinct one
       "postgres://agent_test@agent-testdb:5432/two_web_next",
     ],
     ["postgres://agent_test@agent-testdb:5432/%74wo_web_next", base],
-    // Roles and query parameters never distinguish one database from another.
     [base, "postgres://other_role@agent-testdb:5432/two_web_next"],
     [base, `${base}?application_name=verify`],
   ] as const) {
@@ -162,8 +156,6 @@ it("static guard refuses normalized equivalent endpoints and defers distinct one
 });
 
 it("CLI refuses same-database URLs with exit 2 before opening any connection", () => {
-  // Unreachable hosts prove no connection is attempted: a connect-first
-  // implementation would fail with operation_failed after DNS/connect errors.
   const legacy = "postgres://agent_test@unreachable.invalid:5432/two_web_next";
   for (const next of [
     legacy,
@@ -224,7 +216,7 @@ describe.skipIf(!databaseUrl)("two-schema verification on the authorized test da
   let map: TableMapping[];
   let sourceCreated = false;
   beforeAll(async () => {
-    const url = testDatabaseUrl(databaseUrl!); // Refuse before creating a driver or spawning the CLI.
+    const url = testDatabaseUrl(databaseUrl!);
     const config = { max: 1, port: 5432, password: () => url.password, onnotice: () => {} };
     admin = postgres(url.href, config);
     legacy = postgres(url.href, config);
@@ -274,9 +266,6 @@ describe.skipIf(!databaseUrl)("two-schema verification on the authorized test da
     await admin.unsafe(`INSERT INTO "${destination.schemaName}".samples
       SELECT id, part, lower(label), properties::jsonb, instant AT TIME ZONE 'UTC' FROM "${sourceSchema}".samples`);
   });
-  // The two sides compare fixtures in separate schemas of one test database,
-  // so they must stay distinct URL strings resolving to the same live server:
-  // an IP literal for the legacy side (resolved at runtime, never hardcoded).
   let legacyConnectionUrl = databaseUrl!;
   beforeAll(async () => {
     const url = new URL(databaseUrl!);
@@ -297,16 +286,10 @@ describe.skipIf(!databaseUrl)("two-schema verification on the authorized test da
     });
   };
   it("same URL twice against the live database exits 2 before connecting", async () => {
-    // Identical strings hit the normalized-identity fast path. Pre-connect
-    // ordering is pinned by the unreachable-host test above: only the guard
-    // before connect() can produce same_database there (a connect-first
-    // ordering would fail with operation_failed), so this live refusal issues
-    // zero queries by the same code path.
     const run = await runCli(map, [], legacyConnectionUrl);
     expect(run.status, run.stderr).toBe(2);
     expect(run.stderr.trim()).toBe("Verification failed: same_database");
     expect(run.stdout).toBe("");
-    // Distinct strings to the same live server stay on the normal path.
     expect((await runCli()).status).toBe(0);
   });
   it("identical rows exit 0 across batches and emit JSON plus markdown without fields", async () => {
@@ -453,10 +436,6 @@ describe.skipIf(!databaseUrl)("two-schema verification on the authorized test da
       expect(run.status, run.stderr).toBe(0);
     },
   );
-  // Retention of unknown-age rows is pinned per table against the real importers:
-  // join_attempts/event_search_logs skip NULL-clock rows (skipped_missing_timestamp) in
-  // import-verify-content-funnel.test.ts, and agent_event_idempotency_keys counts a NULL or
-  // non-finite created_at as expired in import-verify-audit.test.ts.
   it.each(["null", "duplicate"])(
     "%s keys fail loudly instead of certifying a lossy projection",
     async (kind) => {
@@ -608,9 +587,7 @@ describe.skipIf(!databaseUrl)("two-schema verification on the authorized test da
     expect(report.tables.flatMap((t) => t.mappingGaps)).toEqual([]);
     expect(report.ok).toBe(true);
     expect(JSON.stringify(report)).not.toContain("private-bio");
-    // Changing only a remapped relationship must fail the row hash.
     await admin.unsafe(`UPDATE ${n}.events SET parent_event_id=NULL WHERE id=200`);
-    // Audit rows are append-only (1018): only the owner, with the guard off, can tamper.
     await admin.begin(async (tx) => {
       await tx.unsafe(
         `ALTER TABLE ${n}.member_data_access_logs DISABLE TRIGGER member_data_access_logs_append_only`,

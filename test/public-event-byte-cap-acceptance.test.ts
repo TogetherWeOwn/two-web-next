@@ -29,8 +29,6 @@ import { validatePublicSchema } from "./helpers/public-api-schema";
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// All-digit 26-char keys, same shape as the api-public-events pins, so no
-// secret scanner trips.
 const key = (n: number) => String(n).padStart(26, "0");
 
 const MAX_BYTES = API_PUBLIC_BOUNDS.maxBodyBytes;
@@ -54,8 +52,6 @@ const UNAVAILABLE = {
   error: { code: "unavailable", message: "Event data is temporarily unavailable." },
 } as const;
 
-// The REST 503 shape: the same static code and message plus the request id
-// for correlation and the one safe next action. Tool errors keep UNAVAILABLE.
 const REST_UNAVAILABLE = {
   error: {
     code: "unavailable",
@@ -103,8 +99,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
       },
       {
         begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );
@@ -203,7 +197,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
       ...extra,
     });
 
-  // One full page of validator-admissible maximum-width metadata rows.
   const seedMaxMetadataPage = (extra: Record<string, unknown> = {}) =>
     db.insert(events).values(
       Array.from({ length: API_PUBLIC_BOUNDS.maxPageSize }, (_, i) => ({
@@ -230,8 +223,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
     expect(byteLength(MAX_GAME)).toBe(400);
     expect(byteLength(MAX_LOCATION)).toBe(1020);
     expect(METADATA_BYTES_PER_ROW).toBe(1820);
-    // Metadata alone, before event keys, timestamps or JSON punctuation,
-    // already exceeds the cap: no description trimming can recover it.
     expect(METADATA_BYTES_PER_ROW * API_PUBLIC_BOUNDS.maxPageSize).toBe(36_400);
     expect(METADATA_BYTES_PER_ROW * API_PUBLIC_BOUNDS.maxPageSize).toBeGreaterThan(MAX_BYTES);
 
@@ -268,7 +259,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
     const raw = await res.text();
     expect(byteLength(raw)).toBeLessThanOrEqual(MAX_BYTES);
     expect(JSON.parse(raw)).toEqual(REST_UNAVAILABLE);
-    // No metadata leaks through in truncated form.
     expect(raw).not.toContain(ASTRAL);
   });
 
@@ -291,23 +281,16 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
     eventStore.mockClear();
     const second = await get("/api/public/events");
     expect(second.status).toBe(503);
-    // Same static envelope, but a fresh request id: the repeat re-executed
-    // instead of replaying cached bytes.
     const firstParsed = JSON.parse(firstBody) as { error: Record<string, string> };
     const secondParsed = (await second.json()) as { error: Record<string, string> };
     expect(secondParsed.error.code).toBe(firstParsed.error.code);
     expect(secondParsed.error.message).toBe(firstParsed.error.message);
     expect(secondParsed.error.next).toBe(firstParsed.error.next);
     expect(secondParsed.error.request_id).not.toBe(firstParsed.error.request_id);
-    // A cached success would be served before any database read; the
-    // overflow path must reach the store again instead of replaying one.
     expect(eventStore).toHaveBeenCalled();
   });
 
   it("answers the static 503 envelope for one stored event whose metadata alone exceeds the cap", async () => {
-    // Stored rows can predate or bypass the form caps (imports, older
-    // writers); the representation contract itself is unconditional, so
-    // the single-event caller gets the same refusal as the collection.
     const giantTitle = ASTRAL.repeat(9000);
     expect(byteLength(giantTitle)).toBe(36_000);
     expect(byteLength(giantTitle)).toBeGreaterThan(MAX_BYTES);
@@ -346,7 +329,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
     expect(body.meta).toEqual({ current_page: 1, per_page: 20, total: 2, last_page: 1 });
     for (const row of body.data) {
       expect(Object.keys(row).sort()).toEqual([...PUBLIC_API_EVENT_FIELDS].sort());
-      // Metadata is never truncated to fit: it round-trips exactly.
       expect(row.title).toBe(MAX_TITLE);
       expect(row.game).toBe(MAX_GAME);
       expect(row.location).toBe(MAX_LOCATION);
@@ -377,8 +359,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public event byte cap: irreducible m
     await seedMaxMetadataPage();
     await initializeMcp();
     const called = await callTool("list_events", { per_page: 20, page: 1 });
-    // The JSON-RPC envelope policy is unchanged: HTTP 200, a result (not a
-    // protocol error), carrying the tool error.
     expect(called.status).toBe(200);
     expect(called.messages).toHaveLength(1);
     expect(called.messages[0]).toMatchObject({ jsonrpc: "2.0", id: 3 });

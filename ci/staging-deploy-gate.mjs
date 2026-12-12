@@ -76,15 +76,12 @@ export async function requireSuccessfulCi(
   try {
     return await verify();
   } catch (error) {
-    // Only the automatic trigger independently pins the original CI run and attempt.
     if (!triggeringRun || !onTimeoutRetry || !(error instanceof CiReadTimeout)) throw error;
     onTimeoutRetry(error.message);
-    // Start at the run list again. No evidence from the timed-out pass can qualify this SHA.
     return verify();
   }
 }
 
-// The one successful merge-queue CI run on this exact SHA (ci.yml main-push reuse).
 export const requireSuccessfulMergeQueueCi = ({ repository, sha }, options) =>
   requireSuccessfulMainPushCi({ repository, sha, event: "merge_group" }, options);
 
@@ -183,9 +180,6 @@ export async function requireSuccessfulMainPushCi(
     "Ambiguous Node 22 matrix job",
   );
   if (evidence.jobs.some((job) => job.name === unselectedNode22Matrix)) {
-    // The skip is admitted only inside a complete run: one aggregate ci-ok and
-    // one node22-compat verdict (the success requirement below covers both),
-    // and no expanded shard beside the unexpanded skipped matrix.
     for (const name of ["ci-ok", "node22-compat"]) {
       requireEvidence(
         evidence.jobs.filter((job) => job.name === name).length === 1,
@@ -202,21 +196,16 @@ export async function requireSuccessfulMainPushCi(
     (job) =>
       finished(job) &&
       (job.conclusion === "success" ||
-        // ci.yml only executes pr-admission on pull requests and queue-mode on
-        // pull requests and main pushes.
         (["pr-admission", "queue-mode"].includes(job.name) && job.conclusion === "skipped") ||
         // ci.yml replays the Node 22 floor only when the scope selects it;
         // node22-compat succeeds without it only if the matrix stayed skipped.
         (job.name === unselectedNode22Matrix && job.conclusion === "skipped")),
   );
-  // Only a push whose jobs all succeeded or were skipped may defer to the queue.
   const deferred =
     !complete &&
     event === "push" &&
     evidence.jobs.every((job) => finished(job) && ["success", "skipped"].includes(job.conclusion));
   requireEvidence(complete || deferred, "Full CI jobs are not successful on the deployment SHA");
-  // The latest job list can contain a successful job from an earlier attempt.
-  // Only attempt 1 can prove its identity without the optional job attempt field.
   requireEvidence(
     evidence.jobs.every(
       (job) =>
@@ -236,14 +225,12 @@ export async function requireSuccessfulMainPushCi(
         );
       },
     ));
-  // A rerun starting during the query must not reuse a prior attempt's success.
   const current = await get("final run", `/runs/${run.id}`);
   validateRun(current);
   requireEvidence(
     current.id === run.id && current.run_attempt === run.run_attempt,
     "CI changed while checking evidence",
   );
-  // The two merge-queue reads bracket the final push read.
   const again = queue && (await get("final merge-queue run", `/runs/${queue.runId}`));
   requireEvidence(
     !queue || again?.run_attempt === queue.runAttempt,

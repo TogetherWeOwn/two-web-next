@@ -1,4 +1,3 @@
-// Pure unit tests for the staging QA helpers: no database, session store or network is contacted.
 import { describe, expect, it, vi } from "vitest";
 import {
   MAX_QA_PRESENTED_TOKEN_LENGTH,
@@ -167,8 +166,6 @@ describe("QA attempt budget", () => {
     const first = "attempt-evict-first";
     for (let i = 0; i < QA_ATTEMPT_CAPACITY; i++) expect(takeQaAttempt(first, T0)).toBe(true);
     expect(takeQaAttempt(first, T0)).toBe(false);
-    // Push past the 1024-client bound with other clients; the first client's
-    // spent entry is evicted, so it presents with a fresh budget.
     for (let i = 0; i < 1100; i++) takeQaAttempt(`attempt-evict-other-${i}`, T0);
     expect(takeQaAttempt(first, T0)).toBe(true);
   });

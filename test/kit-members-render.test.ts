@@ -189,7 +189,7 @@ describe("Kit member board render", () => {
     expect(html).toContain("<h1>Rooms Sparked</h1>");
     expect(html).toContain('href="/leaderboards/members?board=sparks" aria-current="page"');
     expect(html).toContain('<th scope="col">Rooms Sparked</th>');
-    expect(html).toContain('<td>1</td><th scope="row">Vic</th><td>3</td>');
+    expect(html).toContain('<td>1</td><th scope="row">Vic (you)</th><td>3</td>');
     expect(html).not.toMatch(/Board scope|Filter the leaderboard|href="\/members\//);
     expect(renderPage(baseData({ sparks: true, rows: [] }))).toContain(
       "Nobody is ranked for Rooms Sparked yet.",
@@ -197,6 +197,23 @@ describe("Kit member board render", () => {
     expect(renderPage(baseData({ sparks: true, available: false, rows: [] }))).toContain(
       "Rankings are temporarily unavailable.",
     );
+  });
+
+  it.each([false, true])("labels only the current member (Rooms Sparked: %s)", (sparks) => {
+    const html = renderPage(
+      baseData({
+        sparks,
+        rows: [
+          { username: "Vic", count: 8, rank: 1, isViewer: false },
+          { username: "Vic", count: 3, rank: 2, isViewer: true },
+        ],
+      }),
+    );
+    expect(html).toContain('<tr><td>1</td><th scope="row">Vic</th><td>8</td></tr>');
+    expect(html).toContain(
+      '<tr aria-current="true"><td>2</td><th scope="row">Vic (you)</th><td>3</td></tr>',
+    );
+    expect(html.match(/Vic \(you\)/g)).toHaveLength(1);
   });
 
   it("serves member chrome (Signed in, viewer name, Sign out), never guest chrome", () => {
@@ -207,7 +224,6 @@ describe("Kit member board render", () => {
     expect(html).toContain("Sign out");
     expect(html).not.toContain("Welcome, guest");
     expect(html).not.toContain("Sign in with Discord");
-    // The viewer's own row is marked from the server-side isViewer flag.
     expect(html).toContain('aria-current="true"');
   });
 
@@ -219,7 +235,6 @@ describe("Kit member board render", () => {
     expect(nav![1]).toContain(
       '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
     );
-    // Events is a sibling section here, never the current page.
     expect(nav![1]).toContain('<a href="/events">Events</a>');
   });
 });

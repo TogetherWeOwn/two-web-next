@@ -22,21 +22,13 @@ const linkSelect =
   'select "id", "event_key", "title", "starts_at", "ends_at", "timezone", "location", "game", "rsvp_open" from "events"';
 const timeoutsSql =
   "select set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)";
-// Pin the production SQL independently, including bounded text inspection.
-// Whitespace inside the raw admission fragment is significant to pg-proxy.
 const featuredAdmissionSql = `length(substring("featured_contents"."title" from 1 for 256)) <= 255
   and ("featured_contents"."body" is null or length(substring("featured_contents"."body" from 1 for 1001)) <= 1000)
   and ("featured_contents"."url" is null or length(substring("featured_contents"."url" from 1 for 256)) <= 255)
   and ("featured_contents"."image_url" is null or length(substring("featured_contents"."image_url" from 1 for 256)) <= 255)
   and ("featured_contents"."image_alt" is null or length(substring("featured_contents"."image_alt" from 1 for 256)) <= 255)`;
 const featuredSql = `select "id", "title", "body", "url", "image_url", "image_alt" from "featured_contents" where ("featured_contents"."is_published" = $1 and ("featured_contents"."starts_at" is null or "featured_contents"."starts_at" <= $2) and ("featured_contents"."ends_at" is null or "featured_contents"."ends_at" > $3) and ${featuredAdmissionSql}) order by "featured_contents"."position" asc, "featured_contents"."id" asc limit $4`;
-// Guest-cache base excludes already-ended rows before capping, but keeps future
-// windows for live per-request filtering. The fixture's null window stays open.
 const publishedFeaturedSql = `select "id", "title", "body", "url", "image_url", "image_alt", "starts_at", "ends_at" from "featured_contents" where ("featured_contents"."is_published" = $1 and ("featured_contents"."ends_at" is null or "featured_contents"."ends_at" > $2) and ${featuredAdmissionSql}) order by "featured_contents"."position" asc, "featured_contents"."id" asc limit $3`;
-// Attributable going count: joins users and counts only named rows, so the
-// badge agrees with the roster (the fixture's three going members are named).
-// Seat occupancy counts every going row (same shape as waitlist.goingCount);
-// the fixture has no nameless rows, so both aggregates are 3.
 const goingSql =
   'select "rsvps"."event_id", count(*) from "rsvps" inner join "users" on "rsvps"."user_id" = "users"."id" where ("rsvps"."event_id" in ($1) and "rsvps"."status" = $2 and "users"."username" <> $3) group by "rsvps"."event_id"';
 const occupancySql =
@@ -104,9 +96,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
     const value = fixture[key];
     return value instanceof Date ? value.toISOString() : value;
   });
-  // A closed list of the anonymous production reads, not a general SQL emulator.
-  // Match the complete statement AND its parameters: substring checks would also
-  // accept writes, extra statements, private projections and unbounded settings.
   function localDb(transaction?: { active: boolean }): ReturnType<typeof drizzle> {
     const inTransaction = transaction !== undefined;
     const db = drizzle(async (sql, params, method) => {
@@ -159,8 +148,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
         ) {
           return { rows: fixture.endsAt >= new Date(params[0]) ? [encoded] : [] };
         }
-        // No calendar-view traffic in the audited set; emulate the month read
-        // faithfully against the single fixture row so one never 500s silently.
         if (
           sql ===
             `${eventSelect} where ("events"."status" != 'draft' and (isfinite("events"."starts_at") and isfinite("events"."ends_at")) and "events"."status" != 'past' and "events"."status" <> $1 and "events"."ends_at" >= $2 and "events"."starts_at" < $3 and "events"."ends_at" > $4) order by "events"."starts_at" asc, "events"."id" asc limit $5` &&
@@ -178,9 +165,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
             rows: fixture.endsAt >= new Date(params[1]) && overlaps ? [encoded] : [],
           };
         }
-        // Grid day-jumps resolve the card's list page: the anchor row, then the
-        // count of visible rows before it. Single-fixture emulation: the row
-        // counts exactly when the anchor is the fixture itself.
         if (
           sql ===
             `${eventSelect} where ("events"."event_key" = $1 and "events"."status" != 'draft' and (isfinite("events"."starts_at") and isfinite("events"."ends_at")) and "events"."status" != 'past' and "events"."ends_at" >= $2)` &&
@@ -190,11 +174,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
         ) {
           return { rows: fixture.endsAt >= new Date(params[1]) ? [encoded] : [] };
         }
-        // The rank anchor compares at the stored timestamp precision: the
-        // count carries the anchor id twice (once per subquery) instead of a
-        // bound JS instant. Single-fixture emulation: the count only runs
-        // when the anchor is the fixture itself, so no visible row sorts
-        // before it.
         if (
           sql ===
             `select count(*) from "events" where ("events"."status" != 'draft' and (isfinite("events"."starts_at") and isfinite("events"."ends_at")) and "events"."status" != 'past' and "events"."ends_at" >= $1 and ("events"."starts_at" < (select "starts_at" from "events" where "events"."id" = $2) or ("events"."starts_at" = (select "starts_at" from "events" where "events"."id" = $3) and "events"."id" < $4)))` &&
@@ -217,9 +196,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
         ) {
           return { rows: fixture.endsAt >= new Date(params[1]) ? [encoded] : [] };
         }
-        // Past drawer: finite-window guard keeps infinity rows from occupying
-        // limit slots (like the sibling upcoming reads), so the pinned
-        // statement carries the same isfinite pair.
         if (
           sql ===
             `${eventSelect} where ("events"."status" != 'draft' and (isfinite("events"."starts_at") and isfinite("events"."ends_at")) and "events"."ends_at" < $1) order by "events"."starts_at" desc, "events"."id" desc limit $2` &&
@@ -274,7 +250,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
             ],
           };
         }
-        // The one fixture has no neighboring or related events.
         if (
           (sql === neighborSql("<", "desc") || sql === neighborSql(">", "asc")) &&
           params.length === 7 &&

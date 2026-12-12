@@ -5,7 +5,7 @@
 // immediate erasure of either. Also pins the runbook classification
 // (creator IDs are identifying data with row-scoped retention; throttle
 // cleanup is lazy and admitted-only) and the numbered-version hand-off
-// (v13 selected, priors preserved, bundle byte-equal).
+// (v15 selected, priors preserved, bundle byte-equal).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,11 +37,9 @@ describe("deletion-exception inventory", () => {
   it("names creator marks and residual counters without an exhaustive two-record claim", () => {
     const deletion = deletionSection(POLICY_MARKDOWN);
     expect(deletion).not.toContain("Two records are the exception");
-    // Creator identifiers: named as identifying data with a row-scoped end.
     expect(deletion).toMatch(/authorship mark/);
     expect(deletion).toMatch(/identifying data/);
     expect(deletion).toMatch(/lasts as long as the content row does/);
-    // Throttle buckets: cross-referenced to the lifecycle above, lazily cleaned.
     expect(deletion).toMatch(/Residual rate-limit counters keyed to\s+your Discord ID/i);
     expect(deletion).toMatch(/\(described above\)/);
     expect(deletion).toMatch(/cleaned up lazily when a later request that runs cleanup arrives/);
@@ -99,9 +97,9 @@ describe("deletion-exception inventory", () => {
   });
 
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(13);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v13.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    expect(POLICY_VERSION).toBe(15);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,

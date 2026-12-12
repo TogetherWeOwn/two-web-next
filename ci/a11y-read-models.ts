@@ -1,5 +1,3 @@
-// Bot-owned web_v1 views are not part of the owned web fixture schema.
-// Keep these read models synthetic; never create or read shared bot tables.
 import type { PgDialect, PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { Counts } from "../src/counts";
@@ -13,7 +11,6 @@ export function auditFixtureState(value: string | null): AuditFixtureState {
   throw new Error("Unknown accessibility read-model fixture state");
 }
 
-// Only the temporary audit bundle substitutes this export for src/counts.ts.
 export async function readCounts(
   env: Env & { A11Y_READ_STATE?: AuditFixtureState },
 ): Promise<Counts> {
@@ -55,8 +52,6 @@ const milestones = [
   { milestone: "joined", occurred_at: "2025-01-01T00:00:00Z", detail: null },
 ];
 export function auditReadDatabase(db: Db, state: AuditFixtureState): Db {
-  // Substitute at the execution seam: a member boundary clones the session,
-  // so a top-level execute override alone would expose the borrowed bot views.
   const internals = db as unknown as { dialect: PgDialect; session: PgSession; _: Db["_"] };
   const session = new Proxy(internals.session, {
     get(target, property, receiver) {
@@ -69,8 +64,6 @@ export function auditReadDatabase(db: Db, state: AuditFixtureState): Db {
             .trim()
             .toLowerCase();
           if (!/\bweb_v1\b/.test(statement)) return target.prepareQuery(...args);
-          // Strictly intercept BOTH qualified queries, including their bound ID.
-          // Unknown bot-view reads fail before even preparing on the real client.
           const memberQuery =
             "select member_id, joined_at, tenure_days, rank_key, is_current_member from web_v1.members where member_id = $1 limit 1";
           const milestoneQuery =

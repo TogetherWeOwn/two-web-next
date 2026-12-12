@@ -22,8 +22,6 @@ const T0 = Date.parse("2026-10-02T12:00:00Z");
 type Row = { key: string; title: string };
 const row = (key: string): Row => ({ key, title: `Event ${key}` });
 
-// Each test gets its own binding, so the per-isolate cache never carries rows
-// between tests: it is keyed on the DB source.
 function eventsDb(initial: Row[]) {
   const state = { rows: initial };
   const query = vi.fn(async (sql: string) => ({
@@ -119,7 +117,7 @@ describe("per-isolate 404 suggestions cache", () => {
     }
     expect(acquire).toHaveBeenCalledOnce();
     expect(transaction).toHaveBeenCalledOnce();
-    expect(query).toHaveBeenCalledTimes(2); // set_config timeouts + events select
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it("expires after the TTL and reads fresh rows", async () => {

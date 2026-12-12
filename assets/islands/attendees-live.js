@@ -23,19 +23,10 @@
 // snaps back to page one.
 
 (function () {
-  // Both member-visible roster identities: the populated list and the
-  // empty-roster placeholder. Non-member placeholders (guest nudge,
-  // members-only) never match: those viewers hold no RSVP control, so no
-  // broadcast ever swaps them, and the island never invents them.
   var STALE_TESTID = "event-attendees-stale";
   var staleSelector = '[data-testid="' + STALE_TESTID + '"]';
   var RETRY_TESTID = "event-attendees-retry";
   var UPDATED = "going-count-updated";
-  // Owned read deadline: fetch headers plus the HTML body, at most ~5s
-  // (mirrors GOING_COUNT_READ_DEADLINE_MS). On expiry the owned fetch aborts
-  // and the failure path below runs (one retry, then the stale signal).
-  // A newer broadcast aborts the older read; its late completion patches
-  // nothing.
   var READ_DEADLINE_MS = 5000;
   var RETRY_DELAY_MS = 1000;
   var MAX_ATTEMPTS = 2;
@@ -43,8 +34,6 @@
   var canTimeout = typeof setTimeout !== "undefined" && typeof clearTimeout !== "undefined";
   var canAbort = typeof AbortController !== "undefined";
 
-  // A second evaluation of this script must not stack a second document
-  // listener: the guard lives on the shared DOM, not in this closure.
   var root = document.documentElement;
   if (root) {
     if (root.getAttribute("data-attendees-live-ready") === "1") return;
@@ -61,10 +50,7 @@
       var path = (typeof location !== "undefined" && (location.pathname || location.href)) || "";
       var match = /\/e\/([^/?#]+)/.exec(path);
       if (match) return decodeURIComponent(match[1]);
-    } catch (_locationUnreadable) {
-      // Fall through to null: without a page key the refresh stays idle and
-      // the SSR roster plus Refresh link remain the fallback.
-    }
+    } catch (_locationUnreadable) {}
     return null;
   }
 
@@ -100,19 +86,13 @@
         result.set("archivePage", pages[0]);
         if (queries.length) result.set("archiveQuery", queries[0]);
       }
-    } catch (_searchUnreadable) {
-      // Keep the independently parsed attendee page; absent archive context
-      // returns to All events rather than inventing another search.
-    }
+    } catch (_searchUnreadable) {}
     var query = result.toString();
     return query ? "?" + query : "";
   }
 
   function findSection(doc) {
-    // Bootstrap already requires document; refresh parses may supply their own.
     var scope = doc || document;
-    // Exact queries also work in the small DOM implementations used by the
-    // island consumers. Only one audience-specific roster renders at a time.
     if (!scope || typeof scope.querySelector !== "function") return null;
     var identities = ["attendees", "roster-empty", "roster-guest-nudge", "roster-members-only"];
     for (var i = 0; i < identities.length; i++) {
@@ -127,8 +107,6 @@
     try {
       stale = document.querySelector(staleSelector);
     } catch (_staleLookupIgnored) {
-      // Fall through with stale null: no signal to clear, the refresh still
-      // completes and the next failure re-renders the signal.
       stale = null;
     }
     if (!stale) return;
@@ -137,24 +115,16 @@
       if (stale.parentNode) stale.parentNode.removeChild(stale);
       else if (stale.remove) stale.remove();
       if (refocus) {
-        // Empty-to-empty recovery has no roster heading to receive focus.
-        // <main> is already focusable; never steal focus that moved away.
         var fallback = document.querySelector("main");
         if (fallback && typeof fallback.focus === "function") fallback.focus();
       }
-    } catch (_staleRemoveIgnored) {
-      // Fall through: a leftover stale note is corrected on the next refresh
-      // via showStale's already-present guard, never a silent contradiction.
-    }
+    } catch (_staleRemoveIgnored) {}
   }
 
   function showStale(key, reference) {
     try {
       if (document.querySelector(staleSelector)) return;
-    } catch (_guardLookupIgnored) {
-      // Fall through and render: a duplicate signal is harmless, a missing
-      // one would be the silent contradiction this island must not leave.
-    }
+    } catch (_guardLookupIgnored) {}
     var note = null;
     try {
       note = document.createElement("p");
@@ -163,9 +133,6 @@
     }
     note.setAttribute("role", "status");
     note.setAttribute("data-testid", STALE_TESTID);
-    // Direct text carries the stale copy so behavior-level readers match it
-    // without depending on the retry control's label; the testid marker is
-    // the second signal.
     note.textContent =
       "Attendees could not refresh. " + (reference ? "Reference: " + reference + " " : "");
     var retry = null;
@@ -189,22 +156,14 @@
     try {
       if (host) host.appendChild(note);
       else mountWhereRosterLives(note);
-    } catch (_signalMountIgnored) {
-      // Fall through: without a mount point the signal is dropped, but the
-      // count badge already updated so the next broadcast re-attempts.
-    }
+    } catch (_signalMountIgnored) {}
   }
 
-  // Mount a node where the roster section lives: inside the existing
-  // section when present, otherwise slotted before the discovery content
-  // (inside <main>) so a first-RSVP stale signal never lands after the site
-  // footer. Falls back to <main>, then body, when the anchor is missing.
   function mountWhereRosterLives(node) {
     var anchor = null;
     try {
       anchor = document.querySelector(".event-discovery");
     } catch (_anchorLookupIgnored) {
-      // Fall through with anchor null: the main/body fallbacks below apply.
       anchor = null;
     }
     try {
@@ -212,9 +171,7 @@
         anchor.parentNode.insertBefore(node, anchor);
         return true;
       }
-    } catch (_anchorInsertIgnored) {
-      // Fall through to the main/body fallbacks below.
-    }
+    } catch (_anchorInsertIgnored) {}
     var main = null;
     try {
       main = document.querySelector("main");
@@ -226,25 +183,16 @@
         main.appendChild(node);
         return true;
       }
-    } catch (_mainInsertIgnored) {
-      // Fall through to the body fallbacks below.
-    }
+    } catch (_mainInsertIgnored) {}
     try {
       if (document.body) {
         document.body.appendChild(node);
         return true;
       }
-    } catch (_bodyInsertIgnored) {
-      // Fall through to false: without a mount point the caller reports
-      // failure and runs the bounded retry/stale path.
-    }
+    } catch (_bodyInsertIgnored) {}
     return false;
   }
 
-  // Move keyboard focus into the freshly swapped section when the swap
-  // removed the focused element (e.g. the "Try again" button lived inside
-  // the old section). Without this the focus drops to BODY and assistive
-  // tech loses its place.
   function restoreFocusAfterSwap(section) {
     var target;
     try {
@@ -254,16 +202,10 @@
     }
     try {
       target?.setAttribute?.("tabindex", "-1");
-    } catch (_tabindexIgnored) {
-      // Fall through to the focus attempt: the target is still focusable
-      // enough in most hosts without the tabindex hint.
-    }
+    } catch (_tabindexIgnored) {}
     try {
       target?.focus?.();
-    } catch (_focusIgnored) {
-      // Fall through: the roster still matches the server truth; only the
-      // focus restoration is skipped.
-    }
+    } catch (_focusIgnored) {}
   }
 
   function focusedInside(node) {
@@ -273,24 +215,16 @@
       if (!active) return false;
       return node.contains(active);
     } catch (_focusLookupIgnored) {
-      // Fall through to false: without a readable focus state the refresh
-      // completes without moving focus.
       return false;
     }
   }
-  // Prefers an explicit cross-document import when the host provides it
-  // (same contract as the events-calendar island); otherwise moves the node
-  // directly, which the DOM auto-adopts on insert. Either way no markup
-  // string is re-serialized into the live tree.
   function adopt(node) {
     try {
       if (typeof document.importNode === "function") {
         var imported = document.importNode(node, true);
         if (imported) return imported;
       }
-    } catch (_importIgnored) {
-      // Fall through to the direct move below.
-    }
+    } catch (_importIgnored) {}
     return node;
   }
 
@@ -305,8 +239,6 @@
     try {
       parsed = new DOMParser().parseFromString(html, "text/html");
     } catch (_parseIgnored) {
-      // Fall through to false: an unparseable body keeps the current roster
-      // and runs the bounded retry/stale path instead of patching garbage.
       return false;
     }
     if (!parsed || !parsed.querySelector) return false;
@@ -332,8 +264,6 @@
     var fresh = findSection(parsed);
     var old = findSection();
     if (fresh && old) {
-      // Replace the node so attributes (counts in the heading, list order)
-      // match the server exactly; the insert adopts across documents.
       var refocus = focusedInside(old);
       try {
         if (!old.parentNode) return false;
@@ -342,8 +272,6 @@
         if (refocus) restoreFocusAfterSwap(adopted);
         return true;
       } catch (_replaceIgnored) {
-        // Fall through to false: the roster keeps server page-load truth and
-        // the caller runs the bounded retry/stale path.
         return false;
       }
     }
@@ -365,29 +293,19 @@
       }
     }
     if (!fresh && old) {
-      // No roster shell remains in the authoritative document. Empty member
-      // and downgraded audience shells use the replacement branch above;
-      // this fallback still removes old private names when no shell is served.
       var refocusAfterPrune = focusedInside(old);
       try {
         if (old.parentNode) old.parentNode.removeChild(old);
         else if (old.remove) old.remove();
         else return false;
         if (refocusAfterPrune) {
-          // <main id="main" tabindex="-1"> in EventDetailShell is already
-          // focusable, so no tabindex hint is needed here.
           try {
             var fallback = document.querySelector("main");
             if (fallback && typeof fallback.focus === "function") fallback.focus();
-          } catch (_fallbackFocusIgnored) {
-            // Fall through: the roster still matches the server truth; only
-            // the focus restoration is skipped.
-          }
+          } catch (_fallbackFocusIgnored) {}
         }
         return true;
       } catch (_pruneIgnored) {
-        // Fall through to false: the stale section stays and the caller runs
-        // the bounded retry/stale path rather than claiming success.
         return false;
       }
     }
@@ -398,10 +316,7 @@
     if (state.tmr !== null && state.tmr !== undefined) {
       try {
         clearTimeout(state.tmr);
-      } catch (_clearIgnored) {
-        // Fall through: the handle is dropped below either way, so at most
-        // one late timer fires and its state guard no-ops it.
-      }
+      } catch (_clearIgnored) {}
       state.tmr = null;
     }
   }
@@ -436,11 +351,7 @@
     if (canAbort) {
       try {
         controller = new AbortController();
-      } catch (_abortConstructIgnored) {
-        // Fall through with controller still null: the read is still issued
-        // and the deadline below still settles it, so a throwing host never
-        // suppresses the refresh.
-      }
+      } catch (_abortConstructIgnored) {}
     }
     state.ctrl = controller;
     if (canTimeout) {
@@ -454,9 +365,7 @@
         if (controller) {
           try {
             controller.abort();
-          } catch (_deadlineAbortIgnored) {
-            // Fall through to the owned failure below.
-          }
+          } catch (_deadlineAbortIgnored) {}
         }
         onFailure(state);
       }, READ_DEADLINE_MS);
@@ -491,7 +400,6 @@
         try {
           text = res.text();
         } catch (_bodyReadIgnored) {
-          // Fall through to the failure path: no body, no swap.
           onFailure(state);
           return;
         }
@@ -501,17 +409,12 @@
         }
         text.then(
           function (html) {
-            // Late bodies from a timed-out or superseded attempt cannot
-            // swap the roster, clear the newer deadline or clear stale
-            // feedback: only the owning attempt settles.
             if (current !== state || state.seq !== ownedAttempt) return;
             clearStateTimeout(state);
             var ok = false;
             try {
               ok = swapFromHtml(html, state.key);
             } catch (_swapIgnored) {
-              // Fall through with ok false: the roster is untouched and the
-              // bounded retry/stale path runs.
               ok = false;
             }
             if (!ok) {
@@ -542,26 +445,18 @@
     var pageKey = pageEventKey();
     if (!key) key = pageKey;
     if (!key) return;
-    // Same-key badges share one response so they cannot disagree; a broadcast
-    // for another event fires nothing here.
     if (pageKey && key !== pageKey) return;
     if (current) {
       if (current.retry) {
         try {
           clearTimeout(current.retry);
-        } catch (_supersedeClearIgnored) {
-          // Fall through: the superseded timer's state guard no-ops it even
-          // if the clear throws.
-        }
+        } catch (_supersedeClearIgnored) {}
       }
       clearStateTimeout(current);
       if (current.ctrl) {
         try {
           current.ctrl.abort();
-        } catch (_supersedeAbortIgnored) {
-          // Fall through: the superseded read's state guard drops its late
-          // completion even without abort support.
-        }
+        } catch (_supersedeAbortIgnored) {}
       }
     }
     var state = { key: key, seq: 1, ctrl: null, tmr: null, retry: null };

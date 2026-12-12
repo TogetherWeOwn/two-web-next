@@ -20,7 +20,6 @@ import {
 
 const APP_URL = "https://example.com";
 const APEX_URL = "https://togetherweown.com";
-// Kit-owned view for tests: explicit override, independent of the shipped default.
 const KIT_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/events/past", enabled: true, reads: "public" },
   { method: "POST", path: "/events/past", enabled: true, reads: "public" },
@@ -153,7 +152,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     expect(refused.status).toBe(403);
     expect(dCross.resolve).not.toHaveBeenCalled();
 
-    // Explicit Origin always wins, even over a same-origin fetch-metadata hint.
     const spoofed = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
       headers: {
@@ -206,8 +204,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
   });
 
   it("lets a same-origin fetch-metadata form POST through once Kit's pre-check is off", async () => {
-    // Under Kit's built-in check this form POST never reached the hook even
-    // with a same-origin hint; with the check disabled the hook fallback owns it.
     const request = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
       headers: {
@@ -233,7 +229,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
       method: "POST",
       headers: { host: "example.com", origin: APP_URL },
     });
-    // Pure gate fails closed without a parseable expected origin.
     expect(isSameOriginAllowed(request, "not a url")).toBe(false);
     // Dispatch layering: invalid config fails the trust guard first, so the
     // request answers via Hono (production: branded 404, never Kit resolve).
@@ -402,7 +397,6 @@ describe("Kit robots + asset admission parity", () => {
     const previewRequest = new Request("https://preview.workers.dev/events/past", {
       headers: { host: "togetherweown.com" },
     });
-    // URL host is the serving host: preview alias serving apex config stays noindex.
     const event = {
       request: previewRequest,
       url: new URL(previewRequest.url),
@@ -440,9 +434,9 @@ describe("Kit robots + asset admission parity", () => {
   it("pins web/_headers to securityHeadersFor so edge-served assets cannot drift", async () => {
     const { securityHeadersFor } = await import("../src/headers");
     const { PINNED_ASSET_CACHE_CONTROL } = await import("../src/pinned-assets");
+    const { SHORT_TTL_ASSET } = await import("../ci/kit-asset-routing.mjs");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const raw = readFileSync(resolve(root, "web/_headers"), "utf8");
-    // Rule path -> ordered [name, value] pairs, in file order.
     const rules = new Map<string, Array<[string, string]>>();
     let current: Array<[string, string]> | undefined;
     for (const line of raw.split("\n")) {
@@ -458,7 +452,17 @@ describe("Kit robots + asset admission parity", () => {
       expect(current, `header outside a rule: ${line}`).toBeDefined();
       current!.push([match![1]!, match![2]!]);
     }
-    expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2"]);
+    const SHORT_TTL = "public, max-age=300";
+    const shortRules = [
+      "/:file.css",
+      "/islands/:file.js",
+      "/icons/:file.png",
+      "/favicon.svg",
+      "/favicon.ico",
+      "/logo.svg",
+      "/site.webmanifest",
+    ];
+    expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2", ...shortRules]);
     // Every asset gets exactly the static subresource policy Hono emits.
     const expected = securityHeadersFor({ path: "/styles.css", method: "GET" }, "");
     expect(new Map(rules.get("/*"))).toEqual(new Map(expected));
@@ -470,6 +474,35 @@ describe("Kit robots + asset admission parity", () => {
     expect(rules.get("/fonts/:file.woff2")).toEqual([
       ["Cache-Control", PINNED_ASSET_CACHE_CONTROL],
     ]);
+    for (const key of shortRules) expect(rules.get(key)).toEqual([["Cache-Control", SHORT_TTL]]);
+
+    const matches = (rule: string, path: string) =>
+      new RegExp(`^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/:\w+/g, "[^/]+")}$`).test(
+        path,
+      );
+    const files = (directory: string, prefix = ""): string[] =>
+      readdirSync(resolve(root, directory), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? files(`${directory}/${entry.name}`, `${prefix}/${entry.name}`)
+          : [`${prefix}/${entry.name}`],
+      );
+    const cacheFor = (path: string) =>
+      [...rules]
+        .filter(([rule]) => rule !== "/*" && rule !== "/_app/*" && matches(rule, path))
+        .flatMap(([, headers]) => headers.filter(([name]) => name === "Cache-Control"))
+        .map(([, value]) => value);
+    const publicFiles = files("public");
+    expect(publicFiles).toContain("/styles.css");
+    for (const path of publicFiles) {
+      const expectedCache = /^\/fonts\/[^/]+\.woff2$/.test(path)
+        ? [PINNED_ASSET_CACHE_CONTROL]
+        : SHORT_TTL_ASSET.test(path)
+          ? [SHORT_TTL]
+          : [];
+      expect(cacheFor(path), path).toEqual(expectedCache);
+    }
+    expect(cacheFor("/a/b.css")).toEqual([]);
+    expect(cacheFor("/_app/immutable/x.css")).toEqual([]);
   });
 
   it("disables Kit's pre-hook form check so the hardened gate owns every refusal", () => {
@@ -506,7 +539,6 @@ describe("Kit robots + asset admission parity", () => {
     );
     expect(server).toContain("csr = false");
     const page = readFileSync(resolve(root, "web/src/routes/events/past/+page.svelte"), "utf8");
-    // External island script, never an inline bootstrap.
     expect(page).toContain('src="/islands/past-events.js"');
     expect(page).not.toContain("unsafe-inline");
   });

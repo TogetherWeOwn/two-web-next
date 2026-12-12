@@ -1,5 +1,3 @@
-// Shared bits for the event screens (stays put): one formatter, two shells,
-// one date badge. Screen modules import from here; ./pages re-exports the screens.
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { Layout, SiteFooter, SiteHeader } from "../pages";
 import type { HeaderSession, Session } from "../env";

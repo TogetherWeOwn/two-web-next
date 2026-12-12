@@ -25,8 +25,6 @@ const stableHeaders = [
   "x-robots-tag",
 ];
 
-// The fetch callback is supplied by the generated fixture Worker or by a
-// database-free local harness. Request URLs never leave the in-process seam.
 export async function assertStaticTextParity(fetchWorker) {
   const send = async (
     path,
@@ -78,9 +76,11 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/about.md", "Voice-first"],
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
-    ["/privacy.md", "\nVersion 13\n"],
+    ["/privacy.md", "\nVersion 15\n"],
     ["/terms.md", "**Together We Own Terms of Use**"],
     ["/join.md", invite],
+    ["/tools/crossplay-checker.md", "Party pools:"],
+    ["/tools/timezone-planner.md", `[Open the planner](${appUrl}/tools/timezone-planner)`],
   ];
   for (const [path, phrase] of text) {
     const { body, headers } = await pair(path, 200, { headers: { accept: "text/html" } });

@@ -24,7 +24,6 @@ import type { PageServerLoad } from "./$types";
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, setHeaders }) => {
-  // Layout and page loads can run concurrently; authorize before acquiring the database.
   await parent();
   const db = await dbFor({ env });
   const outcome = await resolveKitFeaturedEdit(params.id, {

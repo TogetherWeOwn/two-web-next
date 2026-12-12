@@ -1,19 +1,3 @@
-// Acceptance-owned: stale going-count qualification + aggregate-only retry.
-//
-// The paired builder implements the stale/retry contract against this file and
-// must never edit it; test corrections return to the test author. Each test
-// pins binder-observable behavior of the served bundle
-// (`public/islands/going-count.js`): after a refresh timeout, non-2xx, or
-// malformed snapshot/capacity the badge keeps its last-good numbers but
-// visibly qualifies them as stale, and one explicit keyboard-reachable retry
-// re-issues the same keyed aggregate GET -- never an RSVP write.
-//
-// Pinned vocabulary mirrors the attendees-live stale/retry precedent:
-// `event-going-count-stale` note (role=status, "could not refresh" copy) with
-// a `Try again` button (`event-going-count-retry`, type=button). Focus
-// ownership mirrors the attendee recovery contract: a focused retry hands to
-// <main> when recovery removes the note, focus that moved away is never
-// stolen, and superseded completions clear or refocus nothing.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
@@ -132,8 +116,6 @@ class FakeNode {
   }
 }
 
-// Focus scope is per fixture: the harness rebinds these before evaluating the
-// bundle, so nodes resolve active/body against their own document.
 let activeNode: FakeNode;
 let bodyNode: FakeNode;
 
@@ -168,7 +150,6 @@ function makeBadge(key: string, capacity = "4", showSpots = false): FakeNode {
   const count = new FakeNode("span");
   count.setAttribute("data-count", "");
   count.textContent = capacity ? `2 of ${capacity} going` : "2 going";
-  // Construction writes are not binder patches.
   count.writes.length = 0;
   mount.appendChild(announcement);
   mount.appendChild(count);
@@ -314,7 +295,6 @@ function browser(...badges: FakeNode[]) {
 
 type Harness = ReturnType<typeof browser>;
 
-// A task boundary drains the fetch -> JSON -> DOM promise chain without sleeps.
 async function settle() {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -331,7 +311,6 @@ function spotsNode(badge: FakeNode) {
   return badge.querySelector("[data-spots]");
 }
 
-/** The visible stale signal: one note, polite role, qualifying copy, one retry. */
 function expectStale(b: Harness) {
   const note = b.query(staleSelector);
   expect(note, "stale note renders on refresh failure").not.toBeNull();
@@ -353,7 +332,6 @@ function expectFresh(b: Harness) {
   expect(b.query(retrySelector), "recovery clears the retry control").toBeNull();
 }
 
-/** No leg of the failure path may present itself as an alert. */
 function expectNoAlertRole(b: Harness) {
   const roles: string[] = [];
   const walk = (node: FakeNode) => {
@@ -366,7 +344,6 @@ function expectNoAlertRole(b: Harness) {
   expect(roles).toContain("status");
 }
 
-/** Every request the island issues is the keyed aggregate GET. */
 function expectAggregateOnly(b: Harness, key: string) {
   expect(b.requests.length).toBeGreaterThan(0);
   for (const request of b.requests) {
@@ -669,7 +646,6 @@ describe("going-count stale qualification acceptance", () => {
     expect(b.queryAll(staleSelector)).toHaveLength(1);
     expect(countNode(badge).writes).toEqual([]);
     expect(b.refreshes).toEqual([]);
-    // The key recovers on the next explicit retry.
     b.query(retrySelector)!.click();
     await settle();
     expect(b.requests).toHaveLength(3);

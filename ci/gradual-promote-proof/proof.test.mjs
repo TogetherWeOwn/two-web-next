@@ -152,17 +152,13 @@ test("override probe fails for an undeployed candidate and passes once it is dep
   const deployed = new Set([ORIGINAL]);
   const base = await serveDeploymentModel(t, deployed, envByVersion, ORIGINAL);
   const override = `${PROOF_WORKER_NAME}="${CANDIDATE}"`;
-  // Uploaded only, not in the deployment: the override is ignored and
-  // the live original answers, so attribution must fail.
   const undeployed = await probeVersion(base, CANDIDATE, { versionOverride: override });
   assert.equal(undeployed.attributionOk, false);
   assert.equal(undeployed.servedVersionId, ORIGINAL);
-  // Deployed at 0%: still no live traffic, but the override now applies.
   deployed.add(CANDIDATE);
   const atZero = await probeVersion(base, CANDIDATE, { versionOverride: override });
   assert.equal(atZero.attributionOk, true);
   assert.equal(atZero.servedVersionId, CANDIDATE);
-  // Live traffic (no override) is still the original at 100%.
   const live = await probeVersion(base, ORIGINAL);
   assert.equal(live.attributionOk, true);
 });
@@ -198,7 +194,6 @@ test("retried probe survives stale edges and records every attempt", async () =>
   );
   assert.deepEqual(sleeps, [5_000, 5_000]);
 
-  // Exhaustion: every attempt is recorded and the last one fails.
   const exhaustedAttempts = [];
   const exhausted = await probeVersionWithRetry("http://127.0.0.1:1", CANDIDATE, {
     fetchImpl: async () =>
@@ -210,7 +205,6 @@ test("retried probe survives stale edges and records every attempt", async () =>
   assert.equal(exhausted.attributionOk, false);
   assert.equal(exhaustedAttempts.length, 2);
 
-  // A network error on one attempt is recorded, not thrown away.
   let errorCalls = 0;
   const errorAttempts = [];
   const recovered = await probeVersionWithRetry("http://127.0.0.1:1", CANDIDATE, {
@@ -227,7 +221,6 @@ test("retried probe survives stale edges and records every attempt", async () =>
   assert.equal(errorAttempts[0].attributionOk, false);
   assert.match(errorAttempts[0].error, /connection reset/);
 
-  // Bounds are enforced before any fetch happens.
   await assert.rejects(
     () => probeVersionWithRetry("http://127.0.0.1:1", CANDIDATE, { attempts: 0 }),
     /attempts must be/,
@@ -298,12 +291,9 @@ test("generated config isolates both action halves on the synthetic Worker", () 
     (c) => {
       c.main = "src/worker.ts";
     },
-    // An environment-specific entrypoint would change what the action's
-    // `--env production` steps upload while rollback targets the top level.
     (c) => {
       c.env.production.main = "src/worker.ts";
     },
-    // Binding kinds absent from any denylist are still not allowlisted.
     (c) => {
       c.env.production.workflows = [{ name: "w", binding: "W", class_name: "W" }];
     },
@@ -402,10 +392,8 @@ test("workflow pins the exact central action and keeps production unreachable", 
     new URL("../../.github/workflows/gradual-promote-proof.yml", import.meta.url),
     "utf8",
   );
-  // The pinned action is invoked exactly once.
   assert.equal(workflow.split(PINNED_ACTION).length - 1, 1);
   assert.match(PINNED_ACTION, /@649943c1ed8a1af8f8760e075f3923237dd72e50$/);
-  // Manual dispatch from main only: no other trigger keys in the on: block.
   const onBlock = workflow.match(/^on:\n([\s\S]*?)\n\npermissions:/m)?.[1] ?? "";
   assert.match(onBlock, /workflow_dispatch:/);
   assert.doesNotMatch(onBlock, /^\s+(push|pull_request|schedule|workflow_run|release):/m);
@@ -430,7 +418,6 @@ test("workflow pins the exact central action and keeps production unreachable", 
       "KIT_AUTH_ON: ${{ inputs.error_rate_profile == 'auth' && 'true' || 'false' }}",
     ),
   );
-  // Candidate upload precedes the action; readback follows it.
   const uploadAt = workflow.indexOf('CANDIDATE_TAG="proof-candidate-');
   const actionAt = workflow.indexOf(PINNED_ACTION);
   const readbackAt = workflow.indexOf("Independent readback and evidence record");
@@ -442,8 +429,6 @@ test("workflow pins the exact central action and keeps production unreachable", 
   );
   const overrideProbeAt = workflow.indexOf("probe-candidate-override.jsonl");
   assert.ok(zeroDeployAt !== -1 && zeroDeployAt < overrideProbeAt);
-  // The 0% split must collapse back to the original alone at 100% before
-  // the action: the action refuses to start from a split deployment.
   const restoreAt = workflow.indexOf("Restore the single-version original before the action");
   assert.ok(overrideProbeAt < restoreAt && restoreAt < actionAt);
   const restoreBlock = workflow.slice(restoreAt, actionAt);

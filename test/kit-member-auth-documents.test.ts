@@ -1,5 +1,3 @@
-// Regression breaks: either admin-only probe gate left in place, missing/duplicate
-// controllers, probes minted before audit release, or probe authority becoming login.
 import { parseSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
@@ -53,7 +51,6 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
       expect(response.status).toBe(200);
       expect(response.headers.get("x-two-renderer")).toBe("kit");
       expect(response.headers.get("cache-control")).toContain("private");
-      // Self reads cross the boundary without a foreign-subject access row.
       expect(f.audit).toHaveLength(path === SELF ? 0 : 1);
       const cookie = probe(response);
       expect(
@@ -185,7 +182,6 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
   });
 });
 
-// Member text must not impersonate an existing controller and suppress injection.
 describe.each([
   { label: "self", path: SELF, subject: MEMBER },
   { label: "other", path: OTHER_PROFILE, subject: OTHER },
@@ -239,7 +235,6 @@ describe.each([
       const html = await response.text();
       const bioMarkup = html.match(/<p\b[^>]*data-testid="profile-bio"[^>]*>([\s\S]*?)<\/p>/)?.[1];
       expect(bioMarkup).toBeDefined();
-      // Walk past hydration comments without constructing rewritten markup.
       let literalIndex = 0;
       let controllerCount = 0;
       for (let index = 0; index < bioMarkup!.length; ) {
@@ -263,8 +258,6 @@ describe.each([
       expect(controllerCount).toBe(0);
       expect((await f.profiles.find(subject))?.bio).toBe(bio);
 
-      // Check the probe before the controller assertion: the bug leaves a valid
-      // cookie on the response even though no executable controller is present.
       const cookie = probe(response);
       expect(cookie).toBeDefined();
       expect(response.headers.getSetCookie()).toHaveLength(1);
@@ -306,8 +299,6 @@ describe.each([
         expect(html).toContain("</body>");
         return html.replace("</body>", `${controller}</body>`);
       };
-    // Only this duplicate-suppression control adds a real script to SSR output;
-    // the hostile-bio cases above always use the unmodified renderer and store.
     const f = kitMemberAuthFixture({
       ...render,
       profile: withController(render.profile),
@@ -359,8 +350,6 @@ describe("member-issued probe reads are authority-neutral", () => {
           expiresAt: new Date(Date.now() + 3600_000),
         }),
       ).toBe(true);
-      // Predecessor grace: the rotated predecessor stays readable while the
-      // successor lineage is live, then refuses once the 10s window lapses.
       expect(await f.sessions.get(login.tokenHash)).toMatchObject({
         userId: MEMBER,
         member: true,
@@ -379,7 +368,6 @@ describe("member-issued probe reads are authority-neutral", () => {
       const status = await f.request("/auth/status", { headers: { cookie } });
       expect(await status.json()).toEqual({ authenticated: true });
       expect(status.headers.getSetCookie()).toEqual([]);
-      // A probe alone can check a lineage, but cannot enter a member document.
       const refused = await f.request(BOARD, { headers: { cookie } });
       expect(refused.status).toBe(302);
       expect(refused.headers.getSetCookie()).toEqual([]);

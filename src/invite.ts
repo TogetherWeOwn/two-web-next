@@ -6,8 +6,6 @@
 import { FALLBACK_INVITE } from "./invite-fallback";
 import { createRateLimitedWarn, type RateLimitedWarn } from "./log-budget";
 
-// Re-exported from the import-free leaf: Kit error shells bundle the fallback
-// without pulling this module's telemetry into client JavaScript.
 export { FALLBACK_INVITE };
 
 // Fixed class for the unusable-config warn and the /discord request-error
@@ -60,11 +58,6 @@ export function isInviteConfigUsable(configured: string): boolean {
   return discordInvite(configured) !== null;
 }
 
-// The configured invite if usable, the hardcoded one otherwise. Never throws: a member clicking
-// the join link is the single most valuable request this site serves, and an error page is worse
-// than an invite one rotation out of date. A broken config warns rate-limited
-// (class only, never the configured value) and sheds bounded; fallback
-// serving is unchanged.
 export function inviteDestination(configured: string): string {
   const destination = discordInvite(configured);
   if (destination) return destination;

@@ -127,9 +127,7 @@
         function cancelReader() {
           try {
             reader.cancel();
-          } catch (_cancelIgnored) {
-            // Best-effort: abort below already stopped the fetch.
-          }
+          } catch (_cancelIgnored) {}
         }
         function pump() {
           if (settled) {
@@ -175,17 +173,13 @@
       }
       try {
         ctrl = new AbortController();
-      } catch (_readAbortConstructIgnored) {
-        // ctrl stays null; the read still issues and the deadline guards it.
-      }
+      } catch (_readAbortConstructIgnored) {}
       // The forwarder is named so settle can remove it: settled calls release
       // their queue entry and listener instead of waiting for pagehide.
       function forwardAbort() {
         try {
           ctrl.abort();
-        } catch (_forwardAbortIgnored) {
-          // Already aborted; the settled fence drops what follows.
-        }
+        } catch (_forwardAbortIgnored) {}
       }
       var pageSignal = ctrl && pageFetches ? pageFetches.signal : null;
       pendingReads.push(failGone);
@@ -196,9 +190,7 @@
         if (pageSignal) {
           try {
             pageSignal.removeEventListener("abort", forwardAbort);
-          } catch (_releaseAbortIgnored) {
-            // Listener removal is best-effort.
-          }
+          } catch (_releaseAbortIgnored) {}
         }
       };
       var init = { headers: { accept: "application/json" }, redirect: "manual" };
@@ -244,7 +236,6 @@
     return n;
   }
 
-  // T1: paged published events. Bounds mirror the API caps (20 rows max).
   function searchEvents(input) {
     var args = input && typeof input === "object" ? input : {};
     var page = clampInt(args.page, 1, 1, 1000000);
@@ -252,14 +243,12 @@
     return readJson("/api/public/events?page=" + page + "&per_page=" + perPage);
   }
 
-  // T2: one published event by key.
   function getEvent(input) {
     var key = input && typeof input.event_key === "string" ? input.event_key : "";
     if (!EVENT_KEY.test(key)) throw toolError("invalid_request", "That event key is not valid.");
     return readJson("/api/public/events/" + encodeURIComponent(key));
   }
 
-  // T3: live community snapshot (unavailable collectors read as null).
   function getCommunity() {
     return readJson("/api/public/community");
   }
@@ -336,9 +325,7 @@
     for (var j = 0; j < registrations.length; j++) {
       try {
         registrations[j].abort();
-      } catch {
-        // Aborting twice is harmless; never break navigation cleanup.
-      }
+      } catch {}
     }
     // Settle in-flight reads even when their fetch ignores abort: the page is
     // going away, so every pending call fails closed with a stable code while
@@ -347,16 +334,12 @@
     if (pageFetches) {
       try {
         pageFetches.abort();
-      } catch {
-        // Same: cleanup must not throw.
-      }
+      } catch {}
     }
     if (!hasRegister && typeof context.clearContext === "function") {
       try {
         context.clearContext();
-      } catch {
-        // Legacy cleanup is best-effort.
-      }
+      } catch {}
     }
   }
 

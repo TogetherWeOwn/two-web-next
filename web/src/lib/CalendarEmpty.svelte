@@ -21,7 +21,6 @@ import {
   type CalendarState,
 } from "../../../src/islands/contracts";
 
-/** Public fields only; the caller projects and orders past events. */
 type GapEvent = {
   eventKey: string;
   title: string;

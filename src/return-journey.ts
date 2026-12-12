@@ -71,8 +71,6 @@ export async function loginNextCookie(raw: string | undefined, secret: string): 
  * only — a bounced write goes back to the page, never into a re-submit.
  */
 export async function bounceToLogin(c: Ctx): Promise<Response> {
-  // A bounced write goes back to the page, never into a re-submit — admin
-  // writes included (writeReturn maps them onto their GET form page).
   if (!["GET", "HEAD"].includes(c.req.method)) return expiredWriteBounce(c);
   if (c.req.method === "GET" || c.req.method === "HEAD") {
     const url = new URL(c.req.url);
@@ -119,25 +117,20 @@ export async function takeLoginReturn(request: Request, secret: string) {
   };
 }
 
-/** Re-record the intended destination for a retry after a failed auto-join. */
 export const loginIntendedCookie = (returnTo: string, secret: string) =>
   signedCookieHeader(LOGIN_INTENDED_COOKIE, returnTo, secret, JOURNEY_TTL_SECONDS);
 
-/** The join outcomes that carry a confirmation banner (legacy join_result). */
 export type JoinResult = "added" | "already_member";
 
-/** Flash the one-shot join confirmation onto the callback's redirect response. */
 export const joinResultCookie = (result: JoinResult, secret: string) =>
   signedCookieHeader(JOIN_RESULT_COOKIE, result, secret, JOURNEY_TTL_SECONDS);
 
-/** Read without consuming: HEAD has no visible body, so leaves the flash pending. */
 export async function readJoinResult(c: Ctx): Promise<JoinResult | null> {
   if (c.req.method !== "GET") return null;
   const value = await getSignedCookie(c, c.env.SESSION_SECRET, JOIN_RESULT_COOKIE);
   return value === "added" || value === "already_member" ? value : null;
 }
 
-/** Read-and-delete for a visible landing; audited reads defer this until allowed. */
 export async function takeJoinResult(c: Ctx): Promise<JoinResult | null> {
   const value = await readJoinResult(c);
   if (value) deleteCookie(c, JOIN_RESULT_COOKIE, deleteOpts);

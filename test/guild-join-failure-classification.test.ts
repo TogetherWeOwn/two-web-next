@@ -88,7 +88,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-/** Nothing a member or an operator can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic access token on a readable surface").toBe(false);
@@ -96,14 +95,12 @@ const leakFree = (...surfaces: unknown[]) => {
   expect(text.includes(SECRET), "synthetic body secret on a readable surface").toBe(false);
 };
 
-/** The full diagnostic stream was inspected to the end and holds no marker. */
 const logsClean = (logs: DiagnosticRecord[]) => {
   const scan = scanDiagnosticStream(logs, [TOK, BOT, SECRET]);
   expect(scan.incomplete, "every diagnostic value inspected to the end").toEqual([]);
   expect(scan.hits, "marker found in diagnostic stream (labels only)").toEqual([]);
 };
 
-/** The records written under one message, marker-free so a diff cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -118,8 +115,6 @@ afterEach(() => {
 });
 
 describe("addGuildMember classifies failures by kind and status", () => {
-  // A marker-bearing provider body: its bytes must never be returned,
-  // logged or allowed to reclassify the outcome the status already chose.
   const markerBody = (code: number) =>
     JSON.stringify({ message: `provider detail ${SECRET} for ${TOK}`, code });
 
@@ -178,7 +173,6 @@ describe("addGuildMember classifies failures by kind and status", () => {
     const result: string = await addGuildMember("326474832151838730", "42", TOK, BOT);
     expect(result).toBe(expected);
     expect(CLASSIFIED).toContain(result);
-    // Classification never retries: exactly one provider call per attempt.
     expect(fetchFn).toHaveBeenCalledTimes(1);
     leakFree(result);
     logsClean(logs);
@@ -300,8 +294,6 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   });
 });
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join-blocked-copy.test.ts; anything else is a test bug.
 function fakeSql() {
   const attempts: {
     outcome: string;

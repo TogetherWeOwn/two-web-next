@@ -21,12 +21,29 @@ const MAX_RECEIPT = 4096;
 const MAX_ITEMS = 100;
 const MAX_CANDIDATES = 20;
 
+// A transient GitHub transport failure may retry twice, then fails closed.
+// The retries share the proof's one deadline and 15 s per-call cap. A retry
+// starts only if a useful attempt still fits. The acceptance script pays this
+// backoff in real time, so keep it short and mind its test-time budget.
+const RETRY_BACKOFF_MS = [1000, 2000];
+const MIN_RETRY_ATTEMPT_MS = 1000;
+
+function transient(error, stderr, status) {
+  if (status) return status === "429" || status.startsWith("5");
+  return (
+    error.code === "ETIMEDOUT" || /\b(?:timed? ?out|timeout|deadline exceeded)\b/i.test(stderr)
+  );
+}
+
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function requireProof(condition, reason) {
   if (!condition) throw new Error(`production promotion proof refused: ${reason}`);
 }
 
 function id(value) {
-  // CalVer consumes numeric evidence IDs, so decimal strings must stay exact.
   return (Number.isSafeInteger(value) && value > 0) ||
     (typeof value === "string" &&
       /^[1-9][0-9]{0,15}$/.test(value) &&
@@ -52,8 +69,6 @@ function validateReceipt(receipt, { repo, sha, runId, attempt }) {
   return receipt;
 }
 
-// deploy-production uploads the receipt under this name. The SHA in it is the
-// shared releaser's binding between the run and the deployed commit.
 function artifactName(sha, runId, attempt) {
   return `production-promotion-${sha}-${runId}-${attempt}`;
 }
@@ -68,20 +83,36 @@ function verifyPromotion({ repo, sha }) {
   const repositoryId = process.env.GITHUB_REPOSITORY_ID;
   const deadline = Date.now() + 120_000;
   function command(program, args, maxBuffer, input) {
-    const remaining = deadline - Date.now();
-    requireProof(remaining > 0, "evidence time budget exhausted");
-    try {
-      return execFileSync(program, args, {
-        input,
-        maxBuffer,
-        timeout: Math.min(15_000, remaining),
-        stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const status = /HTTP (\d{3})/.exec(String(error.stderr || ""))?.[1];
-      throw new Error(
-        `production promotion proof unreadable: ${program} failed${status ? ` (HTTP ${status})` : " or exceeded its bounds"}; not publishing`,
-      );
+    for (let retry = 0; ; retry++) {
+      const remaining = deadline - Date.now();
+      requireProof(remaining > 0, "evidence time budget exhausted");
+      try {
+        return execFileSync(program, args, {
+          input,
+          maxBuffer,
+          timeout: Math.min(15_000, remaining),
+          stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+        });
+      } catch (error) {
+        const stderr = String(error.stderr || "");
+        const status = [...stderr.matchAll(/HTTP (\d{3})/g)].pop()?.[1];
+        // Only the read-only GitHub transport retries, only for a transient
+        // failure and never past the shared deadline. Every other failure,
+        // and every validation after a successful read, stays terminal.
+        const backoff = RETRY_BACKOFF_MS[retry];
+        if (
+          backoff !== undefined &&
+          program === "gh" &&
+          transient(error, stderr, status) &&
+          deadline - Date.now() > backoff + MIN_RETRY_ATTEMPT_MS
+        ) {
+          pause(backoff);
+          continue;
+        }
+        throw new Error(
+          `production promotion proof unreadable: ${program} failed${status ? ` (HTTP ${status})` : " or exceeded its bounds"}; not publishing`,
+        );
+      }
     }
   }
   function api(route) {
@@ -99,9 +130,6 @@ function verifyPromotion({ repo, sha }) {
     }
   }
   function list(route, key) {
-    // One explicitly bounded page. A partial page must never prove uniqueness
-    // or absence. Operators can select a specific older run after discovery is
-    // exhausted, but a selected run's own jobs/artifacts must remain complete.
     const data = api(`${route}${route.includes("?") ? "&" : "?"}per_page=${MAX_ITEMS}&page=1`);
     requireProof(
       Number.isSafeInteger(data.total_count) &&
@@ -141,8 +169,6 @@ function verifyPromotion({ repo, sha }) {
         ["completed", "in_progress"].includes(run.status),
       "wrong repository, workflow, main producer, run or attempt",
     );
-    // The workflow may check out a main tip newer than the selected deployment.
-    // It still must itself be a reviewed main ancestor; the receipt binds sha.
     command("git", ["merge-base", "--is-ancestor", run.head_sha, "origin/main"], 4096);
   }
 
@@ -225,7 +251,6 @@ function verifyPromotion({ repo, sha }) {
       throw new Error("production promotion proof refused: malformed receipt JSON");
     }
     validateReceipt(receipt, { repo, sha, runId, attempt });
-    // The shared CalVer releaser re-reads this exact artifact by ID and digest.
     return {
       receipt,
       artifact: { id: Number(artifact.id), name: artifact.name, digest: artifact.digest },
@@ -262,7 +287,6 @@ function verifyPromotion({ repo, sha }) {
     // commit is skipped here rather than refused.
     if (!artifacts.some((artifact) => artifact.name === artifactName(sha, runId, attempt)))
       continue;
-    // fromRun still fails closed if the receipt inside disagrees with the name.
     return fromRun(runId, attempt);
   }
   throw new Error(
@@ -270,4 +294,4 @@ function verifyPromotion({ repo, sha }) {
   );
 }
 
-module.exports = { verifyPromotion, validateReceipt, artifactName };
+module.exports = { verifyPromotion, validateReceipt, artifactName, transient };

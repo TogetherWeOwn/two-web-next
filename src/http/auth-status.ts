@@ -29,7 +29,6 @@ export async function readAuthStatus(
       status: 200,
     };
   } catch (err) {
-    // Clients ignore this non-success response rather than marking the session signed out.
     console.warn("auth status store unavailable", {
       exception: exceptionClass(err),
       request_id: safeRequestId(requestId),

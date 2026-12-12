@@ -33,7 +33,6 @@ describe("web DB binding request lifecycle", () => {
     const first = clients.run(async () => {
       clients.track(firstClient);
       await firstDone.promise;
-      // A factory may create another client after an awaited DB operation.
       clients.track(lateClient);
       return firstClient.query();
     });
@@ -43,7 +42,6 @@ describe("web DB binding request lifecycle", () => {
       return secondClient.query();
     });
     try {
-      // Model a timed-out caller moving on before its request has settled.
       firstDone.resolve();
       expect(await first).toBe("connected");
       expect(firstClient.end).toHaveBeenCalledTimes(1);

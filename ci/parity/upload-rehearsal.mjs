@@ -42,7 +42,6 @@ export function rehearsalConfig(configBytes) {
     main: `modules/${ENTRY_NAME}`,
     base_dir: "modules",
     rules: [{ type: "ESModule", globs: [COMPANION_NAME] }],
-    // The scratch config is a sibling of the original installed asset directory.
     assets: { ...config.assets, directory: installedAssetPath },
   });
 }
@@ -115,7 +114,6 @@ export async function compareDryRun(bytes, expected, tag) {
     const part = modules.get(name);
     return part && (part.sha256 !== expected[name] || part.type !== moduleMime);
   });
-  // Keep every compared part without persisting arbitrary names or MIME strings.
   const safeName = (name) => (moduleNames.includes(name) ? name : `sha256:${sha256(name)}`);
   const observed = Object.fromEntries(
     [...modules].map(([name, part]) => [

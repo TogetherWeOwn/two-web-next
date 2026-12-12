@@ -1,7 +1,3 @@
-// Builder-owned guards for the operator override panel. They pin the fail-closed
-// branches, the producer-contract limits, record fidelity, the staleness wording and the
-// pre-authentication attempt cap that the Test Author acceptance suites do not reach.
-// Each case is written so that removing the guard it names turns it red.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -36,7 +32,6 @@ const bindings = (patch: Record<string, unknown> = {}): Env =>
     ...patch,
   }) as Env;
 
-// The attempt cap is per client and per isolate, so every case reads as its own client.
 let nextClient = 1;
 const freshClient = () => {
   const n = nextClient++;
@@ -126,8 +121,6 @@ describe("record schema limits", () => {
   });
 
   it("keeps the whole record inside the shared byte cap", () => {
-    // 256 baseline entries at the value limit exceed the reader cap, so the cap, not
-    // the per-entry limits, is what bounds the aggregate.
     expect(256 * 5120).toBeGreaterThan(MAX_BODY);
   });
 });
@@ -257,7 +250,6 @@ describe("pre-authentication attempt cap", () => {
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
     expect(limited.headers.get("cache-control")).toBe("private, no-store");
     expect(await limited.text()).not.toContain("TWO_AUTOMOD");
-    // The cap is pre-authentication: even the right bearer waits for a token.
     expect((await read(client)).status).toBe(429);
     expect(fetched).not.toHaveBeenCalled();
   });
@@ -304,7 +296,6 @@ describe("pre-authentication attempt cap", () => {
     const first = freshClient();
     for (let i = 0; i < 10; i++) await read(first, WRONG);
     expect((await read(first, WRONG)).status).toBe(429);
-    // 1024 other clients evict the oldest state; the first client starts fresh.
     for (let i = 0; i < 1030; i++) await read(freshClient(), WRONG);
     expect((await read(first, WRONG)).status).toBe(401);
   });

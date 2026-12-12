@@ -32,7 +32,6 @@ const context = {
 } as unknown as ExecutionContext;
 
 async function request(path: string, method = "GET") {
-  // The wrapper must not trust/inherit even a mistakenly injected live binding.
   return worker.fetch(
     new Request(`http://127.0.0.1:8787${path}`, { method }),
     {
@@ -57,9 +56,6 @@ describe("performance CI", () => {
         expect(response.headers.get("content-type"), path).toContain("text/html");
         const html = await response.text();
         if (["/", "/about", "/faq", "/rules", "/privacy"].includes(path)) {
-          // Inline-critical pages carry the stylesheets in a style block
-          // instead of a link: the homepage reuses the leaf bundle (hero
-          // rules), the leaves carry the content rules.
           expect(html, path).toContain("<style>");
           expect(html, path).toContain(path === "/" ? ".hero h1" : ".content-page");
           expect(html, path).not.toContain('rel="stylesheet"');
@@ -198,7 +194,6 @@ describe("performance CI", () => {
         throw failure;
       }),
     ).rejects.toBe(failure);
-    // A rejected callback has no mutable state to leak to the next read.
     expect(await listHomeUpcoming(db, now)).toEqual(home);
     await expect(db.transaction((tx) => tx.transaction(async () => undefined))).rejects.toThrow(
       "Unsupported Lighthouse fixture transaction",
@@ -247,7 +242,6 @@ describe("performance CI", () => {
     ],
   ])("fails closed on %s SQL", async (_label, statement, params) => {
     const db = fixtureEnvForRequest(Date.now()).ADMIN_DB as Db;
-    // Retain bound parameters while testing complete-statement admission.
     const parts = statement.split(/\$\d+/);
     const query = sql.join(
       parts.flatMap((part, index) =>
@@ -362,11 +356,6 @@ describe("performance CI", () => {
       "Detail missing end",
       `/e/${fixtureKey}`,
       (html: string) => {
-        // Pin the production count guard via assertFixtureContent: stripping
-        // the Ends cell must throw here. Without the count, one in-window
-        // start satisfies the remaining checks and a regressed page would be
-        // admitted. Complements the owned helper's unit negatives, which run
-        // outside the production admission function.
         let seen = 0;
         return html.replace(/<time\b[^>]*datetime="[^"]+"[^>]*>[\s\S]*?<\/time>/g, (match) =>
           ++seen === 2 ? "" : match,
@@ -499,7 +488,6 @@ describe("performance CI", () => {
         instants: ["1970-01-08T00:00:00.000Z", "1970-01-08T02:00:00.000Z"],
       },
     ])("rejects $name", ({ instants }) => {
-      // Controls prove the body remains admissible; only the endpoints change.
       expect(() =>
         assertFixtureContent(path, response, withTimes([start, end]), before, after),
       ).not.toThrow();
@@ -660,7 +648,6 @@ describe("performance CI", () => {
   it("pins legacy public thresholds, median sampling and the phone profile", () => {
     expect(config.collect.url).toEqual(auditPaths.map((path) => `http://127.0.0.1:8787${path}`));
     expect(config.collect.numberOfRuns).toBe(3);
-    // The mobile performance category floor is the owner-approved web quality gate (ci/quality-budget.json).
     expect(config.assert.assertions).toEqual({
       "categories:performance": [
         "warn",
@@ -706,13 +693,11 @@ describe("performance CI", () => {
       );
       audits[audit] = { numericValue };
       const report = join(root, "report.json");
-      // Give categories:performance a passing score so only the intended audit misses.
       const categories = { performance: { score: 1 } };
       writeFileSync(
         report,
         JSON.stringify({ finalUrl: "http://127.0.0.1:8787/events", audits, categories }),
       );
-      // Real assertion command and production thresholds; no collection/network.
       const assertion = spawnSync(
         process.execPath,
         [
@@ -757,7 +742,6 @@ describe("performance CI", () => {
       "chrome-launcher": "1.2.2",
       uuid: "11.1.1",
     });
-    // GHSA-c475-qrg2-pj4r: LHCI's real proxy chain still needs patched FTP.
     expect(pkg.overrides["get-uri"]).toEqual({ "basic-ftp": "6.2.4" });
     expect(pkg.overrides).not.toHaveProperty("basic-ftp");
     // The verified Node floor supports the browser helper's ESM entry point.
@@ -775,7 +759,6 @@ describe("performance CI", () => {
   });
 
   it("loads the pinned Lighthouse toolchain with patched transitive dependencies", () => {
-    // Resolve from each real consumer, not an unrelated hoisted root package.
     const loaded = spawnSync(
       process.execPath,
       [
@@ -880,49 +863,6 @@ describe("performance CI", () => {
       { encoding: "utf8", timeout: 20000 },
     );
     expect(loaded.status, loaded.stdout + loaded.stderr).toBe(0);
-  });
-
-  it("wires both performance results into the always-running required ci-ok gate", () => {
-    const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-    const check = workflow.split("\n  check:\n")[1]!.split("\n  bundle-budget:\n")[0]!;
-    const ciOk = workflow.split("\n  ci-ok:\n")[1]!;
-    const performanceGateMarker =
-      "\n      - name: Performance gate (lighthouse + bundle-budget must succeed)\n";
-    const performanceGateIndex = ciOk.indexOf(performanceGateMarker);
-    const ciOkBeforePerformanceGate = ciOk.slice(0, performanceGateIndex);
-    const performanceGate =
-      ciOk.slice(performanceGateIndex + performanceGateMarker.length).split("\n      - name:")[0] ??
-      "";
-    const performanceGateCondition =
-      "always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')";
-    const checkoutStep =
-      ciOkBeforePerformanceGate
-        .split("\n      - uses: actions/checkout@")[1]
-        ?.split("\n      - ")[0] ?? "";
-    const setupNodeStep =
-      ciOkBeforePerformanceGate
-        .split("\n      - uses: actions/setup-node@")[1]
-        ?.split("\n      - ")[0] ?? "";
-
-    expect(performanceGateIndex).toBeGreaterThan(-1);
-    expect(ciOk).toContain("name: ci-ok");
-    expect(ciOkNeeds(ciOk)).toEqual(expectedCiOkNeeds());
-    expect(ciOk).toContain("\n    if: ${{ !cancelled() }}\n");
-    expect(performanceGate).toContain(`if: ${performanceGateCondition}`);
-    expect(performanceGate).toContain(
-      "env:\n          LIGHTHOUSE_RESULT: ${{ needs.lighthouse.result }}\n          BUDGET_RESULT: ${{ needs.bundle-budget.result }}",
-    );
-    expect(performanceGate).toContain(
-      'run: node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"',
-    );
-    expect(performanceGate.match(/^        run:.*$/m)?.[0]).not.toContain("${{");
-    expect(checkoutStep).toContain(`\n        if: ${performanceGateCondition}\n`);
-    expect(setupNodeStep).toContain(`\n        if: ${performanceGateCondition}\n`);
-    // check does not wait on performance jobs and keeps their gate selftest.
-    expect(check).toContain("needs: [scope, dependency-admission]");
-    expect(check).toContain("run: node ci/require-performance.mjs --selftest");
-    expect(check).toMatch(/run: test "\$DEPENDENCY_ADMISSION_RESULT" = success.*run: npm ci/s);
-    expect(ciOk).toContain('run: test "$DEPENDENCY_ADMISSION_RESULT" = success');
   });
 
   it("uses a standalone local-only Wrangler config", () => {

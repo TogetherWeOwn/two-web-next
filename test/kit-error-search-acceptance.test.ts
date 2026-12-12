@@ -117,8 +117,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The shell offers recovery with no session, DB or network reads: rendering
-// must succeed with fetch refusing every call, and never invoke it.
 function renderOffline(code: KitErrorStatus): string {
   const fetchSpy = vi.fn(() => {
     throw new Error("kit error search fixtures must remain offline");
@@ -141,7 +139,6 @@ function formOf(html: string): string {
 // Same markup/testids as EventMissing.svelte:61-76 — the contract the build
 // copies into the shell. Each assert names the member-visible behavior it pins.
 function expectSearchForm(html: string, code: KitErrorStatus): void {
-  // No-JS submit reaches GET /events with the query as `q`.
   expect(html, `${code} form action`).toContain('action="/events"');
   expect(html, `${code} form method`).toContain('method="get"');
   expect(html, `${code} form role`).toContain('role="search"');
@@ -154,7 +151,6 @@ function expectSearchForm(html: string, code: KitErrorStatus): void {
   expect(html, `${code} input placeholder`).toContain('placeholder="Search events…"');
   expect(html, `${code} input autocomplete`).toContain('autocomplete="off"');
   expect(html, `${code} input testid`).toContain('data-testid="error-events-search"');
-  // Submit button with the same name.
   expect(html, `${code} submit testid`).toContain('data-testid="error-events-search-submit"');
   expect(html, `${code} submit label`).toContain(">Search events</button>");
 }
@@ -172,8 +168,6 @@ describe("Kit error shell search form (failing-first)", () => {
 
   it("no-JS submit from the Kit 404 form reaches /events?q=…", async () => {
     const html = renderOffline(404);
-    // Extract the form contract a no-JS browser would follow: action, method,
-    // and the query input name. Fails while the shell has no form.
     const action = html.match(/<form[^>]*action="([^"]+)"/)?.[1];
     const method = html.match(/<form[^>]*method="([^"]+)"/i)?.[1]?.toLowerCase();
     const inputName =
@@ -218,7 +212,6 @@ describe("Kit error shell copy stays byte-stable", () => {
     const shell = readFileSync(join(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     expect(shell).toContain("kitErrorCopy");
     expect(shell).toContain("../../../src/kit-errors");
-    // Never duplicates the strings: every title lives in the module, not the shell.
     for (const code of [400, 404, 410] as const) {
       expect(shell).not.toContain(kitErrorCopy(code).title);
       expect(shell).not.toContain(kitErrorCopy(code).lead);

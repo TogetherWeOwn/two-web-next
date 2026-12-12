@@ -22,9 +22,6 @@ import { effectiveZone } from "../../../src/events/date-format";
 import { ONGOING_COPY } from "../../../src/events/ongoing";
 import type { CalendarListCard, CalendarViewer } from "./calendar-list";
 
-// Same markup contract as CalCard in src/events/pages-calendar-card.tsx. The
-// zone-aware wall-clock labels are computed here from the instants; every
-// verdict (availability, search spans) arrives already decided.
 const DESCRIPTION_LIMIT = 240; // code points, never UTF-16 units
 
 let {
@@ -47,7 +44,6 @@ const endDay = $derived(e.endsAt ? wallDateIso(e.endsAt, tz) : null);
 const endLabel = $derived.by(() => {
   if (!e.endsAt || endDay === null) return "";
   if (endDay === startDay) return wallTimeHm(e.endsAt, tz);
-  // Drop the trailing "-MM-DD" only when the month and year also differ.
   const year = endDay.slice(0, -6) !== startDay.slice(0, -6) ? ` ${endDay.slice(0, -6)}` : "";
   return `${cardDayLabel(e.endsAt, tz)}${year}, ${wallTimeHm(e.endsAt, tz)}`;
 });
@@ -76,7 +72,6 @@ const full = $derived(
       <span>{tz}</span>
     </div>
     <div class="schedule-info">
-      <!-- Cancelled and transient rows have no detail page (410 / none), so the title is plain text. -->
       <svelte:element this={titleLevel === 4 ? "h4" : "h3"}>
         {#if e.kind === "event" && e.status !== "cancelled"}<a href={`/e/${e.eventKey}`}>{#if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}</a>{:else if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}
       </svelte:element>
@@ -106,12 +101,12 @@ const full = $derived(
       {:else if availability}
         <span class="schedule-attendance" data-testid={SCHEDULE_AVAILABILITY_TESTID}>{availability.text}</span>
       {/if}{" "}
-      {#if isPast}
-        <!-- The past drawer never invites participation. -->
-      {:else if transient}
-        <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
-      {:else if !member && !cancelled}
-        <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+      {#if !isPast}
+        {#if transient}
+          <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
+        {:else if !member && !cancelled}
+          <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+        {/if}
       {/if}
     </div>
   </article>

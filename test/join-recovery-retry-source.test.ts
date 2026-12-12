@@ -34,13 +34,7 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// A valid source exercising the whole legacy charset at once: mixed case
-// (attribution is recorded verbatim today, never case-folded), a colon, a
-// dash, an underscore and digits. A retry href that drops, lowercases or
-// truncates any of it fails the parsed-value assertions below.
 const SAFE_SOURCE = "Partner:fall-drive_01";
-// The same safe return target shape as the ?next= acceptance suite: a raw
-// concatenation would truncate it at the '&'.
 const SAFE_NEXT = "/events?month=2026-10&view=list";
 const DESCRIPTION_SECRET = "provider-description-must-never-appear";
 
@@ -129,9 +123,6 @@ async function startJoin(e: Env, intent: { source?: string; next?: string } = {}
   return { res, state, cookie: cookiesFrom(res) };
 }
 
-// Replace the source segment of a real journey cookie jar with a
-// correctly-signed but hostile value: the signature verifies, so only
-// sanitization at the callback can keep it out of the retry href.
 async function withSignedSource(jar: string, value: string): Promise<string> {
   const signed = (
     await serializeSigned("__Host-two_join_source", value, env.SESSION_SECRET, {
@@ -156,11 +147,6 @@ type VariantKey =
   | "outage"
   | "bot-refused";
 
-// `admitted` records whether the callback binds to the jar's journey (its
-// state matches the signed state cookie and consumes the stored journey).
-// Only an admitted callback owns journey cleanup; `expired-state` submits a
-// forged state against the real jar, so it is unadmitted and must preserve
-// the pending journey's cookies.
 const VARIANTS: {
   key: VariantKey;
   mode: DiscordMode;
@@ -246,9 +232,6 @@ async function runVariant(
   }
 }
 
-// The retry href exactly as a browser would read it: the anchor carrying
-// data-testid="recovery-retry", with &amp; decoded the way getAttribute
-// would hand it to navigation.
 function retryHref(html: string): string | null {
   const tag = html.match(/<a[^>]*data-testid="recovery-retry"[^>]*>/)?.[0];
   const href = tag?.match(/href="([^"]*)"/)?.[1];
@@ -268,8 +251,6 @@ async function expectRecovery(
 ) {
   expect(res.status).toBe(expected.status);
   const html = await res.text();
-  // Copy and invite fallback are byte-identical to today: same title,
-  // same message, same invite anchor, same retry label.
   expect(html).toContain(expected.title);
   expect(html).toContain(expected.message);
   expect(html).toContain('href="https://discord.gg/invite" data-testid="recovery-invite"');
@@ -301,9 +282,6 @@ async function expectRecovery(
     const parsed = new URL(href!, "https://next.example.test");
     expect(parsed.origin).toBe("https://next.example.test");
     expect(parsed.pathname).toBe("/join/discord");
-    // Exactly the expected parameters ride along — no dropped attribution,
-    // and nothing extra leaks into the retry URL either. Parameter order
-    // is deliberately not pinned.
     const keys = [...parsed.searchParams.keys()].sort();
     const want = [
       ...(expected.next === null ? [] : ["next"]),
@@ -334,8 +312,6 @@ describe("join recovery retry preserves a sanitized ?source=", () => {
       const { env: e } = isolated();
       stubDiscord(mode);
       const start = await startJoin(e, { source: SAFE_SOURCE });
-      // Sanity: the start leg accepted and remembered the source, so a
-      // bare retry href below can only mean the callback dropped it.
       expect(start.res.headers.getSetCookie().join("\n")).toMatch(/__Host-two_join_source=[^;]/);
       const res = await runVariant(e, key, start);
       await expectRecovery(res, {
@@ -403,7 +379,6 @@ describe("join recovery retry preserves a sanitized ?source=", () => {
       next: null,
       admitted: true,
     });
-    // A fresh browser follows the retry href with no journey cookies left.
     const retry = await app.request(href, {}, e);
     expect(retry.status).toBe(302);
     expect(retry.headers.getSetCookie().join("\n")).toMatch(/__Host-two_join_source=[^;]/);
@@ -412,10 +387,7 @@ describe("join recovery retry preserves a sanitized ?source=", () => {
       cookie: cookiesFrom(retry),
     });
     expect(finish.status).toBe(302);
-    // No return target was ever in play: the default landing stays.
     expect(finish.headers.get("location")).toBe("/?n=joined");
-    // The first (denied) attempt records the source today; the retried
-    // (added) attempt must record the same source instead of null.
     expect(
       fake.attempts.map(({ outcome, source, discordId }) => ({ outcome, source, discordId })),
     ).toEqual([
@@ -498,8 +470,6 @@ describe("join recovery retry omits ?source= when there is no valid source", () 
       const { fake, env: e } = isolated();
       stubDiscord("no-call");
       const start = await startJoin(e, { source: hostile });
-      // The start leg already refuses to remember it; the retry href must
-      // stay bare and the attempt row must keep recording no source.
       expect(start.res.headers.getSetCookie().join("\n")).not.toMatch(
         /__Host-two_join_source=[^;]/,
       );

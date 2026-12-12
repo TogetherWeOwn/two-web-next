@@ -53,7 +53,6 @@ async function readDeployJobs(body) {
       const { done, value } = await reader.read();
       if (done) return new Response(bytes.subarray(0, size)).json();
       if (value.byteLength > bytes.length - size) {
-        // Request cancellation without delaying full smoke on the transport.
         void reader.cancel().catch(() => undefined);
         return null;
       }
@@ -65,8 +64,6 @@ async function readDeployJobs(body) {
   }
 }
 
-// Only the exact successful deploy attempt can prove that its smoke scope
-// was checked against adjacent staging. Old workflows lack the forward guard.
 export async function deploySmokeWasScoped(run, repository, fetchImpl = fetch) {
   if (
     run?.path !== ".github/workflows/deploy.yml" ||
@@ -81,7 +78,6 @@ export async function deploySmokeWasScoped(run, repository, fetchImpl = fetch) {
     return false;
 
   try {
-    // Public Actions metadata. A missing response or proof runs full E2E.
     const response = await fetchImpl(
       `https://api.github.com/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
       { redirect: "error", signal: AbortSignal.timeout(10_000) },
@@ -145,7 +141,6 @@ async function readIdentityText(body) {
       if (text.length > MAX_IDENTITY_LENGTH) break;
       if (done) return text;
     }
-    // Cancellation is best-effort and must not delay or replace the refusal.
     void reader.cancel().catch(() => undefined);
     throw new Error("Staging identity response too large");
   } finally {
@@ -205,10 +200,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (eventName !== "workflow_run" && eventName !== "workflow_dispatch") {
         throw new Error("Invalid staging qualification trigger");
       }
-      // Only a valid mismatch can skip automatic qualification. Manual runs
-      // and failed observations still require the checker jobs' own evidence.
+      const mainSha = process.env.MAIN_SHA;
+      if (eventName === "workflow_run" && !isSha(mainSha)) {
+        throw new Error("Invalid main SHA for staging qualification");
+      }
+      const supersedingMainSha =
+        eventName === "workflow_run" && mainSha !== expected ? mainSha : "";
       const identity =
-        eventName === "workflow_run"
+        eventName === "workflow_run" && !supersedingMainSha
           ? await readStagingIdentity().catch(() => {
               console.warn(
                 "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.",
@@ -219,7 +218,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const supersedingSha = identity && identity.sha !== expected ? identity.sha : "";
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,
+        `superseded=${Boolean(supersedingMainSha || supersedingSha)}\nsuperseding_sha=${supersedingSha}\nsuperseding_main_sha=${supersedingMainSha}\n`,
       );
     } else if (
       command === "observe" &&
@@ -232,7 +231,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const identity = await observeStaging({ expected, previous });
       mkdirSync(dirname(evidence), { recursive: true });
       writeFileSync(`${evidence}.${phase}.json`, `${JSON.stringify(identity)}\n`);
-      // A ledger names the served candidate only after the entire set was observed.
       if (phase === "after" && commitPath) writeFileSync(commitPath, `${identity.sha}\n`);
       console.log(`Staging candidate identity verified (${phase})`);
     } else {

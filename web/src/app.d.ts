@@ -40,13 +40,9 @@ declare global {
       runAdminEventEditorAction?: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
       runAdminFeaturedAction?: () => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
-      // The default profile action shares its admitted owner draft or final
-      // HTTP response with the server renderer via this request's locals.
       profileWriteDraft?: KitProfileWriteDraft;
       profileWriteResponse?: Response;
     }
-    // Route error boundaries render the event and deal recovery states their
-    // loaders throw with the served status.
     interface Error {
       message: string;
       gone?: EventGoneModel;

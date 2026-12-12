@@ -1,9 +1,3 @@
-// Departure protection after session expiry: expiry must not disarm the
-// dirty guard globally. Only a normal, explicit activation of the expiry
-// notice's "Sign in again" recovery link exempts that one departure
-// (the one-shot pattern the member-profile island already uses).
-// Acceptance-owned: the builder implements against these tests without
-// editing this file or test/helpers/admin-event-editor.ts.
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -53,7 +47,6 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
         expect(departure.preventDefault).toHaveBeenCalledOnce();
         expect(departure.returnValue).toBe("");
       }
-      // Staying keeps the draft and the single durable notice.
       expect(b.values.get("title")).toBe("Unsaved headline");
       expect(
         b.created.filter((el) => el.attrs["data-testid"] === ADMIN_SESSION_EXPIRED_TESTID),
@@ -79,7 +72,6 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
     b.expireSession();
     b.clickRecovery();
     expect(b.navigate("unrelated").preventDefault).not.toHaveBeenCalled();
-    // One-shot: if this document survives, the next departure prompts again.
     expect(b.navigate("unrelated").preventDefault).toHaveBeenCalledOnce();
     expect(b.values.get("title")).toBe("Unsaved headline");
   });
@@ -107,8 +99,6 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
     b.values.set("title", "Unsaved headline");
     b.expireSession();
     b.clickRecovery();
-    // No departure follows the click (loading stopped / navigation aborted):
-    // the one-shot reset timer fires and the guard must be armed again.
     b.advanceTimers(0);
     expect(b.navigate("unrelated").preventDefault).toHaveBeenCalledOnce();
   });
@@ -117,10 +107,8 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
     const b = eventEditorBrowser(options);
     b.values.set("title", "Unsaved headline");
     b.expireSession();
-    // A Save departure is still exempt, and repeat submits stay locked out.
     expect(b.navigate("save").preventDefault).not.toHaveBeenCalled();
     expect(b.submit().defaultPrevented).toBe(true);
-    // After the lock bound lapses with no departure, protection is restored.
     b.fireTimers();
     const departure = b.navigate("unrelated");
     expect(departure.preventDefault).toHaveBeenCalledOnce();
@@ -148,7 +136,6 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
     b.values.set("title", "Unsaved headline");
     b.expireSession("//evil.example/auth/recover");
     expect(b.recoveryLink()!.href).toBe(`/auth/recover?next=${encodeURIComponent(path)}`);
-    // And the dirty guard still stands behind that safe link.
     expect(b.navigate("unrelated").preventDefault).toHaveBeenCalledOnce();
   });
 });
@@ -176,16 +163,13 @@ describe.skipIf(process.env.ADMIN_EDITOR_EXPIRY_BROWSER_TESTS !== "true")(
     beforeAll(async () => {
       browser = await chromium.launch();
     });
-    // Fresh context/page per test: a correctly-armed dirty guard in one
-    // test must not prompt (and, dismissed, abort) the next test's setup
-    // navigation.
     beforeEach(async () => {
       dialogs.length = 0;
       context = await browser.newContext();
       page = await context.newPage();
       page.on("dialog", async (dialog) => {
         dialogs.push(dialog.type());
-        await dialog.dismiss(); // Stay on the page.
+        await dialog.dismiss();
       });
       await page.route("**/*", async (route) => {
         const { pathname } = new URL(route.request().url());

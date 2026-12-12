@@ -106,9 +106,6 @@ function browser() {
   let click: (event: unknown) => void = () => {};
   let popstate: () => void = () => {};
   let onImport: (node: Node) => void = () => {};
-  // Focus-aware fixture: the activating pager link lives inside the pager zone
-  // (like the real template), a stable outside control survives swaps, and
-  // detaching the focused node falls back to body without firing focusin.
   const body = new Node("body");
   const outside = new Node("stable-outside");
   let activeElement: Node = body;
@@ -146,8 +143,6 @@ function browser() {
     live.heading.focused = true;
     focusNode(live.heading);
   };
-  // Note: Object.assign would invoke the getter once and store a stale value,
-  // so activeElement is defined as a live getter after the plain assignments.
   const document = Object.assign(live.document, {
     body,
     addEventListener: (type: string, fn: (event: { target: Node }) => void) => {
@@ -192,7 +187,6 @@ function browser() {
       history: {
         pushState: (_state: unknown, _title: string, url: string) => {
           operations.push("push");
-          // History can only observe a fully admitted snapshot.
           expect(live.zones.map((zone) => zone.childNodes[0]!.label)).toEqual(
             incoming.zones.map((zone) => zone.childNodes[0]!.label),
           );
@@ -226,7 +220,6 @@ function browser() {
       hasAttribute: () => false,
     });
     link.focus = () => focusNode(link);
-    // The real pager link lives inside the pager zone, so committing detaches it.
     live.zones[2]!.childNodes.push(link);
     if (keyboard) link.focus();
     click({
@@ -499,11 +492,9 @@ describe("PastEvents complete-snapshot admission", () => {
     b.outside.focus();
     b.finish();
     await b.settle();
-    // The valid page still commits: zones, metadata, history.
     expect(b.snapshot()).toMatchObject({ dataset: { page: "2", totalPages: "4" } });
     expect(b.history).toEqual(["/events/past?page=2"]);
     expect(b.live.feedback.textContent).toBe("");
-    // But focus stays where the member deliberately put it.
     expect(b.live.heading.focused).toBe(false);
     expect(b.operations).not.toContain("focus");
     expect(b.focused()).toBe(b.outside);
@@ -511,11 +502,8 @@ describe("PastEvents complete-snapshot admission", () => {
 
   it("does not mistake a move-away-and-back for an uninterrupted turn", async () => {
     const b = browser();
-    // Pointer activation leaves focus on the stable outside control.
     b.outside.focus();
     b.turn(2, false);
-    // Deliberate movement away and back: an equality-only check would see the
-    // same element and steal focus, but explicit ownership remembers the move.
     b.body.focus();
     b.outside.focus();
     b.finish();
@@ -530,9 +518,6 @@ describe("PastEvents complete-snapshot admission", () => {
   it("falls back to the heading when deliberate focus lands inside a replaced zone", async () => {
     const b = browser();
     b.turn();
-    // Focus moves to the activating link's sibling... then back to the link
-    // itself, which the commit detaches: focus must land on the heading rather
-    // than a detached node or body.
     b.outside.focus();
     const link = b.live.zones[2]!.childNodes.find((child) =>
       child.label.startsWith("activating-link-"),

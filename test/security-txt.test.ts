@@ -10,7 +10,6 @@ import { requestApp } from "./helpers/fetch-app";
 const ORIGIN = "https://next.example.test";
 const CONTACT = "https://github.com/TogetherWeOwn/two-web-next/security/advisories/new";
 const POLICY = "https://github.com/TogetherWeOwn/two-web-next/blob/main/SECURITY.md";
-// Pinned review date: changing src/security-txt.ts requires updating this line too.
 const PINNED_EXPIRES = "2027-10-01T00:00:00Z";
 
 const env: Env = {
@@ -116,11 +115,6 @@ describe("/.well-known/security.txt (RFC 9116)", () => {
   it("names no mailbox or personal data", async () => {
     const body = await (await getSecurityTxt()).text();
     expect(body).not.toMatch(/@|mailto:/i);
-  });
-
-  it("publishes the same private advisory URL that SECURITY.md names", () => {
-    const security = readFileSync(new URL("../SECURITY.md", import.meta.url), "utf8");
-    expect(security).toContain(CONTACT);
   });
 
   it("stays out of the sitemap and leaves robots.txt unchanged", async () => {

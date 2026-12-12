@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseJsonLines } from "./parse-json-lines";
 
-// Pins the fail-loud property: single-string calls that do not parse must
-// land in `skipped` (never vanish), so a silent `try/catch → null` regression
-// in the helper turns this suite red instead of passing on a filtered subset.
-
 describe("parseJsonLines", () => {
   it("splits a valid JSON line from a non-JSON single-string line", () => {
     const raw = '{"event":"scheduled.failing"}';

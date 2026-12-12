@@ -46,6 +46,16 @@ HTTPS merchant export. The adapter expects a JSON array of entries with
 `regularPriceCents` and an ISO `expiresAt`. Check this contract against the
 merchant export before enabling the program.
 
+For IndieGala, map each verified Game Data API product ID to the catalog's
+IGDB ID and the canonical `/store/game/` product URL, in the same shape as
+the Humble map. The Jobs Worker reads the first page of US IndieGala discounts
+from the Game Data API with its `GDA_API_URL` and `GDA_API_KEY` bindings.
+Only a current USD discount whose product ID and canonical URL match the map
+is eligible. The published `GET /v1/deals` contract defines the filters and
+the `items` response. Set the approved referral with `link_method=param` and
+`param_name=ref` through the moderator settings and verify the sponsored link
+from a published game page. [Game Data API OpenAPI contract](https://game-data-api-production.5150.workers.dev/v1/openapi.json)
+
 ## Change affiliate settings
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
@@ -60,8 +70,8 @@ is written in the same transaction as its audit entry. The audit records whether
 an affiliate tag or link template was present and omits its value.
 
 Every Game Data API store has a row; only Humble Bundle and Steam start
-enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
-for now, so other stores' settings prepare links for Game Data API offers. To
+enabled. Public offers come from the Humble Bundle, Steam, 2Game and mapped
+IndieGala feeds. Other store settings prepare links for future feed adapters. To
 add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
 with a `name` and `product_hosts` (lowercase ASCII DNS names). It is created disabled;
 enable it with a second PATCH. Names are create-only. Product links must be
@@ -94,6 +104,23 @@ each program's parameters against its contract before enabling it. Example:
   "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
 ```
 
+### Support a sponsored link report
+
+Search production Workers Logs for the response's support reference or
+`x-request-id`. On the `http.request` record for `/deals`, read
+`sponsored_deal_outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `rejected` | The redirect parameters failed validation before the offer lookup. |
+| `unavailable` | The lookup found no offer eligible for a sponsored redirect. |
+| `lookup_failed` | Acquiring the catalog database or looking up the offer raised an error. Read `status` and `error_class` on the same record. |
+| `redirected` | A verified sponsored destination was selected. |
+
+The field appears for `GET` navigations with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-User: ?1`. It holds only the route pattern and the fixed outcome.
+Conversion counts stay on the existing `catalog_affiliate_click` event.
+
 ### Affiliate accounts
 
 Migration `1053` seeds these rows in `store_affiliate_configs`. Only Humble
@@ -106,34 +133,37 @@ API read) serves that store. Never add keyshops or grey-market stores.
 | `humble-bundle` | Impact, media partner 4850778 | Enabled, `network_template` `https://humblebundleinc.sjv.io/c/4850778/2059850/25796?u={url_encoded}`. A feed row's own Impact link still wins. |
 | `gog`, `fanatical`, `gamersgate`, `voidu`, `guildwars2` | CJ, CID 8145233, PID 101949788 | Disabled. Advertisers 5877442, 5002882, 2821123, 5018082, 4120297. After approval set `https://www.anrdoezrs.net/click-101949788-<ad ID>?url={url_encoded}`. |
 | `gmg`, `ubisoft`, `eshop`, `2game` | Impact, account 4850778 | Disabled; campaign IDs pending. |
-| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled; referral ID pending, then `param`. |
+| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled by the seed. Use `param` with `ref` and the approved referral value. |
 
-Awin has no store programs yet; its click host is already allowlisted.
+The Awin click host is allowlisted for approved programmes.
 
 ## Open the public hub
 
-The catalog and price jobs run on the Worker that owns the crons. On staging
-that is the jobs Worker. Production crons still run on the web Worker until the
-[production jobs handoff](production-jobs-handoff.md), and the Kit production
-packet runs the jobs Worker's scheduled handlers. Set the flags and product map
-in Worker config, never only in the dashboard.
+The jobs Worker owns the catalog and price crons in staging, and in production
+after the [production jobs handoff](production-jobs-handoff.md). Release the
+flags and product map through the protected Jobs workflow using Worker config.
+A handoff that deploys a commit with these flags enables them at the handoff,
+so complete step 1 first and run the step 3 checks after the handoff.
+`IGDB_GAMES_ENABLED` also starts the member game stats and Steam popularity
+jobs. A failing catalog job only logs `Catalog job failed.`, so check the
+Worker logs as well as the pages.
 
-1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
-   Use a protected `auth-refresh` or `catalog` reissue, matching the live packet, for the production web Worker. Verify the IGDB token and query.
+1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner
+   as described in [Least-required secrets](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+   `node ci/check-jobs-secrets.mjs --env=production` must pass. Verify the
+   IGDB token and query.
 2. Apply every web migration to the target database. The Kit packet built with
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Where a separate jobs Worker owns the crons, as on staging, enable both
-   flags and the product map there first, and enable the web flags only after
-   a scheduled refresh has populated the launch catalog with IGDB data and
-   current Steam offers. Staging rehearses with both enabled in one deploy
-   because it is not member-facing. The job runs every ten minutes and fetches
-   20 games per run, so the 27 launch games take two runs. They are queued
-   ahead of the 1,000 games from migration `1051`, which take about 8.5 hours. Where the web
-   Worker owns the crons, as in production today, one release enables both.
-   Game pages return 404 and `/deals` shows no offers until their refresh, so
-   verify 30 minutes after the release.
+3. Release the Jobs config with both flags (the `production-jobs-release.yml`
+   workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520) and has no replacement yet, so this is a separately
+   authorized operator step; see [production-jobs-handoff.md](production-jobs-handoff.md))
+   and the verified Steam map. Verify a successful scheduled refresh and a fresh
+   Steam offer before enabling the Web price integration. The job runs every
+   ten minutes and fetches 20 games per run, so the 27 launch games take two
+   runs. They are queued ahead of the 1,000 games from migration `1051`, which
+   take about 8.5 hours.
    Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
    `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
    dispatch `deploy-production` in `catalog` mode with the candidate SHA,
@@ -147,10 +177,17 @@ in Worker config, never only in the dashboard.
    lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
    omits them.
 
+On the all-store hub, `/deals?price_max=9.99` shows locally verified USD
+offers at or below $9.99. `/deals?price_max=0` shows verified free USD offers.
+During production readback, open a budget URL directly and check the prices,
+store links, and affiliate disclosure when a sponsored offer is present.
+
 Release with both flags set to `false`, or roll back to the previous version,
 to withdraw the public routes. Pause a single store through the moderator API.
 Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own
-observations for each game, store and currency.
+observations for each game, store and currency. The hub, merchant views and
+`/deals.md` drop any offer whose `validUntil` has passed by the end of the
+read, including a local fallback served when the Game Data API is off or fails.

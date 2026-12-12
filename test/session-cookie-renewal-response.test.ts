@@ -66,13 +66,11 @@ function sessionCookies(response: Response) {
   return response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${COOKIE_NAME}=`));
 }
 
-/** The bearer inside a `name=signed` cookie pair (unsigned half). */
 function bearerOf(pair: string): string {
   const signed = decodeURIComponent(pair.slice(pair.indexOf("=") + 1).split(";")[0]!);
   return signed.slice(0, signed.lastIndexOf("."));
 }
 
-/** A store that records every rotation's replacement hash, reads stay real. */
 function storeWithRotationLog(real: SessionStore, rotations: string[]): SessionStore {
   const rawRotate = real.rotate.bind(real);
   return {
@@ -89,9 +87,6 @@ function profileApp(store: SessionStore, rotations?: string[]) {
   const deps = { sessionStore: store, accessLog: async () => true };
   registerGate(app, deps, profileStores(deps));
   app.get("/profile", async (c) => {
-    // Another tab wins while this response renders: rotate the bearer this
-    // view just minted, so the post-handler revalidation must drop the stale
-    // cookie instead of restoring a superseded bearer.
     if (rotations) await rotateDuringHandler(store, rotations.at(-1)!, MEMBER);
     return bufferedMemberHtml(c, `<p>${c.get("viewer").id}</p>`);
   });
@@ -115,7 +110,6 @@ function adminApp(store: SessionStore, rotations?: string[]) {
   });
   app.get("/admin/redirect", (c) => {
     c.set("access", { resource: "events", action: "view", route: "test.session-cookie-redirect" });
-    // A buffered redirect (a bare one never classifies through the boundary).
     c.header("location", "/admin");
     return bufferedMemberHtml(c, "Redirecting", 302);
   });
@@ -177,7 +171,6 @@ describe("renewed session cookies follow the live bearer", () => {
     const refreshed = sessionCookies(response);
     expect(refreshed).toHaveLength(1);
     expect(refreshed[0]?.split(";")[0], "the 404 must carry a fresh bearer").not.toBe(cookie);
-    // The fresh bearer authenticates; the presented bearer is grace only.
     expect(await store.get(await hashToken(bearerOf(refreshed[0]!)))).toEqual(MODERATOR);
     expect(await store.statusHash(tokenHash)).toBeNull();
   });

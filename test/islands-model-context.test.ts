@@ -1,7 +1,3 @@
-// B1 stub contract: the minified model-context island registers exactly the
-// four read-only public tools (T1–T4) on document.modelContext, no-ops when
-// the API is absent, and tears down on navigation. Runs the shipped bytes in
-// a vm double like the other island binder suites.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -12,7 +8,6 @@ const binder = readFileSync(
   "utf8",
 );
 
-// Allowlisted synthetic ULID (see .gitleaks.toml): safe in test sources.
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 const TOOL_NAMES = [
@@ -93,7 +88,6 @@ function browser(
     navigatorContext === null && opts.navigatorContext === undefined
       ? null
       : (navigatorContext ?? makeContext());
-  // Rebuild the sandbox with real stub contexts (null stays null: API absent).
   sandbox.document = {
     cookie: opts.documentCookie ?? "",
     get modelContext() {
@@ -229,11 +223,6 @@ describe("model-context island stub contract", () => {
   it("search_events description states the real API order: earliest first, past events included", () => {
     const { tools } = withRegisterTool();
     const tool = tools.find((t) => t.name === "two_search_events")!;
-    // listPublicApiEvents orders asc(startsAt), asc(id) over every published
-    // event with no date filter (src/events/reads.ts); the OpenAPI summary is
-    // "Published events, soonest first". The description is the only order
-    // contract the model sees, so it must not claim newest first, nor call a
-    // paged list without a query a search.
     expect(tool.description).toMatch(/earliest first/);
     expect(tool.description).toMatch(/past events/);
     expect(tool.description).not.toMatch(/newest first/i);
@@ -263,7 +252,6 @@ describe("model-context island stub contract", () => {
       `/api/public/events/${EVENT_KEY}`,
       expect.objectContaining({ headers: { accept: "application/json" } }),
     );
-    // Invalid keys fail closed synchronously, before any request leaves the page.
     await expect((async () => tool.execute({ event_key: "../../etc/passwd" }))()).rejects.toThrow();
     await expect((async () => tool.execute({}))()).rejects.toThrow();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -296,7 +284,6 @@ describe("model-context island stub contract", () => {
   });
 
   it("pagehide aborts registrations and in-flight reads", async () => {
-    // Settles only via the abort signal, like a real fetch would.
     const fetchImpl = vi.fn(
       (_url: string, init?: { signal?: AbortSignal }) =>
         new Promise((_resolve, reject) => {
@@ -340,7 +327,6 @@ describe("model-context island stub contract", () => {
 
   it("persisted pageshow re-registers tools with live signals after pagehide", async () => {
     const fetchImpl = vi.fn(async (_url: string, init?: { signal?: AbortSignal }) => {
-      // A stale aborted controller must fail the read, like a real fetch would.
       if (init?.signal?.aborted) {
         const err = new Error("The operation was aborted.");
         err.name = "AbortError";
@@ -394,17 +380,11 @@ describe("model-context island stub contract", () => {
     const secondGen = calls.slice(4).map(([, options]) => options.signal!);
     expect(secondGen).toHaveLength(4);
     for (const signal of secondGen) expect(signal.aborted).toBe(false);
-    // Reads after restore ride the fresh controller, not the aborted one: the
-    // fetch stub above throws on an aborted signal at fetch time, so resolving
-    // here proves liveness when the request issued. Settlement then aborts the
-    // per-call controller to release the connection, so the captured signal
-    // reads aborted after success.
     const restored = calls[4]![0];
     await expect(restored.execute({})).resolves.toEqual({});
     const lastInit = fetchImpl.mock.calls.at(-1)?.[1];
     expect(lastInit?.signal).toBeInstanceOf(AbortSignal);
     expect(lastInit?.signal?.aborted).toBe(true);
-    // Teardown is repeatable (no once): leaving again aborts the new set.
     listeners.get("pagehide")?.({ persisted: true });
     for (const signal of secondGen) expect(signal.aborted).toBe(true);
     expect(lastInit?.signal?.aborted).toBe(true);
@@ -444,8 +424,6 @@ describe("model-context island stub contract", () => {
       () => null,
       (failure: unknown) => failure,
     )) as (Error & { code?: unknown }) | null;
-    // The island constructs the failure inside its vm realm, so pin the shape
-    // rather than the outer Error identity.
     expect(typeof error?.message).toBe("string");
     expect(error?.code).toBe("unavailable");
     expect(error?.message).toMatch(/try again/);
@@ -526,8 +504,6 @@ function c3Headers(entries: Record<string, string>) {
 }
 
 function c3MultibyteJson(totalBytes: number): string {
-  // {"a":"<pad>"} with two-byte "é" chars (one ASCII byte when the pad length
-  // is odd) so the byte count hits exactly while chars stay well under bytes.
   const overhead = new TextEncoder().encode(JSON.stringify({ a: "" })).length;
   const padBytes = totalBytes - overhead;
   if (padBytes < 1) throw new Error(`fixture cannot hit ${totalBytes} bytes`);
@@ -709,7 +685,6 @@ describe("model-context C3 review pins", () => {
     await expect(ok.byName.get("two_get_community")!.execute({})).resolves.toEqual(
       JSON.parse(atCap),
     );
-    // 20008 chars / 40008 bytes: a .length mutant sees under-cap and resolves.
     const overBytes = c3MultibyteJson(40008);
     expect(overBytes.length).toBeLessThan(32768);
     const over = c3Island(async () => ({
@@ -789,8 +764,6 @@ describe("model-context C3 review pins", () => {
     expect(failure?.code).toBe("invalid_response");
     expect(textCalled).toBe(false);
     expect(cancelled).toBe(true);
-    // 5 x 8000B: the 5th chunk passes 32768, so at most 5 reads run and the
-    // 6th (done) read never issues.
     expect(reads).toBeLessThanOrEqual(5);
     const signal = b.fetched[0]!.init?.signal as AbortSignal | undefined;
     expect(signal?.aborted).toBe(true);
@@ -832,8 +805,6 @@ describe("model-context C3 review pins", () => {
     const payload = { title: "café — live" };
     const body = JSON.stringify(payload);
     const bytes = new TextEncoder().encode(body);
-    // Split between the two bytes of é (c3 a9): without { stream: true }
-    // each half decodes as U+FFFD and the title corrupts.
     let splitAt = -1;
     for (let i = 0; i + 1 < bytes.length; i++) {
       if (bytes[i] === 0xc3 && bytes[i + 1] === 0xa9) {

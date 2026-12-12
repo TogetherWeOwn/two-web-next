@@ -14,7 +14,6 @@ export function kitMcpFamily() {
   return { flag: env.KIT_ROUTE_MCP, routes };
 }
 
-// The hook owns exact routing, host trust and response decoration.
 export const respondToMcp: RequestHandler = async ({ request, locals }) => {
   const requestId = safeRequestId(locals.requestId);
   try {

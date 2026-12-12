@@ -1,16 +1,3 @@
-// Kit home featured DTO pins: the cached load serves exactly the six
-// VisibleFeatured display fields with the live window evaluated at the load
-// instant — no scheduling bounds leak into the serialized load data.
-//
-// Builder-owned companion to the guest-cache acceptance suite (which this card
-// must not edit): these pins answer the Paperclip Review findings on the
-// cached move with a projection-aware fake. The fake distinguishes the direct
-// six-column visible read from the eight-column published-base read by
-// inspecting the SELECT list before `from "featured_contents"` (both queries
-// mention starts_at — the visible one only in WHERE), returns the unfiltered
-// published base for the base leg, and window-filters only the direct leg.
-// A fake that prefilters the base or truncates it to six columns makes the
-// window pin vacuous: the epoch mutant below would stay green.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -23,6 +10,7 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { listVisibleFeatured } from "../src/featured";
+import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -64,8 +52,6 @@ function setSharedEnv(next: Env): void {
 }
 
 beforeAll(async () => {
-  // Same bundle harness as the guest-cache acceptance suite: the real route
-  // load plus the real shared cache module, only the Worker env stubbed.
   (globalThis as Record<string, unknown>)[ENV_KEY] = {};
   scratch = mkdtempSync(join(tmpdir(), "kit-home-featured-dto-"));
   const outfile = join(scratch, "kit-home-load-bundle.mjs");
@@ -100,10 +86,20 @@ beforeAll(async () => {
           plugin.onLoad({ filter: /.*/, namespace: "kit-home-featured-dto" }, ({ path }) => ({
             contents:
               path === "postgres"
-                ? `export default () => Object.assign(async (sql) =>
-                    sql.join("").includes("web_v1.live_counts")
-                      ? [globalThis[${JSON.stringify(ENV_KEY)}].TEST_COUNTS_ROW] : [],
-                    { end: async () => {} });`
+                ? `export default () => Object.assign(async (sql) => {
+                    const fixture = globalThis[${JSON.stringify(ENV_KEY)}];
+                    const query = sql.join("");
+                    fixture.TEST_BOT_QUERIES?.push(query);
+                    if (query.includes("web_v1.live_counts")) {
+                      if (fixture.TEST_LIVE_ERROR) throw new Error("live view unavailable");
+                      return fixture.TEST_COUNTS_ROW ? [fixture.TEST_COUNTS_ROW] : [];
+                    }
+                    if (query.includes("web_v1.rank_counts")) {
+                      if (fixture.TEST_RANKS_ERROR) throw new Error("rank view unavailable");
+                      return fixture.TEST_RANK_ROWS ?? [];
+                    }
+                    throw new Error("unexpected bot query");
+                  }, { end: async () => {} });`
                 : `export const env = globalThis[${JSON.stringify(ENV_KEY)}];`,
             loader: "js",
           }));
@@ -142,9 +138,6 @@ const baseEnv: Env = {
 
 const DISPLAY_KEYS = ["body", "id", "imageAlt", "imageUrl", "title", "url"];
 
-// Positional projection: id, title, body, url, imageUrl, imageAlt, startsAt,
-// endsAt. Bounds are ISO instants (or null); ISO strings compare
-// lexicographically, like the acceptance fake.
 function featuredRow(id: number, title: string, startsAt: string | null, endsAt: string | null) {
   return [id, title, `Featured body ${id}`, null, null, null, startsAt, endsAt];
 }
@@ -163,8 +156,6 @@ function fixture(featuredRows: unknown[][], options: { failMemberRsvps?: boolean
   };
   const db = drizzle(async (sql: string) => {
     if (sql.includes('from "featured_contents"')) {
-      // SELECT-list inspection: the published-base read selects starts_at /
-      // ends_at, the direct visible read only filters on them in WHERE.
       const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const isBaseRead = selectList.includes('"starts_at"');
       if (isBaseRead) return { rows: featuredRows };
@@ -236,6 +227,91 @@ const memberLocals = {
   },
 } satisfies KitHomeLoadArgs["locals"];
 
+describe("Kit home shares one settled live counts read", () => {
+  let renderPage: RenderPage;
+  let cleanup: () => void;
+
+  beforeAll(async () => {
+    ({ renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/+page.svelte"));
+  }, 60000);
+  afterAll(() => cleanup?.());
+
+  it.each([
+    { state: "fresh", age: 0, legacyCount: 42, stale: false },
+    { state: "hero stale, legacy fresh", age: 300_000, legacyCount: 42, stale: true },
+    { state: "both stale", age: 600_000, legacyCount: null, stale: true },
+    { state: "live view unavailable", age: 0, legacyCount: null, liveError: true },
+    { state: "rank view unavailable", age: 0, legacyCount: 42, stale: false, ranksError: true },
+  ])("renders the same $state result with one live query on cold load", async (scenario) => {
+    vi.setSystemTime(new Date("2026-09-30T12:00:00Z"));
+    const observedAt = new Date(Date.now() - scenario.age).toISOString();
+    const queries: string[] = [];
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const f = fixture([]);
+    setSharedEnv(
+      Object.assign(f.env, {
+        BOT_DATABASE_URL: `postgres://fixture.test/${encodeURIComponent(scenario.state)}`,
+        TEST_BOT_QUERIES: queries,
+        TEST_COUNTS_ROW: {
+          human_member_count: "42",
+          online_count: "0",
+          counts_updated_at: observedAt,
+        },
+        TEST_RANK_ROWS: [{ rank_key: "prospect", rank_label: "Fixture Rank", member_count: "24" }],
+        TEST_LIVE_ERROR: scenario.liveError,
+        TEST_RANKS_ERROR: scenario.ranksError,
+      }),
+    );
+    const args = loadArgs();
+    const requestId = "0123456789abcdef-CDG";
+    args.request.headers.set("cf-ray", requestId);
+    const data = await load(args);
+    const counts = {
+      memberCount: scenario.legacyCount,
+      onlineCount: scenario.legacyCount === null ? null : 0,
+      ranks: scenario.ranksError
+        ? []
+        : [{ key: "prospect", label: "Fixture Rank", memberCount: 24 }],
+    };
+    const countsSnapshot = scenario.liveError
+      ? null
+      : { memberCount: 42, onlineCount: 0, observedAt, stale: scenario.stale };
+    expect(data.counts).toEqual(counts);
+    expect(data.countsSnapshot).toEqual(countsSnapshot);
+    const html = renderPage(data);
+    expect(html).toBe(renderPage({ ...data, counts, countsSnapshot }));
+    if (countsSnapshot) {
+      expect(html).toContain('data-testid="member-count"');
+      expect(html).toContain("0</strong> online");
+    } else {
+      expect(html).not.toContain('data-testid="member-count"');
+    }
+    if (scenario.stale) {
+      expect(html).toContain("Last seen");
+      expect(html).toContain(`datetime="${observedAt}"`);
+    } else {
+      expect(html).not.toContain("Last seen");
+    }
+    expect(html).toContain(scenario.ranksError ? "Legend" : "Fixture Rank");
+    expect(queries.filter((query) => query.includes("web_v1.live_counts"))).toHaveLength(1);
+    expect(queries.filter((query) => query.includes("web_v1.rank_counts"))).toHaveLength(1);
+    await load(args);
+    expect(queries).toHaveLength(2);
+    expect(info).toHaveBeenCalledTimes(scenario.liveError ? 0 : 1);
+    if (!scenario.liveError) {
+      expect(JSON.parse(String(info.mock.calls[0]?.[0]))).toEqual({
+        event: "home_live_counts_query",
+        route: "/",
+        request_id: requestId,
+        duration_ms: 0,
+        build_sha: null,
+        release: null,
+      });
+    }
+  });
+});
+
 describe("Kit home featured DTO: cached shape matches the direct reader", () => {
   it("loads observed counts for both viewers and keeps host names and RSVPs member-only", async () => {
     const f = fixture([]);
@@ -277,8 +353,6 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
   it("serves exactly the six VisibleFeatured fields, equal to listVisibleFeatured", async () => {
     const day = 86_400_000;
     const now = Date.now();
-    // Non-null bounds on a live row: the projection must strip them, not just
-    // pass nulls through.
     const bounded = featuredRow(
       1,
       "Bounded slot",
@@ -290,7 +364,6 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     f.use();
 
     const data = await load(loadArgs());
-    // No bot source is configured: never claim an observed snapshot.
     expect(data.countsSnapshot).toBeNull();
     expect(data.memberRsvps).toEqual([]);
     expect(data.featured.map((row) => row.title)).toEqual(["Bounded slot", "Always visible"]);
@@ -301,7 +374,6 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     // with csr=false: bounds must not survive serialization.
     expect(JSON.stringify(data.featured)).not.toContain("startsAt");
     expect(JSON.stringify(data.featured)).not.toContain("endsAt");
-    // Exact equality with the direct reader on the same database.
     const direct = await listVisibleFeatured(f.db);
     expect(data.featured).toEqual(direct);
   });
@@ -316,8 +388,6 @@ describe("Kit home featured DTO: cached shape matches the direct reader", () => 
     f.use();
 
     const data = await load(loadArgs());
-    // Kills the new Date(0) mutant: at epoch the expired row (endsAt in 2026+)
-    // would still be live and surface here.
     expect(data.featured.map((row) => row.title)).toEqual(["Always visible"]);
     const direct = await listVisibleFeatured(f.db);
     expect(data.featured.map((row) => row.title)).toEqual(

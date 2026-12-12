@@ -251,11 +251,10 @@ Read from: [web/package.json](../web/package.json),
   [fixtures](../e2e/fixtures.ts) block non-localhost traffic and the
   [stub worker](../e2e/worker.ts) fakes Discord OAuth; staging-guarded
   journeys run separately.
-- [ci/](../ci/) holds the offline PR and deploy gates run by `npm run check`
-  (for example the config-docs drift check in
-  [ci/check-config-docs.mjs](../ci/check-config-docs.mjs), bundle budgets,
-  accessibility, cutover and shadow selftests). It has no README; the command
-  list lives in `package.json` scripts. Status: active.
+- [ci/](../ci/) holds build and deploy helpers and checks, for example the
+  config-docs drift check in [ci/check-config-docs.mjs](../ci/check-config-docs.mjs).
+  CI runs only what the Makefile and workflows call; the rest run through
+  `package.json` scripts. Status: active.
 - [bin/](../bin/) holds staging-only post-deploy probes such as the
   public-routes smoke ([bin/smoke.mjs](../bin/smoke.mjs)) and the QA session
   JSON smoke ([bin/json-smoke.mjs](../bin/json-smoke.mjs)). Status: active;
@@ -286,6 +285,7 @@ exactly once.
 | --- | --- |
 | `src/access-log.ts` | observability |
 | `src/about-content.ts` | content |
+| `src/about-edge-policy.ts` | content |
 | `src/ai-friendly/` | content |
 | `src/admin/` | admin |
 | `src/admin-wayback.ts` | admin |
@@ -299,9 +299,11 @@ exactly once.
 | `src/body-limit.ts` | http-guard |
 | `src/bot/` | bot |
 | `src/config-warn.ts` | observability |
+| `src/content-edge.ts` | content |
 | `src/counts.ts` | content |
 | `src/crossplay.ts` | content |
 | `src/css-dictionary.ts` | content |
+| `src/deals-edge-policy.ts` | content |
 | `src/csp-report-body.ts` | http-guard |
 | `src/csp-report-uri.ts` | http-guard |
 | `src/csp-reports.ts` | http-guard |
@@ -325,6 +327,7 @@ exactly once.
 | `src/featured.ts` | content |
 | `src/fixture-origin.ts` | http-guard |
 | `src/freeze-banner.ts` | http-guard |
+| `src/game-picker.ts` | content |
 | `src/games/` | jobs |
 | `src/render-clock-build.d.ts` | content |
 | `src/render-clock.ts` | content |
@@ -334,6 +337,7 @@ exactly once.
 | `src/hotzones/` | events |
 | `src/html-outcome.ts` | entry |
 | `src/html-stream.ts` | http-guard |
+| `src/http-date.ts` | http-guard |
 | `src/http/` | observability |
 | `src/image-policy.ts` | content |
 | `src/index.tsx` | entry |
@@ -382,6 +386,10 @@ exactly once.
 | `src/pages.tsx` | content |
 | `src/pinned-assets.ts` | content |
 | `src/privacy-content.ts` | content |
+| `src/privacy-edge-cache.ts` | http-guard |
+| `src/privacy-edge-entrypoint.ts` | entry |
+| `src/privacy-edge-render.ts` | entry |
+| `src/privacy-edge-request.ts` | http-guard |
 | `src/privacy-history.ts` | content |
 | `src/privacy.ts` | content |
 | `src/probes/` | observability |
@@ -414,8 +422,11 @@ exactly once.
 | `src/sessions.ts` | auth |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
+| `src/status-worker/` | observability |
 | `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
+| `src/timezone-planner-edge.ts` | content |
+| `src/timezone-planner-entrypoint.ts` | content |
 | `src/timezone-planner-view.tsx` | content |
 | `src/timezone-planner.ts` | content |
 | `src/trust-hosts.ts` | http-guard |

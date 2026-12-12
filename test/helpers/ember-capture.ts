@@ -1,4 +1,3 @@
-// Local capture prerequisite, not an e2e runner or a deployed authentication seam.
 import assert from "node:assert/strict";
 import postgres from "postgres";
 import { serializeSigned } from "hono/utils/cookie";
@@ -47,9 +46,7 @@ export function requireCaptureTarget(
     app.pathname !== "/"
   )
     throw new Error("Capture requires an http loopback APP_URL");
-  // Reuse without widening either the local fixture validator or the legacy e2e guard.
   const url = testDatabaseUrl(input.databaseUrl ?? "", runner);
-  // A killed process cannot drop its schema; the caller must own the whole DB/container.
   if (url.hostname === "agent-testdb" && !/^\/two_web_next_tog[0-9]+$/.test(url.pathname))
     throw new Error("Capture requires a fresh run-owned disposable test database");
   return url;
@@ -73,7 +70,6 @@ export async function mintCaptureSession(
     avatar: null,
     expiresAt: new Date(now + SESSION_TTL_SECONDS * 1000),
   });
-  // Private in-memory handoff only. Never put this value in a manifest or report.
   return (
     await serializeSigned(SESSION_COOKIE, token, secret, {
       path: "/",
@@ -90,7 +86,7 @@ export async function createEmberCapture(input: {
   databaseUrl: string;
   appUrl: string;
 }) {
-  const url = requireCaptureTarget(input); // Before any pool, migration or connection.
+  const url = requireCaptureTarget(input);
   const fixture = await createMemberDataFixture(url.href);
   // Keep session-driver serializers separate from Drizzle's timestamp serializers.
   const sessionClient = postgres(url.href, {
@@ -164,7 +160,6 @@ export async function createEmberCapture(input: {
   };
   const resetAndSeed = async () => {
     ensureOpen();
-    // This fixture owns its schema. Never truncate, migrate or write caller/public/bot tables.
     await fixture.client`delete from web_session_grace`;
     await fixture.client`delete from web_sessions`;
     await fixture.client`delete from featured_contents`;
@@ -173,7 +168,7 @@ export async function createEmberCapture(input: {
     await fixture.client.begin(async (tx) => {
       for (const [table, rows] of Object.entries(captureTables())) {
         const columns = Object.keys(rows[0]!);
-        const quoted = (s: string) => `"${s}"`; // Only the closed, source-owned table/column registry.
+        const quoted = (s: string) => `"${s}"`;
         const statement = `insert into ${quoted(table)} (${columns.map(quoted).join(", ")}) values (${columns.map((_, i) => `$${i + 1}`).join(", ")})`;
         for (const row of rows) {
           const values = columns.map((key) => {
@@ -182,7 +177,6 @@ export async function createEmberCapture(input: {
           });
           await tx.unsafe(statement, values);
         }
-        // Explicit stable IDs must not collide with a later local insert.
         if (typeof rows[0]!.id === "number")
           await tx`select setval(pg_get_serial_sequence(${table}, 'id'), ${Math.max(...rows.map((r) => Number(r.id)))}, true)`;
       }

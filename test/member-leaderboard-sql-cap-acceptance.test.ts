@@ -1,37 +1,4 @@
 // route-inventory: GET /leaderboards/members
-// Acceptance (test files only): the overall member board is aggregated in
-// SQL with a cap, instead of materialising one row per counted `going` RSVP
-// and folding counts in application code.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass. This file is
-// acceptance-owned: the Builder never edits it and returns it to the Test
-// Author if a test looks wrong.
-//
-// Locked contract:
-// - The overall board is capped at the top 100 members (ranks 1..100).
-//   `boardRows(ranked, "overall", viewer)` returns at most 100 rows, and
-//   `loadMemberRanking(db, window, game)` — still callable with exactly
-//   these three arguments — returns at most 100 rows for the board it feeds.
-// - The ranking read is bounded in SQL: one observed statement aggregates
-//   with GROUP BY + COUNT and carries a LIMIT, so thousands of `going` rows
-//   never become thousands of result rows. Ordering stays
-//   `count DESC, userId ASC`, including the tie-break at the cap boundary:
-//   of two members tied on count at ranks 100/101, the lower user id keeps
-//   the last capped slot.
-// - Counting is unchanged: only `going` RSVPs for published or past events inside
-//   the season window count; the `?activity=` game filter still applies;
-//   opted-out members and non-members never appear and never consume a
-//   capped slot.
-// - The relative scope is unchanged even beyond the cap: a viewer ranked
-//   below #100 still gets their own ±5 window from the route, so capping
-//   the overall read must not silently shrink the relative board.
-//
-// How this fails before the Builder lands: the overall read returns every
-// ranked member (130+ rows here) with no GROUP BY / COUNT / LIMIT statement,
-// `boardRows` returns the whole ranking for `overall`, and the route HTML
-// lists members past rank 100. Counting, filtering and relative-window
-// controls pass today and must keep passing.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -103,9 +70,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let store: ReturnType<typeof createMemorySessionStore>;
     let live: Env;
 
-    // 130 ranked members: member i has 130-i counted goings, except member
-    // 100 is bumped to 31 so members 99 and 100 tie exactly at the cap
-    // boundary (ranks 100 and 101). Lower user id = lower index throughout.
     const RANKED = 130;
     const EVENTS = 135;
     const memberId = (i: number) => `100000000000000${String(300 + i)}`;
@@ -155,8 +119,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     beforeAll(async () => {
       fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
       db = fixture.db;
-      // Statement-observing handle over the same pool: only reads issued
-      // through it are captured, never the seeds below.
       countedDb = drizzle(fixture.client, {
         schema: { ...schema, ...adminSchema },
         logger: {
@@ -232,21 +194,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
         )
         .returning({ id: events.id });
 
-      // Thousands of going rows: ~8.5k across the ranked members alone.
       const rows: { eventId: number; userId: string; status: string }[] = [];
       for (let i = 0; i < RANKED; i++) {
         for (let g = 0; g < countedGoings(i); g++) {
           rows.push({ eventId: eventIds[g]!, userId: memberId(i), status: "going" });
         }
       }
-      // Would outrank everyone, but excluded: opt-out and non-member.
       for (let g = 0; g < EVENTS; g++) {
         rows.push({ eventId: eventIds[g]!, userId: OPTOUT_ID, status: "going" });
       }
       for (let g = 0; g < EVENTS - 1; g++) {
         rows.push({ eventId: eventIds[g]!, userId: NONMEMBER_ID, status: "going" });
       }
-      // Counted never: non-going answers and goings on draft events.
       rows.push({ eventId: eventIds[130]!, userId: memberId(0), status: "maybe" });
       rows.push({ eventId: eventIds[131]!, userId: memberId(0), status: "not_going" });
       for (const draft of drafts) {
@@ -286,7 +245,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           prev.count > next.count || (prev.count === next.count && prev.userId < next.userId),
         ).toBe(true);
       }
-      // Members 99 and 100 both have 31 goings: 99 keeps slot 100, 100 is out.
       expect(ranked[OVERALL_CAP - 1]).toEqual({
         userId: memberId(99),
         username: memberName(99),
@@ -300,7 +258,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("keeps exact going-only, published-only, game-filtered counts (control)", async () => {
       const ranked = await loadMemberRanking(db, sept(), null);
       const byId = new Map(ranked.map((r) => [r.userId, r]));
-      // maybe/not_going answers and draft-event goings never inflate #1.
       expect(byId.get(memberId(0))?.count).toBe(130);
       expect(byId.get(memberId(5))?.count).toBe(125);
       expect(byId.has(OPTOUT_ID)).toBe(false);
@@ -323,7 +280,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("still centers the relative route on a viewer ranked below the cap (control)", async () => {
-      // Member 114 is rank 115: window is ranks 110..120 (members 109..119).
       const actor: Actor = {
         userId: memberId(114),
         username: memberName(114),

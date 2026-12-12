@@ -33,16 +33,18 @@ export const games = pgTable(
     releaseDate: date("release_date"),
     summary: text("summary"),
     details: jsonb("details").$type<GameDetails>(),
-    publicSignals: jsonb("public_signals"), // Reserved for chart and stream providers.
+    publicSignals: jsonb("public_signals"),
     steamAppId: bigint("steam_app_id", { mode: "number" }),
     fetchedAt: instant("fetched_at"),
     staleAt: instant("stale_at"),
   },
   (t) => [
+    index("games_published_genres_idx")
+      .using("gin", t.genres)
+      .where(sql`${t.allowlisted} AND ${t.fetchedAt} IS NOT NULL`),
     check("games_igdb_id_positive", sql`${t.igdbId} > 0`),
     check("games_steam_app_id_valid", sql`${t.steamAppId} BETWEEN 1 AND 4294967295`),
     check("games_slug_valid", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
-    // NULL timestamps represent an approved identifier awaiting hydration.
     check(
       "games_cache_state",
       sql`(
@@ -112,7 +114,6 @@ export const gameSteamPlayerSamples = pgTable(
   ],
 );
 
-// Each metric has its own freshness window. Producers publish aggregate values only.
 export const gameMemberStats = pgTable(
   "game_member_stats",
   {
@@ -131,6 +132,11 @@ export const gameMemberStats = pgTable(
     check("game_member_stats_nonnegative", sql`${t.value} >= 0`),
   ],
 );
+
+export const gameSteamChartState = pgTable("game_steam_chart_state", {
+  metric: text("metric").primaryKey(),
+  requestedAt: instant("requested_at").notNull(),
+});
 
 export const gamePageViews = pgTable(
   "game_page_views",
@@ -155,8 +161,6 @@ export const affiliateNetwork = pgEnum("affiliate_network", [
 
 export const affiliateLinkMethods = ["none", "param", "network_template"] as const;
 
-// One row per store. The link method, parameter name, template and product
-// hosts are data, so enabling a program needs no code change.
 export const storeAffiliateConfigs = pgTable(
   "store_affiliate_configs",
   {
@@ -221,7 +225,6 @@ export const gameDeals = pgTable(
   ],
 );
 
-// A store offer's identity includes its currency, so observations are comparable.
 export const gamePriceHistory = pgTable(
   "game_price_history",
   {

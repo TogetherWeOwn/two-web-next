@@ -12,6 +12,7 @@ let {
   shareImage,
   exactTitle,
   theme,
+  scheduleStyles = true,
   homeFont = false,
   leafCss,
 }: {
@@ -26,14 +27,8 @@ let {
     existing page keeps its derived title byte-for-byte. */
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
-  /** The Kit homepage declares the matching face in its component styles. */
+  scheduleStyles?: boolean;
   homeFont?: boolean;
-  /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
-    src/leaf-critical-css.ts), supplied by each leaf's server load through
-    Shell. Load data is the channel on purpose: the bytes reach both the
-    SSR document and a client-side navigation, but never the client bundle,
-    where the 18 kB literal would count against the Kit perf budget on
-    every hydrated page (ci/check-kit-perf.mjs). */
   leafCss?: string;
 } = $props();
 
@@ -42,7 +37,7 @@ const share = $derived(shareTitle ?? fullTitle);
 const imageUrl = $derived(canonical && (shareImage?.url ?? shareImageUrl(canonical)));
 const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
-  theme === "schedule"
+  theme === "schedule" && scheduleStyles
     ? "/schedule-theme.css"
     : theme === "event"
       ? "/event-theme.css"
@@ -84,7 +79,7 @@ const themeStylesheet = $derived(
     <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
     <!-- Kit's generated @theme supplies utilities and foundation aliases;
       styles.css and theme.css supply aliases consumed by shared author rules.
-      theme-tokens.css stays Hono-only outside the inlined leaf block. -->
+      theme-tokens.css is never linked here; Kit home bundles it through home-tokens.css. -->
     <link rel="stylesheet" href="/theme.css" />
   {/if}
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}

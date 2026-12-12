@@ -1,21 +1,6 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /events/:key/duplicate
-// Logged-mount pin for the moderator event-write 404s (src/events/routes-writes.ts):
-// the PATCH NotFoundError catch, the transition and duplicate forged-key
-// pre-checks, and the transition and duplicate NotFoundError catches must all
-// answer { error: "not_found", request_id } where requestLog is mounted.
-// The bare-mount omission ({ error } only) is pinned by
-// test/event-write-route-key-admission.test.ts and the unified acceptance
-// bare-mount controls; this file pins the logged direction those suites
-// cannot see. A bare c.json revert at any of the five sites must fail here.
-//
-// Hermetic: the store writers, the public read-back and the write-back
-// dispatch are test doubles (same shape as
-// test/event-write-route-key-admission.test.ts), the session reader is
-// injected, and ADMIN_DB is a proxy that throws if any SQL runs. Writer
-// doubles have no default implementation: a request that reaches an
-// unmocked writer 500s instead of passing by accident.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -42,8 +27,6 @@ vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
 
 const RAY = "0123456789abcdef-LHR";
 const APP_URL = "https://next.example.test";
-// Well-formed ULID the store does not know: passes eventKeyAllowed, then the
-// writer double throws NotFoundError (unlike "forged", refused pre-store).
 const UNKNOWN_ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 const env: EnvWithAdminDb = {

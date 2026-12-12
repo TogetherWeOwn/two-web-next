@@ -65,6 +65,10 @@ describe("inactive Kit facade compiler", () => {
               path: "data:text/javascript,export function connect(){throw new Error('unexpected connect')}",
               external: true,
             }));
+            plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
+              path: "data:text/javascript,export class WorkerEntrypoint {}",
+              external: true,
+            }));
             plugin.onResolve({ filter: /^\.\/kit-adapter\.js$/ }, () => ({
               path: "adapter",
               namespace: "fixture",
@@ -99,5 +103,7 @@ describe("inactive Kit facade compiler", () => {
     expect(output).toContain("IGDB sync is missing Twitch configuration");
     expect(output).toContain("Deals sync is missing DB configuration");
     expect(output).toMatch(/queue: \w+\.queue, scheduled: \w+\.scheduled/);
+    expect(output).toContain('from "cloudflare:workers"');
+    expect(/export\s*\{[^}]*\bPrivacyEdge[,\s]/.test(output)).toBe(true);
   });
 });

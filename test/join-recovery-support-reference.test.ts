@@ -113,10 +113,6 @@ async function startJoin(e: Env) {
 const callback = (e: Env, query: string, headers: Record<string, string>) =>
   app.request(`/join/callback?${query}`, { headers }, e);
 
-// The visible Support reference, however the page marks it up: the error
-// pages render `Support reference: <code data-testid="...">id</code>`.
-// Accept that shape or any element immediately following the label, but
-// never a bare ID elsewhere on the page.
 function supportReference(html: string): string | null {
   return (
     html.match(/data-testid="[^"]*support-reference[^"]*"[^>]*>([^<]*)</)?.[1]?.trim() ??
@@ -133,8 +129,6 @@ async function expectRecoveryWithReference(
   expect(res.status).toBe(expected.status);
   const html = await res.text();
   expect(html).toContain(expected.title);
-  // Recovery affordances and no-JS readability are unchanged: the title,
-  // retry and invite are in the server-rendered HTML itself.
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
   expect(html).toContain("https://discord.gg/invite");

@@ -28,6 +28,7 @@ import {
 } from "../../src/kit-session";
 import {
   dispatchHookRequest,
+  kitGamePickerFamily,
   kitPublicToolsFamily,
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
@@ -110,8 +111,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       flag: env.KIT_ROUTE_MEMBERS_NOT_FOUND,
       render: async (path) => renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
     },
-    // End Kit's action before it starts another layout or page load. The
-    // dispatcher returns the controller's native HTTP response in its place.
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
       {
@@ -119,6 +118,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         routes: [KIT_IGDB_IMAGE_ROUTE],
       },
       kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
+      kitGamePickerFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES),
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),
@@ -180,10 +180,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       honoOwned = true;
       return honoFetch(request);
     },
-    // Forwards the core's resolve options untouched: content-leaf renders
-    // pass transformPageChunk here (the zero-stylesheet strip), every other
-    // route passes none. The hook carries no route logic of its own — the
-    // core alone decides when the option is set.
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
@@ -224,8 +220,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     fixtureJoin: env.KIT_PARITY_FIXTURE_JOIN === "true",
     fixtureAdminDashboard: env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true",
     fixtureAdminAttendance: env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true",
-    // The member board's anonymous view log, written only after the
-    // member-read boundary released a 200 (no-op for every other route).
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
   }).then((result) =>

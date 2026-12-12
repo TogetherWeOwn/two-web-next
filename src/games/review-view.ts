@@ -1,6 +1,5 @@
 import { MIN_REVIEWS_FOR_SCORE, type ReviewStatus } from "./reviews";
 
-// Copy for the review section on /games/<slug>; the form endpoint redirects with ?review=<outcome>.
 const OUTCOMES: Record<string, string> = {
   saved: "Review saved. It appears here once a moderator approves it.",
   deleted: "Your review is deleted.",

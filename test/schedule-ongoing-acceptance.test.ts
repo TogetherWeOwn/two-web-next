@@ -25,8 +25,6 @@ import {
   visibleText,
 } from "./helpers/event-ongoing-acceptance";
 
-// Breaks caught: exclusive start, inclusive end, start-only/clock-only verdicts,
-// treating RSVP availability as clock state, or leaking draft/cancelled labels.
 const cases = [
   {
     name: "mid-event keeps two occupancy-derived seats",

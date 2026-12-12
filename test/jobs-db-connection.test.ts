@@ -5,7 +5,6 @@ import type { Env, JobsEnv } from "../src/env";
 import { enqueueSyncEvent, handleQueue, handleScheduled } from "../src/jobs/worker";
 import { RECONCILE_CRON } from "../src/jobs/constants";
 
-// Pool-construction test only: none of these sentinel URLs ever connects.
 vi.mock("postgres", () => ({
   default: vi.fn(() =>
     Object.assign(

@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
+import { mdFaq } from "../src/ai-friendly/md";
 import { FAQS, faqPageData } from "../src/faq-content";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
@@ -37,6 +38,7 @@ const env: Env = {
 const SECTION_IDS = FAQS.map((group) => group.sectionId);
 const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => question));
 const QUESTION_COUNT = QUESTIONS.length;
+const TOOL_HREFS = ["/tools/crossplay-checker", "/tools/timezone-planner"];
 
 // svelte lives in the web workspace only; the root workspace never sees its
 // types, so the compiler is typed structurally.
@@ -187,7 +189,28 @@ describe("faq shared content source", () => {
       "faq-profile",
       "faq-privacy",
     ]);
-    expect(QUESTION_COUNT).toBe(18);
+    expect(QUESTION_COUNT).toBe(20);
+  });
+
+  it("links the two public tools from one crawlable FAQ item each", () => {
+    // One shared source feeds every renderer; the tools carry Discord-join
+    // sources, so they must be discoverable from /faq. Only the always-on
+    // public tool routes are linked, never a flag-gated one (/games, /deals).
+    const linked = FAQS.flatMap((group) => group.items).filter(([, , link]) =>
+      TOOL_HREFS.includes(link?.href ?? ""),
+    );
+    expect(linked.map(([question, , link]) => [question, link?.href])).toEqual([
+      ["Can friends on PS5, Xbox and PC play with us?", "/tools/crossplay-checker"],
+      ["What time is an event in my time zone?", "/tools/timezone-planner"],
+    ]);
+    const hrefs = FAQS.flatMap((group) => group.items).flatMap(([, , link]) =>
+      link ? [link.href] : [],
+    );
+    expect(hrefs.filter((href) => href.startsWith("/games") || href.startsWith("/deals"))).toEqual(
+      [],
+    );
+    const answers = FAQS.flatMap((group) => group.items).map(([, answer]) => answer);
+    expect(answers.filter((answer) => /\/(?:games|deals)\b/.test(answer))).toEqual([]);
   });
 
   it("passes the app URL and the shared questions to the Kit page", () => {
@@ -234,6 +257,20 @@ describe("Kit /faq parity with Hono", () => {
     expect(faqListOf(kitHtml)).toBe(faqListOf(honoHtml));
   });
 
+  it("renders each tool link exactly once in Hono, Markdown and Kit", async () => {
+    const kitHtml = renderPage(faqPageData(APP_URL));
+    const { html: honoHtml } = await honoFaq();
+    const markdown = mdFaq(APP_URL);
+    for (const href of TOOL_HREFS) {
+      for (const html of [kitHtml, honoHtml]) {
+        expect(html.split(`<a href="${href}">`)).toHaveLength(2);
+      }
+      expect(markdown.split(`](${href})`)).toHaveLength(2);
+    }
+    expect(markdown).toContain("[Crossplay checker](/tools/crossplay-checker)");
+    expect(markdown).toContain("[Timezone planner](/tools/timezone-planner)");
+  });
+
   it("keeps the semantic and a11y contract", () => {
     const html = renderPage(faqPageData(APP_URL));
     expect(html.match(/<main(?:\s|>)/g)).toHaveLength(1);
@@ -251,7 +288,6 @@ describe("Kit /faq parity with Hono", () => {
     expect(html.match(/<div class="card">/g)).toHaveLength(QUESTION_COUNT);
     expect(html).toContain('data-testid="faq-join"');
     expect(html).toContain('href="/join"');
-    // Community-information nav: exactly the FAQ link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/faq" aria-current="page">FAQ</a>');
     expect(html).not.toContain('href="/about" aria-current');
@@ -300,9 +336,6 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toContain('rel="stylesheet"');
     expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
     expect(html).toContain('<body class="base-theme content-theme">');
-    // The content shell must not lean on the stripped layout stylesheet:
-    // no Tailwind utilities in the served class attributes (the leaf block
-    // owns every styled element). Re-adding one stays green nowhere else.
     expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
   });
 
@@ -313,19 +346,10 @@ describe("Kit /faq parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
-    // Comments describe the no-session/no-database contract in prose, so the
-    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
-    // The load takes only setHeaders: a second destructured property
-    // (cookies, locals, request, parent) would be a session/cookie read even
-    // under a name the token list above does not know.
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // The stamp is the only config-driven behavior besides the canonical:
-    // dropping FAQ_LAST_REVIEWED (or APP_URL) must fail this pin rather than
-    // silently hide the date.
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

@@ -29,7 +29,6 @@ const attachment = z
     voiceSeq: z.number().int().min(0).max(MAX_VOICE_REVISIONS).default(0),
     voiceUntil: z.number().int().nonnegative().optional(),
     voiceLive: z.boolean().optional(),
-    // Only the last public wire value, for comparison across hibernation.
     voicePrevious: z
       .string()
       .regex(/^\{"count":(?:null|[1-9][0-9]{0,5})\}$/)
@@ -38,7 +37,6 @@ const attachment = z
   })
   .transform(({ voiceUntil, voiceLive, ...meta }) => ({
     ...meta,
-    // An older live attachment has no proof deadline. Withdraw at the next alarm.
     voiceUntil: voiceUntil ?? (voiceLive ? 1 : 0),
   }));
 
@@ -55,7 +53,6 @@ function decode(message: string | ArrayBuffer) {
 }
 
 export class LiveSockets {
-  // The entry serializes commands. Its value says whether the command owns the voice baseline.
   readonly #sending = new WeakMap<WebSocket, boolean>();
   readonly #publishing = new WeakSet<WebSocket>();
 
@@ -115,7 +112,6 @@ export class LiveSockets {
     this.#sending.set(socket, sendsVoice);
     try {
       if (!(await this.#authorize(socket, meta))) return false;
-      // A producer event can clear the previous baseline while the row read is pending.
       const current = this.#active(socket);
       if (!current) return false;
       current.topics ??= incoming.topics;
@@ -133,7 +129,6 @@ export class LiveSockets {
       }
       if (handledVoice || !sendsVoice) return handledVoice;
 
-      // An explicit resync requires independent proof even while the hub is warm.
       const refreshed = await refreshVoice();
       if (!(await this.#authorize(socket, current))) return false;
       const latest = this.#active(socket);
@@ -153,7 +148,6 @@ export class LiveSockets {
     const row = await readTimedSocketSession(meta.ref, this.readSession);
     if (!row) return this.#close(socket, 1008);
     if (row.validUntil >= meta.until) return true;
-    // Shorten the hibernating lease without overwriting a concurrent update.
     return this.ctx.blockConcurrencyWhile(async () => {
       const current = this.#active(socket);
       if (!current) return false;
@@ -183,7 +177,7 @@ export class LiveSockets {
   }
 
   #voice(socket: WebSocket, meta: SocketMeta, snapshot: boolean): boolean {
-    const projection = this.projectVoice(); // Read current proof after any auth await.
+    const projection = this.projectVoice();
     if (projection === null) return false;
     const { value, until } = projection;
     const now = Date.now();
@@ -200,7 +194,6 @@ export class LiveSockets {
       this.#close(socket, 1012);
       return true;
     }
-    // An expired baseline needs a higher revision after withdrawal.
     if (!live && meta.voiceUntil) this.#unavailable(socket, "voice");
     const type = snapshot ? "snapshot" : "patch";
     if (changed) meta.voiceSeq++;
@@ -228,7 +221,6 @@ export class LiveSockets {
 
   #withdrawVoice(socket: WebSocket, meta: SocketMeta): void {
     try {
-      // Close session-bearing sockets without a frame when no live row was read.
       if (meta.ref !== null || meta.until <= Date.now()) this.#close(socket, 1012);
       else this.#clearVoice(socket, meta);
     } catch {

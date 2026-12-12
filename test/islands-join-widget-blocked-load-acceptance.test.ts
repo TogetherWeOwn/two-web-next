@@ -241,7 +241,6 @@ function page() {
   function deepNodes(el: El): El[] {
     return [el, ...el.children.flatMap(deepNodes)];
   }
-  /** Visible guidance in the preview slot pointing at the invite fallback. */
   function guidance(): boolean {
     const f = frame();
     const nodes = deepNodes(preview).filter((n) => n !== preview && n !== f && n !== link);
@@ -303,7 +302,6 @@ describe("join-widget acceptance: blocked navigation that fires load", () => {
     const p = page();
     p.click();
     const f = p.frame();
-    // A blocked navigation commits an error page and fires `load`.
     f?.fire("load");
     expect(p.guidance()).toBe(false);
     p.fireTimers();
@@ -350,7 +348,6 @@ describe("join-widget acceptance: blocked navigation that fires load", () => {
     p.click();
     const f = p.frame();
     f?.fire("load");
-    // The visitor has since moved on to the page-level invite link.
     p.invite.focus();
     expect(p.document.activeElement).toBe(p.invite);
     const calls = p.focusCallsDuring(() => p.fireTimers());
@@ -364,9 +361,6 @@ describe("join-widget acceptance: blocked navigation that fires load", () => {
     p.click();
     const f = p.frame();
     f?.fire("load");
-    // The visitor clicked plain page text, so focus rests on the body. Of
-    // the post-load focus states, only body/null reaches the focus branch,
-    // so this is the case that pins the loaded-frame guard in the bundle.
     f?.blur();
     expect(p.document.activeElement).toBe(p.body);
     const calls = p.focusCallsDuring(() => p.fireTimers());

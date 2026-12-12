@@ -46,11 +46,6 @@ const baseEnv: Env = {
 
 type ThrowMode = "begin" | "statement" | null;
 
-// In-memory Sql double speaking the statements the join journey emits.
-// "begin" fails only the throttle transaction, so attempt recording (now its
-// own BEGIN plus SET LOCAL statement_timeout) still works and the failure
-// stays isolated to the throttle check. "statement" fails every
-// web_throttle_hits statement.
 function makeSql(mode: ThrowMode = null) {
   const hits: { bucket: string; at: number }[] = [];
   const attempts: { outcome: string; discordId: string | null }[] = [];
@@ -88,11 +83,6 @@ function makeSql(mode: ThrowMode = null) {
   sql.begin =
     mode === "begin"
       ? async (run: (tx: Sql) => Promise<unknown>) => {
-          // Fail only the throttle transaction: it opens with
-          // SET LOCAL lock_timeout and touches the advisory lock /
-          // web_throttle_hits. The analytics transaction opens with
-          // SET LOCAL statement_timeout and writes join_attempts, which
-          // must stay healthy so the callback journey still records.
           const tx = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
             const head = strings.join("?");
             if (

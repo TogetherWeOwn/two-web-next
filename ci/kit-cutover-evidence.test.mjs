@@ -46,11 +46,7 @@ const hono = "11111111-1111-1111-1111-111111111111";
 const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
-// Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(
-  ({ tag }) => tag === "1054_game-review-decision-retention",
-);
-const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
+const ledgerJournal = inputs.journal;
 
 test("cutover minification keeps names, exports, and legal comments", async () => {
   const source = `
@@ -109,7 +105,6 @@ test("isolated Worker settings and deletion readback uses bounded offline stream
         },
         cancel() {
           cancelled = true;
-          // A stalled cancellation must never delay a verdict.
           return new Promise(() => {});
         },
       },
@@ -486,7 +481,6 @@ test("cutover inventory bounds entries across directories even for tiny files", 
       expected[name] = fileDigest;
     }
   }
-  // Two directories and 510 one-byte files use all 512 entries.
   assert.deepEqual(await inventory(scratch), expected);
 
   const extra = join(scratch, "assets", "extra");
@@ -568,7 +562,6 @@ test("cutover package inventory rejects an external symlink before reading it", 
   await writeFile(outside, bytes);
 
   const read = t.mock.method(fs, "readFile");
-  // Inventory uses the named ESM export, which needs syncing after patch and restore.
   syncBuiltinESMExports();
   try {
     assert.deepEqual(await inventory(packet), { "assets/fixture.txt": sha256(bytes) });
@@ -576,7 +569,6 @@ test("cutover package inventory rejects an external symlink before reading it", 
     assert.equal(read.mock.calls[0].arguments[0], asset);
     read.mock.resetCalls();
 
-    // Keep the bytes identical so a digest comparison cannot distinguish the replacement.
     await rm(asset);
     await symlink(outside, asset);
     await assert.rejects(inventory(packet), {
@@ -734,7 +726,6 @@ syncBuiltinESMExports();
       const receipt = join(directory, "fixture.jsonl");
       const output = join(directory, "github-output");
       const readCount = join(directory, "receipt-bytes-read");
-      // verifyPackage requires the top-level packet inventory to remain exact.
       const artifact = join(directory, "artifact");
       await cp(packet, artifact, { recursive: true });
       await writeFile(receipt, raw);
@@ -841,7 +832,6 @@ test("readReady cancels and refuses an oversized stream without Content-Length",
       },
       cancel() {
         cancelled = true;
-        // An unsettled cleanup must leave the refusal prompt.
         return new Promise(() => {});
       },
     },
@@ -920,7 +910,6 @@ test("isolated qualification refuses changed packet bytes and preserves earlier 
   await writeFile(join(packet, "kit/modules/kit-adapter.js"), "Kit ADAPTER");
 
   const result = spawnSync(process.execPath, ["ci/kit-cutover-staging.mjs", packet, proofPath], {
-    // Pass only the dispatch identity. The subprocess receives no service credentials.
     env: {
       GITHUB_ACTIONS: "true",
       RUNNER_ENVIRONMENT: "github-hosted",
@@ -1184,15 +1173,23 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1054: timestamps });
+  assert.deepEqual(catalog, { 1057: timestamps });
   assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1053: timestamps.slice(0, -1),
+    1056: timestamps.slice(0, -1),
   });
+  const withGenresIndex = inputs.journal.slice(
+    0,
+    inputs.journal.findIndex(({ tag }) => tag === "1056_games-published-genres-index") + 1,
+  );
+  assert.deepEqual(ledgerPrefixes(withGenresIndex, "catalog"), {
+    1056: withGenresIndex.map(({ when }) => when),
+  });
+  assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1054");
+  assert.equal(verifyReady(200, ready, catalog), "1057");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1054/,
+    /1057/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1204,7 +1201,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   }
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1054_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1058_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);
@@ -1531,7 +1528,6 @@ test("isolated cutover repeats readiness and smoke when rollback is still propag
       assert.equal(url, origin);
       assert.equal(expectedVersionId, hono);
       assert.equal(expectedCutoverRenderer, "hono");
-      // Smoke would pass on attempt two even though readiness just regressed.
       const converged = attempt > 1;
       calls.push("smoke");
       onRoute("/up", converged ? 0 : 1);
@@ -1660,7 +1656,6 @@ test("isolated cutover refuses a healthy smoke response from the wrong Worker ve
     (path, response, headers) => {
       if (path === "/join") response.body += joinAction;
       if (path === "/up") {
-        // readReady sends no-cache. The ordinary-traffic smoke makes its own request.
         const ready = headers["cache-control"] === "no-cache";
         const version = ready ? hono : smokeVersion;
         observations.push([ready ? "readiness" : "smoke", version]);
@@ -1807,7 +1802,6 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /must prove/,
   );
 
-  // Keep every transition consistent with the claimed version pair.
   const sameVersion = {
     ...ember,
     kit: ember.hono,
@@ -1880,6 +1874,9 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /review flag differs/,
   );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
+  const edgePin = { ...catalogPin, eventsEdge: true };
+  verifyStagingProof({ ...catalog, eventsEdge: kit }, edgePin);
+  assert.throws(() => verifyStagingProof(catalog, edgePin), /exact events edge proof/);
 });
 
 test("the web and scheduled Workers both receive the game ranks flag", async () => {
@@ -2185,7 +2182,6 @@ test("Ember fixture requires the exact 1033 starting prefix before recording 103
     ["canonical 1033 prefix advances", 0],
   ]) {
     await t.test(name, async (t) => {
-      // Supply the ledger at the transition read, after the 1033 observations.
       const rows = migrations
         .slice(0, prefixes[1033].length + extraRows)
         .map(({ folderMillis, hash }) => ({ created_at: String(folderMillis), hash }));
@@ -2453,7 +2449,6 @@ test("isolated cutover withholds proof when scratch removal fails", async (t) =>
   t.after(() => rm(runnerTemp, { recursive: true, force: true }));
   const blocker = join(runnerTemp, "not-a-directory");
   await writeFile(blocker, "disposable fixture");
-  // A file as the parent forces ENOTDIR even with recursive, forced removal.
   const scratch = join(blocker, "scratch");
   const owner = { end: t.mock.fn(async () => {}) };
   const publishProof = t.mock.fn(() =>

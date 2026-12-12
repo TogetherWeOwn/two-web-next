@@ -3,10 +3,6 @@ import { expect, vi } from "vitest";
 export const DIAGNOSTIC_CHANNELS = ["log", "info", "debug", "warn", "error"] as const;
 export type DiagnosticChannel = (typeof DIAGNOSTIC_CHANNELS)[number];
 
-/**
- * `texts` and `incomplete` are read when the call happens, so a value scrubbed
- * after logging still counts as the leak it was when it was written.
- */
 export type DiagnosticRecord = {
   channel: DiagnosticChannel;
   args: unknown[];
@@ -15,9 +11,7 @@ export type DiagnosticRecord = {
 };
 
 export type DiagnosticScan = {
-  /** Where a marker was found. Labels are paths, never values. */
   hits: string[];
-  /** Where inspection stopped early. Any entry means the stream proves nothing. */
   incomplete: string[];
 };
 
@@ -25,7 +19,6 @@ const MAX_STEPS = 20_000;
 const MAX_DEPTH = 24;
 const WITHHELD = "[marker withheld]";
 
-/** Spy on every console channel a Worker log line can use; calls stay in order and print nothing. */
 export function captureDiagnosticStream(): DiagnosticRecord[] {
   const records: DiagnosticRecord[] = [];
   for (const channel of DIAGNOSTIC_CHANNELS) {
@@ -45,7 +38,6 @@ export function channelCounts(records: DiagnosticRecord[]): Record<DiagnosticCha
 const isObject = (value: unknown): value is object =>
   (typeof value === "object" && value !== null) || typeof value === "function";
 
-/** Only shapes whose every readable value is visible here; anything with hidden state is opaque. */
 function isInspectable(value: object): boolean {
   if (Array.isArray(value)) return true;
   if (value instanceof Error || value instanceof Map || value instanceof Set) return true;
@@ -54,7 +46,6 @@ function isInspectable(value: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
-/** The built-in prototype an inspectable subclass chain must end at. */
 function builtinPrototypeFor(value: object): object | null {
   if (Array.isArray(value)) return Array.prototype;
   if (value instanceof Error) return Error.prototype;
@@ -64,12 +55,6 @@ function builtinPrototypeFor(value: object): object | null {
   return null;
 }
 
-/**
- * Intermediate prototypes between a value and its built-in prototype, in
- * chain order. Both the formatter check and the constructor-name read use
- * this one walk so the two cannot drift apart. Anything unreadable fails
- * closed with "prototype unreadable".
- */
 function intermediatePrototypes(value: object): { chain: object[] } | { unreadable: string } {
   let builtin: object | null;
   try {
@@ -96,22 +81,6 @@ function intermediatePrototypes(value: object): { chain: object[] } | { unreadab
   return { chain };
 }
 
-/**
- * A subclass can print through prototype state that own-state reads miss: a
- * formatter (`%s` calls `toString`, `util.inspect` calls
- * `nodejs.util.inspect.custom`), a data value (`Symbol.toStringTag` prints as
- * `[tag]`, any other plain value prints under `%o`), or the constructor name
- * (Map/Array tag `Name(n)`, Error stack prefix `Name: message`). Walk each
- * intermediate prototype up to the built-in one; any own key there (other than
- * `constructor`) means the printed form is not fully visible here. Returns a
- * reason when opaque, null when the chain is clean.
- * Ruling: Error `name`, `message`, `stack` and `cause` are read explicitly via
- * `Reflect.get` (so a prototype accessor for one of those still reports its hit
- * and is not treated as hidden state); every other prototype own key is opaque.
- * Constructor names are read as text separately in `inspect`, so a marker in
- * the name is a hit. Mark incomplete but keep reading own state, so a covered
- * Error field still reports its hit; either entry alone fails the clean check.
- */
 function prototypeFormatterReason(value: object): string | null {
   const walked = intermediatePrototypes(value);
   if ("unreadable" in walked) return walked.unreadable;
@@ -141,7 +110,6 @@ function prototypeFormatterReason(value: object): string | null {
   return null;
 }
 
-/** Reads every string a call can print, now, and lists each place that cannot be read. */
 function inspect(args: unknown[], prefix: string): Pick<DiagnosticRecord, "texts" | "incomplete"> {
   const texts: DiagnosticRecord["texts"] = [];
   const incomplete = new Set<string>();
@@ -192,10 +160,6 @@ function inspect(args: unknown[], prefix: string): Pick<DiagnosticRecord, "texts
     } catch {
       return stop(path, "prototype unreadable");
     }
-    // Node prints the subclass constructor name (Map/Array `Name(n)` tag, Error
-    // stack prefix `Name: message`) but own-state reads never see it. Read each
-    // intermediate constructor's `name` as text so a marker there is a hit;
-    // anything unreadable or non-string fails closed.
     try {
       const walked = intermediatePrototypes(value);
       if ("unreadable" in walked) {
@@ -310,10 +274,6 @@ function inspect(args: unknown[], prefix: string): Pick<DiagnosticRecord, "texts
   return { texts, incomplete: [...incomplete] };
 }
 
-/**
- * Finds each marker in every string read from the stream, and in the joined text of one call so a
- * marker split across `%s` arguments still counts. Labels never carry a marker.
- */
 export function scanDiagnosticStream(
   records: DiagnosticRecord[],
   markers: readonly string[],
@@ -348,16 +308,10 @@ function requestRouteOf(record: DiagnosticRecord): string | undefined {
   return event === "http.request" && typeof route === "string" ? route : undefined;
 }
 
-/** Routes on JSON console records with the middleware request event and route fields. */
 export function requestRoutes(records: DiagnosticRecord[]): string[] {
   return records.flatMap((record) => requestRouteOf(record) ?? []);
 }
 
-/**
- * Fails unless a request record for `request` is present, each expected record appears exactly
- * once, and every value was inspected to the end with no marker found. Assertions carry counts and
- * labels only, so a failure never prints marker bytes.
- */
 export function expectDiagnosticStreamClean(
   records: DiagnosticRecord[],
   markers: readonly string[],
@@ -375,15 +329,8 @@ export function expectDiagnosticStreamClean(
   expect(scan.hits, "marker found in diagnostic stream (labels only)").toEqual([]);
 }
 
-// Long enough that ordinary metadata never shares a run with a canary; shorter fragments can show.
 const FRAGMENT = 8;
 
-/**
- * Marker-free copy for deep-equal diffs. Object properties are read as descriptors, so accessors
- * are never invoked; arrays and collections are read directly and any throw becomes an
- * "[unreadable]" entry. A string sharing a run of eight characters with a marker is withheld, so a
- * diff cannot rebuild a canary from pieces embedded in other text. Shorter fragments are shown.
- */
 export function withheld(value: unknown, markers: readonly string[]): unknown {
   const active = new Set<object>();
   const hides = (text: string) =>

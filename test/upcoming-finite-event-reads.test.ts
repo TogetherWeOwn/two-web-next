@@ -1,7 +1,3 @@
-// Staging regression (TOG-11612): imported rows can carry PostgreSQL infinity
-// boundaries. Rendering/serializing such a Date throws RangeError, which 500s
-// /events, /events.rss and /events.ics, so both upcoming reads refuse them the
-// same way neighbours/related/suggestions already do. Isolated test DB only.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";

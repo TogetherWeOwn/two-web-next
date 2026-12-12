@@ -49,9 +49,7 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 
 export type PublicMcpDeps = {
   env: Env;
-  /** Null when no database is configured: event tools report unavailable. */
   db: Db | null;
-  /** The HTTP request's validated correlation ID, for error.alert lines. */
   requestId?: string;
 };
 
@@ -72,7 +70,6 @@ function toolJson(value: object) {
   };
 }
 
-/** An event result; a trimmed one adds its notice as a second text block. */
 function eventToolJson(body: string, notice: string | undefined) {
   const result = toolJson(JSON.parse(body) as Record<string, unknown>);
   if (notice !== undefined) result.content.push({ type: "text", text: notice });
@@ -86,8 +83,6 @@ const INTERNAL = PUBLIC_DATA_INTERNAL_MESSAGE;
 
 export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
   const { env, db } = deps;
-  // Per-request server (see src/mcp/routes.ts), so the closure's request ID
-  // is the one on this POST's http.request line: tool failures correlate.
   const internalError = (err: unknown) => {
     alertRequestError(err, { method: "POST", route: "/mcp", requestId: deps.requestId });
     return toolError("internal", INTERNAL);
@@ -113,9 +108,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
     },
     async ({ page, per_page }) => {
       if (!db) return toolError("unavailable", UNAVAILABLE);
-      // A refused socket reads as the unavailable error; programming errors
-      // alert and return the static message (the SDK turns a throw into an
-      // HTTP 200 isError echoing err.message, so never rethrow here).
       let listed;
       try {
         listed = await listPublicApiEvents(db, {
@@ -133,11 +125,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
         listed.page,
         per_page,
       );
-      // The same byte budget as REST, measured on this whole tool result (text
-      // plus structured copy): trim descriptions, never drop rows.
-      // Irreducible metadata refuses with the unavailable tool error inside
-      // the unchanged JSON-RPC result envelope — never a throw (the SDK
-      // echoes err.message) and never an oversized success.
       let fitted;
       try {
         fitted = fitByteBudget(
@@ -167,7 +154,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
       annotations: READ_ONLY,
     },
     async ({ event_key }) => {
-      // Static message: the rejected key is never reflected.
       if (!parsePublicEventId(event_key))
         return toolError("invalid_request", "That event key is not valid.");
       if (!db) return toolError("unavailable", UNAVAILABLE);
@@ -183,7 +169,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
       let trimmedNotice: string;
       try {
         const dto = serializeEvent(row);
-        // The stored key, as REST uses, so both reserve the same notice bytes.
         trimmedNotice = getEventTrimmedNotice(dto.event_key);
         fitted = fitByteBudget([dto], API_PUBLIC_BOUNDS.maxBodyBytes, (t) => t[0], trimmedNotice);
       } catch (err) {
@@ -206,8 +191,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
       annotations: READ_ONLY,
     },
     async () => {
-      // readCounts never throws: missing collectors degrade to nulls, never 0.
-      // Defensive: a throw still alerts with the static message, never err.message.
       try {
         return toolJson(serializeCommunity(await readCounts(env)));
       } catch (err) {
@@ -225,7 +208,6 @@ export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {
       annotations: READ_ONLY,
     },
     async () => {
-      // Database-free like the /join leaf: the handoff is env config only.
       try {
         return toolJson(serializeJoin(env));
       } catch (err) {

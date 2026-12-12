@@ -104,7 +104,6 @@ test("staging acquisition refuses a changed allocation even when the staged SHA 
   const state = fixture();
   const enter = state.adapters.inMutationLane;
   state.adapters.inMutationLane = (callback) => {
-    // A queued deployment takes the lane first and redeploys the same revision.
     state.observed = { ...allocation, allocationId: "12345678-1234-4567-8abc-123456789abd" };
     return enter(callback);
   };

@@ -58,12 +58,10 @@ const env = new Proxy({ APP_URL: "https://next.example.test" } as Env, {
 
 let now = Date.now();
 beforeEach(() => {
-  // Each shape case starts after a full isolate log-budget refill.
   now += 60_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
 });
 
-// Check actual binding reads, not just the 204: the sink catches exceptions.
 afterEach(() => {
   expect(bindingAccess).not.toHaveBeenCalled();
   bindingAccess.mockClear();

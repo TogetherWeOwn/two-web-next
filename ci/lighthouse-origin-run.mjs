@@ -49,12 +49,6 @@ const {
 
 const OUTPUT_DIR = ".lighthouseci";
 const CONFIG = "ci/lighthouse-origin.cjs";
-// One retry: the truncation flake hit twice in one day against surrounding
-// greens, so a single transient needs two bad runs in a row; more attempts
-// would not fit the quality job's timeout (mobile plus desktop collect and
-// standards share it). The single retry covers a short collect OR a marginal
-// `/` LCP breach, whichever hits first — a second consecutive anomaly of
-// either kind stays red.
 const MAX_ATTEMPTS = 2;
 const DIAGNOSIS_TAIL_LINES = 60;
 const ATTEMPT1_TABLE_MD = "watch-summary.attempt1.md";
@@ -73,7 +67,6 @@ async function readServedRevision(origin, fetchImpl, timeoutMs = UP_TIMEOUT_MS) 
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    // A failed or redirected probe is not evidence of the served revision.
     if (response.status !== 200) return "unknown";
     const commit = JSON.parse(await response.text())?.revision?.commit;
     return typeof commit === "string" && FULL_SHA.test(commit) ? commit : "unknown";
@@ -82,9 +75,6 @@ async function readServedRevision(origin, fetchImpl, timeoutMs = UP_TIMEOUT_MS) 
   }
 }
 
-// Two probes bracket the collect; they cannot prove every navigation in between
-// reached the same revision (a rollout can serve both), so equal reads are only
-// "same at both reads", never "unchanged".
 const SAME_REVISION = "same at both reads";
 const CHANGED_REVISION = "changed during collect";
 
@@ -93,9 +83,6 @@ function revisionVerdict(before, after) {
   return before === after ? SAME_REVISION : CHANGED_REVISION;
 }
 
-// One `lhci autorun` attempt. Streams combined output to the parent's stdout
-// (the CI job log) and returns the exit code plus the captured text for the
-// artifact log, so a collect error is visible in both places.
 function runLhci(env) {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -132,9 +119,7 @@ async function clearOriginAttemptEvidence(dir) {
       continue;
     try {
       await rm(join(dir, name), { force: true });
-    } catch {
-      // Already gone between listing and removal: nothing stale remains.
-    }
+    } catch {}
   }
 }
 
@@ -273,10 +258,7 @@ async function archiveMarginalAttempt(
       continue;
     try {
       await copyFile(join(dir, name), join(attemptDir, name));
-    } catch {
-      // Gone between listing and copy, or unreadable: the tables above are
-      // the required evidence; per-run files are best-effort detail.
-    }
+    } catch {}
   }
 }
 
@@ -335,8 +317,6 @@ export async function main(
     log(error.message);
     return 2;
   }
-  // Read-only fixture verification: no discovery, collection, writes or
-  // archives. Unknown or malformed check flags fail here, before any of that.
   if (argv.length > 1) {
     const parsed = parseCheckFixtureArgs(argv.slice(1));
     if (!parsed.ok) {
@@ -359,7 +339,6 @@ export async function main(
   try {
     found = await lib.discoverEventPath(origin, fetchImpl, discoveryOptions);
   } catch (error) {
-    // An origin that does not answer GET /events.rss is itself the finding.
     const failure = `Event discovery failed, origin not healthy: ${error.message}`;
     await writeFile(
       join(dir, "watch-summary.md"),
@@ -375,10 +354,6 @@ export async function main(
       : `Event route skipped: ${found.reason}`,
   );
 
-  // The config is validated here once more, before anything is launched.
-  // Expected LHRs come from the same config lhci runs: every planned URL
-  // measured numberOfRuns times (8 x 3 with a discovered event, 7 x 3 when
-  // the event route is skipped).
   const { collect } = lib.buildConfig({ origin, eventPath }).ci;
   const expected = collect.url.length * collect.numberOfRuns;
   log(
@@ -391,9 +366,6 @@ export async function main(
     LIGHTHOUSE_EVENT_PATH: eventPath ?? "",
   };
   const attempts = [];
-  // The marginal-breach verdict that triggered the retry (if any): attempt 1's
-  // table and per-run LHRs are archived before the retry clears them, and the
-  // final summary gates on attempt 2 while pointing at both.
   let pendingMarginal = null;
   let firstAttemptMarginal = null;
   const servedRevision = [];
@@ -468,9 +440,6 @@ export async function main(
       assertFailed,
       tail: output.split("\n").slice(-DIAGNOSIS_TAIL_LINES).join("\n"),
     });
-    // lhci exits non-zero on an error-level assertion or a crashed run. A
-    // pass also needs every planned run present: exit 0 over partial runs
-    // (medians over thin evidence) retries below instead of passing.
     const unmeasured = rows.some((row) => row.verdict === "fail");
 
     if (
@@ -574,7 +543,6 @@ export async function main(
       log(`Diagnosis written to ${diagnosisPath}; full output in ${collectLog}.`);
       return exitCode === 0 ? 1 : exitCode;
     }
-    // Short evidence with an attempt left: the whole run retries below.
   }
   return 1;
 }
@@ -597,8 +565,6 @@ async function selftest() {
       return { status: 200, text: async () => "<h1>Community game night</h1>" };
     throw new Error(`unexpected fetch ${url}`);
   };
-  // Only a staging-journey fixture is listed: the event route is skipped, so
-  // 7 routes x 3 runs are expected instead of 8 x 3.
   const fetchFixtureOnly = async (url) => {
     if (url === `${ORIGIN}/events.rss`)
       return { status: 200, text: async () => rss([["Staging E2E game night", EVENT]]) };
@@ -622,9 +588,6 @@ async function selftest() {
   });
   const urlsFor = (routes) => routes.flatMap((route) => [0, 1, 2].map(() => `${ORIGIN}${route}`));
 
-  // Retry matrix with stubbed discovery and lhci (hermetic: temp dirs, no
-  // network or browser). The stub mirrors a real collect: one lhr-<n>.json
-  // per run in the lhci dir.
   const runCase = async (script, { fetchImpl = fetchWithEvent } = {}) => {
     const caseDir = mkdtempSync(join(tmpdir(), "lh-origin-"));
     const lhciDir = join(caseDir, ".lighthouseci");
@@ -666,7 +629,6 @@ async function selftest() {
     await main(["https://evil.example/"], { lhci: () => assert.fail("must not run") }),
     2,
   );
-  // Discovery failure is a finding, not a collect: exit 1, no lhci call.
   {
     let calls = 0;
     const code = await main([ORIGIN], {
@@ -683,7 +645,6 @@ async function selftest() {
     assert.equal(code, 1);
     assert.equal(calls, 0);
   }
-  // Green first attempt: 8 routes x 3 runs, no retry, no diagnosis, exit 0.
   {
     const { code, calls, lhciDir } = await runCase([{ exitCode: 0, urls: urlsFor(ROUTES) }]);
     assert.equal(code, 0);
@@ -708,9 +669,6 @@ async function selftest() {
     assert.match(logs.join("\n"), /retrying \(attempt 2\/2\)/);
     assert.equal(loadCollectedLhrs(lhciDir).length, 24);
   }
-  // Exit 0 over thin evidence still retries: one /privacy run missing
-  // leaves every route measured, but medians over partial runs are not a
-  // pass. A full second attempt goes green with no diagnosis.
   {
     const { code, calls, lhciDir, logs } = await runCase([
       { exitCode: 0, urls: urlsFor(ROUTES).slice(0, 23), note: "one run short" },
@@ -747,8 +705,6 @@ async function selftest() {
     assert.equal(calls, 2);
     assert.equal(existsSync(join(lhciDir, "assertion-results.json")), false);
   }
-  // A spawn failure becomes a failed attempt (not a crash): short evidence
-  // retries once, then COLLECT FAILURE keeps the last exit code.
   {
     const { code, calls, lhciDir } = await runCase([
       { reject: "spawn /nope ENOENT" },
@@ -758,8 +714,6 @@ async function selftest() {
     assert.equal(calls, 2);
     assert.match(readFileSync(join(lhciDir, "origin-collect.log"), "utf8"), /failed to start/);
   }
-  // Short twice: COLLECT FAILURE naming the short tail routes, last exit
-  // code preserved, tail recorded.
   {
     const { code, calls, lhciDir } = await runCase([
       { exitCode: 2, urls: [], note: "NO_NAVSTART boom" },
@@ -779,8 +733,6 @@ async function selftest() {
     assert.equal(rows.find((row) => row.path === "/rules").runs, 0);
     assert.match(rows.find((row) => row.path === "/rules").note, /no Lighthouse run completed/);
   }
-  // Full evidence plus the evaluated-assertion marker: real breach, NO
-  // retry, BUDGET BREACH. The decline decision is logged with its reason.
   {
     const { code, calls, lhciDir, logs } = await runCase([
       { exitCode: 1, urls: urlsFor(ROUTES), assertFailed: true },
@@ -796,9 +748,6 @@ async function selftest() {
       /Marginal retry declined \(no error-level assertion to retry\): no retry\./,
     );
   }
-  // Marginal `/` LCP breach retries once and gates on the retry: attempt 1
-  // (2060, band (2000, 2200), everything else pass plus one FCP warn)
-  // archives both tables and the first per-run LHRs; attempt 2 goes green.
   {
     const urls = urlsFor(ROUTES);
     const lcps = urls.map((url, i) => (i < 3 ? [1940, 2060, 2065][i] : 1000));
@@ -839,8 +788,6 @@ async function selftest() {
       /Marginal retry declined/,
       "a retried run keeps its retry line, with no decline line",
     );
-    // Dual evidence: the archived first table, the gating table pointing at
-    // it, and the first attempt's per-run LHRs.
     assert.match(
       readFileSync(join(lhciDir, "watch-summary.attempt1.md"), "utf8"),
       /Attempt 1 \(marginal breach, retried\)/,
@@ -867,8 +814,6 @@ async function selftest() {
     );
     assert.equal(existsSync(join(lhciDir, "origin-collect-diagnosis.md")), false);
   }
-  // Marginal twice: the retry also breaches, so the gate stays red with
-  // BUDGET BREACH naming the retry as systematic, not variance.
   {
     const urls = urlsFor(ROUTES);
     const lcps = urls.map((url, i) => (i < 3 ? 2100 : 1000));
@@ -910,7 +855,6 @@ async function selftest() {
       "a terminal marginal breach is not a decline",
     );
   }
-  // Far over budget: `/` LCP at 2500 is outside the band, NO retry.
   {
     const farFailure = JSON.stringify([
       {
@@ -940,7 +884,6 @@ async function selftest() {
       /Marginal retry declined \(\/ LCP 2500 outside the marginal band \(2000, 2200\)\): no retry\./,
     );
   }
-  // The band edge is exclusive: exactly 2200 (10% over) is not marginal.
   {
     const edgeFailure = JSON.stringify([
       {
@@ -1027,8 +970,6 @@ async function selftest() {
     assert.equal(calls, 2);
     assert.equal(loadCollectedLhrs(lhciDir).length, 24);
   }
-  // Fixture-only discovery skips the event route: 7 x 3 expected, the
-  // event row is reported skipped, and a full 21-LHR run passes.
   {
     const { code, calls, lhciDir } = await runCase(
       [{ exitCode: 0, urls: urlsFor(NO_EVENT_ROUTES) }],
@@ -1043,8 +984,6 @@ async function selftest() {
   console.log("lighthouse-origin-run selftest: ok");
 }
 
-// Gated on being the entry point, so importing main() or the diagnosis
-// builder from another script never runs the selftest as a side effect.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (process.argv.includes("--selftest")) {
     try {

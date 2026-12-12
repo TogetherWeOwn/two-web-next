@@ -69,8 +69,6 @@ const bearerOf = (res: Response) =>
       .slice(SESSION_COOKIE.length + 1),
   ).split(".")[0]!;
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join.test.ts; anything else is a test bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -115,7 +113,6 @@ function fakeSql() {
   return { sql, attempts };
 }
 
-/** Fresh memory session store with instrumented session writes, per test. */
 function isolated() {
   const fake = fakeSql();
   const store = createMemorySessionStore();
@@ -130,7 +127,6 @@ function isolated() {
   return { store, create, replace, fake, env: e };
 }
 
-/** Mint a live member session row and return its bearer cookie jar. */
 async function mintPriorSession(store: SessionStore, userId = "42") {
   const token = newSessionToken();
   const tokenHash = await hashToken(token);
@@ -191,13 +187,10 @@ describe("join signed-in re-entry (TOG-12272)", () => {
     expect(location.origin + location.pathname).toBe("https://discord.com/oauth2/authorize");
     expect(location.searchParams.get("state")).toMatch(/^[0-9a-f-]{36}$/);
 
-    // The start is session-blind: no session minted, replaced or consulted.
     expect(create).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(sessionCookieOf(start)).toBeUndefined();
-    // The guarded next survives onto the journey for the callback to honor.
     expect(start.headers.getSetCookie().join("\n")).toContain("__Host-two_join_next=");
-    // The presented session is untouched and still live.
     expect(await store.get(prior.tokenHash)).not.toBeNull();
   });
 
@@ -216,7 +209,6 @@ describe("join signed-in re-entry (TOG-12272)", () => {
     expect(res.headers.get("location")).toBe("/events");
     expect(sessionCookieOf(res)).toBeDefined();
 
-    // Exactly one session row turns over: no second session is created.
     expect(create).not.toHaveBeenCalled();
     expect(replace).toHaveBeenCalledTimes(1);
     expect(await store.get(prior.tokenHash)).toBeNull();
@@ -249,14 +241,10 @@ describe("join signed-in re-entry (TOG-12272)", () => {
     const { fake, env: e } = isolated();
     const calls = mockDiscord();
 
-    // Two fresh journeys: both states are live and unconsumed.
     const first = await app.request("/join/discord", {}, e);
     const firstState = new URL(first.headers.get("location")!).searchParams.get("state")!;
     const second = await app.request("/join/discord", {}, e);
 
-    // Cross the streams: a live, unconsumed state with the other journey's
-    // cookie. The state/cookie binding (J9) must reject it before the store
-    // opens; without the binding the journey would be consumed and exchanged.
     const res = await app.request(
       `/join/callback?code=abc&state=${firstState}`,
       { headers: { cookie: jarOf(second) } },
@@ -265,7 +253,6 @@ describe("join signed-in re-entry (TOG-12272)", () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("Join link expired");
-    // Nothing downstream ran: no token exchange, no bot call, no attempt row.
     expect(calls).toHaveLength(0);
     expect(fake.attempts).toHaveLength(0);
   });
@@ -294,8 +281,6 @@ describe("join signed-in re-entry (TOG-12272)", () => {
     );
     expect(second.headers.get("location")).toBe("/?n=joined");
 
-    // Two admitted journeys, two replacements, zero creates: sessions never
-    // accumulate across re-joins.
     expect(create).not.toHaveBeenCalled();
     expect(replace).toHaveBeenCalledTimes(2);
     expect(await store.get(prior.tokenHash)).toBeNull();

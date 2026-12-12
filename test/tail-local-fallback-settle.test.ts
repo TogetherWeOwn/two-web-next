@@ -18,9 +18,6 @@ const t0 = Date.parse("2026-10-01T00:00:00Z");
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
 
-// Scheduled runs on a five-minute boundary also probe the synthetic main
-// flows; health fixtures answer those paths healthily so only /up drives
-// the assertions. Returns null for the /up probe itself.
 const healthySynthetic = (target: string): Response | null => {
   const path = new URL(target).pathname;
   if (path === "/up") return null;
@@ -59,8 +56,6 @@ function fakeState() {
 }
 
 describe("local fallback settles an applied-but-unacknowledged DO attempt", () => {
-  // The first /observe applies the DO pending attempt, then its reply is
-  // lost; every later call (including result posts) reaches the real DO.
   function appliedThenLostObserveEnv() {
     const { state } = fakeState();
     const aggregator = new AlertAggregator(state as never);
@@ -113,10 +108,6 @@ describe("local fallback settles an applied-but-unacknowledged DO attempt", () =
     ]);
   });
 
-  // The first three /health calls apply the DO pending marker, then lose
-  // the reply; the local fallback warms its own red window over the same
-  // runs and pages locally on the third. Later calls (including result
-  // posts) reach the real DO.
   function appliedThenLostHealthEnv() {
     const { state } = fakeState();
     const aggregator = new AlertAggregator(state as never);
@@ -168,7 +159,7 @@ describe("local fallback settles an applied-but-unacknowledged DO attempt", () =
     now += 61_000;
     await worker.scheduled(event, aggEnv as never);
     now += 60_000;
-    await worker.scheduled(event, aggEnv as never); // 121 s red: page attempt, POST 500.
+    await worker.scheduled(event, aggEnv as never);
     now += 60_000;
     await worker.scheduled(event, aggEnv as never);
     const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));

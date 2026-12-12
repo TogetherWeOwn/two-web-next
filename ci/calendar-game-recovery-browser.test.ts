@@ -127,8 +127,6 @@ async function open(
   page.on("pageerror", (error) => errors.push(error.message));
   if (javaScriptEnabled) {
     await page.clock.install({ time: NOW });
-    // Install runs before application code; pause ahead of the installation tick
-    // so transport/scheduler latency cannot turn this into a backwards clock jump.
     await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
   }
   await page.goto(GAME_ORIGIN + entry);
@@ -223,8 +221,6 @@ async function open(
     expect(reads.every((read) => read.method === "GET")).toBe(true);
     if (javaScriptEnabled) {
       expect(calendarLoads).toBe(1);
-      // Kit's compatibility renderer uses the legacy controls. Select the
-      // expectation by the rendered structure, not by the route twin's name.
       const { native, styles } = await page.locator(".events-page").evaluate((root) => {
         const views = root.querySelectorAll(".schedule-views, .segments");
         const filters = root.querySelectorAll(".schedule-game-filter");
@@ -252,11 +248,10 @@ async function open(
         // The native view control and game filter declare inline-flex, but
         // Chromium blockifies both as direct children of flex containers.
         views: "flex",
-        border: native ? "1px solid rgba(255, 236, 220, 0.08)" : "1px solid rgb(133, 118, 107)",
+        border: native ? "1px solid rgb(168, 154, 142)" : "1px solid rgb(133, 118, 107)",
         filter: "flex",
         alignment: "center",
       });
-      // The unrelated public island must still fulfil, never abort.
       expect(publicFulfilled).toContain("/islands/copy-link.js");
       expect(publicAborted.filter((p) => p.endsWith(".css") || p.startsWith("/islands/"))).toEqual(
         [],
@@ -406,8 +401,6 @@ for (const twin of GAME_TWINS)
         await h.failed();
         await h.game.selectOption("");
         await h.input.fill("newer draft");
-        // Either revoke recovery on edit or preserve the edited controls on Dismiss.
-        // An obsolete action is not required to remain visible.
         if (await h.dismiss.isVisible()) await h.dismiss.click();
         expect(await h.input.inputValue()).toBe("newer draft");
         expect(await h.game.inputValue()).toBe("");

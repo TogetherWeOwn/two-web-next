@@ -2,6 +2,7 @@
 import Shell from "#lib/Shell.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
+import "./hotzones.css";
 
 let { data }: PageProps = $props();
 // Only escaped JSX produced by renderHotzoneGrid/renderPeriodPicker in the
@@ -19,7 +20,6 @@ const {
   periodPickerHtml,
 } = $derived(data);
 const destination = $derived(season === "all" ? "/hotzones" : `/hotzones?season=${season}`);
-// Every signal link keeps the selected season; absent/all stays canonical.
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 
@@ -31,7 +31,7 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   description="When the community is most active, by hour and weekday."
   theme="schedule"
   activeNav="events"
-  mainClass="events-page"
+  mainClass="events-page kit-hotzones"
   loginReturnTo={destination}
 >
   {#snippet accountChrome()}
@@ -43,8 +43,9 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   <p>Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
   {#if retentionNote}<p>{retentionNote}</p>{/if}
   {@html periodPickerHtml}
-  <nav aria-label="Hot zones">
+  <nav class="hotzone-signals" aria-label="Hot zones">
     <ul>
+      <li><a href={destination} aria-current="page">All hot zones</a></li>
       <li><a href="/hotzones/joins{qs}">Joins heatmap</a></li>
       <li><a href="/hotzones/voice{qs}">Voice heatmap</a></li>
       <li><a href="/hotzones/games{qs}">Games heatmap</a></li>

@@ -46,7 +46,6 @@ import {
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const BOT_ORIGIN = "https://bot.example.test";
-// 36 chars: satisfies the 32-char floor the build enforces.
 const CONTROL_TOKEN = "test-ops-control-token-32-chars-min!";
 const WRONG_TOKEN = "wrong-ops-control-token-32-chars-ok!!";
 
@@ -73,7 +72,6 @@ const baseEnv: Env = {
   BOT_ENDPOINT_URL: BOT_ORIGIN,
 };
 
-/** Env with the control token configured (cast: the build adds the field). */
 function envWithToken(token: string): Env {
   return { ...baseEnv, OPS_CONTROL_TOKEN: token } as Env;
 }
@@ -104,7 +102,6 @@ async function cookieFor(
 const MOD = { userId: "100000000000000111", username: "mod", moderator: true };
 const MEMBER = { userId: "100000000000000222", username: "pleb", moderator: false };
 
-/** Upstream stub: the bot answers its record shape; anything else is a bug. */
 function stubBot(status = 200) {
   const seen: string[] = [];
   const stub = async (input: unknown) => {
@@ -119,7 +116,6 @@ function stubBot(status = 200) {
   return seen;
 }
 
-/** A refusal carries no record bytes: no value, key, or epoch digits. */
 function expectNoLeak(body: string) {
   expect(body).not.toContain(CANNED_VALUE);
   expect(body).not.toContain(CANNED_KEY);

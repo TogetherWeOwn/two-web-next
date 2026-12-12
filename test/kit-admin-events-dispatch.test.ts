@@ -27,7 +27,6 @@ const MOD_ID = "100000000000000111";
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The override tracks the shipped declaration; only enablement differs. */
 function eventsManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events");
   if (!shipped) throw new Error("shipped GET /admin/events manifest entry missing");
@@ -104,7 +103,6 @@ describe("Kit admin events-list dispatch: privileged boundary releases and routi
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await res.text()).toContain('data-testid="events-table"');
-    // Subject-free events list: classified reads, zero audit rows.
     expect(entries).toEqual([]);
     expect(sink).not.toHaveBeenCalled();
   });

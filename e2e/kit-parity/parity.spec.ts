@@ -1,9 +1,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
   test,
   type APIRequestContext,
   type APIResponse,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import postgres from "postgres";
@@ -74,9 +76,6 @@ const targets = parityTargets();
 const contexts = new Map<string, APIRequestContext>();
 
 test.beforeAll(async ({ playwright }) => {
-  // Hook timeout: the config's 30s covers the setup itself; the shared QA
-  // login's bounded 429 waits get their own budget (qa-login-retry.mjs), one
-  // login — a capped 65s wait dies on the bare hook timeout without this raise.
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
   for (const target of targets) {
     contexts.set(
@@ -89,8 +88,6 @@ test.beforeAll(async ({ playwright }) => {
   }
   const hono = targets.find((target) => target.name === "hono")!;
   await memberCookie(hono);
-  // Seed the ranked count before the first cache-settling read on either
-  // isolate (src/events/anon-cache.ts).
   await memberGoingRsvp();
   // The QA login above populates the Hono jar. Recreate that context so
   // subsequent guest requests stay anonymous; member requests replay the
@@ -117,9 +114,6 @@ test.afterAll(async () => {
   } finally {
     for (const context of contexts.values()) await context.dispose();
   }
-  // The shared member journey spends one QA login. Session-renewal coverage
-  // uses one DB-minted isolated session (no login) so a Kit rotation cannot
-  // stale the shared bearer.
   if (memberCookiePromise !== null) {
     expect(qaLoginCount, "exactly one shared QA login").toBe(1);
   }
@@ -153,8 +147,6 @@ function honoMemberCookie(): Promise<string> {
     const token = process.env.E2E_QA_TOKEN;
     if (!token) throw new Error("Missing ephemeral CI QA token");
     const hono = targets.find((target) => target.name === "hono")!;
-    // The e2e suite's 10 logins share this window: a 429 honors Retry-After
-    // into a fresh window instead of failing the file (parity-qa-login.mjs).
     const response = await postParityQaLogin(
       () =>
         api(hono).post("/auth/qa/qa-member", {
@@ -198,9 +190,6 @@ async function memberCookie(target: ParityTarget): Promise<string> {
   return signCookieForTarget(source, target);
 }
 
-// qa-moderator fixture identity (src/qa.ts QA_IDENTITIES): the isolated
-// renewal session belongs to a different user than the shared qa-member
-// bearer, so neither issuance nor rotation can disturb the shared jar.
 const QA_MODERATOR_DISCORD_ID = "900000000000001397";
 const QA_MODERATOR_USERNAME = "QA Moderator";
 
@@ -287,13 +276,6 @@ async function sessionCount(): Promise<number> {
   });
 }
 
-// The board's one ranked member: the QA viewer answers going to the seeded
-// published event (e2e/seed.mjs, "E2E Community Night", 2099, no game).
-// Earlier journeys withdraw or cancel every going RSVP they create, so
-// a worker inserts and owns this fixture row, without spending the RSVP
-// limiter budget reserved for the journeys. A restarted worker seeds anew.
-// Its 2099 start and missing game also pin the season=2026 and activity=valheim
-// views to their empty state below.
 const SEEDED_EVENT_KEY = "01J00000000000000000000001";
 let memberRsvpId: number | null = null;
 let memberRsvpPromise: Promise<void> | null = null;
@@ -510,8 +492,6 @@ for (const target of targets) {
       const expectedMarker = target.name === "kit" ? expectedKitMarker("/events") : null;
       expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
       expect(response.headers()["cache-control"]).toMatch(/^public, max-age=(?:[1-9]|[1-5]\d|60)$/);
-      // Full and island-fragment representations share the URL and differ by
-      // X-Two-Island, so Vary carries both tokens.
       const eventsVaryTokens = (response.headers()["vary"] ?? "")
         .split(",")
         .map((token) => token.trim().toLowerCase());
@@ -577,9 +557,6 @@ for (const target of targets) {
       expectGuestChrome(body, expectedMarker, "/auth/discord");
       expect(body).not.toContain("Sign out");
       expect(body).not.toContain("<iframe");
-      // Exactly one widget zone across the three isolate states (cold facade,
-      // warm presence + facade link, down fallback); presence only rides the
-      // facade link, which owns the click that builds the frame.
       const hasLoad = body.includes('data-testid="join-widget-load"');
       const hasFallback = body.includes('data-testid="join-widget-fallback"');
       expect(hasLoad !== hasFallback, `${target.name} join shows exactly one widget zone`).toBe(
@@ -587,7 +564,6 @@ for (const target of targets) {
       );
       const hasPresence = body.includes('data-testid="join-widget-presence"');
       if (hasPresence) expect(hasLoad).toBe(true);
-      // No flash cookies are sent on this journey; presence must not be stored.
       expect(response.headers()["cache-control"]).toBe(
         hasPresence ? "no-store" : "public, max-age=3600",
       );
@@ -614,7 +590,6 @@ for (const target of targets) {
       const response = await api(target).get("/auth/recover?next=%2Fprofile%3Fedit%3D1");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      // Only this loopback Worker enables the Kit recovery presentation.
       const expectedMarker = target.name === "kit" ? "kit" : null;
       expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
       const body = await response.text();
@@ -628,7 +603,6 @@ for (const target of targets) {
       expect(body).not.toContain("Sign out");
       expect(body).not.toContain("<script");
       expect(body).not.toContain("<iframe");
-      // Per-visitor journey state: never shared-cacheable.
       expect(response.headers()["cache-control"]).toBe("no-store, private");
       // The Hono controller still owns the one-use journey write. A
       // bare landing visit never arms the pending notice: only a genuine
@@ -662,18 +636,12 @@ for (const target of targets) {
     });
   });
 
-  // Hot-zone heatmaps (GET /hotzones + joins|voice|games only; unknown
-  // segments 404, never a grid). Bodies come from raw API fetches with no
-  // browser JS executed, so these assertions ARE the no-JS proof: the
-  // aggregate grids, signal nav and estimate labels are in the first bytes.
   test.describe(`${target.name}: hot-zone heatmaps keep their aggregate contract`, () => {
     const hotzonePaths = ["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"];
 
     test("index and signals serve aggregate grids with the manifest marker", async ({
       playwright,
     }) => {
-      // Earlier auth journeys rotate cookies into the shared jar. Pin the
-      // public-cache proof to a fresh guest context, not test execution order.
       const guest = await playwright.request.newContext({
         baseURL: target.origin,
         ignoreHTTPSErrors: target.ignoreHTTPSErrors,
@@ -718,8 +686,6 @@ for (const target of targets) {
       } finally {
         await guest.dispose();
       }
-      // Index links all three signals and ships the voice/games estimate
-      // labels; signal pages carry the cross-signal nav.
       const indexBody = await (await api(target).get("/hotzones")).text();
       expect(indexBody).toContain("Hot zones");
       expect(indexBody).toMatch(/across [1-9]\d* scheduled gatherings/);
@@ -732,9 +698,6 @@ for (const target of targets) {
       expect(indexBody).toContain(
         "Season-independent seeded estimates of games activity (estimates until calibration).",
       );
-      // The singular captions pin the real index loaders through rendering
-      // on both targets: a reworded season claim on either loader line (not
-      // just the exact old string) fails here.
       expect(indexBody).toContain("Season-independent seeded estimate of voice activity");
       expect(indexBody).toContain("Season-independent seeded estimate of games activity");
       const joinsBody = await (await api(target).get("/hotzones/joins")).text();
@@ -912,7 +875,6 @@ for (const target of targets) {
         expect(response.status(), `${target.name} ${path}`).toBe(200);
         expect(response.headers()["content-type"]).toContain("text/html");
         expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
-        // Per-viewer rows: never shared-cacheable, on either renderer.
         expect(response.headers()["cache-control"]).toBe("private, no-store");
         const body = await response.text();
         expect(scrubSecrets(body)).toEqual([]);
@@ -970,9 +932,6 @@ for (const target of targets) {
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).not.toContain("userId");
       expect(body).not.toContain("viewerId");
-      // Shape, not just status: the Kit payload is parsed and its rows
-      // must be exactly the viewer's ranked row (rank + name + count +
-      // server-side viewer mark), so a 200 with the data missing fails.
       if (target.name === "kit") {
         expect(memberBoardDataRows(body), "Kit __data.json rows").toEqual([
           { rank: 1, username: "QA Member", count: 1, isViewer: true },
@@ -987,8 +946,6 @@ for (const target of targets) {
         "/leaderboards/members?season=bogus",
         "/leaderboards/members?scope=friends",
         "/leaderboards/members?scope=bogus",
-        // Punctuation is a valid savable game name, so the activity
-        // refusal pin uses an overlong value (101 chars > 100 max).
         `/leaderboards/members?activity=${"a".repeat(101)}`,
       ]) {
         const response = await api(target).get(path, { headers: { cookie } });
@@ -1017,9 +974,6 @@ for (const target of targets) {
       if (target.name === "kit")
         expect(kitFixtureOwnsEventDetail(), "Kit fixture owns the event detail").toBe(true);
       const expectedMarker = target.name === "kit" ? "kit" : null;
-      // Cookie-free by construction: the shared api() context accumulates
-      // session cookies from the earlier QA-login journey, which would render
-      // the member view (no join pitch) instead of the guest contract.
       const guest = await playwright.request.newContext({
         baseURL: target.origin,
         ignoreHTTPSErrors: target.ignoreHTTPSErrors,
@@ -1042,7 +996,6 @@ for (const target of targets) {
         ).toBe(sessionsBefore);
         expect(response.headers()["content-type"]).toContain("text/html");
         expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
-        // Per-viewer page: never shared-cacheable, on either renderer.
         expect(response.headers()["cache-control"]).toBe("private, no-store");
         expect(response.headers()["vary"] ?? "").toMatch(/cookie/i);
         const body = await response.text();
@@ -1077,9 +1030,6 @@ for (const target of targets) {
       if (target.name === "kit")
         expect(kitFixtureOwnsEventDetail(), "Kit fixture owns the event detail").toBe(true);
       const expectedMarker = target.name === "kit" ? "kit" : null;
-      // Put the real fixture row 30 seconds from expiry immediately before the
-      // request. Both detail handlers must rotate the bearer and re-stamp the
-      // full 120-minute sliding window, rather than merely refreshing cookie age.
       const cookie =
         target.name === "kit" ? await isolatedRenewalCookie(target) : await memberCookie(target);
       const prior = await ageSessionNearExpiry(cookie);
@@ -1128,10 +1078,6 @@ for (const target of targets) {
       }
       expect(body).toContain("Sign out");
       expect(body).not.toContain("Welcome, guest");
-      // Both renderers rotate the active bearer and renew its 120-minute
-      // sliding expiry through the shared session store. Only the immediate
-      // predecessor keeps a fixed <10s grace: replaying it authenticates the
-      // member without rotating, minting a sibling, or renewing that window.
       const sessionSets = (await response.headersArray())
         .filter((header) => header.name.toLowerCase() === "set-cookie")
         .map((header) => header.value)
@@ -1160,11 +1106,7 @@ for (const target of targets) {
       );
 
       for (const phase of ["immediate", "expired"] as const) {
-        // A real-worker clock cannot be faked. Wait past grace without
-        // polling; exact-deadline behavior is pinned by the store suites.
         if (phase === "expired") await new Promise((resolve) => setTimeout(resolve, 10_050));
-        // A new jar for EVERY replay: neither the shared jar nor a previous
-        // replay's replacement may silently substitute for this explicit bearer.
         const replay = await playwright.request.newContext({
           baseURL: target.origin,
           ignoreHTTPSErrors: target.ignoreHTTPSErrors,
@@ -1196,9 +1138,6 @@ for (const target of targets) {
     });
 
     test("JSON and ICS stay Hono-owned and the fixture selects Kit for RSVP writes", async () => {
-      // The event JSON names its viewer (waitlist position), so it needs the
-      // member session like every other member read; guests get the 401
-      // refusal on both renderers (src/events/routes-detail.tsx jsonSession).
       const cookie = await memberCookie(target);
       const json = await api(target).get(`/events/${EVENT_KEY}`, { headers: { cookie } });
       expect(json.status(), `${target.name} event JSON`).toBe(200);
@@ -1315,8 +1254,6 @@ for (const target of targets) {
       const context = await browser.newContext({
         baseURL: target.origin,
         ignoreHTTPSErrors: target.ignoreHTTPSErrors,
-        // Match the existing member-board visual journey: preserve the issued
-        // attributes instead of deriving a secure __Host cookie from Kit's HTTP URL.
         storageState: {
           cookies: cookie
             ? (await api(hono).storageState()).cookies
@@ -1425,8 +1362,6 @@ for (const target of targets) {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -1437,8 +1372,6 @@ for (const target of targets) {
         const response = await page.goto("/events/past");
         expect(response?.status()).toBe(200);
         await expect(page.getByTestId("past-events")).toBeVisible();
-        // String form: the e2e tsconfig has no DOM lib (same as the
-        // copy-link and skip-link specs), so no document/window names here.
         const overflow = (await page.evaluate(
           "({ width: document.documentElement.scrollWidth, viewport: window.innerWidth })",
         )) as unknown as { width: number; viewport: number };
@@ -1453,9 +1386,6 @@ for (const target of targets) {
     });
   }
 
-  // Two-width visuals for the join two-column layout (desktop side-by-side,
-  // mobile stacked): no horizontal overflow and no page errors at either
-  // width, on both renderers.
   for (const viewport of PARITY_VIEWPORTS) {
     test(`${target.name}: join ${viewport.name} has no horizontal overflow`, async ({
       browser,
@@ -1467,8 +1397,6 @@ for (const target of targets) {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -1479,8 +1407,6 @@ for (const target of targets) {
         const response = await page.goto("/join");
         expect(response?.status()).toBe(200);
         await expect(page.getByTestId("join-oneclick")).toBeVisible();
-        // String form: the e2e tsconfig has no DOM lib (same as the
-        // copy-link and skip-link specs), so no document/window names here.
         const overflow = (await page.evaluate(
           "({ width: document.documentElement.scrollWidth, viewport: window.innerWidth })",
         )) as unknown as { width: number; viewport: number };
@@ -1549,10 +1475,6 @@ for (const target of targets) {
     }
   }
 
-  // Two-width hot-zone journey: the index shows the grids and the signal nav
-  // works at either width, on both renderers. All four paths hold the page
-  // inside the viewport (no horizontal overflow); at 390px the 7x24 grid's
-  // 42rem floor scrolls inside its labelled region instead of the page.
   for (const viewport of PARITY_VIEWPORTS) {
     test(`${target.name}: hotzones ${viewport.name} shows the grids and follows signal nav`, async ({
       browser,
@@ -1564,8 +1486,6 @@ for (const target of targets) {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -1579,8 +1499,6 @@ for (const target of targets) {
         await expect(page.getByRole("link", { name: "Joins heatmap" })).toBeVisible();
         await expect(page.getByRole("link", { name: "Voice heatmap" })).toBeVisible();
         await expect(page.getByRole("link", { name: "Games heatmap" })).toBeVisible();
-        // String form: the e2e tsconfig has no DOM lib (same as the
-        // copy-link and skip-link specs), so no document/window names here.
         const expectContained = async (path: string, regions: number) => {
           const overflow = (await page.evaluate(
             "({ width: document.documentElement.scrollWidth, viewport: window.innerWidth })",
@@ -1594,10 +1512,6 @@ for (const target of targets) {
             regions,
           );
           if (viewport.name === "mobile") {
-            // Contained, not clipped: every region scrolls the grid's 42rem
-            // floor inside itself, so the page stays put and the cells remain
-            // reachable by panning the region. The e2e tsconfig has no DOM lib,
-            // so type the element metrics structurally inside the callback.
             const scrollable = await scroll.evaluateAll((nodes) =>
               nodes.map((node) => {
                 const element = node as unknown as { scrollWidth: number; clientWidth: number };
@@ -1611,9 +1525,6 @@ for (const target of targets) {
           }
         };
         await expectContained("/hotzones", 3);
-        // Control: the Joins heatmap path stays a live aggregate, never an
-        // estimate. Voice/games must read as estimates even when this live
-        // fixture has data (the raw index pins live gatherings).
         await page.getByRole("link", { name: "Joins heatmap" }).click();
         await expect(page).toHaveURL(/\/hotzones\/joins/);
         await page.waitForLoadState("load");
@@ -1623,9 +1534,6 @@ for (const target of targets) {
         await expect(page.getByText(/Total estimate:/)).toHaveCount(0);
         await expect(page.getByText(/estimates until bot event-store calibration/)).toHaveCount(0);
         await expectContained("/hotzones/joins", 1);
-        // Heatmap navigation from the index: each Voice/Games heatmap link is
-        // visible and navigates to its matching page (the Joins click above
-        // is the preserved control path).
         for (const signal of ["voice", "games"] as const) {
           const heatmap = `${signal.charAt(0).toUpperCase()}${signal.slice(1)} heatmap`;
           await page.goto("/hotzones");
@@ -1636,19 +1544,6 @@ for (const target of targets) {
           await page.waitForLoadState("load");
           await expect(page.getByRole("heading", { name: `${signal} hot zone` })).toBeVisible();
         }
-        // Voice/games rendered acceptance contract
-        // (docs/kit-parity-gates.md): direct loads assert heading, estimate
-        // copy, numeric totals, labelled table, cross-signal nav, layout,
-        // privacy and marker. Pins are fixture-stable (labels, dimensions,
-        // nonnegative totals) — never seeded cells or live counts.
-        // Failure/empty boundaries stay status contracts, not success
-        // screens: malformed season 400 and unknown signal 404 are pinned by
-        // the raw API tests above; the outage 503 mapping is loader scope
-        // (test/kit-hotzones.test.ts signal 503,
-        // test/kit-public-load-alerts-acceptance.test.ts hotzones signal
-        // outage); zero-join rendered state is out (the shared helper's
-        // null-DB branch is unit-test scope,
-        // test/hotzone-season-continuity-acceptance.test.ts null-DB fixture).
         for (const signal of ["voice", "games"] as const) {
           const path = `/hotzones/${signal}`;
           const caption = `Season-independent seeded estimate of ${signal} activity (hours in UTC)`;
@@ -1686,14 +1581,11 @@ for (const target of targets) {
             Number.isInteger(total) && total >= 0,
             `${target.name} ${path} nonnegative total`,
           ).toBe(true);
-          // Estimates, never the live joins copy.
           await expect(page.getByText("Successful joins only")).toHaveCount(0);
           expect(
             await page.content(),
             `${target.name} ${path} no live joins caption`,
           ).not.toContain("Join activity for season");
-          // Cross-signal links: All hot zones plus each signal, with seasonless
-          // canonical hrefs (the default all view carries no query).
           await expect(page.getByRole("link", { name: "All hot zones" })).toBeVisible();
           await expect(page.getByRole("link", { name: "joins", exact: true })).toBeVisible();
           await expect(page.getByRole("link", { name: "voice", exact: true })).toBeVisible();
@@ -1710,10 +1602,6 @@ for (const target of targets) {
           expect(
             await page.getByRole("link", { name: "games", exact: true }).getAttribute("href"),
           ).toBe("/hotzones/games");
-          // Labelled table: one focusable region, caption, weekday rows and
-          // hour columns (src/hotzones/weekday-names.ts labels; the 42rem
-          // floor is unit-pinned in test/hotzones-grid-scroll-region.test.ts
-          // and measured as contained scrolling by expectContained below).
           const region = page.locator("[data-hotzone-scroll]");
           await expect(region, `${target.name} ${viewport.name} ${path} one region`).toHaveCount(1);
           await expect(region).toHaveAttribute("role", "region");
@@ -1891,9 +1779,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
       await sql`insert into rsvps (event_id, user_id, status)
         select id, ${savedUserId}, 'going' from events where event_key = ${key}`;
     });
-    // Facts list (C6): Host then Game, one organizer hook, no member data,
-    // for a guest and for each member state, at both widths. The facts
-    // full page is captured for the review artifact.
     const expectFacts = async (page: Page, who: string, width: number) => {
       const facts = page.getByTestId("kit-event-facts");
       await expect(facts).toHaveCount(1);
@@ -1944,7 +1829,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
         expect(response?.headers()["x-two-renderer"]).toBe("kit");
         await expect(guestPage.getByRole("region", { name: "Lifeline" })).toHaveCount(0);
         await expectFacts(guestPage, "guest", viewport.width);
-        // A full event keeps the guest card's login link but does not surface B4.
         await expect(guestPage.locator('aside[aria-label="Your seat"]')).toHaveCount(0);
         // Guest privacy: no roster, no member links, no sign-out chrome.
         await expect(guestPage.getByTestId("event-attendees")).toHaveCount(0);
@@ -2089,11 +1973,9 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await lastLink.evaluate((link) => link.scrollIntoView({ block: "end" }));
     await expectPrivacyClear();
 
-    // Drive the shipped island in place before exercising the native form.
     await enhanced.addCookies(await context.cookies());
     const enhancedPage = await enhanced.newPage();
     await withSessionDb(async (sql) => {
-      // No users row: this RSVP holds a seat but is not listed in the lineup.
       await sql`insert into rsvps (event_id, user_id, status)
         select id, '900000000000000848', 'going' from events where event_key = ${openKey}`;
     });
@@ -2116,7 +1998,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await expect(spots).toBeVisible();
     await expect(spots).toHaveText("Full");
 
-    // Keep the same Kit mount across a finite → unlimited → finite edit.
     await withSessionDb(async (sql) => {
       await sql`update events set capacity = null where event_key = ${openKey}`;
     });
@@ -2133,14 +2014,12 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await enhancedCard.getByTestId("rsvp-withdraw").click();
     await expect(going).toHaveText("0 of 3 going");
 
-    // Start the failed-first-read journey from a fresh snapshot.
     await withSessionDb(async (sql) => {
       await sql`update events set capacity = 2 where event_key = ${openKey}`;
     });
     await enhancedPage.goto(`/e/${openKey}`);
     await expect(initialSeat).toBeVisible();
     await expect(lineup).toBeHidden();
-    // Fail the first count read only; RSVP and the manual retry hit the real fixture.
     await enhancedPage.route(
       `${target.origin}/events.json?event_key=${openKey}`,
       (route) => route.fulfill({ status: 503 }),
@@ -2174,7 +2053,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await expect(enhancedCard.getByRole("heading", { name: "1 of 2 in" })).toHaveCount(0);
     await expect(enhancedBar).toHaveCount(0);
 
-    // The enhanced navigations rotated the shared fixture session.
     await context.addCookies(await enhanced.cookies());
     for (const compact of [false, true]) {
       await page.setViewportSize(
@@ -2208,7 +2086,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await expect(bar).toContainText("You're in");
     await expect(bar.getByRole("button")).toHaveCount(0);
 
-    // Reload from the real saved row, using the session returned by the native flow.
     await enhanced.addCookies(await context.cookies());
     await enhancedPage.reload();
     await expect(enhancedBar).toContainText("You're in");
@@ -2217,7 +2094,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
     await expect(enhancedCard.getByTestId("rsvp-unknown")).toHaveAttribute("role", "alert");
     await expect(enhancedBar).toHaveCount(0);
 
-    // Verify the active window and omission cases against actual server snapshots.
     await context.addCookies(await enhanced.cookies());
     for (const state of ["live", "ended", "invalid", "cancelled"]) {
       await withSessionDb(async (sql) => {
@@ -2274,10 +2150,6 @@ test("cross-target: normalized archive sections match", async () => {
     expect(response.status()).toBe(200);
     bodies.set(target.name, normalizeOrigin(await response.text(), target.origin));
   }
-  // Framework-tolerant comparison (ci/kit-section-contract.mjs, same
-  // treatment as ci/kit-preview-e2e.mjs): raw section bytes always differ
-  // (hydration markers, boolean attributes, `>` escaping), so compare the
-  // normalized contract after origin normalization, not the bytes.
   const kitSection = bodies
     .get("kit")!
     .match(/<section[^>]*data-testid="past-events"[\s\S]*?<\/section>/)?.[0];
@@ -2359,7 +2231,8 @@ test("Kit calendar styles survive a swap into the old document", async ({ page }
   const selected = page.locator("nav.segments").getByTestId("events-view-calendar");
   await expect(selected).toHaveAttribute("aria-current", "page");
   await expect(selected).toHaveCSS("gap", "8px");
-  await expect(selected).toHaveCSS("background-color", "rgb(46, 36, 32)");
+  await expect(selected).toHaveCSS("background-color", "rgb(255, 156, 54)");
+  await expect(selected).toHaveCSS("color", "rgb(29, 11, 0)");
   await page.getByTestId("events-view-list").click();
   const row = page.getByTestId("event-card").first();
   await expect(row.locator(".schedule-when")).toBeVisible();
@@ -2370,7 +2243,6 @@ test("Kit calendar styles survive a swap into the old document", async ({ page }
 });
 
 test("cross-target: Events schedule behavior matches", async ({ playwright, page }) => {
-  // Compare the island contract independently of the intentional Ember layout.
   const calendarSection = (html: string) =>
     page.evaluate((html) => {
       const section = new DOMParser()
@@ -2379,8 +2251,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
       if (!section) throw new Error("Missing calendar section");
       const nodes = (root: Element, selector: string) => [...root.querySelectorAll(selector)];
       const text = (node: Element) => (node.textContent ?? "").replace(/\s+/g, " ").trim();
-      // The description uses white-space: pre-line: collapse horizontal space,
-      // not line breaks, and read the body rather than the disclosure label.
       const descriptionText = (node: Element) =>
         (node.textContent ?? "")
           .replace(/[ \t]+/g, " ")
@@ -2391,8 +2261,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
       if (zones.some((zone) => zone.parentElement?.closest("[data-cal-zone]"))) {
         throw new Error("Calendar replacement zones must not be nested");
       }
-      // The actions zone is replaceable, but must keep its past-scope input
-      // in the stable GET form even though the default response omits it.
       const searchForm = section.querySelector('form[role="search"]');
       const actions = section.querySelector('[data-cal-zone="actions"]');
       if (!searchForm || zoneOf(searchForm) || actions?.closest("form") !== searchForm) {
@@ -2443,7 +2311,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
       const viewLabel = views?.getAttribute("aria-label");
       const isExposed = (node: Element) => {
         if (node.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
-        // A closed disclosure exposes only its first direct summary.
         for (let parent = node.parentElement; parent; parent = parent.parentElement) {
           if (
             parent.matches("details:not([open])") &&
@@ -2504,8 +2371,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
           node instanceof HTMLInputElement || node instanceof HTMLSelectElement ? node.value : null,
       });
       const rowInfoText = (node: Element) => {
-        // Compare disclosure contents separately from their container. The
-        // summary's explicit line break separates the excerpt from the label.
         if (node.matches("details.schedule-text")) return null;
         if (node.matches("details.schedule-text > summary")) {
           const summary = node.cloneNode(true) as Element;
@@ -2523,7 +2388,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
         status: nodes(section, '[role="status"]').map((node) => [attrs(node), text(node)]),
         headingLinks: headingLinks.map(link),
         viewLabel,
-        // Links can move within the head; preserve targets and selection, not visual order.
         headLinks: nodes(section, '[data-cal-zone="head"] a').map(link).sort(),
         links: nodes(
           section,
@@ -2574,10 +2438,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
     }, html);
   const bodies = new Map<string, string>();
   for (const target of targets) {
-    // A fresh jar prevents authentication by the shared QA-login cookie.
-    // An unsigned, non-session cookie bypasses each worker's independent
-    // anonymous cache: the member-board RSVP write may have made only one
-    // cached going count stale. Compare equally fresh GUEST sections.
     const guest = await playwright.request.newContext({
       baseURL: target.origin,
       ignoreHTTPSErrors: target.ignoreHTTPSErrors,
@@ -2596,8 +2456,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
       await guest.dispose();
     }
   }
-  // Non-vacuous equality: the compared sections carry the seeded row, so
-  // two empty lists cannot pass for parity.
   const hono = await calendarSection(bodies.get("hono")!);
   const kit = await calendarSection(bodies.get("kit")!);
   expect(
@@ -2618,8 +2476,6 @@ test("cross-target: normalized member-board tables match", async () => {
     const table = memberBoardTable(await response.text());
     tables.set(target.name, target.name === "kit" ? normalizeKitViewerRow(table) : table);
   }
-  // Non-vacuous equality: the compared tables carry the ranked row, so
-  // two empty boards cannot pass for parity.
   expect(tables.get("hono"), "Hono table carries the ranked row").toContain(SEEDED_VIEWER_ROW);
   expect(tables.get("kit"), "Kit table matches Hono table after normalization").toBe(
     tables.get("hono"),
@@ -2673,8 +2529,6 @@ test.describe("kit: archive visuals", () => {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -3112,7 +2966,6 @@ test("Kit saved live snapshot expires without changing the RSVP", async ({ brows
     );
     await page.bringToFront();
     const hidden = await live.evaluate((tag, ms) => {
-      // Sample both sides in one browser task so the real timer cannot win the race.
       Date.now = () => ms - 1;
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
       const before = tag.hasAttribute("hidden");
@@ -3206,7 +3059,6 @@ test("Kit guest discovery links use the live detail zone at both widths", async 
       }
     });
     const page = await context.newPage();
-    // Use the compact label's parts and order, not en-GB's “Sept” or US date order.
     const clock = new Intl.DateTimeFormat("en-US", {
       timeZone: zone,
       weekday: "short",
@@ -3423,6 +3275,21 @@ async function sweepArchiveTurns(): Promise<void> {
   }
 }
 
+async function expectArchiveFocus(control: Locator): Promise<void> {
+  await expect(control).toBeFocused();
+  await expect(control).toHaveCSS("outline-style", "solid");
+  await expect(control).toHaveCSS("outline-width", "2px");
+  await expect(control).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+}
+
+async function captureArchiveState(page: Page, state: string): Promise<void> {
+  const name = `kit-review-archive-${state}`;
+  await test.info().attach(name, {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+}
+
 test.describe("archive page turns prove successful paging and history", () => {
   test.beforeAll(async () => {
     await seedArchiveTurns();
@@ -3432,14 +3299,155 @@ test.describe("archive page turns prove successful paging and history", () => {
     await sweepArchiveTurns();
   });
 
+  for (const { name, size } of PARITY_VIEWPORTS) {
+    test(`Kit archive Ember subscription controls on ${name}`, async ({ browser }) => {
+      const context = await browser.newContext({ baseURL: KIT_ORIGIN, viewport: size });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        await context.addInitScript(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async (value: string) => sessionStorage.setItem("copied", value) },
+          });
+        });
+        const page = await context.newPage();
+        const response = await page.goto("/events/past");
+        expect(response?.headers()["x-two-renderer"]).toBe("kit");
+        const help = page.getByTestId("subscription-help");
+        const summary = help.locator("summary");
+        const field = help.getByLabel("Calendar feed URL");
+        const copy = help.getByRole("button", { name: "Copy feed URL" });
+        const status = help.getByRole("status");
+        const audit = () =>
+          new AxeBuilder({ page })
+            .include('[data-testid="subscription-help"]')
+            .include("[data-archive-pager]")
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+            .analyze();
+
+        await expect(field).toBeHidden();
+        await expect(help).toHaveCSS("background-color", "rgb(36, 28, 25)");
+        expect((await audit()).violations).toEqual([]);
+        await page.getByRole("link", { name: "Download calendar (.ics)" }).press("Tab");
+        await expectArchiveFocus(summary);
+        await captureArchiveState(page, `closed-${name}`);
+
+        await page.keyboard.press("Enter");
+        await expect(summary).toHaveCSS("color", "rgb(255, 156, 54)");
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(field);
+        await expect(field).toHaveValue(`${KIT_ORIGIN}/events.ics`);
+        await expect(field).toHaveCSS("background-color", "rgb(21, 16, 15)");
+        await expect(field).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+        expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(size.width);
+        expect((await audit()).violations).toEqual([]);
+        await captureArchiveState(page, `expanded-${name}`);
+
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(copy);
+        await page.keyboard.press("Space");
+        await expect(status).toHaveText("Calendar feed URL copied.");
+        await expect(status).toHaveCSS("background-color", "rgb(46, 36, 32)");
+        await expect(status).toHaveCSS("color", "rgb(246, 241, 234)");
+        expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBe(
+          `${KIT_ORIGIN}/events.ics`,
+        );
+        await status.scrollIntoViewIfNeeded();
+        await expect(status).toBeInViewport();
+        await captureArchiveState(page, `copied-${name}`);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Kit archive Ember pager and feeds work without JavaScript on ${name}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        baseURL: KIT_ORIGIN,
+        viewport: size,
+        javaScriptEnabled: false,
+      });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        const page = await context.newPage();
+        expect((await page.goto("/events/past"))?.headers()["x-two-renderer"]).toBe("kit");
+        const list = page.getByTestId("past-events-list");
+        const pager = page.getByRole("navigation", { name: "Past event pages" });
+        const subscribe = page.getByTestId("events-subscribe");
+        const summary = page.getByTestId("subscription-help").locator("summary");
+        await expect(subscribe).toHaveAttribute(
+          "href",
+          `webcal://${new URL(KIT_ORIGIN).host}/events.ics`,
+        );
+        for (const [label, path, body] of [
+          ["RSS feed", "/events.rss", "<rss"],
+          ["Download calendar (.ics)", "/events.ics", "BEGIN:VCALENDAR"],
+        ] as const) {
+          const link = page.getByRole("link", { name: label });
+          await expect(link).toHaveAttribute("href", `${KIT_ORIGIN}${path}`);
+          const feed = await context.request.get(path, { maxRedirects: 0 });
+          expect(feed.status()).toBe(200);
+          expect(await feed.text()).toContain(body);
+          const nativeRequest = page.waitForRequest(
+            (request) => request.url() === `${KIT_ORIGIN}${path}` && request.isNavigationRequest(),
+          );
+          await link.press("Enter");
+          await nativeRequest;
+          await page.goto("/events/past");
+        }
+        await page.getByRole("link", { name: "upcoming schedule" }).press("Tab");
+        await expectArchiveFocus(subscribe);
+        await summary.press("Enter");
+        await expect(page.getByLabel("Calendar feed URL")).toHaveAttribute("readonly", "");
+        await expect(page.getByTestId("subscription-copy-button")).toBeHidden();
+        await summary.press("Space");
+        await expect(page.getByLabel("Calendar feed URL")).toBeHidden();
+
+        for (const [label, from, to, destination, title] of [
+          ["Older", 1, 2, "/events/past?page=2", archiveTurnTitle(4)],
+          ["Newer", 2, 1, "/events/past", archiveTurnTitle(24)],
+        ] as const) {
+          const link = pager.getByRole("link", { name: label });
+          await expect(pager).toContainText(`Page ${from} of 2`);
+          await expect(link).toHaveAttribute("href", destination);
+          await expect(link).toHaveCSS("background-color", "rgb(36, 28, 25)");
+          await expect(link).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+          await list.getByRole("link").last().press("Tab");
+          await expectArchiveFocus(link);
+          await captureArchiveState(page, `${label.toLowerCase()}-focused-${name}`);
+          const nextDocument = page.waitForResponse(
+            (response) =>
+              response.url() === `${KIT_ORIGIN}${destination}` &&
+              response.request().isNavigationRequest(),
+          );
+          await page.keyboard.press("Enter");
+          const navigation = await nextDocument;
+          expect(navigation.headers()["x-two-renderer"]).toBe("kit");
+          await expect(pager).toContainText(`Page ${to} of 2`);
+          await expect(list).toContainText(title);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
   test("Kit metadata-less archive pagination preserves the restored notice for navigation", async ({
     browser,
   }) => {
     const context = await browser.newContext({ baseURL: KIT_ORIGIN });
     const name = "__Host-two_expired_write";
     try {
-      // Model a client that omits Fetch Metadata, without removing the shipped
-      // island's explicit marker. No request may leave the local Kit fixture.
       await context.route("**/*", (route) => {
         if (new URL(route.request().url()).origin !== KIT_ORIGIN)
           return route.abort("blockedbyclient");
@@ -3448,7 +3456,6 @@ test.describe("archive page turns prove successful paging and history", () => {
           if (key.startsWith("sec-fetch-")) delete headers[key];
         return route.continue({ headers });
       });
-      // Read the newly seeded archive rows, not the isolate's earlier guest entry.
       await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
       const page = await context.newPage();
       await page.goto("/events/past");
@@ -3471,8 +3478,6 @@ test.describe("archive page turns prove successful paging and history", () => {
       await page.evaluate("window.__noticeSameDoc = 1");
       const pageTwoUrl = new URL("/events/past?page=2", KIT_ORIGIN).href;
       const marker = { name: "x-two-island", value: "past-events" };
-      // Clone the marked response before the island consumes it, so the assertion
-      // doesn't depend on DevTools retaining the body across the history update.
       const capture = await page.evaluateHandle(
         ({ url, marker }) => {
           const captured: { response: Response | null } = { response: null };
@@ -3545,8 +3550,6 @@ test.describe("archive page turns prove successful paging and history", () => {
     test(`${target.name}: Older, Newer and Back restore the archive pages`, async ({ browser }) => {
       const expectedMarker = target.name === "kit" ? expectedKitMarker("/events/past") : null;
 
-      // Renderer proof on both pages through the enabled entry, bypassing
-      // the shared one-row anonymous entry so the fixture rows are read.
       const pageOneApi = await api(target).get("/events/past", {
         headers: { cookie: ARCHIVE_BYPASS_COOKIE },
       });
@@ -3580,8 +3583,6 @@ test.describe("archive page turns prove successful paging and history", () => {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -3685,12 +3686,6 @@ test.describe("archive page turns prove successful paging and history", () => {
         await expect(page.getByTestId("past-events-list")).toContainText("E2E Past Night");
         await page.goBack();
         await expect(page).toHaveURL(/\/events\/past$/);
-        // goBack restores the URL synchronously, before the island's popstate
-        // read settles; a failed read falls back to a full reload only once
-        // its fetch settles. data-page flips to 1 only at the island swap (or
-        // on the reloaded document) and aria-busy clears when the read
-        // finishes, so read the same-document marker only after both — and
-        // again after the last content assertions below, before pageErrors.
         await expect(page.getByTestId("past-events")).toHaveAttribute("data-page", "1");
         await expect(page.getByTestId("past-events")).not.toHaveAttribute("aria-busy");
         await expectSameDoc();
@@ -3721,11 +3716,6 @@ test.describe("archive page turns prove successful paging and history", () => {
 });
 
 test("Kit worker answers traffic within the liveness bound", async ({ playwright }) => {
-  // Liveness only: true startup (spawn-to-first-200) is enforced by this
-  // project's Kit webServer readiness timeout, which derives from
-  // startup.maxMs in ci/budgets/kit/startup.json — a worker that never becomes
-  // ready fails the run before any journey executes. This probe records warm
-  // latency in the report without gating on it.
   const started = Date.now();
   const context = await playwright.request.newContext({ baseURL: KIT_ORIGIN });
   try {
@@ -3751,7 +3741,6 @@ test("Kit worker answers traffic within the liveness bound", async ({ playwright
 const MEMBER_BOARD_VIEWS: Array<[name: string, path: string]> = [
   ["default", "/leaderboards/members"],
   ["relative", "/leaderboards/members?scope=relative"],
-  // A completed leap-month window keeps season progress stable across CI dates.
   ["season", "/leaderboards/members?season=2000-02"],
   ["activity", "/leaderboards/members?activity=valheim"],
 ];
@@ -3799,9 +3788,6 @@ test.describe("kit: member-board visuals", () => {
       const context = await browser.newContext({
         baseURL: kit.origin,
         ignoreHTTPSErrors: kit.ignoreHTTPSErrors,
-        // Keep the session in the jar so a later status probe shares one
-        // Cookie header with it. Raw extra headers collide with jar cookies
-        // on the second navigation. Preserve the issued cookie's attributes.
         storageState: {
           cookies: (await api(hono).storageState()).cookies
             .filter((session) => session.name === "__Host-two_session")
@@ -3815,8 +3801,6 @@ test.describe("kit: member-board visuals", () => {
       });
       const pageErrors: string[] = [];
       try {
-        // Only the two parity loopbacks may be reached; anything else fails
-        // the journey instead of leaking a packet.
         await context.route("**/*", (route) => {
           const url = new URL(route.request().url());
           const allowed = url.origin === "https://localhost:8787" || url.origin === KIT_ORIGIN;
@@ -3861,7 +3845,6 @@ test.describe("kit: member-board visuals", () => {
                   hasText: memberBoardEmptyText("overall", allowsEndedMemberBoardCopy(path)),
                 }),
             ).toBeVisible();
-            // Reject any viewer row here, even if its label is malformed.
             await expect(
               page.getByRole("rowheader", { name: "QA Member", exact: false }),
             ).toHaveCount(0);
@@ -3923,15 +3906,12 @@ test("isolated Kit season board shows the named viewer at both widths", async ({
         );
         if ("viewer" in view) {
           const table = page.getByRole("table");
-          const label = twin === "season" ? `${VIEWER} (you)` : VIEWER;
           const viewer = table.getByRole("row").filter({
-            has: page.getByRole("rowheader", { name: label, exact: true }),
+            has: page.getByRole("rowheader", { name: `${VIEWER} (you)`, exact: true }),
           });
           await expect(viewer).toHaveAttribute("aria-current", "true");
           await expect(viewer.getByRole("cell")).toHaveText([...view.viewer]);
-          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(
-            twin === "season" ? 1 : 0,
-          );
+          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(1);
           await viewer.scrollIntoViewIfNeeded();
           await expect(viewer).toBeInViewport({ ratio: 1 });
           if (name === "mobile") {
@@ -3997,7 +3977,6 @@ test("isolated Kit season board headings stick at the visible top edge without J
       const edge = stickySiteHeader ? bounds.y + bounds.height : 0;
       for (const heading of await table.getByRole("columnheader").all()) {
         expect((await heading.boundingBox())!.y).toBeCloseTo(edge, 0);
-        // Body rows cross behind the headings while the table scrolls.
         expect(
           await heading.evaluate((cell) => {
             const rect = cell.getBoundingClientRect();
@@ -4010,8 +3989,6 @@ test("isolated Kit season board headings stick at the visible top edge without J
       await expect(viewer).toBeInViewport({ ratio: 1 });
       await expect(viewer).toHaveAttribute("aria-current", "true");
       await captureHeadings(`kit-review-season-sticky-after-${state}`);
-      // Reproduce the old desktop inset at the same scroll position. The
-      // compact shell already supplied both mobile insets before the fix.
       const oldInset = await page.evaluateHandle(() => {
         const style = document.createElement("style");
         style.textContent = `@media (width > 820px) {
@@ -4162,7 +4139,6 @@ test("Kit cancelled event renders its record and next date without JavaScript", 
           const next = page.getByRole("link", { name: "See the next date" });
           const record = page.getByTestId("event-cancelled-record");
           const cancelledTag = record.locator("span", { hasText: /^Cancelled$/ });
-          // The inline-flex badge is a flex item, so its outer display is blockified.
           await expect(cancelledTag).toHaveCSS("display", "flex");
           await expect(cancelledTag).toHaveCSS("text-transform", "uppercase");
           await expectEventStylesheets(page, 410);
@@ -4409,7 +4385,6 @@ test("Kit event writes preserve RSVP admission, scoped rank and native refusals"
     }
   } finally {
     await withSessionDb(async (sql) => {
-      // The CI service teardown disposes of this test's append-only audit rows.
       await sql`delete from events where event_key in ${sql([key, otherKey])} or created_by = ${moderator.userId}`;
       await sql`delete from web_sessions where token_hash in ${sql(audience.map((who) => who.hash))}`;
       await sql`delete from web_throttle_hits where bucket = ${`rsvp-write:${member.userId}`}`;
@@ -4451,10 +4426,51 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
+    const form = page.getByRole("form", { name: "Find compatible games" });
+    const query = page.getByLabel("Game title");
+    const platforms = page.getByLabel("Platforms playing together");
+    for (const panel of [
+      form,
+      page.locator(".crossplay-results > li").first(),
+      page.getByRole("region", { name: "Find your next squad" }),
+    ]) {
+      await expect(panel).toHaveCSS("background-image", /^linear-gradient\(/);
+      await expect(panel).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
+    for (const field of [query, platforms]) {
+      await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+      await expect(field).toHaveCSS("border-top-style", "solid");
+      await expect(field).toHaveCSS("border-top-width", "1px");
+    }
     await capture("catalog");
 
-    await page.getByLabel("Game title").fill("galactic");
-    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await query.focus();
+    await page.keyboard.press("Tab");
+    await expect(platforms).toBeFocused();
+    await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("keyboard-focus");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(form).toHaveCSS("background-image", "none");
+    await expect(form).toHaveCSS("border-top-style", "solid");
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.forcedColorAdjust = "none";
+      sample.style.color = "Highlight";
+      document.body.appendChild(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expect(platforms).toHaveCSS("outline-color", highlight);
+    await expect(platforms).toHaveCSS("outline-style", "solid");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("forced-colors");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    await query.fill("galactic");
+    await platforms.selectOption("xbox-pc");
     await page.getByLabel("Squad size").selectOption("4");
     await page.getByLabel("Play mode").selectOption("coop");
     await page.getByRole("button", { name: "Check crossplay" }).click();
@@ -4493,6 +4509,42 @@ test("native Kit crossplay checker shares and restores a party selection without
   } finally {
     await context.close();
   }
+});
+
+test.describe("Kit game picker", () => {
+  test.use({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
+  test("supports keyboard use and restores shared picks", async ({ page, context }) => {
+    await page.goto("/tools/game-picker");
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Group size")).toBeFocused();
+    await page.getByLabel("Group size").selectOption("3");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Pick a game" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]game=deep-rock-galactic(?:[&#]|$)/);
+    const recipient = await context.newPage();
+    await recipient.goto(page.url());
+    await expect(recipient.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
+    await expect(recipient.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await expect(recipient.getByLabel("Group size")).toHaveValue("3");
+
+    await page.getByRole("link", { name: "Pick another game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Fortnite" })).toBeVisible();
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).check();
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByText("Party platforms · PC + PS5 + Xbox Series X|S")).toBeVisible();
+
+    await page.getByLabel("Group size").selectOption("8");
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "No matching game" })).toBeVisible();
+    await page.getByRole("link", { name: "Change group" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" })).toBeFocused();
+  });
 });
 
 test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
@@ -4547,6 +4599,71 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
       contentType: "image/png",
     });
   }
+});
+
+test("timezone planner keeps controls readable through focus and date validation", async ({
+  page,
+}) => {
+  const response = await page.goto(
+    `${KIT_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=us-west&region=us-mountain&region=us-east`,
+  );
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["x-two-renderer"]).toBe("kit");
+
+  const planner = page.locator(".timezone-planner");
+  const date = planner.locator("#planner-date");
+  const copy = planner.getByRole("button", { name: "Copy full date and time" });
+  const firstRegion = planner.getByRole("combobox", { name: "Player 1", exact: true });
+
+  await expect(planner.locator("[data-overlap]")).toHaveText(
+    "Sat, 8:00 PM CST – Sat, 11:00 PM CST",
+  );
+  await expect(planner.locator(".planner-local-times dd:visible")).toHaveCount(4);
+  await expect(planner.locator(".planner-timestamps code")).toHaveCount(3);
+  await expect(planner.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
+    "href",
+    "/join?source=seo_tool_timezone",
+  );
+  await expect(planner.getByRole("link", { name: "Browse events" })).toHaveAttribute(
+    "href",
+    "/events",
+  );
+  await expect(firstRegion).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+  await expect(copy).toHaveCSS("color", "rgb(246, 241, 234)");
+  const { violations } = await new AxeBuilder({ page })
+    .include(".timezone-planner")
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(violations).toEqual([]);
+
+  await firstRegion.focus();
+  await page.keyboard.press("Tab");
+  const secondRegion = planner.getByRole("combobox", { name: "Player 2", exact: true });
+  await expect(secondRegion).toBeFocused();
+  await expect(secondRegion).toHaveCSS("outline-width", "2px");
+  await expect(secondRegion).toHaveCSS("outline-style", "solid");
+  await expect(secondRegion).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+
+  await date.fill("");
+  await date.press("Enter");
+  await expect(date).toBeFocused();
+  await expect(date).toHaveCSS("border-top-color", "rgb(255, 122, 107)");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const highlight = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "Highlight";
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(date).toHaveCSS("border-top-style", "dashed");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+  await expect(date).toHaveCSS("outline-color", highlight);
 });
 
 test("Hono planner shares four regions and copies Discord timestamps without a network request", async ({

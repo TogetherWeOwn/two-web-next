@@ -85,11 +85,7 @@ let {
   errors?: Record<string, string> | null;
   values?: ProfileFormValues | null;
   statsDraftWarning?: boolean;
-  /** Member's displayed game strings the viewer also plays; entries exactly
-   * equal to a value render the shared marker. Absent (or empty) renders the
-   * plain list: own profile and zero-shared never mark. */
   sharedGames?: string[];
-  /** Trusted root-layout display bit for the restored-write notice. */
   restoredWrite?: boolean;
   ownerSettings?: Snippet;
 } = $props();
@@ -540,7 +536,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
     gap: var(--space-7); padding-bottom: var(--space-7);
     border-bottom: 1px solid var(--color-hair2);
   }
-  /* G1's 120 px portrait on wide screens, 72 px on compact screens. */
   .profile-theme .profile-identity .avatar {
     width: 120px; height: 120px; border-radius: var(--radius-pill); overflow: hidden;
   }
@@ -562,7 +557,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   [data-local-time-compare] { flex-basis: 100%; }
   [data-local-time-compare]:has(> button[hidden]) { display: none; }
   .profile-meta [data-local-time-compare] > :global([role="status"]) { margin-top: var(--space-3); }
-  /* Match the kit's A1 pill treatment without replacing island-owned controls. */
   .profile-theme :is(.profile-meta, .profile-editor) .btn {
     min-height: 44px; padding: 0 var(--space-5); border-radius: var(--radius-pill);
     font-size: var(--text-ui); font-weight: var(--font-weight-semibold);
@@ -571,6 +565,9 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
 
   .profile-theme .profile-editor {
     background: var(--g1); border-color: var(--color-hair2); border-radius: var(--radius-l);
+  }
+  .profile-theme .profile-panel {
+    background-image: var(--ember-panel);
   }
   .profile-theme #edit-heading, .profile-theme #profile-privacy-heading {
     font-weight: var(--font-weight-display); text-transform: none;
@@ -598,21 +595,26 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   .profile-theme .profile-privacy .profile-switch {
     margin: var(--space-2) 0 0; min-height: 44px; align-items: center; justify-content: space-between;
   }
-  /* A12 treatment of the existing checkbox. Keep native keyboard and form semantics. */
   .profile-theme .profile-privacy .profile-switch input {
     appearance: none; display: grid; align-items: center; width: 44px; height: 24px;
-    padding: 2px; background: var(--g3); border: 1px solid var(--color-border);
+    padding: 2px; background: var(--g3); border: 1px solid var(--t3);
     border-radius: var(--radius-pill); color: var(--t1); cursor: pointer;
   }
   .profile-theme .profile-privacy .profile-switch input::before {
     content: ""; width: 18px; height: 18px; border-radius: var(--radius-pill); background: currentColor;
   }
   .profile-theme .profile-privacy .profile-switch input:checked {
-    justify-items: end; background: var(--ember); color: var(--on-accent);
+    justify-items: end; background: var(--ember); border-color: var(--ember); color: var(--on-accent);
   }
   .profile-theme .profile-privacy .profile-switch input[aria-invalid="true"] { border-color: var(--danger); }
+  @media (hover: hover) and (forced-colors: none) {
+    .profile-theme .profile-privacy .profile-switch input:hover { box-shadow: inset 0 0 0 1px currentColor; }
+  }
+  @media (forced-colors: none) {
+    .profile-theme .profile-privacy .profile-switch input:active { box-shadow: inset 0 0 0 2px currentColor; }
+  }
   @media (forced-colors: active) {
-    .profile-theme .profile-privacy .profile-switch input { appearance: auto; }
+    .profile-theme .profile-privacy .profile-switch input { appearance: auto; outline-color: Highlight; }
     .profile-theme .profile-privacy .profile-switch input::before { content: none; }
   }
   @media (max-width: 48rem) {

@@ -120,8 +120,6 @@ describe("Kit content shell preloads no Mona Sans webfont", () => {
     }
   });
 
-  // The inlined constant's display rules and token are pinned in content-leaf-no-webfont.test.ts.
-
   it("ships the content face with font-display: optional over the same file as the main face", () => {
     const faces = [...stripComments(LEAF_CRITICAL_CSS).matchAll(/@font-face\s*\{([^}]*)\}/g)].map(
       (match) => match[1] ?? "",

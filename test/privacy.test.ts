@@ -20,7 +20,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// Any session/store/DB touch throws: if /privacy reads one, this env 500s.
 const noDbEnv = {
   ...env,
   DATABASE_URL: "postgres://agent-testdb:5432/unused",
@@ -43,7 +42,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v12 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v15 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -52,9 +51,14 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 13');
+    expect(html).toContain('data-testid="privacy-version">Version 15');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
+    expect(html).toContain("the sign-in page of our webmail at webmail.two.gg");
+    expect(html).toContain("our network status page");
+    expect(html).toContain("<h2>Discord bot: music</h2>");
+    expect(html).toContain("<strong>Your playlists:</strong>");
+    expect(html).toContain("nothing stays on this list longer than 90 days");
     expect(html).toContain("<strong>Your Discord identity</strong>");
     expect(html).toContain("is operated by TWO Gaming LLC, a Texas limited liability company");
     expect(html).toContain("<code>/cdn-cgi/rum</code>");
@@ -75,8 +79,6 @@ describe("/privacy versioned policy page (N1)", () => {
           ? readFileSync(resolve(root, POLICY_FILE), "utf8")
           : await (await app.request("/privacy", {}, noDbEnv)).text();
       const flat = (text: string) => {
-        // Strip tags without a `<...>` regex replace so the test helper does
-        // not read as an HTML sanitizer (CodeQL incomplete sanitization).
         let out = "";
         let inTag = false;
         for (const ch of text) {
@@ -122,7 +124,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 13");
+    expect(await res.text()).toContain("Version 15");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -132,9 +134,9 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins Version 13 to its content file and retains v1 through v11", () => {
-    expect(POLICY_VERSION).toBe(13);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v13.md");
+  it("pins Version 15 to its content file and retains v1 through v14", () => {
+    expect(POLICY_VERSION).toBe(15);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
@@ -147,16 +149,17 @@ describe("policy versioning contract", () => {
     expect(existsSync(resolve(root, "content/privacy-policy-v9.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v10.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v11.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v12.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v13.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v14.md"))).toBe(true);
   });
 
-  // v1 described the legacy stack (TOG-12553). These facts are false on Next.
   it("drops the legacy-stack claims", () => {
     expect(POLICY_MARKDOWN).not.toContain("guilds.members.read");
     expect(POLICY_MARKDOWN).not.toContain("XSRF");
     expect(POLICY_MARKDOWN).not.toContain("Livewire");
   });
 
-  // A new cookie must be disclosed before it ships: every __Host-two_* name in src.
   it("names every cookie the app sets", () => {
     const names = new Set<string>();
     const walk = (dir: string): void => {

@@ -64,7 +64,6 @@ const TEST_API = new Set(["it", "test", "describe", "suite"]);
 const VI_API = new Set(["vi", "vitest"]);
 const API_GLOBALS = new Set([...TEST_API, ...VI_API]);
 const GLOBAL_OBJECTS = new Set(["global", "globalThis"]);
-// The value of vi.setConfig under any alias.
 const SET_CONFIG = "vi.setConfig";
 const CALL = new Set(["CallExpression", "OptionalCallExpression"]);
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -106,15 +105,12 @@ function visitWithParent(node, callback, parent = null) {
   }
 }
 
-// Type-only wrappers don't change the value: `5000 as const`, `test!`.
 function unwrap(node) {
   while (/^TS(As|Satisfies|NonNull|TypeAssertion|Instantiation)Expression$/.test(node?.type))
     node = node.expression;
   return node;
 }
 
-// The static name of an identifier, a string or number key, or an
-// `obj["key"]` member.
 function keyName(node, computed = false) {
   if (!computed && node?.type === "Identifier") return node.name;
   if (node?.type === "StringLiteral") return node.value;
@@ -124,10 +120,6 @@ function keyName(node, computed = false) {
   return undefined;
 }
 
-// The module specifier expression of a dynamic `import(...)`, or undefined
-// for any other node. Babel 8 emits ImportExpression { source }; Babel 7
-// emitted CallExpression { callee: Import, arguments: [source] }. Accept
-// both so this gate keeps failing closed across the parser major.
 function dynamicImportSource(node) {
   if (node?.type === "ImportExpression") return node.source;
   if (CALL.has(node?.type) && node.callee?.type === "Import") return node.arguments[0];
@@ -144,7 +136,6 @@ function isImportMetaUrl(node) {
   );
 }
 
-// A synthetic `object[key]` read, for destructuring and literal lookups.
 const member = (object, key) => ({
   type: "MemberExpression",
   object,
@@ -152,7 +143,6 @@ const member = (object, key) => ({
   computed: true,
 });
 
-// Every name a declaration pattern binds: `{ it: run }`, `[first]`, defaults.
 function patternNames(pattern) {
   switch (pattern?.type) {
     case "Identifier":
@@ -172,16 +162,11 @@ function patternNames(pattern) {
   }
 }
 
-// Permit the repository's VM wrapper to call createRequire only with a
-// literal-allowlisted Node builtin; all other computed module loads fail closed.
 function isGuardedBuiltinRequire(scope, call) {
   const argument = call.arguments[0];
   if (argument?.type !== "Identifier") return false;
   const parents = new Map();
   visitWithParent(scope.ast, (node, parent) => parents.set(node, parent));
-  // The call must sit directly in the wrapper: stopping at every function
-  // form (not just arrows) keeps a nested `function run(name)` from
-  // attributing its shadowed call to the wrapper.
   let fn = parents.get(call);
   while (
     fn &&
@@ -197,7 +182,6 @@ function isGuardedBuiltinRequire(scope, call) {
   )
     fn = parents.get(fn);
   const property = fn && parents.get(fn);
-  // Optional params: a StaticBlock stop has none, and must reject cleanly.
   if (
     fn?.params?.length !== 1 ||
     fn.params[0]?.type !== "Identifier" ||
@@ -207,9 +191,6 @@ function isGuardedBuiltinRequire(scope, call) {
     fn.body.type !== "BlockStatement"
   )
     return false;
-  // Any rebinding of the guarded parameter, in any syntactic form, voids the
-  // allowlist: destructuring and loop targets assign it, while a shadowing
-  // declaration or catch parameter swaps the binding the call resolves.
   let parameterReassigned = false;
   const bindsParameter = (pattern) => patternNames(pattern).includes(argument.name);
   visit(fn.body, (node) => {
@@ -262,8 +243,6 @@ function isGuardedBuiltinRequire(scope, call) {
   });
 }
 
-// Runtime bundles built in a temporary directory may be loaded from a file URL
-// or a data URL. Source files addressed through file URLs stay in the import walk.
 function fileUrlPathArgument(scope, expression) {
   const node = unwrap(expression);
   if (
@@ -316,7 +295,6 @@ function isScratchRoot(scope, expression, seen = new Set(), at = expression?.sta
       isScratchRoot(scope, node.left, new Set(seen), at) &&
       isScratchRoot(scope, node.right, new Set(seen), at)
     );
-  // These variables are the harness-owned temporary roots, not arbitrary env paths.
   if (
     node?.type === "MemberExpression" &&
     ["PAPERCLIP_RUN_SCRATCH_DIR", "PAPERCLIP_SCRATCH_DIR"].includes(
@@ -458,9 +436,6 @@ function isGeneratedBundleImport(scope, expression) {
   return bindings.length > 0 && bindings.every(isDataBundle);
 }
 
-// What a module binds: its imports, every `x = ...` initializer in any scope
-// (a same-named binding elsewhere can only add API names, never hide one),
-// its exports, and the modules it loads.
 function moduleScope(file, source) {
   const ast = syntax(source, file);
   const scope = {
@@ -474,8 +449,6 @@ function moduleScope(file, source) {
   };
   const bind = (name, init) =>
     scope.bindings.set(name, [...(scope.bindings.get(name) ?? []), init]);
-  // `const { it: run = other } = v` binds run to both `v.it` and `other`;
-  // `const [run] = list` binds run to `list[0]`.
   const bindPattern = (pattern, init) => {
     if (pattern.type === "Identifier") bind(pattern.name, init);
     else if (pattern.type === "AssignmentPattern") {
@@ -750,8 +723,6 @@ function values(ctx, scope, expression, stack = new Set()) {
         if (value.literal) return literalMember(ctx, value.scope, value.literal, key, stack);
         if (value.source !== undefined)
           return exportValues(ctx, value.scope, value.source, key, stack);
-        // A member of an API (test.skip, test.extend) is still that API;
-        // setConfig is the one vi member that sets a limit.
         return [VI_API.has(value.vitest) && key === "setConfig" ? { vitest: SET_CONFIG } : value];
       });
     }
@@ -793,8 +764,6 @@ function values(ctx, scope, expression, stack = new Set()) {
   }
 }
 
-// A property of an object literal or an element of an array literal; a
-// spread can supply any key, and shifts every array index after it.
 function literalMember(ctx, scope, literal, key, stack) {
   if (literal.type === "ArrayExpression") {
     const spread = literal.elements.some((element) => element?.type === "SpreadElement");
@@ -851,7 +820,6 @@ function exportValues(ctx, scope, source, name, stack) {
   return found;
 }
 
-// Timeout LOCATIONS in one module, not the tests .each/for or a suite expands to.
 function scanModule(ctx, scope) {
   const found = [];
   const constNames = new Set();
@@ -1023,7 +991,6 @@ function scanModule(ctx, scope) {
   return found.sort((a, b) => a.line - b.line);
 }
 
-// Timeout locations in one source text; relative imports resolve from `file`.
 export function scanTestTimeouts(source, file = "test/inline.test.ts", root = repoRoot) {
   const ctx = project(root);
   return scanModule(ctx, ctx.load(file, source));
@@ -1233,7 +1200,6 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
     );
   };
   visit(ast, (node) => {
-    // Babel 8 represents dynamic import as an expression, not a call.
     if (hasTestBlock && node.type === "ImportExpression")
       throw new Error(`${config}: config calls are not statically verifiable`);
     if (hasTestBlock && ["CallExpression", "OptionalCallExpression"].includes(node.type)) {
@@ -1333,8 +1299,6 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
   });
 }
 
-// Every literal test.include array and test.setupFiles value of every config,
-// inline projects too. Ambiguous scope or root options fail closed.
 function listTestFiles(root) {
   const files = new Set();
   const setupFileRoots = new Set();
@@ -1476,7 +1440,6 @@ function listTestFiles(root) {
           }))
       )
         throw new Error(`${config}: test.projects must be inline objects with literal test blocks`);
-      // A projects block runs each project's own test block instead.
       if (!include && projects !== undefined) continue;
       if (
         include?.type !== "ArrayExpression" ||
@@ -1498,10 +1461,6 @@ function listTestFiles(root) {
   return { files: [...files].sort(), setupFiles: setupFileRoots, globalSetup: globalSetupRoots };
 }
 
-// Configured test files, setupFiles and globalSetup modules, plus every
-// module they import through a relative path, transitively. Also returns the
-// globalSetup-reachable set, computed as a fixpoint over the loaded graph so
-// modules first reached through a test path are still marked.
 function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
   const queue = [...files];
   const seen = new Set(queue);
@@ -1548,9 +1507,6 @@ function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
   return { scanned: [...seen].sort(), globalSetupReachable };
 }
 
-// A string the checker can see through: literals and `"a" + "b"` folds.
-// Anything else (an identifier, a call, a template with expressions) is an
-// opaque key that could name any property.
 function staticString(node) {
   node = unwrap(node);
   if (node?.type === "StringLiteral") return node.value;
@@ -1565,13 +1521,6 @@ function staticString(node) {
   return undefined;
 }
 
-// A globalSetup module runs before the suite with the resolved config, so
-// `ctx.config.testTimeout = N` (vi.setConfig throws there) would lower every
-// test's limit with no literal in any test file. Any testTimeout reference in
-// those modules or their relative imports fails closed, as does any member
-// write, delete, or object/class key through a computed name the checker
-// cannot see through: `config[key] = N` could bind any property. Reads
-// through opaque names cannot mutate the config and stay allowed.
 function verifyGlobalSetupTimeouts(ctx, files) {
   for (const file of [...files].sort()) {
     const ast = ctx.load(file).ast;
@@ -1631,7 +1580,6 @@ function verifyGlobalSetupTimeouts(ctx, files) {
   }
 }
 
-// "1× 20 s, 2× 2 s": a limit-to-count map in pin form, largest limit first.
 function tally(limits) {
   return [...limits]
     .filter(([, count]) => count > 0)
@@ -1640,9 +1588,6 @@ function tally(limits) {
     .join(", ");
 }
 
-// Only a complete (N× <limit>[, M× <limit>]) pin immediately after a file in
-// the Test cell belongs to that file. Multipliers in prose or another file's
-// pin don't count. Pins map each file to its limit (ms) counts.
 export function parseLedgerPins(ledgerText) {
   const lines = ledgerText.split(/\r?\n/);
   const section = lines.findIndex((line) => line.startsWith("## Remaining limits"));
@@ -1776,8 +1721,6 @@ function selftest() {
     failures.push(name);
     console.error(`FAIL ${name}: ${detail}`);
   };
-  // Each case is a fresh repo: the default root config unless `files`
-  // overrides it, the files, and a ledger of `rows`.
   const check = (name, files, rows, expected, diagnostics = []) => {
     const root = mkdtempSync(join(suite, "case-"));
     const tree = { "vitest.config.ts": defaultConfig, [LEDGER_REL]: ledger(rows), ...files };
@@ -2046,7 +1989,6 @@ function selftest() {
       ["carries no (N× <limit>) pin"],
     );
 
-    // Suite limits bind every test inside the suite: one location each.
     check(
       "describe and suite limits are per-test limits",
       {
@@ -3321,8 +3263,6 @@ function selftest() {
     check(
       "globalSetup transitive testTimeout fails closed",
       {
-        // The shared module sorts before the guard, so it is visited before
-        // the guard marks it: reachability must be a fixpoint, not visit order.
         "vitest.config.ts":
           'export default { test: { include: ["test/**/*.test.ts"], testTimeout: 30_000, setupFiles: ["./test/aaa-shared.ts"], globalSetup: ["./test/zzz-guard.ts"] } };',
         "test/a.test.ts": 'it("uses setup config", () => {});',
@@ -4033,7 +3973,6 @@ function selftest() {
       );
     }
 
-    // Pins carry exact limits, and a stale pin fails.
     check(
       "a pin with the wrong limit fails",
       { "test/a.test.ts": 'it("x", () => {}, 2000);' },
@@ -4072,7 +4011,6 @@ function selftest() {
       ["test/gone.test.ts: ledger pins 1× 5 s but the file is not in the Vitest scope"],
     );
 
-    // The source-level probe API reports the locations the gate pins.
     const probe = scanTestTimeouts(
       'it("a", () => {}, 5000);\ndescribe("s", { timeout: 6000 }, () => {});\nbeforeAll(() => {}, 7000);\n',
     );

@@ -1,4 +1,3 @@
-// Featured record IDs use PostgreSQL serial (a signed 32-bit integer).
 const MAX_RECORD_ID = 2_147_483_647;
 
 /** Admit only the canonical positive decimal spelling of a persisted ID. */

@@ -1,6 +1,3 @@
-// Protected acceptance handoff: both real dashboard renderers, local rows only.
-// Catches a missing/misdirected resource card, unscoped headers, an inaccessible
-// or misplaced scroll wrapper, and a widget labelled by a missing/wrong heading.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -26,8 +23,6 @@ type RenderKit = (data: Record<string, unknown>) => string;
 let renderKit: RenderKit;
 let scratch = "";
 
-// Same real SSR compilation recipe as kit-admin-featured.test.ts. No route load,
-// database, network, browser opt-in, source-grep assertions or renderer mocks.
 beforeAll(async () => {
   scratch = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "dashboard-twin-ssr-"),
@@ -111,11 +106,6 @@ const renderers = [
 ];
 
 type Element = { attrs: string; body: string };
-// Test-only text extraction for assertions (no HTML sink): walk the markup
-// token by token instead of a `<...>` regex replace so the helper does not
-// read as an HTML sanitizer (CodeQL incomplete sanitization). Comment tokens
-// end at the first `-->`, tag tokens at the first `>`, mirroring the
-// extractPairs walker in kit-join-attempt-detail-pairing-acceptance.
 function text(html: string): string {
   let out = "";
   let index = 0;
@@ -263,8 +253,23 @@ for (const renderer of renderers) {
         "No join attempts in the window.",
       );
       expect(text(byTestId(empty, "top-zero-searches-empty").body)).toBe("No missed searches.");
+      expect(empty).not.toContain('data-testid="join-funnel-table-scroll"');
+      expect(empty).not.toContain('data-testid="top-zero-searches-table-scroll"');
       const unavailable = renderer.render("unavailable");
       expect(unavailable).not.toMatch(/data-testid="(?:join-funnel|top-zero-searches)"/);
     });
   });
 }
+
+it("marks Kit counts separately from search text and preserves the exact search instant", () => {
+  const html = renderers[1]!.render("populated");
+  const funnelCount = byTestId(html, "funnel-added");
+  expect(attr(funnelCount, "class")?.split(/\s+/)).toContain("count");
+  const searches = byTestId(html, "top-zero-searches");
+  const [query, count, timestamp] = elements(searches.body, "td");
+  expect(attr(query!, "class")?.split(/\s+/) ?? []).not.toContain("count");
+  expect(attr(count!, "class")?.split(/\s+/)).toContain("count");
+  const [time] = elements(timestamp!.body, "time");
+  expect(attr(time!, "datetime")).toBe(at.toISOString());
+  expect(text(time!.body)).toBe(at.toISOString());
+});

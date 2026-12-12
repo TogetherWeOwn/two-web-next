@@ -44,8 +44,6 @@ const stored = (i: number, over: Partial<FeedEventRow> = {}): FeedEventRow => ({
   ...over,
 });
 
-// Answers only the feed read, capped by the emitted LIMIT and encoded in the
-// emitted projection order.
 function fixture(rows: FeedEventRow[]) {
   const seen: { sql: string; params: unknown[] }[] = [];
   const db = drizzle(async (sql, params) => {
@@ -108,7 +106,6 @@ describe("feed text admission (hermetic)", () => {
     "admits %s at exactly its byte budget and refuses one byte over",
     async (field) => {
       const budget = FEED_EGRESS_TEXT_MAX_BYTES[field];
-      // 4-byte code points: a character-count check would admit both values.
       const exact = "𝄞".repeat(budget / 4);
       const over = `${exact}k`;
       expect([bytes(exact), bytes(over)]).toEqual([budget, budget + 1]);
@@ -140,7 +137,6 @@ describe("feed text admission (hermetic)", () => {
   });
 
   it("bounds RSS and ICS bytes when every row carries maximal text", async () => {
-    // `"` escapes widest in XML (&quot;, 6 bytes); oversized siblings add nothing.
     const maximal = (i: number) =>
       stored(
         i,
@@ -158,7 +154,6 @@ describe("feed text admission (hermetic)", () => {
     const output = await read(db);
     expect(output).toHaveLength(FEED_EGRESS_LIMIT / 2);
     const textPerRow = FIELDS.reduce((sum, f) => sum + FEED_EGRESS_TEXT_MAX_BYTES[f], 0);
-    // Title renders twice in ICS (SUMMARY and the alarm); 6x covers any escape.
     const bound = (empty: number) => empty + FEED_EGRESS_LIMIT * (1024 + 2 * 6 * textPerRow);
     const rss = bytes(eventsRss(output, APP_URL, NOW));
     const ics = bytes(eventsIcsCollection(output, APP_URL));

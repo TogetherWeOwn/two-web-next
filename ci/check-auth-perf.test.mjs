@@ -81,8 +81,6 @@ test("live run without an origin fails closed, never green", () => {
   );
 });
 
-// Isolate the writer's relative test-results paths without changing the test
-// runner's cwd. The child imports helpers only, with no live credentials or env.
 function runLedger(t, journeys) {
   const dir = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "auth-perf-ledger-"),

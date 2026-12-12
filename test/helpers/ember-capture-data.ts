@@ -318,7 +318,6 @@ export function captureManifest() {
 }
 
 export function assertCaptureData(actual: CaptureTables) {
-  // Exact table/column/row equality: missing data must never become a smaller successful matrix.
   if (canonicalJson(actual) !== canonicalJson(captureTables()))
     throw new Error("capture_invalid: fixture data differs from ember-capture-v1");
 }

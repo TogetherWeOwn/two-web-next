@@ -48,7 +48,6 @@ export const databaseOptions = {
 // set_config, which override this value inside their transactions.
 export const PER_REQUEST_STATEMENT_TIMEOUT_MS = 5_000;
 
-/** The bound as one install statement, shared by every choke point. */
 export const PER_REQUEST_STATEMENT_TIMEOUT_LOCAL = `SET LOCAL statement_timeout = '${PER_REQUEST_STATEMENT_TIMEOUT_MS}ms'`;
 
 /** The slice of a reserved postgres.js connection one bound statement needs. */
@@ -176,9 +175,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
       if (open && at !== group.length + 1) {
         try {
           await connection.unsafe("rollback");
-        } catch {
-          // As in runReservedStatement: the original error is the outcome.
-        }
+        } catch {}
       }
       const [leader] = group;
       const culprit = (at !== undefined && group[at - 1]) || leader;
@@ -199,7 +196,6 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
     } else connection.release();
   };
   return {
-    /** Call before any other operation that takes this client's lease. */
     fence: () => {
       fence++;
     },

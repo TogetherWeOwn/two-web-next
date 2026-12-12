@@ -29,9 +29,6 @@ const INITIAL = "/events";
 
 type Harness = Awaited<ReturnType<typeof mount>>;
 
-// The browser runs the real mounted app's HTML and shipped island. Only reads
-// are local fixtures. Fragment fetches deliberately ignore abort so an obsolete
-// body can finish after its successor, exercising admission rather than the network.
 async function mount(page: Page, entry = INITIAL, renderer: "hono" | "kit" = "hono") {
   const fixture = calendarAuthFixture(renderer);
   const native = async (path: string, fragment = false) => {
@@ -110,7 +107,6 @@ async function mount(page: Page, entry = INITIAL, renderer: "hono" | "kit" = "ho
       },
       { index, body },
     );
-    // A browser task boundary drains the complete binder promise chain.
     await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 0)));
     return path;
   };
@@ -145,8 +141,6 @@ async function expectNative(page: Page, h: Harness, path: string) {
   const want = await destinations(page, await h.native(path));
   expect(want.header).toHaveLength(1);
   expect(want.hero).toHaveLength(1);
-  // Independent literal endpoint/return-path assertions keep the native oracle
-  // honest: ordinary sign-in, join landing and card join entry are not interchangeable.
   for (const [kind, endpoint] of [
     ["header", "/auth/discord"],
     ["hero", "/join"],
@@ -160,7 +154,6 @@ async function expectNative(page: Page, h: Harness, path: string) {
     }
   }
   const actual = await destinations(page);
-  // Compare entire hrefs, not just next: source parameters and endpoints survive.
   expect.soft(actual.header).toEqual(want.header);
   expect.soft(actual.hero).toEqual(want.hero);
   expect.soft(actual.cards).toEqual(want.cards);
@@ -188,7 +181,6 @@ async function snapshot(page: Page) {
 }
 
 async function navigate(page: Page, h: Harness, path: string, index = 0) {
-  // Use a keyboard-activated native anchor from the real rendered screen.
   await page
     .locator(`${ROOT} a[href=${JSON.stringify(path)}]`)
     .first()
@@ -404,8 +396,6 @@ for (const renderer of ["hono", "kit"] as const) {
           html.replaceAll(`href="${endpoint}?`, `href="https://evil.example${endpoint}?`),
         );
         const after = await snapshot(page);
-        // Either reject the complete fragment, or derive the complete safe native
-        // set independently. Never copy an unsafe field or publish only some links.
         if (after.address === before.address) expect(after).toEqual(before);
         else await expectNative(page, h, "/events?past=1");
         const links = await destinations(page);

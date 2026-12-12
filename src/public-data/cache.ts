@@ -21,21 +21,12 @@ export interface ApiPublicCacheEntry {
 
 const entries = new Map<string, ApiPublicCacheEntry>();
 
-// Retire generation: bumped on every event retirement so a collection/detail
-// read that started before the retire can refuse to settle its pre-retire
-// bytes after it. Same shape as src/events/anon-cache.ts.
 let generation = 0;
 
-/** The current retire generation; event reads capture it before their first read. */
 export function apiPublicCacheGeneration(): number {
   return generation;
 }
 
-/**
- * Canonical key: method + path + the clamped paging the response was built
- * from. Unknown query params are dropped so junk queries cannot fragment or
- * flood the map.
- */
 export function apiPublicCacheKey(method: string, path: string, canonicalQuery: string): string {
   return `${method} ${path}${canonicalQuery}`;
 }
@@ -110,7 +101,6 @@ export function writeApiPublicCache(
 }
 
 function isEventEntry(key: string): boolean {
-  // Collection keys carry `?limit=&page=`; detail keys carry `/<key>`.
   return (
     key === "GET /api/public/events" ||
     key.startsWith("GET /api/public/events?") ||
@@ -135,7 +125,6 @@ export function retireApiPublicEventCache(): void {
   generation++;
 }
 
-/** Test seam only: clears every entry and restarts the generation. */
 export function __resetApiPublicCacheForTests(): void {
   entries.clear();
   generation = 0;

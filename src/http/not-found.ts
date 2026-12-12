@@ -6,8 +6,6 @@ export const BRANDED_NOT_FOUND = {
   },
 } as const;
 
-// For an already-selected fallback. Dispatch, suggestions and response
-// decoration (including security headers) belong to the caller.
 export async function brandedNotFoundFallback(
   request: Request,
   render: () => string | Promise<string>,

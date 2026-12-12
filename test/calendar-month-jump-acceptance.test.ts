@@ -102,12 +102,6 @@ function discordSource(
   return { upcoming: async () => rows, lastReadFailed: () => failed };
 }
 
-// pg-proxy fake routing every calendar read by its SQL shape: rsvp aggregates
-// stay empty, the month-grid read (the only one carrying a bound starts_at
-// upper bound) answers from monthRows, the past drawer answers from past,
-// and the paged upcoming read answers from upcoming. The game facet projects
-// only its selected game column. The budget pins the unchanged non-facet read
-// count plus the one bounded facet read for the empty-month render below.
 function calendarFixture(args: {
   upcoming?: (typeof events.$inferSelect)[];
   monthRows?: (typeof events.$inferSelect)[];
@@ -147,8 +141,6 @@ function calendarFixture(args: {
           .map((r) => [r.discordEventId]),
       };
     }
-    // The month-grid read is the only one with a bound starts_at upper bound
-    // (`starts_at < $n`): rank counts compare against a subquery instead.
     if (sql.includes('"starts_at" < $')) return { rows: monthRows.map(encode) };
     let rows = /"ends_at" </.test(sql) ? past : upcoming;
     const bound = params.find(
@@ -215,9 +207,6 @@ function blockFor(html: string, testid: string): string | null {
 beforeEach(() => __resetAnonEventCacheForTests());
 afterEach(() => vi.useRealTimers());
 
-// A nonempty schedule selecting an empty month: the December row keeps the
-// collection nonempty (emptyState null) while October reads no in-month rows.
-// The past row supplies the model zone (Etc/GMT-1 = UTC+1) for the boundary.
 function boundaryFixture(nowIso: string, pastZone: string) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(nowIso));
@@ -240,7 +229,6 @@ function boundaryFixture(nowIso: string, pastZone: string) {
 
 describe("This month anchor", () => {
   it.each([
-    // [now, model zone, selected month, expected This month]
     ["2026-10-31T23:30:00Z", "Etc/GMT-1", "2026-10", "2026-11"],
     ["2026-12-31T23:30:00Z", "Etc/GMT-1", "2026-12", "2027-01"],
     ["2026-01-01T00:30:00Z", "Etc/GMT+1", "2026-01", "2025-12"],
@@ -302,7 +290,6 @@ describe("native GET month-jump form", () => {
     expect(monthInput!).toContain('value="2026-10"');
     const inputId = /id="([^"]+)"/.exec(monthInput!)?.[1];
     expect(inputId).toBeDefined();
-    // Labelled: a label bound to the month input with real text.
     const label = new RegExp(`<label\\b[^>]*for="${inputId}"[^>]*>([\\s\\S]*?)</label>`).exec(
       form!,
     )?.[1];
@@ -369,7 +356,6 @@ describe("native GET month-jump form", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain(`data-testid="${EVENTS_CALENDAR_GRID_TESTID}"`);
-    // Fallback is the first-event month (December), never the raw input.
     expect(html).toContain('data-month="2026-12"');
   });
 
@@ -381,10 +367,6 @@ describe("native GET month-jump form", () => {
   });
 });
 
-// Removing either the form's hidden game or the island's jumpUrl game field
-// must lose Chess here. Native submission serializes the actual rendered form;
-// the enhanced case executes the shipped binder and observes its real GET.
-// The VM only supplies the DOM boundary needed to submit, not a URL builder.
 describe("recognized game month-jump regression", () => {
   function gameFixture() {
     vi.useFakeTimers();
@@ -474,8 +456,6 @@ describe("recognized game month-jump regression", () => {
       removeAttribute: vi.fn(),
       addEventListener: vi.fn(),
     };
-    // A failed response settles the outbound-only probe without faking fragment
-    // admission or replacement; those behaviors remain covered in island suites.
     const fetch = vi.fn(async () => new Response(null, { status: 503 }));
     runInNewContext(
       readFileSync(new NodeURL("../public/islands/events-calendar.js", import.meta.url), "utf8"),
@@ -514,7 +494,6 @@ describe("empty-month guidance and recovery", () => {
     expect(html).toContain(`data-testid="${EVENTS_CALENDAR_GRID_TESTID}"`);
     const block = blockFor(html, MONTH_EMPTY_TESTID);
     expect(block).not.toBeNull();
-    // Precise and month-local: names October 2026, never the whole schedule.
     expect(block!).toContain(calendarMonthLabel("2026-10"));
     expect(block!).not.toContain(EVENTS_EMPTY_COPY.neverTitle);
     expect(block!).not.toContain(EVENTS_EMPTY_COPY.gapTitle);
@@ -535,8 +514,6 @@ describe("empty-month guidance and recovery", () => {
   it("treats spillover-day rows as an empty selected month", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-15T12:00:00Z"));
-    // October 2026 opens on a Thursday, so Sep 28-30 render as leading
-    // outside-days; the Sep 30 row plots there without filling October.
     const spill = eventRow({
       eventKey: "spill-keep",
       title: "Spillover raid",
@@ -647,10 +624,6 @@ describe("read budget", () => {
     const response = await src.request("/events?view=calendar&month=2026-10");
     expect(response.status).toBe(200);
     await response.text();
-    // Preserve the eight non-facet reads: upcoming count/page/going pair,
-    // past drawer/going pair, and month grid. Only the separate bounded
-    // published-games read is new; month-empty guidance adds no reads.
-    // No search ran, so no analytics write.
     expect(src.logs).toEqual([]);
     expect(src.queries.filter((query) => !query.sql.startsWith("select distinct"))).toHaveLength(8);
     const facets = src.queries.filter((query) => query.sql.startsWith("select distinct"));

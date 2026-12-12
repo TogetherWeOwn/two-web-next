@@ -153,8 +153,6 @@ describe("share meta (TOG-5624)", () => {
   });
 
   it("emits no double-slash canonical when APP_URL carries a trailing slash", async () => {
-    // APP_URL is an unconstrained binding; src/seo.ts canonicalUrl strips
-    // the slash so the canonical matches the sitemap and resolves 200.
     const slashed = { ...env, APP_URL: `${APP_URL}/` };
     const html = await (await app.request("/join", {}, slashed)).text();
     expect(html).toContain(`<link rel="canonical" href="${APP_URL}/join"`);
@@ -197,7 +195,6 @@ describe("share meta (TOG-5624)", () => {
         expect(html).not.toContain("untrusted.example.test");
         expect(html).not.toContain("utm_source");
         expect(html).toContain('type="application/rss+xml"');
-        // Main's TrustHosts guard now refuses an actual foreign URL before routing.
         const refused = await app.request(
           `https://untrusted.example.test${path}`,
           {},
@@ -287,7 +284,7 @@ describe("static leaves (DB-free floor)", () => {
   it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
     expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 13");
+    expect(html).toContain("Version 15");
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain('data-testid="privacy-join"');
     expect(html).toContain("<h2>How we use it</h2>");
@@ -465,14 +462,11 @@ describe("security headers per route class", () => {
   });
 
   it("noindexes foreign-host refusals while trusted apex HTML and preview JSON keep their header policy", async () => {
-    // Unit: config-only call keeps the old verdict; a serving host refines it.
     expect(robotsTagFor("https://togetherweown.com", "togetherweown.com")).toBeNull();
     expect(robotsTagFor("https://togetherweown.com", "preview.example.test")).toBe(
       "noindex, nofollow",
     );
     expect(robotsTagFor("not-a-url", "togetherweown.com")).toBe("noindex, nofollow");
-    // W16 TrustHosts refuses aliases outside this environment's APP_URL before
-    // routing. Use the raw app so these explicit foreign authorities stay intact.
     const apex = { ...env, APP_URL: "https://togetherweown.com" };
     for (const url of [
       "https://preview.example.test/",
@@ -488,11 +482,9 @@ describe("security headers per route class", () => {
     const prod = await rawApp.request("https://togetherweown.com/", {}, apex);
     expect(prod.status).toBe(200);
     expect(prod.headers.get("X-Robots-Tag")).toBeNull();
-    // Trusted preview JSON stays untagged; the same URL with apex config is
-    // instead a branded HTML refusal and must carry the noindex header.
     const preview = { ...env, APP_URL: "https://preview.example.test" };
     const json = await requestApp("/up", {}, preview);
-    expect(json.status).toBe(503); // trusted host, but the fixture has no DB
+    expect(json.status).toBe(503);
     expect(json.headers.get("content-type")).toContain("application/json");
     expect(json.headers.get("X-Robots-Tag")).toBeNull();
     const refused = await rawApp.request("https://preview.example.test/up", {}, apex);
@@ -550,9 +542,6 @@ describe("security headers per route class", () => {
   });
 
   it("the mounted admin dispatch carries the global headers even when it fails closed", async () => {
-    // Without a DB the access log cannot record, so the mounted admin
-    // fail-closes to 503 (HEAD behavior) — but the outer-dispatch headers
-    // ride along anyway: the middleware runs before the guard refuses.
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
     const mounted = await app.request(
@@ -647,15 +636,9 @@ describe("mapping table", () => {
     const { fileURLToPath } = await import("node:url");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const src = readFileSync(resolve(root, "test/seo-headers.test.ts"), "utf8");
-    // Compare trailing-parenthetical-free names: the describe titles carry
-    // legacy origin tags, and spelling those tags here would add new
-    // internal references to a public repo (the internal-ref ratchet fails
-    // net growth). The pin still requires every section to exist.
     const titles = new Set(
       [...src.matchAll(/^describe\("([^"]+)",/gm)].map((m) => m[1]?.replace(/\s*\([^()]*\)$/, "")),
     );
-    // "Ported here" column of the legacy mapping table above, limited to the
-    // sections owned by this file; other slices assert their own sections.
     for (const section of [
       "sitemap + robots",
       "share meta",

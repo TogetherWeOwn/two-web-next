@@ -28,16 +28,12 @@ export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-// ASCII DNS names only: no IP literals or punycode labels, which some URL
-// parsers accept without decoding.
 const DNS_NAME =
   /^(?=.{1,253}$)(?!xn--)(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const validHost = (host: unknown) =>
   typeof host === "string" &&
   DNS_NAME.test(host) &&
   URL.parse(`https://${host}/`)?.hostname === host;
-// Every stored template must render onto a code-listed network host, with one
-// destination, at most one sub ID, and room for the longest tag.
 const validTemplate = (value: unknown): value is string =>
   typeof value === "string" &&
   value.length <= 1024 &&
@@ -50,26 +46,21 @@ const validHosts = (value: unknown): value is string[] =>
   new Set(value).size === value.length &&
   value.every(validHost);
 
-// A row's method must be complete: a parameter name (and, once enabled, a tag
-// outside Humble's feed links), or a template that renders onto an affiliate
-// network host listed in code.
 function validLink(row: Link) {
   const { storeKey, enabled, affiliateTag, linkMethod, productHosts } = row;
   if (linkMethod === "network_template" && !validTemplate(row.linkTemplate)) return false;
   if (enabled) {
-    // An enabled feed store must still accept its own merchant pages.
+    if (storeKey === "indiegala" && (linkMethod !== "param" || row.paramName !== "ref"))
+      return false;
     const feed = DEAL_STORES.find((key) => key === storeKey);
     if (feed && !productHosts.some((host) => merchantHttpsUrl(feed, `https://${host}/`)))
       return false;
     if (!feed && !productHosts.length) return false;
   }
-  // Build a long sample link with the row's own tag and UTM values. A staged
-  // row, or Humble with its feed links, may have no tag yet.
   const staged = !enabled || storeKey === HUMBLE_STORE_KEY;
   const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
   return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(200)}`, {
     ...{ ...row, storeKey: "sample", network: "direct", enabled: true },
-    // Only a staged `param` row stands in a tag; templates use the real one.
     affiliateTag: linkMethod === "param" ? tag : affiliateTag,
     productHosts: ["store.example"],
   });
@@ -108,10 +99,8 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
   return db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
     let [before] = await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update");
-    // A PATCH with a name adds a missing store, then applies the rest.
     let created = false;
     if (!before) {
-      // A PATCH with a name adds a missing store, disabled until a later PATCH.
       if (!patch.name) return null;
       const blank: Link = {
         storeKey: store,
@@ -130,7 +119,6 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
         .onConflictDoNothing()
         .returning();
       created = !!before;
-      // A concurrent create won: apply this PATCH to its row instead.
       before ??= (
         await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update")
       )[0];
@@ -156,7 +144,6 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
       .where(eq(stores.storeKey, store))
       .returning();
     if (!updated) throw new Error("Affiliate program update lost its locked row");
-    // Audit whether a tag or template is set, never its publisher IDs.
     for (const key of ["affiliateTag", "linkTemplate"] as const)
       if (changes[key])
         changes[key] = { before: before[key] !== null, after: updated[key] !== null };

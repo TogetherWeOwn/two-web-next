@@ -8,9 +8,9 @@ shard reports and enforces the repository's coverage thresholds. The separate
 
 `check`, `coverage-shard`, and `coverage-merge` use the included 2-vCPU
 Blacksmith runner on same-repository pull requests when `CI_BLACKSMITH_2VCPU`
-is set to `blacksmith-2vcpu-ubuntu-2404`. Fork pull requests, other events,
-and runs with the variable unset or set to another value use GitHub-hosted
-`ubuntu-latest`. See [`test/workflow-runners.test.ts`](../test/workflow-runners.test.ts).
+is set to `blacksmith-2vcpu-ubuntu-2404`. Trusted main pushes and eligible
+merge groups can use Boat during overflow. Other runs use GitHub-hosted
+`ubuntu-latest`. See [runner selection](private-flip-checklist.md#runner-separation-verify-already-in-code).
 
 ## Budgets
 
@@ -25,8 +25,8 @@ and runs with the variable unset or set to another value use GitHub-hosted
 The vitest defaults detect hangs; they are not performance budgets. Prefer the
 default to a per-test limit. Add a per-test limit only when the limit is the
 behavior under test, and list it below. `ci/check-test-timeout-ledger.mjs`
-enforces the list in `npm run check` and the always-selected CI `docs-links`
-job (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`):
+checks the list (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`);
+CI does not run it:
 
 - Scope: every Vitest config (`vitest.config.*`, `vitest.<name>.config.*`, a
   `vite.config.*` with a `test` block, and any `vitest --config` target in the

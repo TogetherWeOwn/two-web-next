@@ -1,9 +1,4 @@
 // route-inventory: GET /events/past
-// Acceptance: the past page is searchable from itself and the pager names its
-// position (M191 T1). RED-first for the build: the GET form and "Page N of M"
-// exist on neither twin yet. The controls pin what the build must not change:
-// empty/empty-search/out-of-range copy, the fragment-turn inputs the shipped
-// binder validates, and the overlong-q 422 path (owned by the overlong-q card).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
@@ -50,8 +45,6 @@ afterEach(() => {
 const searchPath = (q = ARCHIVE_QUERY, page = 1) =>
   `/events/past?${new URLSearchParams({ q, page: String(page) })}`;
 
-// Plain-HTML parsing: the contract is SSR markup, so a plain GET submission
-// works with JS off and no DOM library is needed. Fail loudly on ambiguity.
 const attr = (tag: string, name: string): string | null => {
   const match = new RegExp(`${name}\\s*=\\s*("[^"]*"|'[^']*'|[^\\s>]+)`, "i").exec(tag);
   if (!match) return null;
@@ -128,12 +121,8 @@ function expectSearchForm(html: string, expectedQuery?: string) {
   );
   expect(searchForms, "expected exactly one archive search form").toHaveLength(1);
   const form = searchForms[0]!;
-  // Plain GET navigation: a missing method defaults to GET; post/dialog would
-  // break the JS-off contract.
   expect(["get", null].includes(form.method?.toLowerCase() ?? null)).toBe(true);
   expect(form.action.pathname).toBe("/events/past");
-  // Submitting starts from page 1: no page state in the action, and no q
-  // there either, or the field would submit a duplicate query.
   expect(form.action.searchParams.has("page")).toBe(false);
   expect(form.action.searchParams.has("q")).toBe(false);
   const qInputs = inputsNamed(form.body, "q");
@@ -279,8 +268,6 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
     const html = await (
       await requestArchive(twin, searchPath(ARCHIVE_QUERY, 2), source.env, kit)
     ).text();
-    // The shipped binder swaps exactly these zones and refuses a turn unless
-    // the incoming canonical search equals archiveSearch(page, query).
     for (const zone of ["data-archive-state", "data-archive-list", "data-archive-pager"]) {
       expect(zoneCount(html, zone), `expected exactly one ${zone}`).toBe(1);
     }

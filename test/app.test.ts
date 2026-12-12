@@ -58,7 +58,6 @@ function mockDiscord({ joinStatus = 201, memberRoles = [] }: DiscordStubOpts = {
   return calls;
 }
 
-/** Fresh memory store + env carrying it, per test. No cross-test sessions. */
 function isolated(clock: () => number = Date.now) {
   const store = createMemorySessionStore(clock);
   const e = { ...env, SESSION_STORE: store } as Env;
@@ -86,7 +85,6 @@ describe("homepage", () => {
   });
 
   it("without DATABASE_URL every view is a guest: sessions cannot persist and fail closed", async () => {
-    // The production app.request path with no store seam and no DATABASE_URL.
     const res = await app.request("/", {}, env);
     expect(await res.text()).toContain("Sign in with Discord");
   });
@@ -187,8 +185,6 @@ describe("DB-backed sessions and rotation", () => {
       const { env: e } = isolated();
       mockDiscord();
       const { state, cookie } = await startSignIn(e);
-      // Random base64url can contain "42" by chance. Pin two entropy inputs
-      // (the first encodes to "42…") and prove the entire bearer comes from them.
       const bytes = new Uint8Array(32);
       bytes.set([0xe3, secondByte]);
       const entropy = vi.spyOn(crypto, "getRandomValues").mockImplementationOnce((array) => {
@@ -198,8 +194,6 @@ describe("DB-backed sessions and rotation", () => {
         return array;
       });
       try {
-        // Supply the edge ID so the request ULID does not consume the session
-        // entropy seam. This test pins the 32-byte bearer, not logging entropy.
         const res = await app.request(
           `/auth/discord/callback?code=abc&state=${state}`,
           {
@@ -234,7 +228,6 @@ describe("DB-backed sessions and rotation", () => {
     const second = cookiesFrom(view1);
     expect(second).not.toBe(first);
 
-    // The immediate predecessor authenticates without rotating or renewing grace.
     const replay = await app.request("/", { headers: { cookie: first } }, e);
     expect(await replay.text()).toContain("Rick");
     expect(replay.headers.getSetCookie()).toHaveLength(0);
@@ -247,7 +240,6 @@ describe("DB-backed sessions and rotation", () => {
     expect(await expired.text()).toContain("Sign in with Discord");
     expect(expired.headers.getSetCookie()).toHaveLength(0);
 
-    // Fresh cookie keeps working.
     const view2 = await app.request("/", { headers: { cookie: second } }, e);
     expect(await view2.text()).toContain("Rick");
     expect(store).toBeDefined();
@@ -294,7 +286,6 @@ describe("DB-backed sessions and rotation", () => {
     mockDiscord();
     const { state, cookie } = await startSignIn(e);
     await signIn(e, state, cookie);
-    // Every recorded value is a 64-hex SHA-256, never a `two_` bearer token.
     expect(seen.length).toBeGreaterThan(0);
     for (const h of seen) expect(h).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -320,7 +311,6 @@ describe("moderator recompute from snowflake role IDs", () => {
 
   it("pins the recompute to fixture snowflakes: renamed-role confusion changes nothing", async () => {
     const { hashToken } = await import("../src/sessions");
-    // Same member, roles that are names or deleted-role IDs: never a moderator.
     for (const roles of [["Moderator"], ["1078757544169848933"], []]) {
       const { store, env: e } = isolated();
       mockDiscord({ memberRoles: roles });
@@ -447,8 +437,6 @@ describe("staging-only QA seam", () => {
           .split(";")[0]!
           .split("=")[1]!,
       );
-      // QA login mints the row; the first authenticated view rotates it.
-      // Capture flags from the active successor rather than its grace predecessor.
       const rotatedCookie = cookiesFrom(home);
       const rotatedSigned = decodeURIComponent(
         home.headers

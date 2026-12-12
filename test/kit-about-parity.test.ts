@@ -261,7 +261,6 @@ describe("Kit /about parity with Hono", () => {
     expect(html).toContain('data-testid="about-facts"');
     expect(html).toContain('data-testid="about-join"');
     expect(html).toContain('href="/join"');
-    // Community-information nav: exactly the About link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/about" aria-current="page">About</a>');
     expect(html).not.toContain('href="/faq" aria-current');
@@ -310,9 +309,6 @@ describe("Kit /about parity with Hono", () => {
     expect(html).not.toContain('rel="stylesheet"');
     expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
     expect(html).toContain('<body class="base-theme content-theme">');
-    // The content shell must not lean on the stripped layout stylesheet:
-    // no Tailwind utilities in the served class attributes (the leaf block
-    // owns every styled element). Re-adding one stays green nowhere else.
     expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
   });
 
@@ -323,18 +319,16 @@ describe("Kit /about parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
-    // Comments describe the no-session/no-database contract in prose, so the
-    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-    expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
-    // The load takes only setHeaders: a second destructured property
-    // (cookies, locals, request, parent) would be a session/cookie read even
-    // under a name the token list above does not know.
-    expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    // The leaf CSS reaches the page only through this load's data merge.
+    const loadArguments = /async \(\{\s*request,\s*isDataRequest,\s*locals,\s*setHeaders\s*\}\)/;
+    const edgeFillGuard =
+      /!isDataRequest\s*&&\s*!locals\.restoredWrite\s*&&\s*request\.headers\.get\(ABOUT_EDGE_FILL\) === "1"\s*&&\s*isAboutEdgeRequest\(request, env\.APP_URL\)/;
+    expect(code).toMatch(loadArguments);
+    expect(code).toMatch(edgeFillGuard);
+    expect(code.replace(loadArguments, "").replace(edgeFillGuard, "")).not.toMatch(
+      /dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent|\brequest\b/i,
+    );
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // APP_URL is the only config-driven behavior: dropping it must fail this
-    // pin rather than silently render the wrong canonical.
     expect(code).toMatch(/aboutPageData\(env\.APP_URL\)/);
   });
 });

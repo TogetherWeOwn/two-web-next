@@ -84,7 +84,6 @@ type Backend = {
   seed: () => Promise<Seeded>;
 };
 
-// Alice has a profile row; Bob and the moderator are roster rows with none yet.
 const memoryBackend: Backend = {
   name: "memory store",
   async seed() {
@@ -176,7 +175,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       throttle: async () => ({ limited: false }),
     });
   });
-  // Exercise the injected profile sub-app, not the mounted app or a built Kit Worker.
   const send = (path: string, init: RequestInit) =>
     fetchApp(
       new Request(new URL(path, APP_URL), init),
@@ -192,8 +190,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
     const before = await seeded.snapshot();
     for (const who of [BOB, MOD]) {
       const cookie = await cookieFor(sessions, who);
-      // Alice has a profile row, Bob/mod's peers have none, NOBODY has no user row:
-      // the refusal is the same 403 either way (no existence oracle), never a 404.
       for (const target of [ALICE.userId, who === BOB ? MOD.userId : BOB.userId, NOBODY]) {
         for (const init of [
           jsonPatch(cookie, VALID),
@@ -250,7 +246,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       games: ["Quake"],
       timezone: null,
     });
-    // Bob's save created his row without touching Alice's accepted values.
     expect(await seeded.store.find(ALICE.userId)).toMatchObject(VALID);
     expect(bobBefore).toMatchObject({ bio: null, games: [] });
   });
@@ -319,7 +314,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       expect(html).toContain(
         "Only your bio, games, timezone and leaderboard setting can be changed.",
       );
-      // The re-rendered form keeps the draft but never echoes the unsupported key.
       expect(html).toContain("rewritten");
       expect(html).not.toContain(`name="${field}"`);
       expect(await seeded.snapshot()).toEqual(before);

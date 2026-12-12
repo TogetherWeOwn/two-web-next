@@ -10,7 +10,6 @@ import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors
 import { nonSensitiveRead } from "../member-reads";
 import { joinFunnelStats } from "./reads";
 
-/** Parity pin: the legacy JoinFunnelStats widget caches its aggregate for 60 s. */
 export const FUNNEL_CACHE_TTL_MS = 60_000;
 /**
  * Read deadline: the optional widget must never hold the dashboard (a locked table would wait forever).
@@ -54,14 +53,6 @@ async function funnelRead(db: Db): Promise<Funnel> {
   });
 }
 
-/**
- * Dashboard-facing funnel read: the aggregate is reused for FUNNEL_CACHE_TTL_MS
- * per DB identity, and every fill is bounded by FUNNEL_READ_DEADLINE_MS. A
- * failed, timed-out or indefinitely pending widget read resolves undefined —
- * the dashboard still answers 200. Connection outages propagate to the shared
- * sanitized 503 handler; this widget's own PostgreSQL cancellations degrade to
- * undefined. `identity` scopes the cache to the connection; `read` is a test seam.
- */
 export async function dashboardJoinFunnel(
   db: Db,
   identity: unknown,
@@ -71,7 +62,6 @@ export async function dashboardJoinFunnel(
   if (cache && cache.identity === identity && Date.now() < cache.expiresAt) return cache.value;
   const fill = ++nextFill;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // Promise.race also consumes late rejections after the deadline has won.
   const settled = (async (): Promise<Funnel | undefined> => {
     try {
       return await read(db);

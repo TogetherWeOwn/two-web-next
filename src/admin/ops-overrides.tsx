@@ -76,8 +76,6 @@ async function readRecord(env: Env): Promise<OpsRecord | null> {
       headers: { authorization: `Bearer ${env.OPS_CONTROL_TOKEN}`, accept: "application/json" },
     });
     if (response.status !== 200) return null;
-    // discordFetch owns the existing 5-second fetch+body deadline and 256 KiB
-    // cumulative byte cap. Unreadable/oversize bodies are empty and fail JSON.
     return recordFrom(await response.json());
   } catch {
     // Never echo an upstream body, transport error, endpoint or credential.
@@ -94,7 +92,6 @@ const ATTEMPT_REFILL_PER_SECOND = 1;
 const MAX_CLIENTS = 1024;
 const attempts = new Map<string, { tokens: number; at: number }>();
 
-/** Returns 0 when the attempt is allowed, else the whole seconds until a token is back. */
 function takeAttempt(client: string, now = Date.now()): number {
   const prior = attempts.get(client);
   const tokens = prior
@@ -115,11 +112,8 @@ function refundAttempt(client: string): void {
   if (bucket) bucket.tokens = Math.min(ATTEMPT_CAPACITY, bucket.tokens + 1);
 }
 
-// Characters that render as nothing or reorder text. Spelled out so a stored value
-// never looks like another one.
 const INVISIBLE = /[\u007f-\u009f\u00ad\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
-/** A stored string is shown quoted and escaped, so " 1" and "1" (or "") stay distinct. */
 function quoted(value: string): string {
   return JSON.stringify(value).replace(
     INVISIBLE,
@@ -127,7 +121,6 @@ function quoted(value: string): string {
   );
 }
 
-/** Present values are quoted code; absence is an unquoted emphasis, never a value. */
 function Stored({
   map,
   name,

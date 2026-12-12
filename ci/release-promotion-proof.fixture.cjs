@@ -19,7 +19,6 @@ const SCRIPT = path.resolve(
 );
 
 function zipReceipt(receipt) {
-  // ZipInfo supplies a fixed timestamp so repeated reads model one immutable artifact.
   const bytes = execFileSync(
     "python3",
     [
@@ -54,7 +53,6 @@ function fakeGh() {
     if (!endpoint) fail("fixture: missing API endpoint", 2);
     const url = new URL(endpoint.replace(/^\//, ""), "https://fixture.invalid/");
     const route = url.pathname.slice(1);
-    // Evidence lookups are read-only, even though gh -f normally implies POST.
     const fields = argv.flatMap((arg, i) =>
       ["-f", "-F", "--field", "--raw-field"].includes(arg) ? [argv[i + 1]] : [],
     );
@@ -80,6 +78,17 @@ function fakeGh() {
     if (state.proofError === "malformed-api") {
       process.stdout.write("{not-json");
       process.exit(0);
+    }
+    const flaky = state.flaky;
+    if (flaky && (!flaky.match || action.includes(flaky.match))) {
+      const seenPath = path.join(root, "flaky-seen.json");
+      const seen = fs.existsSync(seenPath) ? JSON.parse(fs.readFileSync(seenPath, "utf8")) : {};
+      const key = `${route}${url.search}`;
+      seen[key] = (seen[key] || 0) + 1;
+      fs.writeFileSync(seenPath, JSON.stringify(seen));
+      if (seen[key] <= flaky.times) {
+        fail(flaky.message || `gh: transient failure (HTTP ${flaky.status})`);
+      }
     }
     if (/\/actions\/(?:workflows\/[^/]+\/)?runs$/.test(route)) {
       const runs = state.runs.filter((run) =>
@@ -150,8 +159,6 @@ function fixture(t) {
     process.env.PAPERCLIP_RUN_SCRATCH_DIR || process.env.PAPERCLIP_SCRATCH_DIR || os.tmpdir();
   const root = fs.mkdtempSync(path.join(parent, "release-proof-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  // Local setup/helpers need no broker capability or host Git configuration.
-  // Keep PATH intact so managed launchers retain their normal policy boundary.
   const gitEnv = {
     PATH: process.env.PATH,
     HOME: root,
@@ -280,8 +287,6 @@ function fixture(t) {
   }
   const callsFile = path.join(root, "calls.jsonl");
   const provider = path.join(root, "provider.json");
-  // No inherited tokens, database URLs or provider configuration. The publisher
-  // can only read fixtures. Native network attempts are errors, not real probes.
   const guard = path.join(root, "no-network.cjs");
   fs.writeFileSync(
     guard,
@@ -336,6 +341,7 @@ function fixture(t) {
       fs.writeFileSync(provider, JSON.stringify({ ...state, artifacts, archives }));
     }
     fs.writeFileSync(callsFile, "");
+    fs.rmSync(path.join(root, "flaky-seen.json"), { force: true });
     const output = path.join(root, "output");
     fs.writeFileSync(output, "");
     const result = spawnSync(process.execPath, ["--require", guard, SCRIPT], {

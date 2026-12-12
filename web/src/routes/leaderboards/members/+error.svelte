@@ -30,6 +30,7 @@ const lead = $derived(
     ? ""
     : `${problem.endsWith(".") ? problem : `${problem}.`} Show the board without filters, or head back to the homepage.`,
 );
+const supportReference = $derived(page.data?.requestId);
 </script>
 
 <svelte:head>
@@ -54,7 +55,12 @@ const lead = $derived(
       <a class="btn" href="/leaderboards/members" data-testid="error-board">Show the board</a>
       <a href="/" data-testid="error-home">Back to the homepage</a>
     </p>
+    {#if supportReference}
+      <p class="support-reference">
+        Support reference: <code data-testid="error-support-reference">{supportReference}</code>
+      </p>
+    {/if}
   </Shell>
 {:else}
-  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data?.requestId} />
+  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={supportReference} />
 {/if}

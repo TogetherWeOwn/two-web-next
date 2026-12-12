@@ -188,10 +188,6 @@ describe("Tail delivery", () => {
   });
 
   it("takes build_sha from the alert line's release fields when the trace has no version tag", async () => {
-    // Live traces do not populate scriptVersion.tag (staging drill
-    // 2026-10-17): summaries omitted build_sha while the active version
-    // tag was the bare deploy SHA. The release-tagged critical line is
-    // the surviving SHA source; only an exact 40-hex value passes.
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const { worker, send } = fixture();
     await worker.tail([trace([{ ...requestAlert, build_sha: sha, release: sha }])], env);
@@ -231,8 +227,6 @@ describe("Tail delivery", () => {
       script: "two-web-next",
       logs: "Workers & Pages > two-web-next > Observability > Logs",
     });
-    // This fixture trace carries no version tag and its log lines carry no
-    // release fields, so no SHA is claimed.
     expect(request).not.toHaveProperty("build_sha");
     expect(request.fingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(queue).sort()).toEqual([
@@ -276,7 +270,7 @@ describe("Tail delivery", () => {
     const { worker, send, advance } = fixture();
     await worker.tail([trace([requestAlert, requestAlert, queueAlert, queueAlert])], env);
     expect(send).toHaveBeenCalledTimes(2);
-    advance(MUTE_MS * 2); // Tail processing clock is not the source window.
+    advance(MUTE_MS * 2);
     await worker.tail(
       [
         trace(
@@ -494,6 +488,7 @@ describe("Tail scheduled uptime prober", () => {
     origin?: string | null;
     contentType?: string | null;
     location?: string | null;
+    body?: string;
     throw?: unknown;
   };
 
@@ -520,7 +515,6 @@ describe("Tail scheduled uptime prober", () => {
       const path = new URL(target).pathname;
       let next: Probe;
       if (path === "/up") {
-        // Later cron runs repeat the last probe shape: health stays as set up.
         next = queue.shift() ?? last;
         last = next;
       } else {
@@ -531,7 +525,7 @@ describe("Tail scheduled uptime prober", () => {
       if (next.origin != null) headers["x-two-origin"] = next.origin;
       if (next.contentType != null) headers["content-type"] = next.contentType;
       if (next.location != null) headers.location = next.location;
-      return new Response(null, {
+      return new Response(next.body ?? null, {
         status: next.status ?? 200,
         headers: Object.keys(headers).length ? headers : undefined,
       });
@@ -558,7 +552,7 @@ describe("Tail scheduled uptime prober", () => {
       event,
       advance: (ms: number) => {
         now += ms;
-        event.scheduledTime += ms; // The next cron slot is later by the same step.
+        event.scheduledTime += ms;
       },
     };
   }
@@ -576,21 +570,28 @@ describe("Tail scheduled uptime prober", () => {
 
   it("records bounded timings and labels production pages", async () => {
     const fx = uptimeFixture([{ origin: "two-web-next" }], {
-      "/events": [{ status: 503 }, { status: 503 }],
+      "/events": [{ status: 503, body: "probe-body-canary" }, { status: 503 }],
       "/login": [{ status: 302, location: "/auth/discord?state=redirect-canary" }],
     });
     await fx.worker.scheduled(fx.event, { ...upEnv, UPTIME_URL: "https://togetherweown.com/up" });
     const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
-    expect(records.map(({ operation, outcome }) => [operation, outcome])).toEqual([
-      ["probe:/up", "ok"],
-      ["probe:/", "ok"],
-      ["probe:/events", "failed"],
-      ["probe:/join", "ok"],
-      ["probe:/login", "ok"],
-      ["probe:/events", "failed"],
+    expect(records.map(({ operation, outcome, result }) => [operation, outcome, result])).toEqual([
+      ["probe:/up", "ok", "ok"],
+      ["probe:/", "ok", "ok"],
+      ["probe:/events", "failed", "http_mismatch"],
+      ["probe:/join", "ok", "ok"],
+      ["probe:/login", "ok", "ok"],
+      ["probe:/events", "failed", "http_mismatch"],
     ]);
+    expect(records).toHaveLength(probeGets(fx.send).length);
     for (const row of records) {
-      expect(Object.keys(row).sort()).toEqual(["duration_ms", "event", "operation", "outcome"]);
+      expect(Object.keys(row).sort()).toEqual([
+        "duration_ms",
+        "event",
+        "operation",
+        "outcome",
+        "result",
+      ]);
       expect(row.event).toBe("alerts.span");
       expect(row.duration_ms).toBeGreaterThanOrEqual(0);
       expect(row.duration_ms).toBeLessThanOrEqual(60_000);
@@ -598,14 +599,15 @@ describe("Tail scheduled uptime prober", () => {
     const receipt = JSON.parse(fx.sink.mock.calls[0]![0]);
     expect(receipt.span).toMatchObject({ operation: "notification.deliver", outcome: "ok" });
     expect(JSON.stringify([...records, receipt])).not.toMatch(
-      /redirect-canary|test-only-token|discord\.com/,
+      /redirect-canary|probe-body-canary|test-only-token|discord\.com/,
     );
+    expect(JSON.stringify(records)).not.toContain("togetherweown.com");
     const { content } = JSON.parse(String(pagePosts(fx.send)[0]?.[1].body));
     expect(JSON.parse(content)).toMatchObject({ environment: "production" });
     expect(content).not.toContain("notification.deliver");
+    expect(content).not.toContain("http_mismatch");
   });
 
-  // Three failing one-minute runs: health red for 121 s, past the >2 min gate.
   async function runDownPastGate(fx: ReturnType<typeof uptimeFixture>) {
     await fx.worker.scheduled(fx.event, upEnv);
     fx.advance(60_000);
@@ -630,7 +632,7 @@ describe("Tail scheduled uptime prober", () => {
     const fx = uptimeFixture([{ status: 500 }, { status: 503 }]);
     const { send, sink } = fx;
     await fx.worker.scheduled(fx.event, upEnv);
-    expect(pagePosts(send)).toHaveLength(0); // First red run: window just opened.
+    expect(pagePosts(send)).toHaveLength(0);
     fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(pagePosts(send)).toHaveLength(0);
@@ -678,6 +680,16 @@ describe("Tail scheduled uptime prober", () => {
     const timeout = new DOMException("The operation timed out.", "TimeoutError");
     const fx = uptimeFixture([{ throw: timeout }, { throw: timeout }]);
     await runDownPastGate(fx);
+    const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
+    expect(records.filter(({ operation }) => operation === "probe:/up")).toEqual(
+      Array.from({ length: 6 }, () => ({
+        event: "alerts.span",
+        operation: "probe:/up",
+        outcome: "failed",
+        result: "timeout",
+        duration_ms: expect.any(Number),
+      })),
+    );
     const pages = pagePosts(fx.send);
     expect(pages).toHaveLength(1);
     expect(JSON.parse(JSON.parse(pages[0]![1].body as string).content)).toEqual({
@@ -689,17 +701,23 @@ describe("Tail scheduled uptime prober", () => {
   });
 
   it.each([
-    { status: 200, origin: null, label: "missing x-two-origin" },
-    { status: 200, origin: "evil.test", label: "wrong x-two-origin" },
-    { status: 503, origin: "two-web-next", label: "non-200 status" },
+    { status: 200, origin: null, label: "missing x-two-origin", result: "wrong_origin" },
+    { status: 200, origin: "evil.test", label: "wrong x-two-origin", result: "wrong_origin" },
+    { status: 503, origin: "two-web-next", label: "non-200 status", result: "http_mismatch" },
   ])(
     "a 200 without the origin header or $label pages once red over two minutes",
-    async ({ status, origin }) => {
+    async ({ status, origin, result }) => {
       const fx = uptimeFixture([
         { status, origin },
         { status, origin },
       ]);
       await runDownPastGate(fx);
+      const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
+      expect(records).toHaveLength(probeGets(fx.send).length);
+      expect(
+        records.filter(({ operation }) => operation === "probe:/up").map((row) => row.result),
+      ).toEqual(Array(6).fill(result));
+      expect(JSON.stringify(records)).not.toContain("evil.test");
       const pages = pagePosts(fx.send);
       expect(pages).toHaveLength(1);
       expect(JSON.parse(JSON.parse(pages[0]![1].body as string).content).status).toBe(status);
@@ -785,11 +803,13 @@ describe("Tail scheduled uptime prober", () => {
       path: "/login",
       probe: { status: 302, location: "/" },
       label: "login redirecting somewhere other than the Discord sign-in entry",
+      result: "wrong_redirect",
     },
     {
       path: "/login",
       probe: { status: 200, contentType: "text/html" },
       label: "login no longer redirecting to sign-in",
+      result: "http_mismatch",
     },
     {
       path: "/login",
@@ -798,25 +818,32 @@ describe("Tail scheduled uptime prober", () => {
         location: "https://evil.example/auth/discord?state=fixture-state-value",
       },
       label: "login redirecting the sign-in entry to a foreign host",
+      result: "wrong_redirect",
     },
     {
       path: "/",
       probe: { status: 200, contentType: "application/json" },
       label: "homepage answering non-HTML",
+      result: "wrong_content_type",
     },
-  ])("$label pages synthetic.down for $path", async ({ path, probe }) => {
-    const { worker, send, sink, event } = uptimeFixture([{ status: 200, origin: "two-web-next" }], {
-      [path]: [probe, probe],
-    });
+  ])("$label pages synthetic.down for $path", async ({ path, probe, result }) => {
+    const { worker, send, sink, spanSink, event } = uptimeFixture(
+      [{ status: 200, origin: "two-web-next" }],
+      { [path]: [probe, probe] },
+    );
     await worker.scheduled(event, upEnv);
     const pages = pagePosts(send);
     expect(pages).toHaveLength(1);
     const content = JSON.parse(pages[0]![1].body as string).content as string;
     expect(JSON.parse(content)).toMatchObject({ event: "synthetic.down", check: path });
-    // Nothing from a Location header's query ever leaves the account:
-    // not in the page, not in the delivery receipt.
     expect(content).not.toContain("fixture-state-value");
     expect(sink.mock.calls[0]![0]).not.toContain("fixture-state-value");
+    const records = spanSink.mock.calls.map(([line]) => JSON.parse(line));
+    expect(records).toHaveLength(probeGets(send).length);
+    expect(
+      records.filter(({ operation }) => operation === `probe:${path}`).map((row) => row.result),
+    ).toEqual([result, result]);
+    expect(JSON.stringify(records)).not.toMatch(/evil\.example|fixture-state-value/);
   });
 
   it("each persistently failing synthetic check pages once, independently muted", async () => {
@@ -861,9 +888,6 @@ describe("Tail scheduled uptime prober", () => {
       timestamp: expect.any(String),
     });
 
-    // Same check, still inside the mute window, now failing as 503: the
-    // status carried in the page must not split the mute, or one flapping
-    // check re-pages on every status change.
     await worker.scheduled(event, upEnv);
     expect(getsFor(send, "/events")).toHaveLength(4);
     expect(pagePosts(send)).toHaveLength(1);
@@ -914,8 +938,6 @@ describe("Tail scheduled uptime prober", () => {
         { status: 302, location: "/" },
       ],
     });
-    // The synthetic page lands on the first (five-minute-boundary) run; the
-    // uptime page follows once health has stayed red for over two minutes.
     await runDownPastGate(fx);
     const events = pagePosts(fx.send).map(
       (page) => JSON.parse(JSON.parse(page[1].body as string).content).event,
@@ -925,7 +947,7 @@ describe("Tail scheduled uptime prober", () => {
 
   it("a run off the five-minute boundary probes /up only, not the synthetics", async () => {
     const fx = uptimeFixture([{ status: 200, origin: "two-web-next" }]);
-    fx.advance(60_000); // 00:01 — inside the five-minute synthetic interval.
+    fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual(["/up"]);
     expect(pagePosts(fx.send)).toHaveLength(0);
@@ -933,7 +955,7 @@ describe("Tail scheduled uptime prober", () => {
 
   it("a boundary run that starts late still probes the synthetics, keyed to the scheduled slot", async () => {
     const fx = uptimeFixture([{ status: 200, origin: "two-web-next" }]);
-    fx.advance(60_000); // Handler starts at 00:01 for the 00:00 cron slot.
+    fx.advance(60_000);
     await fx.worker.scheduled({ ...fx.event, scheduledTime: timestamp }, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual([
       "/up",
@@ -953,7 +975,7 @@ describe("Tail delivery memory accounting", () => {
       expect(mute.begin(`f${i}`)).toBe(true);
       mute.finish(`f${i}`, true);
     }
-    expect(mute.begin("f0")).toBe(true); // Oldest successful entry evicted.
+    expect(mute.begin("f0")).toBe(true);
     mute.finish("f0", false);
     for (let i = 0; i < 500; i++) expect(mute.begin(`pending${i}`)).toBe(true);
     expect(mute.begin("overflow")).toBe(false);
@@ -973,7 +995,6 @@ describe("Production Tail pager wiring", () => {
     >;
     const production = (app.env as Record<string, Record<string, unknown> | undefined>).production;
     expect(production?.tail_consumers).toEqual([{ service: "two-web-next-alerts-production" }]);
-    // The top-level staging consumer is untouched by the production wiring.
     expect(app.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
   });
 
@@ -1013,25 +1034,9 @@ describe("Production Tail pager wiring", () => {
       unknown
     >;
     expect(jobs.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
-    // The jobs script name is accepted, so its queue.failing traces page.
     expect([...APP_SCRIPT_NAMES]).toContain("two-web-jobs");
     const { worker, send } = fixture();
     await worker.tail([trace([queueAlert], timestamp, "two-web-jobs")], env);
     expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it("CI dry-run builds the production Tail Worker with --env production", () => {
-    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-    const checkJob = ci.slice(ci.indexOf("  check:\n"));
-    const scope =
-      "if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')";
-    // Both dry runs share the same scope: the production env builds on
-    // app/worker/full runs only, never on docs-only or draft fast passes.
-    expect(checkJob).toContain(
-      `${scope}\n        run: npx wrangler deploy --config tail/wrangler.jsonc --dry-run --outdir ../dist-tail`,
-    );
-    expect(checkJob).toContain(
-      `${scope}\n        run: npx wrangler deploy --config tail/wrangler.jsonc --env production --dry-run --outdir ../dist-tail-production`,
-    );
   });
 });

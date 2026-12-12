@@ -71,7 +71,6 @@ beforeAll(async () => {
     outfile,
     logLevel: "warning",
     absWorkingDir: ROOT,
-    // SSR needs no generated Kit tsconfig; aliases are supplied explicitly.
     tsconfigRaw: { compilerOptions: {} },
     nodePaths: [join(ROOT, "web/node_modules"), join(ROOT, "node_modules")],
     alias: { "#lib": join(ROOT, "web/src/lib") },

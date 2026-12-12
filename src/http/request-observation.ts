@@ -11,13 +11,46 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
+
+export type IgdbImageObservation = {
+  cache: { outcome: "hit" | "miss" | "error"; duration_ms: number };
+  upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
+};
+
+export type HotzonesReadObservation = {
+  outcome: "completed" | "failed";
+  phase_ms: Partial<Record<"db_handle" | "joins_grid" | "board_view", number>>;
+};
+
+export type PastArchiveRead =
+  | { mode: "browse"; outcome: "cache_hit" }
+  | ({ mode: "browse" | "search"; db_acquire_ms: number } & (
+      | { outcome: "db_error" }
+      | { outcome: "ok" | "query_error"; archive_query_ms: number }
+    ));
+
+type GamesBrowse = {
+  duration_ms: number;
+  outcome: "results" | "empty" | "failure";
+};
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  sponsoredDealOutcome?: SponsoredDealOutcome;
+  igdbImage?: IgdbImageObservation;
+  dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
+  hotzonesRead?: HotzonesReadObservation;
+  pastArchiveRead?: PastArchiveRead;
+  gamesBrowse?: GamesBrowse;
   onCompletion: Array<(result: HttpResult) => void>;
 };
+
+export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
+const MAX_DEALS_PHASE_MS = 60_000;
 
 const observations = new AsyncLocalStorage<Observation>();
 const responseStatuses = new WeakMap<Response, number>();
@@ -58,8 +91,26 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   return true;
 }
 
-// Keep only known Worker bundle filenames and numeric source positions. Never
-// serialize exception messages, function names, causes, or arbitrary stack text.
+export function setObservedSponsoredDealOutcome(request: Request, outcome: SponsoredDealOutcome) {
+  const active = observations.getStore();
+  if (active?.request === request) active.sponsoredDealOutcome = outcome;
+}
+
+export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.igdbImage = image;
+}
+
+export function setObservedHotzonesRead(read: HotzonesReadObservation): void {
+  const active = observations.getStore();
+  if (active) active.hotzonesRead = read;
+}
+
+export function observePastArchiveRead(request: Request, read: PastArchiveRead): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.pastArchiveRead = read;
+}
+
 const WORKER_FRAME =
   /^\s+at (?:[^()]* \()?(?:[^\s()?#]*[/\\])?((?:_worker|worker|kit-adapter|index)\.js):([0-9]{1,8}):([0-9]{1,8})\)?$/gm;
 function workerStack(error: unknown): string[] {
@@ -95,6 +146,73 @@ export function observeHttpError(
 
 export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
+}
+
+function observationTime(): number | undefined {
+  try {
+    const now = performance.now();
+    return Number.isFinite(now) ? now : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dealsPhaseMs(started: number | undefined): number | undefined {
+  if (started === undefined) return undefined;
+  const end = observationTime();
+  if (end === undefined) return undefined;
+  const elapsed = end - started;
+  if (!Number.isFinite(elapsed) || elapsed < 0) return undefined;
+  return Math.round(Math.min(elapsed, MAX_DEALS_PHASE_MS) * 100) / 100;
+}
+
+export async function observeDealsRead<T>(
+  request: Request | undefined,
+  readLocal: () => Promise<T>,
+  readUpstream: (local: T) => Promise<{ deals: T; outcome: DealsReadOutcome }> | undefined,
+): Promise<T> {
+  const active = observations.getStore();
+  const dealsRequest =
+    active && active.request === request && active.route === "/deals" ? active : undefined;
+  const localStart = dealsRequest && observationTime();
+  const local = await readLocal();
+  const localMs = dealsPhaseMs(localStart);
+  const upstreamStart = dealsRequest && observationTime();
+  const upstream = readUpstream(local);
+  const result = upstream && (await upstream);
+  const outcome = result?.outcome ?? "local_only";
+  if (
+    dealsRequest &&
+    (outcome === "local_only" || outcome === "upstream_success" || outcome === "upstream_fallback")
+  ) {
+    dealsRequest.dealsRead = {
+      outcome,
+      local_ms: localMs,
+      upstream_ms: outcome === "local_only" ? undefined : dealsPhaseMs(upstreamStart),
+    };
+  }
+  return result?.deals ?? local;
+}
+
+export async function observeGamesBrowse<T extends { games: readonly unknown[] }>(
+  request: Request,
+  read: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (active?.request !== request || active.route !== "/games") return read();
+
+  const started = performance.now();
+  let outcome: GamesBrowse["outcome"] = "failure";
+  try {
+    const result = await read();
+    outcome = result.games.length ? "results" : "empty";
+    return result;
+  } finally {
+    const elapsed = durationSince(started);
+    if (Number.isFinite(elapsed)) {
+      active.gamesBrowse ??= { duration_ms: Math.min(elapsed, 60_000), outcome };
+    }
+  }
 }
 
 export async function observeHttpRequest(
@@ -135,6 +253,16 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.sponsoredDealOutcome
+            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+            : {}),
+          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
+          ...(active.route === "/deals" && active.dealsRead
+            ? { deals_read: active.dealsRead }
+            : {}),
+          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
+          ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
+          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

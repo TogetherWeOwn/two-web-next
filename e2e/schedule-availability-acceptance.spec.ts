@@ -242,7 +242,6 @@ for (const target of ["Hono", "Kit"] as const) {
       await page.keyboard.press("Enter");
       const entry = page.locator(`a[data-cal-jump][href*="event=${KEY}"]`);
       await expect(entry).toBeVisible();
-      // Navigation and stable input prove this was an island swap, not a new document.
       expect(await search!.evaluate((node) => node.isConnected)).toBe(true);
       expect(fixture.served).toHaveLength(2);
       expect(fixture.served[1]!.island).toBe(true);

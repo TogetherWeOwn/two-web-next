@@ -1,9 +1,3 @@
-// Shared admin-store helpers (W11). Imported by both `./store` (event
-// writes, access log) and `./store-featured` (featured CRUD) so the two
-// leaves share one audit shape with no import cycle. `Actor` and
-// `NotFoundError` are re-exported through `./store`, so existing importers
-// keep working untouched; `dirty`/`audit` stay module-private as before.
-
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { activityLog } from "../db/admin-schema";
@@ -53,7 +47,6 @@ export function dirty<T extends Record<string, unknown>>(
   for (const [k, v] of Object.entries(after)) {
     if (AUDIT_EXCLUDE.has(k)) continue;
     const b = before[k];
-    // JSON represents an unrenderable stored date as null, including on repair.
     const norm = (x: unknown) => (x instanceof Date ? x.toJSON() : (x ?? null));
     if (JSON.stringify(norm(b)) !== JSON.stringify(norm(v)))
       out[k] = { before: norm(b), after: norm(v) };

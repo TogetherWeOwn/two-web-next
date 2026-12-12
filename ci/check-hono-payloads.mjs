@@ -63,9 +63,6 @@ export function publicRows(source = readFileSync(join(ROOT, SUITE), "utf8")) {
   return rows;
 }
 
-// These non-content GETs have separate contracts. Auth deliberately issues
-// session/state artifacts; applying the public-content prohibition there would
-// break sign-in. Health uses an independent DB client (test/up.test.ts).
 export const EXCLUSIONS = {
   "/auth/discord": "OAuth initiation: test/auth-acceptance.test.ts",
   "/auth/discord/redirect": "OAuth alias: test/auth-acceptance.test.ts",
@@ -86,7 +83,6 @@ const GATED_LABELS = new Set([
   "evidence-bearer",
   "ops-control-bearer",
 ]);
-// Reuse exact reviewed registrations, not a blanket /admin or auth-label exemption.
 const REVIEWED_GATED = new Map(
   JSON.parse(readFileSync(join(ROOT, "test/fixtures/route-inventory.json"), "utf8"))
     .filter((r) => r.method === "GET" && GATED_LABELS.has(r.auth))
@@ -210,7 +206,6 @@ export function runGate() {
       error: error instanceof Error ? error.message : String(error),
     };
   } finally {
-    // Only the unique directory created by this invocation, never a supplied path.
     rmSync(scratch, { recursive: true, force: true });
   }
 }

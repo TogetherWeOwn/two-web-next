@@ -63,9 +63,6 @@ type PruneOpts = {
   reportFailures?: (failures: readonly Failure[]) => void;
 };
 
-// The reporter field is part of this contract and does not exist on the
-// current opts type yet; cast at this single seam so the file typechecks
-// both before and after the implementation lands.
 function callPrune(stores: PruneStores, now: Date, opts?: PruneOpts): Promise<PruneCounts> {
   return pruneModelTables(stores, now, opts as Parameters<typeof pruneModelTables>[2]);
 }
@@ -84,7 +81,6 @@ const flush = async () => {
 
 type Step = number | Error;
 
-/** Age table replaying scripted batch results; exhausted scripts return 0. */
 function scriptedAge(steps: Step[], calls: Date[] = []) {
   const queue = [...steps];
   return {
@@ -200,8 +196,6 @@ describe("prune table failure isolation at the drain seam (acceptance)", () => {
       accessLog: scriptedAge([1]),
       joinAttempts: scriptedAge([failure], cutoffs.joinAttempts),
       idempotencyKeys: scriptedAge([1]),
-      // Slow healthy drain: still in flight when joinAttempts rejects. The
-      // pass must not resolve (or report) until it settles.
       searchLog: {
         async pruneOlderThan(_cutoff: Date): Promise<number> {
           searchCalls++;
@@ -216,7 +210,6 @@ describe("prune table failure isolation at the drain seam (acceptance)", () => {
       sessions: createMemorySessionStore(() => NOW.getTime()),
       jobUniqueLocks: scriptedSweep([1], cutoffs.jobUniqueLocks),
     };
-    // Seed one expired session so the healthy session count is exact.
     const sessions = stores.sessions as ReturnType<typeof createMemorySessionStore>;
     await sessions.create({
       tokenHash: "expired",
@@ -266,11 +259,8 @@ describe("prune table failure isolation at the drain seam (acceptance)", () => {
     expect(reported[0]![0]!.table).toBe("joinAttempts");
     expect(reported[0]![0]!.error).toBe(failure);
     expect(caps).toEqual([false]);
-    // Deferred reporting: the pass itself never pages and never logs the
-    // success line for a partially failed pass.
     expect(errorCalls).toHaveLength(0);
     expect(infoCalls.map((args) => String(args[0]))).not.toContain("Model prune pass completed.");
-    // Cutoffs and sweep arguments are unchanged on a failing pass.
     expect(cutoffs.agentEventAudits![0]).toEqual(CUTOFF);
     expect(cutoffs.joinAttempts![0]).toEqual(CUTOFF);
     expect(cutoffs.jobUniqueLocks![0]).toEqual(NOW);
@@ -359,7 +349,6 @@ describe("prune table failure isolation at the drain seam (acceptance)", () => {
     );
     void pending.catch(() => {});
 
-    // boardViews already rejected; a fail-fast pass would have settled here.
     await flush();
     expect(settled, "pass rejected before slow drains settled").toBe(false);
 
@@ -467,8 +456,6 @@ describe("pgPruneStores transaction boundary (scripted driver, acceptance)", () 
   });
 });
 
-// The shared fixture validates testDatabaseUrl() before constructing a
-// driver, pins credentials/port, and migrates only its owned schema.
 describe.skipIf(!process.env.DATABASE_URL)(
   "prune table failure isolation (test Postgres, acceptance)",
   () => {
@@ -506,8 +493,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const reported: (readonly Failure[])[] = [];
       const caps: boolean[] = [];
       let counts: PruneCounts | undefined;
-      // Force a real table-specific SQL error (undefined_table) for the
-      // search-log drain only; every other statement stays valid.
       await sql`alter table event_search_logs rename to event_search_logs_iso_hidden`;
       let ran = false;
       try {
@@ -515,7 +500,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           counts = await callPrune(
             {
               ...pgPruneStores(tx),
-              // The lock sweep keeps its autocommit dispatch-pool boundary.
               jobUniqueLocks: pgPruneStores(sql).jobUniqueLocks,
             },
             now,
@@ -542,8 +526,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((reported[0]![0]!.error as { code?: string }).code).toBe("42P01");
       expect(caps).toEqual([false]);
 
-      // Healthy deletes persisted past the flight commit; fresh rows and the
-      // failed table's rows remain.
       const joins = await sql<
         { request_id: string }[]
       >`select request_id from join_attempts order by id`;

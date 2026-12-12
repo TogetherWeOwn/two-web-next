@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 // the kit's docs/tokens.md §1.8 at the pinned tag. Static pins only:
 // no app, no database, no network.
 
-// sRGB channel to linear.
 function channel(hex: string, offset: number): number {
   const v = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
   return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
@@ -29,7 +28,6 @@ function ratio(foreground: string, background: string): number {
 const tokensCss = readFileSync(new URL("../public/theme-tokens.css", import.meta.url), "utf8");
 
 function tokenDefault(name: string): string {
-  // First occurrence is the .base-theme default; the schedule block repeats it.
   const match = tokensCss.match(
     new RegExp(`${name}:\\s*var\\(--theme[a-z-]*,\\s*(#[0-9a-fA-F]{6})\\)`),
   );
@@ -62,8 +60,6 @@ describe("ember text pairs meet WCAG AA on their grounds", () => {
 });
 
 describe("echo violet text stays on an accessible ground", () => {
-  // Kit tokens §1.5 prohibit Echo tags on overlay; §1.8 pairs echo violet
-  // with an opaque echo-bg for AA text. Only the Tag rule may use that pair.
   const roots = ["../public", "../assets", "../web/src"] as const;
 
   function* cssLike(): Generator<{ file: string; css: string }> {
@@ -94,7 +90,6 @@ describe("echo violet text stays on an accessible ground", () => {
   });
 
   function echoTextReferences(css: string): string[] {
-    // A space preserves token boundaries.
     const clean = css.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, " ");
     const references = [...clean.matchAll(/(?<![\w-])color\s*:[^;{}]+;/gi)]
       .filter((match) =>
@@ -137,7 +132,6 @@ describe("echo violet text stays on an accessible ground", () => {
   });
 
   function disallowedEchoText(file: string, css: string): string[] {
-    // Admit only this exact rule, with no competing declarations inside it.
     const safeTagRule =
       /(?:^|})\s*\.echo\s*\{\s*color:\s*var\(--echo\);\s*background:\s*var\(--echo-bg\);\s*box-shadow:\s*inset 0 0 0 1px color-mix\(in srgb, var\(--echo\) 50%, transparent\);\s*\}/g;
     const clean = css.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, " ");

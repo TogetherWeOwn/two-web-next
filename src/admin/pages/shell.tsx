@@ -1,7 +1,4 @@
 import { raw } from "hono/html";
-// Admin page shell and shared helpers (split from pages.tsx; zero behavior change).
-// Shell/TableSortHeader/RsvpAction/Field/val are shared by every admin screen;
-// only the historic public names are re-exported through ../pages.
 
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { cloneElement, isValidElement } from "hono/jsx";
@@ -29,8 +26,14 @@ export const TableSortHeader: FC<{
 };
 
 export const Shell: FC<
-  PropsWithChildren<{ title: string; audience?: string; stylesheet?: string }>
-> = ({ title, audience = "moderators only", stylesheet, children }) => (
+  PropsWithChildren<{
+    title: string;
+    audience?: string;
+    stylesheet?: string;
+    bodyClass?: string;
+    tokens?: boolean;
+  }>
+> = ({ title, audience = "moderators only", stylesheet, bodyClass, tokens, children }) => (
   <>
     {raw("<!doctype html>")}
     <html lang="en">
@@ -43,9 +46,10 @@ export const Shell: FC<
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
         <link rel="stylesheet" href="/styles.css" />
         <link rel="stylesheet" href="/admin-rsvp-review.css" />
+        {tokens ? <link rel="stylesheet" href="/theme-tokens.css" /> : null}
         {stylesheet ? <link rel="stylesheet" href={stylesheet} /> : null}
       </head>
-      <body>
+      <body class={bodyClass}>
         <SkipLink />
         <header class="bar">
           <a class="brand" href="/admin">
@@ -97,16 +101,12 @@ export const RsvpAction: FC<{ row: EventRow; duplicates?: ReadonlySet<string> }>
   row,
   duplicates = new Set(),
 }) => {
-  // An unrenderable end (Invalid Date) is not a live event: every comparison
-  // with it is false, so without the finite check it would look unended.
   if (
     row.status !== "published" ||
     !Number.isFinite(row.endsAt.getTime()) ||
     row.endsAt <= new Date()
   )
     return null;
-  // §4a: the disambiguator matches the Starts (UTC) cell; unrenderable
-  // starts take no suffix. Single-event surfaces pass no duplicates.
   const iso = Number.isFinite(row.startsAt.getTime()) ? row.startsAt.toISOString() : null;
   const suffix = sameTitleSuffix(row.title, iso, duplicates);
   if (!row.rsvpOpen) {
@@ -158,20 +158,11 @@ type FieldProps = {
   children: (id: string) => unknown;
 };
 
-/**
- * Merge association tokens, dropping exact duplicates so re-wiring is idempotent.
- */
 const mergeDescribedBy = (existing: unknown, added: string): string => {
   const tokens = [...String(existing ?? "").split(/\s+/), ...added.split(/\s+/)].filter(Boolean);
   return [...new Set(tokens)].join(" ");
 };
 
-/**
- * Shared admin field wrapper. Field owns hint/error association: it mints ids
- * for its hint and error nodes and merges them into the child input's
- * `aria-describedby` (appended after any inline wiring, never clobbering it),
- * plus `aria-invalid` when an error is present. Consumers pass a bare control.
- */
 export const Field: FC<FieldProps> = ({ name, label, errors, hint, children }) => {
   const err = errors[name];
   const id = `f-${name.replace(/[^a-z0-9]+/gi, "-")}`;

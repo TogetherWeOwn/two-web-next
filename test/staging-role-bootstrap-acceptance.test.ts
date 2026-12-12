@@ -58,7 +58,6 @@
 // network, no workflow dispatch, no secret or environment changes.
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
@@ -79,7 +78,6 @@ const {
 };
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const WORKFLOW_PATH = resolve(repoRoot, ".github/workflows/staging-role-bootstrap.yml");
 
 interface RoleRow {
   rolname: string;
@@ -146,22 +144,6 @@ async function bootstrapModule(): Promise<BootstrapModule> {
   return loaded as BootstrapModule;
 }
 
-function workflowText(): string {
-  if (!existsSync(WORKFLOW_PATH)) {
-    throw new Error(
-      "RED: .github/workflows/staging-role-bootstrap.yml does not exist yet — the Builder adds the fixed-purpose manual workflow there.",
-    );
-  }
-  return readFileSync(WORKFLOW_PATH, "utf8");
-}
-
-function nonCommentLines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.replace(/#.*$/, ""))
-    .filter((line) => line.trim().length > 0);
-}
-
 const SECRET_NAME = "PLANETSCALE_STAGING_DATABASE_URL";
 const ROLE_NAME = "two_web_app";
 const CREATE_ROLE_DDL = "CREATE ROLE two_web_app NOLOGIN";
@@ -181,70 +163,6 @@ const compatibleRow = (): RoleRow => ({
   rolbypassrls: false,
   rolconnlimit: -1,
   has_memberships: false,
-});
-
-describe("bootstrap workflow is fixed-purpose, manual, staging-only", () => {
-  it("dispatches manually with no inputs of any kind", () => {
-    const text = workflowText();
-    expect(text).toMatch(/workflow_dispatch:\s*$/m);
-    expect(text).not.toMatch(/^\s+inputs:/m);
-    expect(text).not.toMatch(/\$\{\{\s*inputs\./);
-    expect(text).not.toMatch(/workflow_call/);
-  });
-
-  it("binds the literal staging environment, never an expression", () => {
-    const text = workflowText();
-    expect(text).toMatch(/^\s+environment:\s+staging\s*$/m);
-    expect(text).not.toMatch(/environment:\s*\$\{\{/);
-  });
-
-  it("gates on reviewed main before dependency install or DB access", () => {
-    const text = workflowText();
-    expect(text).toMatch(/GITHUB_REF/);
-    expect(text).toMatch(/refs\/heads\/main/);
-    expect(text).toMatch(/exit 1/);
-    // Pin the comparison semantics: == on refs/heads/main; an inverted != must fail.
-    const gateLine =
-      "[[ \"$GITHUB_REF\" == refs/heads/main ]] || { printf '%s\\n' 'Bootstrap requires main.' >&2; exit 1; }";
-    expect(nonCommentLines(text).map((line) => line.trim())).toContain(gateLine);
-    const gate = text.indexOf("refs/heads/main");
-    for (const marker of ["npm ci", "setup-node", "staging-role-bootstrap.mjs"]) {
-      const at = text.indexOf(marker);
-      expect(at).toBeGreaterThan(-1);
-      expect(gate).toBeLessThan(at);
-    }
-  });
-
-  it("consumes the existing staging secret in place, nothing else", () => {
-    const text = workflowText();
-    expect(text).toContain(`secrets.${SECRET_NAME}`);
-    for (const line of nonCommentLines(text)) {
-      if (line.includes(SECRET_NAME)) {
-        expect(line.trim()).toMatch(
-          /^PLANETSCALE_STAGING_DATABASE_URL:\s*\$\{\{\s*secrets\.PLANETSCALE_STAGING_DATABASE_URL\s*\}\}$/,
-        );
-      }
-    }
-    expect(text).not.toMatch(/secrets\.PRODUCTION/);
-    expect(text).not.toMatch(/^\s*DATABASE_URL\s*:/m);
-    expect(text).not.toMatch(/PRODUCTION_DATABASE_URL/);
-  });
-
-  it("keeps the staging guardrails: read perms, no-cancel, timeout, single script run, no inline SQL", () => {
-    const text = workflowText();
-    expect(text).toMatch(/contents:\s*read/);
-    expect(text).toMatch(/cancel-in-progress:\s*false/);
-    const timeout = text.match(/timeout-minutes:\s*(\d+)/);
-    expect(timeout).not.toBeNull();
-    expect(Number(timeout?.[1])).toBeLessThanOrEqual(15);
-    expect(text).toMatch(/persist-credentials:\s*false/);
-    expect(text).toContain("node ci/staging-role-bootstrap.mjs");
-    for (const line of nonCommentLines(text)) {
-      expect(line).not.toMatch(
-        /\b(CREATE|GRANT|REVOKE|ALTER|SELECT|INSERT|UPDATE|DELETE)\b.*\b(ROLE|TABLE|FROM|ON)\b/i,
-      );
-    }
-  });
 });
 
 describe("bootstrap module pins the fixed role and constant DDL", () => {
@@ -707,16 +625,14 @@ describe("bootstrap orchestration over an injected client", () => {
     "detects whether postgres.js forced shutdown (forced: %s)",
     async (forced) => {
       const bootstrap = await bootstrapModule();
-      const ready = Buffer.from("5a0000000549", "hex"); // ReadyForQuery, idle
+      const ready = Buffer.from("5a0000000549", "hex");
       const startup = Buffer.concat([Buffer.from("520000000800000000", "hex"), ready]);
-      // A single boolean column with has_memberships=false is enough for this
-      // wire fixture. The full attribute contract is exercised above.
       const result = Buffer.concat([
-        Buffer.from("54000000280001", "hex"), // RowDescription, one column
+        Buffer.from("54000000280001", "hex"),
         Buffer.from("has_memberships\0"),
-        Buffer.from("000000000000000000100001ffffffff0000", "hex"), // bool OID 16, text
-        Buffer.from("440000000b00010000000166", "hex"), // DataRow, false
-        Buffer.from("430000000d53454c454354203100", "hex"), // CommandComplete, SELECT 1
+        Buffer.from("000000000000000000100001ffffffff0000", "hex"),
+        Buffer.from("440000000b00010000000166", "hex"),
+        Buffer.from("430000000d53454c454354203100", "hex"),
         ready,
       ]);
       const socket = Object.assign(new EventEmitter(), {

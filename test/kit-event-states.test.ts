@@ -30,7 +30,6 @@ const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// A cancelled row with an upcoming same-game sibling for alternatives.
 function cancelledRow(): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
@@ -89,9 +88,6 @@ const SUGGESTIONS: SuggestedEvent[] = [
   },
 ];
 
-// Hermetic store: in-memory fakes behind the same seams the future Kit load
-// will bind to the real reads. No session, cookie or viewer flows through
-// any seam — the presentations are viewer-independent by construction.
 function fakeStore(
   over: Partial<{
     event: PublicEvent | null;
@@ -167,7 +163,6 @@ describe("event-state canonical redirect", () => {
     const dbForFn = vi.fn(store.dbForFn);
     const { outcome, seen } = await resolve(KEY.toLowerCase(), { ...store, dbForFn }, "?tab=about");
     expect(outcome).toEqual({ kind: "redirect", location: `/e/${KEY}?tab=about` });
-    // Canonicalization precedes every read: no database handle is opened.
     expect(dbForFn).not.toHaveBeenCalled();
     expect(seen).toHaveLength(1);
   });
@@ -311,8 +306,6 @@ function honoFixture(queryError?: Error) {
     if (queryError && sql.includes('"event_key" =')) throw queryError;
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, 3]] } : { rows: [] };
-    // Only the fixture key resolves: any other key is an unknown row, and
-    // every other read (suggestions, neighbors) finds nothing.
     if (sql.includes('"event_key" =')) {
       if (!Array.isArray(params) || !params.includes(KEY)) return { rows: [] };
       return {
@@ -369,8 +362,6 @@ describe("served Hono /e/:key contract under port", () => {
     expect(member.status).toBe(410);
     const guestHtml = await guest.text();
     const memberHtml = await member.text();
-    // The cancelled page renders before any session read: the member answer
-    // is byte-identical to the guest answer.
     expect(memberHtml).toBe(guestHtml);
     expect(guest.headers.get("cache-control")).toBe("private, no-store");
     expect(guest.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -541,7 +532,6 @@ describe("Kit cancelled presentation", () => {
   });
 
   it("keeps the served Hono hero core and the upcoming recovery link", async () => {
-    // Kit puts recovery links below the cancellation record and facts.
     const source = honoFixture();
     const honoHtml = await (await source.request()).text();
     const { store } = fakeStore();
@@ -604,5 +594,63 @@ describe("Kit missing presentation", () => {
     const { renderMissing } = await buildKitEventStatesBundle();
     const kitHtml = renderMissing(outcome.model as unknown as Record<string, unknown>);
     expect(suggestionsSectionOf(kitHtml)).toBe(suggestionsSectionOf(honoHtml));
+  });
+});
+
+describe("Kit event seat action palette", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const theme = read("../web/src/ember-theme.css");
+  const token = (name: string) => {
+    const value = theme.match(new RegExp(`--${name}:(#[0-9a-f]{6})`, "i"))?.[1];
+    if (!value) throw new Error(`missing Ember token --${name}`);
+    return value;
+  };
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it("keeps the control line and focus ring at 3:1 on every seat surface", () => {
+    expect(theme).toContain("--color-border:var(--theme-border,var(--color-lobby-line))");
+    expect(theme).not.toMatch(/--theme-border:/);
+    for (const surface of ["color-g1", "color-g2", "color-g3"]) {
+      expect(contrast(token("color-border"), token(surface))).toBeGreaterThanOrEqual(3);
+      expect(contrast(token("color-lobby-line"), token(surface))).toBeGreaterThanOrEqual(3);
+      expect(contrast(token("color-focus-ring"), token(surface))).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each([
+    [
+      "../web/src/lib/EventDetail.svelte",
+      ".seat-action",
+      ".seat-action:not(.seat-action-primary):hover { background: var(--color-g3); }",
+    ],
+    [
+      "../web/src/lib/EventGone.svelte",
+      ".next-date-link",
+      ".next-date-link:hover { background: var(--color-g3); }",
+    ],
+  ])("outlines %s actions with the Ember control and focus roles", (path, selector, hover) => {
+    const style = read(path).split("<style>")[1] ?? "";
+    const rule = style.slice(style.indexOf(`${selector} {`)).split("}")[0];
+    expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--color-border)");
+    expect(rule).not.toContain("--color-hair2");
+    const focus = `${selector}:focus-visible { outline: var(--focus-width) solid`;
+    const focusAt = style.indexOf(`${focus} var(--color-focus-ring);`);
+    expect(focusAt).toBeGreaterThan(-1);
+    const forcedAt = style.lastIndexOf("@media (forced-colors: active)");
+    expect(forcedAt).toBeGreaterThan(focusAt);
+    const forced = style.slice(forcedAt, style.indexOf("\n  }", forcedAt));
+    expect(forced).toContain(`${selector} { border: 1px solid ButtonText; }`);
+    expect(forced).toContain(`${selector}:focus-visible { outline-color: Highlight; }`);
+    expect(style).toContain(hover);
   });
 });

@@ -52,7 +52,6 @@ async function submitMail(mailer: Fetcher, path: "confirm" | "send", mail: Mail)
     });
     return response.status;
   } catch {
-    // Transport errors may contain the recipient; ignore the error details.
     return null;
   }
 }
@@ -95,6 +94,5 @@ export async function sendAlertEmailConfirmation(
     text: withUnsubscribe(body, unsubscribe),
     confirmation: { memberKey, recipientKey, registrationId: pending.id },
   });
-  // Keep the pending state when a relay response may have followed a send.
   return status === null || status < 400 || status >= 500;
 }

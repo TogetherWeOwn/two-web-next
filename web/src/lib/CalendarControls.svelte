@@ -41,6 +41,7 @@ let {
   appUrl,
   games,
   gameFilter,
+  gameCatalogHref,
   searching,
   pastCount,
   emptyState,
@@ -55,6 +56,7 @@ let {
   appUrl: string;
   games: string[];
   gameFilter: string | null;
+  gameCatalogHref?: string;
   searching: boolean;
   pastCount: number;
   emptyState: CalendarEmptyState;
@@ -85,7 +87,6 @@ let searchStatus = $derived.by(() => {
 <p role="status" class="sr-only" data-testid={CALENDAR_MONTH_STATUS_TESTID}>{state.view === "calendar" ? calendarMonthLabel(state.month) : ""}</p>
 
 <div data-cal-zone="head">
-  <!-- Older tabs may predate both the control sheet and its schedule token aliases. -->
   <link rel="stylesheet" href="/kit-events-controls.css" />
   {#if island}<link rel="stylesheet" href="/theme-tokens.css?kit-events-controls" />{/if}
   <link rel="stylesheet" href="/kit-events-schedule.css" />
@@ -127,6 +128,7 @@ let searchStatus = $derived.by(() => {
   <button class="btn" type="submit">Search</button>
   <span data-cal-zone="actions">
     {#if state.past}<input type="hidden" name="past" value="1" />{/if}
+    {#if gameFilter && gameCatalogHref}<a href={gameCatalogHref}>View {gameFilter} in the game catalog</a>{" "}{/if}
     {#if searching}<a href={calendarUrl({ ...state, q: "" })} data-testid={EVENTS_SEARCH_CLEAR_TESTID}>{EVENTS_EMPTY_COPY.searchClear}</a>{/if}
   </span>
   <p id="events-search-scope">Searches event titles and descriptions.</p>

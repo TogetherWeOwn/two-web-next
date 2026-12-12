@@ -7,7 +7,6 @@ import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { SHIELD_REFUSAL_AUDIT_RATE } from "../src/agent-events/shield";
 
-// No sockets: model only the existing shield SQL and audit writes.
 const fixture = vi.hoisted(() => ({
   hits: 0,
   buckets: [] as string[],
@@ -237,7 +236,6 @@ describe("profile write admission", () => {
       }
       expect(throttle).not.toHaveBeenCalled();
       expect(get).not.toHaveBeenCalled();
-      // The real single-segment write shape still 413s first when oversized.
       const { request } = upload(`/members/${userId}`, method, BODY_LIMIT_BYTES.form, "", true);
       if (method === "POST")
         request.headers.set("content-type", "application/x-www-form-urlencoded");
@@ -316,7 +314,6 @@ describe("agent ingress admission", () => {
   ] as const)(
     "environment gate enabled=%s refuses under-cap before SQL; over-cap is 413 first",
     async (enabled, status, reason) => {
-      // Under-cap still reaches the gate with no client.
       const under = await app.request(
         "/api/agent-events",
         { method: "POST", body: "{}", headers: { "content-type": "application/json" } },
@@ -325,7 +322,6 @@ describe("agent ingress admission", () => {
       expect(under.status).toBe(status);
       expect(await under.json()).toMatchObject({ reason });
       expect(fixture.connects).toBe(0);
-      // Over-cap never reaches the gate: the byte cap answers 413 first.
       for (const advertised of [false, true]) {
         const { request, pull } = upload(
           "/api/agent-events",
@@ -340,8 +336,6 @@ describe("agent ingress admission", () => {
         });
         expect(response.status).toBe(413);
         expect(await response.json()).toMatchObject(ERROR);
-        // Advertised overflow short-circuits on content-length; chunked must
-        // read the stream to discover the overflow.
         if (advertised) expect(pull).not.toHaveBeenCalled();
         else expect(pull).toHaveBeenCalled();
         expect(fixture.connects).toBe(0);
@@ -354,12 +348,8 @@ describe("agent ingress admission", () => {
   it.each([null, "test-only-machine-credential"])(
     "spent bucket %s refuses under-cap 429; over-cap is 413 first",
     async (credential) => {
-      // Sampler forced off (`rate < rate` is false): exact zero audits,
-      // deterministically. Row shape under sampling is pinned by the
-      // shield-429-audit suite.
       vi.spyOn(Math, "random").mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
       fixture.hits = 60;
-      // Under-cap still reaches the spent bucket and refuses 429.
       for (let i = 0; i < 2; i++) {
         const ctx = execution();
         const headers: Record<string, string> = { "cf-connecting-ip": "192.0.2.1" };
@@ -379,13 +369,9 @@ describe("agent ingress admission", () => {
         expect(ctx.waitUntil).toHaveBeenCalledOnce();
       }
       expect(fixture.hits).toBe(60);
-      // Sampler forced off: exact zero audit INSERTs with no hit row and no
-      // grant lookup either way.
       expect(fixture.queries.some((q) => /agent_event_grants/.test(q))).toBe(false);
       expect(fixture.queries.filter((q) => q.includes("agent_event_audits"))).toHaveLength(0);
       expect(fixture.ends).toBe(2);
-      // Over-cap with the same spent bucket never reads the bucket: 413, no
-      // new statements, hits, audits or closes.
       fixture.queries = [];
       fixture.ends = 0;
       for (const advertised of [false, true]) {
@@ -431,7 +417,6 @@ describe("agent ingress admission", () => {
         expect(ctx.waitUntil).not.toHaveBeenCalled();
         await request.body?.cancel();
       }
-      // Cap-first: no shield hit, no grant/audit row, no client open or close.
       expect(fixture.hits).toBe(0);
       expect(fixture.buckets).toEqual([]);
       expect(fixture.queries).toEqual([]);
@@ -441,10 +426,6 @@ describe("agent ingress admission", () => {
   );
 
   it("retains the static ingress 500 shape and closes the client on service failure", async () => {
-    // Grantless requests are refused 401 before any store touch, so an audit
-    // failure can no longer trigger this path. Fail the first DB touch of an
-    // authenticated request instead: the grant lookup. The static 500 shape,
-    // client close and error redaction are unchanged.
     fixture.failGrants = true;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -468,8 +449,6 @@ describe("agent ingress admission", () => {
       });
       expect(fixture.ends).toBe(1);
       expect(ctx.waitUntil).toHaveBeenCalledOnce();
-      // Emission proof: the redaction assert below is vacuous when nothing is
-      // logged, so pin the expected error first (silencing the logger fails here).
       expect(log).toHaveBeenCalledWith("agent-events failed", { exception: "Error" });
       expect(JSON.stringify(log.mock.calls)).not.toContain("private grant failure");
     } finally {
@@ -495,7 +474,6 @@ describe("agent ingress admission", () => {
     const response = await app.request(request, undefined, ingressEnv, ctx);
     expect(response.status).toBe(400);
     expect(await response.text()).not.toContain("private upload failure");
-    // Cap-first: the limiter fails the upload before admission opens a client.
     expect(fixture.hits).toBe(0);
     expect(fixture.connects).toBe(0);
     expect(fixture.queries).toEqual([]);
@@ -533,8 +511,6 @@ describe("agent ingress admission", () => {
       await awaitingEof;
       try {
         expect(completed).toBe(false);
-        // Cap-first: the limiter buffers before admission, so no client exists
-        // while EOF is withheld.
         expect(fixture.hits).toBe(0);
         expect(fixture.connects).toBe(0);
         expect(fixture.ends).toBe(0);
@@ -550,9 +526,6 @@ describe("agent ingress admission", () => {
       expect(response.status).toBe(finish === "complete" ? 401 : 400);
       expect(await response.text()).not.toContain("private withheld upload failure");
       if (finish === "complete") {
-        // Admitted after EOF: one shield hit, then the grant resolution
-        // refuses the grantless upload 401 (not 422) with no audit row.
-        // Driver bounds apply either way.
         expect(fixture.hits).toBe(1);
         expect(fixture.connects).toBe(1);
         expect(fixture.queries.filter((q) => q.includes("agent_event_audits"))).toHaveLength(0);
@@ -568,7 +541,6 @@ describe("agent ingress admission", () => {
           },
         ]);
       } else {
-        // Failed upload never reaches admission: no client, no audit.
         expect(fixture.hits).toBe(0);
         expect(fixture.connects).toBe(0);
         expect(fixture.queries).toEqual([]);
@@ -586,9 +558,6 @@ describe("agent ingress admission", () => {
         ingressEnv,
         execution(),
       );
-      // No credential is presented and this fixture admits no grants, so the
-      // grant resolution refuses 401 before the envelope is validated (no
-      // audit row). One shield hit is still charged per request either way.
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ reason: "unauthenticated" });
     }

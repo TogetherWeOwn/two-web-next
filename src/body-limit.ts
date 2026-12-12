@@ -53,16 +53,12 @@ export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }
     const limit = bodyLimit({
       maxSize,
       onError: () => {
-        // Same fire-and-forget contract as the advertised-overflow path:
-        // request cancellation, swallow a late rejection, return now.
         void reader.cancel().catch(() => {});
         return payloadTooLarge(c);
       },
     });
     let refused: Response | void;
     try {
-      // Buffering is separate from downstream execution: only a failed source
-      // read is a bad upload, never a route/store exception.
       refused = await limit(c, async () => {});
     } catch (err) {
       if (!readFailed) throw err;

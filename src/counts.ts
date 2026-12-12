@@ -8,6 +8,8 @@ import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
 import { botDatabaseUrl, databaseOptions } from "./db/connection";
 import type { Env } from "./env";
+import { safeRequestId } from "./http/request-log";
+import { releaseFields } from "./release-tag";
 
 export type Rank = {
   key: string;
@@ -36,7 +38,7 @@ function count(value: unknown): number | null {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
-function liveCounts(row: Row | undefined): LiveCounts {
+function liveCounts(row: Row | undefined, now: number): LiveCounts {
   const raw = row?.counts_updated_at;
   const updatedAt =
     raw instanceof Date
@@ -44,26 +46,22 @@ function liveCounts(row: Row | undefined): LiveCounts {
       : typeof raw === "string" && raw.trim()
         ? Date.parse(raw)
         : NaN;
-  // Carbon's diff is absolute: far-future snapshots are stale too. Exactly
-  // ten minutes is stale. Unlike legacy's "as of" display, this slice hides
-  // stale numerals per the homepage acceptance criterion.
-  if (!Number.isFinite(updatedAt) || Math.abs(Date.now() - updatedAt) >= COUNTS_FRESH_FOR_MS) {
+  if (!Number.isFinite(updatedAt) || Math.abs(now - updatedAt) >= COUNTS_FRESH_FOR_MS) {
     return { memberCount: null, onlineCount: null };
   }
   const memberCount = count(row?.human_member_count);
   return { memberCount, onlineCount: memberCount == null ? null : count(row?.online_count) };
 }
 
-// One settled entry per view bounds isolate memory and scopes cache reuse to
-// the DB connection. Never share pending I/O: Workers can cancel it when the
-// owning invocation ends, stranding later callers on an unresolved promise.
-// Concurrent cold requests fill independently with their own read deadlines.
-// Cache unavailable results too; there is no post-expiry stale fallback.
-function cachedRead<T>(key: string, fallback: T, read: (sql: postgres.Sql) => Promise<T>) {
+function cachedRead<T, Context = undefined>(
+  key: string,
+  fallback: T,
+  read: (sql: postgres.Sql, context: Context | undefined) => Promise<T>,
+) {
   let cache: { url: string; value: T; expiresAt: number } | undefined;
   let nextFill = 0;
   let publishedFill = 0;
-  return async (url: string | undefined): Promise<T> => {
+  return async (url: string | undefined, context?: Context): Promise<T> => {
     if (!url) return fallback;
     if (cache?.url === url && Date.now() < cache.expiresAt) return cache.value;
     const fill = ++nextFill;
@@ -73,7 +71,7 @@ function cachedRead<T>(key: string, fallback: T, read: (sql: postgres.Sql) => Pr
       try {
         sql = postgres(url, { ...databaseOptions, connect_timeout: 2 });
         return await Promise.race([
-          read(sql),
+          read(sql, context),
           new Promise<never>((_, reject) => {
             timer = setTimeout(
               () => reject(new Error("CountsReadTimeout")),
@@ -88,13 +86,9 @@ function cachedRead<T>(key: string, fallback: T, read: (sql: postgres.Sql) => Pr
         await sql?.end({ timeout: 1 });
       }
     })().catch((err: unknown) => {
-      // Class only (`queueExceptionClass` style): never the driver
-      // message/URL, either of which may contain credentials.
       console.warn("Counts read unavailable", { key, exception: exceptionClass(err) });
       return fallback;
     });
-    // Pending/abandoned fills do not disqualify usable completions. Only an
-    // already-published newer snapshot prevents an older fill replacing it.
     if (fill > publishedFill) {
       publishedFill = fill;
       cache = { url, value, expiresAt: Date.now() + COUNTS_CACHE_TTL_MS };
@@ -103,21 +97,6 @@ function cachedRead<T>(key: string, fallback: T, read: (sql: postgres.Sql) => Pr
   };
 }
 
-const readLive = cachedRead<LiveCounts>(
-  "counts.live",
-  { memberCount: null, onlineCount: null },
-  async (sql) => {
-    const rows = await sql<Row[]>`
-    SELECT human_member_count, online_count, counts_updated_at
-    FROM web_v1.live_counts LIMIT 1
-  `;
-    return liveCounts(rows[0]);
-  },
-);
-
-// The Ember home needs the observed timestamp even after the legacy reader
-// hides stale numerals. Keep this projection separate from the frozen contract;
-// failures and invalid/future timestamps are not evidence of a snapshot.
 export type HomeCountsSnapshot = {
   memberCount: number;
   onlineCount: number | null;
@@ -127,14 +106,8 @@ export type HomeCountsSnapshot = {
 
 type StoredHomeSnapshot = Omit<HomeCountsSnapshot, "stale">;
 
-const readHomeSnapshot = cachedRead<StoredHomeSnapshot | null>("counts.home", null, async (sql) => {
-  const rows = await sql<Row[]>`
-    SELECT human_member_count, online_count, counts_updated_at
-    FROM web_v1.live_counts LIMIT 1
-  `;
-  const row = rows[0];
+function homeSnapshot(row: Row | undefined, now: number): StoredHomeSnapshot | null {
   const raw = row?.counts_updated_at;
-  // The view returns UTC ISO text; parsing a zone-free string would use local time.
   const updatedAt =
     raw instanceof Date
       ? raw.getTime()
@@ -143,28 +116,53 @@ const readHomeSnapshot = cachedRead<StoredHomeSnapshot | null>("counts.home", nu
         ? Date.parse(raw)
         : NaN;
   const memberCount = count(row?.human_member_count);
-  if (!Number.isFinite(updatedAt) || updatedAt > Date.now() || memberCount === null) return null;
+  if (!Number.isFinite(updatedAt) || updatedAt > now || memberCount === null) return null;
   return {
     memberCount,
     onlineCount: count(row?.online_count),
     observedAt: new Date(updatedAt).toISOString(),
   };
-});
+}
 
-export async function readHomeCountsSnapshot(env: Env): Promise<HomeCountsSnapshot | null> {
-  const snapshot = await readHomeSnapshot(botDatabaseUrl(env));
+type LiveRead = { legacy: LiveCounts; home: StoredHomeSnapshot | null };
+type HomeReadLog = { requestId: string; version: Env["CF_VERSION_METADATA"] };
+
+const readLive = cachedRead<LiveRead, HomeReadLog>(
+  "counts.live",
+  { legacy: { memberCount: null, onlineCount: null }, home: null },
+  async (sql, log) => {
+    const start = Date.now();
+    const [row] = await sql<Row[]>`
+      SELECT human_member_count, online_count, counts_updated_at
+      FROM web_v1.live_counts LIMIT 1
+    `;
+    const now = Date.now();
+    if (log) {
+      console.info(
+        JSON.stringify({
+          event: "home_live_counts_query",
+          route: "/",
+          request_id: log.requestId,
+          duration_ms: now - start,
+          ...releaseFields(log.version),
+        }),
+      );
+    }
+    return { legacy: liveCounts(row, now), home: homeSnapshot(row, now) };
+  },
+);
+
+function currentHomeSnapshot(snapshot: StoredHomeSnapshot | null): HomeCountsSnapshot | null {
   if (!snapshot) return null;
   const age = Date.now() - Date.parse(snapshot.observedAt);
-  // Re-evaluate on every request, including cache hits and clock changes.
   if (age < 0) return null;
   return { ...snapshot, stale: age >= twoMotionPollStaleAfter };
 }
 
-// The bot view already aggregates highest-rank-held counts. Bound the ladder,
-// not the member population: never LIMIT member rows or substitute role totals.
-// Normal data has five rungs; allow 20, with one sentinel to detect overflow.
-// CASE keeps oversized text off the wire; inspect only 65 characters in SQL.
-// Refuse the whole ladder on overflow/malformed text, never return a truncation.
+export async function readHomeCountsSnapshot(env: Env): Promise<HomeCountsSnapshot | null> {
+  return currentHomeSnapshot((await readLive(botDatabaseUrl(env))).home);
+}
+
 export const RANK_ROW_CAP = 20;
 export const RANK_TEXT_MAX_CHARS = 64;
 
@@ -197,5 +195,18 @@ const readRanks = cachedRead<Rank[]>("counts.ranks", [], async (sql) => {
 export async function readCounts(env: Env): Promise<Counts> {
   const url = botDatabaseUrl(env); // Explicit local/dev URL, else Hyperdrive BOT_DB.
   const [live, ranks] = await Promise.all([readLive(url), readRanks(url)]);
-  return { ...live, ranks };
+  return { ...live.legacy, ranks };
+}
+
+export async function readKitHomeCounts(env: Env, requestId: string | undefined) {
+  const url = botDatabaseUrl(env);
+  const safeId = safeRequestId(requestId);
+  const [live, ranks] = await Promise.all([
+    readLive(
+      url,
+      safeId ? { requestId: safeId, version: env.CF_VERSION_METADATA } : undefined,
+    ).then(({ legacy, home }) => ({ legacy, countsSnapshot: currentHomeSnapshot(home) })),
+    readRanks(url),
+  ]);
+  return { counts: { ...live.legacy, ranks }, countsSnapshot: live.countsSnapshot };
 }

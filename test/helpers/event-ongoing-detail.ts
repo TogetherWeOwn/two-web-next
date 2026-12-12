@@ -12,8 +12,6 @@ import { ORIGIN } from "../fixtures/schedule-availability";
 import { at } from "./event-ongoing-acceptance";
 import type { KitRenderer, Twin } from "./event-scheduled-range";
 
-// Real routes, read functions, aggregates and SSR; only SQL results and the
-// member session are fixtures. The transcript catches added detail queries.
 export async function detailSnapshot(twin: Twin, row: PublicEvent, kit: KitRenderer, now: Date) {
   return at(now, async () => {
     const queries: string[] = [];

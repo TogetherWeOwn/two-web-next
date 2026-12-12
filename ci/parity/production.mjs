@@ -9,7 +9,11 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPANION_NAME, ENTRY_NAME } from "../../web/scripts/kit-facade-transaction.mjs";
-import { KIT_RUN_WORKER_FIRST, publicAssetPaths } from "../kit-asset-routing.mjs";
+import {
+  KIT_RUN_WORKER_FIRST,
+  publicAssetPaths,
+  SHORT_TTL_ASSET as SHORT_ASSET,
+} from "../kit-asset-routing.mjs";
 import { packageCutover } from "../kit-cutover-package.mjs";
 import { prepareInstalledKitWorker } from "../kit-worker-installed-output.mjs";
 import { assertKitProductionCandidate } from "../production-deploy-gate.mjs";
@@ -57,7 +61,6 @@ export function productionTargets(root, kit) {
     [true, KIT_RUN_WORKER_FIRST].includes(kit.assets.run_worker_first),
     "unreviewed Kit run_worker_first",
   );
-  // Select only runtime inputs consumed by the local recording harness.
   const local = (config, main, directory) => {
     const { compatibility_date, compatibility_flags, queues, vars } = config;
     const assets = { ...config.assets, directory };
@@ -157,9 +160,13 @@ const EDGE_READS = new Set([
   "GET if-none-match:weak",
   "GET if-none-match:star",
 ]);
-// src/pinned-assets.ts, mirrored by web/_headers /fonts/:file.woff2.
 const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
 const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
+// Unhashed public/ files, mirrored by web/_headers. Hono still answers them
+// with the asset layer default, so the Kit edge differs from it in this header
+// alone, and only on these paths.
+const SHORT_ASSET_CACHE = "public, max-age=300";
+const HONO_ASSET_CACHE = "public, max-age=0, must-revalidate";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
 // The Kit facade adds exactly these sources to apex HTML. Derive the expected
@@ -192,8 +199,14 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
       const key = `${file}#${id}`;
       const fail = (field, baseline, candidate) =>
         failures.push({ key, field, baseline, candidate });
-      const before = a[id]?.response;
+      const recorded = a[id]?.response;
       const after = b[id]?.response;
+      // Hono's default revalidation header becomes the five-minute TTL on the
+      // listed paths; any other recorded value stays and fails the compare.
+      const before =
+        recorded && SHORT_ASSET.test(path) && recorded.headers["cache-control"] === HONO_ASSET_CACHE
+          ? { ...recorded, headers: { ...recorded.headers, "cache-control": SHORT_ASSET_CACHE } }
+          : recorded;
       if (!before || !after) {
         fail("missing", !!before, !!after);
         continue;
@@ -222,7 +235,11 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
             fail(`headers.${name}`, expected, after.headers[name]);
         }
         // Only the file's own _headers policy: the pinned-font cache, no robots.
-        const cache = PINNED_FONT.test(path) ? PINNED_FONT_CACHE : undefined;
+        const cache = PINNED_FONT.test(path)
+          ? PINNED_FONT_CACHE
+          : SHORT_ASSET.test(path)
+            ? SHORT_ASSET_CACHE
+            : undefined;
         if (after.headers["cache-control"] !== cache)
           fail("headers.cache-control", cache, after.headers["cache-control"]);
         if (after.headers["x-robots-tag"] !== undefined)
@@ -299,8 +316,6 @@ export function assertFixtureAdmission(recording, target) {
   logout("POST origin:missing", 403);
 }
 
-// Feed the installed Worker synthetic projection rows in the disposable
-// parity clone. The separate web-readiness rehearsal owns schema and ACL proof.
 async function checkCutoverReadiness(sql, readUp, catalog) {
   const { entries } = JSON.parse(readFileSync(join(repo, "drizzle/meta/_journal.json"), "utf8"));
   const end = (prefix) => {
@@ -418,7 +433,6 @@ async function main() {
     assert.equal(built.meta.vectorCount, baseline.meta.vectorCount);
     const finalFiles = await outputIdentity(installed);
     assert.deepEqual(finalFiles, files, "installed output changed during replay");
-    // Worker-first public/ files stay in the shared route comparison.
     const publicPaths = candidate.assets.run_worker_first === false ? publicAssetPaths() : [];
     const assetFiles = new Set([...paths, ...publicPaths].map((path) => `static/${slug(path)}`));
     const shared = (recording) => new Map([...recording].filter(([file]) => !assetFiles.has(file)));
@@ -483,7 +497,6 @@ async function main() {
         catalog,
       );
     }
-    // The hosted verifier fails on a refusal after XFS cleanup.
     if (rehearsal.outcome === "matched") console.log("Dry-run module bytes match parity inputs");
     else
       console.warn(`No upload rehearsal match (${rehearsal.outcome}); see upload-rehearsal.json`);

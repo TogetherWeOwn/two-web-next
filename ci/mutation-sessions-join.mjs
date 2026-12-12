@@ -369,7 +369,6 @@ const OUTCOME = {
   error: { status: "error", detail: "kill suite gave no verdict" },
 };
 
-// Default kill command: the hermetic suite, DB-free by construction.
 function defaultKill(suite) {
   const env = { ...process.env };
   for (const name of DB_URL_VARS) delete env[name];
@@ -475,8 +474,6 @@ export function run(root, kill = defaultKill) {
     console.error(`refusing: kill-suite files are missing: ${missing.join(", ")}`);
     return 1;
   }
-  // Guard: the runner rewrites working-tree files briefly. Refuse when a
-  // target file is dirty so a mutant never stacks on uncommitted work.
   if (!process.argv.includes("--allow-dirty")) {
     try {
       const targets = [...new Set(MUTANTS.map((m) => m.file))];
@@ -501,9 +498,7 @@ export function run(root, kill = defaultKill) {
       cwd: root,
       encoding: "utf8",
     }).trim();
-  } catch {
-    // Report still names the run; the sha is informational.
-  }
+  } catch {}
   const baseline = kill(KILL_SUITE);
   if (baseline.verdict !== "green") {
     console.error(`refusing: the kill suite is ${baseline.verdict} on the unmutated tree.`);
@@ -552,7 +547,6 @@ function selftest() {
     }
   });
 
-  // End-to-end mutant cycle against a scratch tree with stub kill commands.
   check("killed mutant restores the file byte-for-byte", () => {
     const dir = join(repoRoot, "artifacts", ".mutation-selftest");
     rmSync(dir, { recursive: true, force: true });

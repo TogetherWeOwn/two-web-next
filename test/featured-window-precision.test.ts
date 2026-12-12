@@ -20,7 +20,6 @@ import { __resetHomeGuestCacheForTests } from "../src/home-cache";
 const startsAt = new Date("2026-10-01T12:34:56.789Z");
 const endsAt = new Date("2026-10-01T13:45:12.345Z");
 
-// Read the actual form values, not a copy of the route's formatter.
 function windowFields(html: string): Record<string, string> {
   return Object.fromEntries(
     ["starts_at", "ends_at"].map((name) => {
@@ -188,8 +187,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       vi.useRealTimers();
     });
     beforeEach(async () => {
-      // The homepage guest cache is module state: reset it so each case reads
-      // the rows it just inserted, not a previous case's.
       __resetHomeGuestCacheForTests();
       await fixture.db.delete(featuredContents);
       const [row] = await fixture.db
@@ -232,7 +229,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(response.status).toBe(200);
       return response.text();
     };
-    // The saved_baseline the guarded edit GET renders right now.
     const currentToken = async () => {
       const tag = (await read()).match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
       const token = tag?.match(/\bvalue="([0-9a-f]{64})"/)?.[1];
@@ -260,7 +256,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const stored = async () =>
       (await fixture.db.select().from(featuredContents).where(eq(featuredContents.id, id)))[0]!;
 
-    // SQL text assertions are essential: Date equality hides lost microseconds.
     const preciseStart = "2026-10-01 12:34:56.789123";
     const preciseEnd = "2026-10-01 13:45:12.345678";
     const seedWindow = async (

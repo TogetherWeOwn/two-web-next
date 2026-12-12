@@ -8,10 +8,8 @@ import { defaultTableMap } from "../bin/import/verify-map.mjs";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 
-// The importer upserts on the preserved source PK (legacy_id) and never copies
-// native ids, so the verifier must key these three tables the same way.
 const funnelTables = ["featured_contents", "join_attempts", "event_search_logs"];
-const clock = new Date("2026-09-30T12:00:00Z"); // Importer cutoff: 2026-07-02T12:00:00Z.
+const clock = new Date("2026-09-30T12:00:00Z");
 const fixtureSql = readFileSync(
   fileURLToPath(new URL("./fixtures/legacy/content-funnel.sql", import.meta.url).href),
   "utf8",
@@ -35,10 +33,9 @@ describe("content/funnel verify map identity (no database needed)", () => {
   it("selects only imported next rows and the importer's retention window", () => {
     for (const table of map) {
       expect(table.next.where).toMatch(/^n\.legacy_id IS NOT NULL/);
-      expect(table.legacy.where).toMatch(/^l\.\w+ IS NOT NULL/); // Importer skips rows with no clock.
+      expect(table.legacy.where).toMatch(/^l\.\w+ IS NOT NULL/);
     }
     const [featured, ...pruned] = map;
-    // Featured content is not pruned; join attempts and search logs share the cutoff.
     expect(featured!.legacy.where).not.toContain("2026-07-02");
     expect(featured!.next.where).not.toContain("2026-07-02");
     for (const table of pruned) {
@@ -60,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let cutoff: string;
 
     beforeEach(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any driver/DDL.
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
       fixture = await createJobsFixture(url.href);
       legacySchema = `legacy_${fixture.schemaName}`;
       await fixture.client.unsafe(fixtureSql.replaceAll(/\blegacy\b/g, legacySchema));
@@ -78,7 +75,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const reader = { max: 1, port: 5432, password: () => url.password, onnotice: () => {} };
       legacyRead = postgres(url.href, reader);
       nextRead = postgres(url.href, reader);
-      // Native ids deliberately collide with source ids; their legacy_id stays NULL.
       await fixture.client`insert into featured_contents (title) values ('Native featured entry')`;
       await fixture.client`insert into join_attempts (outcome, source) values ('added', 'native')`;
       await fixture.client`insert into event_search_logs (normalized_query, result_count) values ('native search', 1)`;
@@ -110,7 +106,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         now: clock,
         dryRun: false,
       });
-      // Verify with exactly the importer's anchor-minus-90-days instant.
       cutoff = report[0]!.cutoff;
       return report;
     }
@@ -128,7 +123,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       >;
     }
 
-    // Per-table outcome only: the global exit code also folds in other tables' gaps.
     const outcome = (t: TableReport) => ({
       missing: t.missingKeys,
       extra: t.extraKeys,
@@ -151,9 +145,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(outcome(report[name]!), name).toEqual(clean);
         expect(report[name]!.mappingGaps, name).toEqual([]);
       }
-      // Featured is compared in full (the 2025 row is not pruned). Join/search
-      // select the cutoff-exact row and drop the old row; join also drops the
-      // NULL-clock row the importer reports as skipped_missing_timestamp.
       expect(
         funnelTables.map((name) => [report[name]!.legacyCount, report[name]!.nextCount]),
       ).toEqual([
@@ -161,7 +152,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         [3, 3],
         [3, 3],
       ]);
-      // The native rows exist on Next but are outside the imported set.
       const [native] = await fixture!.client`
         select (select count(*)::int from featured_contents where legacy_id is null) as featured,
           (select count(*)::int from join_attempts where legacy_id is null) as joins,
@@ -227,8 +217,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("ignores rows outside the importer's retention window and unknown-age source rows", async () => {
       await applyImport();
-      // Legacy id 1 is older than the cutoff on both tables: never imported, not missing.
-      // A copy left on Next by an earlier, wider import is also outside the window.
       await fixture!.client`insert into join_attempts (legacy_id, outcome, created_at)
         values ('1', 'denied', '2026-07-02 11:59:59.999999+00')`;
       await fixture!
@@ -236,9 +224,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         values ('1', 'old game', 0, '2026-07-02 11:59:59.999999+00')`;
       const report = await check();
       for (const name of funnelTables) expect(outcome(report[name]!), name).toEqual(clean);
-      // Legacy join id 5 has no created_at: the importer skips it (counted), so it is not missing.
       expect(report.join_attempts!.legacyCount).toBe(3);
-      // The cutoff-exact row is inside the window and compared: tampering shows.
       await fixture!.client`update join_attempts set outcome = 'denied' where legacy_id = '2'`;
       expect(outcome((await check()).join_attempts!)).toEqual({ ...clean, mismatch: [["2"]] });
     });

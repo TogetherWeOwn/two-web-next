@@ -17,22 +17,6 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI tooling has no declaration file.
 import { checkSessionRecoveryEvidence } from "../ci/require-session-recovery-evidence.mjs";
 
-// The session-recovery upload must never go back to silently shipping nothing:
-// test:auth-browser always runs (no opt-out), so an empty
-// artifacts/session-recovery/ on the green path means the run executed
-// nothing. These pins keep the existence assertion ahead of the upload and
-// the upload itself failing on missing files; the negative controls prove the
-// assertion rejects every empty-or-incomplete evidence shape.
-//
-// J6 acceptance (reject incomplete browser receipts before upload) extends the
-// guard: a one-field {"result":"PASS"} report currently passes (reproduced at
-// c84bbef9), but must be rejected for exact stable check IDs plus numeric
-// unauthorizedWrites=0. Valid fixtures below share the ID/version definitions
-// from the shared schema module the builder creates; they never prefill
-// production success.
-const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-const a11y = ci.split("\n  a11y:\n")[1]?.split(/\n  [A-Za-z0-9_-]+:\n/)[0] ?? "";
-
 const RECOVERY_SUITE = "test:auth-browser";
 
 async function loadAuthEvidenceSchema(): Promise<any> {
@@ -77,27 +61,6 @@ function expectMachineReadableError(fn: () => void, suite: string, context: stri
 }
 
 describe("session-recovery evidence guard", () => {
-  it("runs the suite, then the existence assertion, then the upload, in that order", () => {
-    const suite = a11y.indexOf("npm run test:auth-browser");
-    const assertion = a11y.indexOf("node ci/require-session-recovery-evidence.mjs");
-    const upload = a11y.indexOf("name: session-recovery-evidence");
-    expect(suite).toBeGreaterThan(-1);
-    expect(assertion).toBeGreaterThan(-1);
-    expect(upload).toBeGreaterThan(-1);
-    expect(assertion).toBeGreaterThan(suite);
-    expect(upload).toBeGreaterThan(assertion);
-  });
-
-  it("uploads the same artifact the same way, but fails when files are missing", () => {
-    const upload = a11y.split("- name: Session recovery evidence\n")[1]?.split("- name:")[0] ?? "";
-    expect(upload).toContain("if: always()");
-    expect(upload).toContain("name: session-recovery-evidence");
-    expect(upload).toContain("path: artifacts/session-recovery/");
-    expect(upload).toContain("retention-days: 14");
-    expect(upload).toContain("if-no-files-found: error");
-    expect(upload).not.toContain("if-no-files-found: warn");
-  });
-
   it("rejects a missing evidence directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "recovery-guard-"));
     rmSync(dir, { recursive: true, force: true });
@@ -409,10 +372,6 @@ describe("session-recovery receipt schema (reject incomplete receipts)", () => {
   });
 });
 
-// A directory the validator can stat but not list must report the evidence as
-// unreadable, not leak a raw EACCES. The validator runs in a child: CI's check
-// job runs as root in a container, where CAP_DAC_OVERRIDE ignores mode bits,
-// so the child drops to an unprivileged uid there to make the chmod fault real.
 const UNPRIVILEGED = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 
 function validateInChild(root: string, dir: string): any {
@@ -433,7 +392,6 @@ describe("session-recovery evidence filesystem faults", () => {
     const root = mkdtempSync(join(tmpdir(), "recovery-stat-fault-"));
     const dir = join(root, "loop");
     try {
-      // ELOOP faults statSync even when CI runs as root.
       symlinkSync("loop", dir, "dir");
       expect(() => statSync(dir)).toThrow(expect.objectContaining({ code: "ELOOP" }));
       const missing = expectMachineReadableError(
@@ -459,8 +417,6 @@ describe("session-recovery evidence filesystem faults", () => {
 
   it("rejects a traversal-only evidence directory holding a valid PASS receipt as unreadable", async () => {
     const schema = await loadAuthEvidenceSchema();
-    // World-readable root holding copies of the exact validator bytes, so an
-    // unprivileged child can import them.
     const root = mkdtempSync(join(tmpdir(), "recovery-fault-"));
     chmodSync(root, 0o755);
     for (const file of ["require-session-recovery-evidence.mjs", "auth-evidence-schema.mjs"])

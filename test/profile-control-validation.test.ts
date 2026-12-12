@@ -31,7 +31,6 @@ describe("profile control-character validation", () => {
     "rejects every forbidden control in $name before normalization",
     ({ field, input }) => {
       for (const control of forbidden) {
-        // Edge-only controls include VT/FF, which trim() would otherwise discard.
         for (const value of [control, `${control}Halo`, `Ha${control}lo`, `Halo${control}`]) {
           expect(validateProfile(input(value))).toEqual({
             ok: false,
@@ -149,7 +148,6 @@ describe("profile control-character validation", () => {
       ok: false,
       errors: { games: "Add no more than 20 games." },
     });
-    // 20 unique 80-code-point names + 19 CRLFs + padding = existing 1700 limit.
     const gamesText = games.map((_, i) => `${i}${"🎮".repeat(80 - String(i).length)}`).join("\r\n");
     const atLimit = gamesText + " ".repeat(1700 - [...gamesText].length);
     expect(validateProfile({ ...valid, games_text: atLimit }).ok).toBe(true);

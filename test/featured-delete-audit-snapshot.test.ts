@@ -1,17 +1,3 @@
-// Featured delete audit: full slot snapshot (roadmap acceptance, store level).
-//
-// A deleted slot must leave a reconstructable receipt: the delete audit pins
-// the full locked-row snapshot (every editable field, same value shape as
-// update audits) with `after: null` per field, inside the deleting
-// transaction. Description, subject, causer and single-audit-per-delete stay
-// exactly as today; not-found and second-delete audit nothing; safe-delete
-// (no orphans, visible reads drop the row) and homepage-cache retirement are
-// unchanged.
-//
-// FAIL-FIRST: the snapshot and reconstruction tests below are RED until the
-// delete audit carries the full snapshot. The not-found, second-delete,
-// rollback and safe-delete/cache tests pin unchanged behavior and pass both
-// before and after.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { deleteFeatured, getFeatured, NotFoundError, type Actor } from "../src/admin/store";
 import { activityLog, featuredContents } from "../src/db/admin-schema";
@@ -24,8 +10,6 @@ const actor: Actor = { id: "featured-delete-snapshot-moderator", username: "Snap
 
 const STARTS_AT = new Date("2026-10-08T18:00:00.000Z");
 const ENDS_AT = new Date("2026-10-09T18:00:00.000Z");
-// Update-audit value shape for window bounds: the UTC text projection
-// (`featuredEditSelection`), not ISO. The creation suite pins this format.
 const STARTS_AT_TEXT = "2026-10-08 18:00:00.000000";
 const ENDS_AT_TEXT = "2026-10-09 18:00:00.000000";
 
@@ -43,9 +27,6 @@ const FULL_SLOT = {
 
 type AuditProps = Record<string, { before: unknown; after: unknown }>;
 
-// Every editable field must round-trip through the audit with `after: null`.
-// A null-valued field is reconstructable whether the audit pins an explicit
-// null or omits the key (dirty-shaped sparse snapshot), so both read as null.
 function expectSnapshotField(props: AuditProps, key: string, expectedBefore: unknown) {
   const entry = props[key];
   if (expectedBefore === null) {
@@ -68,8 +49,6 @@ function expectFullSnapshot(props: AuditProps, slot: typeof FULL_SLOT) {
   expectSnapshotField(props, "endsAt", slot.endsAt === null ? null : ENDS_AT_TEXT);
 }
 
-// Field-by-field reconstruction from the activity log alone: absent keys read
-// as null, matching the sparse-snapshot reading in expectSnapshotField.
 function reconstruct(props: AuditProps) {
   const before = (key: string) => props[key]?.before ?? null;
   return {
@@ -109,7 +88,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const id = seeded!.id;
 
-      // The locked row the audit must snapshot, in update-audit value shape.
       const locked = await getFeatured(db, id);
       expect(locked?.startsAtText).toBe(STARTS_AT_TEXT);
       expect(locked?.endsAtText).toBe(ENDS_AT_TEXT);
@@ -162,8 +140,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .values({ title: "Doomed headline", position: 1 })
         .returning();
       const id = seeded!.id;
-      // Only this fixture's delete audit fails; the row lock and delete run
-      // first, so a non-transactional audit would leave the row deleted.
       await client.unsafe(`
       CREATE FUNCTION "${schemaName}".reject_featured_delete_audit()
       RETURNS trigger LANGUAGE plpgsql AS $$
@@ -268,14 +244,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const id = seeded!.id;
 
-      // The guest cache serves the row before the delete.
       const cached = await cachedFeatured(bindings, async () => db, new Date());
       expect(cached.map((row) => row.id)).toContain(id);
 
       await deleteFeatured(db, actor, id);
 
-      // No retire call here: the delete itself must have retired the cache,
-      // or the stale entry would keep serving the deleted row.
       expect(await cachedFeatured(bindings, async () => db, new Date())).toEqual([]);
       expect(await getFeatured(db, id)).toBeNull();
       expect(await listVisibleFeatured(db, new Date())).toEqual([]);

@@ -82,7 +82,6 @@ export async function handleLiveRequest(
   }
   try {
     const response = await hub.getByName(config.guildId).fetch(HUB_SOCKET_URL, { headers });
-    // The response owns the upgraded socket. It must bypass Kit and all cloning.
     return response.status === 101 ? response : refuse(response.status === 429 ? 429 : 503);
   } catch {
     return refuse(503);

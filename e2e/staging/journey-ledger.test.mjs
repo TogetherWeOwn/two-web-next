@@ -171,7 +171,6 @@ function flakySpec(title = "nested journey", message = "Timeout 30000ms exceeded
 }
 
 test("unexpected flaky fails closed and is not counted as a clean pass", () => {
-  // Staging sets retries:0, so a flaky row is unexpected and must fail closed.
   const summary = summarizeJourneys({
     suites: [
       {
@@ -191,7 +190,6 @@ test("unexpected flaky fails closed and is not counted as a clean pass", () => {
 });
 
 test("nested suites are still collected for expected journeys", () => {
-  // Preserves the nested-collection behavior after the flaky verdict change.
   const summary = summarizeJourneys({
     suites: [
       {
@@ -290,8 +288,6 @@ for (const [label, message, expected] of [
   test(`flaky diagnostic redacts ${label} serialization`, () => {
     const summary = summarizeJourneys(reportWith([flakySpec("flaky journey", message)]));
     assert.equal(summary.journeys[0].reason, expected);
-    // Escaped fixtures keep a lone escape backslash that markdown doubles; collapse
-    // doubles before comparing so the containment check stays exact (no-op otherwise).
     assert.ok(formatLedgerMarkdown(summary).replace(/\\\\/g, "\\").includes(expected));
   });
 }
@@ -517,9 +513,6 @@ test("a backslash before a pipe stays one escaped cell", () => {
   const row = formatLedgerMarkdown(summary)
     .split("\n")
     .find((line) => line.startsWith("| a"));
-  // Backslash escaped first, then the pipe: `a\\\|b` renders as one cell, so
-  // the row still splits into exactly 6 segments on unescaped pipes (a live
-  // pipe inside the cell would make 7).
   assert.match(row ?? "", /a\\\\\\\|b/);
   assert.equal((row ?? "").split(/(?<!\\)\|/).length, 6);
 });
@@ -687,7 +680,6 @@ test("gate exit 1 on unexpected failure and on unknown or missing status", () =>
 });
 
 test("gate exit 1 on unexpected flaky with ledger and step-summary output (negative control)", () => {
-  // A flaky row must not pass: exit 1 triggers the existing failure-only scrubbed upload.
   const paths = gateScratch("journey-gate-flaky-");
   writeReport(paths.reportPath, reportWith([passingSpec(), flakySpec("flaky journey")]));
   const streams = gateStreams();
@@ -789,8 +781,6 @@ test("gate scrubs compound fields and auth schemes on every diagnostic path and 
       streams.out,
     ]) {
       assert.ok(!output.includes("fixture-canary-value"), "canary must never reach an output");
-      // JSON and markdown outputs double the lone escape backslash an escaped key
-      // leaves behind; collapse doubles so the check stays exact (no-op otherwise).
       assert.ok(
         output.replace(/\\\\/g, "\\").includes(expected),
         "each output must contain the exact scrubbed reason",
@@ -855,8 +845,6 @@ test("both artifact uploads have exactly the derived ledger and identity paths",
   const uploads = workflow
     .split(/\n {6}- name: /)
     .filter((step) => step.includes("uses: actions/upload-artifact@"));
-  // The promotion passive set ships a third upload (the staging passive
-  // ledger directory) beside the two scrub-gated journey-ledger uploads.
   const ledgers = uploads.filter((step) => step.includes("staging-journey-ledger.json"));
   assert.equal(ledgers.length, 2);
   for (const step of ledgers) {
@@ -920,7 +908,6 @@ test("flaky evidence uploads only via the scrubbed failure path, never raw befor
 });
 
 test("expected, failed, skipped and unknown keep explicit reasons and exit codes", () => {
-  // Preservation control: only flaky changes; the other four statuses stay pinned.
   const failedSpec = {
     title: "failed journey",
     file: "e2e/staging/auth.spec.ts",
@@ -1017,7 +1004,6 @@ test("critical-journeys guide explains flaky fail-closed accounting with zero re
     assert.ok(guide.includes(status), `guide must name ${status}`);
   }
   assert.match(guide, /unknown test status/);
-  // Flaky fails closed: not counted as passed, verdict fail.
   assert.match(
     normalizedSection,
     /`flaky`.*does not count toward `passed`/i,
@@ -1029,7 +1015,6 @@ test("critical-journeys guide explains flaky fail-closed accounting with zero re
     /counts toward `passed` in the headline and CLI line; the separate `flaky` count appears only/,
     "old pass-counting sentence must be gone",
   );
-  // First-attempt reason preserved in the scrubbed ledger.
   assert.match(
     normalizedSection,
     /flaky row preserv/i,
@@ -1083,12 +1068,6 @@ test("gate without a step summary still writes ledger files and exits by verdict
   assert.match(readFileSync(paths.ledgerMdPath, "utf8"), /## Staging journey ledger/);
 });
 
-// Independent diagnostic acceptance contract. Deliberate breaks caught below:
-// ignored runner errors, unchecked collections, unbounded traversal/input/output,
-// early returns without receipts, raw diagnostic leakage, and unstable identities.
-// schemaVersion is a positive integer; diagnostics use fixed code/count/retryable/
-// next_action fields. Provenance uses sha/runId/runAttempt, with literal "unknown".
-// These tests impose generous safety ceilings, not the implementation's exact limits.
 const diagnosticCli = fileURLToPath(
   new URL("../../ci/check-staging-journeys.mjs", import.meta.url),
 );
@@ -1142,8 +1121,6 @@ function diagnosticRun(
   else if (!missing) writeFileSync(paths.reportPath, raw ?? JSON.stringify(report));
   const fencePath = join(paths.dir, "effect-fence.cjs");
   const effectsPath = join(paths.dir, "unexpected-effects.txt");
-  // Child-only tripwire: a fixture receipt may read/write local files, but must
-  // never make a socket connection, fetch, or launch a deploy/other subprocess.
   writeFileSync(
     fencePath,
     `const fs = require('node:fs');
@@ -1177,7 +1154,6 @@ require('node:module').syncBuiltinESMExports();
     encoding: "utf8",
     timeout: 10000,
     maxBuffer: 1024 * 1024,
-    // Do not inherit real tokens, database URLs, Node preloads or target settings.
     env: {
       PATH: process.env.PATH,
       HOME: paths.dir,

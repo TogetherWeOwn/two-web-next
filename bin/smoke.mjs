@@ -6,8 +6,6 @@ import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { hasExpectedSitemaps, headerIndexingRules } from "../ci/robots-directives.mjs";
 
-// The fixed missing-event probe key, defined once here: routes below and the
-// smoke fixtures import it by name instead of repeating the literal.
 export const SMOKE_PROBE_KEY = "00000000000000000000000001";
 
 const html = [
@@ -21,9 +19,7 @@ const html = [
   ["/join", /id="join-heading"/],
 ];
 const emberPages = new Set(["/", "/events", "/join"]);
-// An empty report is the sink's quiet heartbeat.
 const cspReport = { path: "/csp-reports", method: "POST", statuses: [204] };
-// Unauthenticated refusal proves ownership without triggering the staging drill.
 const alertProbe = {
   path: "/__probe/alert",
   method: "POST",
@@ -54,9 +50,6 @@ const authCutoverRoutes = [
   { path: "/members", statuses: [404] },
   { path: "/members/", statuses: [404] },
 ];
-// HTML leaves that stay non-indexable even on the indexable apex: the archive
-// and the branded 404s carry their noindex in <meta>, so the deploy smoke
-// asserts the X-Robots-Tag header only on the indexable leaves.
 const nonIndexableHtml = new Set([
   "/events/past",
   alertProbe.path,
@@ -187,9 +180,6 @@ export function versionIdFromOverride(value) {
   return value.slice(value.indexOf('="') + 2, -1);
 }
 
-// Lowercase Worker Version UUID expected on ordinary (unpinned) routing.
-// Validated before any probe request is sent; malformed values are a usage
-// error, never a serving failure.
 export const EXPECTED_VERSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -217,9 +207,6 @@ export function securityTxtFields(body) {
   return fields;
 }
 
-// Pure core of the security.txt route assertion, unit-tested in
-// test/smoke.test.mjs across both protocols. Returns [expected, actual] pairs
-// for each failing assertion; smoke() feeds each pair to check().
 export function securityTxtAssertions(
   body,
   base,
@@ -239,7 +226,6 @@ export function securityTxtAssertions(
   }
   const canonicalValues = fields.filter(([name]) => name === "canonical").map(([, value]) => value);
   if (base.protocol === "https:") {
-    // Same-origin Canonical, mirroring the robots.txt Sitemap pattern.
     const canonical = `Canonical: ${base.origin}/.well-known/security.txt`;
     if (
       canonicalValues.length !== 1 ||
@@ -258,12 +244,10 @@ export function securityTxtAssertions(
 }
 
 async function readJoinMarkup(body) {
-  // Load the parser only for structural checks. Other smoke callers can run without dependencies.
   const { parseRenderedPage, renderedAttribute, renderedElements, renderedText } = await import(
     "../ci/rendered-page.mjs"
   );
   const page = parseRenderedPage(body);
-  // A bare /join GET renders this same-origin action without query parameters.
   const action = renderedElements(page, { tag: "a" }).some(
     (link) =>
       renderedAttribute(link, "href") === "/join/discord" &&
@@ -310,7 +294,6 @@ async function hasCalendarFragment(body, origin) {
 }
 
 function probeNavigation(url, headers, signal) {
-  // Node fetch rewrites Sec-Fetch-Mode. Native GET preserves it without redirects.
   const get = url.protocol === "https:" ? httpsGet : httpGet;
   const requestHeaders = { ...headers, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document" };
   return new Promise((resolve, reject) => {
@@ -321,9 +304,6 @@ function probeNavigation(url, headers, signal) {
   });
 }
 
-// Optional per-route hook for machine verdicts (--json/--ledger): called once
-// per route with (path, failedAssertionCount) after its PASS/FAIL lines.
-// Omitting it leaves the human output byte-identical to previous versions.
 export async function smoke(
   baseUrl,
   {
@@ -433,12 +413,6 @@ export async function smoke(
         headers.get("x-frame-options") ?? "missing",
       );
       const contentType = headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-      // Indexing posture follows the probed origin (src/headers.ts robotsTagFor):
-      // staging and other non-apex hosts send X-Robots-Tag noindex on returned
-      // HTML, including guest denials; the apex omits it on indexable leaves.
-      // The archive and branded 404 stay non-indexable via <meta> in every
-      // env, which this header probe does not assert (ci/cutover-check.mjs
-      // owns the meta half of the gate).
       if (contentType === "text/html") {
         const universalNoindex = headerIndexingRules(headers.get("x-robots-tag")).some(
           (rule) => rule.crawler === "*",
@@ -593,13 +567,6 @@ export async function smoke(
           const readyAge = data?.queue?.oldest_ready_wait_age_seconds;
           const readyAgeLabel = typeof readyAge === "number" ? readyAge : "unknown";
           if (failOnReadyWaitCritical) {
-            // Fail closed: admit only the documented passing severities
-            // (healthy / warning; src/up-queue.ts ReadyWaitSeverity).
-            // Absent, null, wrong-type and unrecognized values fail
-            // independently of a healthy/degraded queue.status. The
-            // unknown and critical refusals below keep their exact
-            // diagnostics; the unrecognized branch reports only fixed
-            // safe metadata (typeof), never the body value.
             const unknownReadiness =
               queueStatus === "unknown" ||
               severity === "unknown" ||
@@ -795,9 +762,6 @@ export async function smoke(
         }
       }
       if (route.path === "/openapi.json") {
-        // Discovery document: the OpenAPI version marker must be present. A
-        // body without the marker (or not JSON at all) fails this entry only.
-        // Do not print response bodies into deploy logs.
         try {
           const data = JSON.parse(body);
           const valid =
@@ -858,9 +822,7 @@ export async function smoke(
         let target;
         try {
           if (location) target = new URL(location, base);
-        } catch {
-          /* Invalid Location fails below. */
-        }
+        } catch {}
         const valid =
           route.redirect === "discord"
             ? target?.protocol === "https:" &&
@@ -901,14 +863,9 @@ export async function smoke(
   return failures === 0;
 }
 
-// The single flag reference for this tool: --help prints it to stdout,
-// usage errors print it to stderr. Every flag the parser accepts is named.
 export const SMOKE_USAGE =
   'Usage: node bin/smoke.mjs <base-url> [--allow-indexable] [--fail-on-ready-wait-critical] [--version-override worker-name="<version-uuid>"] [--expected-version-id <lowercase-uuid>] [--failed-baseline <n>] [--allow-missing-baseline] [--json] [--ledger <path>]';
 
-// Deploy-evidence ledger mirroring bin/json-smoke.mjs writeLedgerFile: one
-// entry per route plus a summary. The --json stdout verdict stays minimal
-// ({ok, routes, failed}); route detail lives here.
 export const SMOKE_LEDGER_VERSION = "smoke/1";
 
 export function writeSmokeLedger(path, origin, entries) {
@@ -930,9 +887,6 @@ export function writeSmokeLedger(path, origin, entries) {
   );
 }
 
-// The ledger is written on failure too: a red deploy keeps its evidence.
-// Reporting never decides the exit: a failed evidence write warns and the
-// probe result stands.
 export function tryWriteSmokeLedger(path, origin, entries, { warn = console.error } = {}) {
   try {
     writeSmokeLedger(path, origin, entries);
@@ -947,8 +901,6 @@ export function tryWriteSmokeLedger(path, origin, entries, { warn = console.erro
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
-    // Safe discovery: usage to stdout, exit 0, zero side effects — no probe,
-    // no ledger write, no env read.
     console.log(SMOKE_USAGE);
     process.exitCode = 0;
   } else {
@@ -1039,7 +991,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           failedBaseline: baseline,
           allowMissingBaseline: allowMissing,
           failOnReadyWaitCritical,
-          // Only callers with a route selection opt into an exact renderer check.
           expectedJoinRenderer: process.env.SMOKE_EXPECT_JOIN_RENDERER,
           expectedCutoverRenderer: process.env.SMOKE_EXPECT_CUTOVER_RENDERER || undefined,
           onRoute:
@@ -1058,7 +1009,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
               : undefined,
         });
         if (jsonVerdict) {
-          // One machine verdict line after the human output; exit codes unchanged.
           console.log(
             JSON.stringify({
               ok,

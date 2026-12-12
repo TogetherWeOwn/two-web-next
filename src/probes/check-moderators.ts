@@ -30,14 +30,12 @@ export type ModeratorProbe = {
  * Verified from the 2026-10-13 role-cleanup census (round6/presnap).
  */
 export const APPROVED_MODERATOR_ROLE_IDS: readonly string[] = [
-  "1546777855801954408", // Owner
-  "1546777856984481792", // Moderator
+  "1546777855801954408",
+  "1546777856984481792",
 ];
 
-/** Production guild: TWO `326474832151838730`. */
 export const PRODUCTION_GUILD_ID = "326474832151838730";
 
-/** Staging guild: TWO Staging `1545644954272137297`. */
 export const STAGING_GUILD_ID = "1545644954272137297";
 
 /**
@@ -49,8 +47,8 @@ export const STAGING_GUILD_ID = "1545644954272137297";
  * guild's IDs into the other's config.
  */
 export const STAGING_MODERATOR_ROLE_IDS: readonly string[] = [
-  "1546211363578191873", // Owner (staging guild)
-  "1545648550329851946", // Moderator (staging guild)
+  "1546211363578191873",
+  "1545648550329851946",
 ];
 
 /**
@@ -82,7 +80,6 @@ export const DOOMED_MODERATOR_ROLE_IDS: Record<string, string> = {
   "1078756990710452365": "Lieutenant (0 holders, DELETE in role-consolidation)",
 };
 
-/** Raw entries: split, trim, drop empties — the same normalization the login path relies on. */
 export function rawModeratorRoleIds(raw: string | undefined): string[] {
   if (!raw) return [];
   return raw
@@ -101,9 +98,6 @@ export function checkModerators(
   const record = (status: ProbeStatus, name: string, detail: string) =>
     findings.push({ status, name, detail });
 
-  // Is anything set at all? Blank is correct in local dev and is the
-  // documented revocation path — only a failure where the grant is supposed
-  // to exist, which the caller states with requireConfigured.
   if (configured.length > 0) {
     record("PASS", "configured", `moderator_role_ids = ${rendered}`);
   } else if (opts?.requireConfigured) {
@@ -124,7 +118,6 @@ export function checkModerators(
     );
   }
 
-  // None of the doomed snowflakes may appear.
   const found = configured.filter((id) => id in DOOMED_MODERATOR_ROLE_IDS);
   if (found.length === 0) {
     record(
@@ -184,12 +177,6 @@ export function checkModerators(
     );
   }
 
-  // Guild binding: the configured pair must belong to the guild this
-  // environment queries. Only emitted when the caller names a guild — legacy
-  // callers without one keep the five findings above. A production pair in a
-  // staging config (the pre-2026-10-14 staging state) fails here even though
-  // every other finding can pass, because the offline checks cannot
-  // otherwise see that the IDs do not exist in the queried guild.
   if (opts?.guildId !== undefined) {
     const bound = APPROVED_MODERATOR_ROLE_IDS_BY_GUILD[opts.guildId];
     if (bound === undefined) {
@@ -251,9 +238,6 @@ export function checkModerators(
     }
   }
 
-  // The fail-closed guarantee, re-derived from the same code the login path
-  // reads rather than asserted. Everything above only means something because
-  // an empty list denies rather than permits.
   const grantsOnEmpty = isModerator([...APPROVED_MODERATOR_ROLE_IDS], parseModeratorRoleIds(""));
   record(
     grantsOnEmpty ? "FAIL" : "PASS",

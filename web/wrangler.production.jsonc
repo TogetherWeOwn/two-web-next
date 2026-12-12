@@ -1,14 +1,15 @@
-// Source contract only, based on the retained draft #2092. Never deploy with
-// this file. Only a CI dry-run selects it; the root config still owns the
-// production route and upload. The adapter output path does not attest facade
-// installation. Production crons and consumers belong to the jobs Worker.
+// Source contract, based on the retained draft #2092. Never deploy this file
+// directly: ci/production-kit-config.mjs derives the uploaded config from it
+// (live-owned flag values are dropped so the running values are inherited) and
+// only deploy-production.yml ships it. The adapter output path does not attest
+// facade installation. Production crons and consumers belong to the jobs Worker.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "two-web-next-production",
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  // Keep production trace collection off while privacy policy v11 is live.
+  // Match the root production observability profile.
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -18,7 +19,7 @@
       "invocation_logs": true,
       "persist": true
     },
-    "traces": { "enabled": false }
+    "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
   },
   "workers_dev": false,
   "preview_urls": false,

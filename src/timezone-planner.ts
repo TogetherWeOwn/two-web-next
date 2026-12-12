@@ -1,12 +1,14 @@
 export const PLANNER_PATH = "/tools/timezone-planner";
-export const PLANNER_MARKDOWN = `${PLANNER_PATH}.md`;
+export const PLANNER_MARKDOWN = `${PLANNER_PATH}.md` as const;
 export const PLANNER_TITLE = "Squad Timezone Overlap & Discord Timestamp Planner";
 export const PLANNER_DESCRIPTION =
   "Find shared evening gaming hours across two to four time zones, copy Discord timestamps, and share your squad’s plan with a single link.";
 export const PLANNER_JOIN = "/join?source=seo_tool_timezone";
 export const PLANNER_STYLES = "/timezone-planner.css";
 export const PLANNER_ISLAND = "/islands/timezone-planner.js";
-export const PLANNER_CACHE = "public, max-age=300";
+export const PLANNER_FRESH_SECONDS = 300;
+export const PLANNER_VARY =
+  "Accept, Authorization, Cookie, Sec-Fetch-Dest, Sec-Fetch-Mode, Sec-GPC";
 
 export const REGIONS = {
   "us-central": { label: "US Central", zone: "America/Chicago" },
@@ -30,6 +32,7 @@ export const MAX_DATE = "2099-12-31";
 const HALF_HOUR = 30 * 60 * 1000;
 const HOUR = 2 * HALF_HOUR;
 const DAY = 24 * HOUR;
+const defaultHostDates = dateFormatter(REGIONS["us-central"].zone);
 
 export const DISCORD_FORMATS = [
   { style: "F", label: "Full date and time" },
@@ -85,6 +88,27 @@ function nextSaturday(formatter: Intl.DateTimeFormat, now: number) {
   return new Date(today + daysToSaturday * DAY).toISOString().slice(0, 10);
 }
 
+export function defaultPlannerDate(now: number): string {
+  return nextSaturday(defaultHostDates, now);
+}
+
+export function plannerBrowserCache(request: Request, plan: SquadPlan, now: number): string {
+  if (
+    ["authorization", "cookie", "proxy-authorization", "sec-gpc"].some((name) =>
+      request.headers.has(name),
+    )
+  ) {
+    return "private, no-store";
+  }
+  const host = plan.regions[0] ?? "us-central";
+  const date = new URL(request.url).searchParams.get("date");
+  const forecast = now + PLANNER_FRESH_SECONDS * 1000;
+  const dates = host === "us-central" ? defaultHostDates : dateFormatter(REGIONS[host].zone);
+  return validDate(date) || plan.date === nextSaturday(dates, forecast)
+    ? `private, max-age=${PLANNER_FRESH_SECONDS}`
+    : "private, no-store";
+}
+
 export function plannerPath({
   regions,
   date,
@@ -107,7 +131,7 @@ export function planSquad(query: URLSearchParams, now = Date.now()) {
   ] = query.getAll("region").slice(0, PLAYER_LIMIT).filter(isRegion);
   const regions = [first, second, ...optional];
   const zone = REGIONS[first].zone;
-  const dates = dateFormatter(zone);
+  const dates = first === "us-central" ? defaultHostDates : dateFormatter(zone);
   const requestedDate = query.get("date");
   const date = validDate(requestedDate) ? requestedDate : nextSaturday(dates, now);
   const midnight = Date.parse(date);
@@ -125,8 +149,6 @@ export function planSquad(query: URLSearchParams, now = Date.now()) {
   const slots: Slot[] = [];
   const windows: { start: number; end: number }[] = [];
   let afternoon: number | undefined;
-  // Walk real instants around Player 1’s date. Repeated DST times stay
-  // distinct and skipped times never become choices.
   for (let at = midnight - 14 * HOUR; at < midnight + 36 * HOUR; at += HALF_HOUR) {
     if (calendarDate(dates, at) !== date) continue;
     const shared = hours.every((clock) => Number(clock.format(at)) >= 18);

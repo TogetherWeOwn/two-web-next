@@ -6,8 +6,8 @@ when `CI_BLACKSMITH_2VCPU` names `blacksmith-2vcpu-ubuntu-2404`. This also
 applies to the existing main, scheduled and manual runs. Fork pull requests
 and runs without the approved label use GitHub-hosted `ubuntu-24.04`, including
 when the spending guard sets the variable to `ubuntu-latest`.
-Never install/run Playwright browsers on the controller. `npm run check` only
-checks the specs' types, safety guards and existing Vitest tests; it does not
+Never install/run Playwright browsers on the controller. `make check` only
+typechecks the specs and runs the existing Vitest tests; it does not
 launch a browser. The Playwright config, fixture preparation and seeding refuse
 non-Actions execution.
 
@@ -53,7 +53,8 @@ in `ci/kit-parity-gates.mjs`; worker and generated-asset budgets in
 
 ## CI isolation
 
-`.github/workflows/e2e.yml` runs on pull requests, main pushes, the Sunday
+The `e2e.yml` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); CI does not run the browser suites now.
+The rest of this section records how it ran on pull requests, main pushes, the Sunday
 schedule and manual dispatch. It also listens for `merge_group`. The `main`
 merge queue's `browser-smoke` runs on GitHub-hosted Ubuntu 24.04: merge groups can include fork changes.
 It has read-only repository permissions, no deployment environment, and no
@@ -93,7 +94,7 @@ synchronization.
 
 ## Running and inspecting evidence
 
-- Locally/controller: `env -u DATABASE_URL npm run check` runs fixture-only
+- Locally/controller: `env -u DATABASE_URL make check` runs fixture-only
   checks, not live SQL or browser journeys. Featured-unpublish SQL cases use
   the existing integration gate in `test/admin.test.ts`; six registration and
   rendering cases remain ungated in the two featured-unpublish suites. No new
@@ -119,14 +120,15 @@ legacy `ci/critical-journeys.json`/`tests/Browser/*` (legacy is frozen).
 
 ## Staging post-deploy journeys
 
-`.github/workflows/e2e-staging.yml` runs the deployed Worker end to end after
+The `e2e-staging.yml` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs these journeys
+automatically now. It ran the deployed Worker end to end after
 every successful staging deploy (and on manual dispatch) with the
 `playwright.staging.config.ts` project against the staging origin. A
 change-scope gate (mirrored from `e2e.yml`, diffing the deployed head commit
 against its parent) skips the journeys when the deploy only touches prose
 that no gate, test or build reads, or only the `test/` unit tree the journeys
 never execute; manual dispatches always run. The same verdict also skips the
-two post-deploy smoke steps inside `deploy.yml` itself (the full suite,
+two post-deploy smoke steps inside the old `deploy.yml` (now `scripts/deploy.sh staging`, run by the nightly [release.yml](../.github/workflows/release.yml)) (the full suite,
 including those tests, already ran in that job). The staging journeys use
 GitHub-hosted `ubuntu-latest` with Chromium, real Hyperdrive and queues.
 The token travels as the `staging` Environment

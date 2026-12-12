@@ -42,7 +42,6 @@ import { goldenJson, packRecording } from "./golden.mjs";
 import { buildVectors, loadVectorInputs, SAME_ORIGIN } from "./vectors.mjs";
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-/** Inputs whose git trees decide whether a golden directory still applies. */
 export const RUNTIME_INPUTS = [
   "src",
   "public",
@@ -205,7 +204,6 @@ function requestRecord(vector, headers) {
   if (kept.cookie) kept.cookie = `<identity:${vector.identity}>`;
   if (kept["x-two-qa-auth"]) kept["x-two-qa-auth"] = `<qa-token:${vector.qaToken}>`;
   if (vector.bearer) kept.authorization = `<bearer:${vector.bearer}>`;
-  // The If-None-Match vectors echo the ETag the target served, so the same mask applies.
   if (kept["if-none-match"]) kept["if-none-match"] = maskAssetEtag(kept["if-none-match"]);
   if (vector.bodyBytes) kept["content-length"] = String(vector.bodyBytes);
   return { method: vector.method, path: vector.path, headers: kept };

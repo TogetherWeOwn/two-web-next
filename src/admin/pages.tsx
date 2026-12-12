@@ -1,8 +1,3 @@
-// Admin pages barrel (structural split; zero behavior change). One module per
-// screen lives in ./pages/; shared Shell/Field helpers stay in ./pages/shell.
-// This file re-exports the historic public names so existing importers keep
-// working untouched.
-
 export { ErrorPage, Field, type RecoveryLink } from "./pages/shell";
 export { AdminDashboard } from "./pages/dashboard";
 export { JoinAttemptPage, JoinAttemptsPage } from "./pages/join-attempts";

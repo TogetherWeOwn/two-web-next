@@ -61,7 +61,6 @@ function scratch<T>(fn: (dir: string) => T): T {
 }
 
 function childEnv(dir: string): NodeJS.ProcessEnv {
-  // Deliberate allowlist: never pass inherited service credentials to fixture CLIs.
   return {
     PATH: process.env.PATH,
     NODE_OPTIONS: `--require=${fence}`,
@@ -122,7 +121,6 @@ function envelope(
   },
 ) {
   expect(result.status, result.stdout + result.stderr).toBe(expected.verdict === "PASS" ? 0 : 1);
-  // An explicit assertion, not an import/JSON.parse crash, identifies the missing API on base.
   expect(result.stdout.trim(), "--format json must emit a JSON verdict, not Markdown").toMatch(
     /^\{/,
   );
@@ -184,8 +182,6 @@ const invalidScalars: [string, unknown][] = [
 describe("ZSV-1 scalar evidence admission", () => {
   for (const field of ["riskcode", "count", "pluginid"] as const) {
     it.each(invalidScalars)(`ZSV-1-${field} rejects %s before coercion`, (_case, value) => {
-      // Report-only budgets isolate admission: an accidentally coerced Low/Medium
-      // must not make this test pass merely because the committed budget is zero.
       const result = summarize(report([alert({ [field]: value })]), {
         maxMedium: null,
         maxLow: null,
@@ -554,124 +550,6 @@ describe("ZSV-4 retry input and CLI misuse fail closed", () => {
         next_action: "check_usage",
       }),
     );
-  });
-});
-
-// Execute the actual consumer shell, substituting only scanner/sleep executables.
-// The node shim still runs real CLIs with the child-only offline safety fence.
-function workflowGate(first: unknown, second: unknown) {
-  return scratch((dir) => {
-    const workflow = readFileSync(resolve(root, ".github/workflows/zap-staging.yml"), "utf8");
-    const block = workflow.match(
-      /      - name: Gate[^\n]*\n        run: \|\n([\s\S]*?)(?=      - (?:name|uses):|$)/,
-    );
-    expect(block, "fixture must find the existing Gate run block").not.toBeNull();
-    const script = (block?.[1] ?? "")
-      .split("\n")
-      .map((line) => line.replace(/^          /, ""))
-      .join("\n");
-    // Containment prerequisite, not a source-text feature assertion: this fixture
-    // executes only the simple consumer block, never shell expansions or raw sockets.
-    expect(script.replaceAll("/dev/null", "")).not.toMatch(/\/dev\/|`|\$\(|<\(|>\(/);
-    expect(script).not.toMatch(/(?:^|[;|&\n])\s*(?:\"|')?\/(?:bin|usr|opt|tmp|paperclip)\//m);
-    mkdirSync(join(dir, "bin"));
-    mkdirSync(join(dir, "zap"));
-    // Do not inherit a PATH containing curl/wget/scanner executables.
-    for (const tool of ["cp", "mkdir", "chmod", "tee"]) {
-      writeFileSync(join(dir, "bin", tool), `#!/bin/sh\nexec /usr/bin/${tool} "$@"\n`, {
-        mode: 0o755,
-      });
-    }
-    writeFileSync(join(dir, "zap", "zap-report.json"), JSON.stringify(first));
-    writeFileSync(join(dir, "second.json"), JSON.stringify(second));
-    const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-    writeFileSync(
-      join(dir, "bin", "node"),
-      `#!/bin/sh\nif [ "$1" = "ci/zap-retry-decision.mjs" ]; then\n  cp "$2" "$RUNNER_TEMP/retry-input" || exit 97\nfi\nexec ${quoted(process.execPath)} "$@"\n`,
-      {
-        mode: 0o755,
-      },
-    );
-    writeFileSync(join(dir, "bin", "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-    writeFileSync(
-      join(dir, "bin", "docker"),
-      `#!/bin/sh\nprintf 'fixture-rescan\\n' >> "$RUNNER_TEMP/scans"\ncp "$RUNNER_TEMP/second.json" "$RUNNER_TEMP/zap/zap-report.json"\n`,
-      { mode: 0o755 },
-    );
-    const result = spawnSync("/bin/bash", ["-c", script], {
-      cwd: root,
-      env: {
-        ...childEnv(dir),
-        PATH: join(dir, "bin"),
-        RUNNER_TEMP: dir,
-        TARGET: origin,
-        ZAP_IMAGE: "fixture-scanner-never-executed",
-        HOME: dir,
-        BASH_ENV: "/dev/null",
-      },
-      encoding: "utf8",
-      timeout: 10_000,
-      maxBuffer: 64 * 1024,
-    });
-    expect(result.error).toBeUndefined();
-    expect(result.signal).toBeNull();
-    expect(existsSync(join(dir, "denied")), "consumer attempted external I/O through node").toBe(
-      false,
-    );
-    const scans = existsSync(join(dir, "scans"))
-      ? readFileSync(join(dir, "scans"), "utf8").trim().split("\n").length
-      : 0;
-    const retryInput = existsSync(join(dir, "retry-input"))
-      ? readFileSync(join(dir, "retry-input"), "utf8")
-      : "";
-    return { status: result.status, scans, retryInput, output: result.stdout + result.stderr };
-  });
-}
-
-describe("ZSV-5 real workflow consumer, fixture scanner only", () => {
-  it("ZSV-5a forged non-PII High is denied without a rescan", () => {
-    const result = workflowGate(report([high({ name: forgedName })]), report([]));
-    expect(result.status, result.output).toBe(1);
-    expect(result.scans).toBe(0);
-  });
-
-  it("ZSV-5c the real retry consumer receives the structured verdict, never presentation", () => {
-    const result = workflowGate(report([pii()]), report([]));
-    expect(
-      result.retryInput.trim(),
-      "retry input must be JSON, not the human gate summary",
-    ).toMatch(/^\{/);
-    expect(JSON.parse(result.retryInput)).toEqual(
-      expect.objectContaining({
-        schema_version: 1,
-        gate_id: "zap-baseline",
-        ...retryable,
-      }),
-    );
-  });
-
-  it("ZSV-C7 lone PII permits exactly one rescan and a clean second scan passes", () => {
-    const result = workflowGate(report([pii({ name: "PII Disclosure" })]), report([]));
-    expect(result.status, result.output).toBe(0);
-    expect(result.scans).toBe(1);
-  });
-
-  it("ZSV-C8 repeated lone PII fails after one rescan, never a third scan", () => {
-    const result = workflowGate(report([pii()]), report([pii()]));
-    expect(result.status, result.output).toBe(1);
-    expect(result.scans).toBe(1);
-  });
-
-  it("ZSV-5b malformed evidence beside PII cannot authorize a rescan", () => {
-    const result = workflowGate(report([pii(), alert({ riskcode: [] })]), report([]));
-    expect(result.status, result.output).toBe(1);
-    expect(result.scans).toBe(0);
-  });
-
-  it("ZSV-C9 a PII High with a real Low budget failure never rescans", () => {
-    const result = workflowGate(report([pii(), alert({ riskcode: "1" })]), report([]));
-    expect(result.status, result.output).toBe(1);
-    expect(result.scans).toBe(0);
   });
 });
 

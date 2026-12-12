@@ -15,7 +15,6 @@ async function moduleFile(dir, name, value) {
   await writeFile(path, `export default ${JSON.stringify(value)};`);
 }
 
-// Register the same observable import cases for native Node and a resolver adapter.
 export function registerPackageResolutionCases(label, load) {
   async function fixture(t) {
     const root = await mkdtemp(join(tmpdir(), "join-package-"));

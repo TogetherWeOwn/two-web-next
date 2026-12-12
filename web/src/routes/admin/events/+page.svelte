@@ -27,7 +27,6 @@ import type { KitEventListRow } from "../../../../../src/admin/kit-events";
 // file-count ceilings. The parity test fails on drift.
 let { data }: PageProps = $props();
 const { query, rows, hasNext, emptyText, pauseReviews } = $derived(data);
-// §4a: same-title rows share one page; only those names take the ISO suffix.
 const duplicates = $derived(pageTitleDuplicates(rows));
 const rowIso = (r: (typeof rows)[number]): string | null => r.startsAt || null;
 const now = new Date();
@@ -47,13 +46,13 @@ const now = new Date();
 {/snippet}
 
 {#snippet fillCell(row: KitEventListRow)}
-  <td data-testid={`event-fill-${row.eventKey}`}>
+  <td class="event-fill" data-testid={`event-fill-${row.eventKey}`}>
     {goingCountText(row.goingCount, row.capacity)}
     {#if row.capacity !== null && row.goingCount >= row.capacity}
-      <span data-testid={`event-fill-badge-${row.eventKey}`}> Full</span>
+      <span class="fill-note" data-testid={`event-fill-badge-${row.eventKey}`}> Full</span>
     {/if}
     {#if row.capacity !== null && row.goingCount > row.capacity}
-      <span data-testid={`event-over-capacity-${row.eventKey}`}> Over capacity</span>
+      <span class="fill-note" data-testid={`event-over-capacity-${row.eventKey}`}> Over capacity</span>
     {/if}
   </td>
 {/snippet}
@@ -101,14 +100,12 @@ const now = new Date();
         {/each}
       </select>
     </div>
-    <div class="field">
+    <div class="field filter-actions">
       <button type="submit" class="btn">Filter</button>
-    </div>
-    {#if eventListHasFilters(query)}
-      <div class="field">
+      {#if eventListHasFilters(query)}
         <a href={eventListClearUrl(query)}>Clear filters</a>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </form>
   <p>
     <a class="btn" href="/admin/events/new" data-testid="new-event">New event</a>
@@ -151,11 +148,12 @@ const now = new Date();
                   <span class="hint"><br />{r.game}</span>
                 {/if}
               </td>
-              <td data-testid={`event-status-${r.eventKey}`}>{r.status}</td>
-              <td>
+              <td data-testid={`event-status-${r.eventKey}`}>
+                <span class="event-status" data-status={r.status}>{r.status}</span>
+              </td>
+              <td class="event-start">
                 {#if r.startsAt}
                   {@const label = r.startsAt.replace("T", " ").replace("Z", " UTC")}
-                  <!-- HTML dates require an unsigned, nonzero year. Keep earlier instants readable. -->
                   {#if r.startsAt.startsWith("-") || r.startsAt.startsWith("0000-")}
                     {label}
                   {:else}
@@ -230,3 +228,234 @@ const now = new Date();
   </nav>
 </section>
 </AdminShell>
+
+<style>
+  section {
+    container-type: inline-size;
+    border-color: var(--color-hair2);
+    padding-block: var(--space-6);
+    font: var(--text-small) / var(--leading-body) var(--font-ui);
+  }
+
+  section :global {
+    h1 {
+      margin-block: 0 var(--space-3);
+      font: var(--font-weight-display) var(--text-h3) / var(--leading-heading) var(--font-display);
+      letter-spacing: var(--tracking-h3);
+    }
+
+    .hint,
+    #events-scroll-hint {
+      color: var(--color-lobby-muted);
+      font-size: inherit;
+    }
+
+    .filters,
+    .actions {
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .filters {
+      align-items: start;
+    }
+
+    .filters .field {
+      min-inline-size: 0;
+    }
+
+    .field:has(> #q) {
+      flex: 1 1 11rem;
+    }
+
+    .field:has(> #q) .hint {
+      margin-block: var(--space-1) 0;
+    }
+
+    .field label {
+      margin-block-end: var(--space-1);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .field :is(input, select) {
+      min-block-size: 44px;
+      padding: var(--space-2) var(--space-3);
+      color: var(--color-lobby-ink);
+      background: var(--color-lobby-raised);
+      border: 1px solid var(--color-lobby-line);
+      border-radius: var(--radius-s);
+    }
+
+    .field select {
+      padding-inline: var(--space-2);
+    }
+
+    .filter-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: start;
+      gap: var(--space-1);
+      padding-block-start: calc(1lh + var(--space-1));
+    }
+
+    :is(a:not(.btn), button.link, summary) {
+      color: var(--color-lobby-accent);
+      text-underline-offset: 0.2em;
+    }
+
+    .btn {
+      padding-inline: var(--space-4);
+      color: var(--color-lobby-on-accent);
+      background: var(--color-lobby-accent);
+      border: 1px solid transparent;
+      border-radius: var(--radius-s);
+      font: inherit;
+      font-weight: var(--font-weight-semibold);
+      letter-spacing: normal;
+      text-transform: none;
+    }
+
+    .btn:hover {
+      background: var(--color-accent-hi);
+    }
+
+    .admin-table-scroll {
+      --title-width: clamp(7rem, 29vw, 11rem);
+      scroll-padding-inline-start: var(--title-width);
+      scrollbar-color: var(--color-lobby-line) var(--color-lobby-surface);
+      border: 1px solid var(--color-hair2);
+      border-radius: var(--radius-s);
+    }
+
+    .admin-table {
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .admin-table :is(th, td) {
+      padding: var(--space-2) var(--space-3);
+      border-color: var(--color-hair2);
+      vertical-align: top;
+    }
+
+    .admin-table tr:last-child td {
+      border-block-end: 0;
+    }
+
+    .admin-table :is(th, .event-start, .event-fill) {
+      font-family: var(--font-data);
+    }
+
+    .admin-table :is(th, time) {
+      white-space: nowrap;
+    }
+
+    .admin-table th {
+      background: var(--color-lobby-raised);
+      font-weight: var(--font-weight-regular);
+    }
+
+    .admin-table :is(th:first-child, td:first-child:not([colspan])) {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+    }
+
+    .admin-table td:first-child:not([colspan]) {
+      min-inline-size: clamp(7rem, 25vw, 9rem);
+      max-inline-size: var(--title-width);
+      overflow-wrap: anywhere;
+      background: var(--color-lobby-surface);
+    }
+
+    .event-fill {
+      white-space: nowrap;
+    }
+
+    .fill-note {
+      display: block;
+      color: var(--color-warn);
+    }
+
+    .event-status {
+      display: inline-block;
+      padding-inline: var(--space-2);
+      background: var(--color-g3);
+      border-radius: var(--radius-pill);
+      color: var(--color-lobby-muted);
+    }
+
+    .event-status[data-status="published"] {
+      color: var(--color-ok);
+      background: var(--color-ok-bg);
+    }
+
+    .event-status[data-status="cancelled"] {
+      color: var(--color-danger);
+      background: var(--color-danger-bg);
+    }
+
+    .admin-table .rsvp-review {
+      min-inline-size: 0;
+    }
+
+    .admin-table td:last-child:not([colspan]) {
+      min-inline-size: 9rem;
+    }
+
+    .admin-table button.link {
+      padding-inline: 0;
+      text-align: start;
+    }
+
+    .rsvp-review[open] {
+      background: var(--color-lobby-raised);
+      border-color: var(--color-lobby-line);
+    }
+
+    .rsvp-review-id {
+      color: var(--color-lobby-muted);
+    }
+
+    :is(input, select, button, a, summary, .admin-table-scroll):focus-visible {
+      outline: var(--focus-width) solid var(--color-lobby-focus);
+      outline-offset: var(--focus-offset);
+    }
+  }
+
+  @container (max-width: 39rem) {
+    section :global(.filters) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    section :global(:is(.field:has(> #q), .filter-actions)) {
+      grid-column: 1 / -1;
+      padding-block-start: 0;
+    }
+
+    section :global(.filter-actions) {
+      flex-flow: row wrap;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    section :global(.event-start) {
+      min-inline-size: 15ch;
+    }
+
+    section :global(.admin-table time) {
+      white-space: normal;
+    }
+
+    section :global(.admin-table .hint) {
+      font-size: var(--text-label);
+    }
+  }
+
+  @media (forced-colors: active) {
+    section :global(:is(input, select, button, a, summary, .admin-table-scroll):focus-visible) {
+      outline-color: Highlight;
+    }
+  }
+</style>

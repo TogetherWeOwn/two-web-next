@@ -16,7 +16,6 @@ import {
 } from "../src/events/reads";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// Prove connection construction failure without opening any database socket.
 const { makeSql } = vi.hoisted(() => ({
   makeSql: vi.fn((_url: string) => {
     throw new Error("database unavailable");
@@ -129,7 +128,6 @@ function fixture(
   });
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
   const db = drizzle(async (sql, params) => {
-    // Keep this fixture's SQL assertions scoped to the event reader; featured has its own suite.
     if (sql.includes('from "featured_contents"')) {
       return { rows: featured ? [[1, "Community news", "Featured body", null, null, null]] : [] };
     }
@@ -146,10 +144,6 @@ function fixture(
       });
     }
     if (sql.includes('from "rsvps"')) {
-      // The attributable aggregate joins users; the occupancy aggregate reads
-      // every going row, so the join distinguishes the two batched counts.
-      // Occupancy defaults to the named rows (existing cases never diverge);
-      // fullness cases override either side per event id.
       const named: [number, number][] = counts?.named ?? [
         [1, 2],
         [2, 1],
@@ -170,8 +164,6 @@ function fixture(
           .map((r) => [r.discordEventId]),
       };
     }
-    // Past-zones probe for the /events-parity display zone (timezone-only
-    // select, no title): ended non-draft rows, most recent first, capped.
     if (sql.includes('"timezone"') && !sql.includes('"title"')) {
       const cutoff = new Date(
         String(params.find((p) => !Number.isNaN(Date.parse(String(p)))) ?? NOW),
@@ -182,7 +174,6 @@ function fixture(
         .slice(0, Number(params.at(-1) ?? 20));
       return { rows: past.map((r) => [r.timezone]) };
     }
-    // Honor the query's bound status, boundary and cap, not the reader's intent.
     let selected = [...rows];
     if (sql.includes('"status" =')) selected = selected.filter((r) => r.status === params[0]);
     if (sql.includes('"ends_at" >='))
@@ -200,7 +191,6 @@ function fixture(
       ),
     };
   }) as unknown as Db;
-  // pg-proxy has no transactions; run the callback on this SQL-recording fixture.
   Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
   // Homepage merges Discord snapshot transients like /events: the seam keeps
   // this suite hermetic (no live Discord fetch, no timer leak under fake
@@ -225,7 +215,6 @@ function fixture(
   };
 }
 
-/** The one teaser row for `key`, so a sibling's marker cannot satisfy the pin. */
 function teaserRow(html: string, key: string): string {
   const hit = html.split('<li class="card"').find((chunk) => chunk.includes(`/e/${key}"`));
   if (!hit) throw new Error(`no teaser row for ${key}`);
@@ -276,8 +265,6 @@ describe("homepage upcoming events", () => {
       endsAt: event(1).endsAt,
     });
     expect(f.queries).toHaveLength(4);
-    // Note: this pins listHomeUpcoming (the canonical teaser read) only, not
-    // the merged homepage loader, which additionally reads past zones.
     expect(f.queries[0]!.sql).toContain("set_config('lock_timeout', $1, true)");
     expect(f.queries[0]!.sql).toContain("set_config('statement_timeout', $2, true)");
     expect(f.queries[0]!.params).toEqual([
@@ -292,12 +279,8 @@ describe("homepage upcoming events", () => {
     expect(f.queries[1]!.params).toEqual(["published", expect.any(String), 3]);
     expect(f.queries[2]!.sql).toContain('"rsvps"."status" =');
     expect(f.queries[2]!.params).toEqual([1, 2, 3, "going", ""]);
-    // Attributable count: joins users and counts only named rows, still with
-    // no viewer id anywhere in the params.
     expect(f.queries[2]!.sql).toContain('inner join "users"');
     expect(f.queries[2]!.sql).toContain('"users"."username" <>');
-    // Seat occupancy: the same batched all-rows shape as the write path, so
-    // the teaser keeps one query per aggregate, never one per row.
     expect(f.queries[3]!.sql).toContain('"rsvps"."status" =');
     expect(f.queries[3]!.params).toEqual([1, 2, 3, "going"]);
     expect(f.queries[3]!.sql).not.toContain('inner join "users"');
@@ -396,7 +379,6 @@ describe("homepage upcoming events", () => {
       const html = await expectEmpty(await f.request(), "empty");
       expect(html).toContain("Nothing scheduled yet.");
       expect(html).not.toContain(row.title);
-      // settings + events + past-zones; no aggregate or suppression query for an empty list.
       expect(f.queries).toHaveLength(3);
     },
   );
@@ -466,10 +448,7 @@ describe("homepage upcoming events", () => {
       expect(vi.getTimerCount()).toBe(0);
       f.rejectRead();
       await vi.advanceTimersByTimeAsync(0);
-      expect(warn).toHaveBeenCalledTimes(1); // no duplicate or unhandled late rejection
-      // The past-zones probe runs in parallel with the canonical read, so it
-      // lands even when the stalled read trips the deadline. A stalled rsvps
-      // read holds both batched aggregates (attributable + occupancy).
+      expect(warn).toHaveBeenCalledTimes(1);
       expect(f.queries).toHaveLength(holdAt === "events" ? 3 : 5);
     },
   );
@@ -577,9 +556,6 @@ describe("homepage teaser fullness verdict (owned pins)", () => {
   });
 
   it("marks a teaser row full from occupancy even when the named count has room", async () => {
-    // One nameless going row holds the last seat: the card and the detail
-    // lineup call this full, so the teaser must match instead of offering a
-    // seat the write path cannot grant.
     const f = fixture([event(1, { capacity: 2 })], undefined, undefined, false, undefined, {
       named: [[1, 1]],
       occupied: [[1, 2]],
@@ -592,10 +568,6 @@ describe("homepage teaser fullness verdict (owned pins)", () => {
   });
 
   it("leaves an open capped teaser row unmarked: count only, no marker node", async () => {
-    // Kills the dropped-verdict mutant (capacity check without the >=
-    // comparison renders "3 of 4 spots left" on this row): the open row
-    // carries no marker node at all, and the full sibling proves the
-    // negative is scoped, not vacuous.
     const f = fixture(
       [event(1, { capacity: 4 }), event(2, { capacity: 2 })],
       undefined,

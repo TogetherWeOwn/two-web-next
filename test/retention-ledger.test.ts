@@ -1,10 +1,3 @@
-// Member-data retention ledger pins (L7 first slice).
-// Publishes docs/retention-ledger.md rows and pins each row's mechanism:
-// constants (read-only) plus prune coverage. Changes no policy and no
-// prune behavior; it fails when a window, mechanism, or proof drifts.
-//
-// Must not duplicate test/prune.test.ts or edit src/jobs/constants.ts:
-// constants are imported read-only here.
 import {
   mkdtempSync,
   mkdirSync,
@@ -94,15 +87,12 @@ function deleteWindows(body: string, table: string): string[] {
     web_oauth_journeys: "webOAuthJourneys",
   };
   const symbol = symbols[table];
-  // Build the symbol and alias set before the SQL pass so interpolated
-  // `delete from ${table}` and `db.delete(alias)` spellings match.
   const tableNames = new Set<string>();
   if (symbol) {
     tableNames.add(symbol);
     let m: RegExpExecArray | null;
     const importedAliases = new RegExp(`\\b${symbol}\\s+as\\s+([\\w$]+)`, "g");
     while ((m = importedAliases.exec(body)) !== null) tableNames.add(m[1]!);
-    // Destructured renames: const { queueJobs: jobs } = schema (or any RHS).
     const destructured = new RegExp(
       `(?:const|let|var)\\s*\\{[^}]*?\\b${symbol}\\s*:\\s*([\\w$]+)`,
       "g",
@@ -217,7 +207,6 @@ describe("retention ledger constants (read-only)", () => {
     expect(SYNC_EVENT.tries).toBe(6);
     expect(SYNC_EVENT.backoffSeconds).toEqual([10, 60, 300, 900, 3600]);
     expect(SYNC_EVENT.debounceSeconds).toBe(10);
-    // The retry gap holds at the last value past the budget.
     expect(backoffFor(SYNC_EVENT.backoffSeconds, 99)).toBe(3600);
   });
 });
@@ -244,10 +233,6 @@ describe("retention ledger doc rows", () => {
     expect(doc).toContain("src/jobs/cron.ts");
     expect(doc).toContain("src/events/rsvp.ts:321-325");
     expect(doc).toContain("retain other entries indefinitely per CISO decision");
-    // The cited line range must actually hold the prune: shifting rsvp.ts
-    // without re-basing the citation fails here instead of going stale.
-    // Pinned per-line so a one-line shift already breaks (line 321 must open
-    // pruneThrottle, line 323 must hold the delete).
     const rsvpLines = read("src/events/rsvp.ts").split("\n");
     expect(rsvpLines[320]).toContain("pruneThrottle");
     expect(rsvpLines[322]).toContain("delete from web_throttle_hits");
@@ -372,10 +357,6 @@ describe("retention ledger doc rows", () => {
         '...pgPruneStores(db, { reviewRetention: env.GAME_REVIEWS_ENABLED === "true" }),',
       ],
       ["src/jobs/worker.ts", "v12EffectiveAt: V12_EFFECTIVE_AT,"],
-      // The cap page fires only after the flight commits: the scheduled
-      // prune reports the cap without paging inside the transaction, and the
-      // handler pages post-commit so a commit failure cannot leave a cap page
-      // muting the real failure page.
       ["src/jobs/worker.ts", "reportCap: (capped) => {"],
       ["src/jobs/worker.ts", 'alertScheduledFailing("model:prune", new PruneBatchCapError())'],
     ] as const) {
@@ -420,8 +401,6 @@ describe("retention ledger doc rows", () => {
     expect(doc).toContain("pgUniqueLock");
     expect(doc).toContain("src/jobs/consumer.ts");
     expect(doc).toContain("src/jobs/sync-event.ts");
-    // Accurate bounds: orphans outlive message lifetime; TTL bounds lease
-    // validity, the daily sweep bounds row lifetime.
     expect(doc).not.toContain("settles every message");
     expect(doc).toContain("orphaned rows");
     expect(doc).toContain("reviewed operator correction");
@@ -509,8 +488,6 @@ describe("retention ledger doc rows", () => {
     const lines = read("docs/retention-ledger.md").split("\n");
     const rows = lines.filter((line) => /^\| `web_oauth_journeys`(?:\s|\|)/.test(line));
     expect(rows, "one dedicated web_oauth_journeys row").toHaveLength(1);
-    // The row must render inside the GFM table: no blank line may sit between
-    // table rows, or the row drops out as a literal pipe paragraph.
     const idx = lines.findIndex((line) => /^\| `web_oauth_journeys`(?:\s|\|)/.test(line));
     expect(idx).toBeGreaterThan(0);
     expect(lines[idx - 1]!.trim()).not.toBe("");
@@ -544,27 +521,19 @@ describe("retention ledger doc rows", () => {
     ]) {
       expect(row, `journey row must pin: ${claim}`).toContain(claim);
     }
-    // The proof cites the whole journey module, not a line range that goes
-    // stale when lines above the store shift.
     expect(row).not.toContain("src/oauth-journeys.ts:6-13");
-    // Mechanism pins: the bounded sweep lives in the journey store, the
-    // request paths run it inline, and the daily prune never mentions it.
     const journeys = read("src/oauth-journeys.ts");
     expect(journeys).toContain("OAUTH_JOURNEY_TTL_SECONDS = 600");
     expect(journeys).toContain("OAUTH_JOURNEY_SWEEP_BATCH_SIZE = 1000");
     expect(normalizeSqlWindow(journeys)).toContain(
       "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
     );
-    // The issue window is part of the documented mechanism too: expiry comes
-    // from the TTL constant, never a literal.
     expect(normalizeSqlWindow(journeys)).toContain(
       "insert into web_oauth_journeys (state_hash, flow, expires_at) values (${stateHash}, ${flow}, now() + ${OAUTH_JOURNEY_TTL_SECONDS} * interval '1 second')",
     );
     expect(read("drizzle/1022_web-sessions-oauth-journeys.sql")).toContain(
       'CREATE TABLE IF NOT EXISTS "web_oauth_journeys"',
     );
-    // Both starts sweep inline before issue() inside their own start handler:
-    // a swap that still contains both strings must fail here.
     for (const [path, route, flow] of [
       ["src/auth/discord-login.ts", "export async function startDiscordLogin(", "auth"],
       ["src/join/route-start.ts", "export async function startDiscordJoin(", "join"],
@@ -582,7 +551,6 @@ describe("retention ledger doc rows", () => {
     }
     expect(read("src/jobs/cron.ts")).not.toContain("web_oauth_journeys");
     expect(read("src/jobs/postgres.ts")).not.toContain("web_oauth_journeys");
-    // Negative control: an invented row name pins nothing.
     const invented = read("docs/retention-ledger.md")
       .split("\n")
       .filter((line) => /^\| `web_oauth_journeys_invented`(?:\s|\|)/.test(line));
@@ -609,9 +577,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     }
     const rows = doc.split("\n").filter((line) => line.startsWith("| `agent_"));
     expect(rows, "one dedicated row per agent-event table").toHaveLength(5);
-    // Contiguity: no blank line may separate the agent rows from the
-    // board_view_logs row — a blank line ends the GFM table and the rows
-    // would render as raw pipe text outside it.
     const lines = doc.split("\n");
     const boardIdx = lines.findIndex((line) => line.startsWith("| `board_view_logs`"));
     expect(boardIdx, "board_view_logs row precedes the agent rows").toBeGreaterThanOrEqual(0);
@@ -670,30 +635,22 @@ describe("retention ledger agent-event rows (L8a)", () => {
       expect(row, `ledger must row ${prefix}`).toBeDefined();
       return row!;
     };
-    // Retired table: no window at all, surviving rows live on as events rows.
     expect(line("| `agent_events` ")).toMatch(/no longer exists/i);
     expect(line("| `agent_events` ")).toMatch(/live on as `events` rows/i);
-    // Grants are credentials: expiry/disability rejects admission, deletes nothing.
     expect(line("| `agent_event_grants`")).toMatch(/retain indefinitely/i);
     expect(line("| `agent_event_grants`")).toMatch(/no app path deletes a grant/i);
-    // A grant with audit history cannot be deleted: the 1018 append-only
-    // trigger refuses the ON DELETE SET NULL rewrite; the cascade only
-    // applies when no audits remain.
     expect(line("| `agent_event_grants`")).toMatch(/while any.*audit.*refuses the deletion/i);
     expect(line("| `agent_event_grants`")).toMatch(
       /only a grant with no remaining audits could cascade/i,
     );
     expect(line("| `agent_event_grants`")).toContain("bin/import/audit.mjs");
-    // Hits mirror the throttle row: the cutoff is an age, not a timer.
     expect(line("| `agent_event_hits`")).toMatch(/an age cutoff, not a deletion timer/i);
     expect(line("| `agent_event_hits`")).toMatch(
       /linger on a quiet or contended ingress until a later successful cleanup/i,
     );
-    // Age-pruned pair: cutoff-exact rows survive both.
     expect(line("| `agent_event_audits`")).toMatch(/cutoff-exact rows survive/i);
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/cutoff-exact rows survive/i);
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/never deleted by the request path/i);
-    // Runtime writer plus the legacy import writer — never a sole-writer claim.
     expect(line("| `agent_event_audits`")).toMatch(/runtime writer/i);
     expect(line("| `agent_event_audits`")).toContain("bin/import/audit.mjs");
     expect(line("| `agent_event_audits`")).not.toMatch(/sole writer/i);
@@ -701,8 +658,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
   });
 
   it("negative control: an invented row fails the pin", () => {
-    // Proves the row-presence pins above are not vacuous: a table that was
-    // never published must have no row and no mention.
     const doc = read("docs/retention-ledger.md");
     for (const invented of ["agent_event_merkle_roots", "agent_event_receipts"]) {
       expect(doc, `invented table must stay unpublished: ${invented}`).not.toContain(invented);
@@ -755,9 +710,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(cron).toContain('["agentEventAudits", agentEventAudits.capped]');
     expect(cron).toContain('["idempotencyKeys", idempotencyKeys.capped]');
     const pg = normalizeSqlWindow(read("src/jobs/postgres.ts"));
-    // Scoped tables prune without explicit row locks: a held row cancels the
-    // bounded statement instead of skipping past it. These exact pins keep
-    // the age, cap, and both-clock guards, and fail if SKIP LOCKED returns.
     expect(pg).toContain(
       "delete from agent_event_audits where id in ( select id from agent_event_audits where created_at < ${cutoff} and created_at < clock_timestamp() - interval '2160 hours' order by id limit ${PRUNE_DELETE_BATCH_SIZE} ) returning 1",
     );
@@ -766,8 +718,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     );
     // Sole audit writer is insert-only; dispatch reads the trail, postgres only prunes.
     expect(read("src/agent-events/audit.ts")).toContain("INSERT INTO agent_event_audits");
-    // Repo-wide: only the prune store may delete audit or idempotency rows,
-    // so the request path can never widen into a drain.
     for (const table of ["agent_event_audits", "agent_event_idempotency_keys"]) {
       const offenders = listTsFiles(join(root, "src")).filter((file) => {
         if (file.endsWith("src/jobs/postgres.ts")) return false;
@@ -793,8 +743,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
   });
 
   it("agent grants have no prune: expiry enforced at admission, no src delete", () => {
-    // Repo-wide: no src file may delete a grant row; expiry/disability
-    // rejects admission instead (403), never deletes.
     const offenders: string[] = [];
     for (const file of listTsFiles(join(root, "src"))) {
       const body = readFileSync(file, "utf8");
@@ -812,15 +760,11 @@ describe("retention ledger agent-event rows (L8a)", () => {
   });
 
   it("agent hits prune lazily on the shield and rate-limit paths", () => {
-    // One shared bounded oldest-first cleanup, called after admission —
-    // never inline in a verdict transaction and never under a bucket lock.
     const cleanup = read("src/agent-events/prune-hits.ts");
     const windows = deleteWindows(cleanup, "agent_event_hits").map(normalizeSqlWindow);
     expect(windows).toEqual([
       "delete from agent_event_hits where id in ( select id from agent_event_hits where at < now() - interval '5 minutes' order by at, id limit ${PRUNE_BATCH_SIZE} )",
     ]);
-    // No explicit row locks on the scoped hit table: a held row defers the
-    // batch via the 1 ms lock timeout instead of skipping past it.
     for (const banned of ["for update", "for no key update", "for share", "for key share"]) {
       expect(
         windows[0]!.toLowerCase(),
@@ -834,11 +778,7 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(cleanup, "shared cleanup separate transaction").toContain(
       "await sql.begin(async (tx) => {",
     );
-    // Housekeeping must never flip a decided verdict: the cleanup swallows
-    // every failure instead of raising.
     expect(cleanup, "shared cleanup never raises").not.toContain("throw");
-    // Both admission paths call the shared cleanup after deciding, and the
-    // shield's lock-contention 503 path never does.
     for (const path of ["src/agent-events/shield.ts", "src/agent-events/rate-limit.ts"]) {
       expect(read(path), `${path} cleanup import`).toContain(
         'import { pruneAgentEventHits } from "./prune-hits";',
@@ -857,8 +797,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     const verdictCall = limiter.indexOf("await pruneAgentEventHits(sql);", busyCall + 1);
     expect(verdictCall).toBeGreaterThan(limiter.indexOf("return busyEnvelope"));
     expect(verdictCall).toBeLessThan(limiter.indexOf("return verdict;"));
-    // Repo-wide: only the shared cleanup may delete hit rows, so neither
-    // admission path can widen back into an inline drain.
     const offenders = listTsFiles(join(root, "src")).filter((file) => {
       if (file.endsWith("src/agent-events/prune-hits.ts")) return false;
       return deleteWindows(readFileSync(file, "utf8"), "agent_event_hits").length > 0;
@@ -867,9 +805,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
       offenders,
       `only prune-hits may delete agent_event_hits: ${offenders.join(", ")}`,
     ).toEqual([]);
-    // Budget is the rows in the last 60 s; five minutes is the prune age.
-    // The budget stays on both admission paths (the verdict boundary); the
-    // age and bound live in the shared cleanup.
     for (const path of ["src/agent-events/shield.ts", "src/agent-events/rate-limit.ts"]) {
       const body = read(path);
       expect(body, `${path} budget`).toContain("at > now() - interval '60 seconds'");
@@ -877,7 +812,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     }
     expect(cleanup, "shared cleanup prune age").toContain("at < now() - interval '5 minutes'");
     expect(cleanup, "shared cleanup bound").toContain("order by at, id limit ${PRUNE_BATCH_SIZE}");
-    // Live proofs stay in the behavior suites; this pin only wires them.
     const limiterProof = read("test/agent-events-inner-limiter-prune.test.ts");
     for (const name of [
       "prunes expired rows on a refused call and keeps fresh rows",
@@ -928,9 +862,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
     expect(counts.joinAttempts).toBe(1);
     expect(tables.accessLog.at).toEqual([edge, fresh]);
     expect(tables.joinAttempts.at).toEqual([edge, fresh]);
-    // Two calls each with the identical cutoff: the short first batch is not
-    // drained proof (a SKIP LOCKED window can hide unvisited rows), so the
-    // pass runs one empty proving batch before reporting uncapped.
     expect(tables.accessLog.cutoffs).toEqual([edge, edge]);
     expect(tables.joinAttempts.cutoffs).toEqual([edge, edge]);
   });
@@ -959,7 +890,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
   it("pins the throttle rolling prune to the 5-minute shared constant", () => {
     const rsvp = read("src/events/rsvp.ts");
     expect(rsvp).toContain("async function pruneThrottle");
-    // Full predicate: a 500-minute window or a flipped `at >` stops matching.
     expect(rsvp).toContain(
       "where at < clock_timestamp() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES})",
     );
@@ -968,7 +898,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
     expect(throttle).toContain(
       "WHERE at < now() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES})",
     );
-    // Bounded oldest-first batch, off the admission path.
     expect(throttle).toContain("ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED");
     expect(throttle).toContain(
       "DELETE FROM web_throttle_hits USING (SELECT id FROM web_throttle_hits",
@@ -999,12 +928,9 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
   });
 
   it("sync attempts have no age prune: no constant, no store, no src delete", () => {
-    // No retention-days constant names sync attempts; every named window is 90 days elsewhere.
     expect(read("src/jobs/constants.ts")).not.toMatch(
       /sync.?attempt.*retention|retention.*sync.?attempt/i,
     );
-    // The prune wiring never mentions the attempts table: six age-pruned
-    // stores plus the session and lock sweeps, and sync attempts is not among them.
     expect(read("src/jobs/cron.ts")).not.toContain("event_sync_attempts");
     expect(read("src/jobs/postgres.ts")).not.toContain("event_sync_attempts");
     const pruned = [
@@ -1025,9 +951,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
       "const locks = stores.jobUniqueLocks ?? { sweepExpired: async (_d: Date): Promise<number> => 0 };",
     );
     expect(read("src/jobs/cron.ts")).toContain("(d) => locks.sweepExpired(d), now");
-    // Repo-wide: raw SQL deletes/truncates of the attempts table are forbidden
-    // in src (test fixtures may delete for cleanup). Updates are lifecycle
-    // transitions, not retention deletes, and stay allowed.
     const offenders: string[] = [];
     for (const file of listTsFiles(join(root, "src"))) {
       const body = readFileSync(file, "utf8");
@@ -1059,7 +982,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
       "request_attempts = a.request_attempts + case when candidate.obsolete then 0 else 1 end",
     );
     expect(store).toContain("update event_sync_attempts set next_attempt_at = ${nextAttemptAt}");
-    // One pending row per event: the partial unique index fences retries.
     expect(read("src/db/admin-schema.ts")).toContain(
       'uniqueIndex("event_sync_attempts_pending_idx")',
     );
@@ -1067,7 +989,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
       'CREATE TABLE "event_sync_attempts"',
     );
     expect(read("drizzle/1020_event-sync-revisions.sql")).toContain("ON DELETE cascade");
-    // Readers: recovery/eligibility checks plus the admin evidence verifier.
     for (const probe of ["needsSync", "staleEventKeys", "pendingSync", "hasFailedSync"]) {
       expect(store, `event store must read via ${probe}`).toContain(probe);
     }
@@ -1079,9 +1000,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
   });
 
   it("flags Drizzle table-object writes to sync attempts, not reads or deletes", () => {
-    // A future db.insert(eventSyncAttempts)/db.update(eventSyncAttempts) in
-    // any src module must join the sole-writer set above; reads and deletes
-    // belong to the reader pins and the deleteWindows scanner instead.
     for (const body of [
       "await db.insert(eventSyncAttempts).values({ eventId })",
       "await db.insert(schema.eventSyncAttempts).values({ eventId })",
@@ -1127,7 +1045,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
       ["sql`truncate table ${queueJobs}`", "queue_jobs"],
       ["const { queueJobs: jobs } = schema; db.delete(jobs)", "queue_jobs"],
       ["const { queueJobs: jobs } = schema; const q2 = jobs; db.delete(q2)", "queue_jobs"],
-      // Agent-event table-object deletes ride the same symbol mapping.
       ["db.delete(agentEventAudits)", "agent_event_audits"],
       ["import { agentEventGrants as g } from './schema'; db.delete(g)", "agent_event_grants"],
       ["const h = schema.agentEventHits; db.delete(h)", "agent_event_hits"],
@@ -1135,7 +1052,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
         "db.execute(sql`delete from ${agentEventIdempotencyKeys} where created_at < ${cutoff}`)",
         "agent_event_idempotency_keys",
       ],
-      // Sync-attempt table-object deletes ride the same symbol mapping.
       ["db.delete(eventSyncAttempts)", "event_sync_attempts"],
       ["import { eventSyncAttempts as a } from './schema'; db.delete(a)", "event_sync_attempts"],
       ["const t = schema.eventSyncAttempts; db.delete(t)", "event_sync_attempts"],
@@ -1149,7 +1065,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
       expect(deleteWindows(body, table), `${table}: ${body}`).not.toEqual([]);
     expect(deleteWindows("insert into activity_log values (1)", "activity_log")).toEqual([]);
     expect(deleteWindows("select * from queue_jobs", "queue_jobs")).toEqual([]);
-    // Inserts are the writer path, not deletes: they must not trip the scanner.
     expect(
       deleteWindows(
         "await db.insert(eventSyncAttempts).values({ eventId })",
@@ -1159,8 +1074,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
   });
 
   it("pins the .tsx directory walk: listTsFiles covers route/page modules", () => {
-    // src carries 60 .tsx route/page modules; a .ts-only walk would miss a
-    // prune planted in one of them (e.g. src/admin/routes.tsx).
     const srcFiles = listTsFiles(join(root, "src"));
     expect(
       srcFiles.some((f) => f.endsWith(".tsx")),
@@ -1187,12 +1100,8 @@ describe("retention ledger queue mechanisms (no DB)", () => {
   });
 
   it("queue_jobs has no age-based delete: every delete is a job_id lifecycle transition", () => {
-    // The decided behavior is no-sweep: an age predicate on queue_jobs would
-    // undercount live depth. dequeued/failed settle by job_id instead.
     const postgresTs = read("src/jobs/postgres.ts");
     expect(postgresTs).toContain("No sweep");
-    // Pin both complete lifecycle statements. Exact whole-window comparisons
-    // reject additional predicates, not just age-based ones.
     const pgWindows = deleteWindows(postgresTs, "queue_jobs");
     expect(pgWindows.map(normalizeSqlWindow).sort()).toEqual(
       [
@@ -1214,14 +1123,10 @@ describe("retention ledger queue mechanisms (no DB)", () => {
 
   it("queue_failed_jobs leaves only through the one-row library discard", () => {
     const redrive = read("src/jobs/redrive.ts");
-    // Pin the complete one-row statement, including its return clause, so
-    // adding a second predicate cannot widen the discard into a drain.
     const redriveWindows = deleteWindows(redrive, "queue_failed_jobs");
     expect(redriveWindows.map(normalizeSqlWindow)).toEqual([
       "delete from queue_failed_jobs where id = ${failureId} returning 1",
     ]);
-    // Repo-wide: only redrive.ts may delete a dead-letter row, so no
-    // operational route can drain history. Redispatch leaves the row alone.
     const offenders: string[] = [];
     for (const file of listTsFiles(join(root, "src"))) {
       if (file.endsWith("src/jobs/redrive.ts")) continue;
@@ -1240,11 +1145,7 @@ describe("retention ledger queue mechanisms (no DB)", () => {
 
   it("job_unique_locks are TTL leases with fenced release and an expiry sweep", () => {
     const postgresTs = read("src/jobs/postgres.ts");
-    // Acquire wins only over expired rows; release compare-deletes by token.
     expect(postgresTs).toContain("where job_unique_locks.expires_at < clock_timestamp()");
-    // Pin both complete statements: the daily expiry sweep plus the fenced
-    // compare-delete. Appended predicates on the fenced delete would otherwise
-    // turn it into a bulk sweep.
     const pgWindows = deleteWindows(postgresTs, "job_unique_locks");
     expect(pgWindows.map(normalizeSqlWindow)).toEqual([
       "delete from job_unique_locks where expires_at <= ${now} and expires_at <= clock_timestamp() and key in ( select key from job_unique_locks where expires_at <= ${now} and expires_at <= clock_timestamp() order by key limit ${PRUNE_DELETE_BATCH_SIZE} for update skip locked ) returning 1",
@@ -1259,8 +1160,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
       offenders,
       `only postgres.ts may delete job_unique_locks: ${offenders.join(", ")}`,
     ).toEqual([]);
-    // Dispatch holds the lease for exactly the pinned TTL; the consumer says
-    // stuck rows self-heal through that TTL instead of a cleanup job.
     const dispatch = read("src/jobs/sync-event.ts");
     expect(dispatch).toContain("lock.acquire(key, SYNC_EVENT.uniqueForSeconds)");
     const consumer = read("src/jobs/consumer.ts");
@@ -1326,8 +1225,6 @@ describe.skipIf(!process.env.DATABASE_URL)("retention ledger (test Postgres)", (
     >`select token_hash from web_sessions where token_hash in ('ledger-gone','ledger-live')`;
     expect(sessions.map((r) => r.token_hash)).toEqual(["ledger-live"]);
 
-    // Production prune: judges and records first, then expires old rows. A
-    // 5000-minute window or a no-op prune leaves 3 rows and fails here.
     const verdict = await checkJoinThrottle(
       sql as unknown as Parameters<typeof checkJoinThrottle>[0],
       bucket,
@@ -1376,7 +1273,6 @@ describe.skipIf(!process.env.DATABASE_URL)("retention ledger (test Postgres)", (
     expect(buried.map((r) => r.job_id)).toEqual([dead]);
     expect(buried[0]!.reason).toContain("carrier exhausted");
 
-    // Confirmed recovery discards exactly one dead-letter row.
     const failureId = (
       await sql<{ id: number }[]>`select id from queue_failed_jobs where job_id = ${dead}::uuid`
     )[0]!.id;
@@ -1393,9 +1289,7 @@ describe.skipIf(!process.env.DATABASE_URL)("retention ledger (test Postgres)", (
     const key = `ledger-lock-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const first = await lock.acquire(key, SYNC_EVENT.uniqueForSeconds);
     expect(first).not.toBeNull();
-    // Still held: a second holder loses.
     expect(await lock.acquire(key, SYNC_EVENT.uniqueForSeconds)).toBeNull();
-    // A wrong token cannot release the holder's lease.
     await lock.release(key, crypto.randomUUID());
     expect(await lock.acquire(key, SYNC_EVENT.uniqueForSeconds)).toBeNull();
     await lock.release(key, first!);
@@ -1404,7 +1298,6 @@ describe.skipIf(!process.env.DATABASE_URL)("retention ledger (test Postgres)", (
     expect(second).not.toBe(first);
     await lock.release(key, second!);
 
-    // An expired lease is superseded on the next acquire (TTL self-heal).
     const staleKey = `ledger-lock-stale-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const stale = await lock.acquire(staleKey, -1);
     expect(stale).not.toBeNull();
@@ -1439,9 +1332,6 @@ describe("retention ledger L8b core member tables", () => {
       scope.some((line) => line.includes("Core member tables")),
       "scope must name the L8b slice",
     ).toBe(true);
-    // The cascade promise lives in two new rows (rsvps, events) plus the
-    // pre-existing sync-attempts row, so a doc-wide probe cannot see it go
-    // stale in one of them: pin it inside each extracted row instead.
     const rowFor = (table: string): string =>
       doc.split("\n").filter((line) => new RegExp(`^\\| \`${table}\`(?:\\s|\\|)`).test(line))[0]!;
     expect(rowFor("rsvps"), "rsvps row must pin its never-firing cascade").toContain(
@@ -1485,17 +1375,6 @@ describe("retention ledger L8b core member tables", () => {
     expect(DISCORD_CACHE_STALE_MS).toBe(600_000);
     expect(DISCORD_SNAPSHOT_MAX_KEYS).toBe(128);
     expect(DISCORD_SNAPSHOT_CLEANUP_BATCH).toBe(16);
-    // None of the seven tables has a retention-days constant or a prune
-    // store: the daily model:prune wiring never mentions them. Constants use
-    // UPPER_SNAKE (EVENT_RETENTION_DAYS), so the constants probe is a
-    // case-insensitive per-table retention regex; singular/plural tolerant,
-    // separators flexible. The table stem must sit adjacent to retention (only
-    // separators between): a broad `events.*retention` false-positives on the
-    // pre-existing EVENT_SEARCH_LOG_RETENTION_DAYS, and a broad
-    // `retention.*events` false-positives on trailing `// config/agent-events`
-    // comments on the same line. Two tables use a shorter concept prefix in
-    // code (DISCORD_SNAPSHOT_*, OAUTH_JOURNEY_*), so those aliases are probed
-    // too; the exact-name pin below ends synonym evasion entirely.
     const constants = read("src/jobs/constants.ts");
     const ALIAS_STEMS: Record<string, string[]> = {
       discord_event_snapshots: ["discord_snapshot"],
@@ -1516,9 +1395,6 @@ describe("retention ledger L8b core member tables", () => {
         );
       }
     }
-    // Exact-name pin: no *_RETENTION_DAYS may appear beyond the known six.
-    // A synonym (DISCORD_SNAPSHOT_RETENTION_DAYS, OAUTH_JOURNEY_RETENTION_DAYS)
-    // keeps the stem probe green when the alias list drifts; this fails it.
     const retentionNames = [...constants.matchAll(/export const ([A-Z0-9_]*RETENTION_DAYS)\b/g)]
       .map((m) => m[1])
       .sort();
@@ -1530,9 +1406,6 @@ describe("retention ledger L8b core member tables", () => {
       "JOIN_ATTEMPT_RETENTION_DAYS",
       "MEMBER_ACCESS_LOG_RETENTION_DAYS",
     ]);
-    // The wishlist and alert email prunes join the roster for sign-in timestamps.
-    // Discard those read references before checking for any other use.
-    // Probe "events" by SQL/store shape since it also matches ordinary prose.
     for (const file of ["src/jobs/constants.ts", "src/jobs/cron.ts", "src/jobs/postgres.ts"]) {
       const source =
         file === "src/jobs/postgres.ts"
@@ -1562,11 +1435,8 @@ describe("retention ledger L8b core member tables", () => {
     expect(erasure).toContain(
       "delete from rsvps where user_id = ${discordId} returning event_id, status",
     );
-    // The roster write refreshes in place and never deletes.
     const roster = read("src/db/roster.ts");
     expect(roster).toContain("ON CONFLICT (id) DO UPDATE");
-    // Repo-wide: only the erasure deletes users/profiles rows. rsvps has two
-    // further member-action writers pinned below, so it is excluded here.
     for (const table of ["users", "profiles"]) {
       const offenders = listTsFiles(join(root, "src")).filter(
         (file) => deleteWindows(readFileSync(file, "utf8"), table).length > 0,
@@ -1579,16 +1449,9 @@ describe("retention ledger L8b core member tables", () => {
   });
 
   it("pins the rsvp member-action paths and the never-firing parent cascade", () => {
-    // Member withdraw: exactly that member's row for the event, then a
-    // waitlist promotion. The waitlist re-queue deletes and recreates the
-    // same member's row to reset both FIFO keys.
     expect(read("src/events/routes-rsvp.tsx")).toContain('app.delete("/events/:key/rsvp"');
     const store = read("src/events/rsvp.ts");
     expect(store).toContain(".delete(rsvps)");
-    // The event FK cascades, but no app path deletes an event row, so the
-    // cascade never fires (events row below). The live schema check is scoped
-    // to the rsvps pgTable block: a file-wide probe stays green on the
-    // unrelated event_sync_attempts cascade when the rsvps FK flips.
     expect(read("drizzle/1002_rsvps.sql")).toContain("ON DELETE cascade");
     const schema = read("src/db/admin-schema.ts");
     const rsvpsStart = schema.indexOf("export const rsvps = pgTable(");
@@ -1614,7 +1477,6 @@ describe("retention ledger L8b core member tables", () => {
     expect(read("src/admin/kit-event-edit.ts")).toContain("no event delete anywhere");
     const erasureDoc = read("docs/member-erasure.md");
     expect(erasureDoc).toContain("this command never deletes event rows");
-    // Repo-wide: no src file deletes an event row.
     const offenders: string[] = [];
     for (const file of listTsFiles(join(root, "src"))) {
       if (deleteWindows(readFileSync(file, "utf8"), "events").length > 0) offenders.push(file);
@@ -1679,16 +1541,12 @@ describe("retention ledger L8b core member tables", () => {
     expect(normalizeSqlWindow(store)).toContain(
       "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
     );
-    // Request-path sweep on auth/join starts, never the daily model:prune.
     expect(read("src/auth/discord-login.ts")).toContain("await store.journeys.sweepExpired();");
     expect(read("src/join/route-start.ts")).toContain("await store.journeys.sweepExpired();");
     const offenders = listTsFiles(join(root, "src"))
       .filter((file) => deleteWindows(readFileSync(file, "utf8"), "web_oauth_journeys").length > 0)
       .map((file) => file.replace(root, "").replace(/^\/+/, ""));
     expect(offenders, "only the journey store deletes journeys").toEqual(["src/oauth-journeys.ts"]);
-    // One batch per request: a loop draining the backlog inside one sweep
-    // would hold the auth/join start. The bound is proved by over-batch
-    // sweeps (1,001 expired rows -> 1,000 then 1 then 0), not by the SQL text.
     const journeyProof = read("test/oauth-journeys.test.ts");
     for (const name of [
       "memory sweep removes at most one batch per call",
@@ -1696,10 +1554,6 @@ describe("retention ledger L8b core member tables", () => {
     ]) {
       expect(journeyProof, `journey batch proof: ${name}`).toContain(`it("${name}"`);
     }
-    // The journey table carries no member key, so erasure never touches it.
-    // Scoped to the What-is-deleted section: the retained section names
-    // web_oauth_journeys (no member columns, erasure has nothing to delete),
-    // which agrees with the ledger. A doc-wide absence pin goes red on merge.
     const erasureDoc = read("docs/member-erasure.md");
     const deletedStart = erasureDoc.indexOf("## What is deleted");
     const retainedStart = erasureDoc.indexOf("## What is retained");
@@ -1711,11 +1565,6 @@ describe("retention ledger L8b core member tables", () => {
 });
 
 describe("retention ledger provisional profile rows", () => {
-  // Staged deletion promises for tables not yet landed. Each pin names the
-  // exact promise phrases, so silently weakening a Provisional row (or
-  // dropping its Provisional mark early) fails here instead of going green.
-  // The schema/moderation changes replace these with mechanism pins when
-  // their tables land.
   it.each([
     ["member_steam_link_requests", "10 minutes", "new start replaces it", "Expiry alone"],
     ["member_steam_links", "No age window", "Unlink deletes", "cascades from `users.id`"],
@@ -1735,8 +1584,6 @@ describe("retention ledger provisional profile rows", () => {
     ]) {
       expect(row, `${table} row must pin: ${claim}`).toContain(claim);
     }
-    // The row must render inside the GFM table: no blank line may sit between
-    // table rows, or the row drops out as a literal pipe paragraph.
     const lines = doc.split("\n");
     const idx = lines.findIndex((line) => line.startsWith(prefix));
     expect(idx).toBeGreaterThan(0);
@@ -1818,8 +1665,6 @@ describe("retention ledger provisional profile rows", () => {
     );
     const end = docs.indexOf("## Concurrent rotations");
     expect(end, "Provisional section must sit before Concurrent rotations").toBeGreaterThan(start);
-    // Whitespace-collapsed: the doc wraps at ~80 columns, so a wrapped
-    // phrase must still pin (same flat() convention as the deletion tests).
     const section = docs.slice(start, end).replace(/\s+/g, " ");
     for (const claim of [
       "### Provisional: profile rows (not yet enforced)",

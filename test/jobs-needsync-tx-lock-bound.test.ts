@@ -9,7 +9,6 @@ import { pgEventStore } from "../src/jobs/events";
 import type { TxClient } from "../src/jobs/types";
 
 const KEY = "33333333-3333-4333-8333-333333333333";
-// Caller-owned settings, distinct from every budget so a restore mix-up shows.
 const PREVIOUS = { lock_timeout: "17s", statement_timeout: "23s" };
 
 type SetPair = { lock: string; statement: string };
@@ -79,7 +78,6 @@ function txDouble(events: Event[]) {
       },
     };
   }
-  // The nested client is the same double; the event log orders the statements.
   const tx = Object.assign(tag, {
     async savepoint<T>(work: (client: TxClient) => Promise<T>): Promise<T> {
       events.push({ kind: "savepoint-enter" });

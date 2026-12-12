@@ -25,8 +25,6 @@ async function regularBuildPath(path) {
   return true;
 }
 
-// This tree has one producer and one consumer. The hosted fixture owns it
-// until both Workers stop; nothing publishes or reuses it outside that job.
 export async function prepareInstalledKitWorker(repo, { productionCutover = false } = {}) {
   const root = process.env.XFS_FIXTURE_ROOT;
   assert.ok(
@@ -48,8 +46,6 @@ export async function prepareInstalledKitWorker(repo, { productionCutover = fals
       const source = join(stockBuild, name);
       const destination = join(kitBuild, name);
       assert.ok((await lstat(source)).isDirectory(), `missing Kit build directory ${name}`);
-      // Copy children into a private directory; copying the directory itself
-      // would either collide or inherit the stock directory's mode.
       await mkdir(destination, { mode: 0o700 });
       for (const entry of await readdir(source)) {
         await cp(join(source, entry), join(destination, entry), {
@@ -60,8 +56,6 @@ export async function prepareInstalledKitWorker(repo, { productionCutover = fals
         });
       }
     }
-    // Keep the same ESM package scopes and resolve against the job's locked
-    // dependencies. These links are outside the generated tree and assets.
     for (const directory of ["", "web"]) {
       await copyFile(
         join(repo, directory, "package.json"),
@@ -88,7 +82,6 @@ export async function prepareInstalledKitWorker(repo, { productionCutover = fals
     assert.ok(facade.toString().startsWith(marker(installed.adapterSha256)));
     let facadeSha256 = installed.facadeSha256;
     if (productionCutover) {
-      // Materialize the final upload bytes before parity reads or hashes them.
       facadeSha256 = await withKitLock(assets, async () => {
         const companion = join(assets, COMPANION_NAME);
         const stockMarker = marker(installed.adapterSha256);

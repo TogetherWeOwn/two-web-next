@@ -7,16 +7,11 @@ import {
   searchStillErroredError,
 } from "../search-retry.mjs";
 
-// Public journey: no session needed. Runs explicitly unauthenticated so the
-// rotating session reader on /events cannot consume (kill) the shared member
-// bearer that profile/auth specs reuse, and a bare newContext() here would
-// inherit the member storageState from the staging config.
 test.use({ storageState: emptyStorageState });
 
 // Runs in chromium, mobile-375 and reduced-motion: list, search miss + clear,
 // and the calendar month step. Frozen testids in src/islands/contracts.ts.
 test("staging events list searches, clears and steps the calendar month", async ({ page }) => {
-  // The config's 30s covers the journey itself; the bounded search retries get their own budget.
   test.setTimeout(30_000 + searchRetryBudgetMs());
   await page.goto("/events");
   await expect(page.getByTestId("events-content")).toBeVisible();
@@ -45,11 +40,8 @@ test("staging events list searches, clears and steps the calendar month", async 
     }
     await page.waitForTimeout(pauseMs);
     retries += 1;
-    // The island hides the content zone while the retry is in flight, so the
-    // stale error block is not visible again until the fetched page patches in.
     await page.getByTestId("events-retry").click();
   }
-  // Surfaces in the report how often the tolerance was needed.
   test.info().annotations.push({ type: "search-retries", description: String(retries) });
   await expect(page.getByTestId("events-empty-search")).toContainText(
     "Nothing matches that search.",

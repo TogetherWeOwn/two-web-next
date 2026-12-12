@@ -23,7 +23,6 @@ function delivery(body: QueueMessage | AnnouncementSettlement, timestamp: Date, 
   return { body, timestamp, attempts, ack: vi.fn(), retry: vi.fn() };
 }
 
-// Assert the SQL boundary, rather than using a Map fake that already dedupes.
 function recordingSql(insertError?: Error) {
   const queries: { statement: string; values: unknown[] }[] = [];
   const tx = vi.fn(async (parts: TemplateStringsArray, ...values: unknown[]) => {
@@ -80,8 +79,6 @@ describe("terminal failure SQL contract", () => {
   });
 });
 
-// The fixture refuses non-test targets before connecting and applies canonical
-// migrations in a disposable schema. Multiple connections exercise real races.
 describe.skipIf(!process.env.DATABASE_URL).each([
   { schema: "before the unique migration", migrated: false },
   { schema: "after the unique migration", migrated: true },
@@ -193,7 +190,6 @@ describe.skipIf(!process.env.DATABASE_URL).each([
     } finally {
       await sql`alter table queue_failed_jobs drop constraint test_reject_failure`;
     }
-    // Normal retry transitions still work after rollback, followed by terminal settlement.
     await ledger.released(id, new Date(Date.now() + 60_000));
     expect(await pgQueueDepth(sql)).toMatchObject({
       pending: 0,
@@ -408,8 +404,6 @@ describe.skipIf(!process.env.DATABASE_URL).each([
       lastStatus: 409,
     });
 
-    // In this fixture the ordinary queue has no settlement capability. Hold
-    // the trusted recovery queue while the rollback consumer serves ordinary jobs.
     const untrusted = delivery({ ...pending.body, lastStatus: 403 }, pending.timestamp);
     const readEvidence = () => sql`select attempts, last_code, last_status
       from bot_reconciliation_intents where idempotency_key = ${idempotencyKey}`;
@@ -443,8 +437,6 @@ describe.skipIf(!process.env.DATABASE_URL).each([
   });
 
   it("upgrades historical duplicates, preserving the first row and same-key dispatches", async () => {
-    // Only our disposable schema is modified. Run the actual migration SQL,
-    // including its table lock, on a pre-constraint fixture with duplicate history.
     await sql`alter table queue_failed_jobs drop constraint if exists queue_failed_jobs_job_id_unique`;
     const first = randomUUID(),
       second = randomUUID();

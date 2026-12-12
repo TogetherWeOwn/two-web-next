@@ -107,8 +107,6 @@ export function renderErrorShell(code, inviteUrl) {
     });
     rmSync(scratch, { recursive: true, force: true });
   } catch (error) {
-    // Stored, not thrown: each render test rethrows it so a broken harness
-    // reads as explicit failures, never silent skips.
     harnessError = error;
   }
 });
@@ -119,8 +117,6 @@ function requireRender(): RenderErrorShell {
   return renderErrorShell;
 }
 
-// The shell offers recovery with no session, DB or network reads: every
-// render runs with fetch refusing, and any call fails the rendering test.
 function renderShell(code: KitErrorStatus): { head: string; body: string } {
   const fetchSpy = vi.fn(() => {
     throw new Error("kit error fixtures must remain offline");
@@ -206,7 +202,6 @@ describe("acceptance: Kit 404 restores the event search form", () => {
 
   it("targets the event index with a GET search", () => {
     const tag = /<form\b[^>]*>/.exec(searchForm())![0];
-    // Attribute order is the builder's choice; the contract is the twins'.
     expect(tag).toMatch(/action="\/events"/);
     expect(tag).toMatch(/method="get"/);
     expect(tag).toMatch(/role="search"/);
@@ -235,16 +230,10 @@ describe("acceptance: Kit 404 restores the event search form", () => {
   });
 
   it.each([400, 410] as const)("%d renders the same search form as 404", (code) => {
-    // The three forms are verbatim copies; 404's action/method/role/class/
-    // label/input/submit contract is pinned above, so byte equality extends
-    // that contract to 400/410.
     expect(searchForm(code)).toBe(searchForm(404));
   });
 
   it("markup-matches the Hono NotFoundPage and EventMissing twins", () => {
-    // The twins agree verbatim today; if either drifts, this test — owned
-    // with this file — flags the contract for re-examination instead of
-    // silently pinning a stale copy.
     const hono = readFileSync(join(root, "src/error-pages.tsx"), "utf8");
     const twin = readFileSync(join(root, "web/src/lib/EventMissing.svelte"), "utf8");
     const honoForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(hono)?.[0];
@@ -323,8 +312,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
-    // The request-id correlation prop is the only extra attribute allowed on
-    // the boundary line; anything else (a message, an error echo) fails here.
     expect(page).toMatch(
       /<ErrorShell code=\{status\} inviteUrl=\{FALLBACK_INVITE\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
     );

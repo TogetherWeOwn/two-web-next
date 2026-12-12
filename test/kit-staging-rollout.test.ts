@@ -36,7 +36,6 @@ const rolloutCandidates = ROUTE_MANIFEST.filter(
 const staging = readWranglerConfig(readFileSync("web/wrangler.staging.jsonc", "utf8"));
 const main = readWranglerConfig(readFileSync("wrangler.jsonc", "utf8"));
 const jobs = readWranglerConfig(readFileSync("wrangler.jobs.jsonc", "utf8"));
-const deployWorkflow = readFileSync(".github/workflows/deploy.yml", "utf8");
 
 type RolloutFlags = {
   archive?: string;
@@ -363,7 +362,6 @@ describe("Kit staging route rollout", () => {
         {},
         path.replace(/p|r/, (letter) => `%${letter.charCodeAt(0).toString(16)}`),
       ],
-      // Kit strips the data suffix from event.url before invoking the hook.
       [ARCHIVE_STATIC, { pagePath: path }, `${path}/__data.json`],
     ] as const) {
       const { deps, response } = await dispatchAt(requestPath, flags, options);
@@ -394,9 +392,6 @@ describe("Kit staging route rollout", () => {
   });
 
   it("enables exactly the reviewed families per flag combination at manifest level", () => {
-    // Kills family-widening mutants (for example matching /events or
-    // /leaderboards/members under archive): the restrictive manifest is the
-    // boundary that keeps unreviewed Kit routes off staging.
     const enabledPaths = (manifest: ReturnType<typeof stagingManifestFor>) =>
       (manifest ?? [])
         .filter((entry) => entry.enabled)
@@ -431,8 +426,6 @@ describe("Kit staging route rollout", () => {
   ] as const)(
     "keeps every unselected Kit route on Hono under %s",
     async (name, flags, kitPaths) => {
-      // Exhaustive flags-on negative coverage: the flags-off loop above plus
-      // one sampled sibling per stage left widening mutants green.
       const kitEnabled = rolloutCandidates;
       expect(kitEnabled.length).toBeGreaterThan(0);
       for (const route of kitEnabled) {
@@ -502,7 +495,6 @@ describe("staging home and join opt-ins", () => {
     }
   });
 
-  // Use enabled fixture entries to exercise opt-in before the page PRs land.
   const pages = ["/", "/join", "/events", "/events/past", "/about"];
   const excluded = ["/join/discord", "/join/callback", "/auth/recover", "/e/:key"];
   const routes: typeof ROUTE_MANIFEST = [
@@ -598,7 +590,6 @@ describe("Kit staging Wrangler config", () => {
     expect(KIT_RUN_WORKER_FIRST).toBe(false);
     // Hono stays Worker-first so its host guard covers public/ there.
     expect(main.assets?.run_worker_first).toBe(true);
-    // No public/ file may answer a Worker route or be HTML.
     expect(() => assertCheckoutEdgeAssets()).not.toThrow();
     const inventory = JSON.parse(readFileSync("test/fixtures/route-inventory.json", "utf8"));
     const refuse = (path: string, message: RegExp) =>
@@ -632,7 +623,6 @@ describe("Kit production route selection", () => {
   const archiveStatic = [archive, "/about", "/faq"];
   const ember = { emberPages: "true" };
   const emberPaths = ["/", "/events", "/join"];
-  // Try even staging-only opt-ins, to catch accidental reuse of its admission rules.
   const allOn = { archive: "true", static: "true", events: "true", home: "true", join: "true" };
 
   function productionEvent(path: string, method = "GET", origin = apex) {
@@ -915,48 +905,5 @@ describe("Kit production route selection", () => {
     expect(resolveRouteOwner({ method: "GET", path }, manifest ?? [])).toBe("hono");
     const notPublic = productionManifestFor(event, deps, [{ method: "GET", path, enabled: true }]);
     expect(resolveRouteOwner({ method: "GET", path }, notPublic ?? [])).toBe("hono");
-  });
-});
-
-describe("staging deployment selection", () => {
-  it("offers an ordered archive rollout and separate and combined Ember choices", () => {
-    expect(deployWorkflow).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+kit_route_family:/);
-    expect(deployWorkflow).toContain("default: hono");
-    expect(deployWorkflow).toContain(
-      "- hono\n          - archive\n          - archive-static\n          - events\n          - home\n          - events-join\n          - events-home\n          - join\n          - ember-pages",
-    );
-    const deployStep = deployWorkflow
-      .split("      - name: Deploy to Cloudflare Workers\n")[1]
-      ?.split(/\n      - /)[0];
-    const deployEnv = deployStep?.match(/^        env:\n((?: {10}.*\n)+)/m)?.[1];
-    expect(deployStep).toContain('"KIT_ROUTE_ARCHIVE:$KIT_ROUTE_ARCHIVE"');
-    expect(deployStep).toContain('"KIT_ROUTE_STATIC:$KIT_ROUTE_STATIC"');
-    expect(deployStep).toContain('"KIT_ROUTE_EVENTS:$KIT_ROUTE_EVENTS"');
-    expect(deployEnv).toContain("KIT_ROUTE_ARCHIVE: ${{ steps.kit-route-flags.outputs.archive }}");
-    expect(deployEnv).toContain("KIT_ROUTE_STATIC: ${{ steps.kit-route-flags.outputs.static }}");
-    expect(deployEnv).toContain(
-      "KIT_ROUTE_EVENTS: ${{ steps.kit-route-flags.outputs.events || 'false' }}",
-    );
-    for (const family of ["home", "join"]) {
-      const flag = `KIT_ROUTE_${family.toUpperCase()}`;
-      expect(deployStep).toContain(`"${flag}:$${flag}"`);
-      expect(deployEnv).toContain(
-        `${flag}: \${{ steps.kit-route-flags.outputs.${family} || 'false' }}`,
-      );
-    }
-    expect(deployWorkflow).toContain("--config web/wrangler.staging.jsonc");
-    expect(deployWorkflow).not.toContain("--config wrangler.jsonc --tag");
-  });
-
-  it("builds the Kit Worker before deployment and retains the queue handoff order", () => {
-    const build = deployWorkflow.indexOf("npm run build --prefix web");
-    const deploy = deployWorkflow.indexOf("--config web/wrangler.staging.jsonc --tag");
-    const detach = deployWorkflow.indexOf("queues consumer remove");
-    const jobsDeploy = deployWorkflow.indexOf("--config wrangler.jobs.jsonc --tag");
-    expect(build).toBeGreaterThan(-1);
-    expect(deploy).toBeGreaterThan(build);
-    expect(detach).toBeGreaterThan(deploy);
-    expect(jobsDeploy).toBeGreaterThan(detach);
-    expect(deployWorkflow).toContain("node ci/staging-deploy-gate.mjs");
   });
 });

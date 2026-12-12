@@ -11,6 +11,11 @@ import {
   writeAnonCache,
 } from "./events/anon-cache";
 import {
+  EVENTS_EDGE_EXPIRY,
+  EVENTS_EDGE_FILL,
+  isEventsEdgeRequest,
+} from "./events/edge-cache-policy";
+import {
   loadCalendarPageModel,
   resolveCalendarInput,
   type CalendarPageInput,
@@ -18,6 +23,7 @@ import {
 } from "./events/page-models.server";
 import { fetchPublicReadGuard } from "./events/routes-shared";
 import type { DiscordEventsSource } from "./events/discord-transients-types";
+import { catalogBuildEnabled } from "./games/routes";
 import { inviteDestination } from "./invite";
 import type { JoinResult } from "./return-journey";
 import { canonicalUrl } from "./seo";
@@ -106,15 +112,15 @@ export async function dispatchEventsRequest(
   // is not the HTML representation cached by Hono.
   const htmlRequest = url.pathname === "/events";
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
-  // Any Cookie header already excludes the shared cache, and a session needs
-  // its cookie: skip the store read for cookie-bearing requests so every
-  // signed-in view avoids an extra client plus query (the load re-reads).
+  const edgeDocument =
+    request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
   const session = request.headers.has("cookie") ? null : await sessionFor(request);
   // Island swaps keep their pending flash value like Hono: only full renders
   // peek at it, so a fragment never eats the banner it cannot display.
   const flashed = island ? null : await journeyFor(request);
   const eligible =
     htmlRequest &&
+    !request.headers.has("authorization") &&
     isAnonCacheEligible({
       method: request.method,
       hasCookie: request.headers.has("cookie"),
@@ -144,6 +150,7 @@ export async function dispatchEventsRequest(
       // repeat guests render the page instead of its source.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
+      if (edgeDocument) headers.set(EVENTS_EDGE_EXPIRY, String(hit.expiresAt));
       return new Response(hit.body, { status: hit.status, headers });
     }
   }
@@ -154,13 +161,20 @@ export async function dispatchEventsRequest(
   const cacheable = response.headers.get(CACHEABLE_MARKER) === "true";
   const headers = new Headers(response.headers);
   headers.delete(CACHEABLE_MARKER);
+  headers.delete(EVENTS_EDGE_EXPIRY);
   const cleanResponse = new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
 
-  if (source && key && cacheable && cleanResponse.status === 200) {
+  if (
+    source &&
+    key &&
+    cacheable &&
+    cleanResponse.status === 200 &&
+    !cleanResponse.headers.has("set-cookie")
+  ) {
     // Buffer the candidate before the final generation comparison: a retire
     // that lands while clone().text() is in flight must stop the stale bytes
     // from settling. The compare-and-write below is synchronous, so it stays
@@ -179,13 +193,14 @@ export async function dispatchEventsRequest(
         ANON_EVENTS_TTL_MS,
         now,
       );
+      if (edgeDocument)
+        cleanResponse.headers.set(EVENTS_EDGE_EXPIRY, String(now + ANON_EVENTS_TTL_MS));
     }
   }
 
   return cleanResponse;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function eventsUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Events temporarily unavailable"), { status: 503 });
 }
@@ -217,6 +232,7 @@ export type KitEventsModelFor = (args: {
   db: Db;
   input: CalendarPageInput;
   includeDrafts: boolean;
+  linkCatalogGame: boolean;
   discord: DiscordEventsSource;
   now: Date;
 }) => Promise<CalendarPageModel>;
@@ -228,7 +244,6 @@ export interface KitEventsLoadArgs {
   island: boolean;
   request: Request;
   setHeaders: (headers: Record<string, string>) => void;
-  /** Requests one-shot cookie deletion; the endpoint commits it after rendering. */
   deleteJoinCookie: () => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   sessionForFn: (request: Request) => Promise<KitEventsSession | null>;
@@ -236,21 +251,17 @@ export interface KitEventsLoadArgs {
   modelForFn?: KitEventsModelFor;
   discordForFn: (env: Env) => DiscordEventsSource;
   now?: Date;
-  /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
 
 export interface KitEventsLoadData extends CalendarPageModel {
-  /** Request instant, shared by the model and the month-grid today marker. */
   now: Date;
   member: boolean;
   moderator: boolean;
-  /** Signed-in viewer for the header account area; the shell gates members. */
   session: HeaderSession | null;
   inviteUrl: string;
   appUrl: string;
   canonical: string;
-  /** Rooted path the guest sign-in link carries as ?next=. */
   loginReturnTo: string;
   joinResult: JoinResult | null;
   queryTooLong: false;
@@ -343,6 +354,7 @@ export async function loadEventsPage(
       db,
       input,
       includeDrafts: session?.moderator ?? false,
+      linkCatalogGame: catalogBuildEnabled() && env.IGDB_GAMES_ENABLED === "true",
       discord: discordForFn(env),
       now,
     });

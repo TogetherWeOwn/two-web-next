@@ -1,4 +1,5 @@
 <script lang="ts">
+import { breakSqlVerbs } from "../../../src/games/sql-verbs";
 import { MAX_DLC, type SteamStoreExtras } from "../../../src/games/store-extras";
 
 let { store, name }: { store: SteamStoreExtras & { appId: number }; name: string } = $props();
@@ -26,8 +27,7 @@ const facts = $derived(
     {
       label: "DLC on Steam",
       value: store.dlc.length
-        ? // The cache keeps at most MAX_DLC ids, so a full list may undercount.
-          `${numbers.format(store.dlc.length)}${store.dlc.length >= MAX_DLC ? "+" : ""} ${store.dlc.length === 1 ? "item" : "items"}`
+        ? `${numbers.format(store.dlc.length)}${store.dlc.length >= MAX_DLC ? "+" : ""} ${store.dlc.length === 1 ? "item" : "items"}`
         : "",
     },
   ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value)),
@@ -45,7 +45,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
 {#snippet lines(title: string, items: string[])}
   {#if items.length}
     <h3>{title}</h3>
-    <ul class="lines">{#each items as line}<li>{line}</li>{/each}</ul>
+    <ul class="lines">{#each items as line}<li>{breakSqlVerbs(line)}</li>{/each}</ul>
   {/if}
 {/snippet}
 
@@ -71,9 +71,9 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
       <details>
         <summary>Languages · {numbers.format(languages.interface.length)}</summary>
         <dl class="store-facts">
-          <div><dt>Supported languages</dt><dd>{languages.interface.join(", ")}</dd></div>
+          <div><dt>Supported languages</dt><dd>{breakSqlVerbs(languages.interface.join(", "))}</dd></div>
           {#if languages.audio.length}
-            <div><dt>Full audio</dt><dd>{languages.audio.join(", ")}</dd></div>
+            <div><dt>Full audio</dt><dd>{breakSqlVerbs(languages.audio.join(", "))}</dd></div>
           {/if}
         </dl>
       </details>
@@ -115,7 +115,6 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
     font-weight: 600;
   }
 
-  /* Requirement headings sit under their summary, so they read as labels, not page headings. */
   details h3 {
     margin-block: 0.75rem 0.25rem;
     font: inherit;

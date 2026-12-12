@@ -37,7 +37,6 @@ function event(over: Record<string, unknown> = {}) {
 
 function mountedCalendar() {
   const db = drizzle(async () => ({ rows: [] }));
-  // Search analytics uses a transaction; the pg-proxy fixture has no real SQL.
   Object.assign(db, {
     transaction: async (fn: (tx: Db) => Promise<void>) =>
       fn({

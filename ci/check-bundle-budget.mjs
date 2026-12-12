@@ -1,5 +1,3 @@
-// No build: these are the exact files Workers serves. Match the legacy checker:
-// 0 = no blocking breaches, 1 = blocking breach/broken asset, 2 = cannot enforce the budget.
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -189,8 +187,6 @@ function selftest() {
       "no budget for public/islands/new.js",
     );
     rmSync(join(root, "public/islands/new.js"));
-    // Review repro: an imported but unbudgeted nested helper must fail
-    // closed, not report 0 while Workers serves the extra bytes.
     check(
       "nested island import cannot escape enforcement",
       () => {
@@ -208,7 +204,6 @@ function selftest() {
       "no budget for public/islands/vendor/framework.js",
     );
     rmSync(join(root, "public/islands/vendor"), { recursive: true });
-    // A budgeted nested helper fits when its ceiling covers it.
     check(
       "budgeted nested helper fits",
       (budget) => {
