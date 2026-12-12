@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";
 import { joinAttempts } from "../src/db/schema";
+import { HOTZONE_SIGNALS } from "../src/hotzones/aggregates";
 import type { Env } from "../src/env";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { createMemorySessionStore } from "../src/sessions";
@@ -91,7 +92,8 @@ describe("hot-zone SvelteKit shells (no DB)", () => {
     expect(existsSync(shell("web/src/routes/hotzones/[signal]/+page.svelte"))).toBe(true);
     const server = readFileSync(shell("web/src/routes/hotzones/[signal]/+page.server.ts"), "utf8");
     expect(server).toContain("csr = false");
-    for (const signal of SIGNALS) expect(server).toContain(signal);
+    expect(server).toContain("isHotzoneSignal(params.signal)");
+    expect(HOTZONE_SIGNALS).toEqual(SIGNALS);
   });
 });
 

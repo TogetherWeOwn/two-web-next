@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import type { VisibleFeatured } from "../src/featured";
 import { __resetHomeGuestCacheForTests, cachedFeatured } from "../src/home-cache";
 import { createMemorySessionStore } from "../src/sessions";
 
@@ -27,14 +26,6 @@ const baseEnv: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-const cachedFeaturedWithRequestId = cachedFeatured as unknown as (
-  env: Env,
-  openDb: () => Promise<Db | null>,
-  now?: Date,
-  ctx?: unknown,
-  requestId?: string,
-) => Promise<VisibleFeatured[]>;
-
 const FEATURED_ROW = [1, "Community news", "Featured body", null, null, null, null, null];
 
 function featuredDb(rows: unknown[][]): Db {
@@ -56,13 +47,12 @@ describe("featured-read fallback warns (failing-first)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const db = featuredDb([]);
     const env = { ...baseEnv, ADMIN_DB: db };
-    const rows = await cachedFeaturedWithRequestId(
+    const rows = await cachedFeatured(
       env,
       async () => {
         throw new Error("postgres://user:secret@host/db select private-featured-marker");
       },
       NOW,
-      undefined,
       RID,
     );
     expect(rows).toEqual([]);
@@ -81,13 +71,12 @@ describe("featured-read fallback warns (failing-first)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const db = featuredDb([]);
     const env = { ...baseEnv, ADMIN_DB: db };
-    const rows = await cachedFeaturedWithRequestId(
+    const rows = await cachedFeatured(
       env,
       async () => {
         throw new Error("boom");
       },
       NOW,
-      undefined,
       "private-featured caller-secret",
     );
     expect(rows).toEqual([]);

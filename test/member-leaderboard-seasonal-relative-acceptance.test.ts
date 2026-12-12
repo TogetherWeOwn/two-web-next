@@ -180,8 +180,10 @@ describe("member leaderboard shells + copy (no DB)", () => {
       "utf8",
     );
     expect(server).toContain("csr = false");
+    expect(server).toContain("loadMembersBoardData");
+    const helper = readFileSync(shell("src/kit-members.ts"), "utf8");
     for (const token of ["overall", "relative", "season", "activity"]) {
-      expect(server).toContain(token);
+      expect(helper).toContain(token);
     }
   });
 

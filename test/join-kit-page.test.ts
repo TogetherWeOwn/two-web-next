@@ -81,7 +81,6 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
       'data-testid="join-result"',
       'data-testid="reinvite-link"',
       'data-testid="signin"',
-      "/join/discord",
       "/auth/discord",
       "/discord",
       "/join.md",
@@ -131,6 +130,8 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
 
   it("the load stays server-rendered, DB-free and flash-consuming", () => {
     expect(load).toContain("csr = false");
+    expect(load).toContain('"/join/discord"');
+    expect(page).toContain('href={oneClickHref} data-testid="join-oneclick"');
     expect(load).toContain("safeNext");
     expect(load).toContain("applyJoinPageResponsePolicy");
     expect(load).toContain("snapshot: widgetSnapshot");
