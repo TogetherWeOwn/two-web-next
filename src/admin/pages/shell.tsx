@@ -26,8 +26,14 @@ export const TableSortHeader: FC<{
 };
 
 export const Shell: FC<
-  PropsWithChildren<{ title: string; audience?: string; stylesheet?: string }>
-> = ({ title, audience = "moderators only", stylesheet, children }) => (
+  PropsWithChildren<{
+    title: string;
+    audience?: string;
+    stylesheet?: string;
+    bodyClass?: string;
+    tokens?: boolean;
+  }>
+> = ({ title, audience = "moderators only", stylesheet, bodyClass, tokens, children }) => (
   <>
     {raw("<!doctype html>")}
     <html lang="en">
@@ -40,9 +46,10 @@ export const Shell: FC<
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
         <link rel="stylesheet" href="/styles.css" />
         <link rel="stylesheet" href="/admin-rsvp-review.css" />
+        {tokens ? <link rel="stylesheet" href="/theme-tokens.css" /> : null}
         {stylesheet ? <link rel="stylesheet" href={stylesheet} /> : null}
       </head>
-      <body>
+      <body class={bodyClass}>
         <SkipLink />
         <header class="bar">
           <a class="brand" href="/admin">
