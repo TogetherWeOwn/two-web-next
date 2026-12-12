@@ -7,6 +7,8 @@ import {
   gdaClient,
 } from "../src/games/gda";
 
+import { gdaGameId, gdaRankCredit, gdaRankResponse } from "./fixtures/gda-rank";
+
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
 const NOW = Date.parse("2026-12-03T00:00:00Z");
@@ -236,6 +238,65 @@ describe("Game Data API client", () => {
       expect(fetcher).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("gets the keyed Global blend and validates both identities, freshness and credit", async () => {
+    const now = Date.now();
+    const valid = gdaRankResponse(new Date(now - 3_600_000).toISOString());
+    const { data } = valid;
+    const changed = (global: object) => ({ ...valid, data: { ...data, global } });
+    const otherId = "b0f54d2e-6da2-4a2a-a283-9d62e74b4d04";
+    const invalid = [
+      { ...valid, data: { ...data, game_id: otherId } },
+      changed({ ...data.global, game_id: otherId }),
+      changed({ ...data.global, rank: 1_001 }),
+      changed({ ...data.global, rank: 0 }),
+      changed({ ...data.global, rank: 2.5 }),
+      changed({ ...data.global, as_of: "yesterday" }),
+      gdaRankResponse(new Date(now - 3 * 3_600_000 - 1).toISOString()),
+      gdaRankResponse(new Date(now + 3_600_000).toISOString()),
+      { ...valid, attribution: undefined },
+      { ...valid, attribution: { global: { ...gdaRankCredit, label: KEY } } },
+    ];
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(valid));
+    fetcher.mockResolvedValueOnce(
+      Response.json({
+        ...valid,
+        data: { ...data, global: null, ranking: { rank: 4 }, charts: [{ rank: 3 }] },
+      }),
+    );
+    for (const body of invalid) fetcher.mockResolvedValueOnce(Response.json(body));
+    const client = gdaClient(env, { fetcher });
+
+    expect(await client?.gameGlobalRank(gdaGameId, 800)).toEqual({
+      ok: true,
+      data: {
+        rank: 12,
+        observedAt: data.global.as_of,
+        source: "Game Data API",
+        notice: gdaRankCredit.notice,
+      },
+    });
+    expect(await client?.gameGlobalRank(gdaGameId, 800)).toEqual({ ok: true, data: null });
+    for (const _ of invalid) {
+      expect(await client?.gameGlobalRank(gdaGameId, 800)).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+    }
+    expect(await client?.gameGlobalRank("../steam/620", 800)).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(invalid.length + 2);
+    expect(fetcher).toHaveBeenNthCalledWith(
+      1,
+      `https://gda.example/v1/games/${gdaGameId}/rank`,
+      expect.objectContaining({
+        redirect: "manual",
+        headers: { authorization: `Bearer ${KEY}`, accept: "application/json" },
+      }),
+    );
+  });
 
   describe("Steam batch lookup", () => {
     const untracked = { store: "steam", productId: "620", prices: null, error: "not_tracked" };

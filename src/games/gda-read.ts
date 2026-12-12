@@ -5,6 +5,7 @@ import type { CatalogDeal } from "./catalog";
 import {
   type GdaClient,
   type GdaGame,
+  type GdaGlobalRank,
   gdaClient,
   gdaRecordedLow,
   type GdaRegion,
@@ -315,12 +316,24 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   slug: string,
   priceBlockAppId: number | null = null,
   requestId?: string,
-): Promise<{ game: Served<G, Game>; prices: GamePriceBlock | null }> {
+  includeGlobalRank = false,
+): Promise<{
+  game: Served<G, Game>;
+  prices: GamePriceBlock | null;
+  blended: GdaGlobalRank | null;
+}> {
   try {
     const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
     const appId = String(priceBlockAppId);
-    const [remote, { deals, tally }, prices] = await Promise.all([
-      client.gameByIgdbId(igdbId),
+    const lookup = client.gameByIgdbId(igdbId);
+    const rank = includeGlobalRank
+      ? lookup.then((result) =>
+          result.ok ? client.gameGlobalRank(result.data.id, deadline - performance.now()) : null,
+        )
+      : null;
+    const [remote, ranked, { deals, tally }, prices] = await Promise.all([
+      lookup,
+      rank,
       readDeals(client, local.deals),
       /^[1-9][0-9]{0,9}$/.test(appId)
         ? readGamePriceBlock(client, appId, local.deals, deadline)
@@ -333,8 +346,12 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
       remote.ok ? compareGame(local, remote.data) : remote.reason,
       tally,
     );
-    return { game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals }, prices };
+    return {
+      game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals },
+      prices,
+      blended: ranked?.ok ? ranked.data : null,
+    };
   } catch {
-    return { game: local, prices: null };
+    return { game: local, prices: null, blended: null };
   }
 }

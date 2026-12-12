@@ -21,6 +21,7 @@ export type Env = AgentEventsEnv & {
   GAME_PRICES_ENABLED?: string;
   GAME_EXTRAS_ENABLED?: string;
   GAME_RANKS_ENABLED?: string;
+  GDA_GLOBAL_RANK_ENABLED?: string;
   GDA_ENABLED?: string;
   GDA_API_URL?: string;
   GDA_API_KEY?: string;

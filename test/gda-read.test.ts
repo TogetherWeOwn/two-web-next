@@ -10,6 +10,8 @@ import {
 import { priceBlockOffers } from "../src/games/price-block";
 import { APP_ID, CHANGED, CHECKED, change, history, latest } from "./fixtures/gda-steam-history";
 
+import { gdaGameId } from "./fixtures/gda-rank";
+
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
 const meta = { first_release_date: 1600300800, genres: ["Roguelike"], platforms: [] };
@@ -175,7 +177,7 @@ describe("GDA read path", () => {
     await vi.advanceTimersByTimeAsync(799);
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledWith({ game: page, prices: null });
+    expect(settled).toHaveBeenCalledWith({ game: page, prices: null, blended: null });
     await served;
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
@@ -240,6 +242,43 @@ describe("GDA read path", () => {
     const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
     expect(served.game.deals).toEqual([offer]);
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+  });
+
+  it("gives the dependent rank request only the time left in the page deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const fetcher = vi.fn<typeof fetch>();
+      fetcher.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, GDA_READ_TIMEOUT_MS - 100));
+        return Response.json({ data: { ...remote, id: gdaGameId } });
+      });
+      fetcher.mockImplementationOnce(() => new Promise(() => {}));
+      const gda = gdaClient(env, { fetcher });
+      if (!gda) throw new Error("client expected");
+      const served = gdaGamePage(
+        gda,
+        { ...page, deals: [] },
+        113112,
+        "hades",
+        null,
+        undefined,
+        true,
+      );
+      await vi.advanceTimersByTimeAsync(GDA_READ_TIMEOUT_MS - 100);
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        "https://gda.example/v1/games/external/igdb/113112?view=display",
+        `https://gda.example/v1/games/${gdaGameId}/rank`,
+      ]);
+      const signal = fetcher.mock.calls[1]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(signal?.aborted).toBe(true);
+      expect(await served).toMatchObject({ game: { genres: ["Roguelike"] }, blended: null });
+      expect(await gda.gameGlobalRank(gdaGameId, 0)).toEqual({ ok: false, reason: "timeout" });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back per offer and drops sales GDA has seen end from /deals", async () => {

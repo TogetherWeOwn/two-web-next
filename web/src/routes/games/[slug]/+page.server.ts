@@ -67,10 +67,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
-  const [{ game, prices }, upcomingEvents] = await Promise.all([
+  const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
+  const [{ game, prices, blended }, upcomingEvents] = await Promise.all([
     gda
-      ? gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId)
-      : { game: local, prices: null },
+      ? gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId, includeGlobalRank)
+      : { game: local, prices: null, blended: null },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
@@ -98,7 +99,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     community,
     ...(ranks && {
       ranks: {
-        global: ranks.global.map(withSortHref),
+        ...(blended && { blended }),
+        global: ranks.global
+          .filter((rank) => !blended || rank.key !== "rank_igdb_popularity")
+          .map(withSortHref),
         community: ranks.community.map(withSortHref),
       },
     }),

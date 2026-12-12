@@ -17,6 +17,17 @@ const MAX_BODY_BYTES = 256 * 1024;
 const DEFAULT_COOLDOWN_MS = 5_000;
 const MAX_COOLDOWN_MS = 60_000;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
+const GAME_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+// The published blend covers the current top 1,000, with a three-hour freshness window.
+const GLOBAL_RANK_MAX = 1_000;
+const GLOBAL_RANK_TTL_MS = 3 * 3_600_000;
+const rankTimestamp = z.iso.datetime({ offset: true });
+const GLOBAL_RANK_CREDIT = {
+  label:
+    "Global score and ranks: Game Data API, blended from our own Steam player sampling and IGDB popularity ranks",
+  notice: "Not affiliated with or endorsed by Valve or IGDB.",
+};
+
 const SUBSCRIPTION_PAGE_SIZE = 100;
 const MAX_SUBSCRIPTION_PAGES = 32;
 const SUBSCRIPTION_TTL_MS = 60_000;
@@ -68,8 +79,12 @@ export type GdaResult<T> =
   | { ok: true; data: T }
   | { ok: false; reason: GdaFailure; status?: number };
 
+export type GdaGlobalRank = { rank: number; observedAt: string; source: string; notice: string };
+type GameRankResponse = { data: { global: { rank: number; as_of: string } | null } };
+
 export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
+  gameGlobalRank(gameId: string, remainingMs: number): Promise<GdaResult<GdaGlobalRank | null>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
@@ -145,6 +160,36 @@ const isGameFor =
     const release = meta.first_release_date;
     return (
       release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
+    );
+  };
+
+const isGameRankFor =
+  (gameId: string) =>
+  (value: unknown): value is GameRankResponse => {
+    if (!isObject(value) || !isObject(value.data) || value.data.game_id !== gameId) return false;
+    const rank = value.data.global;
+    if (rank === null) return true;
+    if (
+      !isObject(rank) ||
+      rank.game_id !== gameId ||
+      typeof rank.rank !== "number" ||
+      !Number.isInteger(rank.rank) ||
+      rank.rank < 1 ||
+      rank.rank > GLOBAL_RANK_MAX
+    ) {
+      return false;
+    }
+    const timestamp = rankTimestamp.safeParse(rank.as_of);
+    if (!timestamp.success) return false;
+    const at = Date.parse(timestamp.data);
+    const now = Date.now();
+    if (at < now - GLOBAL_RANK_TTL_MS || at > now || !Number.isFinite(at)) return false;
+    // The fixed published credit makes the page independent of remote markup and links.
+    const credit = isObject(value.attribution) && value.attribution.global;
+    return (
+      isObject(credit) &&
+      credit.label === GLOBAL_RANK_CREDIT.label &&
+      credit.notice === GLOBAL_RANK_CREDIT.notice
     );
   };
 
@@ -430,6 +475,27 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       Number.isSafeInteger(igdbId) && igdbId > 0
         ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGameFor(igdbId), "data")
         : { ok: false, reason: "invalid" },
+    gameGlobalRank: async (gameId, remainingMs) => {
+      if (!GAME_ID.test(gameId)) return { ok: false, reason: "invalid" };
+      if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };
+      const result = await get(
+        `/v1/games/${gameId}/rank`,
+        isGameRankFor(gameId),
+        undefined,
+        Math.min(timeoutMs, remainingMs),
+      );
+      if (!result.ok) return result;
+      const global = result.data.data.global;
+      return {
+        ok: true,
+        data: global && {
+          rank: global.rank,
+          observedAt: global.as_of,
+          source: "Game Data API",
+          notice: GLOBAL_RANK_CREDIT.notice,
+        },
+      };
+    },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
