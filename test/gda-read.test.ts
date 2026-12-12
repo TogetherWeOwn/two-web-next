@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals, gdaGamePage, gdaReadClient } from "../src/games/gda-read";
+import {
+  discoveryDealCards,
+  GDA_READ_TIMEOUT_MS,
+  gdaDeals,
+  gdaGamePage,
+  gdaReadClient,
+} from "../src/games/gda-read";
 import { priceBlockOffers } from "../src/games/price-block";
 import { APP_ID, CHANGED, CHECKED, change, history, latest } from "./fixtures/gda-steam-history";
 
@@ -83,6 +89,50 @@ function client(
 const lastLog = () => info.mock.calls.at(-1)?.[0];
 
 describe("GDA read path", () => {
+  it("uses a single official Steam batch for discovery prices and recorded lows", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+    const offer = (id: string) => ({
+      ...steam(id),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+    });
+    const lows = {
+      currency: "USD",
+      allTime: { since: "2026-12-02T00:00Z", sinceExact: true, finalMinor: 1249 },
+    };
+    const items = [
+      ["1", { ...priced(), lows }],
+      ["2", priced({ finalMinor: 0 })],
+      ["3", priced({}, "2026-12-01T00:00Z")],
+      ["4", priced({ finalMinor: 2499 })],
+    ].map(([productId, entry]) => ({
+      productId,
+      store: "steam",
+      prices: [{ region: "us", ...(entry as object) }],
+    }));
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ store: "steam", region: "us", items }));
+    const gda = gdaClient(env, { fetcher });
+    if (!gda) throw new Error("client expected");
+    const cards = await discoveryDealCards(gda, [
+      ...["1", "2", "3", "4"].map(offer),
+      { ...offer("5"), store: "Humble Bundle" },
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      "https://gda.example/v1/prices/steam?ids=1,2,3,4&region=us",
+    );
+    expect(
+      cards.map(({ slug, price, free, recentLow }) => ({ slug, price, free, recentLow })),
+    ).toEqual([
+      { slug: "game-2", price: "USD\u00a00.00", free: true, recentLow: false },
+      { slug: "game-1", price: "USD\u00a012.49", free: false, recentLow: true },
+    ]);
+  });
+
   it("serves verified local offers on both pages until the cooldown expires", async () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     const { fetcher } = client();

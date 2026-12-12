@@ -1859,7 +1859,7 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
-  it.each(["true", "false"])(
+  it.each(["false"])(
     "GET /deals?view=games preserves pagination and canonical with the index %s",
     async (index) => {
       const origin = "https://next.example.test";
@@ -1897,6 +1897,24 @@ describe("Kit catalog anonymous payloads", () => {
 
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
+
+  it("permanently redirects the legacy games directory to the enabled index without reading the catalog", async () => {
+    const execute = vi.fn();
+    useEnv(
+      baseEnv({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: "true",
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    for (const search of ["?view=games", "?view=games&page=2&ref=example"]) {
+      await expect(
+        loads.dealsLoad(guestArgs(`${storeOrigin}/deals${search}`)),
+      ).rejects.toMatchObject({ status: 301, location: "/games" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["GET", "off", "local_only", 0, 19.99, 12.5],
@@ -3025,6 +3043,7 @@ describe("Kit games browse anonymous payloads", () => {
     const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
     const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
     onTestFinished(cleanup);
+    const browse = `${origin}/games?sort=release`;
     const offer = { ...catalogPayloads[1].row, price_minor: 0 };
     const pageRows = rows.map((game, i) => ({
       ...game,
@@ -3039,7 +3058,7 @@ describe("Kit games browse anonymous payloads", () => {
       const execute = vi.fn().mockResolvedValueOnce(pageRows);
       if (filters) execute.mockResolvedValueOnce([]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
-      const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
+      const data = (await loads.gamesLoad(guestArgs(browse))) as {
         games: { slug: string; priceUsdCents: number | null }[];
       };
       expect(data.games.map(({ priceUsdCents }) => priceUsdCents)).toEqual([
@@ -3060,9 +3079,48 @@ describe("Kit games browse anonymous payloads", () => {
     }
     const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));
-    expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
+    expect(await loads.gamesLoad(guestArgs(browse))).toMatchObject({ games: [] });
     expect(execute).toHaveBeenCalledTimes(2);
   });
+
+  it.each([false, true])(
+    "adds available previews only to the base index (upcoming fails: %s)",
+    async (failUpcoming) => {
+      const upcoming = { ...row, name: "Upcoming game", release_date: "2027-01-03" };
+      const recent = { ...row, name: "Recent game", release_date: "2026-12-02" };
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const execute = vi
+        .fn()
+        .mockResolvedValue([])
+        .mockImplementationOnce(async () => {
+          if (failUpcoming) throw new Error(PROBE_USERNAME);
+          return [upcoming];
+        })
+        .mockResolvedValueOnce([recent])
+        .mockResolvedValueOnce(rows)
+        .mockResolvedValueOnce([]);
+      useEnv(filtersEnv(execute, false));
+      const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
+      expect(data).toMatchObject({
+        discovery: {
+          featured: null,
+          best: [],
+          lows: [],
+          free: [],
+          upcoming: failUpcoming
+            ? []
+            : [{ name: upcoming.name, releaseDate: upcoming.release_date, community: null }],
+          recent: [{ name: recent.name, releaseDate: recent.release_date, community: null }],
+        },
+      });
+      expect(warn.mock.calls).toEqual(
+        failUpcoming ? [[{ event: "games_discovery_unavailable", section: "upcoming" }]] : [],
+      );
+      assertNoMemberBytes(serializePayload(data), "/games discovery");
+      const results = await loads.gamesLoad(guestArgs(`${origin}/games?preset=upcoming`));
+      expect(results).toMatchObject({ discovery: null });
+    },
+  );
 
   it("keeps published themes with other filters on sort and page links", async () => {
     const setHeaders = vi.fn();

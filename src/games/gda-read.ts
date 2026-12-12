@@ -5,9 +5,10 @@ import type { CatalogDeal } from "./catalog";
 import {
   type GdaClient,
   type GdaGame,
+  gdaClient,
+  gdaRecordedLow,
   type GdaRegion,
   type GdaSteamPrices,
-  gdaClient,
 } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
@@ -242,6 +243,68 @@ export async function gdaDeals<D extends Deal>(
   } catch {
     return { deals: [...deals], outcome: "upstream_fallback" as const };
   }
+}
+
+/** Join current GDA sales to published, enabled store offers. Local prices never fill a shelf. */
+export async function discoveryDealCards(
+  client: Pick<GdaClient, "steamPricesBatch">,
+  offers: readonly CatalogDeal[],
+) {
+  const games = new Map(
+    offers.flatMap((offer) => {
+      const app =
+        offer.currency === "USD" &&
+        offer.store.toLowerCase() === "steam" &&
+        steamAppId(networkDestination(offer.href) ?? offer.href);
+      return app ? [[app, offer] as const] : [];
+    }),
+  );
+  if (!games.size) return [];
+  const quotes = await client.steamPricesBatch([...games.keys()], "us");
+  if (!quotes.ok) return [];
+  const now = Date.now();
+  const format = currencyFormat("USD");
+  const seen = new Set<string>();
+  const cards = [...games].flatMap(([productId, offer]) => {
+    const entry = quotes.data.get(productId)?.prices[0];
+    if (entry?.status !== "priced") return [];
+    const { price } = entry;
+    const checked = Date.parse(entry.checkedAt ?? "");
+    if (
+      seen.has(offer.slug) ||
+      price.currency !== "USD" ||
+      price.exponent !== 2 ||
+      price.finalMinor >= price.initialMinor ||
+      !Number.isFinite(checked) ||
+      checked < Date.parse(offer.observedAt) ||
+      now >= Date.parse(offer.validUntil) ||
+      checked > now ||
+      now - checked >= GDA_QUOTE_TTL_MS
+    )
+      return [];
+    seen.add(offer.slug);
+    const low = gdaRecordedLow(entry);
+    const since = low ? Date.parse(low.since) : Number.NaN;
+    const recentLow =
+      !!low?.sinceExact &&
+      low.finalMinor === price.finalMinor &&
+      since <= checked &&
+      now - since < 7 * 86_400_000;
+    return [
+      {
+        slug: offer.slug,
+        name: offer.game,
+        coverUrl: offer.coverUrl,
+        price: format.format(price.finalMinor / 100),
+        regularPrice: format.format(price.initialMinor / 100),
+        store: offer.store,
+        free: price.finalMinor === 0,
+        discount: (price.initialMinor - price.finalMinor) / price.initialMinor,
+        recentLow,
+      },
+    ];
+  });
+  return cards.sort((a, b) => b.discount - a.discount);
 }
 
 /** /games/<slug>: GDA's game fields and Steam prices, joined on the IGDB id. Never throws. */

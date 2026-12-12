@@ -16,7 +16,47 @@ const usd = new Intl.NumberFormat("en", {
   currency: "USD",
   currencyDisplay: "code",
 });
+type Discovery = NonNullable<PageProps["data"]["discovery"]>;
+type PreviewCard = Discovery["upcoming"][number] | Discovery["best"][number];
+const popular = $derived(data.games.filter((game) => game.community?.owned).slice(0, 4));
 </script>
+
+{#snippet shelf(title: string, cards: PreviewCard[], href?: string, featured = false)}
+  {#if cards.length}
+    <section class="shelf" class:featured>
+      <header class="shelf-heading">
+        <h2>{title}</h2>
+        {#if href}<a {href}>Browse {title.toLowerCase()}</a>{/if}
+      </header>
+      <ul class="games" role="list">
+        {#each cards as game (game.slug)}
+          <li>
+            <article class="game-card">
+              {#if game.coverUrl}
+                <img src={game.coverUrl} alt="" width="264" height="374" loading={featured ? "eager" : "lazy"} referrerpolicy="no-referrer" />
+              {:else}
+                <div class="cover" aria-hidden="true"></div>
+              {/if}
+              <div>
+                <h3 class="card-title"><a href={`/games/${game.slug}`}>{game.name}</a></h3>
+                {#if "price" in game}
+                  <p class="meta">{game.store}</p>
+                  <p>
+                    <span class="sr-only">Regular price </span><del>{game.regularPrice}</del>
+                    <span class="sr-only"> Now </span><strong>{game.free ? "Free" : game.price}</strong>
+                  </p>
+                  {#if game.recentLow}<p class="badges"><Tag variant="ok">Recent recorded low</Tag></p>{/if}
+                {:else if game.releaseDate}
+                  <p class="meta">{game.releaseDate > todayUtc ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
+                {/if}
+              </div>
+            </article>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
 <Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
@@ -25,6 +65,19 @@ const usd = new Intl.NumberFormat("en", {
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>{data.collection?.title ?? "Games"}</h1>
   {#if data.collection}<p>{data.collection.description}</p>{/if}
+  {#if data.discovery}
+    {@const d = data.discovery}
+    {@const shelves = d.featured || d.best.length || d.lows.length || d.upcoming.length || d.recent.length || popular.length || d.free.length}
+    {#if shelves}<p><a href="#browse-games">Skip to catalog filters</a></p>{/if}
+    {@render shelf("Featured deal", d.featured ? [d.featured] : [], undefined, true)}
+    {@render shelf("Current discounts", d.best)}
+    {@render shelf("Recent recorded lows", d.lows)}
+    {@render shelf("Upcoming games", d.upcoming, "/games?preset=upcoming")}
+    {@render shelf("New releases", d.recent, "/games?preset=new")}
+    {@render shelf("Popular with members", popular)}
+    {@render shelf("Free offers", d.free, "/games?preset=free")}
+    {#if shelves}<h2 id="browse-games">Browse all games</h2>{/if}
+  {/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
@@ -55,7 +108,7 @@ const usd = new Intl.NumberFormat("en", {
             {:else}
               <div class="cover" aria-hidden="true"></div>
             {/if}
-            <h2><a href={`/games/${game.slug}`}>{game.name}</a></h2>
+            <svelte:element this={data.discovery ? "h3" : "h2"} class="card-title"><a href={`/games/${game.slug}`}>{game.name}</a></svelte:element>
             {#if game.releaseDate}
               <p class="meta">{game.releaseDate > todayUtc ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
             {/if}
@@ -116,6 +169,8 @@ const usd = new Intl.NumberFormat("en", {
   .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
   .sorts a:active { text-decoration-style: double; }
   .label { color: var(--t2); font-size: 0.875rem; }
+  .shelf { margin-block: 1.5rem; }
+  .shelf-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
   .games {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
@@ -140,7 +195,15 @@ const usd = new Intl.NumberFormat("en", {
     margin-block-end: 0.75rem;
   }
   .cover { border: 1px dashed var(--border); }
-  h2 { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
+  .card-title { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
+  .featured .games { grid-template-columns: 1fr; }
+  .featured .game-card {
+    display: grid;
+    grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 1rem;
+  }
+  .featured :is(img, .cover) { margin: 0; }
   p { margin: 0 0 0.375rem; }
   .meta { color: var(--color-lobby-muted); font-size: 0.875rem; }
   .price { font-size: 0.875rem; }

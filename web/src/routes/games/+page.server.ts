@@ -7,18 +7,27 @@ import {
   type GamesRankSort,
   listGamesIndex,
 } from "../../../../src/games/browse";
-import { GAMES_FILTER_SORTS, parseGamesQuery } from "../../../../src/games/browse-filters";
+import {
+  GAMES_FILTER_SORTS,
+  GAMES_PRESETS,
+  parseGamesQuery,
+} from "../../../../src/games/browse-filters";
 import {
   defaultGamesSort,
   gamesFilterForm,
   gamesIndexHref,
   normalizeGamesSearch,
 } from "../../../../src/games/browse-form";
-import { catalogDb, listPublishedGameThemes } from "../../../../src/games/catalog";
+import {
+  catalogDb,
+  listPublishedGameThemes,
+  loadCatalogDeals,
+} from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { gdaClient } from "../../../../src/games/gda";
+import { discoveryDealCards, gdaReadClient } from "../../../../src/games/gda-read";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { gamesIndexLinked } from "../../../../src/games/routes";
 import { observeGamesBrowse } from "../../../../src/http/request-observation";
@@ -53,7 +62,49 @@ function single(url: URL, name: string): string | undefined | null {
   return repeat === undefined ? value : null;
 }
 
-export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
+async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Promise<T[]> {
+  try {
+    return await read;
+  } catch {
+    console.warn({ event: "games_discovery_unavailable", section });
+    return [];
+  }
+}
+
+async function gamesDiscovery(deals: boolean) {
+  const db = await catalogDb(env);
+  const client = deals ? gdaReadClient(env) : null;
+  const releasePreview = (preset: "upcoming" | "new") =>
+    readDiscoverySection(
+      preset,
+      listGamesIndex(db, { ...GAMES_PRESETS[preset], page: 1, community: false }).then(
+        ({ games }) => games.slice(0, 4),
+      ),
+    );
+  const [upcoming, recent, offers] = await Promise.all([
+    releasePreview("upcoming"),
+    releasePreview("new"),
+    client
+      ? readDiscoverySection(
+          "offers",
+          loadCatalogDeals(db, undefined, "steam").then((local) =>
+            discoveryDealCards(client, local),
+          ),
+        )
+      : [],
+  ]);
+  const paid = offers.filter((offer) => !offer.free);
+  return {
+    featured: paid[0] ?? null,
+    best: paid.slice(1, 5),
+    lows: paid.filter((offer) => offer.recentLow).slice(0, 4),
+    upcoming,
+    recent,
+    free: offers.filter((offer) => offer.free).slice(0, 4),
+  };
+}
+
+export const load = (async ({ request, url, setHeaders }) => {
   if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
@@ -87,6 +138,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
+  const href = gamesIndexHref(sort, page, query);
   const gda = filtersOn ? gdaClient(env, { timeoutMs: 4_000 }) : null;
   const services = query?.filters.subscription;
   const memberships =
@@ -106,6 +158,11 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
     ],
   };
+  // Started before the observed read so a slow Game Data API does not skew browse timings.
+  const discoveryRead =
+    !subscriptionUnavailable && filtersOn && href === "/games" && !sortParam && !pageParam
+      ? gamesDiscovery(deals).catch(() => null)
+      : null;
   const { games, hasNext, themes } = subscriptionUnavailable
     ? { games: [], hasNext: false, themes: [] as string[] }
     : await observeGamesBrowse(request, async () => {
@@ -116,9 +173,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
         ]);
         return { ...index, themes };
       });
+  const discovery = await discoveryRead;
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
   if (community || services) setHeaders({ "cache-control": "no-store" });
-  const href = gamesIndexHref(sort, page, query);
   const collection = games.length ? gamesCollectionFor(env, url.search) : null;
   if (!games.length || (href !== "/games" && !collection)) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
@@ -126,6 +183,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
     games,
+    discovery,
     sort,
     page,
     preset: query?.preset ?? null,
@@ -154,4 +212,4 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
     },
   };
-};
+}) satisfies PageServerLoad;

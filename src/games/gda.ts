@@ -46,10 +46,14 @@ type GdaAmount = {
   finalMinor: number;
   discountPercent?: number | null;
 };
+type GdaLows = {
+  currency: string;
+  allTime: { finalMinor: number; since: string; sinceExact: boolean } | null;
+};
 type GdaChecked = { region: GdaRegion; checkedAt?: string; changedAt?: string };
 export type GdaPrice = GdaChecked &
   (
-    | { status: "priced"; price: GdaAmount }
+    | { status: "priced"; price: GdaAmount; lows?: unknown }
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
@@ -83,6 +87,7 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const isDate = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 const timestamp = z.iso.datetime({ offset: true });
 
 type SubscriptionResult = GdaResult<readonly number[]>;
@@ -158,10 +163,28 @@ const isAmount = (value: unknown) =>
     (percent) => percent === null || (isMinor(percent) && percent <= 100),
   );
 
+function isLows(value: unknown): value is GdaLows | null {
+  if (value === null) return true;
+  if (!isObject(value) || typeof value.currency !== "string") return false;
+  const { allTime } = value;
+  return (
+    allTime === null ||
+    (isObject(allTime) &&
+      isMinor(allTime.finalMinor) &&
+      isDate(allTime.since) &&
+      typeof allTime.sinceExact === "boolean")
+  );
+}
+
+export function gdaRecordedLow(entry: Extract<GdaPrice, { status: "priced" }>) {
+  const { lows } = entry;
+  return isLows(lows) && lows?.currency === entry.price.currency ? lows.allTime : null;
+}
+
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&
   value.region === region &&
-  optional(value.checkedAt, (at) => typeof at === "string" && !Number.isNaN(Date.parse(at))) &&
+  optional(value.checkedAt, isDate) &&
   optional(value.changedAt, (at) => timestamp.safeParse(at).success) &&
   STATUSES.includes(value.status as GdaPrice["status"]) &&
   (value.status === "priced" ? isAmount(value.price) : value.price === null);
