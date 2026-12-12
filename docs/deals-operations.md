@@ -177,6 +177,11 @@ Worker logs as well as the pages.
    lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
    omits them.
 
+On the all-store hub, `/deals?price_max=9.99` shows locally verified USD
+offers at or below $9.99. `/deals?price_max=0` shows verified free USD offers.
+During production readback, open a budget URL directly and check the prices,
+store links, and affiliate disclosure when a sponsored offer is present.
+
 Release with both flags set to `false`, or roll back to the previous version,
 to withdraw the public routes. Pause a single store through the moderator API.
 Keep CheapShark and ITAD links as provided.

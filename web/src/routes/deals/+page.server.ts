@@ -9,6 +9,7 @@ import {
   listCatalogGames,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
+import { dealsBudgetCents } from "../../../../src/games/deals-budget";
 import { readDealsHub } from "../../../../src/games/deals-hub";
 import { gamesBrowseHref } from "../../../../src/games/routes";
 import {
@@ -65,16 +66,36 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
   const lowOnly = price === "low" && repeatPrice === undefined;
-  const deals = await readDealsHub(
-    env,
-    { route: "/deals", requestId: locals.requestId },
-    store,
-    request,
-    freeOnly,
-    lowOnly,
-  );
-  if (freeOnly || lowOnly || (store && !deals.length))
+  const [budgetParam = "", repeatBudget] = store ? [] : url.searchParams.getAll("price_max");
+  const maxUsdCents = dealsBudgetCents(budgetParam);
+  const invalidBudget =
+    repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
+  const deals = invalidBudget
+    ? []
+    : await readDealsHub(
+        env,
+        { route: "/deals", requestId: locals.requestId },
+        store,
+        request,
+        freeOnly,
+        lowOnly,
+        maxUsdCents,
+      );
+  const budget = store
+    ? null
+    : {
+        value: invalidBudget || maxUsdCents === undefined ? "" : (maxUsdCents / 100).toFixed(2),
+        invalid: invalidBudget,
+      };
+  if (
+    freeOnly ||
+    lowOnly ||
+    invalidBudget ||
+    maxUsdCents !== undefined ||
+    (store && !deals.length)
+  ) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  }
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null
@@ -85,6 +106,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   return {
     directory: null,
     deals,
+    budget,
     store: storeName ?? null,
     storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
@@ -94,6 +116,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: freeOnly || lowOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd:
+      freeOnly || lowOnly || invalidBudget || maxUsdCents !== undefined
+        ? null
+        : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };

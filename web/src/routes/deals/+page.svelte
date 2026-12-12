@@ -4,6 +4,7 @@ import DealCard from "#lib/DealCard.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import { DEALS_BUDGET_PATTERN } from "../../../../src/games/deals-budget";
 import { DEALS_MARKDOWN_PATH } from "../../../../src/games/routes";
 import type { PageProps } from "./$types";
 
@@ -22,7 +23,7 @@ function dealsHref(store: string | null, price: Price) {
 </script>
 
 <svelte:head>
-  {#if !data.directory && !data.store && !price}
+  {#if !data.directory && !data.store && !price && !data.budget?.value && !data.budget?.invalid}
     <link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />
   {/if}
 </svelte:head>
@@ -65,10 +66,28 @@ function dealsHref(store: string | null, price: Price) {
         {#if store.slug !== data.storeSlug}<a href={dealsHref(store.slug, price)}>{store.name} deals</a>{/if}
       {/each}
     </nav>
-    <search class="price-filter" aria-label="Deals by price">
-      <a href={dealsHref(data.storeSlug, null)} aria-current={price ? undefined : "true"}>All prices</a>
-      <a href={dealsHref(data.storeSlug, "free")} aria-current={price === "free" ? "true" : undefined}>Free only</a>
-      <a href={dealsHref(data.storeSlug, "low")} aria-current={price === "low" ? "true" : undefined}>At recorded low</a>
+    <search aria-label="Deals by price">
+      <div class="price-filter">
+        <a href={dealsHref(data.storeSlug, null)} aria-current={price || data.budget?.value || data.budget?.invalid ? undefined : "true"}>All prices</a>
+        <a href={dealsHref(data.storeSlug, "free")} aria-current={price === "free" ? "true" : undefined}>Free only</a>
+        <a href={dealsHref(data.storeSlug, "low")} aria-current={price === "low" ? "true" : undefined}>At recorded low</a>
+      </div>
+      {#if data.budget}
+        <form method="get" action="/deals" class="budget-form">
+          {#if price}<input type="hidden" name="price" value={price} />{/if}
+          <label for="deals-price-max">Maximum price (USD)</label>
+          <div class="budget-controls">
+            <input id="deals-price-max" name="price_max" type="text" inputmode="decimal" autocomplete="off"
+              pattern={DEALS_BUDGET_PATTERN} maxlength="7" value={data.budget.value}
+              aria-invalid={data.budget.invalid ? "true" : undefined} aria-describedby="deals-budget-help" />
+            <button type="submit" class="btn">Apply filter</button>
+            {#if data.budget.value || data.budget.invalid}<a href={dealsHref(null, price)}>Clear maximum price</a>{/if}
+          </div>
+          <p id="deals-budget-help">
+            {#if data.budget.invalid}Enter one amount from $0 to $1,000 with up to two decimal places.{:else}Up to $1,000 with two decimal places. Use 0 for free offers.{/if}
+          </p>
+        </form>
+      {/if}
     </search>
     {#if data.deals.length}
       {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
@@ -77,9 +96,11 @@ function dealsHref(store: string | null, price: Price) {
           <li><DealCard {deal} showGame linkGame={data.gamesEnabled} source={data.store ? "store" : "hub"} /></li>
         {/each}
       </ul>
-    {:else if price}
-      <p>There are no verified {price === "free" ? "free" : "recorded-low"} {data.store ? `${data.store} ` : ""}offers right now. <a href={dealsHref(data.storeSlug, null)}>Show all prices</a>.</p>
-    {:else}
+    {:else if price && !data.budget?.invalid}
+      <p>There are no verified {price === "free" ? "free" : "recorded-low"} {data.budget?.value ? "USD " : ""}{data.store ? `${data.store} ` : ""}offers{data.budget?.value ? ` at or below $${data.budget.value}` : ""} right now. <a href={dealsHref(data.storeSlug, null)}>Show all prices</a>.</p>
+    {:else if data.budget?.value}
+      <p>No verified USD deals at or below ${data.budget.value} are available right now.</p>
+    {:else if !data.budget?.invalid}
       <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
@@ -133,4 +154,24 @@ function dealsHref(store: string | null, price: Price) {
     font-weight: 700;
     text-decoration: none;
   }
+
+  .budget-form { margin-block: 1rem; }
+  .budget-form label { display: block; margin-block-end: 0.25rem; font-weight: 600; }
+  .budget-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .budget-controls input {
+    box-sizing: border-box;
+    inline-size: 7rem;
+    max-inline-size: 100%;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.25rem;
+    background: var(--color-lobby-raised);
+    color: var(--color-lobby-ink);
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+  .budget-controls input[aria-invalid="true"] { border-color: var(--color-danger); }
+  .budget-controls input, .budget-controls button, .budget-controls a { min-block-size: 3rem; }
+  .budget-controls a { display: inline-flex; align-items: center; }
+  .budget-form p { margin-block: 0.25rem 0; }
 </style>
