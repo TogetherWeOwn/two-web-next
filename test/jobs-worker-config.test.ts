@@ -19,7 +19,11 @@ const queueNames = (
 ) => (config.queues?.[key] ?? []).map((entry) => entry.queue);
 const bindings = (config: { queues?: { producers?: { binding: string }[] } }) =>
   (config.queues?.producers ?? []).map((entry) => entry.binding);
-const hyperdriveId = (config: { hyperdrive?: { id: string }[] }) => config.hyperdrive?.[0]?.id;
+const hyperdriveId = (config: { hyperdrive?: { binding: string; id: string }[] }) => {
+  const databases = config.hyperdrive?.filter((entry) => entry.binding === "DB");
+  expect(databases).toHaveLength(1);
+  return databases?.[0]?.id;
+};
 
 describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
   it("is the jobs-only entry with no fetch handler", () => {
@@ -41,6 +45,7 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
   });
 
   it("owns both staging consumers and both crons; the web Worker only produces", () => {
+    expect(main.name).toBe(stagingKit.name);
     expect(jobs.workers_dev).toBe(false);
     expect(jobs.routes).toBeUndefined();
     expect(jobs.triggers?.crons).toEqual([RECONCILE_CRON, PRUNE_CRON]);
@@ -100,6 +105,7 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
 describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
   const production = jobs.env?.production;
   const webProduction = main.env?.production;
+  const productionKit = readWranglerConfig(read("web/wrangler.production.jsonc"));
 
   it("refreshes the verified Steam launch catalog on the production cron owner", () => {
     expect(production?.vars?.IGDB_GAMES_ENABLED).toBe("true");
@@ -113,6 +119,8 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
 
   it("is a routeless production Worker that owns both production crons", () => {
     expect(production?.name).toBe("two-web-jobs-production");
+    expect(webProduction?.name).toBe("two-web-next-production");
+    expect(productionKit.name).toBe(webProduction?.name);
     expect(production?.workers_dev).toBe(false);
     expect(production?.preview_urls).toBe(false);
     expect(production?.routes).toBeUndefined();
@@ -143,7 +151,10 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
       },
     ]);
     expect(queueNames(webProduction ?? {}, "consumers")).toEqual([]);
-    expect(queueNames(webProduction ?? {}, "producers").sort()).toEqual([...produced].sort());
+    for (const web of [webProduction, productionKit]) {
+      expect(web.queues?.producers).toHaveLength(produced.length);
+      expect(web.queues?.producers).toEqual(expect.arrayContaining(production.queues.producers));
+    }
   });
 
   it("keeps production queues, database and paging disjoint from staging", () => {
@@ -153,6 +164,7 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
       expect(queueNames(jobs.env?.preview ?? {}, "consumers")).not.toContain(queue);
     }
     expect(production?.hyperdrive).toHaveLength(1);
+    expect(productionKit.hyperdrive).toEqual(webProduction?.hyperdrive);
     expect(hyperdriveId(production ?? {})).toBe(hyperdriveId(webProduction ?? {}));
     expect(hyperdriveId(production ?? {})).not.toBe(hyperdriveId(main));
     expect(production?.tail_consumers).toEqual([{ service: "two-web-next-alerts-production" }]);

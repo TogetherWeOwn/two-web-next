@@ -374,7 +374,9 @@ export function checkConfigDocs() {
       "wrangler.jsonc",
       "wrangler.local.jsonc",
       "wrangler.jobs.jsonc",
+      "web/wrangler.jsonc",
       "web/wrangler.staging.jsonc",
+      "web/wrangler.production.jsonc",
     ].flatMap((file) => [...readWranglerKeys(readFileSync(resolve(root, file), "utf8"))]),
   );
   const docText = readFileSync(resolve(root, "docs/config.md"), "utf8");

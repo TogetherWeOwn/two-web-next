@@ -78,6 +78,9 @@ jobs:
       - name: Check lints
         run: make lint
 
+      - name: Check configuration reference
+        run: npm run config:check
+
   build:
     name: Build and Typecheck
     needs: changes
@@ -174,8 +177,17 @@ jobs:
           fetch-depth: 2
           sparse-checkout: |
             /.github/scripts/check-migration-safety.cjs
-            /drizzle/
+            /ci/check-migration-numbers.sh
+            /ci/check-migration-history.mjs
+            /ci/check-migration-history-selftest.mjs
+            /db
+            /drizzle
+            /migrations
+            /migrations.lock
           sparse-checkout-cone-mode: false
+
+      - name: Check migration history
+        run: bash ci/check-migration-numbers.sh
 
       - name: Check changed migrations
         run: node .github/scripts/check-migration-safety.cjs
