@@ -1,0 +1,92 @@
+---
+name: verify-two-web
+description: Verify TWO web visitor workflows in Chromium. Use for the Kit Game Picker, event search, past events, and calendar subscriptions without a database or Discord.
+---
+
+# Verify TWO web in Chromium
+
+Choose a journey in the [feature map](features/README.md). For other flows see [test-app](../test-app/SKILL.md). Leave the GitHub-only Playwright configs and the staging-backed Kit preview alone.
+
+## Launch
+
+Use Bash at the root of a private checkout with Node 24, both lockfile installs (`make deps`), and Playwright Chromium (`node_modules/.bin/playwright install chromium`). Use a clean checkout without local env files or credentials. Builds share generated files, so use separate worktrees for simultaneous builds.
+
+Run the blocks in one fresh Bash shell. If you will remove this worktree, set `proof_root` to a persistent local directory first.
+
+```bash
+set -eo pipefail
+umask 077
+proof=$(mktemp -d "${proof_root:-$(git rev-parse --path-format=absolute --git-dir)}/verify-two-web.XXXXXX")
+basename "$proof"
+git rev-parse HEAD > "$proof/revision"
+skill=.agents/skills/verify-two-web
+tmp=$(mktemp -d)
+readonly tmp
+trap 'rm -rf -- "$tmp"' EXIT
+two_web_local() {
+	env -i PATH="$PATH" HOME="$tmp" TMPDIR="$tmp" npm_config_offline=true \
+		npm_config_update_notifier=false WRANGLER_SEND_METRICS=false \
+		PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" "$@"
+}
+two_web_local npm --prefix web run build
+```
+
+Each command below starts its own instance and closes it on exit. Game Picker runs the built Worker in Miniflare on a fresh loopback port. Calendar commands run the Kit renderer and shipped scripts inside Playwright with synthetic event rows. Neither needs migrations, sign-in, or a running server.
+
+## Doctor
+
+Run the check for the chosen journey first and after any failure. Stop if it fails. For Game Picker, require HTTP 200, `x-two-renderer: kit`, the default group of four, and `PASS` at both widths.
+
+```bash
+two_web_local "$skill/pick-game.mjs" --doctor | tee "$proof/doctor.log"
+```
+
+For the calendar, require both Kit controls to load a heading and the calendar feed link without script errors. The last argument gives the expected number of passing cases. A stale test filter can otherwise pass with only one entry point.
+
+```bash
+two_web_calendar() {
+	two_web_local env DEBUG=pw:api NAVIGATION_EVIDENCE_DIR="$proof/navigation" \
+		node_modules/.bin/vitest run -c "ci/$1-browser.vitest.ts" -t "$2" \
+		--no-cache --reporter=tap-flat > "$proof/$3.log" 2>&1
+	awk -v expected="$4" '
+		/^ok [0-9]+ - / && !/# (SKIP|TODO)/ { print; passed++ }
+		END { print passed + 0, "of", expected, "passed"; exit passed != expected }
+	' "$proof/$3.log"
+}
+two_web_calendar calendar-subscription 'kit-.*positive control' calendar-doctor 2
+```
+
+## Drive
+
+For [Game Picker](features/game-picker.md), run the whole trip through the FAQ and crossplay checker. Use a new proof directory for each attempt.
+
+```bash
+two_web_local "$skill/pick-game.mjs" "$proof/picker" | tee "$proof/picker.log"
+```
+
+For the calendar, run the `two_web_calendar` command in the selected feature file. Check the names of the passing cases. On failure, inspect the corresponding log in the printed directory.
+
+## Evidence
+
+Keep the revision, commands, entry points, actions, and observed outcomes with the logs in `$proof`. Open every PNG. Check labels, focus, contrast, and layout at 1280×800 and 390×844. Compare Game Picker's Worker hashes, navigation log, and ARIA snapshots. Check the calendar log for the Playwright actions and matching assertions.
+
+Use the real controls. Verify effects through a second view, browser history, or the clipboard write. Never count fixture setup or a test endpoint as the action. Stub only external boundaries. Check the requests and cookies before claiming isolation. Keep proof local and out of Git.
+
+## Cleanup
+
+The helper closes Chromium and disposes its Worker on success or failure. The calendar suites close their browsers. Never kill by name. On Linux, expect no listeners for either Game Picker port.
+
+```bash
+for log in "$proof/doctor.log" "$proof/picker.log"; do
+	[ -f "$log" ] || continue
+	port=$(sed -n 's|^http://127\.0\.0\.1:\([0-9]*\) Worker SHA256 .*|\1|p' "$log")
+	ss -H -ltn "sport = :$port"
+done
+find "$proof" -type f -printf '%f\n'
+```
+
+Exit the shell to remove its scratch directory. Reopen the proof by its printed directory name under `proof_root` or the worktree's Git directory. Confirm the logs and captures survived before removing the worktree.
+
+## Helpers
+
+[pick-game.mjs](pick-game.mjs) uses the repo's [adapter bundler](../../../ci/kit-cutover-adapter.mjs) and [loopback port allocator](../../../ci/kit-worker-loopback.mjs). It accepts only `--doctor` or a new output directory. The calendar commands use the existing Vitest browser suites.
