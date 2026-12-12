@@ -1,21 +1,5 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events/:file{.+\.ics}
-// Failing-first acceptance: the Hono cancelled-event page offers the same
-// alternatives and calendar download as Kit (roadmap Q1).
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic pg-proxy fixture: no DATABASE_URL, no network, no
-// session reads on the cancelled branch. RED tests fail on current main
-// (Hono renders no alternatives and no ICS link); CONTROL tests pass before
-// and after, proving the fixture is live and the preserved contract holds.
-//
-// The Hono block must mirror the Kit gone block at build HEAD
-// (web/src/lib/EventGone.svelte + src/kit-event-states.ts):
-// data-testid="event-cancelled-alternatives" for the list and
-// data-testid="event-cancelled-ics" for the per-event .ics download href.
-// Forward-compatible with the Kit-only heading/datetime/testid extension that
-// is still in review: an extra heading, <time datetime> and per-link testids
-// are allowed on either twin, never required here.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -95,11 +79,6 @@ const RELATED: EventLink[] = [
   },
 ];
 
-// Served Hono answers through a disposable pg-proxy fixture. The SQL dispatch
-// mirrors the reads the cancelled branch performs: a single-row lookup by key
-// (getPublicEvent, no status predicate), the status-filtered sibling lookup
-// (listRelatedEvents) and the going-count aggregates. Everything else finds
-// nothing, as in the Kit event-state suite.
 function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {}) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof CancelledRow)[];

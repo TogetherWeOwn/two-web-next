@@ -115,10 +115,6 @@ export function validateEnvironment(env) {
   const host = hostname(db.hostname);
   const deniedHosts = list(env.SEED_PRODUCTION_DB_HOSTS).map(hostname);
   const deniedNames = list(env.SEED_PRODUCTION_DB_NAMES);
-  // Production detection is single-sourced with the operator floor (import,
-  // not copy): the shared prod regex/names plus the seed-configured denylists.
-  // Seed keeps outright refusal with no --target escape. The host leg wins, so
-  // probe the host with a safe name to pick the refusal without a local copy.
   const sharedProd = isProductionDatabaseUrl(env.DATABASE_URL);
   const sharedProdHost =
     sharedProd && isProductionDatabaseUrl(`postgres://seed-guard@${db.hostname}/seedguard`);
@@ -340,7 +336,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
         2,
       ),
     );
-    return; // No postgres import or connection, including read-only probes.
+    return;
   }
   const { default: postgres } = await import("postgres");
   const sql = createSeedClient(postgres, target.databaseUrl);

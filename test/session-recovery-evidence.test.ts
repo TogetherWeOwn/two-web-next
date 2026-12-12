@@ -14,14 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { checkSessionRecoveryEvidence } from "../ci/require-session-recovery-evidence.mjs";
 
 const RECOVERY_SUITE = "test:auth-browser";
 
 async function loadAuthEvidenceSchema(): Promise<any> {
   try {
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     return await import("../ci/auth-evidence-schema.mjs");
   } catch (error) {
     throw new Error(
@@ -141,7 +139,6 @@ describe("session-recovery receipt schema (reject incomplete receipts)", () => {
     }
     expect(schema.AUTH_BROWSER_CHECK_IDS).toHaveLength(6);
     expect(new Set(schema.AUTH_BROWSER_CHECK_IDS).size).toBe(6);
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     const again = await import("../ci/auth-evidence-schema.mjs");
     expect(again.SESSION_RECOVERY_CHECK_IDS).toEqual(schema.SESSION_RECOVERY_CHECK_IDS);
     expect(again.AUTH_BROWSER_CHECK_IDS).toEqual(schema.AUTH_BROWSER_CHECK_IDS);

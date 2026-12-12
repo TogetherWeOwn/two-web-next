@@ -1,22 +1,3 @@
-// Acceptance-owned: the builder consumes this file unchanged.
-//
-// Operational contract (fixed messages/fields, no per-row identities):
-// - Sitemap route: "Sitemap events read." with outcome no_binding,
-//   acquire_failed, query_failed or ok; failures carry exception: ReadFailure,
-//   success carries returned (including zero). Failed reads never claim zero
-//   eligible events. The static-only 200/cache policy is unchanged.
-// - Either SQL read at 1000 rows: "Event egress read reached capacity." with
-//   { surface: sitemap|feed, limit: 1000, returned: 1000 }. This is evidence of
-//   saturation, NOT proof of truncation or an omitted count; 999 is silent.
-// - listFeed: "listFeed skipped unrenderable rows." with { skipped }, once
-//   per nonzero omission. The existing sitemap skip warning stays singular.
-//
-// Breaks caught: silent/misclassified fallback, raw exception/row leakage,
-// off-by-one/post-filter saturation, weakened scopes/caps, unstable tied
-// membership, and silent/miscounted window omission. Real Hono handlers and
-// Drizzle query generation run over a local pg-proxy transport. The fixture
-// honors the emitted scope/order/LIMIT; it is not a PostgreSQL integration
-// proof. No ICS builder is invoked: timestamp validation is a separate slice.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";

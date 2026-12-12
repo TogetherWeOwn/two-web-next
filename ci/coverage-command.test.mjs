@@ -55,7 +55,6 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
       run: "npx playwright install --with-deps --only-shell chromium",
     },
   );
-  // Shared setup: everything through the Chromium install.
   const setup = fixture.steps.findIndex((step) => step.name === "Install Kit parity Chromium") + 1;
   assert(setup > 0);
   for (const [id, variable, testCommand] of shards) {
@@ -449,8 +448,6 @@ test("patch coverage fails closed when its coverage input is missing", async () 
   assert.doesNotMatch(script, /::warning::patch coverage skipped/);
   assert.match(script, /::error::patch coverage missing input/);
   assert.match(script, /if \(requireCoverageInput\(coveragePath\)\)/);
-  // The --selftest pins requireCoverageInput behaviorally, so the gate cannot
-  // be reverted without the selftest failing the same step.
   assert.match(script, /missing coverage input fails closed instead of warn\/skip/);
 });
 
@@ -487,8 +484,6 @@ test("the patch coverage step has no file-presence skip so a missing input fails
     .split(/\n      - /)
     .find((entry) => entry.startsWith("name: Patch coverage (WARN)\n"));
   assert(step, "coverage merge must keep the patch coverage step");
-  // A hashFiles presence check would skip the step on a missing report and
-  // silence the gate; the job already carries the docs-only/draft scope guard.
   assert.doesNotMatch(step, /hashFiles\('coverage\/coverage-final\.json'\)/);
   assert.doesNotMatch(step, /continue-on-error:/);
   const guards = step.match(/^        if:.*$/gm) ?? [];
@@ -500,11 +495,6 @@ test("the patch coverage step has no file-presence skip so a missing input fails
   );
 });
 
-// Post-install gates must not add secondary noise (vitest not found, missing
-// coverage report) after an earlier step already failed the job. These cases
-// evaluate the real `if:` guards of the check job with a small GitHub Actions
-// expression evaluator that supports only what the guards use and throws on
-// anything else, so a new construct cannot silently pass.
 const checkJob = check.split(/\n  [a-z][a-z0-9-]*:\n/)[1];
 const parseSteps = (job) =>
   job
@@ -767,8 +757,6 @@ for (const scopeName of ["docs_only", "draft"]) {
   });
 }
 
-// Exercise the shipped npm script against a local CLI fixture. A successful-looking
-// summary must not turn a failed coverage invocation into a passing required gate.
 for (const [label, body, expected, prepareFails] of [
   ["success", "process.exitCode = 0;", 0],
   ["preparation failure", 'console.log("unexpected coverage");', 9, true],

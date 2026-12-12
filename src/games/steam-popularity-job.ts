@@ -103,7 +103,6 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
     if (!apps.length) return "no_due" as const;
     if (!(await takeSteamCalls(tx, apps.length))) {
-      // The refused upsert holds the budget row lock until this transaction ends.
       if (await steamBlockedSeconds(tx)) return "provider_backoff" as const;
       return "budget_denied" as const;
     }

@@ -3,8 +3,6 @@ import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { IDEMPOTENCY_KEY_RETENTION_DAYS } from "../src/jobs/constants";
 
-// The operator CLI is standalone JS, not part of the Workers TypeScript bundle.
-// @ts-expect-error Standalone import tooling has no declaration file.
 import * as auditModule from "../bin/import/audit.mjs";
 
 const { AuditUsageError, databaseConfig, parseOptions, safeFailure, validateGrant, IDEMPOTENCY_RETENTION_DAYS } = auditModule;

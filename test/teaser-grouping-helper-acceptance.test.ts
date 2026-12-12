@@ -1,19 +1,3 @@
-// Teaser grouping helper acceptance: direct units for groupTeaserEvents.
-//
-// Owned by the teaser-grouping acceptance handoff: the paired build works
-// from this branch and never edits this file; corrections return to the
-// acceptance author. Local only: the helper module is loaded through a
-// throwaway esbuild bundle (the same scratch-bundle harness the Kit SSR
-// suites use), because the static gates forbid importing a not-yet-existing
-// module any other way. Until the builder adds
-// `src/events/teaser-groups.ts` the bundle fails to resolve and every test
-// below is RED for that reason; after it lands, these pin the buckets
-// both renderers share.
-//
-// Buckets are event-timezone calendar-day differences from `now`: tonight
-// is the same wall day (a past-start row clamps here, never drops),
-// this-week is 1-7 wall days ahead, later is 8+. Invalid zones read as
-// UTC. "This week" is a 7-day window, not a locale calendar week.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

@@ -1,6 +1,3 @@
-// Event search logging (W8 follow-up, ports legacy EventSearchLogger, TOG-8400).
-// Normalized query + result count only: no user id, session, IP or raw input.
-// Fail-open: a down table degrades to an unrecorded search, never a broken page.
 import { count, desc, eq, max, asc, sql } from "drizzle-orm";
 import { exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
@@ -21,7 +18,6 @@ export function normalizeQuery(raw: string | null | undefined): string | null {
   return [...n].slice(0, MAX_QUERY_LENGTH).join("");
 }
 
-/** Write deadline: logging must never hold the response (a locked table would wait forever). */
 export const LOG_WRITE_DEADLINE_MS = 500;
 export const LOG_DB_TIMEOUT_MS = 400;
 
@@ -45,7 +41,6 @@ export async function recordSearch(
   const write = (async () => {
     try {
       await db.transaction(async (tx) => {
-        // Transaction-scoped: lock waits and the statement itself are cancelled by Postgres, freeing the connection.
         await nonSensitiveRead("timeouts", () =>
           tx.execute(
             sql`select set_config('lock_timeout', ${`${LOG_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${LOG_DB_TIMEOUT_MS}ms`}, true)`,
@@ -94,7 +89,6 @@ export async function topZeroResultSearches(
   const read = (async (): Promise<ZeroResultSearch[] | undefined> => {
     try {
       return await db.transaction(async (tx) => {
-        // Transaction-scoped: lock waits and the statement itself are cancelled by Postgres, freeing the connection.
         await nonSensitiveRead("timeouts", () =>
           tx.execute(
             sql`select set_config('lock_timeout', ${`${LOG_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${LOG_DB_TIMEOUT_MS}ms`}, true)`,

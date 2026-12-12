@@ -1,4 +1,3 @@
-// Upcoming events on a game page. Local fixtures only: a pg-proxy records the real Drizzle SQL.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

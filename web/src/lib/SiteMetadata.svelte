@@ -45,11 +45,6 @@ const themeStylesheet = $derived(
         ? "/profile-theme.css"
         : null,
 );
-// Content leaves inline the exact bytes the Hono shell inlines
-// (src/page-shell.tsx): styles.css + theme-tokens.css + theme.css in one
-// CSS block, allowlisted by hash in the leaf CSP (src/headers.ts). The
-// external links cost ~150 ms of render-blocking time on mobile, which the
-// 2000 ms LCP budget on these pages cannot spare.
 </script>
 
 <svelte:head>
@@ -77,9 +72,6 @@ const themeStylesheet = $derived(
   {:else}
     <link rel="stylesheet" href="/styles.css" />
     <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
-    <!-- Kit's generated @theme supplies utilities and foundation aliases;
-      styles.css and theme.css supply aliases consumed by shared author rules.
-      theme-tokens.css is never linked here; Kit home bundles it through home-tokens.css. -->
     <link rel="stylesheet" href="/theme.css" />
   {/if}
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}

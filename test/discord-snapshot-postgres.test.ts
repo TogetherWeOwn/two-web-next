@@ -314,13 +314,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
             end $$`;
           const [before] =
             await fixture.client`update discord_event_snapshots set lease_expires_at = clock_timestamp() + interval '250 milliseconds' where key = ${key} returning *`;
-          // Hold the row with a single autocommit statement: the subquery's
-          // FOR UPDATE lock is held for the statement's duration and freed by
-          // the server's implicit commit after the witness loop ends. No
-          // client-sent COMMIT adds a JS scheduling hop after expiry; the
-          // store's real 350ms lock_timeout still applies.
-          // postgres.js template queries are lazy: .execute() dispatches the
-          // statement now and returns the promise awaited below.
           const released =
             holderClient`select /* discord_snapshot_fence_holder */ pg_temp.observe_snapshot_wait(s.lease_expires_at, ${completionPid}) as witnessed
           from (select lease_expires_at from discord_event_snapshots where key = ${key} for update) s`
@@ -616,11 +609,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
     try {
       const [backend] = await holderClient`select pg_backend_pid() as pid`;
       const holderPid: number = backend!.pid;
-      // Hold the stale row past the store's 350ms lock_timeout with a single
-      // autocommit statement (same pattern as the fence test above): the lock
-      // is held for the statement's duration and freed by the server's
-      // implicit commit when pg_sleep returns, with no client-sent COMMIT hop.
-      // postgres.js template queries are lazy: .execute() dispatches now.
       const released = holderClient`select /* discord_snapshot_claim_holder */ pg_sleep(0.9)
           from (select lease_expires_at from discord_event_snapshots where key = ${key} for update) s`
         .execute()

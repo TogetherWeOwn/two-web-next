@@ -148,11 +148,6 @@ export const MemberLeaderboardPage: FC<{
   );
 };
 
-// Bad-filter 400 in the member shell. The viewer passed the gate, so the
-// refusal keeps their signed-in header and names the refused filter in the
-// parse message's own words — never bare text, never outage copy. Served
-// through bufferedMemberHtml so the member-read boundary classifies it like
-// any other member response; no ranking read and no log writes happen.
 export const MemberBoardFilterErrorPage: FC<{
   session: Session;
   problem: string;

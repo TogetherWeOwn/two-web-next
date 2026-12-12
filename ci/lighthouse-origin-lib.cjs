@@ -1,17 +1,9 @@
 "use strict";
 
-// Lighthouse against a deployed origin for the production cutover watch.
-//
-// The budgets, mobile profile and routes live in ci/lighthouserc.cjs and only
-// there: this module clones that config, drops the fixture server, and points
-// the same routes at one allowlisted origin. It never copies or relaxes an
-// assertion. Everything here is read-only: the only network calls are GETs.
 const base = require("./lighthouserc.cjs");
 const { sampleMatrix, assertionsByUrl } = require("./lighthouse-samples.cjs");
 const { isServerTiming } = require("./lighthouse-serving-values.cjs");
 
-// Exact allowlist, like e2e/staging-guard.mjs: https, no port, no credentials,
-// no path, query or hash. Anything else fails closed.
 const ALLOWED_ORIGINS = Object.freeze([
   "https://next.togetherweown.com",
   "https://togetherweown.com",
@@ -22,12 +14,6 @@ const EVENT_PATH = /^\/e\/[A-Za-z0-9-]{1,64}$/;
 
 const SERVER_KEYS = ["startServerCommand", "startServerReadyPattern", "startServerReadyTimeout"];
 const DISCOVERY_TIMEOUT_MS = 15_000;
-// Transient-429 hardening: discovery shares the staging origin with the
-// staging-journey browsers, so a feed or candidate-verification GET can be
-// rate-limited while the origin is healthy. A 429 retries a bounded number
-// of times with backoff honoring Retry-After. Alternate candidates/sources
-// may recover coverage, but incomplete discovery never becomes a no-event
-// skip. One elapsed/request budget covers the whole discovery operation.
 const DISCOVERY_BUDGET_MS = 60_000;
 const DISCOVERY_MAX_REQUESTS = 24;
 const DISCOVERY_THROTTLE_RETRIES = 3;
@@ -103,13 +89,6 @@ function configFromEnv(env = process.env) {
   });
 }
 
-// Staging-journey fixtures publish transient events titled `Staging E2E ...`
-// (e2e/staging/event-rsvp.spec.ts) and cancel them in `finally`. The feed
-// lists only published rows under a 300-second public cache, so a fixture can
-// be listed while live and be cancelled before Lighthouse navigates
-// (discovered live, then measured 410). Feed items carry titles,
-// so discovery filters that prefix with no extra request and no cache change.
-// Thresholds, budgets and the fail-closed unmeasured-route verdict are untouched.
 const STAGING_FIXTURE_TITLE_PREFIX = "Staging E2E ";
 const CANCELLED_TITLE_PREFIX = "Cancelled: ";
 
@@ -138,7 +117,6 @@ function eventItemsFromRss(xml) {
     if (!link) continue;
     let path;
     try {
-      // Only the path is used: the host is always the validated origin.
       path = new URL(link[1].trim()).pathname;
     } catch {
       continue;
@@ -379,15 +357,6 @@ const METRICS = [
   ["first-contentful-paint", "FCP ms"],
 ];
 
-// Marginal-breach retry band for the staging-quality mobile LCP gate
-// (measurement-variance hardening). When the origin collect is complete and
-// the ONLY error-level assertion is `/` largest-contentful-paint within a
-// narrow band over budget, the runner retries the whole collect once and
-// gates on the retry, preserving both tables. A systematic regression fails
-// twice and stays red. The band derives from the budget in
-// ci/lighthouserc.cjs (single source; never copied here): strictly between
-// the budget and budget * (1 + MARGINAL_BAND_RATIO) — currently (2000, 2200).
-// Budgets themselves are untouched.
 const MARGINAL_BAND_RATIO = 0.1;
 const MARGINAL_AUDIT = "largest-contentful-paint";
 const MARGINAL_PATH = "/";
@@ -487,9 +456,6 @@ const SERVING_FIELDS = {
   serverWaitMs: number,
 };
 
-// One navigation's allowlisted serving evidence, from the informative
-// `main-document-timing` audit of its LHR. Anything missing or off-shape is
-// "unknown": never a guess, and never a raw header.
 function servingEvidence(lhr) {
   const details = lhr?.audits?.["main-document-timing"]?.details;
   return Object.fromEntries(

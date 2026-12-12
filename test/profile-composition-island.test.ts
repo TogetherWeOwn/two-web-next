@@ -1,27 +1,3 @@
-// Composition-limits acceptance: live counts in the shipped island binder.
-//
-// The member-profile binder refreshes the SSR hint/count nodes (see
-// test/profile-composition-hints.test.ts for the markup contract) after
-// input, explicit reset and accepted-save normalization. Rules pinned here:
-//
-// - Bio counts Unicode code points ([...value].length); emoji is 1, a
-//   combining mark is its own code point (2 for "e" + U+0301).
-// - Games mirror the server exactly: CRLF/CR/LF split, trim, blank omission,
-//   case-sensitive dedupe; raw budget counts raw code points; overlong
-//   trimmed lines are identified by 1-based line number.
-// - Typing makes zero requests, truncates nothing, adds no maxlength, sets
-//   no aria-invalid and announces nothing (no live regions change).
-// - Reset and accepted-save refresh counts from the restored/normalized
-//   values. Error cleanup (accept or reset) removes error tokens while the
-//   persistent hint+count tokens stay. Pending/rejected/late ownership,
-//   drafts and Save/Cancel semantics are unchanged.
-//
-// The fixture below mirrors post-Builder SSR (hints/counts present, count
-// nodes reused, never duplicated). Pre-Builder the shipped binder ignores
-// input for counting, so the live-count assertions fail for the intended
-// missing behavior; the server-parity controls pass today and prove the
-// battery matches the real validator. Builder must not edit this file;
-// defects return as a bounded follow-up. Local fixtures only.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";

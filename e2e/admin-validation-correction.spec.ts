@@ -1,6 +1,3 @@
-// Test Author owned. Real Chromium, rendered application pages and shipped
-// assets; all requests intercepted. Actual guard/POST classification is covered
-// independently in test/admin-validation-correction.test.ts, not mocked here.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -1,30 +1,3 @@
-// C1 acceptance: event-authored text stays inert in machine Markdown documents.
-//
-// Test Author-owned, failing-first handoff. Builder builds on this branch and
-// never edits this file; follow-up test corrections return to the Test Author.
-//
-// Agent-runnable local check (pure builders: no DATABASE_URL, no network):
-//   npx vitest run test/ai-friendly-md-inert-acceptance.test.ts
-//
-// Contract under test: event-authored title/game/location/description must not
-// produce author-controlled HTML, link (including autolink) or image nodes
-// when a CommonMark reader parses the generated list/detail/cancelled
-// Markdown, while server-owned canonical/event/calendar/next-action links,
-// headings, status lines and event-key identities survive. The escaping
-// mechanism is the builder's choice (backslash, entity, or equivalent): these
-// tests assert parsed nodes, never exact escape spellings — except the
-// pre-existing bracket escapes, which are pinned as guards, not re-specified.
-//
-// Explicit non-claim: neutralizing markup says nothing about natural-language
-// prompt injection. A hostile sentence that reads as an instruction stays a
-// sentence; these tests only pin that it cannot become HTML, a link, or an
-// image.
-//
-// Threat model (verified against src/ai-friendly/md.ts at handoff): mdText
-// escapes backslashes, brackets and line-leading block openers only, so inline
-// `<tag>` and `<https://...>` autolinks survive mid-line. The same helper
-// feeds the list, detail and cancelled builders, so one leak reaches all three
-// surfaces; each surface is pinned separately below.
 import { describe, expect, it } from "vitest";
 import { mdEvent, mdEventGone, mdEvents, mdText, type MdEvent } from "../src/ai-friendly/md";
 

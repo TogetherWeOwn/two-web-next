@@ -1,12 +1,3 @@
-// Catastrophic Kit fallback CSP allowlist: the standalone error.html shell
-// inlines one <style> block, and the decorated dispatch path must widen
-// style-src with exactly that block's hash — for any failing path, without
-// changing the documented policy of any other response.
-//
-// Builder-owned proof for the review finding that the inline style is
-// CSP-blocked on decorated catastrophic paths. Independent of the Test
-// Author's acceptance suites (test/kit-error-fallback.test.ts,
-// e2e/kit-catastrophic-fallback.spec.ts), which this file never imports.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";

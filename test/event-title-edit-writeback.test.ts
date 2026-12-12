@@ -1,9 +1,3 @@
-// A rename of a mirrored event must reach Discord. event-writeback.test.ts pins
-// that an edit sends one tracked carrier; event-patch-admission.test.ts pins the
-// PATCH field semantics. Neither follows a title-only edit to the bot call, so
-// the Discord mirror could drift from a renamed event without a failing row.
-// This suite runs the real route, carrier, ledger, unique lock and consumer and
-// stops at the bot double.
 import postgres from "postgres";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -139,7 +133,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       values (${eventKey}, 'Game night', '2099-11-04T20:00:00Z', '2099-11-04T22:00:00Z', 'Voice', ${status}) returning id`;
       return row!.id as number;
     }
-    /** A published event Discord already mirrors: one stamped RSVP, nothing stale. */
     async function seedMirrored() {
       const id = await seed();
       await sql`insert into rsvps (event_id, user_id, status, synced_to_discord_at)
@@ -278,8 +271,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       expect((await rename(body)).status).toBe(200);
 
-      // The revision trigger only advances on a changed Discord-visible field, so
-      // whatever carrier the route sends is absorbed as a clean no-op.
       expect(await mirrorState()).toEqual(before);
       const bot = botDouble();
       for (const carrier of sent.splice(0)) {
@@ -294,11 +285,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await sql`select key from job_unique_locks`).toEqual([]);
     });
 
-    // CURRENT BEHAVIOUR, NOT A CONTRACT (TOG-12620, CEO decision on the card):
-    // updateEvent does not diff the input, so a no-change PATCH of a mirrored
-    // event still enqueues one carrier. It is idempotent and harmless (the test
-    // above proves Discord is never called). Suppressing it later is a valid
-    // change: delete or invert this row; it is not a regression.
     it("currently enqueues one redundant carrier for a no-change PATCH (not a contract)", async () => {
       await seedMirrored();
       expect((await rename({})).status).toBe(200);

@@ -14,28 +14,6 @@ import {
   type Sql,
 } from "../src/sessions";
 
-// Overlapping fresh sign-ins (acceptance): two same-user, distinct-journey
-// OAuth callbacks that are genuinely in flight at the same time must behave
-// like some serialized issuance order — the last serialized issuer stays
-// live, the previous issuer is revoked, and two successful callbacks never
-// leave BOTH fresh tokens inactive.
-//
-// The interleaving under test, at the store boundary:
-//   A inserts fresh token A -> B inserts fresh token B -> A sweeps "every
-//   other session" -> B sweeps "every other session".
-// With a naive insert-then-sweep per callback, A's sweep revokes B and B's
-// sweep revokes A: both members hold dead cookies after a successful login.
-//
-// The latch below holds the first callback at its sweep step (after its
-// fresh token is inserted) until the second callback has also inserted, so
-// the overlap is deterministic rather than a scheduling coin-flip. The hold
-// is bounded: an implementation that serializes issuance (so the second
-// insert legitimately cannot happen while the first callback is held) is
-// released by the timeout and then judged purely on the final state, which
-// is the serialized-equivalence assertion at the end of each case.
-// Liveness is probed via /auth/status (non-rotating) and store.get on the
-// token hash; probing via / would rotate the token and false-pass.
-
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const SESSION_COOKIE = "__Host-two_session";
 const HOLD_MS = 1_500;
@@ -65,7 +43,6 @@ const bearerOf = (res: Response) =>
       .slice(SESSION_COOKIE.length + 1),
   ).split(".")[0]!;
 
-/** Discord double: the OAuth `code` picks the user (`code-<userId>`). */
 function mockDiscord() {
   vi.stubGlobal(
     "fetch",
@@ -243,10 +220,6 @@ describe("overlapping fresh sign-ins (memory store)", () => {
   });
 });
 
-// Real store coordination: two independent Postgres clients (two pools, so
-// the callbacks really can interleave at the database) against the guarded
-// disposable test database. Skipped when DATABASE_URL is absent, like
-// test/e2e-db.test.ts.
 const url = process.env.DATABASE_URL;
 describe.skipIf(!url)("overlapping fresh sign-ins (Postgres, two connections)", () => {
   const sqlA = postgres(url!, { max: 4 }) as unknown as Sql & { end: () => Promise<void> };

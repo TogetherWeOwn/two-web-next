@@ -1,12 +1,3 @@
-// Schedule findability + grid-hour truth: the events schedule head links to
-// /hotzones, and every hot-zone grid labels its hour columns as UTC where the
-// hours are read (visible caption, axis corner header, and the scroll
-// region's accessible name).
-// Buckets are computed in UTC (src/hotzones/aggregates.ts), so an unlabelled
-// 00-23 axis reads as local time. The shared Grid renderer carries the label,
-// so the Hono pages and the Kit loaders (which reuse renderHotzoneGrid) and
-// the shared CalendarHead (Kit /events reuses the Hono calendar screen) all
-// move together.
 import { describe, expect, it } from "vitest";
 import { CalendarHead } from "../src/events/pages-calendar-controls";
 import { emptyGrid } from "../src/hotzones/aggregates";

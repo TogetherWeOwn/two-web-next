@@ -1,12 +1,3 @@
-// One signed attempt per call, no retries here: the queued job owns the policy
-// (src/jobs/call-internal-action.ts). Three outcomes, mirroring legacy:
-// a result object (it worked), a BotFailure-shaped refusal (the bot said no —
-// branch on `retryable`, never on the status), or a throw (could not ask, or
-// got back nothing usable).
-//
-// Nothing here logs the secret, the signature, or a request body: the
-// announcement body in particular is never logged (legacy §4 rule).
-
 import { exceedsByteLimit, exceedsUtf8ByteLimit } from "../http/length-limit";
 import { encodeCanonicalJson, INTERNAL_ACTIONS_PATH, newNonce, signInternalAction } from "./signer";
 import { BotTerminalError, BotTransportError } from "../jobs/types";
@@ -53,17 +44,8 @@ function endpointOf(url: string): string {
   return endpoint;
 }
 
-/** Maximum buffered mutation response body before parsing (256 KiB
- * provider-buffer convention, src/discord-http.ts:9). Bytes are counted as
- * they stream in — a small, missing, or at-cap Content-Length never excuses
- * a larger actual body. Exactly the ceiling is accepted; one byte over is
- * refused before any JSON parsing. */
 const MUTATION_MAX_RESPONSE_BYTES = 262_144;
 
-/** Attempt cleanup of a refused body (over the limit, or a 3xx) without
- * awaiting it: a stalled, rejecting, or throwing cancel must neither delay
- * nor poison the throw. Rejections are swallowed so a late cleanup failure
- * can never surface as an unhandled rejection. */
 function cancelBodyWithoutWaiting(target: { cancel?: () => unknown } | null | undefined): void {
   try {
     const pending = target?.cancel?.() as Promise<void> | void;
@@ -73,13 +55,6 @@ function cancelBodyWithoutWaiting(target: { cancel?: () => unknown } | null | un
   }
 }
 
-/**
- * Buffer a signed mutation response body up to the byte ceiling, then parse
- * it as JSON. Over-limit or malformed bodies throw one fixed, redacted
- * BotTransportError — provider text never reaches the message. Concatenated
- * bytes are decoded once so a chunk split inside a multibyte character still
- * parses.
- */
 async function readCappedJson(res: Response): Promise<unknown> {
   if (!res.body) {
     let text: string;
@@ -116,8 +91,6 @@ async function readCappedJson(res: Response): Promise<unknown> {
       }
       if (done) break;
       size += value!.byteLength;
-      // Cap buffered bytes before parsing: overflow fails closed without
-      // waiting for close.
       if (exceedsByteLimit(size, MUTATION_MAX_RESPONSE_BYTES)) {
         cancelBodyWithoutWaiting(reader);
         throw new BotTransportError("bot answered with a body that is too large");
@@ -174,7 +147,6 @@ export async function send(
     throw new BotTerminalError(
       "An Idempotency-Key must be a UUID; the bot answers a malformed one with a non-retryable `malformed`.",
     );
-  // Before signing: a refused endpoint never gets a signed body built for it.
   const endpoint = endpointOf(o.url);
   const body = encodeCanonicalJson(payload);
   const timestamp = Math.floor(Date.now() / 1000);
@@ -187,7 +159,6 @@ export async function send(
     "X-TWO-Nonce": headers["X-TWO-Nonce"]!,
     "X-TWO-Signature": headers["X-TWO-Signature"]!,
   };
-  // Absent, not blank, for a natural-idempotency action.
   if (idempotencyKey !== null) out["Idempotency-Key"] = idempotencyKey;
   const startedAt = Date.now();
   let res: Response;
@@ -209,7 +180,6 @@ export async function send(
     throw new BotTransportError("bot unreachable", { cause: e });
   }
   if (res.status >= 300 && res.status < 400) {
-    // Refused, never read: release the body as the over-limit path does.
     cancelBodyWithoutWaiting(res.body);
     throw new BotTransportError(`bot answered with a redirect (${res.status}); not followed`);
   }
@@ -217,22 +187,13 @@ export async function send(
   const replayed = res.headers.get("Idempotent-Replay") === "true";
   const parsed = parseEnvelope(res.status, replayed, json, o.strictReceipt);
   if (!parsed.ok && parsed.failure.code === "rate_limited" && res.status === 429) {
-    // The shared parser's `undefined` (unusable header) adapts to this seam's
-    // `null` fallback so the caller keeps its existing fallback behavior.
     parsed.failure.retryAfterSeconds =
       parseRetryAfterSeconds(res.headers.get("Retry-After")) ?? null;
   }
   const durationMs = Date.now() - startedAt;
   const actionName = payload["action"] ?? "(unknown)";
-  // Diagnostics never carry the provider's `request_id`/`error.code` raw:
-  // both are untrusted envelope fields that can echo outgoing material.
-  // Correlation uses the caller-supplied idempotency key (a validated UUID,
-  // never provider input); the code uses the shared closed vocabulary
-  // with a fixed `unknown` fallback, as do queue failure diagnostics.
   const correlation = idempotencyKey !== null ? { idempotency_key: idempotencyKey } : {};
   if (parsed.ok) {
-    // Success is a diagnostic, not data: machine callers keep stdout for the
-    // document and read this on stderr instead. Refusals already warn there.
     const log = o.stderrDiagnostics ? console.warn : console.info;
     log("bot internal action succeeded", {
       ...correlation,

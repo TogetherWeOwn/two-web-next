@@ -46,8 +46,6 @@ const row = (overrides: Partial<EventRow> = {}): EventRow => ({
   ...overrides,
 });
 
-// Unicode scalars, excluding surrogates, replacement characters and noncharacters.
-// The ASCII boundary generator uses letters so escaping cannot move the target.
 const codePoints = [
   fc.integer({ min: 0x41, max: 0x5a }),
   fc.integer({ min: 0xa0, max: 0x7ff }),

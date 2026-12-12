@@ -7,9 +7,6 @@
 // writer, while a lone joiner between letters, a non-virama Mn-adjacent
 // joiner, a Mn-adjacent ZWSP, bidi controls and the other targeted
 // invisibles still refuse.
-//
-// Special characters as explicit code points (never literal bytes: joiners
-// and bidi controls are invisible in diffs).
 import { describe, expect, it } from "vitest";
 import { containsControlCharacters } from "../src/admin/validation";
 

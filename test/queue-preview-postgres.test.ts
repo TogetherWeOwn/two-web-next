@@ -168,7 +168,6 @@ describe.skipIf(!process.env.DATABASE_URL)("read-only one-row preview SQL", () =
       await sql`update queue_failed_jobs set key = ${`sync-event:${key}`} where id = ${failureId}`;
     }
     it("a dirty seed event on staging gets replay advice, not an invalid-identity refusal", async () => {
-      // Seeded events never receive a Discord mapping, so they stay dirty.
       await seedSource(seedKey);
       const before = await state();
       expect(await previewFailedJobWithSql(sql, failureId, STAGING_APP_URL)).toMatchObject({

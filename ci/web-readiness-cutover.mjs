@@ -7,8 +7,6 @@ import { build } from "esbuild";
 
 const requireKit = createRequire(new URL("../web/package.json", import.meta.url));
 
-// Load the actual Kit hook and Hono Worker entry with only the Cloudflare
-// bindings and the framework event replaced. A Kit render fails the fixture.
 export async function buildCutoverApps(root) {
   const outfile = join(root, "cutover.mjs");
   const kitPackage = requireKit.resolve("@sveltejs/kit/package.json");
@@ -106,8 +104,6 @@ export async function buildCutoverApps(root) {
   };
 }
 
-// Exercise the live event sync storage state machine under the same serving
-// login without running a queue, cron or remote Discord call.
 export async function probeCutoverEventSync(pgEventStore, runtime) {
   const eventKey = randomUUID();
   const [event] = await runtime`INSERT INTO events (event_key, title, starts_at, ends_at, status)

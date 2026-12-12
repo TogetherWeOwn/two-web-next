@@ -74,13 +74,6 @@ export async function reconcileFailedJob(
   }
   const scope = sanitizeQueueScope(eventKey);
   if (!(await events.needsSync(eventKey))) {
-    // `needsSync === false` is ambiguous: the source may be clean, or the
-    // current revision may carry a definitive refusal (`failed` snapshot),
-    // which `staleKeys` also excludes. A pending request may also survive on
-    // a non-dirty event (e.g. closed to `past`), or sit parked behind a dirty
-    // revision it can never dispatch (budget spent, unsettled claim). All of
-    // these must keep the row, with the same specific guidance as the dirty
-    // path below so operators see why the request is stuck.
     const pending = await events.pendingSync(eventKey);
     if (pending) {
       if (pending.requestAttempts >= SYNC_EVENT.tries) {

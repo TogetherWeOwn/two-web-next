@@ -19,10 +19,6 @@ function utcWall(offsetMs: number): string {
 
 const HOME_POLL = featuredGuestPoll();
 
-// Moderator owns the journey: a published slot is created, shown to a guest on
-// the homepage, renamed, then deleted through the UI. The fixture is deleted
-// in `finally` by id; an unsuccessful cleanup annotates the original red run.
-// Featured content touches no queue and no Discord write-back.
 test("staging moderator creates, edits and deletes a featured slot shown on the homepage", async ({
   page,
   browser,

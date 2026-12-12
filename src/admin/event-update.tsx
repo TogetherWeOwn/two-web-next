@@ -86,8 +86,6 @@ export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: strin
   } catch (err) {
     if (err instanceof NotFoundError) return eventNotFound(c);
     if (err instanceof StaleSaveError) {
-      // The locked snapshot is carried by the error: a second read can fail
-      // after refusal and must never replace the recoverable draft with 503.
       return refusedEventSave(c, err.current as EventRow, values, 409);
     }
     if (err instanceof ValidationError) {

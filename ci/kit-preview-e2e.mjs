@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// Kit preview parity (TOG-12247): the SvelteKit /events/past page renders the
-// same archive contract as the Hono PastEventsPage (src/events/pages.tsx).
-//
-// Two modes, one assertion set:
-// - Unit mode (default, CI): serves the real Hono route with a pg-proxy
-//   fixture, renders the real Svelte page (SSR-compiled with the web
-//   workspace's own svelte/compiler, bundled by esbuild like ci/a11y-build)
-//   with the same rows, then compares the archive <section> byte-for-byte,
-//   modulo the boolean-attribute serialization each framework emits itself.
-// - Preview mode (KIT_PREVIEW_URL + HONO_PREVIEW_URL): fetches /events/past
-//   from both deployed Workers and applies the same section assertions.
-//
-// The shared section contract (testids, copy, pager, island script) is what
-// the existing E2E and island binders already pin; this script proves the Kit
-// page carries it, not that the two HTML documents are identical files.
 import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -34,16 +19,11 @@ import { assertEmberArchive, stripEmberDelta } from "./kit-archive-delta.mjs";
 
 const root = new URL("../", import.meta.url);
 const webDir = new URL("../web/", import.meta.url);
-// svelte lives in the web workspace only; the root workspace never sees it.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler");
 
 const APP_URL = "https://kit-parity.invalid";
 
-// Bundle the Hono surface (real route + reads + pg-proxy fixture driver)
-// to one ESM file. The generated entry lives in scratch and imports the
-// worktree by absolute path; absWorkingDir + nodePaths keep bare imports
-// (drizzle-orm, hono, …) resolving to the worktree's node_modules.
 const worktree = fileURLToPath(root);
 async function buildHonoBundle(scratch, outfile) {
   const entry = join(scratch, "kit-e2e-hono-entry.mjs");
@@ -99,9 +79,6 @@ export function archive(total, appUrl) {
   });
 }
 
-// Bundle the real Svelte page to an SSR render function. .svelte sources are
-// compiled with the web workspace's svelte/compiler; #lib/* resolves through
-// the web tsconfig imports map, relative src/* through the worktree.
 async function buildKitBundle(scratch, outfile) {
   const accountFixture = join(scratch, "account-chrome-fixture.svelte");
   writeFileSync(
@@ -243,12 +220,6 @@ function expectShell(document) {
   );
 }
 
-// The Kit page serves its tokens and Tailwind output from web/src/app.css
-// (compiled by the web vite build into .svelte-kit/output), never from
-// public/theme-tokens.css, which stays Hono-only. Build it here so the
-// fixture injects exactly what Kit serves: a static read of app.css would
-// miss the Tailwind pipeline (Preflight, @theme emission, utilities), which
-// is how the Preflight underline regression went undetected.
 function kitCompiledCss() {
   const mode = process.env.KIT_RETIREMENT_GUARD;
   const result = spawnSync("npm", ["run", "build", "--prefix", "web"], {
@@ -301,9 +272,6 @@ async function browserShellFixtures(document) {
         .trim(),
     );
     check("schedule theme accepts pluggable semantic token values", accent === "#ff00aa");
-    // Preflight guard: the public sheets never set text-decoration, so content
-    // links rely on the UA underline. A Tailwind Preflight in the Kit cascade
-    // strips it (colour alone distinguishes the link: WCAG 1.4.1).
     const underline = await page.evaluate(() => {
       const link = document.querySelector(
         'main.events-page section[data-testid="past-events"] p a',
@@ -398,8 +366,6 @@ function expectArchive(html, { keys, pager }) {
 async function unitParity() {
   const scratch = mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "kit-e2e-"));
   try {
-    // Scratch entries resolve worktree modules the way ci/a11y-test-worker.mjs
-    // does: the worktree's own node_modules plus the web workspace's (svelte).
     symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "dir");
     symlinkSync(resolve("web/node_modules"), join(scratch, "web_node_modules"), "dir");
     const honoBundle = join(scratch, "hono.mjs");
@@ -513,11 +479,6 @@ async function previewParity(kitBase, honoBase) {
       );
     }
   }
-  // Expected renderer derives from the shipped manifest
-  // (src/route-ownership.ts ROUTE_MANIFEST), not a hard-coded "kit": with
-  // enabled:false the Kit preview Worker sends /events/past to honoFetch and
-  // never sets the marker — that is the rollback. Flipping enabled flips this
-  // gate for the right reason. Query strings never change ownership.
   const ownershipSource = readFileSync(
     new URL("../src/route-ownership.ts", import.meta.url),
     "utf8",
@@ -537,9 +498,6 @@ async function previewParity(kitBase, honoBase) {
     );
     check(`Kit ${path}: HTTP 200`, kitRes.status === 200, `got ${kitRes.status}`);
     check(`Hono ${path}: HTTP 200`, honoRes.status === 200, `got ${honoRes.status}`);
-    // Renderer marker (src/route-ownership.ts dispatchHookRequest): the Kit
-    // branch sets x-two-renderer=kit; Hono (honoFetch or the catch-all) never
-    // does. Present only when the manifest gives the path to Kit.
     const kitMarker = kitRes.headers.get("x-two-renderer");
     check(
       kitOwnsArchive
@@ -564,7 +522,6 @@ async function previewParity(kitBase, honoBase) {
     const same = previewSectionsMatch(kitSection, sectionOf(honoHtml), kitOwnsArchive);
     check(`${path}: preview sections match staging`, same, "section HTML differs");
   }
-  // /api/* still reaches the unchanged Hono app through the Kit catch-all.
   const apiRes = await fetch(new URL("/api/agent-events", kitBase), {
     method: "POST",
     redirect: "manual",
@@ -577,8 +534,6 @@ async function previewParity(kitBase, honoBase) {
     [401, 403, 404].includes(apiRes.status),
     `got ${apiRes.status}`,
   );
-  // Reserved APIs never shadow: the Kit catch-all must not decorate Hono's
-  // answer with the Kit marker, whatever the manifest claims.
   check(
     "Kit /api/* carries no Kit renderer marker",
     apiRes.headers.get("x-two-renderer") === null,

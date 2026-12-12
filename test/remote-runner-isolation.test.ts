@@ -22,8 +22,6 @@ import {
 } from "../spike/hyperdrive-semantics/remote-runner";
 import { REMOTE_TARGET } from "../spike/hyperdrive-semantics/remote-target";
 
-// All inputs are synthetic, local, and disposable. Never import/run the Wrangler
-// CLI, use real alternate credentials, start a Worker, or contact any provider.
 const root = process.cwd();
 const fixtures: string[] = [];
 const fixture = () => {
@@ -40,7 +38,6 @@ function makeWritable(dir: string) {
   chmodSync(dir, 0o700);
   for (const item of readdirSync(dir, { withFileTypes: true })) {
     if (item.isDirectory()) makeWritable(path.join(dir, item.name));
-    // Never follow the snapshot's dependency symlink while removing fixtures.
   }
 }
 afterEach(() => {
@@ -60,13 +57,6 @@ function sourceBetween(source: string, start: string, end: string) {
   return source.slice(first, last);
 }
 
-// Execute ONLY the pinned CLI's pure dotenv implementation and exact CLI check,
-// in a VM with synthetic process.env/cwd. Its bundled dotenv/expand dependencies
-// only require built-ins; no Wrangler initialization/auth/telemetry runs here.
-// Bundle numbering re-reviewed for 4.161.0: require_main is dotenv 16.3.1 and
-// require_main3 is the dotenv-expand 12.0.2 that init_dot_env wires into
-// import_dotenv3/import_dotenv_expand2; require_main2 is a separate
-// dotenv-expand 13.0.0 copy the CLI dotenv loader does not use.
 function loadViaPinnedWrangler(cwd: string, env: NodeJS.ProcessEnv, envFiles?: string[]) {
   const source = readFileSync(
     path.join(root, "node_modules/wrangler/wrangler-dist/cli.js"),
@@ -186,8 +176,6 @@ describe("remote runner dotenv/credential isolation (offline)", () => {
     expect(loadViaPinnedWrangler(launch.options.cwd, launch.options.env, [envFile])).toEqual(
       launch.options.env,
     );
-    // Also prove the explicit file prevents defaults if a stray dotenv file is
-    // present in the isolated cwd: isolation alone is not the regression fix.
     writeFileSync(path.join(preview, ".env"), "CLOUDFLARE_API_KEY=synthetic-preview-key\n");
     writeFileSync(path.join(preview, ".env.local"), "EXTRA_TARGET=synthetic-preview-target\n");
     expect(loadViaPinnedWrangler(preview, launch.options.env).CLOUDFLARE_API_KEY).toBe(
@@ -221,7 +209,6 @@ function supervisor(dir: string) {
   return file;
 }
 function python(file: string, body: string, args: string[] = []) {
-  // Import definitions only, not production main: no provider/Worker process.
   const result = execFileSync(
     "python3",
     [
@@ -263,7 +250,6 @@ function git(repo: string, ...args: string[]) {
   ).trim();
 }
 function committedFixture(dir: string) {
-  // Git objects/HEAD exist only in this disposable fixture, never this worktree.
   const repo = path.join(dir, "repo");
   mkdirSync(repo);
   git(repo, "init", "--initial-branch=main");
@@ -537,14 +523,11 @@ print(json.dumps({"status": status, "pids": pids, "childrenReaped": children_rea
         // Do not count zombie states as success: waitpid removes /proc entries.
         expect(result.remaining).toEqual([]);
       } finally {
-        // Prevent survivors if a regression breaks the supervisor itself.
         if (existsSync(pidFile))
           for (const pid of readFileSync(pidFile, "utf8").trim().split("\n")) {
             try {
               process.kill(Number(pid), "SIGKILL");
-            } catch {
-              /* Already reaped. */
-            }
+            } catch {}
           }
       }
     },

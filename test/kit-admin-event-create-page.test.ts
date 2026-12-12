@@ -1,10 +1,3 @@
-// Kit event-create page contract: the Svelte port of EventFormPage mode="new"
-// (src/admin/pages/event-form-page.tsx + event-form-fields.tsx) keeps the
-// Hono panel's no-JS behaviour and progressive islands, so flipping the
-// manifest entry cannot silently drop a field, a testid or an island.
-//
-// Source-text by design: the root Vitest suite cannot compile .svelte, and
-// these pins are the exact selectors the admin create E2E suite drives.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";

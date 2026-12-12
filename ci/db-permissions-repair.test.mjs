@@ -163,7 +163,6 @@ test("repair reports fixed failure details while preserving acknowledged outcome
     }),
   });
   const assertFailure = (operation, fixture, code, detail, env = fixtureEnv) => {
-    // Substitute postgres before loading the CLI, so the subprocess cannot connect.
     const cli = spawnSync(
       process.execPath,
       [
@@ -1024,7 +1023,6 @@ test("executor rolls back a grant or revoke when the post-write membership query
       const attempt = runExecutorAuthority(operation, env, () => ({
         async begin(_isolation, run) {
           let pending = committed;
-          // Publish changes only when the transaction callback resolves.
           await run((strings, ...values) => {
             if (typeof strings === "string") {
               assert.equal(strings, executor);
@@ -1130,8 +1128,6 @@ test("serving isolation readback verifies endpoints and closes without mutation 
     { state: unclassified, result: "unclassified" },
     { state: after, result: "missing effective rights", allowed: false },
   ]) {
-    // Offer only the ordered readback statements. An advisory lock, explicit
-    // relation lock, role change or write fails at the connector boundary.
     const steps = [
       [/^set local search_path = pg_catalog, pg_temp$/, []],
       [/^set local lock_timeout = '500ms'$/, []],

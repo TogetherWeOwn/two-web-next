@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { ALERT_PROBE_HEADER, PROBE_FINGERPRINT, STAGING_URL, runProbe } from "../bin/alert-probe.mjs";
+import {
+  ALERT_PROBE_HEADER,
+  PROBE_FINGERPRINT,
+  STAGING_URL,
+  runProbe,
+} from "../bin/alert-probe.mjs";
 
 const at = Date.parse("2026-10-01T00:00:00Z");
 const probeId = "11111111-1111-4111-8111-111111111111";
@@ -47,9 +50,6 @@ const inputs = { token: TOKEN, receiptFile: "fixture.json", probeId };
 type DisposalMode = "resolves" | "sync-throw" | "rejects" | "never-settles";
 const modes: DisposalMode[] = ["resolves", "sync-throw", "rejects", "never-settles"];
 
-// The disposal error deliberately carries the token: no verdict, error,
-// result or diagnostic produced from it may ever surface that text.
-//
 // The cancel doubles are plain functions with a manual calls counter, never
 // vi.fn: @vitest/spy attaches its own .then(ok, err) to every Promise a mock
 // returns, which would itself handle a disposal rejection and so mask a

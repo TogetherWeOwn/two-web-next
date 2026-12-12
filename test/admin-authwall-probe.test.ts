@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { ADMIN_POST_PATHS, QA_HEADER, STAGING_URL, runProbe, sessionCookieValue } from "../bin/admin-authwall-probe.mjs";
+import {
+  ADMIN_POST_PATHS,
+  QA_HEADER,
+  STAGING_URL,
+  runProbe,
+  sessionCookieValue,
+} from "../bin/admin-authwall-probe.mjs";
 
 function headers(init: Record<string, string>, cookies: string[] = []): Headers {
   const h = new Headers(init);

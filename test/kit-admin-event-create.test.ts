@@ -1,8 +1,3 @@
-// Kit moderator event-create view model: the serializable slice the new-event
-// load renders. A fresh GET carries empty values and no errors; a rejected
-// POST re-renders through the Hono owner with retained values and per-field
-// errors, so the view mirrors that 422 shape (values + errors + dirty-draft
-// marker) for parity when the route owns traffic.
 import { describe, expect, it } from "vitest";
 import { buildEventCreateView } from "../src/admin/kit-event-create";
 

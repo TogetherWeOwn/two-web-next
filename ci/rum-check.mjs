@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Real-user Core Web Vitals gate (docs/rum-web-vitals.md). Reads the last 24 h of
-// Cloudflare Web Analytics (RUM) for the production site via the GraphQL
-// Analytics API and fails when a p75 exceeds its budget in ci/rum-budget.json.
-// Needs a READ-ONLY token (Account Analytics: Read) in CF_ANALYTICS_READ_TOKEN
-// plus the repo variables CF_RUM_ACCOUNT_ID and CF_RUM_SITE_TAG. The production
-// workflow uses --require-collection: missing config or too few samples fails
-// collection health separately from a metric breach. Default runs are diagnostic.
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseHttpDateMs } from "../src/http-date.ts";
@@ -235,7 +228,6 @@ function emitSummary(md) {
 function rateLimitWaitMs(header) {
   let wait = RUM_RATE_LIMIT_COOLDOWN_MS;
   if (typeof header === "string" && /^\d+$/.test(header)) {
-    // Overflow is excessive, not malformed: do not fall back to an earlier retry.
     wait = Number(header) * 1000;
   } else if (typeof header === "string") {
     const now = Date.now();
@@ -246,6 +238,12 @@ function rateLimitWaitMs(header) {
   return Math.max(1000, wait);
 }
 
+/**
+ * @param {{ env?: NodeJS.ProcessEnv, fetchImpl?: (url: string, init: RequestInit) => Promise<Response>,
+ *   budget?: { lcpMs: number, cls: number, inpMs: number, minSamples?: number },
+ *   onSummary?: (summary: string) => void, timeoutMs?: number, maxResponseBytes?: number,
+ *   until?: Date, requireCollection?: boolean }} [options]
+ */
 export async function runRumCheck({
   env = process.env,
   fetchImpl = fetch,
@@ -348,7 +346,6 @@ export async function runRumCheck({
   );
 }
 
-// Exactly one cooldown and one retry; the second outcome is never converted to success.
 export async function runRumCheckWithRateLimitRetry(options = {}) {
   const pinned = {
     ...options,

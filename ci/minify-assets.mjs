@@ -1,13 +1,3 @@
-// Build the served public assets from readable sources (minification follow-up):
-// assets/islands/*.js and assets/styles.css are the reviewed sources;
-// public/islands/*.js are deterministic esbuild --minify output that Workers
-// serves. Ember adapters compose pinned kit roles with assets/styles.css and
-// assets/theme.css; build-ember-tokens owns their exact regeneration.
-// Other public/*-theme.css sheets are authored in place and budgeted as-is.
-// The budget ceilings in ci/budgets/bundle/ measure the served bytes, and
-// every binder test executes them, proving the minified output equivalent.
-// Regenerate with `npm run build:assets`; CI fails on drift (`--check`).
-// 0 = built/verified, 1 = drift or minify failure.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -30,11 +20,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const esbuild = join(repoRoot, "node_modules", ".bin", "esbuild");
 const headerAsset = "public/kit-site-header.css";
 
-// Theme stylesheets are authored in public/ with no assets/ source, so they
-// are skipped here and a new authored file must extend this list explicitly;
-// anything else budgeted without a source fails closed in minifyBytes instead
-// of silently escaping the drift check (still enforced by
-// check-bundle-budget.mjs either way).
 const AUTHORED_CSS = new Set([
   "public/event-theme.css",
   "public/profile-theme.css",

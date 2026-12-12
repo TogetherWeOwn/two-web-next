@@ -10,8 +10,6 @@ const admission = require("../ci/lighthouse-admission.cjs");
 const origin = "http://127.0.0.1:8787";
 const expected = ["/", "/events", "/join", "/about", "/faq", "/rules", "/privacy"];
 
-// The worker allowlist (ci/lighthouse-paths.ts), the LHCI collect list and the
-// admission probe list are three copies of one inventory. Returns what disagrees.
 function inventoryMismatches(inventory: {
   worker: readonly string[];
   config: readonly string[];

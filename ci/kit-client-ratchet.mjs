@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// This writer uses only builtins and trusted main source. It never runs an
-// artifact, installs a package, merges a PR, updates main, or force-pushes.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

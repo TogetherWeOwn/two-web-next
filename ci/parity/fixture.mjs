@@ -1,6 +1,3 @@
-// Disposable database fixture for route-parity recordings. Every value here
-// is a non-secret test constant: the database is a throwaway clone and the
-// Worker runs only on loopback.
 import { generateSignedCookie } from "hono/cookie";
 import { EVENT_KEY, MEMBER_ID } from "./vectors.mjs";
 
@@ -136,9 +133,6 @@ async function insertSessions(sql) {
   for (const [name, session] of Object.entries(SESSIONS)) {
     const hash = await hashToken(session.token);
     const expired = name === "expired";
-    // roles_checked_at in the far future: the 5-minute Discord role recheck
-    // compares against the database clock and would otherwise start firing
-    // part-way through a run.
     await sql`
       insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator,
         expires_at, created_at, roles_checked_at)

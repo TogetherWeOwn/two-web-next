@@ -1,5 +1,3 @@
-// Exercise real Hono routes and compiled Kit loaders with fixture-only database
-// reads and audit writes. Date-sensitive rows guard all four renderDate bindings.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

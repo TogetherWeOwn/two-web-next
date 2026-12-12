@@ -1,30 +1,5 @@
-// Acceptance: a hostile provider identity id from Discord
-// `/users/@me` never reaches a primary key. Oversized (more than 20
-// digits) or non-snowflake (not decimal digits only) `id` values fail
-// both OAuth callbacks into their existing generic failure outcome
-// BEFORE any session, roster, or `discord_id` write can carry the
-// value, and an id of at most 20 decimal digits still signs in.
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-//
-// The hostile set discriminates the two halves of the contract: the
-// 21-digit and 130-digit ids are all-digit, so a charset-only check
-// would still write them; the remaining ids are at most 20 characters,
-// so a length-only check would still write them. Refusal must be a
-// rejection, never a truncation or a sanitized rewrite: the hostile
-// cases assert no session cookie, no session-store create/replace, no
-// roster (`users`) statement at all, and no captured SQL value or
-// session-call argument carrying the hostile id, and that Discord
-// traffic stops after `/users/@me` (no guild-member read or join
-// mutation follows a rejected identity). No provider bytes or tokens
-// may reach the logs or the failure surface: every hostile id is
-// distinctive, and the captured console output, response body and
-// redirect target must contain neither it nor any fixture credential.
-// The generic failure surface is each flow's existing provider-reject
-// outcome: login redirects to `/?n=signin_failed`; join serves the 503
-// "Discord is unreachable" page. Leading-zero ids are deliberately not
-// pinned either way. Hermetic: memory session store, in-memory roster
-// double, stubbed fetch — no live Discord, database, or secrets.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

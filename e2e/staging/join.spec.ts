@@ -6,10 +6,6 @@ import { loginQaMember } from "./qa-login";
 
 test.use({ storageState: emptyStorageState });
 
-// Guest funnel: the homepage join CTA and the /join one-click entry both stay
-// 200 and point at the OAuth entries. No real Discord request is sent: both
-// entries are probed with maxRedirects 0, so the 302 Location headers are
-// asserted without following them to Discord.
 test("staging join funnel answers without a session and entries redirect to Discord", async ({
   page,
   browser,
@@ -74,12 +70,6 @@ test("staging join funnel answers without a session and entries redirect to Disc
   }
 });
 
-// QA seam half: the stubbed sign-in lands on the member profile. No real
-// Discord request, no writes beyond the QA identity — the seam issues a
-// normal DB session through the same store and cookie as a Discord login,
-// with the synthetic QA member identity. The tested staging revision is
-// recorded as a report annotation (the runner sets GITHUB_SHA), so a result
-// names the Worker build it ran against.
 test("staging QA member session opens the member profile after the funnel", async ({ browser }) => {
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
   await loginQaMember();

@@ -1,10 +1,3 @@
-// Member erasure (TOG-12548). Backs the published deletion promise
-// (src/privacy-content.ts "Deletion"): one Discord id, one transaction,
-// seven member tables: users, profiles, rsvps, web_sessions, the session
-// predecessor-grace table, join_attempts, and event_echo_members. Seats the member held go to
-// the waitlist in the same transaction. Authorship columns (events.created_by,
-// featured_contents.created_by) and the append-only audit tables are
-// deliberately out of scope — see docs/member-erasure.md.
 import { inArray } from "drizzle-orm";
 import { events } from "./db/admin-schema";
 import { drizzleOver, type UnsafeClient } from "./db/proxy";
@@ -124,8 +117,6 @@ export async function countMemberRows(sql: ErasureTx, discordId: string): Promis
   return counts;
 }
 
-/** Hand each seat the member released to its waitlist, like the RSVP verbs do
- * on a withdrawal. Runs behind the event row locks eraseMember takes first. */
 async function promoteFreedSeats(
   tx: ErasureTx,
   released: { event_id: number; status: string }[],
@@ -134,8 +125,6 @@ async function promoteFreedSeats(
   if (ids.length === 0) return;
   const db = drizzleOver(tx);
   const seated = await db.select().from(events).where(inArray(events.id, ids)).orderBy(events.id);
-  // Finish every head-row wait before reading the clock, then judge expiry
-  // and stamp promotions on that one database instant, like the RSVP verbs.
   for (const ev of seated) await lockWaitlist(db, ev.id);
   // Epoch milliseconds, not a timestamptz: a client Drizzle has wrapped
   // parses timestamps as strings, while the CLI's own client returns Dates.
@@ -165,9 +154,6 @@ export async function eraseMember(
   }
   return sql.begin(async (tx) => {
     const counts = zeroCounts();
-    // Lock the member's events in id order, the RSVP verbs' event-then-RSVP
-    // order. The rsvps sync-revision trigger would otherwise take these locks
-    // in delete order, and the promotion below needs them held.
     await tx`select id from events
       where id in (select event_id from rsvps where user_id = ${discordId})
       order by id for update`;
@@ -176,22 +162,7 @@ export async function eraseMember(
     const rsvps = await tx<
       { event_id: number; status: string }[]
     >`delete from rsvps where user_id = ${discordId} returning event_id, status`;
-    // The delete and each promotion advance the event's sync_revision through
-    // the rsvps trigger, so the reconcile cron re-syncs Discord.
     await promoteFreedSeats(tx, rsvps);
-    // An in-flight rotation can replace a locked source row after this
-    // DELETE's statement snapshot. Recount with a fresh snapshot and delete
-    // its successor, like revokeMemberSessions does for revocation stamps.
-    // The loop has no pass cap on purpose: a bounded cap throws away (by
-    // rolling back) every row deleted so far, so sustained rotation always
-    // outlasts it while the victim stays signed in. Each pass deletes every
-    // row in a fresh snapshot, so a rotation racing a deleted row parks on
-    // its lock and then fails on the missing source without minting; only
-    // rotations already holding a source lock can still commit a successor,
-    // bounding each pass's miss to the instantaneously in-flight frontier.
-    // Passes therefore chase a shrinking frontier until one pass observes
-    // quiescence. Database errors still propagate and roll the whole
-    // erasure back.
     let sessions = 0;
     const deletesPerPass: number[] = [];
     for (;;) {

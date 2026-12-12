@@ -1,12 +1,7 @@
-// Minimal Discord OAuth2 + guild auto-join. No SDK: three HTTP calls, all typed here.
 import { discordFetch } from "./discord-http";
 import { parseRetryAfterSeconds } from "./jobs/retry-delay";
 const API = "https://discord.com/api/v10";
 
-// Charset-bound Discord IDs: ASCII digits only, nonempty, tested as-is with
-// no trimming, coercion or decoding. Length is deliberately unpinned here;
-// digits are the contract. Terminal line breaks, spaces, fullwidth digits
-// and every other non-digit shape fail.
 export function isDiscordId(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/.test(value);
 }
@@ -46,19 +41,6 @@ export function authorizeUrl(clientId: string, redirectUri: string, state: strin
   return `https://discord.com/oauth2/authorize?${q}`;
 }
 
-// ---------------------------------------------------------------------------
-// Bounded failure classification (TOG-10355).
-//
-// Ports the legacy JoinController / DiscordLoginController contract: what the
-// member is told — and what the log records — depends on the HTTP status and,
-// only for a 4xx, on Discord's own machine `error` code. The error body is read
-// once here and reduced to that whitelisted code; its text (which can quote the
-// client secret or the live access token) never leaves this module, and every
-// thrown DiscordError carries a fixed message. Status governs: a 5xx whose body
-// happens to say `invalid_grant` is an outage, not an expired approval — only
-// 400 + invalid_grant means "try again right now" (legacy JoinCallbackFailureTest).
-// ---------------------------------------------------------------------------
-
 export type DiscordFailureKind =
   | "expired_grant"
   | "provider_reject"
@@ -78,17 +60,11 @@ export class DiscordError extends Error {
   ) {
     super(`discord ${step} failed with HTTP ${status}`);
     this.providerCode = providerCode;
-    // Bounded integer delta-seconds from a 429's `retry-after` header, for
-    // callers that surface provider backoff (join recovery). Undefined unless
-    // a usable 429 backoff was present: never a body value, never raw text.
     this.retryAfter = retryAfter;
     this.name = "DiscordError";
   }
 }
 
-// The only provider codes that change what the member is told. The whitelist
-// keeps a hostile or creative body from shaping our UX; anything else degrades
-// to provider_reject (generic failure copy).
 const PROVIDER_CODES = new Set([
   "invalid_grant",
   "invalid_client",
@@ -137,8 +113,6 @@ function providerRetryAfterSeconds(res: Response): number | undefined {
 function classified(step: string, res: Response, body: string): DiscordError {
   const providerCode = providerCodeOf(res.status, body);
   const kind = kindOf(res.status, providerCode);
-  // Only 429 backoff flows through: any other status keeps today's headerless
-  // response even when the provider sent a `retry-after` header.
   const retryAfter = kind === "rate_limited" ? providerRetryAfterSeconds(res) : undefined;
   return new DiscordError(step, res.status, kind, providerCode, retryAfter);
 }
@@ -231,10 +205,6 @@ export async function fetchUser(accessToken: string): Promise<DiscordUser> {
   ) {
     throw new DiscordError("fetch_user", res.status, "provider_reject");
   }
-  // Bound identity lengths before any session or roster write. Rejection
-  // keeps the callbacks' existing bounded provider_reject path: no session
-  // cookie, no roster statement, no further Discord calls, and the fixed
-  // error carries no provider bytes.
   if (
     user.username.length > DISCORD_USERNAME_MAX_LENGTH ||
     (typeof user.global_name === "string" &&
@@ -243,10 +213,6 @@ export async function fetchUser(accessToken: string): Promise<DiscordUser> {
   ) {
     throw new DiscordError("fetch_user", res.status, "provider_reject");
   }
-  // Bound the provider user id before any session or roster write. Rejection
-  // keeps the callbacks' existing bounded provider_reject path: no session
-  // cookie, no roster statement, no further Discord calls, and the fixed
-  // error carries no provider bytes.
   if (!DISCORD_USER_ID_RE.test(user.id)) {
     throw new DiscordError("fetch_user", res.status, "provider_reject");
   }
@@ -289,9 +255,6 @@ export async function addGuildMemberDetailed(
   accessToken: string,
   botToken: string,
 ): Promise<GuildMemberAdd> {
-  // Charset admission first: a malformed guild or user id fails before any
-  // header/body construction or fetch, so zero Discord requests means no
-  // Authorization is ever emitted for it.
   if (!isDiscordId(guildId) || !isDiscordId(userId)) return { result: "failed" };
   if (!botToken || botToken.trim().length === 0) return { result: "failed" };
   let res: Response;

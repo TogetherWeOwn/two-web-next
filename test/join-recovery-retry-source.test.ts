@@ -1,21 +1,5 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance: a failed join callback renders the recovery page, and its
-// "Try again" retry link must preserve the sanitized ?source= attribution
-// the journey started with, alongside any ?next= return target. An
-// admitted callback clears its own journey cookies, so its retry href is
-// the only place the attribution can survive: it must carry
-// "source=<sanitized value>" when the journey carried a valid source,
-// and no source parameter at all when the source was hostile or absent.
-// An unadmitted callback (its state does not bind to the jar's journey)
-// renders the same sanitized retry href but must not touch the pending
-// journey's cookies at all. Following the retry href must make the
-// retried journey's join_attempts row record that source instead of
-// null. The recovery title, message, invite fallback and retry label
-// stay byte-identical.
-//
-// Hermetic: mounted app with in-memory stores and a stubbed Discord
-// fetch only. No database, no network, no live Discord contact.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -257,12 +241,6 @@ async function expectRecovery(
   expect(html).toContain("Try again");
   expect(html).not.toContain(DESCRIPTION_SECRET);
   expect(html).not.toContain("fixture-access-token");
-  // Admission decides journey cleanup. An admitted callback still clears
-  // its own journey cookies (no cookie redesign): the href, not a
-  // surviving cookie, carries the attribution. An unadmitted callback
-  // must not touch them at all — no deletion and no replacement header
-  // for any journey cookie — so the pending journey (e.g. a newer tab's)
-  // survives in the browser jar byte-for-byte.
   const setCookies = res.headers.getSetCookie();
   for (const name of ["state", "source", "next"]) {
     if (expected.admitted) {

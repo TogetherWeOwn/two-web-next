@@ -1,28 +1,5 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /
-// Acceptance: both home twins offer a retry for signin_denied.
-//
-// Failing-first contract for the sibling build: the denied copy promises "try
-// again whenever you like" yet both retry conditions exclude it
-// (src/screens/home.tsx, web/src/routes/+page.svelte). After the build,
-// signin_denied renders the same `notice-retry` link as signin_failed and
-// signin_unavailable; every other notice keeps its current answer (no retry).
-// No new notice kinds, no copy rewrite, no session/cookie/redirect change.
-//
-// OWNERSHIP: this file is acceptance-owned. The builder builds on this branch
-// and must never edit this file; implement in both renderers until it is
-// green. The sibling suite test/home-failure-recovery-acceptance.test.ts
-// currently pins denied as no-retry; it will flip RED once this behavior
-// lands and needs a Test Author correction (denied moves to the retry set).
-//
-// Pinned testids (the builder implements exactly these):
-// - `notice-retry`: the retry link under ?n=signin_denied (and the two
-//   existing failure notices), href exactly `/auth/discord`, copy exactly
-//   "Try signing in again", rendered under the notice.
-//
-// Hermetic: Hono renders via jsx(Home) and via the mounted app with no
-// database; Kit renders via the real +page.svelte compiled and SSR-rendered
-// with fake load data. No database, no network.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -117,8 +94,6 @@ function anchorText(anchor: string): string {
   return stripped.replaceAll("&amp;", "&").trim();
 }
 
-// Kit twin: the real +page.svelte, compiled and SSR-rendered with fake load
-// data (the same harness as test/kit-home-render.test.ts).
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {

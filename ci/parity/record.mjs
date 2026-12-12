@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Record route-parity goldens from a Worker build (docs/kit-parity-gates.md,
-// "Pure-Hono route parity goldens").
-//
-//   PARITY_DATABASE_URL=postgres://...@127.0.0.1/... \
-//     node --import tsx ci/parity/record.mjs --out <dir> [--runs N] [--config wrangler.jsonc]
-//
-// The default target is root wrangler.jsonc (main src/worker.ts, pure Hono).
-// Each run gets a fresh clone of one migrated, seeded template database and
-// its own `wrangler dev --local` process (never `vite dev`), wrapped by
-// ci/parity/harness.ts. Runs are written to <dir>/run-<n>; with one run, to <dir>.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
@@ -160,8 +150,6 @@ export async function harnessConfig(targetConfig, scratch, databaseUrl) {
       ? { assets: { ...target.assets, directory: resolve(base, target.assets.directory) } }
       : {}),
     ...(target.queues ? { queues: { producers: target.queues.producers ?? [] } } : {}),
-    // Hyperdrive, version metadata, routes and tail consumers stay out: the
-    // database is the disposable clone and the version id would vary per run.
     vars: { ...target.vars, ...FIXTURE_SECRETS, DATABASE_URL: databaseUrl },
   };
   const path = join(scratch, "wrangler.jsonc");
@@ -196,7 +184,6 @@ function requestHeaders(vector, context) {
   return headers;
 }
 
-/** What the golden keeps about the request: the variant, never a cookie or token value. */
 function requestRecord(vector, headers) {
   const kept = { ...headers };
   delete kept["x-parity-vector"];
@@ -242,11 +229,8 @@ async function runVector(port, vector, context, tailLabel) {
     outbound: normalized.outbound,
   };
   if (vector.repeat) response.repeatStatuses = statuses;
-  // Opt-in raw digest: the normalised body hash cannot prove byte equality.
   if (context.rawStaticBodies && vector.file.startsWith("static/") && vector.method !== "HEAD")
     response.rawSha256 = sha256(res.body);
-  // The plain GET runs before its If-None-Match siblings (vectors.mjs order),
-  // so the conditional vectors present the exact validator Hono just sent.
   if (vector.id === "GET") {
     const index = res.rawHeaders.findIndex(
       (value, i) => i % 2 === 0 && value.toLowerCase() === "etag",

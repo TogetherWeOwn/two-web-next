@@ -1,31 +1,3 @@
-// Acceptance contract: a rejected observation-state write must not strand
-// an unreturned pending alert or consume future alert eligibility in the
-// same AlertAggregator instance.
-//
-// Both observation paths in the Durable Object mutate their in-memory
-// tracker and only then await storage.put ("/observe" for the spike
-// tracker, "/health" for the health tracker). If that put rejects after a
-// successful load, no alert is returned to the caller, so the mutation
-// must not become visible to later observations on the same instance: a
-// retained pending marker would suppress a recovered observation until
-// the marker ages out, and retained counts would diverge from the
-// persisted snapshot a fresh instance restores. The caller treats a
-// thrown or non-ok aggregator response as "fall back to local counting",
-// so a rejected write must surface as a failure (never as an ok response,
-// and never as a returned alert), and the rejected batch must not also
-// be counted later by this instance.
-//
-// The invariant pinned below, in behavioral terms only: after a rejected
-// observation write, the same instance answers later observations exactly
-// as a fresh instance over the persisted store would. Any coherent
-// publication/rollback strategy satisfies this; replacing a concurrent
-// successful update with a stale rollback does not.
-//
-// These tests drive the real AlertAggregator over scriptable cloning
-// fake storage (structuredClone on both get and put). No live Durable
-// Object, webhook, Worker, or network. Assertions on held operations
-// are collected before gates are released, so a failing run reports
-// instead of hanging.
 import { describe, expect, it } from "vitest";
 import {
   AlertAggregator,

@@ -1,5 +1,3 @@
-// Independent acceptance: real Hono/Kit SSR + local CSS; no DB or remote app.
-// Discovered by the existing browser-smoke Playwright suite.
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {

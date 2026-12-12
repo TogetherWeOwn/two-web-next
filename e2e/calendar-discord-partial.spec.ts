@@ -12,10 +12,6 @@ import {
   RETRY_NAME,
 } from "../test/helpers/calendar-discord-partial";
 
-// Real shared SSR and shipped island, intercepted synthetic HTTP only. No
-// worker, database, sign-in, Discord traffic or source/config changes required.
-// A notice outside a swap zone, stale response commit or full-page retry-only
-// implementation breaks these journeys, even if its first render looks right.
 const island = readFileSync(
   new NodeURL("../public/islands/events-calendar.js", import.meta.url),
   "utf8",

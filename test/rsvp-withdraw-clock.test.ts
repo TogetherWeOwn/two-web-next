@@ -1,14 +1,3 @@
-// Database-clock withdrawal: withdrawRsvp judges waitlist promotion against
-// the post-lock database clock, not the caller's frozen worker clock (the
-// clock param is a test seam and fallback only). Direct service calls against
-// the disposable Postgres fixture (skipped without DATABASE_URL, like
-// test/rsvp-waitlist.test.ts). Never point this at anything but a test
-// container.
-//
-// Each case is arranged so the database (wall) clock and the frozen worker
-// clock disagree about whether the event has ended: a withdrawal judged on
-// the worker clock gives the opposite promotion outcome from the one the
-// database clock requires.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";

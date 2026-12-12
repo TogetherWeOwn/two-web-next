@@ -64,12 +64,9 @@ function serveMcp(
       route: "/mcp",
     },
   );
-  // Kit has no verified OAuth context. Keep the HTTP correlation ID in
-  // the factory closure, separate from the SDK's auth context.
   return executionCtx ? handler(request, env, executionCtx) : handler.fetch(request);
 }
 
-/** Shared transport after each adapter has bounded its POST upload. */
 export async function handleMcp(
   request: Request,
   env: Env,
@@ -79,7 +76,6 @@ export async function handleMcp(
   const requestId = safeRequestId(httpRequestId);
   if (request.method === "OPTIONS") return serveMcp(request, env, requestId, executionCtx);
 
-  // Spend one public-read hit before parsing, including for rejected batches.
   const verdict = await checkPublicReadBudget(request, env);
   if (verdict.limited) {
     const seconds = parseRetryAfterSeconds(String(clampOutageRetryAfter(verdict.retryAfter))) ?? 60;

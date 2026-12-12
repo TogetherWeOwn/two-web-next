@@ -1,13 +1,3 @@
-// Tier-0 validator property tests (REPORT-ONLY): fast-check over the
-// join/events/profiles request schemas plus the moderator allowlist parser,
-// modelled on test/admin-validation.property.test.ts. Seeded and bounded (100
-// runs) so the report-only CI step stays fast; every oracle below re-states
-// the documented contract with an independent literal, so a refactor that
-// changes behaviour fails here rather than silently.
-//
-// Pure fixtures only: no app, database, network or Discord calls. Modules
-// under test are imported for their pure validators; none of these properties
-// performs I/O.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { eventKeyAllowed, canonicalEventKey } from "../src/events/keys";
@@ -422,10 +412,6 @@ describe("tier-0 profile write validation", () => {
   });
 
   it("rejects oversized, overlong and non-text game entries", () => {
-    // Oversized means twenty-one kept games: blanks never survive the trim,
-    // so every entry carries its index behind a space terminator. The
-    // terminator makes the prefix unambiguous, so entries cannot collide
-    // back under the twenty-game cap no matter what the names contain.
     const tooMany = fc
       .array(
         safeText(10).filter((name) => name.trim() !== ""),

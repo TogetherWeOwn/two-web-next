@@ -10,17 +10,6 @@ import { createMemoryProfileStore } from "../src/profiles/store";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// W15 (TOG-10118): the SEO/sitemap/robots/static-leaf/header acceptance net.
-// Ports the legacy two-web Pest files named in the mapping table at the
-// bottom: sitemap/robots (TOG-7071/7072), share meta (TOG-5624/6793), the
-// about/faq/rules/privacy leaves (TOG-5310/8396/5147/8609/6853), the manifest
-// half of WebManifestTest (TOG-7677; icons live in N2), and the response
-// headers (TOG-7328/6770/8729 — four static headers + CSP sink presence +
-// staging X-Robots-Tag by serving host + pinned HSTS absence; the CSP shape
-// itself belongs to TOG-10107).
-// Event share tags and /events routes belong to W8; the W8 slice extends
-// the sitemap/share tables here.
-
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
@@ -424,10 +413,6 @@ describe("security headers per route class", () => {
   });
 
   it("serves a CSP with the report sink on HTML: documents, leaves and error pages", async () => {
-    // The CSP shape belongs to the CSP-report slice (TOG-10107): this card
-    // pins that a policy with the sink rides every document, not its exact
-    // directives, so the two cards cannot fight over one header. Admin HTML
-    // needs a DB-backed access log and is pinned by TOG-10107/TOG-10116.
     for (const path of [
       "/",
       "/about",
@@ -451,8 +436,6 @@ describe("security headers per route class", () => {
     expect(robotsTagFor("https://togetherweown.com")).toBeNull();
     expect(robotsTagFor(APP_URL)).toBe("noindex, nofollow");
     expect((await app.request("/", {}, env)).headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    // Explicit absolute URL pins apex config + apex serving host; the test
-    // helper resolves relative requests to APP_URL, never Hono's localhost.
     const apex = await app.request(
       "https://togetherweown.com/",
       {},
@@ -593,38 +576,6 @@ describe("URL freeze + no soft 404s", () => {
   });
 });
 
-// Legacy → Vitest mapping (acceptance: each legacy file below is ported or
-// explicitly handed to its owning slice; events-gated assertions wait on W8).
-//
-// | Legacy Pest file (two-web @ e1e939a)                | Ported here        |
-// |------------------------------------------------------|--------------------|
-// | tests/Feature/SitemapTest.php (static leaves half)   | sitemap describe |
-// | tests/Feature/SitemapTest.php (published /e/{key})   | W8 (events slice)|
-// | tests/Feature/RobotsTxtTest.php (route + host)       | robots tests     |
-// | tests/Feature/RobotsTxtTest.php (no static file pin) | robots tests     |
-// | tests/Feature/ShareMetaTagsTest.php (home + join)    | share meta       |
-// | tests/Feature/ShareMetaTagsTest.php (events page)    | W8               |
-// | tests/Feature/Profile/ProfileShareTagsTest.php       | profile tags     |
-// | tests/Feature/DiscordFunnelTest.php (redirect+floor) | URL freeze +     |
-// |                                                      | leaves floor     |
-// | tests/Feature/AboutPageTest.php                      | static leaves    |
-// | tests/Feature/FaqPageTest.php                        | static leaves    |
-// | tests/Feature/RulesPageTest.php                      | static leaves    |
-// | tests/Feature/PrivacyPageTest.php (page + wiring)    | static leaves    |
-// | tests/Feature/NotFoundTest.php                       | URL freeze       |
-// | tests/Feature/HomePageTest.php                       | degraded fallback|
-// | tests/Feature/LandingPageDegradedTest.php            | degraded fallback|
-// | tests/Feature/SecurityHeadersTest.php                | headers per class|
-// | tests/Feature/ContentSecurityPolicyTest.php (shape)  | TOG-10107 (sink) |
-// | tests/Feature/ContentSecurityPolicyTest.php (static) | headers per class|
-// | tests/Unit/SecurityHeadersNginxTest.php              | headers.ts pins* |
-// | tests/Unit/WebManifestTest.php                       | N2 (merged)      |
-// | tests/Feature/CriticalPathTest.php                   | dropped: Livewire|
-// |                                                      | runtime; no equiv|
-// | tests/Feature/SessionCookieFlagsTest.php             | TOG-10114 (auth) |
-// | tests/Feature/LandingPageCountsTest.php              | data slices (W8) |
-// | tests/Feature/HomeUpcomingEventsTest.php             | W8               |
-// | tests/Feature/FeaturedContentOnHomePageTest.php      | W8               |
 // * The nginx template has no Workers equivalent: the edge (Cloudflare)
 // owns HSTS there, so this card explicitly disables Hono's default HSTS
 // (strictTransportSecurity: false in src/index.tsx) and pins its absence

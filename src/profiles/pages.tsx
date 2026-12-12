@@ -66,9 +66,6 @@ export {
   type ProfileFormValues,
 };
 
-// Recovery is an explicit safe GET to the same profile, never a background
-// retry or an automatic reload: over an unsaved editor the link warns that
-// reloading discards the draft.
 const StatsRecovery: FC<{ profilePath: string; label: string; draftWarning?: boolean }> = ({
   profilePath,
   label,
@@ -188,7 +185,6 @@ const MemberStatsBlock: FC<{
 export const ProfilePage: FC<{
   member: MemberView;
   isOwner: boolean;
-  /** Viewer's session moderator bit: only decides whether the /admin shortcut renders. */
   isModerator?: boolean;
   appUrl: string;
   joinResult?: JoinResult | null;
@@ -251,7 +247,6 @@ export const ProfilePage: FC<{
             <a class="btn profile-secondary" href="/events">
               Events
             </a>
-            {/* Convenience link only: /admin still 403s anyone without the moderator bit. */}
             {isModerator ? (
               <a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">
                 Moderator admin

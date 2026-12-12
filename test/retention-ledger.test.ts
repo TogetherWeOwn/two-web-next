@@ -59,10 +59,6 @@ function listTsFiles(dir: string): string[] {
   return out;
 }
 
-// Whole-statement mutation windows include raw SQL deletes/truncates, Drizzle
-// sql-template deletes with an interpolated table object, and the Drizzle
-// delete(table) form. Schema qualification, quoted identifiers and SQL
-// comments must not turn a repo-wide retention pin into a token-only scan.
 function deleteWindows(body: string, table: string): string[] {
   const out: string[] = [];
   const gap = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\r\n]*(?:\r?\n|$))+`;
@@ -125,10 +121,6 @@ function deleteWindows(body: string, table: string): string[] {
   }
   if (symbol) {
     const names = [...tableNames].join("|");
-    // Drizzle sql-template with an interpolated table object:
-    // sql`delete from ${queueJobs} ...`, sql`delete from ${schema.queueJobs} ...`,
-    // and the same through a destructured/import alias. The repo already
-    // interpolates schema refs into sql templates (src/hotzones/aggregates.ts).
     const ourInterp = String.raw`\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${names})\s*\}`;
     const anyInterp = String.raw`\$\{\s*(?:[\w$]+\s*\.\s*)*[a-z_][\w$]*\s*\}`;
     const interpDeleteRe = new RegExp(
@@ -156,11 +148,6 @@ function deleteWindows(body: string, table: string): string[] {
   return out;
 }
 
-// Flags a module that writes sync-attempt rows: raw SQL inserts/updates of
-// event_sync_attempts, or the Drizzle table-object form
-// db.insert(eventSyncAttempts)/db.update(eventSyncAttempts), optionally
-// schema-qualified. Selects (reads) never match, and deletes are the
-// deleteWindows scanner's job, not this one.
 function writesSyncAttempts(body: string): boolean {
   if (
     body.includes("insert into event_sync_attempts") ||
@@ -231,11 +218,11 @@ describe("retention ledger doc rows", () => {
     expect(doc).toContain("2160 hours");
     expect(doc).toContain("member-erasure.md#what-is-retained-and-why");
     expect(doc).toContain("src/jobs/cron.ts");
-    expect(doc).toContain("src/events/rsvp.ts:321-325");
+    expect(doc).toContain("src/events/rsvp.ts:229-233");
     expect(doc).toContain("retain other entries indefinitely per CISO decision");
     const rsvpLines = read("src/events/rsvp.ts").split("\n");
-    expect(rsvpLines[320]).toContain("pruneThrottle");
-    expect(rsvpLines[322]).toContain("delete from web_throttle_hits");
+    expect(rsvpLines[228]).toContain("pruneThrottle");
+    expect(rsvpLines[230]).toContain("delete from web_throttle_hits");
   });
 
   it("distinguishes the throttle age cutoff from path-dependent physical cleanup", () => {
@@ -716,7 +703,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(pg).toContain(
       "delete from agent_event_idempotency_keys where id in ( select id from agent_event_idempotency_keys where created_at < ${cutoff} order by id limit ${PRUNE_DELETE_BATCH_SIZE} ) returning 1",
     );
-    // Sole audit writer is insert-only; dispatch reads the trail, postgres only prunes.
     expect(read("src/agent-events/audit.ts")).toContain("INSERT INTO agent_event_audits");
     for (const table of ["agent_event_audits", "agent_event_idempotency_keys"]) {
       const offenders = listTsFiles(join(root, "src")).filter((file) => {
@@ -727,7 +713,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
         [],
       );
     }
-    // Retired table: no Drizzle export, dropped by 1019, content carried by events.
     expect(read("src/db/schema.ts")).not.toContain("agentEvents");
     expect(read("drizzle/1019_shared-agent-events.sql")).toContain('DROP TABLE "agent_events"');
     expect(read("drizzle/1019_shared-agent-events.sql")).toContain(
@@ -963,8 +948,6 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
   });
 
   it("pins the sync-attempt writers, pending index, schema, and readers", () => {
-    // Only the event and reconciliation stores may write attempt rows, in
-    // raw SQL today or the Drizzle table-object form tomorrow.
     const writers = listTsFiles(join(root, "src")).filter((file) =>
       writesSyncAttempts(readFileSync(file, "utf8")),
     );
@@ -1028,7 +1011,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
       ["import { queueJobs as q } from './schema'; db.delete(q)", "queue_jobs"],
       ["const q = schema.queueJobs; const q2 = q; db.delete(q2)", "queue_jobs"],
       ["db.delete(activityLog)", "activity_log"],
-      // Drizzle sql-template with an interpolated table object (late-novel).
       ["db.execute(sql`delete from ${queueJobs} where available_at < ${cutoff}`)", "queue_jobs"],
       [
         "db.execute(sql`delete from ${queueFailedJobs} where failed_at < ${cutoff}`)",
@@ -1101,7 +1083,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
 
   it("queue_jobs has no age-based delete: every delete is a job_id lifecycle transition", () => {
     const postgresTs = read("src/jobs/postgres.ts");
-    expect(postgresTs).toContain("No sweep");
     const pgWindows = deleteWindows(postgresTs, "queue_jobs");
     expect(pgWindows.map(normalizeSqlWindow).sort()).toEqual(
       [
@@ -1151,7 +1132,6 @@ describe("retention ledger queue mechanisms (no DB)", () => {
       "delete from job_unique_locks where expires_at <= ${now} and expires_at <= clock_timestamp() and key in ( select key from job_unique_locks where expires_at <= ${now} and expires_at <= clock_timestamp() order by key limit ${PRUNE_DELETE_BATCH_SIZE} for update skip locked ) returning 1",
       "delete from job_unique_locks where key = ${key} and owner_token = ${leaseToken}::uuid",
     ]);
-    // Repo-wide: postgres.ts is the sole delete site, not an exempt file.
     const offenders = listTsFiles(join(root, "src")).filter((file) => {
       if (file.endsWith("src/jobs/postgres.ts")) return false;
       return deleteWindows(readFileSync(file, "utf8"), "job_unique_locks").length > 0;
@@ -1163,12 +1143,10 @@ describe("retention ledger queue mechanisms (no DB)", () => {
     const dispatch = read("src/jobs/sync-event.ts");
     expect(dispatch).toContain("lock.acquire(key, SYNC_EVENT.uniqueForSeconds)");
     const consumer = read("src/jobs/consumer.ts");
-    expect(consumer).toContain("self-heals via its TTL");
+    expect(consumer).toContain("deps.lock.release(key, body.leaseToken)");
   });
 });
 
-// Live round-trips use a guarded disposable schema on agent-testdb or the
-// explicitly allowed GitHub CI Postgres service.
 describe.skipIf(!process.env.DATABASE_URL)("retention ledger (test Postgres)", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -1347,11 +1325,9 @@ describe("retention ledger L8b core member tables", () => {
       "upsertRosterUser",
       "ON CONFLICT (id) DO UPDATE",
       "DELETE /events/:key/rsvp",
-      "src/events/routes-rsvp.tsx:150",
+      "src/events/routes-rsvp.tsx:178",
       "deliberately no `deleteEvent`",
-      "no event delete anywhere on this resource",
       "deleteFeatured",
-      "Deleting featured content is safe",
       "DISCORD_CACHE_FRESH_MS = 60_000",
       "DISCORD_CACHE_STALE_MS = 600_000",
       "DISCORD_SNAPSHOT_MAX_KEYS = 128",
@@ -1472,9 +1448,6 @@ describe("retention ledger L8b core member tables", () => {
   });
 
   it("pins events: deliberately no delete path, retained indefinitely", () => {
-    const reads = read("src/admin/store-event-reads.ts");
-    expect(reads).toContain("There is deliberately no deleteEvent");
-    expect(read("src/admin/kit-event-edit.ts")).toContain("no event delete anywhere");
     const erasureDoc = read("docs/member-erasure.md");
     expect(erasureDoc).toContain("this command never deletes event rows");
     const offenders: string[] = [];
@@ -1486,7 +1459,7 @@ describe("retention ledger L8b core member tables", () => {
 
   it("pins featured_contents: moderator single-row delete only, audited", () => {
     const store = read("src/admin/store-featured.ts");
-    expect(store).toContain("Deleting featured content is safe");
+    expect(store).toContain("tx.delete(featuredContents).where(eq(featuredContents.id, id))");
     expect(store).toContain("deleted featured content ${locked.title}");
     const offenders = listTsFiles(join(root, "src"))
       .filter((file) => deleteWindows(readFileSync(file, "utf8"), "featured_contents").length > 0)
@@ -1511,7 +1484,7 @@ describe("retention ledger L8b core member tables", () => {
       "lease_expires_at",
     ]);
     const store = read("src/events/discord-snapshot-postgres.ts");
-    expect(store).toContain("Expiring cache bytes only: never events/audit/history");
+    expect(deleteWindows(store, "discord_event_snapshots")).toHaveLength(1);
     expect(normalizeSqlWindow(store)).toContain(
       "delete from discord_event_snapshots where key in ( select key from discord_event_snapshots where coalesce(succeeded_at, '-infinity'::timestamptz) <= clock_timestamp() - make_interval(secs => ${DISCORD_CACHE_STALE_MS / 1000})",
     );
@@ -1536,7 +1509,7 @@ describe("retention ledger L8b core member tables", () => {
     const fields = Object.values(getTableColumns(webOAuthJourneys)).map((column) => column.name);
     expect(fields).toEqual(["state_hash", "flow", "expires_at", "consumed_at"]);
     const store = read("src/oauth-journeys.ts");
-    expect(store).toContain("Keep the tombstone until expiry; never delete on consume");
+    expect(store).toContain("update web_oauth_journeys j set consumed_at = clock_timestamp()");
     expect(store).toContain("values (${stateHash}, ${flow}, now() + ${OAUTH_JOURNEY_TTL_SECONDS}");
     expect(normalizeSqlWindow(store)).toContain(
       "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",

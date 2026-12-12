@@ -117,8 +117,6 @@ function jsonBase(adapter, flags, outcome) {
   };
 }
 
-// Trim complete list entries, never serialized JSON. Counts include entries
-// omitted for either the listing limit or the final UTF-8 byte budget.
 function boundedJson(payload) {
   const lists = payload.plan
     ? ["destinations", "sources", "skipped", "collisions"].map((key) => ({

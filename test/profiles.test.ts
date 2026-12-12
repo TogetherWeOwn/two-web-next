@@ -4,15 +4,6 @@
 // route-inventory: GET /members/:user
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
-// W7 member journeys: /profile, /members/:user, PATCH /members/:user (TOG-9686).
-//
-// Exposure tests come first by design: the matrix pins what a guest, a signed-in
-// non-member, a member and a moderator can each see BEFORE anyone reads the
-// implementation. Two layers, same seams as the admin slice:
-// - Matrix (memory doubles, always runs in CI): exposure, access-log
-//   attribution, fail-closed log, owner-only PATCH, 30/min throttle.
-// - Live (agent-testdb, skipped without DATABASE_URL): real users/profiles/
-//   member_data_access_logs rows through the drizzle store.
 
 import { sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";

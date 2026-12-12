@@ -31,8 +31,6 @@ export const load: PageServerLoad = async ({ parent, request, locals }) => {
       includeReconciliation: env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true",
     })?.some((route) => route.path === "/admin/reconciliation" && route.enabled) ?? false;
   const db = await dbFor({ env });
-  // Match dbFor's precedence: an injected ADMIN_DB overrides either URL, so
-  // the funnel cache scopes to the same identity the Hono route uses.
   const identity = (env as EnvWithAdminDb).ADMIN_DB || databaseUrl(env) || db;
   if (!db) {
     return {
@@ -49,12 +47,6 @@ export const load: PageServerLoad = async ({ parent, request, locals }) => {
   ]);
   const widgets = resolveDashboardWidgets(funnelSettled, zeroSettled);
   if (widgets.outage) error(503, "Admin temporarily unavailable");
-  // One correlated line per degraded widget, same contract as the Hono twin:
-  // with a db present, a settled value of undefined is exactly the degraded
-  // signal for both helpers. Outages threw above. Request may be absent in
-  // unit tests that call load({ parent }); tolerate that. Each id candidate
-  // is validated before fallback selection, so an invalid cf-ray never
-  // shadows a valid x-request-id or locals id.
   const requestId =
     safeRequestId((request as Request | undefined)?.headers?.get("cf-ray")) ??
     safeRequestId((request as Request | undefined)?.headers?.get("x-request-id")) ??

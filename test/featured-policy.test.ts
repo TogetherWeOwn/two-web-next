@@ -1,19 +1,3 @@
-// TOG-12274: FeaturedContentPolicy parity (docs/parity.md §9).
-//
-// Legacy: every featured-content write is moderator-only; the public surface
-// reads exactly the `currentlyVisible` rows (start inclusive, end exclusive,
-// no homepage cap — src/featured.ts:11). TOG-8719 covered JoinAttempt +
-// agent-event policies only; this file pins the featured half.
-//
-// Enforcement lives in the existing layers (no product change here beyond the
-// reviewable statement in src/featured-policy.ts, which this file also pins):
-// - writes: `ALL /admin/*` moderator middleware + adminGuard (guest write 303
-//   to /auth/recover with a safe GET `next`, guest read 302 to OAuth,
-//   signed-in non-moderator 403) + the outer same-origin 403;
-// - public reads: listVisibleFeatured (isPublished + [startsAt, endsAt)).
-// Refusal is asserted through the mounted app (child-root adminApp alone
-// sees no /admin prefix, so a guest POST would recover to /events instead).
-
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { eq } from "drizzle-orm";

@@ -1,32 +1,3 @@
-// Acceptance contract: throttle fail-open paths warn (X3 leg B), route-only (rev 2).
-//
-// Acceptance-owned: the Builder builds on this branch and never edits this file.
-// Failing-first: the three "warns" tests run RED on main (both fail-open paths
-// are silent today) and go green when the build lands. The verdict controls
-// already pass and must keep passing.
-//
-// Contract for the Builder (exact console.warn lines, each fired once per allow):
-//   1. Null store (checkJoinThrottle with sql === null):
-//      "Throttle store unavailable; allowing the request." { throttle }
-//   2. Throwing store (throttleGuard catch, covering both a throwing
-//      THROTTLE_STORE and a non-55P03 throw from the verdict transaction):
-//      "Throttle store failed; allowing the request." { throttle, exception }
-// The null-store warn lives in checkJoinThrottle so every caller (generic
-// middleware, join funnel, profile writes) reports it; the store-throw warn
-// lives in the throttleGuard catch. Emit exactly one line per allow: no
-// pre-rethrow warn inside the verdict transaction. Verdicts are unchanged,
-// including the 55P03 busy -> 429 refusal, which stays silent at the verdict
-// level (a refusal is not a fail-open); the guard layer now emits
-// `throttle.refused` telemetry on every 429 it answers, so the guard-refusal
-// pin below expects that warn (see
-// test/throttle-429-refusal-telemetry-acceptance.test.ts for the full
-// telemetry contract). Throttle names the route/throttle only (e.g. "probe");
-// never the full "<name>:<client>" bucket, never IP bytes, never Discord or
-// member IDs (content/privacy-policy-v6.md "never your IP address or who you
-// are"; docs/throttling.md "No header bytes are logged"). Exception is the
-// class only, never the message (it can quote statement bindings).
-//
-// Hermetic: in-memory SQL doubles, no database, no network.
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkJoinThrottle } from "../src/join/service";

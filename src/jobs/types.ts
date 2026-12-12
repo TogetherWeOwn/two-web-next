@@ -58,7 +58,6 @@ export type SyncAttempt = {
   state: "pending" | "succeeded" | "failed" | "obsolete";
   requestAttempts: number;
   nextAttemptAt: Date | null;
-  /** Start of the latest claim, used only to protect an active owner. */
   claimStartedAt?: Date | null;
   terminalReason?: string | null;
   /**
@@ -158,9 +157,6 @@ export interface PruneStores {
   searchLog: AgePrunedTable;
   boardViews: AgePrunedTable;
   sessions: SessionSweeper;
-  // Optional so stores built before the lock sweep (older stubs) still run:
-  // pruneModelTables drains nothing for a missing sweeper instead of throwing.
-  // Production always passes pgPruneStores().jobUniqueLocks.
   jobUniqueLocks?: SessionSweeper;
   reviewRetention?: Record<ReviewPruneTable, AgePrunedTable>;
   memberGameLists?: AgePrunedTable;
@@ -176,7 +172,6 @@ export interface UniqueLock {
 type QueueCorrelation = { requestId?: string };
 
 export type QueueMessage = QueueCorrelation &
-  // Optional only for pre-fencing messages: those finish without releasing a lock (TTL recovers it).
   (
     | {
         kind: "sync-event";

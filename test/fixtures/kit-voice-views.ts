@@ -35,7 +35,6 @@ export const voiceViews = {
     nextEvent,
     liveEvent,
   },
-  // The guest projection is null below the floor and when no snapshot exists.
   absent: { view: { audience: "guest", snapshot: null }, nextEvent, liveEvent },
   frozen: {
     view: { audience: "member", snapshot: { freshness: "frozen", ageMs: 185_000, rooms } },

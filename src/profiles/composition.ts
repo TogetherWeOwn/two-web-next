@@ -1,9 +1,3 @@
-// Composition feedback for the profile editors (bio/games), shared by the
-// Hono ProfilePage and the Kit ProfileView so both renderers seed identical
-// persistent hints and live counts. Mirrors src/profiles/validation.ts
-// limits without changing them: bio <= 1000 Unicode code points, raw games
-// text <= 1700, each trimmed game <= 80, at most 20 distinct nonblank names.
-
 import { exceedsCodePointLimit } from "../http/length-limit";
 
 export const PROFILE_BIO_LIMIT = 1000;

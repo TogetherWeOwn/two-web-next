@@ -421,7 +421,6 @@ describe("Kit review read selection", () => {
     }
     expect(model.review?.banner).toContain("The saved start time can&#39;t be read.");
     expect(model.review?.banner).toContain("The saved end time can&#39;t be read.");
-    // Escaped server leaves; the title stays raw text for Svelte to escape.
     expect(model.title).toBe(unreadable.title);
     expect(model.detailHtml.metadata).toContain("&lt;img src=x");
     for (const html of [

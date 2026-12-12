@@ -1,10 +1,5 @@
 import { test, expect, qaLogin } from "./fixtures";
 
-// One member login covers the edit and sign-out journeys: POST
-// /auth/qa/:identity shares the `qa-login` throttle (10/min per runner IP,
-// src/throttle.ts) across the whole sequential smoke, so each spec file spends
-// as few logins as it can. The moderator admin-link journey rides the
-// activity-log spec's moderator session instead of a second login here.
 test("QA member edits and persists their profile, then signs out", async ({ page, context }) => {
   await qaLogin(context, "qa-member");
   await page.goto("/profile");

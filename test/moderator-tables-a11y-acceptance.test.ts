@@ -1,8 +1,3 @@
-// Acceptance oracle for ux-spec §4a + §4c (moderator tables: named row
-// actions, labelled UTC columns). Pins the exact accessible name AND the row
-// POST target for every action — including two same-title events in each
-// actionable lifecycle state — plus the UTC header/sort labels on both twins
-// (Kit pause names arrive pre-rendered from the same builder, asserted here).
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";

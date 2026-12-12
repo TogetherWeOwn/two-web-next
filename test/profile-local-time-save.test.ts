@@ -25,7 +25,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     async function trace<T>(phase: string, operation: () => Promise<T>): Promise<T> {
       function mark(state: string) {
         if (process.env.PROFILE_COMPARISON_DIAGNOSTICS !== "true") return;
-        // Flush before awaiting even if Vitest never finishes the case.
         writeSync(
           2,
           `[profile-save] ${JSON.stringify({
@@ -67,7 +66,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     });
 
     async function setBrowserTime(page: Page, instant: Date) {
-      // Keep Playwright's replay timestamp near browser wall time, not fixture time.
       vi.setSystemTime(vi.getRealSystemTime());
       try {
         await trace("clock-set", () => page.clock.setFixedTime(instant));

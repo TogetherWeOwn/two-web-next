@@ -52,7 +52,6 @@ export const AUTH_STAGING_CHECKS = [
 const maxFileBytes = 32 * 1024 * 1024;
 const maxPacketBytes = 128 * 1024 * 1024;
 const maxReadinessBytes = 16 * 1024;
-// Measured installed profiles contain 54 Hono entries and 147 Kit entries, including directories.
 const maxInventoryEntries = 512;
 const hex = /^[a-f0-9]{64}$/;
 
@@ -244,8 +243,6 @@ export function ledgerPrefixes(journal, mode) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1057. The rehearsal and the
-  // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
     version,
@@ -436,7 +433,6 @@ export function productionUploadConfig(
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
   delete config.triggers;
-  // Only the catalog packet proves the Steam store cache migration.
   if (mode !== "catalog" && config.vars?.GAME_EXTRAS_ENABLED === "true")
     config.vars = { ...config.vars, GAME_EXTRAS_ENABLED: "false" };
   if (mode !== "all-off") config.vars = { ...config.vars, ...EMBER_CUTOVER_VARS };
@@ -465,8 +461,6 @@ export function productionUploadConfig(
   };
 }
 
-// Keep Wrangler's argv fixed and never interpret bindings or script content
-// from process output. The native JSONL receipt supplies the version identity.
 export function uploadVersion(profile, directory, config, tag, options = {}) {
   const output = options.output;
   const args = [

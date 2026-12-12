@@ -1,32 +1,3 @@
-// Acceptance-owned contract: admin events inventory finds saved nights by
-// title OR game, and both inventories show the saved game in the Title cell.
-//
-// Owned by the independent acceptance author. The Builder incorporates this
-// file (plus test/helpers/admin-event-find-saved-nights.ts) by merge and must
-// never edit either file; justified corrections return through the acceptance
-// author.
-//
-// Legend: RED tests fail on the current head (title-only `q` in
-// src/admin/store-event-reads.ts, no game in src/admin/kit-events.ts rows,
-// bare "Search" labels) and must pass after the combined tests-and-
-// implementation PR. CONTROL tests pass now and must keep passing: they pin
-// the behavior the change must preserve (title matching, null/blank games,
-// NUL/length bounds, read shape, native GET/keyboard/no-JS structure, query
-// state in sort/paging links, headers).
-//
-// Evidence honesty: store and route cases run against the disposable
-// agent-testdb/CI fixture (skipped when DATABASE_URL is unset); Hono cases
-// execute the real EventsPage component; Kit cases execute the real server
-// load and the real +page.svelte compiled to SSR. No case in this file runs
-// a browser: mobile wrapping, keyboard traversal, opened screenshots and the
-// a11y/lighthouse/visual gates belong to the Builder's UI evidence, not here.
-//
-// Neighboring pins the Builder must evolve (not weaken): the exact-shape
-// `serializeEventListRow` pin in test/kit-admin-events.test.ts gains the new
-// game field; the "matches title only" sentence in
-// docs/moderator-admin-guide.md is rewritten (pinned below). Retry/return
-// links need no pin: this inventory has none, so preservation is by no-change
-// plus the sort/paging CONTROLs below.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -66,10 +37,6 @@ vi.mock("../src/member-reads", async (importOriginal) => {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Compiled Kit events inventory: the real +page.server.ts load plus the real
-// +page.svelte rendered to HTML, following
-// test/featured-link-render-acceptance.test.ts. The cloudflare:workers env is
-// the shared-object stub; each load test injects ADMIN_DB through it.
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
   compile(source: string, options: Record<string, unknown>): { js: { code: string } };

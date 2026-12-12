@@ -1,8 +1,3 @@
-// Discord transients: shared contract (structural split of
-// ./discord-transients; zero behavior change). The outcome vocabulary the
-// runbook pins, the read deadline, and the source/failure types both readers
-// and the request-level factory depend on.
-
 import type { DiscordTransient } from "../islands/contracts";
 
 /**
@@ -12,13 +7,11 @@ import type { DiscordTransient } from "../islands/contracts";
  */
 export const DISCORD_SNAPSHOT_OUTCOMES = ["cold", "held", "fresh", "stale", "error"] as const;
 
-/** One of {@link DISCORD_SNAPSHOT_OUTCOMES}. */
 export type DiscordSnapshotOutcome = (typeof DISCORD_SNAPSHOT_OUTCOMES)[number];
 
 /** SQLSTATE codes allowed to leave the snapshot store in the outcome log. */
 export const SAFE_SNAPSHOT_SQLSTATES = ["42501", "42P01", "55P03", "57014"];
 
-/** One budget for headers and the entire body, so Discord cannot hold the calendar open. */
 export const DISCORD_READ_DEADLINE_MS = 1000;
 
 /**
@@ -34,12 +27,10 @@ export type ReadFailure = {
 };
 
 export interface DiscordEventsSource {
-  /** Scheduled/active guild events (display-only transients). */
   upcoming(now?: Date): Promise<DiscordTransient[]>;
   /** True when the read behind `upcoming` failed — drives the error state. */
   lastReadFailed(): boolean;
   /** Persisted success epoch (ms) behind this read, 0 for known cold failure, absent if unknown. */
   lastReadSnapshotAt?(): number | null | undefined;
-  /** Sanitized internal metadata from this read, never reparsed from logs. */
   lastReadFailure?(): ReadFailure | null;
 }

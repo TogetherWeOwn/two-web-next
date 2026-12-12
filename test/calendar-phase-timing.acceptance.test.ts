@@ -449,8 +449,6 @@ describe("real calendar route to final request-log acceptance", () => {
     expect(entries()).toEqual([]);
     now = 5;
     guard.released.resolve();
-    // No game requested: the facet read is held, yet the page reads and
-    // Discord all start without waiting for it.
     await Promise.all([
       games.entered.promise,
       upcoming.entered.promise,
@@ -460,14 +458,11 @@ describe("real calendar route to final request-log acceptance", () => {
     expect(s.steps).toEqual(["guard", "db", "session", "games", "upcoming", "past", "discord"]);
     now = 10;
     games.released.resolve();
-    // The facet release starts nothing new: the page reads and Discord were
-    // already underway while it was held.
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(s.steps).toEqual(["guard", "db", "session", "games", "upcoming", "past", "discord"]);
     now = 20;
     upcoming.released.resolve();
     past.released.resolve();
-    // Canonical completes while Discord is still held. No dedupe/render yet.
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(s.steps).not.toContain("dedupe");
     expect(entries()).toEqual([]);
@@ -621,7 +616,7 @@ describe("real calendar route to final request-log acceptance", () => {
     now = 13;
     upcoming.released.resolve();
     try {
-      const response = await pending; // Discord stays parked until finally.
+      const response = await pending;
       expect(response.status).toBe(503);
       expect(capturedErrors).toEqual([original]);
       expect(s.steps).not.toContain("dedupe");

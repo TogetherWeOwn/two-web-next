@@ -1,10 +1,3 @@
-// A connect/BEGIN stall must not withhold mandatory sign-in past the 2s
-// application bound. This pins the force flag on the runtime-owned close:
-// plain end waits on pending I/O (real driver: still pending after 12s
-// against a silent socket), forced end settles it in milliseconds. The model
-// preserves that causality without a database: begin never settles on its
-// own, end({ timeout: 0 }) settles it immediately, plain end hangs until
-// test cleanup. DB-free: only Discord transport is stubbed.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemorySessionStore } from "../src/sessions";
 import {

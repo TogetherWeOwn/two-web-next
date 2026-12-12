@@ -1,5 +1,3 @@
-// Clone Drizzle's execution adapter, not a shared client's request state. This
-// observes mapped SELECTs and transaction descendants before results escape.
 import { Column, getTableName, is } from "drizzle-orm";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { PgDialect, PgSession } from "drizzle-orm/pg-core";
@@ -29,10 +27,6 @@ const owners: Record<string, string> = {
   join_attempts: "discord_id",
 };
 const readStatement = (statement: string) => /^\s*select\b/i.test(statement);
-// The SQL-NULL owner exemption claims every row came from join_attempts. A
-// derived table, set operation or VALUES list can relabel another table's
-// columns under those names, so only one plain SELECT earns it. Refusing a NULL
-// key on any other shape is the safe direction.
 const plainSelect = (statement: string) => {
   const bare = statement.replace(/"(?:[^"]|"")*"/g, '""');
   return (
@@ -56,7 +50,6 @@ function ownerProjection(statement: string, fields?: SelectedField[]) {
     { key?: SelectedField; fields: SelectedField[]; nullableOwner: boolean }
   >();
   for (const selected of fields) {
-    // Raw SQL/aliased expressions do not establish owner-column provenance.
     if (!is(selected.field, Column)) refuseMemberRead();
     // Drizzle aliases preserve OriginalName but change Name. Resolve the base
     // owner and group each SQL relation separately; one alias cannot lend its
@@ -154,9 +147,6 @@ export function observeMemberReads(db: Db): Db {
                               (field) => valueAt(row, field.path) === null,
                             );
                             const key = valueAt(row, group.key!.path);
-                            // Pre-identity join attempts have no member subject.
-                            // Only this nullable owner column permits SQL NULL;
-                            // missing projections and malformed keys still refuse.
                             return absent || (group.nullableOwner && key === null) ? [] : [key];
                           }),
                         );

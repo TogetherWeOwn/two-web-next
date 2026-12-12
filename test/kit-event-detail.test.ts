@@ -1,11 +1,4 @@
 // route-inventory: GET /e/:key
-// SvelteKit migration card 25/43: the live /e/:key detail (published, past
-// and moderator draft reads) shares the framework-free model in
-// src/events/kit-detail.ts. Hono keeps serving — the manifest entry stays
-// disabled until the RSVP companion (card 26/43) passes — so this suite pins
-// the read contract the future Kit load binds: gate order, member-only
-// attendee disclosure with audited subjects, and the metadata/timezone/copy
-// surface the Svelte presentation renders.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -804,9 +797,6 @@ describe("event-detail metadata safety", () => {
   });
 
   it("keeps the served no-JS RSVP contract: a plain form posting to the Hono action", async () => {
-    // The mutation stays Hono-owned (card 26/43); the Kit view renders the
-    // same state machine as a native form so no-JS submission works through
-    // the unchanged controller. The island only enhances it.
     const { outcome } = await resolve(KEY, fakeStore(), memberSession());
     expect(outcome.kind).toBe("ok");
     if (outcome.kind !== "ok") throw new Error("unreachable");
@@ -815,8 +805,6 @@ describe("event-detail metadata safety", () => {
   });
 });
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -825,9 +813,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as the event-states
-// parity bundle: #lib/* resolves through the web alias).
 async function buildKitEventDetailBundle(): Promise<{
   renderDetail: (model: Record<string, unknown>) => string;
   renderGone: (model: Record<string, unknown>) => string;
@@ -1151,9 +1136,6 @@ describe("Kit detail presentation", () => {
     "renders a plain member empty line on %s, never an RSVP invitation",
     async (_label, over, verdict, moderator) => {
       if (_label === "paused RSVPs") freezeRosterClock();
-      // Hono parity: past, paused and draft events keep a plain honest empty
-      // line because the RSVP block on the same page already says no seat
-      // can be taken.
       const { outcome } = await resolve(
         KEY,
         fakeStore({
@@ -1237,16 +1219,11 @@ describe("Kit detail presentation", () => {
     expect(html).toContain('href="/members/100000000000000003"');
     expect(html).toContain('data-testid="event-attendees-refresh"');
     expect(html).not.toContain('data-testid="event-join-pitch"');
-    // Signed-in header chrome mirrors the served sign-out form.
     expect(html).toContain('class="who">member<');
     expect(html).toContain('action="/logout"');
   });
 
   it("drives full and the waitlist CTA from seat occupancy, not the named count", async () => {
-    // Nameless-seat regression pin: one named going row of a cap of two.
-    // The label reads the attributable count while full, spots-left and the
-    // CTA read occupancy — the same split the Hono page serves, so the Kit
-    // page can never offer a seat the write path refuses.
     const { outcome } = await resolve(
       KEY,
       fakeStore({

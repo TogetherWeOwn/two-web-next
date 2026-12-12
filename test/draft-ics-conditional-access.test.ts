@@ -14,7 +14,6 @@ const PATH = `/events/${KEY}.ics`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const COOKIE = "__Host-two_session";
 
-// Real app, Drizzle reads, signed cookies and session rotation; no external I/O.
 function fixture(status: "draft" | "published" = "draft", clock: () => number = Date.now) {
   const row: typeof events.$inferSelect = {
     id: 1,
@@ -149,7 +148,6 @@ describe("draft ICS conditional authorization (fixture-only)", () => {
           moderator: false,
           member: true,
         });
-      // A forged signature must fail even though its token names a live moderator.
       if (actor === "forged moderator")
         expect(await source.store.get(visitor!.tokenHash)).toMatchObject({ moderator: true });
       const response = await source.request(visitor?.cookie, etag);
@@ -176,8 +174,6 @@ describe("draft ICS conditional authorization (fixture-only)", () => {
     expect(body).toContain(source.row.title);
     const etag = first.headers.get("etag");
     expect(etag).toMatch(/^"[a-f0-9]{64}"$/);
-    // Keep independent logins for the conditional authorization boundary;
-    // replacement-cookie delivery is covered by the companion suite.
     expect(await source.store.get(moderator.tokenHash)).toMatchObject({ moderator: true });
     expect(await source.store.statusHash(moderator.tokenHash)).toBeNull();
     const current = await source.session();

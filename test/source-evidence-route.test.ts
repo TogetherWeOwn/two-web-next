@@ -141,7 +141,6 @@ describe("evidence-only source/cache verifier admission", () => {
       mocks.options.push(options);
       const tag = (strings: TemplateStringsArray, ...values: unknown[]) =>
         fakeTag(strings, ...values);
-      // A postgres.js transaction tag can savepoint but cannot open another transaction.
       function transactionClient() {
         const tx = (strings: TemplateStringsArray, ...values: unknown[]) =>
           fakeTag(strings, ...values);
@@ -463,7 +462,6 @@ describe("evidence-only source/cache verifier admission", () => {
   it("success returns evidence only, once, with no session and no audit write", async () => {
     const store = createMemorySessionStore();
     const get = vi.spyOn(store, "get");
-    // No cookie at all: a guest must still reach the bearer check, never OAuth.
     const res = await request(store);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");

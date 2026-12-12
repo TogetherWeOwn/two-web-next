@@ -7,14 +7,8 @@ import { kitProfileDeps, resolveKitProfile } from "../../../../../src/profiles/k
 import { writeKitProfile } from "../../../../../src/profiles/kit-write";
 import { profileDraftHeaders } from "#lib/server/profile-write.ts";
 
-// Server-rendered only: the Hono page ships no Svelte hydration bundle (its
-// interactivity is the existing /islands/*.js), so the Kit page carries none
-// that the CSP (script-src 'self') would block.
 export const csr = false;
 
-// Same reads and cache policy as the Hono GET /members/:user handler
-// (src/profiles/routes-reads.tsx): the retrieved member record, member-gated,
-// audited by the hook's member-read boundary before any bytes leave.
 export const load: PageServerLoad = async ({ locals, params, url, cookies, setHeaders }) => {
   const draft = locals.profileWriteDraft;
   if (draft) {

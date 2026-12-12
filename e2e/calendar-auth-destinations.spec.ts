@@ -435,7 +435,6 @@ for (const renderer of ["hono", "kit"] as const) {
         page,
       }) => {
         const h = await mount(page, INITIAL, renderer);
-        // Click the actual outer anchor; intercept its local entry before OAuth.
         await page.getByTestId("events-past-toggle").click();
         const path = await h.requested(1);
         const nativeLinks = await destinations(page, await h.native(path));

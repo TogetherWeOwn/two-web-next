@@ -1,4 +1,3 @@
-// Local-only fixture: real routing, cookies, OAuth and shipped binders; memory data.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import production from "../../src/index";
@@ -103,7 +102,6 @@ export function recoveryFixture(
   return { app, env, request, sessions, profiles, state, login };
 }
 
-/** Browser-cookie semantics: replace by name and honor deletion, never concatenate old signatures. */
 export function mergeCookies(previous: string, response: Response): string {
   const jar = new Map(
     previous
@@ -120,7 +118,6 @@ export function mergeCookies(previous: string, response: Response): string {
   return [...jar.values()].join("; ");
 }
 
-/** All unmatched outbound calls fail closed. Never contacts Discord. */
 export async function fixtureDiscord(
   input: RequestInfo | URL,
   init?: RequestInit,

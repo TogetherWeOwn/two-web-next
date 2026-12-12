@@ -31,19 +31,11 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Keep the routes, transaction locks and throttle budget real, in the owned
-// schema. The postgres constructor is still reachable for the fixture itself.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
 });
 
-// Pause each list read after its rows resolve but before the handler renders
-// and settles. Discord now resolves before the schedule's list reads, so its
-// gate cannot prove the old title was captured. These one-shot gates pin the
-// race to the actual snapshot, independent of unrelated source-read ordering.
-// Channels live on globalThis because the mock factory runs before the module
-// body. A concurrent moderator write never consumes either list seam.
 vi.mock("../src/events/reads", async () => {
   const actual = await vi.importActual<typeof import("../src/events/reads")>("../src/events/reads");
   return {
@@ -276,9 +268,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("an in-flight render never settles stale HTML after a retire", async () => {
       const row = await seed({ title: "Old title" });
-      // Gate the resolved upcoming rows, not Discord: the list snapshot must
-      // contain "Old title" before the write retires it. The moderator PATCH
-      // never calls listUpcoming, so the gate cannot deadlock it.
       let releaseGate!: () => void;
       const gate = new Promise<void>((resolve) => {
         releaseGate = resolve;
@@ -498,7 +487,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       };
       expect(isAnonCacheEligible(anon)).toBe(true);
       expect(isAnonCacheEligible({ ...anon, method: "HEAD" })).toBe(true);
-      // Any cookie at all bypasses: session, flash and stray OAuth cookies.
       expect(isAnonCacheEligible({ ...anon, hasCookie: true })).toBe(false);
       expect(isAnonCacheEligible({ ...anon, hasSession: true })).toBe(false);
       expect(isAnonCacheEligible({ ...anon, searching: true })).toBe(false);

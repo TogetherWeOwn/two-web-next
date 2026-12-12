@@ -97,7 +97,6 @@ export async function render(data: KitEventsLoadData, target: "Hono" | "Kit"): P
   return await jsx(EventsCalendarPage, { ...data }).toString();
 }
 
-// Semantic alternatives leave the builder free to choose concise copy, not the state or number.
 export const PAUSED = /RSVPs?\s+(?:are\s+)?paused/i;
 export const FULL = /\bfull\b/i;
 export const CANCELLED = /\bcancelled\b/i;

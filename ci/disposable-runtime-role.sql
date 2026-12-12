@@ -17,7 +17,6 @@ END;
 $$;
 COMMIT;
 
--- Exercise a migration-style individual grant without leaving an object behind.
 BEGIN;
 CREATE TEMP TABLE runtime_grant_proof (id integer);
 GRANT SELECT ON runtime_grant_proof TO two_web_app;

@@ -1,19 +1,3 @@
-// F3 acceptance: the Kit home teaser matches Hono on fullness.
-//
-// Owned by the F3 acceptance card: the paired build works from this branch
-// and never edits this file; corrections return to the acceptance card.
-// Local fixtures only: the real +page.svelte, compiled with the web
-// workspace's svelte/compiler and bundled by esbuild (the same harness as
-// the Kit home SSR suite), rendered with fake load data.
-//
-// Contract pinned here:
-// - Capped teaser rows render "N of M going" via the shared `goingCountText`
-//   helper, never pasted copy.
-// - A full teaser row carries the same Full marker as Hono and detail: the
-//   `event-spots-left` node rendering "Full". The teaser verdict reads the
-//   attributable `goingCount` it carries (`HomeEvent` gains capacity only).
-// - Uncapped rows render exactly as today (bare "N going", no marker node);
-//   Discord rows keep "RSVP in Discord" with no count and no marker.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -25,8 +9,6 @@ import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const webRequire = createRequire(join(root, "web/package.json"));
-// svelte lives in the web workspace only; the root workspace never sees it,
-// so the compiler type is structural (no svelte types in the root tsconfig).
 const { compile } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
 };

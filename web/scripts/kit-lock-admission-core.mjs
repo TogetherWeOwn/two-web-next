@@ -11,11 +11,9 @@ const S_IFDIR = 0o040000n;
 const identity = (stat) => `${stat.dev}:${stat.ino}`;
 const isDirectory = (stat) => (stat.mode & S_IFMT) === S_IFDIR;
 
-// Environment seam for deterministic tests; production uses kit-lock-admission.mjs.
 export function createKitLockAdmission(env) {
   const { fs } = env;
 
-  // Any group or other writable ancestor is refused, sticky or not.
   function checkAncestors(root, uid) {
     for (let path = dirname(root); ; path = dirname(path)) {
       const stat = guard(`lstat ${path}`, () => fs.lstat(path));
@@ -81,7 +79,6 @@ export function createKitLockAdmission(env) {
   return function admit(path) {
     checkAdmissionInput(env, path);
     const uid = BigInt(guard("geteuid", env.getEuid));
-    // Validate ancestors and the root pathname before opening anything.
     checkAncestors(path, uid);
     const initial = guard("lstat root", () => fs.lstat(path));
     checkRootStat(initial, "root", uid);
@@ -93,7 +90,6 @@ export function createKitLockAdmission(env) {
       fs.close(fd);
     };
     const id = identity(initial);
-    // Close on any failure but keep the primary error; a failed cleanup close is attached.
     const closing = (operation) => {
       try {
         return operation();

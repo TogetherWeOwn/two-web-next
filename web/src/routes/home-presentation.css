@@ -1,4 +1,3 @@
-/* Kit home presentation; shared Hono sheets remain unchanged. */
 :root .base-theme .counts[data-stale="true"],
 :root .base-theme .counts[data-stale="true"] strong {
   color: var(--t2);

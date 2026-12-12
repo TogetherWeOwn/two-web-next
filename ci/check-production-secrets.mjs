@@ -1,17 +1,3 @@
-// Production Worker secrets preflight.
-//
-// Default mode refuses `deploy-production` when a required production Worker
-// secret is absent, before any deploy mutation. Runs:
-//
-//   wrangler secret list --env production --format json
-//
-// and compares the returned NAMES against the required set. Values are never
-// requested, read or printed: success prints the required names, failure names
-// only the missing ones. Wrangler's own stdout/stderr are never echoed, and a
-// non-JSON, empty or otherwise unreadable listing fails closed. A Worker that
-// does not exist yet (never deployed) also fails closed here: the operator
-// provisions the Worker and its secrets (TOG-11957) before the first deploy.
-//
 // Rollback mode (`--rollback-version`, with ROLLBACK_VERSION_ID in the env)
 // refuses `rollback-production` when the recorded target Worker Version lacks
 // a required secret, before `wrangler rollback` moves traffic. Runs:
@@ -144,9 +130,6 @@ export function checkRollbackVersionSecrets(stdout) {
 }
 
 function assertRollbackVersionIdFormat(versionId) {
-  // Same lowercase-UUID shape the deploy gate enforces
-  // (ci/production-deploy-gate.mjs assertRollbackVersionId): reject empty
-  // values and shell metacharacters before the id reaches wrangler.
   if (
     typeof versionId !== "string" ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(versionId)
@@ -166,16 +149,10 @@ function listProductionSecretJson() {
         encoding: "utf8",
         timeout: 60_000,
         maxBuffer: 1024 * 1024,
-        // Capture the child's stdout/stderr instead of inheriting them: the
-        // child's streams are untrusted input and must never reach our own
-        // stdout/stderr. Only the returned stdout is parsed; anything the
-        // child writes to stderr is discarded here.
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
   } catch (error) {
-    // Report only our own message and the exit status. Wrangler's streams are
-    // never echoed: we do not control their contents.
     const status = Number.isSafeInteger(error.status) ? ` (exit ${error.status})` : "";
     throw new Error(
       `Could not verify production Worker secrets: wrangler secret list failed${status}`,
@@ -206,10 +183,6 @@ function listRollbackVersionJson() {
         encoding: "utf8",
         timeout: 60_000,
         maxBuffer: 1024 * 1024,
-        // Capture the child's stdout/stderr instead of inheriting them: the
-        // child's streams are untrusted input and must never reach our own
-        // stdout/stderr. Only the returned stdout is parsed; anything the
-        // child writes to stderr is discarded here.
         stdio: ["ignore", "pipe", "pipe"],
       },
     );

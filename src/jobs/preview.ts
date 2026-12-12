@@ -100,8 +100,6 @@ export async function loadReplayCandidateWithSql(
     }
     const eventKey = eventKeyFromFailedJob(failed);
     let disposition: ReplayDisposition;
-    // Same key contract as the public event routes: ULIDs everywhere, plus the
-    // fixed staging/local demo keys on those bindings only.
     if (eventKey && !eventKeyAllowed(eventKey, appUrl)) {
       disposition = {
         action: "keep",

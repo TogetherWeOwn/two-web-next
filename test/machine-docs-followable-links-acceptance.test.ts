@@ -74,7 +74,6 @@ describe("/join.md invite resolves through the sanitized floor", () => {
     const [md, discord] = await Promise.all([req("/join.md", env), req("/discord", env)]);
     expect(md.status).toBe(200);
     const body = await md.text();
-    // Same floor as the HTML door: /discord already redirects here.
     expect(discord.status).toBe(302);
     expect(discord.headers.get("location")).toBe(FALLBACK_INVITE);
     expect(body).toContain(FALLBACK_INVITE);

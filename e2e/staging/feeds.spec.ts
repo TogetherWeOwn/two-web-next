@@ -38,6 +38,3 @@ test("staging feeds and SEO endpoints answer public GETs", async ({ request }) =
   expect(icsBody).toContain("BEGIN:VCALENDAR");
   expect(icsBody).toContain("END:VCALENDAR");
 });
-
-// Published per-event RSS/ICS coverage lives in event-rsvp.spec.ts while that
-// journey's owned fixture is published. Empty collection feeds are valid here.

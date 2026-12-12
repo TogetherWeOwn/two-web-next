@@ -1,7 +1,3 @@
-// The content-leaf response shaping (src/kit-content-chunk.ts): the served
-// Kit worker must carry zero render-blocking stylesheet links on content
-// leaves and paint <body> with the Hono body class, so the inlined leaf
-// block owns the canvas.
 import { describe, expect, it } from "vitest";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
 

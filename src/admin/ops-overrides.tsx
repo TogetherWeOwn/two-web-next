@@ -13,10 +13,6 @@ type OpsRecord = {
   enforcement: string;
 };
 
-// Producer contract (/ops/config): stored overrides are capped at 4096 characters
-// when written, but the boot baseline forwards environment strings verbatim, bounded
-// only by the platform's 5 KB variable limit. The 256 KiB reader cap bounds the whole
-// record, so only the per-entry limit differs between the two maps.
 const MAX_OVERRIDE_VALUE = 4096;
 const MAX_BASELINE_VALUE = 5120;
 
@@ -68,8 +64,6 @@ async function readRecord(env: Env): Promise<OpsRecord | null> {
       endpoint.hash
     )
       return null;
-    // The configured bot origin is the only credential recipient. Never follow
-    // redirects, derive a destination from the request, or forward its headers.
     const response = await discordFetch(new URL("/ops/config", endpoint).href, {
       method: "GET",
       redirect: "manual",
@@ -78,15 +72,10 @@ async function readRecord(env: Env): Promise<OpsRecord | null> {
     if (response.status !== 200) return null;
     return recordFrom(await response.json());
   } catch {
-    // Never echo an upstream body, transport error, endpoint or credential.
     return null;
   }
 }
 
-// Pre-authentication guess cap, per client and per isolate like the bot's own control
-// bucket (10 tokens, 1/s): a presented credential takes a token before the digest
-// comparison and a match returns it, so only failed guesses drain a client. DB-free by
-// design; bounded to MAX_CLIENTS entries, evicting the least recently seen.
 const ATTEMPT_CAPACITY = 10;
 const ATTEMPT_REFILL_PER_SECOND = 1;
 const MAX_CLIENTS = 1024;
@@ -217,7 +206,6 @@ export function opsOverridesMethodRefused(c: Context<Vars>): Response {
   return c.json({ error: "method_not_allowed" }, 405);
 }
 
-/** Token-only admission, deliberately before every session/admin middleware. */
 export async function opsOverridesHandler(c: Context<Vars>): Promise<Response> {
   c.header("cache-control", "private, no-store");
   c.header("referrer-policy", "no-referrer");

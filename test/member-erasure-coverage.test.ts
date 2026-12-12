@@ -1,17 +1,3 @@
-// Member-erasure coverage (DB-free). Proves the operator command covers every
-// member-keyed table and column: it introspects the migrations
-// (drizzle/*.sql plus the runtime DDL in src/sessions.ts and
-// src/join/service.ts, which carry the same CREATE/ALTER statements) and the
-// Drizzle table definitions (src/db/schema.ts, src/db/admin-schema.ts), then
-// asserts each member-keyed (table, column) is either erased by eraseMember
-// (its table is in ERASURE_TABLES) or retained with evidence (named in
-// docs/member-erasure.md with its own deletion or retention proof). A second
-// test pins the Discord-embedding throttle buckets (rsvp-write, profile-write)
-// to their 5-minute prune proof. Adding a member-keyed column or a new
-// *-write:${...} bucket without covering it fails this suite.
-//
-// Live database round-trips stay in test/member-erasure.test.ts; this file
-// never connects.
 import {
   cpSync,
   mkdtempSync,
@@ -35,10 +21,6 @@ const docsPath = join(root, "docs", "member-erasure.md");
 
 type LocatedColumn = { table: string; column: string; source: string };
 
-/** Column names that identify a member. `users.id` (the Discord snowflake PK)
- * is handled as a special case below; Discord *event* ids (discord_event_id,
- * discord_sync_*) and machine-ingress ids (agent_id, guild_id, grant_id) are
- * deliberately not member keys. */
 const MEMBER_KEYED_COLUMNS = new Set([
   "user_id",
   "discord_id",
@@ -105,9 +87,6 @@ function columnsFromCreateTable(text: string, source: string): LocatedColumn[] {
   return found;
 }
 
-/** (table, column) pairs from literal CREATE/ALTER SQL, whether in a
- * drizzle/*.sql migration or in the runtime DDL strings of src/sessions.ts
- * (web_sessions) and src/join/service.ts (join_attempts, web_throttle_hits). */
 function columnsFromSqlText(text: string, source: string): LocatedColumn[] {
   const found: LocatedColumn[] = [];
   for (const match of text.matchAll(ADD_COLUMN_RE)) {
@@ -132,9 +111,6 @@ const DRIZZLE_TABLE_RE = /pgTable\(\s*"([A-Za-z0-9_]+)"/g;
 const DRIZZLE_COLUMN_RE =
   /\b(text|varchar|boolean|smallint|integer|bigint|bigserial|serial|uuid|timestamp|jsonb)\(\s*"([A-Za-z0-9_]+)"/g;
 
-/** (table, column) pairs from Drizzle pgTable definitions. The owning table is
- * the nearest preceding pgTable("..."): column helpers only occur inside
- * their table's object literal, while index/unique names use other helpers. */
 function columnsFromDrizzleTables(text: string, source: string): LocatedColumn[] {
   const tables: { name: string; index: number }[] = [];
   for (const match of text.matchAll(DRIZZLE_TABLE_RE)) {
@@ -183,9 +159,6 @@ function walkSrc(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Discord-embedding write buckets: every `<prefix>-write:${...}` constructor
- * in src. IP-keyed buckets (`join:<client>`, `<name>:<client ip>`) and machine
- * credential buckets (`shield:<hash>`) never match this shape. */
 function collectWriteBuckets(): Map<string, string[]> {
   const buckets = new Map<string, string[]>();
   const re = /([A-Za-z0-9_.-]+-write):\$\{/g;
@@ -202,8 +175,6 @@ function collectWriteBuckets(): Map<string, string[]> {
   return buckets;
 }
 
-/** The known Discord-embedding write buckets and where each one's 5-minute
- * prune lives. */
 const MEMBER_BUCKETS = [
   { prefix: "rsvp-write", constructedIn: "src/events/rsvp.ts", prunedIn: "src/events/rsvp.ts" },
   {

@@ -20,7 +20,6 @@ const admissionReaders = new WeakMap<LiveSocketEnv, SessionStore["getLive"]>();
 export async function readLiveSocketSession(env: LiveSocketEnv, ref: string) {
   const url = databaseUrl(env);
   if (!url) throw new Error("Live session store unavailable");
-  // Initialize the bundled Worker driver only for a session-bearing request.
   const { default: postgres } = await import("postgres");
   const sql = postgres(url, databaseOptions);
   const store = createPostgresSessionStore(withPerRequestStatementBound(sql as unknown as Sql));
@@ -74,7 +73,6 @@ export async function handleLiveRequest(
   );
   if (session.kind === "refused") return refuse(session.status);
 
-  // Hop over the binding only. No client headers, identity, or cookie reach the hub.
   const headers = new Headers({ Upgrade: "websocket" });
   if (session.kind === "session") {
     headers.set(SESSION_REF, session.ref);

@@ -1,13 +1,5 @@
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:key
-// Event JSON negotiation: pins the unauthenticated Accept branches of
-// `jsonSession` (src/events/routes-shared.ts) through the mounted app. An
-// explicit `text/html` range with no JSON range 302-redirects a cookieless
-// visitor to login; everything else — including a mixed `text/html,
-// application/json` Accept and a q=0-excluded `text/html` — 401s JSON.
-// Hermetic and DB-free: the negotiation answers before any event or session
-// read, so no DATABASE_URL, no Discord, no database. A swapped-branch
-// negative control (expect 302 on the mixed Accept) must fail here.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
@@ -37,7 +29,6 @@ async function get(path: string, accept: string): Promise<Response> {
     }),
   );
   const bindings = env();
-  // Default fetchApp dispatches the mounted Hono app, not a built Kit Worker.
   return fetchApp(new Request(new URL(path, bindings.APP_URL), { headers: { accept } }), bindings, {
     waitUntil: vi.fn(),
     passThroughOnException: vi.fn(),

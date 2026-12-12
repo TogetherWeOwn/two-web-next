@@ -1,7 +1,5 @@
 import { defineConfig } from "@playwright/test";
 
-// Self-contained renderer fixtures, not the CI-only built-Worker journeys.
-// Every request is intercepted; no server, database or OAuth service is started.
 export default defineConfig({
   testDir: ".",
   testMatch: "calendar-auth-destinations.spec.ts",

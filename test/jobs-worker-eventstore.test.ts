@@ -7,16 +7,6 @@ import { handleQueue, handleScheduled } from "../src/jobs/worker";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
-// TOG-12444: worker wiring proof for the pg EventStore (TOG-11660).
-//
-// src/jobs/worker.ts used to wire all five EventStore methods to notWired
-// stubs, so a deployed reconcile closed nothing. Orchestration is proved
-// against fakes (test/jobs.test.ts, test/jobs-reconcile-counting.test.ts) and
-// the adapter in isolation (test/event-store-pg.test.ts); these suites drive
-// the real entry points — handleScheduled and handleQueue — against real
-// Postgres on a disposable agent-testdb/CI schema. The bot client is the live
-// signed client (#366): with no BOT_* configured a mirrored event ends as a
-// terminal, alerting failure — settled failed, acked, never retried.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };

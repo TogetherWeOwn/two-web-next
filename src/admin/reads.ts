@@ -52,10 +52,6 @@ export async function listRoster(
       ? counted.leftJoin(users, eq(users.id, rsvps.userId)).where(conds)
       : counted.where(conds);
   });
-  // Rank the whole event before any member/facet/page predicate so positions
-  // stay global: searching, filtering, or paging never renumbers the queue.
-  // The FIFO key matches the promotion path (created_at, coalesced legacy
-  // key, native id), keeping sub-millisecond ties exact in Postgres.
   const filters: SQL[] = [];
   if (query.status) filters.push(sql`line.status = ${query.status}`);
   if (query.q) filters.push(sql`users.username ilike ${`%${escapeLikeTerm(query.q)}%`}`);
@@ -139,8 +135,6 @@ function windowStart(now: Date = new Date()): Date {
   return new Date(now.getTime() - JOIN_RETENTION_DAYS * 86_400_000);
 }
 
-/** JoinFunnelStats: per-outcome counts over the retention window. Outcomes only, no member data.
- * `Pick<Db, "select">` so the dashboard wrapper can run it inside a bounded transaction. */
 export async function joinFunnelStats(
   db: Pick<Db, "select">,
   now?: Date,
@@ -181,10 +175,6 @@ export async function listActivityLog(
     causer: opts.causer,
     page: String(opts.page ?? 1),
   });
-  // One transaction behind the shared transaction-local lock/statement
-  // bound, so a stalled table cancels server-side and the caller refuses
-  // only after the transaction settles. Causers are declared from the
-  // retrieved rows after the transaction commits, never from a refusal.
   const rows = await db.transaction(async (tx) => {
     await nonSensitiveRead("timeouts", () => boundInventoryRead(tx));
     const conds: SQL[] = [];

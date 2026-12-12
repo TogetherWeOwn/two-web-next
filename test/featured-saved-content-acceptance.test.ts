@@ -1,7 +1,3 @@
-// Saved-content contract, intentionally RED on the visibility-gated baseline.
-// Run: npx vitest run test/featured-saved-content-acceptance.test.ts
-// Requirements SC01-SC11: windows; SC12: draft isolation; SC13: admission;
-// SC14: card semantics; SC15: no effects; CONTROL: preserved valid behavior.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeaturedFormPage } from "../src/admin/pages/featured-form";
 import { currentlyVisible } from "../src/featured-status";

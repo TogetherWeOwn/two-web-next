@@ -1,21 +1,5 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
-// Unknown-event withdraw must spend zero throttle budget.
-//
-// A withdraw against an event key that resolves to no event changes
-// nothing, so it must cost nothing: repeated unknown-key DELETEs answer
-// the honest 404 not_found (route) and withdrawRsvp calls return
-// not-deleted (service), both leave the member's shared PUT/DELETE
-// budget counter untouched, and never 429 / limit a following valid PUT.
-// The empty-string key the route falls back to for a forged or malformed
-// key is bound by the same rule.
-//
-// Live against the disposable Postgres fixture (skipped without
-// DATABASE_URL, like test/rsvp.test.ts). Never point this at anything
-// but a test container. The valid-event controls at the end pin the
-// other half of the contract: a real withdraw still charges, the
-// budget still caps real writes, and an unknown-key PUT (already
-// refusal-free) still spends nothing.
 import { serializeSigned } from "hono/utils/cookie";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

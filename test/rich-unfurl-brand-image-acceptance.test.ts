@@ -4,24 +4,6 @@
 // route-inventory: GET /rules
 // route-inventory: GET /privacy
 // route-inventory: GET /join
-//
-// Rich unfurl acceptance: every public leaf (event detail, the four content
-// leaves, join) emits og:image + og:image:alt on BOTH renderers. Kit home and
-// both profile route renders also pin the exact brand asset and alt text via
-// an absolute URL on the canonical host. The referenced file must live under
-// public/ with image bytes and an image MIME
-// mapping, and no Hono route may shadow its path (the platform serves
-// public/ before the Worker runs, so file-on-disk plus no-shadow is the
-// served proof). Event share copy stays pinned identical Hono vs Kit,
-// gone/draft states keep emitting zero share tags, and anonymous vs member
-// heads stay byte-identical with no member data.
-//
-// Shape: the og:image presence assertions are the RED half (they fail on
-// unmodified main, where no shell emits og:image); the parity, absence and
-// anonymity assertions are green pins proving the build changes nothing else.
-// Local fixtures only: pg-proxy DB, memory sessions, SSR-compiled Kit pages,
-// real public/ bytes. A throwing global fetch proves nothing reaches the
-// network.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -109,8 +91,6 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB
-// connection. One event row; the roster/count aggregates answer empty.
 function eventHarness(over: Partial<EventRow> = {}, appUrl = APP_URL) {
   const row = eventRow(over);
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
@@ -175,8 +155,6 @@ function titleOf(html: string): string {
   return titles[0]!;
 }
 
-// Attribute-order tolerant: Hono JSX and Svelte SSR serialize void elements
-// differently, so match the tag by its property/name, then read content=.
 function metaContents(html: string, attr: "property" | "name", key: string): string[] {
   const tags = html.match(new RegExp(`<meta\\s+[^>]*?${attr}="${key}"[^>]*?>`, "g")) ?? [];
   return tags.map((tag) => {
@@ -286,12 +264,6 @@ function expectNoShareTags(html: string, where: string) {
   expect(html, `${where}: no og:image`).not.toContain("og:image");
 }
 
-// The served proof for the one brand asset: absolute https URL on the
-// canonical host, clean path (no query/fragment/double slash, so every
-// crawler unfurls the same bytes), an approved brand file that exists under
-// public/ with matching image magic, an image MIME mapping, no Hono route
-// shadowing the path, and byte-identical passthrough through the Worker
-// ASSETS branch.
 async function expectBrandAssetServed(imageUrl: string, canonical: string) {
   const image = new URL(imageUrl);
   const canon = new URL(canonical);
@@ -315,8 +287,6 @@ async function expectBrandAssetServed(imageUrl: string, canonical: string) {
         ? "image/svg+xml"
         : null;
   expect(mime, `${image.pathname} has image magic bytes`).not.toBeNull();
-  // No Hono route claims the path: without an ASSETS binding the Worker
-  // answers its branded 404, so in production the platform static file wins.
   const shadowed = await app.request(image.pathname, {}, leafEnv);
   expect(shadowed.status, `${image.pathname} is static-served, not routed`).toBe(404);
   const env = {
@@ -347,12 +317,6 @@ function isPng(bytes: Buffer): boolean {
     bytes[7] === 0x0a
   );
 }
-
-// ---------------------------------------------------------------------------
-// Kit harness: the real Svelte pages, SSR-compiled with the web workspace's
-// own svelte/compiler and bundled by esbuild (same shape as the per-route
-// parity suites, one bundle for all six leaves plus the gone/403 surfaces).
-// ---------------------------------------------------------------------------
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -453,8 +417,6 @@ export function renderForbidden(code, inviteUrl) {
   }
 }
 
-// One bundle build per file: every Kit suite shares this lazy build, so the
-// eleven Svelte entry components compile once no matter how many describes use them.
 let sharedKitBuild: Promise<KitBundle> | null = null;
 function sharedKitBundle(): Promise<KitBundle> {
   sharedKitBuild ??= buildKitUnfurlBundle();
@@ -610,10 +572,6 @@ afterEach(() => {
   expect(fetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
-
-// ---------------------------------------------------------------------------
-// Hono: every public leaf emits the brand unfurl image
-// ---------------------------------------------------------------------------
 
 describe("Hono leaves emit the brand unfurl image", () => {
   const EVENT_CANONICAL = canonicalUrl(APP_URL, EVENT_PATH);

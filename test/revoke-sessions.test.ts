@@ -3,9 +3,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
 import { createPostgresSessionStore, type Sql } from "../src/sessions";
 import { countActiveMemberSessions, revokeMemberSessions } from "../src/session-revocation";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: keep the directive adjacent to TS7016 (wrapping detaches it)
-import { createRevokeClient, isProductionDatabaseUrl, parseRevokeArgs, validateRevokeEnvironment } from "../bin/revoke-sessions.mjs";
+import {
+  createRevokeClient,
+  isProductionDatabaseUrl,
+  parseRevokeArgs,
+  validateRevokeEnvironment,
+} from "../bin/revoke-sessions.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const script = fileURLToPath(new URL("../bin/revoke-sessions.mjs", import.meta.url).href);

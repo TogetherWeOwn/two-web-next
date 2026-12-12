@@ -1,20 +1,3 @@
-// Joinable analytics log lines (Z2 acceptance, failing-first).
-//
-// Contract: the `event_search` console.info line is a structured object —
-// `{ event, query, results }` plus a validated `request_id` when the caller
-// has one (no `JSON.stringify`) — and both analytics write-degradation warns
-// carry the same optional validated `request_id`, so every line joins to
-// `http.request`. Validation follows the join-attempt precedent
-// (`safeRequestId`): a valid correlation id is echoed verbatim, anything else
-// is omitted — never logged raw. No user id, session, IP, or raw query/PII
-// travels on any of these lines.
-//
-// Owned by the Test Author card; the Z2 Builder must not edit this file.
-// RED at handoff: `event_search` is still a pre-stringified blob without
-// `request_id`, and both warns carry `{ exception }` only. The Builder's
-// handoff comment states the exact new signatures these tests call through
-// widened types below (the casts keep `npm run typecheck` green while the
-// runtime assertions fail for the right reason).
 import { readFileSync, readdirSync } from "node:fs";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";

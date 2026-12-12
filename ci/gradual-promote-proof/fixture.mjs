@@ -1,22 +1,3 @@
-// Synthetic no-data Worker fixture for the gradual-promotion proof harness.
-//
-// This file is the entire Worker. It has no imports and reads only three
-// bindings supplied by the generated proof config: CF_VERSION_METADATA
-// (version attribution), PROOF_MODE ("ok" or "fail-up") and PROOF_LABEL.
-// There is deliberately no database, queue, service, asset or secret
-// binding: proof-lib.mjs refuses to generate a config that adds one.
-//
-// The route table satisfies the real deploy smoke checker (bin/smoke.mjs,
-// 24 GETs) so the pinned gradual-promote action runs its genuine gates
-// against this fixture instead of the live site. The fail-up mode makes
-// /up answer 503 with a down envelope, which is a real health failure the
-// checker rejects on status and body shape.
-//
-// Every response carries x-proof-version-id / x-proof-version-tag /
-// x-proof-label / x-proof-mode from the version-metadata binding and the
-// per-version vars, so a probe can prove which uploaded version served it
-// rather than inferring attribution from a bare HTTP 200.
-
 const HTML_PAGES = {
   "/": "<h1>The lobby is open.</h1><p>Synthetic gradual-promotion proof fixture.</p>",
   "/about": "<h1>About Together We Own</h1><p>Synthetic proof fixture page.</p>",

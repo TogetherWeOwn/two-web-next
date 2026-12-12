@@ -92,7 +92,6 @@ function entrypointOwners(id, importers, unitsByTarget) {
   const units = new Set();
   const unownedImporters = new Set();
   const pending = new Set([id]);
-  // Visiting each module once also handles cycles between shared helpers.
   for (const current of pending) {
     const source = kitSource(current);
     const target = source.replace(/\/\+page\.server\.ts$/, "/+page.svelte");
@@ -213,8 +212,6 @@ export function inspectSsrBundle(bundle, getModuleInfo, rows) {
       const sources = new Set();
       let unowned = false;
       for (const id of findings.get(dependency)) {
-        // An external import belongs to this output chunk. Use only its own
-        // emitted modules as evidence for the direct import edge.
         const origins = emitted.has(id)
           ? [id]
           : [...(importers.get(id) ?? [])].filter((parent) => emitted.has(parent));
@@ -307,7 +304,6 @@ function groupUnownedRoutes(unowned, rows) {
   );
 }
 
-// Read the exact build's SSR graph and Kit's analyzed route methods.
 export function kitRetirementBuild(adapter, mode, load = loadInventory) {
   if (mode === undefined) return;
   assert.ok(mode === "report" || mode === "strict", "invalid KIT_RETIREMENT_GUARD mode");

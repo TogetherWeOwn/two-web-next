@@ -1,8 +1,3 @@
-// Builder-owned hardening around the Host/Join Markdown lines: the cases the
-// Test Author acceptance file does not pin. Past-event Join parity with the
-// HTML detail, and hostile bytes inside the stored join URL staying inert.
-// Offline: pure builders plus a server-rendered HTML diff, no DATABASE_URL.
-// Run: npx vitest run test/ai-friendly-md-host-join-hardening.test.ts
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";

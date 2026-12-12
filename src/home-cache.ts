@@ -1,30 +1,3 @@
-// Homepage guest-invariant short-TTL cache (isolate-local). Counts, upcoming
-// events and the published featured base are identical for guests and members,
-// so one shared entry serves every viewer; the response stays
-// `private, no-store` because it also embeds the per-viewer session and the
-// one-shot join flash, which are never cached here. The featured window
-// ([startsAt, endsAt)) is evaluated per request against the cached base, so
-// boundary instants stay exact.
-// Outage fallbacks are preserved: a cache miss or a cache failure falls
-// through to the direct read, and an unavailable upcoming read is never
-// stored (a stored outage would hide recovery behind the TTL). A
-// Discord-degraded upcoming read is never stored either: with canonical rows
-// present but Discord failed or timed out, storing the degraded list would
-// hide Discord recovery for the full TTL on top of the snapshot store's own
-// failure hold. Committed featured and event mutations retire every entry
-// (retireHomeGuestCache), so the next homepage fetch re-reads instead of
-// serving retired rows.
-//
-// Entries are isolate-local, like `src/events/anon-cache.ts` and `src/counts.ts`:
-// the mutating isolate retires immediately, every other isolate converges on
-// expiry (at most HOME_GUEST_CACHE_TTL_MS from the last write). Hits never
-// extend the entry's expiry. A read already in flight when a retire lands
-// never settles its pre-retire bytes: each read captures the retire
-// generation before its DB lookup and stores only when the generation is
-// unchanged. The Worker Cache API would share entries across isolates, but a
-// shared retire is not provable here (retire-by-enumeration needs `keys()`,
-// and a retire from an isolate that never stored a key would leave the shared
-// entry in place to re-seed memory), so there is no edge layer — memory only.
 import { databaseUrl } from "./db/connection";
 import type { Db } from "./db/index";
 import type { Env } from "./env";
@@ -41,23 +14,14 @@ import { safeRequestId } from "./request-log";
 
 export const HOME_GUEST_CACHE_TTL_MS = 60_000;
 
-type WaitUntilCtx = { waitUntil?: (promise: Promise<unknown>) => void };
-
 type UpcomingEntry = { value: HomeUpcomingMerged; expiresAt: number; gen: number };
 type FeaturedEntry = { value: PublishedFeatured[]; expiresAt: number; gen: number };
 
-// Cross-request sharing in staging is keyed by the web-DB URL (one Hyperdrive
-// binding, stable per environment). Test/dev fixtures inject ADMIN_DB instead:
-// each injected object gets its own entry so hermetic fixtures never share.
 const upcomingByUrl = new Map<string, UpcomingEntry>();
 const featuredByUrl = new Map<string, FeaturedEntry>();
 const upcomingByDb = new WeakMap<object, UpcomingEntry>();
 const featuredByDb = new WeakMap<object, FeaturedEntry>();
 
-// A committed featured or event mutation retires every entry at once: the
-// WeakMaps cannot be cleared key by key, and one fixture object is routinely
-// shared across cases (beforeAll + beforeEach), so entries carry the
-// generation they were stored under and older generations always miss.
 let generation = 0;
 
 type EnvWithAdminDb = Env & { ADMIN_DB?: Db };
@@ -105,10 +69,6 @@ function storeUpcomingMemory(
   value: HomeUpcomingMerged,
   genAtStart?: number,
 ): void {
-  // A degraded or unavailable read is never stored: a stored outage or a
-  // stored Discord failure would hide recovery behind the TTL (the browser
-  // suite caught a created slot invisible to the guest under load, and a slow
-  // Discord read would hide Discord events the same way).
   if (value.unavailable || value.discordFailed) return;
   if (genAtStart !== undefined && genAtStart !== generation) return;
   const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
@@ -133,8 +93,6 @@ function storeFeaturedMemory(
   genAtStart?: number,
 ): void {
   if (value.length === 0) return;
-  // Same in-flight retire guard as the upcoming store: a value read before
-  // the write committed must never overwrite the retire.
   if (genAtStart !== undefined && genAtStart !== generation) return;
   const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
   if (injected) featuredByDb.set(injected, entry);
@@ -151,10 +109,8 @@ export async function cachedHomeUpcoming(
   openDb: () => Promise<Db | null>,
   getDiscordSource: () => DiscordEventsSource,
   now = new Date(),
-  ctx?: WaitUntilCtx,
   requestId?: string,
 ): Promise<HomeUpcomingMerged> {
-  void ctx;
   const injected = injectedDb(env);
   const key = urlKey(env);
   try {
@@ -178,10 +134,8 @@ export async function cachedFeatured(
   env: Env,
   openDb: () => Promise<Db | null>,
   now = new Date(),
-  ctx?: WaitUntilCtx,
   requestId?: string,
 ): Promise<VisibleFeatured[]> {
-  void ctx;
   const visibleAt = (rows: PublishedFeatured[]): VisibleFeatured[] =>
     rows
       .filter((row) =>

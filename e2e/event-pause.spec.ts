@@ -1,23 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { expect, localOrigin, qaLogin, test } from "./fixtures";
 
-// Local pin for the event-pause journey, mirroring e2e/event-waitlist.spec.ts
-// without its waitlist seam. Moderator publishes a fixture event, then pauses
-// RSVPs through the admin detail form; a member RSVP attempt is refused with
-// the paused-closed reason (403 `event_not_open`, `why: "paused"`) and no seat
-// changes occur. Reopening restores RSVP, and both transitions persist across
-// reload. Runs in the existing CI browser job with no workflow change:
-// playwright.config.ts already matches every local spec. Fixture cleanup
-// cancels through the request API (no cleanup page); a local-origin-only
-// global teardown sweep is the backstop for leftovers.
-//
-// The refused attempt goes through the request API on purpose: while paused,
-// the detail page renders only the paused notice for a member with no answer
-// (src/events/rsvp-button.tsx renders no going control when `rsvpOpen` is
-// false), so there is no browser control to click. The `why: "paused"`
-// assertion below is the mutation pin: dropping the paused reason from the
-// refused body turns this spec red.
-
 async function cancelFixtureViaApi(request: APIRequestContext, eventKey: string): Promise<number> {
   const response = await request.post(`/admin/events/${eventKey}/cancel`, {
     headers: { Origin: localOrigin },
@@ -83,23 +66,12 @@ async function publishDraft(admin: Page): Promise<void> {
   ).toBeVisible();
 }
 
-// Pause journey on a capacity-10 fixture: the moderator pauses through the
-// admin form (303 back to the detail page, which then offers Reopen), the
-// member sees the paused notice with no going control, a request-API RSVP
-// attempt is refused with the paused-closed reason and the seat count is
-// unchanged, then the moderator reopens and the member RSVPs going through
-// the browser control. Pause semantics live in src/events/rsvp.ts (paused
-// events take no new answers: `closedWhy` returns "paused" when `rsvpOpen`
-// is false) and src/events/waitlist.ts (promotion freezes while paused).
 test("paused event refuses RSVPs with the paused reason, then reopens", async ({
   page,
   context,
   browser,
 }) => {
   test.slow();
-  // The member drives the browser journey on the default context (so the
-  // network-isolation fixture covers it); the moderator works from a second
-  // context because the two identities hold different sessions.
   await qaLogin(context, "qa-member");
   const moderator = await browser.newContext({
     baseURL: localOrigin,
@@ -154,8 +126,6 @@ test("paused event refuses RSVPs with the paused reason, then reopens", async ({
     await expect(page.getByTestId("rsvp-paused")).toHaveCount(0);
     await expect(page.getByTestId("rsvp-going")).toBeVisible();
 
-    // Resume restores RSVP through the browser control. 201 proves the refused
-    // attempt above wrote no row: the first answer after reopening creates it.
     const going = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/events/${eventKey}/rsvp`) &&

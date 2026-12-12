@@ -1,9 +1,3 @@
-// Server-side widget.json presence (invite + voice/stage + online count).
-// The public page renders aggregates only: member names never leave the
-// server on this logged-out, indexed page (privacy policy v2). No token in
-// the client bundle; the response never waits on Discord (cache read +
-// waitUntil re-probe, like the existing health verdict); widget-disabled
-// falls back to the static invite. Presence responses are not cacheable.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -158,7 +152,6 @@ describe("/join widget.json presence (server-side cache only)", () => {
     const h = harness(async () => Response.json(widgetPayload()));
     const first = await h.join();
     expect(first.status).toBe(200);
-    // Cold isolate: no presence yet, facade still stands (never waits on Discord).
     expect(first.html).not.toContain('data-testid="join-widget-presence"');
     await Promise.all(first.pending);
 

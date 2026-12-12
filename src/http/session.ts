@@ -20,9 +20,6 @@ import { readSignedCookie } from "./signed-cookie";
 
 type EnvWithStore = Env & { SESSION_STORE?: SessionStore };
 
-// Shared with the Kit hook: the same DB selection Hono uses, so
-// Kit reads the sessions Hono writes. Same lifecycle too — a short-lived
-// per-request client, Hyperdrive pooling underneath, idle_timeout reaping.
 export async function storeForEnv(env: Env): Promise<SessionStore> {
   const injected = (env as EnvWithStore).SESSION_STORE;
   if (injected) return injected;
@@ -31,43 +28,11 @@ export async function storeForEnv(env: Env): Promise<SessionStore> {
   // Short-lived per-request client; Hyperdrive pools underneath in the Worker.
   // Keep it alive while the store uses it; idle_timeout closes idle sockets.
   const sql = postgres(url, databaseOptions) as unknown as Sql;
-  // Per-request statement bound (SET LOCAL in a short transaction per
-  // statement): a stuck session lookup cancels into the existing outage
-  // handling instead of wedging the request. Journeys share the adapter, so
-  // the OAuth consume path is bounded the same way.
   return createPostgresSessionStore(withPerRequestStatementBound(sql));
 }
 
-/** Fresh-login mutual exclusion, per user: overlapping callbacks for the same
- * user run their insert+sweep one at a time, so insert A, insert B, sweep A,
- * sweep B cannot revoke both fresh tokens. Keys are user ids only — never a
- * global lock, so different users stay concurrent. Process-wide (not
- * per-store) so per-request store instances still serialize the same user;
- * entries are removed when their tail has no waiter. Holds no session data and
- * no live database connection while waiting (per-request clients connect
- * lazily on first query, inside the lock body — a queued waiter adds no
- * socket beyond the client its own request already owns). Single call site
- * (`issueSession` below); not reentrant — never wrap it in itself.
- *
- * Cross-isolate note: this chain serializes only within one isolate. Two
- * callbacks for the same user on different isolates still overlap; that case
- * stays fail-closed (re-login, no leak) until a store-coordinated follow-up
- * lands behind the same per-user scope. */
 const freshLoginChains = new Map<string, Promise<void>>();
 
-/** Bound on waiting for the previous same-user issuance (see
- * withFreshLoginUserLock): a holder that never settles its tail — a store
- * query stalled on transport (the per-request statement timeout cancels
- * server-side execution, not a dead socket) or a disconnect-cancelled
- * callback — would otherwise hang that user's future logins on the isolate
- * indefinitely. Normal insert+sweep work is millisecond-scale and the
- * barrier-test hold is 1.5 s, so 10 s (matching the DB connect timeout) only
- * fires on a genuinely stuck holder; the bound must stay above the worst
- * legitimate hold or waiters time out into the very overlap the lock exists
- * to prevent. A timeout overlap stays fail-closed (re-login, no leak), never
- * wedged — trading a both-dead window after a >10 s stall for eliminating
- * the indefinite hang. Exported for tests; production callers use the
- * default. */
 export const FRESH_LOGIN_LOCK_WAIT_MS = 10_000;
 
 export async function withFreshLoginUserLock<T>(
@@ -121,15 +86,6 @@ export async function issueSession(
   };
   const prior = await readPriorToken();
   const priorHash = isValidSessionToken(prior) ? await hashToken(prior) : null;
-  // Serialize the insert+sweep per user (see withFreshLoginUserLock): the
-  // second overlapping issuance waits for the first to finish, so the final
-  // state equals a serialized order — newest live, previous revoked. The wait
-  // is bounded: a holder stuck past FRESH_LOGIN_LOCK_WAIT_MS (for example a
-  // disconnect-cancelled callback that never settles its tail) no longer wedges
-  // later logins; the overlap stays fail-closed. A sweep failure still
-  // completes sign-in (fail-open wins over strict newest-wins: both stay live
-  // rather than failing the login). A degenerate empty user id runs unlocked;
-  // Discord ids are never empty.
   const runLocked =
     typeof row.userId === "string" && row.userId
       ? (fn: () => Promise<void>) => withFreshLoginUserLock(row.userId, fn)
@@ -140,8 +96,6 @@ export async function issueSession(
     } else {
       await store.create(replacement);
     }
-    // The fresh row already exists: a sweep failure warns and sign-in still
-    // succeeds (fail-open on the sweep, never a logout-on-login).
     try {
       await store.revokeUserSessions(row.userId, tokenHash);
     } catch (err) {
@@ -176,16 +130,11 @@ export async function readSession(
   mode: SessionReadMode,
 ): Promise<SessionRead | null> {
   if (!isValidSessionToken(token)) return null;
-  // Anonymous public pages must not depend on session storage or its startup DDL.
   const store = await storeFor();
   const tokenHash = await hashToken(token);
   const storedRow = await store.get(tokenHash);
   if (!storedRow) return null;
-  // A dedicated write principal must match before any Discord role lookup.
   if (typeof mode === "object" && storedRow.userId !== mode.currentMemberId) return null;
-  // Mid-session role recheck: bits older than the cadence re-derive from
-  // Discord before they authorize (src/session-role-refresh.ts). A row that
-  // stopped being live during the refresh reads as no session.
   const requireFreshRoles = typeof mode === "object" && mode.requireFreshRoles;
   const row = requireFreshRoles
     ? storedRow
@@ -204,12 +153,6 @@ export async function readSession(
   // the browser's current token: an aborted response cannot deliver a replacement.
   if (!mode) return { store, row, renewal: null };
 
-  // Rotate atomically, keeping the immediate predecessor valid for 10s (bounded
-  // by its own expiry) while the successor stays live. Rotation errors are
-  // outages, not guest reads: preserve classified database errors and normalize
-  // the rest to plain Error for the caller's existing outage boundary.
-  // The lineage key never changes across rotation, so the key get() read on
-  // this row is the one a successful rotate keeps; a failed rotate ignores it.
   const facts = sessionReadFacts(storedRow, tokenHash);
   const statusKey = facts ? facts.statusHash : await store.statusHash(tokenHash);
   const replacement = newSessionToken();
@@ -225,8 +168,6 @@ export async function readSession(
     throw new Error("Session rotation unavailable");
   }
   if (!rotated) {
-    // Re-read once for predecessor grace or a lost rotation race. Authenticated
-    // grace reads do not renew cookies; revoked or expired sessions stay guest.
     const graceRow = await store.get(await hashToken(token));
     return graceRow ? { store, row: graceRow, renewal: null } : null;
   }

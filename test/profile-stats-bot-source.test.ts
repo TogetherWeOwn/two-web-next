@@ -126,8 +126,6 @@ describe("profile stats bot source", () => {
   });
 });
 
-// Exercise the real budget/read helpers: each catch must receive the Hono ID,
-// not just the outer wrapper (inner read failures settle without rethrowing).
 describe.each([
   { label: "valid ID", requestId: REQUEST_ID, fields: { request_id: REQUEST_ID } },
   { label: "malformed ID", requestId: "not-a-request-id!!", fields: {} },

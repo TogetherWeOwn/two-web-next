@@ -1,4 +1,3 @@
-// Review uses only the persisted detail projection, never retained editor input.
 import { instantIso } from "../events/date-format";
 
 export type SavedEventReviewRow = {

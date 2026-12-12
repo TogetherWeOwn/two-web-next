@@ -41,8 +41,6 @@ test("homepage join CTA completes stubbed Discord OAuth and opens the member pro
     );
     const state = url.searchParams.get("state");
     expect(state).toBeTruthy();
-    // Keep the production state cookies, but replace the authorize hop with
-    // the stub's local callback. No Discord authorize request is sent.
     await route.fulfill({
       response,
       headers: {

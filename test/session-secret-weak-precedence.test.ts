@@ -1,13 +1,4 @@
 // route-inventory: GET /up
-// Precedence pin for the SESSION_SECRET strength gate.
-//
-// A weak SESSION_SECRET takes precedence over a missing Discord secret:
-// weak plus missing must still refuse with `config: "weak"`, never
-// `config: "missing"`, and neither the response body nor the server-side
-// log may carry the planted value. Fixing the weak secret can then surface
-// `config: "missing"` for the still-absent secret (see docs/runbook.md).
-//
-// All fixtures are synthetic and patterned; no real secret is read.
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { configReadiness } from "../src/up";

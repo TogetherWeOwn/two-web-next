@@ -10,14 +10,8 @@ import { steamLinkingOrigin, steamNotices } from "../../../../src/steam/routes";
 import { steamStore } from "../../../../src/steam/store";
 import { ownerGamesFor } from "../../../../src/games/owner-games";
 
-// Server-rendered only: the Hono page ships no Svelte hydration bundle (its
-// interactivity is the existing /islands/*.js), so the Kit page carries none
-// that the CSP (script-src 'self') would block.
 export const csr = false;
 
-// Same reads and cache policy as the Hono GET /profile handler
-// (src/profiles/routes-reads.tsx): the viewer's own record, member-gated,
-// audited by the hook's member-read boundary before any bytes leave.
 export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders }) => {
   const { storeFor, statsFor, sessionSecret, overlapSelfStats } = kitProfileDeps(env);
   const outcome = await resolveKitProfile(

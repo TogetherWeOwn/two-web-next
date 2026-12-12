@@ -1,9 +1,3 @@
-// Builder-owned direct contract for src/privacy-history.ts. The RED acceptance
-// suite (test/privacy-published-history.acceptance.test.ts, author-owned)
-// exercises the same authority through the SSR fixture bundle, which V8
-// coverage cannot attribute back to this module — so this file pins the
-// module-level behavior directly: exact eligible set, stable ids, ordering,
-// href construction, local checker outcomes and offline source integrity.
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

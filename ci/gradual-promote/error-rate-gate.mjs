@@ -1,25 +1,3 @@
-// Live error-rate gate for one gradual-promotion stage.
-//
-// Ships inside the shared composite action next to gradual-promote.mjs,
-// which holds the pure query/parse/evaluate helpers. This file owns the
-// network: immediately after smoke it asks the Cloudflare GraphQL Analytics API for
-// the promoted version's invocation errors and requests over the window
-// since the stage's smoke gate finished (ERROR_RATE_WINDOW_START,
-// capped by the configured lookback; `workersInvocationsAdaptive`,
-// filtered by scriptVersion), so the smoke probes themselves never
-// count, and exits non-zero when the rate is over threshold, so the
-// action's existing failure-driven rollback steps restore the
-// pre-promote version. Query or parse failures also exit non-zero
-// (fail closed) after the configured attempts. An insufficient sample retries
-// while analytics aggregates catch up, then passes with a warning: the
-// per-stage smoke gate has already probed the new version directly, and
-// a quiet window must not strand a promotion forever.
-//
-// The API token comes from the environment only (CLOUDFLARE_API_TOKEN)
-// and is never printed; responses are parsed by the fail-closed helper
-// and never echoed. ERROR_RATE_FIXTURE points at a saved GraphQL
-// envelope instead of the network: the staging rehearsal uses it to
-// prove a simulated elevated rate halts through this exact code path.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -63,11 +41,6 @@ export async function runErrorRateGate(config, deps = {}) {
   const fetchJson =
     deps.fetchJson ?? ((body, timeoutMs) => defaultFetchJson(body, config.apiToken, timeoutMs));
   const log = deps.log ?? ((line) => console.log(line));
-  // Adapted from two-web-next PR #2093 at f8c9803cb2c1. The former initial
-  // delay is an allowance for multi-attempt gates. A single attempt retains
-  // its original observation time because it cannot retry an early low sample.
-  // Keep the original scheduled + API budget and attempt cap; an immediate
-  // query does not buy an extra call, retry or a renewed deadline.
   const monotonicNow = deps.monotonicNow ?? (() => performance.now());
   const startedMs = monotonicNow();
   const deadlineMs =
@@ -143,17 +116,12 @@ export async function runErrorRateGate(config, deps = {}) {
         threshold: config.threshold,
         minRequests: config.minRequests,
       });
-      // A completed call can prove a candidate-bound breach even at expiry.
-      // Retain that rollback evidence, but never admit a late success or give
-      // a late low sample the procedural exception. No further call is allowed.
       if (verdict !== "fail" && monotonicNow() >= deadlineMs) return expired(attempt);
       last = { ...sums, rate, verdict };
       log(formatLine({ ...last, attempt, attempts: config.attempts }));
       if (verdict === "fail") return { code: 1, attempts: attempt, ...last };
       if (verdict === "pass") return { code: 0, attempts: attempt, ...last };
     } catch (error) {
-      // Fail closed after retries. The message is the helper's own
-      // (payload-free) or a bare HTTP status; never the raw response.
       last = { requests: 0, errors: 0, rate: 0, verdict: "error" };
       log(
         `error-rate verdict=error attempt=${attempt}/${config.attempts} ` +
@@ -163,8 +131,6 @@ export async function runErrorRateGate(config, deps = {}) {
     if (attempt < config.attempts) {
       const remainingMs = deadlineMs - monotonicNow();
       if (remainingMs <= 0) return expired(attempt, last.verdict);
-      // Defer the removed initial allowance to the first retry, so early low
-      // samples do not shorten the original final observation opportunity.
       const retrySeconds = config.retrySeconds + (attempt === 1 ? config.soakSeconds : 0);
       if (retrySeconds > 0) await sleep(Math.min(retrySeconds, remainingMs / 1000));
     }

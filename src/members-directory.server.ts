@@ -17,8 +17,6 @@ export type DirectoryCandidate = {
 
 export type DirectoryRow = Pick<DirectoryCandidate, "name"> & { profileHref: string };
 
-// An authorized adapter must apply membership and visibility before its
-// storage-side limit and enforce a storage-side deadline as well as abort.
 export type DirectorySource = (options: {
   viewerId: string;
   limit: number;

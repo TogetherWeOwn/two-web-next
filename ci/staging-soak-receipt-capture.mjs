@@ -59,8 +59,6 @@ export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now }
   return { sha, deploy, e2e, upload, workerVersion: versionInStep(log, upload) };
 }
 
-// The Worker upload step of the named deploy attempt. Run start includes time
-// queued on the staging lock, so only the step bounds the upload.
 async function uploadStep(repository, deploy, token, fetchImpl) {
   const response = await fetchImpl(
     `https://api.github.com/repos/${repository}/actions/runs/${deploy.id}/attempts/${deploy.run_attempt}/jobs?per_page=100`,
@@ -85,7 +83,6 @@ async function uploadStep(repository, deploy, token, fetchImpl) {
   return steps[0];
 }
 
-// The deploy job log, fetched from its signed URL without the GitHub token.
 async function deployJobLog(repository, jobId, token, fetchImpl) {
   const redirect = await fetchImpl(
     `https://api.github.com/repos/${repository}/actions/jobs/${jobId}/logs`,

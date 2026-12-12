@@ -26,8 +26,6 @@ const normalize = (text: string): string => text.replace(/\s+/g, " ").trim();
 const isInert = (node: ElementNode): boolean =>
   ["script", "style", "template"].includes(node.tagName);
 
-// Conservative tripwires for HTML hidden and explicit inline hiding, not a
-// stylesheet/cascade engine. Computed CSS and activation need Chromium proof.
 const isHidden = (node: ElementNode): boolean =>
   node.attrs.some(
     (attr) =>
@@ -38,8 +36,6 @@ const isHidden = (node: ElementNode): boolean =>
         )),
   );
 
-// Visible-text approximation only: inert/hidden subtrees and comments cannot
-// supply assurances. Keep separators here so neighboring words stay distinct.
 function visibleText(node: Node): string {
   if (isElement(node)) {
     if (isInert(node) || isHidden(node)) return " ";
@@ -115,8 +111,6 @@ function* rosterSections(
     for (const child of node.childNodes) yield* rosterSections(child, ancestorHidden);
 }
 
-// Real, labelled anchors only; text in inert markup, data-href and hidden
-// links/ancestors cannot supply a usable recovery control.
 function* visibleAnchors(
   node: Node,
   ancestorHidden = false,
@@ -182,8 +176,6 @@ export function expectRefusedEditNotice(html: string) {
   );
   expect(notice!.window, "notice must retain the complete approved copy").toBe(APPROVED_NOTICE);
   expect(notice!.index).toBeGreaterThan(html.indexOf("</form>"));
-  // Identity fragments split by elements or formatting whitespace still ship.
-  // Check the whole body, including inert/hidden/attribute/comment channels.
   const compact = decoded.replace(/\s+/g, "");
   for (const leaked of [...ROSTER_NAMES, ...ROSTER_IDS, ...ROSTER_ANSWERED])
     expect(compact, `refused-save body must not leak roster value ${leaked}`).not.toContain(leaked);

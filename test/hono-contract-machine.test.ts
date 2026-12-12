@@ -222,8 +222,6 @@ describe("Hono machine HTTP contracts", () => {
         expect(await reader.read()).toEqual({ done: true, value: undefined });
         expect(fetch).not.toHaveBeenCalled();
       } finally {
-        // Response cancellation is not a promise that Hono cancels DB/tool work.
-        // Settle the local tool ourselves; request-signal enablement is out of scope.
         resolveCounts({ memberCount: null, onlineCount: null, ranks: [] });
         reader?.releaseLock();
       }

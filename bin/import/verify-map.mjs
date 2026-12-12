@@ -1,6 +1,3 @@
-// Baseline projections transcribed from frozen two-web migrations at
-// 1b76d9b72adfe408b01c1bb1aee4363ebc516fce and Next's Drizzle schemas.
-// Importers must resolve the explicit gaps before this can certify cutover.
 export function defaultTableMap({ legacySchema = "public", nextSchema = "public", cutoff } = {}) {
   const schema = (name) => {
     if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error("invalid_schema");
@@ -33,14 +30,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
   });
   const id = () => [field("id", "l.id::text", "n.id::text")];
   const times = () => [timestamp("created_at"), timestamp("updated_at")];
-  // bin/import/content-funnel.mjs never copies native ids: it upserts on the
-  // nullable, unique legacy_id (drizzle/1012) holding the source PK as text, and
-  // applies the same selection rules mirrored here. Rows created natively on
-  // Next keep legacy_id NULL, so they are not part of the imported set and are
-  // never extras. Source rows with no clock are skipped by the importer (its
-  // skipped_missing_timestamp count) and excluded here for the same reason.
-  // Only prunable tables get the 90-day window; featured content is compared in
-  // full. Next's clock columns are NOT NULL.
   const contentFunnel = (name, { clock, prune }, columns, legacyFrom) => {
     const window = (value) => (prune ? ` AND ${value} >= ${cutoffSql}` : "");
     return table(name, [field("legacy_id", "l.id::text", "n.legacy_id")], columns, {
@@ -171,10 +160,6 @@ export function defaultTableMap({ legacySchema = "public", nextSchema = "public"
       field("result_count"),
       timestamp("occurred_at"),
     ]),
-    // Audit slice: projections mirror bin/import/audit.mjs, which copies each column
-    // verbatim under its preserved id (docs/audit-import.md). Historical user
-    // references stay legacy internal IDs, so they are compared as text, not
-    // remapped to Discord IDs.
     table("member_data_access_logs", id(), [
       ...["viewer_discord_id", "resource", "action", "subject_count", "route"].map((name) =>
         field(name),

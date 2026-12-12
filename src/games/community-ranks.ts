@@ -33,7 +33,6 @@ export type CommunityRank = GameRank<typeof COMMUNITY_RANK_SOURCES>;
 const MIN_PUBLIC_MEMBERS = 10;
 const COUNT_INCREMENT = 5;
 
-// Hourly. Opted-out accounts and stale or private Steam libraries never count.
 export async function refreshCommunityRanks(sql: postgres.Sql) {
   await sql.begin(async (tx) => {
     const [lock] = await tx<{ got: boolean }[]>`

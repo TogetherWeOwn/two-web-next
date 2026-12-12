@@ -157,7 +157,6 @@ def check_boundary(url, game_url, report, seen):
         add_issue(report, url, str(error))
         return
     boundary["entries"] = len(entries)
-    # Sample actual entry positions so invalid entries cannot shift coverage.
     sample_positions = {0, len(entries) // 2, len(entries) - 1}
     for i, entry in enumerate(entries):
         loc = location(entry)

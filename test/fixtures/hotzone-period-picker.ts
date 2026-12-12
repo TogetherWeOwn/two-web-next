@@ -1,5 +1,3 @@
-// Acceptance-owned, hand-derived cases. Do not compute expected periods with
-// the production parser or shortcut builder: that would hide UTC boundary bugs.
 export const periodPaths = [
   "/hotzones",
   "/hotzones/joins",

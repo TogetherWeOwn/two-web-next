@@ -76,7 +76,6 @@ INSERT INTO legacy.users(id, discord_id, username) VALUES
     (901, '100000000000000901', 'synthetic-going'),
     (902, '100000000000000902', 'synthetic-waitlisted'),
     (903, '100000000000000903', 'synthetic-not-imported');
--- Parent deliberately has a larger numeric ID than its children.
 INSERT INTO legacy.events(id, event_key, title, game, description, starts_at, ends_at,
     timezone, location, capacity, status, rsvp_open, discord_event_id, created_by,
     created_at, updated_at, recurrence_frequency, recurrence_count, recurrence_ends_on,

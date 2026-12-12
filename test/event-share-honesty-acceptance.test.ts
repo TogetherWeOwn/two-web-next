@@ -1,6 +1,4 @@
 // route-inventory: GET /e/:key
-// Run: npx vitest run test/event-share-honesty-acceptance.test.ts
-// Browser counterpart: ci/event-native-share-browser.test.mjs (real SSR fixtures).
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { describe, expect, it } from "vitest";
 import { nativeShareFixture, SHARE_CANONICAL, SHARE_VIEWS } from "./fixtures/event-native-share";

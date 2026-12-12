@@ -1,65 +1,5 @@
 // route-inventory: GET /e/:key
 // route-inventory: POST /e/:key/rsvp
-// Acceptance: a member whose stored RSVP answer is `maybe` or `not_going`
-// sees that answer on the event page instead of the join CTA, on both twins.
-//
-// TEST-AUTHOR OWNED. The paired Builder builds on this branch and never edits
-// this file. Hermetic throughout: direct SSR renders, a compiled Kit
-// presentation, the shipped island binder in a VM, and route posts against
-// mocked services. No database, no network, no live probes.
-//
-// Contract pinned here (roadmap Q2, re-verified at HEAD c22993f44; source pin
-// c6b5c5b83 shows zero drift in the cited files):
-// - The write path already accepts and persists soft answers: POST accepts
-//   every RSVP_STATUSES value (src/islands/contracts-rsvp-button.ts:56 via
-//   isRsvpStatus), writeRsvp persists maybe/not_going as-is
-//   (src/events/rsvp.ts:163-164), reads return them raw
-//   (src/events/reads.ts:690-712). The bug is display-only: SSR branches
-//   only on going/waitlisted (src/events/rsvp-button.tsx:59-60,110-128,
-//   mirrored in web/src/lib/EventDetail.svelte:51-52), so a Maybe/Can't-go
-//   member sees the join CTA as if they never answered.
-// - The island binder likewise only knows going/waitlisted/withdraw: any
-//   other data-action renders the failure alert and any PUT answer outside
-//   going/waitlisted resolves to unknown-outcome
-//   (assets/islands/rsvp-button.js onAction guard + response judge).
-//
-// What the Builder must ship (asserted RED below, GREEN after the fix):
-// - A neutral `role=status` line naming the stored answer (Maybe / Can't-go
-//   wording, Builder's copy) on both twins for member soft answers on open,
-//   paused and full events — never the bare join CTA and never a
-//   seat/waitlist claim (no confirmed/position/claim/full/join-position
-//   status lines).
-// - Change/withdraw affordances reusing the existing withdraw control
-//   pattern (`button[name=status][value=withdraw]`, any testid): open events
-//   offer withdraw + a going-ward change; paused events offer withdraw only
-//   (a going submit while paused is a dead control — the write path 403s —
-//   while withdraw always converges, including from closed events); full
-//   events offer withdraw + a seat-ward change (going or waitlisted action).
-// - Sync line OMITTED for soft answers (explicit, with rationale): the sync
-//   copy describes seat-mirror state and the failure variant claims a held
-//   spot ("your spot is still held"), which is a false seat claim for an
-//   answer that holds no seat. Showing syncing/synced for soft answers would
-//   either mislead or need new copy; silence is the neutral branch. The
-//   omission assertions ride inside the RED soft-line tests (they fail on the
-//   missing line today) and constrain the Builder against adding a sync line
-//   with the new branch.
-// - No-JS: the soft-branch form posts to the shared action (attendee page
-//   preserved); the POST adapter already accepts soft statuses, pinned as a
-//   green control (write path unchanged).
-// - Island hydration preserves the soft state: no flash of join CTA, no
-//   repaint on load; withdraw/change from soft converge through the existing
-//   binder paint paths with the soft line removed.
-// - Matrix: maybe/not_going x member/guest x open/paused/closed/full on both
-//   twins. Guest and closed branches are green controls (unchanged by the
-//   fix): guests never see an answer line, closed events keep their exact
-//   closed copy with no soft line and no submits.
-//
-// Failure budget on current main (c22993f, 56 tests): 26 RED — every
-// "soft answer" Hono/Kit SSR test (16), every twin-parity soft test (2) and
-// every soft island test (8) FAILS (the SSR renders the CTA/full branch
-// instead); all 30 controls PASS. With the fix, the whole file passes
-// (proven 56/56 with a throwaway prototype, reverted). A fully-green run on
-// unfixed main is a vacuous suite — reject it.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -284,8 +224,6 @@ function expectNoSyncLine(html: string): void {
   }
 }
 
-// ---------------------------------------------------------------- Hono SSR
-
 const hono = (props: Parameters<typeof RsvpButton>[0]): string => String(RsvpButton(props));
 
 describe("Hono soft-answer SSR", () => {
@@ -479,8 +417,6 @@ describe("Hono established branches are unchanged", () => {
   });
 });
 
-// Same SSR recipe as kit-rsvp-server-clock-acceptance.test.ts: the real
-// resolver contract plus the real compiled Svelte presentation.
 const webRequire = createRequire(new NodeURL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (

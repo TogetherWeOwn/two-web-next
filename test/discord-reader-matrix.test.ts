@@ -1,9 +1,3 @@
-// Discord transient reader behavior matrix (TOG-12271): ports the legacy
-// Unit/Events/DiscordEventsReaderTest behavior rows beyond field-type
-// admission (TOG-11395, test/discord-transient-shape.test.ts) and the deadline
-// suite — invalid id/time/name filtering, sanitized outage fail-open, invalid
-// payload failure, and failure reset after a clean empty read. Hermetic:
-// mocked fetch / Response JSON plus a pg-proxy mount; no Discord, no database.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -126,8 +120,6 @@ describe("Discord transient reader matrix", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
   it("keeps the search-miss block when Discord rate-limits the next page view", async () => {
-    // Staging: every second view of a burst got a 429. The first clean read is cached,
-    // so the second view never calls Discord and cannot turn the miss into the error state.
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetch = vi
       .spyOn(globalThis, "fetch")

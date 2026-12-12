@@ -1,5 +1,3 @@
-// Fixed W1 synthetic checks; no SQL, schema or connection URL is caller-selected.
-// Kept separate from the local-only Worker: Hyperdrive requires prepared queries.
 import postgres from "postgres";
 type Sql = ReturnType<typeof postgres>;
 type Stage = "connect" | "create_schema" | "setup" | "a" | "b" | "c" | "cleanup" | "close";
@@ -72,7 +70,6 @@ export async function runFixedStagingChecks(
       const [server] = await admin`SELECT version() AS version`;
       if (!server) throw new Error("missing_server_version");
       serverVersion = String(server.version);
-      // Persist identity before CREATE: a lost acknowledgement is not proof of refusal.
       stage = "create_schema";
       created = "not_verified";
       cleaned = "not_verified";

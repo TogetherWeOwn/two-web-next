@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Read-only baseline report: share of published events that a moderator
-// re-edited within 60 minutes of publishing (Goal 4 success signal).
-// Definition, caveats and the recorded numbers live in
-// docs/event-reedit-baseline.md; keep the two in step.
-//
-//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=production [--json]
-//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=local --end=2026-11-01T00:00:00Z --window-days=28
-//
 // Safety shape, same as the other operator CLIs: the connection string comes
 // from the environment only, never argv or logs; the shared operator guard
 // refuses a production-looking URL without --target=production and refuses
@@ -217,7 +209,6 @@ async function main() {
     process.stderr.write(`${code}\n`);
     return 2;
   }
-  // Discard ambient libpq settings before driver construction (see db-ping).
   for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
   for (const method of ["log", "info", "warn", "error", "debug", "trace"])
     console[method] = () => {};

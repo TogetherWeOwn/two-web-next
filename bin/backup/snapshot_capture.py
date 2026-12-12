@@ -26,7 +26,6 @@ BEGIN = ("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL search_path
          "SET LOCAL row_security = off;\n")
 PSQL = ["psql", "-XqwAt", "-v", "ON_ERROR_STOP=1"]
 DUMP_TIMEOUT = 300
-# Field order is part of the receipt version. '?' marks nullable fields.
 FIELDS = {
     "events": "id:integer starts_at:timestamptz ends_at:timestamptz status:text rsvp_open:boolean "
               "capacity:integer? sync_revision:bigint synced_revision:bigint",

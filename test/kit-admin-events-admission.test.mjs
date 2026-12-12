@@ -1,12 +1,3 @@
-// Kit admin events-list load must await moderator admission before touching
-// the database. The layout guard owns guest (302), non-moderator (403) and
-// unavailable (503) rejections; the page load must propagate those unchanged
-// with zero dbFor/listEvents/setHeaders calls, and must do zero work while
-// parent() is still pending. A resolving moderator admission allows the read
-// and preserves the existing result/headers.
-//
-// Bundles the real route with esbuild (like test/kit-join-attempts-admission)
-// so a missing `await parent()` fails here instead of shipping silent reads.
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";

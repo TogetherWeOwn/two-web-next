@@ -1,28 +1,4 @@
 // route-inventory: GET /auth/status
-//
-// ACCEPTANCE-OWNED (E4 Kit session-store outage warns): the Builder builds on
-// this branch and never edits this file. Fail-first contract for the four
-// silent session-store legs:
-//
-//   - GET /auth/status with a failing store (isActive/get/storeFor throw)
-//     warns AUTH_STATUS_STORE_DOWN once (exception class + validated
-//     request_id); the 503 {authenticated:false} body is unchanged.
-//   - resolveRequestSession with a throwing store.get warns KIT_SESSION_DOWN
-//     once (exception class only, no Hono context); UNKNOWN is unchanged.
-//   - kitSessionBridge with a throwing store acquisition warns KIT_BRIDGE_DOWN
-//     once (exception class only); UNKNOWN with the journey kept is unchanged.
-//     A throwing store.get warns via the inner resolve line once, never twice.
-//   - kitEventsSessionFor with a throwing store acquisition warns
-//     KIT_EVENTS_DOWN once (exception class only); null is unchanged. A
-//     throwing store.get warns via the inner resolve line once, never twice.
-//
-// Boundaries: success paths, expected-null reads (unknown token, missing or
-// tampered cookie, expired/revoked row) and no-secret UNKNOWN stay silent.
-// Every new field is class-only — never a message, token, cookie, Discord ID
-// or secret. At most one line per leg per request (no warn storms).
-//
-// Hermetic only: memory session store, serializeSigned-minted cookies. No
-// DATABASE_URL, no live Discord.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

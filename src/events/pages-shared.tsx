@@ -11,9 +11,6 @@ const ScheduleShell: FC<
     description?: string;
     robots?: string;
     member?: boolean;
-    /** Signed-in viewer for the account area. Members keep the Discord
-        shortcut below (and gain no board link); only non-member sessions
-        reach the header, so guest renders stay byte-identical. */
     session?: Session | HeaderSession | null;
     loginReturnTo?: string | null;
     markdownAlternate?: string;

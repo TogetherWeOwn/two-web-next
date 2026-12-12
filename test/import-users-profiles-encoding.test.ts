@@ -7,8 +7,6 @@ import {
   type UsersProfilesFixture,
 } from "./helpers/import-users-profiles-db";
 
-// Wrap the real driver for fixtures; constructor policy tests can replace it
-// with an inert stub and prove refusal happens before even constructing a client.
 vi.mock("postgres", async (original) => {
   const actual = await original<{ default: typeof postgres }>();
   return { ...actual, default: vi.fn(actual.default) };

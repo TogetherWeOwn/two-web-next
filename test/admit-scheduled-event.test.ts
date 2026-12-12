@@ -1,8 +1,3 @@
-// Direct per-row admission contract for Discord scheduled-event rows.
-// Pure unit: no DB, no network. Indirect route-level coverage lives in
-// test/discord-transient-shape.test.ts; this file pins admitScheduledEvent
-// itself: non-object rows, empty ids, non-string optionals, malformed
-// entity_metadata, and numeric vs missing status.
 import { describe, expect, it } from "vitest";
 import { admitScheduledEvent } from "../src/events/discord-transient-shape";
 

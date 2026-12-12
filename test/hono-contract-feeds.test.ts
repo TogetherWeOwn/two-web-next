@@ -1,6 +1,3 @@
-// Missing route-level read cases at Hono base 10099ce45e7f6a4f1ade945bbbca85278982109e.
-// Existing serializer, GET access and collection-validator suites own those cases.
-// Real mounted app/middleware/session code; only event reads are synthetic.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";

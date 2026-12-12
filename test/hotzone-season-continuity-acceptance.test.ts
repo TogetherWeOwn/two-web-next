@@ -1,39 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance (test files only): selected seasons survive navigation, and
-// voice/games grids are labeled as the season-independent seeded estimates
-// they are.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// - Links: every existing index nav, section-heading, signal-switch and back
-//   link carries the selected `?season=` on Hono and Kit; absent/all stays
-//   canonical with no query outside the picker. The native period-picker form
-//   and its This month / This quarter shortcut anchors are exempt from the
-//   page-wide and every-href scans: those scans run on markup outside the
-//   `#hotzone-period-heading` picker section (reconciled 2026-10-21; every
-//   nav/heading/switch/back pin stays semantically intact).
-// - Honesty: voice/games descriptions and grid captions name season-independent
-//   seeded estimates (estimate + season-independent + seeded); joins labels
-//   keep `for season <label>`. The deterministic prior cells and totals do
-//   not move.
-// - Windows: pure date coverage lives in test/hotzone-season-window.test.ts.
-// - No aggregation, opt-out, throttle, telemetry, privacy or cache changes.
-//
-// Intentional contract replacement: test/hotzones-grid-scroll-region.test.ts
-// pins the misleading `Estimated {voice,games} activity for season all`
-// captions. The Builder updates those two caption strings to the honest
-// wording (keeping the scroll-region structure and the joins captions);
-// this file is the new caption contract.
-//
-// How this fails before the Builder lands: every selected-season link case
-// fails (hrefs are bare `/hotzones/<signal>`), every voice/games honesty
-// case fails (captions say `for season <label>`, descriptions lack
-// season-independent/seeded), and the Kit loader source still carries the
-// misleading caption templates. Absent/all canonical cases, joins labels,
-// prior snapshots, cache headers and grammar controls stay green.
-// Hermetic doubles only: no live DB, no network.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -117,9 +83,6 @@ beforeAll(async () => {
     `<style data-kit-imported-css>${kitCss}</style>${kit.renderKit(signal, data)}`;
 });
 
-// Available-reads Hono fixture: joins grids render genuine-empty through a
-// hermetic fake Db (no live DB, no network), priors render seeded, board-view
-// writes no-op inside the fake transaction, throttle double admits one read.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];

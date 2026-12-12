@@ -17,7 +17,6 @@ it("preserves missing-store admission", async () => {
   expect(await checkJoinThrottle(null, "join:missing", 10)).toEqual({ limited: false });
 });
 
-// Only isolated agent-testdb / CI Postgres is permitted, before any connection.
 const raw = process.env.DATABASE_URL;
 describe.skipIf(!raw)("human throttle real-transaction admission", () => {
   const schemaName = `throttle_${randomUUID().replaceAll("-", "")}`;

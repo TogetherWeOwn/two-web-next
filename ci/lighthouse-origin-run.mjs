@@ -1,26 +1,4 @@
 #!/usr/bin/env node
-// Lighthouse against a deployed origin (the cutover 48h watch, runbook and
-// watch-run-record section 6). GET only: discovery issues feed/listing GETs
-// plus one verification GET per candidate event, and Lighthouse navigates.
-// Usage: npm run lighthouse:origin -- <origin>
-//
-// `lhci autorun` has no collect retry, so one transient Chrome/collect error
-// yields partial LHRs with the tail routes unmeasured, and the summary then
-// fails closed with "no Lighthouse run completed" — with no collect error in
-// the artifact to diagnose. Like ci/lighthouse-quality-run.mjs for the
-// desktop step, this runner tees the full lhci output to the job log and
-// `.lighthouseci/origin-collect.log`, counts collect's per-run
-// `.lighthouseci/lhr-*.json` files against the planned routes x numberOfRuns,
-// retries the whole run ONCE on short evidence (including the truncation
-// signature of exit 0 with tail routes unmeasured) or on a marginal `/` LCP
-// breach (complete evidence, only error inside the narrow band over budget —
-// see isMarginalLcpBreach in ci/lighthouse-origin-lib.cjs), gates on the
-// retry, preserves both tables plus the first attempt's per-run LHRs, and
-// writes `.lighthouseci/origin-collect-diagnosis.md` on failure. Any other
-// full-evidence assert failure never retries. Budgets in ci/lighthouserc.cjs
-// are never touched here.
-// Selftest: node ci/lighthouse-origin-run.mjs --selftest (hermetic: stubbed
-// discovery fetch, stubbed lhci and temp dirs, no network or browser).
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -57,10 +35,6 @@ const ATTEMPT1_LHR_DIR = "marginal-attempt1";
 export const UP_TIMEOUT_MS = 10_000;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
-// The commit the deployed Worker reports on GET /up, or "unknown". One read-only
-// GET, bounded, never throws: evidence only, so a failure cannot change any
-// verdict. Read immediately before and after each collect so a deploy landing
-// mid-run shows up as a changed revision instead of a silent mixed sample.
 async function readServedRevision(origin, fetchImpl, timeoutMs = UP_TIMEOUT_MS) {
   try {
     const response = await fetchImpl(`${origin}/up`, {
@@ -107,11 +81,6 @@ function runLhci(env) {
   });
 }
 
-// Fresh evidence for a retry: stale per-run LHRs from the short attempt must
-// never count toward the new one. The assertion verdicts over those runs go
-// too: attempt 2 re-collects and re-evaluates everything, so attempt 1's
-// failures must not leak into the retry's summary rows. Mirrors lhci's own
-// clearSavedReportsAndLHRs. The collect log and any earlier summary stay.
 async function clearOriginAttemptEvidence(dir) {
   const names = await readdir(dir).catch(() => []);
   for (const name of names) {
@@ -141,8 +110,6 @@ export function buildOriginDiagnosis({
     `- event route: ${eventPath ? `${eventPath} (from ${eventSource})` : "skipped, see watch-summary.md"}`,
     `- expected LHRs: ${expected}`,
     ...attempts.map((a, i) => {
-      // ", retried" only when a retry actually followed: the terminal attempt
-      // of a marginal-twice run breached marginally but ran last.
       const followed = i < attempts.length - 1 ? ", retried" : "";
       return `- attempt ${a.n}: exit ${a.exitCode}, ${a.lhrs} LHRs${a.marginal?.marginal ? ` (marginal / LCP breach at ${a.marginal.actual} ms${followed})` : ""}`;
     }),
@@ -225,12 +192,6 @@ async function writeSummary(
   return summary;
 }
 
-// Dual evidence for a marginal-breach retry: attempt 1's table (markdown plus
-// JSON rows) and its per-run LHRs plus assertion verdicts, snapshotted before
-// the retry clears the top-level evidence files. The subdir survives both
-// clearOriginAttemptEvidence here (top-level per-run files only) and the
-// desktop quality step's later clear (same top-level scope), so both attempts
-// stay in the uploaded `.lighthouseci/` artifact for the next investigation.
 async function archiveMarginalAttempt(
   dir,
   { origin, eventPath, found, exitCode, rows, rejectionCounts = {}, marginal, servedRevision = [] },
@@ -262,9 +223,6 @@ async function archiveMarginalAttempt(
   }
 }
 
-// Every finished attempt, including short/failed collects, is immutable before
-// either retry cleanup or the later desktop collect can delete top-level LHRs.
-// Archives are never read by sample accounting, assertions or retry selection.
 async function archiveMobileAttempt(dir, { n, exitCode }) {
   const parent = join(dir, "mobile-attempts");
   await mkdir(parent, { recursive: true });
@@ -371,10 +329,6 @@ export async function main(
   const servedRevision = [];
   for (let n = 1; n <= MAX_ATTEMPTS; n += 1) {
     if (n > 1) {
-      // Clean accounting for the retry: attempt 1's per-run LHRs must not
-      // masquerade as fresh evidence (the log and any earlier summary stay,
-      // since they live outside the per-run evidence files; a marginal
-      // attempt's table and LHRs were archived before reaching here).
       await clearOriginAttemptEvidence(dir);
       if (pendingMarginal) {
         log(
@@ -390,10 +344,6 @@ export async function main(
     log(`Lighthouse mobile collect: attempt ${n}/${MAX_ATTEMPTS} (expecting ${expected} LHRs).`);
     const revisionBefore = await readServedRevision(origin, fetchImpl, upTimeoutMs);
     const started = Date.now();
-    // Sequential by design: attempt 2 runs only when attempt 1 came up short
-    // or breached marginally. A spawn failure (missing CLI, process error) is
-    // a failed attempt with its error text, so the retry and diagnosis flow
-    // still handles it.
     let result;
     try {
       result = await lhci(lhciEnv);
@@ -464,10 +414,6 @@ export async function main(
       return 0;
     }
     if (matrix.complete) {
-      // Full evidence. A marginal `/` LCP breach retries once (variance
-      // suspected; the retry gates); anything else — a real breach or an
-      // unclassified step failure — never retries, the evidence already
-      // answers the gate.
       const marginal = lib.isMarginalLcpBreach({ rows, assertions });
       attempts[attempts.length - 1].marginal = marginal.marginal ? marginal : null;
       if (marginal.marginal && n < MAX_ATTEMPTS) {
@@ -485,11 +431,6 @@ export async function main(
         pendingMarginal = marginal;
         continue;
       }
-      // Observability-only: log the eligibility decision on every
-      // full-evidence non-retry path, so a declined hardening is verifiable
-      // from the job log (previously zero marginal/retry lines was the
-      // expected steady-state for every non-marginal run). No gate, band,
-      // retry, or budget behavior change: the predicate above is untouched.
       if (!marginal.marginal) {
         log(`Marginal retry declined (${marginal.reason}): no retry.`);
       }
@@ -623,7 +564,6 @@ async function selftest() {
   const summaryRows = (lhciDir) =>
     JSON.parse(readFileSync(join(lhciDir, "watch-summary.json"), "utf8")).rows;
 
-  // Usage and origin validation never launch lhci.
   assert.equal(await main([], { lhci: () => assert.fail("must not run") }), 2);
   assert.equal(
     await main(["https://evil.example/"], { lhci: () => assert.fail("must not run") }),
@@ -657,8 +597,6 @@ async function selftest() {
     assert.equal(existsSync(join(lhciDir, "origin-collect-diagnosis.md")), false);
     assert.match(readFileSync(join(lhciDir, "origin-collect.log"), "utf8"), /stub attempt 1/);
   }
-  // The truncation signature: exit 0 but tail routes unmeasured. The old
-  // runner failed closed here with no diagnosis; the retry must fire.
   {
     const { code, calls, lhciDir, logs } = await runCase([
       { exitCode: 0, urls: urlsFor(ROUTES).slice(0, 15), note: "cut off mid-collect" },
@@ -680,9 +618,6 @@ async function selftest() {
     assert.equal(loadCollectedLhrs(lhciDir).length, 24);
     assert.equal(existsSync(join(lhciDir, "origin-collect-diagnosis.md")), false);
   }
-  // Short failure then green: exactly one retry, exit 0. Attempt 1's
-  // assertion verdicts are cleared with its LHRs, never leaking into the
-  // retry's summary.
   {
     const staleFailure = JSON.stringify([
       {
@@ -910,8 +845,6 @@ async function selftest() {
       /Marginal retry declined \(\/ LCP 2200 outside the marginal band \(2000, 2200\)\): no retry\./,
     );
   }
-  // A second error anywhere else vetoes the retry, even with `/` LCP in the
-  // band: the gate is no longer pass/warn-only outside `/`.
   {
     const mixedFailure = JSON.stringify([
       {
@@ -945,8 +878,6 @@ async function selftest() {
       /Marginal retry declined \(\/events is fail, not pass\/warn-only\): no retry\./,
     );
   }
-  // Full evidence but no assertion verdict (upload/config blew up): NO
-  // retry, and the verdict must NOT claim a budget breached.
   {
     const { code, calls, lhciDir, logs } = await runCase([{ exitCode: 1, urls: urlsFor(ROUTES) }]);
     assert.equal(code, 1);
@@ -959,8 +890,6 @@ async function selftest() {
       /Marginal retry declined \(no error-level assertion to retry\): no retry\./,
     );
   }
-  // A half-written report from a crashed run is missing evidence, never a
-  // crash: truncated JSON is skipped and the short attempt retries.
   {
     const { code, calls, lhciDir } = await runCase([
       { exitCode: 1, urls: urlsFor(ROUTES).slice(0, 4), raw: { "lhr-7.json": "{truncated" } },

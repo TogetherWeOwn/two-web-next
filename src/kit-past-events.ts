@@ -32,7 +32,6 @@ export type KitPublicReadGuard = (
   requestId?: unknown,
 ) => Promise<Response | null>;
 
-/** Apply the Hono archive's guard and anonymous HTML cache around Kit SSR. */
 export async function dispatchPastArchiveRequest(
   request: Request,
   env: Env,
@@ -43,7 +42,6 @@ export async function dispatchPastArchiveRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const input = resolveCalendarInput({ q: url.searchParams.get("q") });
-  // The loader rejects raw oversized input before reads, even on a warm cache.
   if (input.queryTooLong) return resolve();
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
@@ -97,10 +95,6 @@ export async function dispatchPastArchiveRequest(
   });
 
   if (source && key && cacheable && cleanResponse.status === 200) {
-    // Buffer the candidate before the final generation comparison: a retire
-    // that lands while clone().text() is in flight must stop the stale bytes
-    // from settling. The compare-and-write below is synchronous, so it stays
-    // atomic within the isolate.
     const body = await cleanResponse.clone().text();
     if (anonCacheGeneration() === generation) {
       writeAnonCache(
@@ -121,14 +115,6 @@ export async function dispatchPastArchiveRequest(
   return cleanResponse;
 }
 
-// Framework-free core of web/src/routes/events/past/+page.server.ts load().
-// The SvelteKit module is a thin binding over this helper so the root Vitest
-// suite can pin every branch without transforming SvelteKit code: rows mean
-// cacheable, empty means served-but-uncacheable (events age into the archive
-// as time passes, so caching emptiness would pin "never ran"), and every
-// database failure is a branded 503 with private, no-store. Exactly one
-// setHeaders call per path: SvelteKit throws `header_already_set` on a
-// double-set, so the caller must not set headers again on a throw.
 export type PastArchiveListPast<Row = never> = (
   db: Db,
   page: number,
@@ -144,23 +130,14 @@ export interface PastArchiveLoadArgs<Row = never> {
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   listPastFn: PastArchiveListPast<Row>;
   now?: Date;
-  /** The same Request the Kit hook observes, when called through the live binding. */
   request?: Request;
-  /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function pastArchiveUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Events temporarily unavailable"), { status: 503 });
 }
 
-// A code bug (no branded status) must never look like a downstream outage:
-// emit the leak-free error.alert diagnostic before mapping to the branded
-// 503, mirroring the Kit hot-zone boundary (src/kit-hotzones.ts). Branded
-// throws pass through with the same outage headers and no new alert, so the
-// binding maps them once. Headers and bodies are byte-stable either way:
-// the binding ignores the thrown message.
 function reportPastArchiveLoadFailure(
   err: unknown,
   setHeaders: (headers: Record<string, string>) => void,
@@ -176,6 +153,8 @@ function reportPastArchiveLoadFailure(
   throw pastArchiveUnavailable();
 }
 
+// Exactly one setHeaders call per path: SvelteKit throws `header_already_set` on a
+// double-set, so the caller must not set headers again on a throw.
 export async function loadPastArchivePage<Row>({
   env,
   pageParam,
@@ -204,7 +183,6 @@ export async function loadPastArchivePage<Row>({
   const record = (read: PastArchiveRead) => {
     if (request) observePastArchiveRead(request, read);
   };
-  // dbFor constructs the client. A lazy connection opened by listPast counts in query time.
   const acquireStarted = performance.now();
   let db: Db;
   try {
@@ -235,9 +213,6 @@ export async function loadPastArchivePage<Row>({
     setHeaders({
       "cache-control": input.searching ? "private, no-store" : "public, max-age=300",
       "x-two-past-cacheable": String(!input.searching && rows.length > 0),
-      // Browsing renders are public and shared, like the Hono twin: name the
-      // Cookie variance so shared caches key anonymous and signed-in shells
-      // apart. Searching renders stay private no-store with no Vary.
       ...(!input.searching ? { vary: "Cookie" } : {}),
     });
     return { rows, page, hasMore, totalPages, appUrl: env.APP_URL, q: q ?? "" };
@@ -292,7 +267,6 @@ export type PastArchiveEvent = Pick<
   echo?: Pick<PublicEcho, "label" | "attendedCount" | "peakConcurrent">;
 };
 
-/** Project a past-archive row to its anonymous-safe slice. */
 export function toPublicPastArchiveRow(
   row: PublicEvent,
   q?: string,
@@ -313,8 +287,6 @@ export function toPublicPastArchiveRow(
   };
   if (q && row.description) projected.passage = searchContext(row.description, q, true);
   if (q) projected.titleSpans = searchContext(row.title, q);
-  // The archive load has no Echo source. If given a public projection, attach
-  // only the fields the card renders and only to the matching archive event.
   if (echo?.eventId === row.id && echo.eventKey === row.eventKey) {
     projected.echo = {
       label: echo.label,

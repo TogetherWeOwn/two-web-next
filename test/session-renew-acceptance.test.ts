@@ -1,8 +1,3 @@
-// Acceptance contract for SessionStore.renew, the expiry-only store write,
-// plus the gate re-stamp decisions: profile and admin reads rotate through
-// store.rotate (fresh bearer + fresh window), never renew. The memory store,
-// a recording tagged-SQL double and the real gates run hermetically: no
-// database, Discord or network transport.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

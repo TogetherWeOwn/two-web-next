@@ -1,32 +1,3 @@
-// Acceptance: Kit join-attempt detail failures stay in admin chrome.
-//
-// Today the detail load (web/src/routes/admin/join-attempts/[id]/+page.server.ts)
-// throws error(404) for a missing/invalid id and error(503) when the database
-// is down, and with no +error.svelte under web/src/routes/admin/ both render
-// through the ROOT boundary: the public ErrorShell with "Join with Discord"
-// and Discord-invite recovery, outside any moderator chrome. A moderator who
-// follows a stale detail bookmark or hits an outage is bounced out of admin
-// into member recovery.
-//
-// Locked contract (paired Builder satisfies without editing this file):
-// - An admin-scoped +error.svelte covers GET /admin/join-attempts/:id (at the
-//   [id] level following the web/src/routes/e/[key]/+error.svelte precedent,
-//   or higher under web/src/routes/admin/). It renders inside AdminShell with
-//   the list back link, handles the load's 404 and 503 distinctly with branded
-//   copy, never echoes the failure or trace identifiers, and reads no session,
-//   database or network to offer recovery.
-// - The member-read boundary releases those 404/503 renders with their status
-//   intact and private, no-store, writing no audit row (an error declares no
-//   subjects).
-// - Unchanged controls: the layout guard still bounces guests to OAuth and
-//   forbids signed non-moderators; the root +error.svelte still serves the
-//   public shell; the load still throws the same 404/503; the Hono detail
-//   still 404s invalid ids in its ErrorPage and 503s without a database.
-//
-// Hermetic: source pins, an SSR render of the real boundary (the
-// kit-rsvp-refusal-render harness shape) with a stubbed $app/state, the
-// framework-free hook boundary with stubbed resolve, and the Hono app against
-// memory sessions. No live database, no network.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

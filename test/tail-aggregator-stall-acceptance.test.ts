@@ -1,21 +1,3 @@
-// Acceptance contract: fingerprint paging stays live when the Tail
-// aggregator stalls.
-//
-// The aggregator Durable Object binding can be uncooperative: a stub fetch
-// that never settles (ignoring its AbortSignal), response headers followed
-// by a JSON body that never settles, or a result acknowledgement that
-// never settles. Each complete aggregator operation — request plus body
-// parsing — must expire on an independent settlement deadline (cooperative
-// abort stays on as cleanup only), take the existing local fallback, and
-// let the fingerprint pager run. These tests drive the real
-// createTailWorker path with hermetic stubs and fake timers: no live
-// webhook, Worker, or network.
-//
-// Finite bound used below: one aggregator operation must settle well
-// within 30 s of fake time (the long-standing per-call budget is 5 s);
-// a result acknowledgement is two such attempts, so its total wait must
-// settle well within 65 s. A stalled attempt counts as a failed attempt,
-// so the acknowledgement still makes exactly one retry.
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AggregateTracker, DeliveryMute, HealthTracker, createTailWorker } from "../tail/worker";
@@ -111,8 +93,6 @@ function aggregatorEnv(stubFetch: (...args: never[]) => unknown) {
 }
 
 beforeEach(() => {
-  // Fake only the deadline clocks; leave setImmediate/queueMicrotask real
-  // so Response body streams can still make progress.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => {
     const bytes = ArrayBuffer.isView(data)
@@ -165,8 +145,6 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
   it("a never-settling observe fetch that ignores abort expires, falls back, and the fingerprint page is delivered once", async () => {
     const send = vi.fn(async () => new Response(null, { status: 200 }));
     const { worker, contents } = makeWorker(() => t0, send);
-    // Ignores the AbortSignal entirely: only an independent settlement
-    // deadline can release the caller.
     const env = aggregatorEnv(() => new Promise<Response>(() => {}));
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);

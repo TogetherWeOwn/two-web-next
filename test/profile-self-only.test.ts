@@ -1,14 +1,3 @@
-// UserPolicy::updateProfile parity (W7, TOG-11985): PATCH /members/:user is
-// self-only, proven at the HTTP layer against both store seams.
-// - cross-member (member or moderator) → 403 and not one row changes, even
-//   when the target has no profile row yet or does not exist;
-// - self with valid fields → saved (JSON 200, form 303) and only the owner's
-//   row moves;
-// - guest → the site auth flow (explicit write recovery: 303 for forms, 401
-//   plus the recovery link for JSON), never a 200 write;
-// - unsupported fields (user_id, username, member…) → 422, nothing written.
-// The Postgres backend runs only with DATABASE_URL (agent-testdb or CI).
-
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
@@ -198,8 +187,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
         ]) {
           const res = await send(`/members/${target}`, init);
           expect(res.status, `${who.username} → ${target} ${init.method}`).toBe(403);
-          // Negotiated refusal, same 403 either way: the JSON envelope for
-          // JSON callers, the member-aware branded page for browsers.
           const body = await res.text();
           if ((res.headers.get("content-type") ?? "").includes("application/json")) {
             expect(JSON.parse(body)).toEqual({
@@ -254,7 +241,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
     const before = await seeded.snapshot();
     const forged = "__Host-two_session=forged";
     for (const cookie of [null, forged]) {
-      // JSON callers keep a 401 carrying the same recovery link, never an OAuth redirect.
       const json = await send(`/members/${ALICE.userId}`, jsonPatch(cookie, VALID));
       expect(json.status, `${cookie ?? "no cookie"} JSON`).toBe(401);
       expect(await json.json()).toEqual({

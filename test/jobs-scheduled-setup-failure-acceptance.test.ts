@@ -7,33 +7,6 @@ import { handleScheduled } from "../src/jobs/worker";
 import { __resetReleaseForTests } from "../src/release-tag";
 import { parseJsonLines } from "./helpers/parse-json-lines";
 
-// Acceptance contract (acceptance-owned; the implementation change must not
-// edit this file): pool SETUP failures of a known scheduled job page exactly
-// like job-body failures do, and partially acquired pools are closed.
-//
-// The jobs worker acquires both SQL pools before the boundary that emits the
-// redacted `scheduled.failing` signal and closes the pools. A setup failure
-// (missing database configuration, or a driver construction that throws)
-// therefore escapes with no direct signal, and when the second construction
-// fails the first, successfully created client is stranded unclosed.
-//
-// Required behaviour:
-//   - a known reconcile/prune setup failure emits exactly one existing-format
-//     redacted scheduled.failing line (same fields as a body failure, no new
-//     fields, never the exception message, SQL, cron expression, event keys
-//     or identities) and the invocation still rejects with the ORIGINAL
-//     error, even when writing the signal throws;
-//   - if the second client construction fails, the first created client is
-//     closed exactly once; a client that was never created is never closed;
-//     a failing close never replaces the original rejection;
-//   - unknown crons stay silent on this direct signal; healthy invocations
-//     and advisory-lock skips keep their existing behaviour.
-//
-// Hermetic seams only: the postgres driver is a scripted fake whose
-// construction can be made to throw per attempt, and the two job bodies are
-// fakes. Cron routing, the advisory-lock single flight and the scheduled
-// handler are the real code. No database is contacted.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TIMESTAMP = Date.parse("2026-10-01T00:00:00Z");
 const SECRET_MESSAGE =

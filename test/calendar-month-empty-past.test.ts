@@ -333,10 +333,6 @@ describe("month-empty past completeness", () => {
   it("suppresses the claim on the Kit render when a PG-finite JS-overflow row would consume a drawer slot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-31T12:00:00Z"));
-    // Same 21-row overflow shape as the Hono case, fed through the Kit
-    // load+render: the overflow row passes SQL isfinite(), occupies a limit
-    // slot, and drops in JS — so only the threaded pre-filter flag (never
-    // the post-filter past.length fallback) may judge completeness here.
     const overflowRow = eventRow({
       eventKey: "overflow-import-kit",
       title: "Overflow import",

@@ -1,20 +1,3 @@
-// Differential pin: Hono sameOrigin vs the Kit same-origin twin.
-//
-// Hono guard: src/same-origin.ts:19-51 (exemptions :13-17, unsafe :4).
-// Kit twin: src/route-ownership.ts:524-552 (`isSameOriginAllowed`).
-// Both import the same constants, so this file pins the logic, not the lists:
-// every agreement row drives the Hono middleware (via app requests against a
-// minimal guard app) and the twin (direct) over identical method/path/headers/
-// URL and asserts identical allow/refuse verdicts.
-//
-// Two input families used to split the halves and were pinned per-half: the
-// guard compared methods raw while the twin uppercased (so `patch` bypassed
-// the guard), and the guard matched exemptions against decoded c.req.path
-// while the twin matched raw URL.pathname (so /%6dcp-style spellings were
-// exempt on Hono only). Both are now aligned: the guard uppercases methods
-// and the twin decodes paths exactly like Hono getPath, so every row asserts
-// agreement and drift in either direction flips red. This file stays
-// test-only and never changes the guard or the twin.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
@@ -34,8 +17,6 @@ function guardApp() {
 
 const app = guardApp();
 
-// Hono verdict via app request. Allow is the downstream 200; refuse is the one
-// envelope (403 cross_origin + no-store private), never any other status.
 async function honoAllows(
   url: string,
   method: string,
@@ -280,9 +261,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   });
 
   it("decodes percent-encoded spellings identically on both halves", async () => {
-    // Both halves match exemptions against the Hono-decoded path, so encoded
-    // exempt spellings are exempt on both and encoded guarded paths are
-    // guarded on both. Exact Origin admits on both either way.
     await expectSameVerdict(
       guardedUrl("two.test", "/writ%65"),
       "POST",

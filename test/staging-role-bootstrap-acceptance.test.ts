@@ -1,68 +1,9 @@
-// Test-Author-owned acceptance contract for the fixed-purpose staging web
-// role bootstrap. The Builder implements production code, never these
-// expectations. Spec: a manual, staging-Environment-only bootstrap that
-// ensures the fixed NOLOGIN application role exists before overlay GRANTs
-// can apply; reviewed main only, no caller-controlled SQL/role/database.
-//
-// Pinned Builder contract — ci/staging-role-bootstrap.mjs must export:
-//   SECRET_NAME = "PLANETSCALE_STAGING_DATABASE_URL"
-//   ROLE_NAME = "two_web_app"
-//   CREATE_ROLE_DDL = "CREATE ROLE two_web_app NOLOGIN" (exact constant, no
-//     semicolon; the ONLY DDL the bootstrap may ever emit)
-//   ROLE_STATUS_QUERY: constant single SELECT against pg_roles for the fixed
-//     role, returning at least rolname, rolcanlogin, rolsuper, rolcreatedb,
-//     rolcreaterole, rolreplication, rolbypassrls, rolconnlimit,
-//     has_memberships (EXISTS over pg_auth_members for the fixed role)
-//   STATEMENT_TIMEOUT_MS: positive int, at most 60000
-//   LOCK_TIMEOUT_MS: positive int, at most 30000
-//   CONNECT_TIMEOUT_SECONDS: positive int, at most 30
-//   validateStagingUrl(raw): URL for the pinned staging endpoint only (same
-//     host/branch pins as ci/db-migrate.mjs, direct endpoint, TLS); throws
-//     fail-closed otherwise; messages withhold values
-//   assertBootstrapDdl(sql): true only for byte-exact CREATE_ROLE_DDL
-//   classifyRole(row | null | undefined):
-//     { state: "absent" } | { state: "compatible" } |
-//     { state: "incompatible", reason: <names the attribute> }
-//     Compatible = NOLOGIN with PostgreSQL CREATE ROLE defaults (no
-//     superuser/createdb/createrole/replication/bypassrls and no role
-//     memberships; passwords are not classified because pg_roles always
-//     masks rolpassword). A missing membership signal is refused as
-//     incompatible-unknown, never assumed absent.
-//     See https://www.postgresql.org/docs/current/sql-createrole.html
-//   bootstrapRole(client): client with unsafe(sql) like postgres.js;
-//     check-first; absent -> emit CREATE_ROLE_DDL once, re-read, verify;
-//     present+compatible -> no DDL; incompatible -> refuse without DDL;
-//     duplicate-object race (code 42710) -> re-read, resolve present;
-//     returns { outcome: "created" | "present", role, ddlIssued } with no
-//     secret/URL material; errors withhold values
-//   safeBootstrapError(error): allowlisted refusal messages pass through;
-//     everything else becomes a generic withheld message
-//   buildClientOptions(url): pinned client wiring (port 5432, max 1,
-//     connect/statement/lock timeouts from the exported constants, TLS with
-//     rejectUnauthorized, password decoded from the URL)
-//   runBootstrap(env?, deps?): wires secret -> validate -> connect via
-//     buildClientOptions -> bootstrapRole -> evidence JSON { outcome, role,
-//     ddlIssued }; refusal-before-connect (a missing secret or an invalid
-//     endpoint never opens a connection); deps.createClient is a test seam
-//     only. A close failure after verification adds closeFailed: true to
-//     the JSON and exits 3. Bootstrap errors retain exit 1 and their reason.
-//     CLI: no args runs, --selftest is DB-free PASS, other args exit 2.
-// Plus: .github/workflows/staging-role-bootstrap.yml — workflow_dispatch
-// with no inputs, literal `environment: staging`, main-only ref gate before
-// install, the EXISTING staging secret consumed in place only, no
-// production input, single script invocation, no inline SQL. GitHub
-// Environments scoping: https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment
-//
-// All tests are offline and synthetic: injected fake clients, synthetic
-// URLs built from the live infrastructure pins, no live database, no
-// network, no workflow dispatch, no secret or environment changes.
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import * as dbMigratePins from "../ci/db-migrate.mjs";
 
 const {
@@ -136,7 +77,6 @@ interface BootstrapModule {
 async function bootstrapModule(): Promise<BootstrapModule> {
   let loaded: unknown;
   try {
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     loaded = await import("../ci/staging-role-bootstrap.mjs");
   } catch (error) {
     throw new Error("Failed to load ci/staging-role-bootstrap.mjs.", { cause: error });

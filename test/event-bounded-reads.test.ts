@@ -27,10 +27,6 @@ describe("bounded-reads test containment", () => {
 });
 
 describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)", () => {
-  // Owned disposable schema like test/helpers/member-data-db.ts, but with the
-  // postgres-js `debug` hook wired as the round-trip counter. The shared helper
-  // has no debug injection point, so this file builds its own scoped pools;
-  // unqualified names still resolve inside the owned schema only.
   let admin: ReturnType<typeof postgres>;
   let client: ReturnType<typeof postgres>;
   let db: Db;

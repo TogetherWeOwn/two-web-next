@@ -1,16 +1,3 @@
-// Builder-owned guard suite for the roster sign-in/join return boundary.
-//
-// The Test Author's acceptance file pins the oversized (over-cap) and
-// tracking cases. It does not distinguish an inclusive cutoff from an
-// exclusive one: every case there misses the cap by a wide margin, so
-// `byteLength <= maxBytes` and `byteLength < maxBytes` both pass. Auth admits
-// a destination of exactly MAX_RETURN_DESTINATION_BYTES (it refuses only
-// `> max`), so the inclusive side is the production contract and needs its
-// own pin at 511 / 512 / 513 UTF-8 bytes, driven through the real renderers
-// and the real auth guard rather than a substitute.
-//
-// Hermetic: pg-proxy fakes for Hono, in-memory store fakes for Kit, the
-// compiled Svelte SSR bundle for the Kit presentation. No DATABASE_URL.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -45,15 +32,6 @@ const ATTENDEES: EventAttendee[] = [
   { id: "u2", name: "bob" },
 ];
 
-// ---------------------------------------------------------------------------
-// Boundary fixtures: the same archive search at 511, 512 and 513 UTF-8 bytes
-// ---------------------------------------------------------------------------
-//
-// `棋` percent-encodes to nine bytes, so the emitted destination moves in
-// exact nine-byte steps: 48 CJK code points plus k ASCII fillers give
-// 501 + k bytes for `?attendees=2&archivePage=2&archiveQuery=…` on this key.
-// That lands a case on 511 (fits, inclusive either way), exactly 512 (the
-// inclusive cutoff: only `<=` retains it) and 513 (over: dropped whole).
 const boundaryQuery = (asciiFiller: number) => "棋".repeat(48) + "x".repeat(asciiFiller);
 
 type BoundaryCase = {
@@ -82,10 +60,6 @@ function expectedDestination(item: BoundaryCase): string {
   params.set("archiveQuery", item.archive.q);
   return `${PATH}?${params}`;
 }
-
-// ---------------------------------------------------------------------------
-// Hono fixture (pg-proxy fake; real route, real renderer)
-// ---------------------------------------------------------------------------
 
 function honoRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
@@ -204,10 +178,6 @@ function admittedDestination(html: string, testid: string, joinPath: string): st
   return next!;
 }
 
-// ---------------------------------------------------------------------------
-// Kit fixture (in-memory store + compiled Svelte SSR)
-// ---------------------------------------------------------------------------
-
 const GUEST: KitRequestSession = { status: "guest", session: null };
 const outsiderKitSession = (): KitRequestSession => ({
   status: "authenticated",
@@ -255,9 +225,6 @@ async function kitModel(session: KitRequestSession, search: string) {
   return outcome.model;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally (same shape as the Kit detail
-// parity bundle).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -352,10 +319,6 @@ describe("auth return boundary byte table", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// Hono twin, through the real route
-// ---------------------------------------------------------------------------
 
 describe.each([
   { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },

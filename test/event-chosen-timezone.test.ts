@@ -1,19 +1,3 @@
-// Independent acceptance contract for comparing the scheduled range in a chosen
-// timezone. No database, account, or external requests.
-// Browser command: A11Y_BROWSER_TESTS=true npx vitest run test/event-chosen-timezone.test.ts
-// Test-author owned: the Builder consumes this file without editing it; corrections
-// return to the Test Author. Register this suite with the a11y job's
-// executed-case verifier in the combined PR:
-//   1. SUITES entry in ci/a11y-native-browser-suites.test.mjs with title
-//      "event chosen timezone browser acceptance" and minimum 30,
-//   2. a11y job step in .github/workflows/ci.yml (vitest JSON report + verifier),
-//   3. README.md Browser regressions table row.
-// Contract: one [data-event-chosen-timezone] mount per detail page carries a labelled
-// bounded native input (event-chosen-timezone-input), compact examples
-// (event-chosen-timezone-examples), an explicit Compare action
-// (event-chosen-timezone-button) and a polite empty-until-activation result
-// (event-chosen-timezone-status). The mount shows BOTH start and end instants in
-// the chosen zone with per-instant offsets. Device mounts stay untouched.
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -33,7 +17,6 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { collectImportedCss } from "./helpers/kit-imported-css";
 
-// Browser callbacks run in Chromium; keep their DOM surface local to this module.
 interface BrowserElement {
   outerHTML: string;
   textContent: string | null;
@@ -914,8 +897,6 @@ for (const view of VIEWS) {
   });
 }
 
-// Same explicit Chromium opt-in used by the existing device-timezone browser suites.
-// The Builder must wire the executed-case verifier; a skipped browser run is not proof.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "event chosen timezone browser acceptance",
   () => {

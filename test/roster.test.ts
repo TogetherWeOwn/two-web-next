@@ -14,12 +14,6 @@ import {
 import { QA_HEADER } from "../src/qa";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
 
-// N6 acceptance (TOG-9898): sign-in and join upsert the durable roster row
-// (legacy DiscordLoginController/JoinController updateOrCreate on the Discord
-// id). The roster payload carries username/avatar/member only — `users` has no
-// moderator column, and the flag is recomputed from Discord role IDs into the
-// session row at login.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -240,7 +234,6 @@ describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () =>
     admin = postgres(process.env.DATABASE_URL!, { max: 1 });
     await admin.unsafe(`CREATE SCHEMA ${schemaName}`);
     sql = postgres(process.env.DATABASE_URL!, { max: 4, connection: { search_path: schemaName } });
-    // Canonical migration SQL is the source of truth, not the runtime DDL.
     for (const stmt of usersMigration.split("--> statement-breakpoint")) {
       if (stmt.trim()) await sql.unsafe(stmt);
     }

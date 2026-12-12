@@ -1,6 +1,4 @@
 // route-inventory: GET /events
-// Hermetic pg-proxy transport, real reads/loader/rendering. No database needed.
-// Run: env -u DATABASE_URL npx vitest run test/schedule-ongoing-reads-acceptance.test.ts
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -3,48 +3,6 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
-// Acceptance suite: loading the live Discord preview must never erase the
-// presence snapshot.
-//
-// Contract under test (both /join twins — src/screens/join.tsx and
-// web/src/routes/join/+page.svelte render the same `.join-preview` region:
-// the presence <section data-testid="join-widget-presence"> and, beside it,
-// the strap holding the [data-join-widget] load link; both serve the same
-// /islands/join-widget.js island):
-//  1. While the live preview is loading and after it loads, the presence
-//     snapshot stays in the DOM: same section node, online count, channel
-//     list and widget invite link intact and not hidden.
-//  2. A failed load (signaled `error`, or the bounded timer with no load)
-//     keeps the snapshot, drops the dead frame, shows the invite guidance
-//     and restores the load control so the visitor can retry.
-//  3. A blocked load (error page that still fires `load`, then the timer)
-//     keeps the snapshot and the frame, with guidance beside them — the
-//     blocked-load suite's beside-frame contract is unchanged.
-//  4. Repeat clicks never stack frames: at most one preview frame is ever
-//     created for one successful load, before or after `load`.
-//  5. Modified / non-primary clicks stay native (no preventDefault, no
-//     frame) and leave the snapshot untouched.
-//  6. Focus is never stolen or stranded: a load does not move focus the
-//     visitor has moved elsewhere; on failure, focus that was on the load
-//     control lands on a connected element inside the preview region (the
-//     restored control or the guidance), never on a removed node or loose
-//     on <body>; focus the visitor moved elsewhere is left alone.
-//  7. The no-snapshot variant (strap only) keeps its legacy behavior:
-//     click frames the widget, failure guides to the invite.
-//  8. The island never calls replaceChildren on the snapshot container
-//     (.join-preview or the presence section) — pinned at runtime by
-//     instrumenting every fixture node's replaceChildren, and statically
-//     by scanning the island source for a replaceChildren call on any
-//     binding resolved from the .join-preview / presence hooks.
-//
-// Hermetic: no DB, no network. The shipped island text
-// (public/islands/join-widget.js — what both twins serve) runs in a vm
-// against a fixture DOM mirroring the SSR markup both twins emit today.
-// The harness is deliberately shape-tolerant (real ancestor/sibling walks,
-// listeners or onload/onerror, guidance found by testid or live-region
-// text): it pins DOM end states, not the Builder's mechanism. Run with:
-//   npx vitest run test/islands-join-widget-presence-acceptance.test.ts
-
 const binder = readFileSync(
   new NodeURL("../public/islands/join-widget.js", import.meta.url),
   "utf8",
@@ -742,10 +700,6 @@ describe("join preview acceptance: the presence snapshot survives the live previ
 });
 
 describe("join preview acceptance: structural pins", () => {
-  // For each island text (readable source + shipped minified), every
-  // binding resolved from the snapshot-container hooks must never be the
-  // receiver of replaceChildren. Restructuring away from those hooks
-  // passes here and stays guarded by the runtime instrumentation above.
   const hookPattern = String.raw`(?:\.join-preview|join-widget-presence)`;
   for (const [label, text] of [
     ["assets/islands/join-widget.js", islandSource],

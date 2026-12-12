@@ -16,7 +16,6 @@ const PATH = `/events/${KEY}.ics`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const COOKIE = "__Host-two_session";
 
-// Mounted app, fixture-backed Drizzle reads and the real signed-cookie boundary; no external I/O.
 function fixture(status: "draft" | "published" = "draft", clock: () => number = Date.now) {
   const row: typeof events.$inferSelect = {
     id: 1,

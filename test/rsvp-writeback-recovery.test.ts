@@ -1,12 +1,4 @@
 // route-inventory: PUT /events/:key/rsvp
-// RsvpWriteBackFailureTest, producer to consumer (TOG-11984). test/rsvp-writeback-outage.test.ts
-// and test/real-mirror-timing.test.ts drive the consumer with a hand-built QueueMessage; here
-// the carrier is the exact SyncMessage the RSVP route enqueued, delivered through the real
-// consume() onto real pgEventStore / pgUniqueLock / pgQueueLedger rows. Only the bot transport
-// is a fake, and no retry is simulated: each delivery is one consume() call with the attempt
-// count the queue would report.
-// Live against agent-testdb (skipped without DATABASE_URL). Never point this at anything but
-// a test container: every driver is scoped to a disposable schema.
 import { and, eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
@@ -29,8 +21,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Only transport and pool construction are substituted: the web producer must
-// land its ledger/lock rows in the fixture schema, never the shared public one.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -39,10 +29,6 @@ vi.mock("postgres", async () => {
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// The member answer as the PUT serializes it (src/events/routes.tsx rsvpBody), read back from
-// the persisted row: there is no RSVP read endpoint, and a re-PUT resets the stamp. The island
-// copy follows the stamp: null is "saved, syncing", a stamp is "synced". A save failure is a
-// non-2xx PUT with no row, never one of these.
 const memberAnswer = (row: { status: string; syncedToDiscordAt: Date | null }) => {
   const syncedAt = row.syncedToDiscordAt?.toISOString() ?? null;
   return {
@@ -56,9 +42,6 @@ const memberAnswer = (row: { status: string; syncedToDiscordAt: Date | null }) =
 
 type SyncCarrier = Extract<QueueMessage, { kind: "sync-event" }>;
 
-// Producers now enqueue the W13 carrier directly; the W8 SyncMessage shape below
-// is what in-flight pre-integration carriers look like on the wire. The mapping
-// contract (same key, inconsistent carriers refused) is unchanged.
 const w8carrier = (
   eventKey: string,
   action: string,
@@ -90,7 +73,6 @@ describe("W8 write-back carrier reaches the sync-event job", () => {
     expect(toQueueMessage({ ...upsert, action: "event.reopen" })).toBeNull();
     expect(toQueueMessage({ ...upsert, dedupeKey: "another-event" })).toBeNull();
     expect(toQueueMessage({ ...upsert, idempotencyKey: null })).toBeNull();
-    // A kind is judged by the W13 shape alone, never re-read as a W8 carrier.
     expect(toQueueMessage({ ...upsert, kind: "private-unsupported-kind" })).toBeNull();
   });
 
@@ -146,8 +128,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         return realPostgres(raw, { ...opts, ...options });
       }) as typeof postgres);
       jobsSql = postgres(url.href, options);
-      // The route producer opens its own pool via sqlFor(env): point it at the
-      // same fixture schema through the DB binding, never the public schema.
       (env as Record<string, unknown>).DB = { connectionString: url.href };
     });
     beforeEach(async () => {
@@ -274,7 +254,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       asked.length = 0;
     });
 
-    // Nothing the W8 carrier holds is left behind: no lease, no phantom backlog row.
     const leftovers = async () => ({
       locks: (await jobsSql`select count(*)::int as n from job_unique_locks`)[0]!.n as number,
       jobs: (await jobsSql`select count(*)::int as n from queue_jobs`)[0]!.n as number,
@@ -293,18 +272,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(carrier).toMatchObject({ eventKey: ev.eventKey, kind: "sync-event" });
       const saved = await rsvpRow(ev.id, "member-1");
 
-      // Delivery 1, bot down: released for the backoff, never failed, never acked.
       const first = await deliver(carrier, 1, botDown);
       expect(asked).toEqual([carrier.idempotencyKey]);
       expect(first.acked).toBe(false);
       expect(first.retried).toBe(SYNC_EVENT.backoffSeconds[0]);
 
-      // Same row, still going, null stamp; no Discord id on the event (no false mirror).
       const mid = await rsvpRow(ev.id, "member-1");
       expect(mid.id).toBe(saved.id);
       expect(mid).toMatchObject({ status: "going", syncedToDiscordAt: null });
       expect((await eventRow(ev.id)).discordEventId).toBeNull();
-      // The member sees a confirmed, syncing seat while the retry is outstanding.
       expect(memberAnswer(mid)).toEqual({
         status: "going",
         synced_to_discord_at: null,
@@ -312,8 +288,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       expect(await pgEventStore(jobsSql).staleEventKeys()).toEqual([ev.eventKey]);
 
-      // Delivery 2, bot back: the queue redelivers after the backoff, so the
-      // deferred attempt is due again; the producer's key rides the redelivery.
       await jobsSql`update event_sync_attempts set next_attempt_at = now() - interval '1 second'`;
       const second = await deliver(carrier, 2, botUp);
       expect(asked).toEqual([carrier.idempotencyKey, carrier.idempotencyKey]);
@@ -342,13 +316,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const carrier = sent[0]!;
       const saved = await rsvpRow(ev.id, "member-2");
 
-      // Out of tries: the consumer gives up and acks. No retry is outstanding.
       const last = await deliver(carrier, SYNC_EVENT.tries, botDown);
       expect(asked).toEqual([carrier.idempotencyKey]);
       expect(last.acked).toBe(true);
       expect(last.retried).toBeNull();
-      // The durable failure keeps the unresolved identity (recovery replays it);
-      // the queue.failing alert carries the same exception for paging.
       expect(error).toHaveBeenCalledWith(
         "job failed",
         "sync-event",
@@ -365,12 +336,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         exception: "carrier exhausted; unresolved identity retained",
       });
 
-      // The give-up is the queue's, not the member's: the seat stands, unstamped, unmirrored.
       const row = await rsvpRow(ev.id, "member-2");
       expect(row.id).toBe(saved.id);
       expect(row).toMatchObject({ status: "going", syncedToDiscordAt: null });
       expect((await eventRow(ev.id)).discordEventId).toBeNull();
-      // Still the syncing copy, never the save-failure copy.
       const answer = memberAnswer(row);
       expect(answer).toEqual({
         status: "going",
@@ -378,7 +347,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         view: { copy: RSVP_COPY.syncing, testid: RSVP_SYNCING_TESTID },
       });
       expect(answer.view.copy).not.toBe(RSVP_COPY.failedTitle);
-      // The reconcile pass still owns this row: it is selected for redispatch.
       expect(await pgEventStore(jobsSql).staleEventKeys()).toEqual([ev.eventKey]);
       expect(await leftovers()).toEqual({ locks: 0, jobs: 0 });
     });

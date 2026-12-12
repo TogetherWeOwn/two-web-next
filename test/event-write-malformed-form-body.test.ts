@@ -1,19 +1,5 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-// Malformed-body admission for moderator event writes: exact refusal messages.
-// Hermetic: the store, the public read-back and the write-back dispatch are
-// test doubles, the session reader is injected, and ADMIN_DB is a proxy that
-// throws if any SQL runs (same shape as test/event-write-media-admission.test.ts).
-// Contract: a malformed multipart form body is a 422 with the exact
-// "Send a valid form body." message — never an empty PATCH that gets written,
-// audited, and re-synced to Discord; malformed/non-object JSON is a 422 with
-// the exact "Send a JSON object." message; unknown media types are 415. All
-// three refuse before any create/update (and therefore before audit or sync
-// dispatch). The bare mount carries no requestLog context, so the 422 envelope
-// has no request_id key (same rule as test/event-profile-422-request-id.test.ts).
-// The final negative control routes the same malformed bytes through the
-// permissive empty-default parser and proves they become an empty write:
-// that is the trap the `onMalformedForm: "throw"` opt-in closes.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -203,9 +189,6 @@ const unsupported = [
 for (const method of ["POST", "PATCH"] as const) {
   describe(`${method} malformed-body admission`, () => {
     it("refuses a malformed multipart body with the exact form message and no writes", async () => {
-      // A garbage multipart body must never become an empty write: PATCH must
-      // not rewrite the row, log, or enqueue a Discord re-sync for a request
-      // the server could not parse.
       const res = await write(method, "garbage", "multipart/form-data; boundary=x");
       await expectExact422(res, "Send a valid form body.");
     });

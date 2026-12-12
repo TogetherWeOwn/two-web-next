@@ -1,7 +1,5 @@
 import { JOIN_ATTEMPT_RETENTION_DAYS } from "./constants";
 
-// First successful full-traffic smoke of the Privacy Policy v12 release.
-// https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695
 export const V12_EFFECTIVE_AT = new Date("2026-12-02T10:21:42Z");
 
 export const JOIN_ATTEMPT_RETENTION_MONTHS = 13;

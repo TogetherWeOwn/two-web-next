@@ -8,7 +8,6 @@ export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
 }
 
-// Site chrome links the deals hub only when /deals itself would render.
 export function dealsHubLinked(flag: string | undefined): boolean {
   return catalogBuildEnabled() && flag === "true";
 }

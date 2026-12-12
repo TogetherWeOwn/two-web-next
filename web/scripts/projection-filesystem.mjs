@@ -7,7 +7,6 @@ export function containsPath(root, candidate) {
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 }
 
-// Resolve the existing ancestor physically, but never treat a dangling link as missing.
 function physicalOutput(path) {
   let current = resolve(path);
   const missing = [];

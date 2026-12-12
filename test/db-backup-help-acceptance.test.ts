@@ -4,12 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Acceptance: db-backup answers --help with stdout usage and exit 0, handled
-// before branch, credential or storage checks, while every existing refusal
-// and exit code stays unchanged. External commands are PATH stubs logging to
-// a call file; an empty log plus an empty stub bucket proves no work. Offline
-// only: stubbed pg_dump and wrangler, synthetic URLs, no R2, no network.
-
 const REAL_MKTEMP = "/usr/bin/mktemp";
 
 function setup() {

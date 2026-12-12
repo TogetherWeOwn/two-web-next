@@ -1,4 +1,3 @@
-// Event detail screen: hero, RSVP, share, attendees, discovery.
 import type { FC } from "hono/jsx";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { isPublicJoinUrl } from "./public-join-url";
@@ -66,11 +65,6 @@ const DestinationPreview: FC<{ event: EventLink; now: Date }> = ({ event, now })
   );
 };
 
-// Legacy show.blade.php pitch (data-testid="event-join-pitch"): guests only —
-// the blade wraps it in @guest, so any signed-in viewer (member or
-// non-member) never sees it. The pitch carries this page as ?next= so the
-// journey lands the guest back here after joining. The one-shot join
-// confirmation still renders for the newly authenticated member.
 export interface EventAttendeesPaging {
   page: number;
   prevHref: string | null;
@@ -81,10 +75,8 @@ export const EventPage: FC<{
   e: PublicEvent;
   neighbors: EventNeighbors;
   related: EventLink[];
-  /** Series run context; null (or omitted) for standalone events, which render exactly as today. */
   series?: EventSeriesContext | null;
   attendees?: EventAttendee[];
-  /** Native attendee page window; omitted renders the legacy single page. */
   attendeesPaging?: EventAttendeesPaging;
   archive?: ArchiveContext | null;
   appUrl: string;
@@ -97,9 +89,7 @@ export const EventPage: FC<{
   answer?: ViewerRsvp | null;
   returnTo?: string;
   joinSource?: FacebookEventSource;
-  /** Normalized native attendee page for the RSVP form action. */
   attendeePage?: number;
-  /** Rooted .md alternate path (A2), e.g. `/e/<key>.md`. */
   markdownAlternate?: string;
   now?: Date;
   review?: SavedEventReview;
@@ -132,10 +122,7 @@ export const EventPage: FC<{
   const path = `/e/${e.eventKey}`;
   const canonical = canonicalUrl(appUrl, path);
   const duration = formatElapsedDuration(e.endsAt.getTime() - e.startsAt.getTime());
-  // Share the supplied display instant with the lineup and RSVP control.
   const accessibilityNotes = e.accessibilityNotes?.trim();
-  // Finite but non-wire years stay a readable page: only the Google Calendar
-  // deep link (an ICS instant pair) is omitted, never the whole render.
   const gcalUrl =
     isWireInstant(e.startsAt) && isWireInstant(e.endsAt) ? googleCalendarUrl(e) : null;
   return (

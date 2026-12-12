@@ -1,20 +1,3 @@
-// Acceptance contract: a native (no-JS) profile save that fails validation
-// re-renders the edit form with the rejected draft in the controls. When the
-// shipped island then initializes on that 422 page, the rejected draft must
-// still count as unsaved work against the persisted profile: leaving is
-// protected before any further edit, and Cancel restores the persisted
-// values — not the rejected draft. Ordinary GET forms stay clean, a
-// successful correction becomes the new baseline, and the no-JS path keeps
-// working without the island.
-//
-// Stored profile "A" and rejected draft "B" below are synthetic. Everything
-// runs on the real profiles routes, the real SSR page and the shipped
-// public/islands/member-profile.js binder over in-memory stores and an
-// ephemeral loopback server. No database, staging identity or external
-// service is used.
-//
-// The browser cases are opt-in where Chromium is installed:
-// A11Y_BROWSER_TESTS=true npx vitest run test/member-profile-native-422-baseline.test.ts
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
@@ -171,11 +154,6 @@ describe("native profile 422 response (route level)", () => {
   });
 });
 
-// Real Chromium over the real SSR page and shipped binder. The first page
-// load withholds the island script (a failed script load is one real way a
-// member reaches the native POST) so the invalid submit navigates natively
-// to the server-rendered 422 page; from then on the island serves normally
-// and initializes on that 422 HTML.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "native 422 baseline in a real browser",
   () => {
@@ -575,8 +553,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             expect(await cancel.getAttribute("href")).toBe(`/members/${ID}`);
             const beforeCancel = requests.length;
             await cancel.evaluate((link) => {
-              // Observe after the island's handler, then suppress only the browser
-              // default so the same document remains available for draft assertions.
               link.ownerDocument.addEventListener(
                 "click",
                 (event: Event) => {

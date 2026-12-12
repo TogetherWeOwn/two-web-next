@@ -6,7 +6,6 @@ import {
   KIT_RUN_WORKER_FIRST,
   publicAssetPaths,
 } from "../ci/kit-asset-routing.mjs";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import type { Env } from "../src/env";
 import { anonCacheSource, anonEventsKey, writeAnonCache } from "../src/events/anon-cache";
@@ -588,7 +587,6 @@ describe("Kit staging Wrangler config", () => {
     const production = readWranglerConfig(readFileSync("web/wrangler.production.jsonc", "utf8"));
     expect(production.assets?.run_worker_first).toBe(KIT_RUN_WORKER_FIRST);
     expect(KIT_RUN_WORKER_FIRST).toBe(false);
-    // Hono stays Worker-first so its host guard covers public/ there.
     expect(main.assets?.run_worker_first).toBe(true);
     expect(() => assertCheckoutEdgeAssets()).not.toThrow();
     const inventory = JSON.parse(readFileSync("test/fixtures/route-inventory.json", "utf8"));

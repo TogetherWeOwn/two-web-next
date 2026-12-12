@@ -56,7 +56,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   const db = Object.assign(
     (first: unknown) => {
-      // postgres also uses the client to bind an array in the IN clause.
       if (Array.isArray(first) && !("raw" in first)) return first;
       return selectStores();
     },

@@ -358,8 +358,6 @@ test("permissions repair pins the catalog, preserves the ledger and reverses the
                   const query = Reflect.apply(target, thisArg, args);
                   if (retried || args[0][0] !== "select pg_sleep(0.25)") return query;
                   retried = true;
-                  // Let PostgreSQL run the real retry wait. Hold its result until
-                  // the writer rolls back so the next poll cannot race the fixture.
                   return query.then(async (rows) => {
                     releaseWriter.resolve();
                     await writerRolledBack;
@@ -559,8 +557,6 @@ test("target/ref/secret/TLS/direct-endpoint checks are fail-closed without fallb
       },
     );
   }
-  // Retired Neon endpoints are refused for staging: only the pinned
-  // PlanetScale staging branch is accepted.
   const retiredNeon = "postgres://user:stub@ep-stub.eu.aws.neon.tech/db?sslmode=require";
   assert.throws(
     () => migrationConfig({ ...mainEnv, PLANETSCALE_STAGING_DATABASE_URL: retiredNeon }),
@@ -610,8 +606,6 @@ test("target/ref/secret/TLS/direct-endpoint checks are fail-closed without fallb
       },
     );
   }
-  // Unpinned PlanetScale hosts and pooled hosts are refused without naming
-  // the production identity.
   for (const raw of [
     production,
     production.replace(".pg.psdb.cloud", "-pooler.pg.psdb.cloud"),
@@ -745,7 +739,6 @@ test("fresh database: plan is read-only, apply includes bootstraps, zero-pending
       "fresh runner ledger keeps the canonical serial sequence both writers insert through",
     );
     await run("apply");
-    // The canonical Drizzle migrator must recognize this runner's exact ledger.
     await migrate(drizzle(client), { migrationsFolder: source });
     assert.equal(
       Number((await client`select count(*) from drizzle.__drizzle_migrations`)[0].count),
@@ -798,7 +791,6 @@ test("production refuses a missing pin before access and a changed identity befo
     await client`alter database ${client(db)} set role to pg_read_all_data`;
     try {
       await assert.rejects(run("apply", approved), refusal);
-      // Even an approved effective role cannot stand in for the login role.
       await assert.rejects(
         run("apply", {
           ...approved,
@@ -999,10 +991,6 @@ test("a sequence default appearing after preflight still rolls back the bootstra
     try {
       let failure;
       try {
-        // Arm the global default from a second connection after the
-        // in-transaction preflight has passed (its PITR receipt is the
-        // last summary before bootstrap DDL), so only the post-bootstrap
-        // ledger readout can refuse this apply.
         await runMigration("apply", env, {
           testDatabase: true,
           report: async (line) => {
@@ -1054,9 +1042,6 @@ test("already-bootstrapped database: global default and exposed ledger both refu
       assert.match(safeMigrationError(failure), /default-ACL guard refused/);
       await client.unsafe("ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM two_web_app");
       assert.equal((await run("plan")).length, 0);
-      // A legacy exposure granted before the guard existed stays refused
-      // after the default is removed: the ledger readout itself is the
-      // invariant, and the runner never revokes it away.
       await client.unsafe(`GRANT USAGE ON SEQUENCE ${ledger.sequence_name} TO two_web_app`);
       assert.deepEqual(await runtimeAcl(client, ledger.sequence_name), ["USAGE"]);
       failure = undefined;
@@ -1515,8 +1500,6 @@ for (const [shape, link] of [
             ? `ALTER SCHEMA drizzle OWNER TO "${group}"`
             : `GRANT CREATE ON SCHEMA drizzle TO "${group}"`,
         );
-        // An unrelated schema owner or grantee is benign; only the runtime
-        // link makes the same catalog state prohibited.
         assert.equal((await run("plan")).length, journal.entries.length);
         await client.unsafe(`GRANT "${group}" TO two_web_app ${link}`);
         assert.equal(
@@ -1580,8 +1563,6 @@ test("sequence post-default matrix for login, group, and runtime roles", async (
       } finally {
         await client.unsafe("RESET ROLE");
       }
-      // Cell (iii): as the runtime role, the identity refusal fires; it is
-      // not default-ACL evidence.
       await client.unsafe("SET ROLE two_web_app");
       try {
         await assert.rejects(assertRuntimeDefaultAcl(client), (error) => {
@@ -1683,10 +1664,6 @@ test("ownership guard: inherited group ownership passes, foreign and non-inherit
         assert.match(safeMigrationError(failure), /Migration ownership guard refused/);
         assert.match(safeMigrationError(failure), /public\.join_attempts/);
       }
-      // With the foreign-owned reviewed table and ledger gone, the
-      // inheriting migrator passes on group ownership alone (USAGE, not
-      // literal equality) — while the unrelated foreign-owned drizzle
-      // table still exists and does not block.
       await client.unsafe(`SET ROLE "${foreign}"`);
       await client.unsafe("DROP TABLE public.join_attempts");
       await client.unsafe("DROP TABLE drizzle.__drizzle_migrations");
@@ -1773,8 +1750,6 @@ test("post-apply readout equals the stated grants for a censused pair", async ()
     const created = await ensureRuntimeRole(client);
     try {
       await assertRuntimeDefaultAcl(client);
-      // Reuse an existing censused table/sequence pair in a synthetic SQL
-      // string: no file under drizzle/ and no new ceiling entry.
       const sql = `
         CREATE TABLE public.board_view_logs (id serial primary key);
         GRANT DELETE ON TABLE public.board_view_logs TO two_web_app;
@@ -1814,9 +1789,6 @@ test("preflight driver failures propagate for masking instead of surfacing drive
     try {
       await admin.unsafe(`alter database "${db.name}" with allow_connections false`);
       try {
-        // A catch-all that wraps preflight errors as MigrationError would echo
-        // the driver message to the operator; only intentional refusals may
-        // surface, so the raw failure must reach the masked branch instead.
         await assert.rejects(run("plan"), (error) => {
           assert.match(safeMigrationError(error), /database details withheld/);
           assert.doesNotMatch(error.message, /database details withheld/);
@@ -1872,8 +1844,6 @@ test("driver race guard matches only the exact postgres write-after-close signat
   const singular = driverRaceCrash();
   singular.message = "Cannot read property of null (reading 'write')";
   assert.equal(isDriverConnectionRaceCrash(singular), true);
-  // Anything else must stay fatal: a guard that matches too broadly would
-  // swallow real crashes. Each negative below pins one matcher clause.
   const wrongSlot = driverRaceCrash();
   wrongSlot.message = "Cannot read properties of null (reading 'read')";
   const plainError = new Error("Cannot read properties of null (reading 'write')");
@@ -1994,9 +1964,6 @@ function controlledDriver(_url, options) {
         throw new Error("cli-nonmatching-uncaught-exception");
       });
       await new Promise((resolve) => setImmediate(resolve));
-      // A rejection after the crash exercises the catch-side dedup guard:
-      // the uncaught handler already printed the diagnostic, so the catch
-      // must not print it a second time.
       if (crash === "matching-reject") throw new Error("cli-post-crash-rejection");
       console.log("driver continuation after crash");
       return [];
@@ -2204,8 +2171,6 @@ test("the actual CLI rethrows nonmatching uncaught exceptions instead of masking
           ...process.env,
           ...mainEnv,
           GITHUB_STEP_SUMMARY: "",
-          // Synthetic credential accepted by admission only; the loader replaces
-          // postgres before construction, so no DNS/socket/database is touched.
           PLANETSCALE_STAGING_DATABASE_URL: `postgres://fixture.${PLANETSCALE_STAGING_BRANCH_ID}:fixture@${PLANETSCALE_STAGING_HOST}/fixture?sslmode=require`,
           MIGRATION_DRIVER_CRASH: crash,
         },
@@ -2233,8 +2198,6 @@ test("a matching crash followed by a runner rejection prints exactly one diagnos
         ...process.env,
         ...mainEnv,
         GITHUB_STEP_SUMMARY: "",
-        // Synthetic credential accepted by admission only; the loader replaces
-        // postgres before construction, so no DNS/socket/database is touched.
         PLANETSCALE_STAGING_DATABASE_URL: `postgres://fixture.${PLANETSCALE_STAGING_BRANCH_ID}:fixture@${PLANETSCALE_STAGING_HOST}/fixture?sslmode=require`,
         MIGRATION_DRIVER_CRASH: "matching-reject",
       },
@@ -2250,8 +2213,6 @@ test("uncaught errors outside the driver race signature still fail the run", () 
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "driver-race-negative-"),
   );
   try {
-    // A non-matching crash inside the window must stay fatal. This runs in a
-    // child process because a fatal crash cannot be asserted in-process.
     const fatal = join(dir, "fatal.mjs");
     writeFileSync(
       fatal,
@@ -2318,7 +2279,6 @@ test("connection loss after the PITR receipt fails closed while another session 
           output.push(line);
           if (!line.startsWith("Pre-migration PITR timestamp")) return;
           interrupted = (async () => {
-            // Select only the lock holder in our UUID-owned fixture, never other backends.
             const holders =
               await client`select a.pid from pg_locks l join pg_stat_activity a using (pid)
             where a.datname = current_database() and l.locktype = 'advisory'
@@ -2364,9 +2324,6 @@ test("hostile database search_path cannot misroute canonical DDL into a shadow s
   await fixture(async ({ client, run, output }) => {
     await client`create schema "other"`;
     const [db] = await client`select current_database() as name`;
-    // A hostile role/database default, as a mis-provisioned staging branch
-    // could carry. The runner must still apply unqualified canonical SQL to
-    // `public`.
     await client.unsafe(`alter database "${db.name}" set search_path = "other", public`);
     await run("apply");
     const columns = await client`select column_name from information_schema.columns

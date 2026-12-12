@@ -2,9 +2,6 @@
 import type { Snippet } from "svelte";
 import { dealsLink } from "#lib/catalog-nav.ts";
 
-// Default sign-in is the ordinary login round trip (/auth/discord), mirroring
-// the Hono shell (src/page-shell.tsx signInUrl). The RSVP and join entries
-// use loginUrl, which starts the join journey instead — never this default.
 const signInUrl = (returnTo: string | null) =>
   returnTo ? `/auth/discord?next=${encodeURIComponent(returnTo)}` : "/auth/discord";
 
@@ -46,10 +43,6 @@ const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountCh
       aria-current={activeNav === "events" ? "page" : activeNav === "event" ? "location" : undefined}
       >Events</a
     >
-    <!-- Hono offers this link to members only (session.member). This shell
-      never reads session state itself: member-aware pages pass the boolean
-      their load already holds, and the member board renders via activeNav
-      (its route is members-only, so the viewer is a member by construction). -->
     {#if member || activeNav === "leaderboard"}<a
         href="/leaderboards/members"
         aria-current={activeNav === "leaderboard" ? "page" : undefined}>{ember ? "Ladder" : "Leaderboard"}</a

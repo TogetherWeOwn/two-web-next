@@ -26,10 +26,10 @@ describe("critical CSS is a build output, not a source", () => {
     }
   });
 
-  it("does not track the generated leaf bundle", () => {
+  it("does not track generated critical CSS bundles", () => {
     expect(
-      git(["ls-files", "src/leaf-critical-css.ts"]).trim(),
-      "git rm --cached src/leaf-critical-css.ts",
+      git(["ls-files", ":(glob)src/*-critical-css.ts"]).trim(),
+      "Remove generated bundles with git rm --cached -- <path>",
     ).toBe("");
   });
 

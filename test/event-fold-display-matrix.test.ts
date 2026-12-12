@@ -3,18 +3,6 @@
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: GET /events.ics
 // route-inventory: GET /events
-// Fold-display remaining matrix (TOG-12679): the leftover rows of legacy
-// Feature/Events/EventTimezoneDisplayTest.php that TOG-12103 and
-// test/event-fold-display-agreement.test.ts do not port. A 20:00 host wall
-// clock reads 20:00 on both sides of each 2026 DST boundary; the two fold
-// occurrences share one wall clock ("Sunday, 25 October 2026 at 01:30") with
-// distinct GMT offsets on the main When line, while the related-event offset
-// text, member JSON and ICS keep two distinct instants; a New York evening
-// rolls to the next UTC day on every
-// surface while printing the host's 15th; and an Auckland viewer still gets
-// the host bucket and host chip. Display pins only — no src edits here.
-// Clock-only fake (Date): full fake timers hang the postgres-js socket
-// timers. Isolated test DB only.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -27,12 +15,8 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "fold-display-matrix-secret-at-least-32-bytes";
-// Before every seeded event, so feeds (ends_at >= now) list them all.
 const NOW = new Date("2026-03-01T12:00:00.000Z");
 
-// [label, host-visible show text, calendar chip, stored instant]. 20:00 in
-// Europe/London is a different instant on each side of each boundary, but the
-// page must always read 20:00.
 const EVENING_MATRIX = [
   [
     "spring, GMT side",
@@ -65,13 +49,11 @@ const FOLD_SECOND = "2026-10-25T01:30:00.000Z";
 const FOLD_VISIBLE_FIRST = "Sunday, 25 October 2026 at 01:30 GMT+01:00 (Europe/London)";
 const FOLD_VISIBLE_SECOND = "Sunday, 25 October 2026 at 01:30 GMT+00:00 (Europe/London)";
 
-// 20:00 in New York is the next UTC day.
 const NY_WALL = "Wednesday, 15 July 2026 at 20:00 GMT-04:00 (America/New_York)";
 const NY_CARD = "Wed 15 Jul, 20:00";
 const NY_INSTANT = "2026-07-16T00:00:00.000Z";
 const NY_BUCKET = "2026-07-15";
 
-// 26-char Crockford keys: /e/:key and /events/:key.ics 404 anything else.
 const key = (n: number) => String(n).padStart(26, "0");
 const plusHours = (iso: string, h: number) =>
   new Date(Date.parse(iso) + h * 3600_000).toISOString();
@@ -82,7 +64,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
   () => {
     let fixture: MemberDataFixture;
     let env: Env;
-    // Late-bound clock: the default captures the real Date.now before the fake.
     const store = createMemorySessionStore(() => Date.now());
     type SyncMessage = Extract<QueueMessage, { kind: "sync-event" }>;
     const sent: SyncMessage[] = [];
@@ -100,7 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ADMIN_DB: fixture.db,
         SESSION_STORE: store,
         SYNC_EVENT_QUEUE: { send: async (message: SyncMessage) => void sent.push(message) },
-        // Deterministic calendar reads: no live Discord fetch behind the grid.
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       } as unknown as Env;
     });
@@ -199,9 +179,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     );
 
     it("the fold pair shares one wall clock with distinct offset, JSON and ICS instants", async () => {
-      // Same game so each show page links the other as related; both the main
-      // When line and the related link render fmtWithOffset, so each names its
-      // applicable GMT offset alongside the repeated 01:30 wall clock.
       await seed(21, FOLD_FIRST, { game: "Helldivers 2" });
       await seed(22, FOLD_SECOND, { game: "Helldivers 2" });
 
@@ -210,7 +187,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(showTime(firstHtml, FOLD_FIRST)?.[1]).toBe(FOLD_VISIBLE_FIRST);
       expect(showTime(secondHtml, FOLD_SECOND)?.[1]).toBe(FOLD_VISIBLE_SECOND);
 
-      // The main texts share the wall clock but differ by offset and zone.
       expect(FOLD_VISIBLE_FIRST).toContain("Sunday, 25 October 2026 at 01:30");
       expect(FOLD_VISIBLE_SECOND).toContain("Sunday, 25 October 2026 at 01:30");
       expect(FOLD_VISIBLE_FIRST).not.toBe(FOLD_VISIBLE_SECOND);
@@ -288,14 +264,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         games: [],
         timezone: "Pacific/Auckland",
       });
-      // Independent sessions keep the timezone comparisons isolated from
-      // full-page rotation and its bounded predecessor grace.
       const viewerGridCookie = await cookieFor("auck-viewer");
       const viewerListCookie = await cookieFor("auck-viewer");
       const viewerJsonCookie = await cookieFor("auck-viewer");
 
-      // The instant is noon on the 16th in Auckland; the grid must still file
-      // it on the host's 15th with the host's 20:00 chip, never a 12:00 chip.
       const grid = await (
         await app.request(
           "/events?view=calendar&month=2026-07",

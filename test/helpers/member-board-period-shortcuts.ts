@@ -1,5 +1,3 @@
-// Acceptance-owned fixture: real Hono route, Kit binding/page and read boundary.
-// Only SQL transport, Workers bindings and browser-only page state are replaced.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -243,8 +241,6 @@ function decode(value: string) {
   });
 }
 function linkText(markup: string) {
-  // Walk original tokens, not successively rewritten markup. Svelte comments
-  // contribute no text; element boundaries retain the existing word separator.
   let text = "";
   let last = 0;
   for (const token of markup.matchAll(/<!--[\s\S]*?-->|<[^>]*>/g)) {

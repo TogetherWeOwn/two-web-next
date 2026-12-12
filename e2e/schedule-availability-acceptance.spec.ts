@@ -1,5 +1,3 @@
-// Local intercepted renderer/asset fixtures only; no database, server, auth or external fetch.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e schedule-availability-acceptance.spec.ts --workers=1
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

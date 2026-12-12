@@ -1,19 +1,3 @@
-// Main app Worker bundle ceiling: gates the wrangler dry-run output for the
-// Hono Worker (src/worker.ts via wrangler.jsonc), mirroring
-// ci/check-bundle-budget.mjs enforcement semantics.
-// Exit 0 fits, 1 breach, 2 cannot enforce.
-//
-// The dry-run step (`npx wrangler deploy --dry-run --outdir dist`) writes
-// dist/worker.js; this checker measures those bytes (raw + default-level
-// gzip, identical to the served-asset checker) against
-// ci/worker-bundle-budget.json. Served-asset and Kit budgets are untouched;
-// no deploy behavior changes. A breach fails with a remediation pointer, not
-// a silent size line.
-//
-// The canonical required measurement inventory (exactly dist/worker.js) lives
-// in ci/bundle-inventory.mjs and is validated before the bundle is read: a
-// substituted, misspelled or extended plan is an invalid plan (exit 2),
-// never a silent drop and never a fits verdict.
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -98,7 +82,6 @@ export function measure(root = repoRoot) {
     });
   }
   const raw = bytes.length;
-  // Default zlib level, identical to the served-asset checker, not best-case gzip.
   const gzip = gzipSync(bytes).length;
   const exceeded = [];
   if (raw > ceiling.maxRawBytes) exceeded.push(`raw ${raw}B over ${ceiling.maxRawBytes}B`);

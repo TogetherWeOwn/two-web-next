@@ -1,12 +1,3 @@
-// Acceptance tests: auth-status tab-sync probe port (paired with the Kit build).
-//
-// Failing-first for the Kit port: on a tree without the port the Kit admin
-// carries no tab-sync controller and the layout guard stays read-only, so the
-// Kit section is red; the port makes it green without editing this file. The
-// Hono section pins the contract the port must preserve (probe script on the
-// moderator panel, signed-cookie round-trip across tabs, sign-out/expiry
-// invalidation) and stays green throughout. Hermetic throughout — memory
-// sessions, no database, no network, no secrets.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,8 +111,6 @@ describe("Hono reference: moderator tab-sync probe (the contract the Kit port pr
     expect(recheck.headers.getSetCookie()).toEqual([]);
     expect(recheck.headers.get("cache-control")).toBe("no-store, private");
 
-    // The probe alone proves liveness: no session cookie, still authenticated,
-    // so a rotated tab keeps syncing before its new Set-Cookie is delivered.
     const probeOnly = tabA.split("; ").find((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`))!;
     const lone = await request("/auth/status", { headers: { cookie: probeOnly } });
     expect(await lone.json()).toEqual({ authenticated: true });
@@ -238,7 +227,6 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
       expect.unreachable("Kit admin guard sources must remain readable");
       return;
     }
-    // Same cookie the Hono panel signs: the shared name, never a renamed fork.
     expect(
       bodies,
       "Kit admin must reference the shared probe cookie (AUTH_STATUS_COOKIE / __Host-two_session_status); today the guard stays read-only",
@@ -255,9 +243,6 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
 
   it("the Kit probe adds no wider writes and the admin stays Hono-owned until enablement", () => {
     const layout = read("web/src/routes/admin/+layout.server.ts");
-    // The probe cookie is the only cookie the Kit admin may write: the
-    // session cookie stays Hono-issued, and rotation/revocation stay in the
-    // Hono logout/read path (sibling CISO boundary; out of scope: flipping routes).
     expect(layout).not.toMatch(/__Host-two_session=/);
     expect(layout).not.toMatch(/issueSession|\.revoke\(|\.rotate\(|revokeLineage/);
     expect(layout).toContain("csr = false");

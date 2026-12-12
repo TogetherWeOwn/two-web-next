@@ -4,11 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { eraseMember } from "../src/member-erasure";
 import { revokeMemberSessions } from "../src/session-revocation";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
 import { parseEraseArgs } from "../bin/erase-member.mjs";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
 import { parseRevokeArgs } from "../bin/revoke-sessions.mjs";
 
 const MEMBER = "100000000000000201";

@@ -133,8 +133,6 @@ export function usesKitDefaultAction(request: Request): boolean {
 
 export function privateAdminResponse(request: Request, response: Response): Response {
   const headers = new Headers(response.headers);
-  // A framework-generated validator must never turn a renewed session's
-  // response into a 304 that drops its Set-Cookie.
   headers.delete("etag");
   if (
     !headers

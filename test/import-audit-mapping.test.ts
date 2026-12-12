@@ -2,18 +2,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// The operator CLI is standalone JS, not part of the Workers TypeScript bundle.
-// @ts-expect-error Standalone import tooling has no declaration file.
 import { importAudit } from "../bin/import/audit.mjs";
-
-// DB-free coverage of the legacy-audit -> Next-schema mapping. The DB-gated
-// suites (import-audit-db, import-audit-datestyle-db) prove the same mapping
-// against real Postgres only when AUDIT_IMPORT_TEST_DATABASE_URL is set; this
-// suite drives importAudit with in-memory fake postgres.js clients instead, so
-// it runs in the default CI pass with no env var and no connection attempt.
-// The fakes answer with the rows the generated SELECT projection would return
-// for the checked-in fixture inserts (ids/timestamps/JSON as text), and record
-// every statement + bound parameter for the mapping assertions below.
 
 const TABLES = [
   "member_data_access_logs",
@@ -184,8 +173,6 @@ function fixtureRows(): Record<(typeof TABLES)[number], Row[]> {
   };
 }
 
-// ---- fake postgres.js clients -----------------------------------------------
-
 type Call = { kind: "tag" | "unsafe"; sql: string; params: unknown[] };
 type Insert = { table: string; columns: string[]; casts: string[]; params: unknown[] };
 
@@ -294,9 +281,6 @@ describe("audit import legacy mapping (no database)", () => {
       expect(result.tables[table]).toMatchObject({ read: 2, inserted: expectedRows, updated: 0 });
       for (const [index, insert] of tableInserts.entries()) {
         expect(insert.columns, `${table} insert columns`).toEqual(columns);
-        // Every bound value is the projected legacy value for that column —
-        // no renaming, no Discord-snowflake remapping, no fabricated values.
-        // (Grant disabled_at is the one documented exception, pinned below.)
         for (const [position, column] of columns.entries()) {
           if (table === "agent_event_grants" && column === "disabled_at") continue;
           expect(insert.params[position], `${table}.${column}`).toEqual(
@@ -420,9 +404,6 @@ describe("audit import legacy mapping (no database)", () => {
       expired: 1,
     });
 
-    // Retention is decided in Postgres at full precision: null / non-finite /
-    // older-than-cutoff created_at is expired, with the cutoff bound as a
-    // parameter exactly 90 days before the injected now.
     const [replaySelect] = selectsFor(source.calls, "agent_event_idempotency_keys");
     expect(replaySelect!.sql).toContain(
       "(created_at IS NULL OR NOT isfinite(created_at) OR created_at < $1::timestamp) AS import_expired",

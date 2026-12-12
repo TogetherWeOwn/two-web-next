@@ -1,16 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
-/**
- * TOG-9689 acceptance: no Livewire wire-protocol dependency remains.
- *
- * The islands re-spec replaces the protocol (POST /livewire/update, the
- * `wire:` morph directives, `wire:model` round trips) with explicit fetch
- * contracts in `src/islands/contracts.ts` + `public/islands/*.js`. This
- * test fails the build if any wire-protocol surface grows back — the
- * grep-verified half of the card's acceptance.
- */
-
 const PROTOCOL_MARKERS = [
   "livewire/update",
   "wire:model",

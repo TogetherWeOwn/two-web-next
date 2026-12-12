@@ -1,18 +1,5 @@
 // route-inventory: GET /events.ics
 // route-inventory: GET /events/:file{.+\.ics}
-// Ledger DraftIcsConditionalAuthorizationTest (docs/w15-events-acceptance-ledger.md:137),
-// collection half: the per-event draft pins already live in
-// test/draft-ics-conditional-authz.test.ts (real DB: guest/member replay of a
-// moderator draft validator stays 403, never 304/200, no draft bytes; the
-// moderator's unchanged replay settles to an empty 304). This suite pins the
-// collection surface (/events.ics) against the same validator: the collection
-// is sessionless and draft-free by design (listFeed over published/cancelled
-// only), so a 403 here would break public readers and is not the contract.
-// The security property this proves instead is that a real moderator draft
-// validator replayed on the collection can never yield 304 or draft bytes —
-// it answers 200 with exactly the public feed — while the collection's own
-// validator still settles to an empty 304. Real app + agent-testdb/CI
-// Postgres only.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
@@ -76,8 +63,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         moderator,
         expiresAt: new Date(Date.now() + 3600_000),
       });
-      // The per-event draft read rotates, so every authed request mints a
-      // fresh cookie; the sessionless collection ignores cookies entirely.
       return (
         await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
           path: "/",
@@ -146,9 +131,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           actor === "member" ? await cookieFor(false) : undefined,
           draftEtag,
         );
-        // The draft validator matches nothing on the draft-free collection:
-        // 200 with exactly the public bytes — never a 304 oracle, never
-        // draft bytes, and never a 403 that would break public readers.
         expect(response.status).toBe(200);
         expect(response.headers.get("etag")).toBe(collectionEtag);
         const body = await response.text();
@@ -174,8 +156,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(unchanged.headers.get("set-cookie")).toBeNull();
       }
 
-      // Wildcard semantics stay intact on the public surface: an empty 304
-      // carries no bytes of any kind.
       const wildcard = await request(COLLECTION_PATH, undefined, "*");
       expect(wildcard.status).toBe(304);
       expect(await wildcard.text()).toBe("");

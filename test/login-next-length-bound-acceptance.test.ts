@@ -1,22 +1,3 @@
-// Acceptance: bound login_next / intended lengths at write and check time.
-//
-// Contract under test (failing-first; the implementation does not exist yet):
-// - The documented bound is 512 characters for a return destination.
-// - A value longer than 512 chars is rejected at WRITE time: an oversized
-//   ?next= sets no live login_next cookie, and an auth-gate bounce whose
-//   pathname+search is oversized records no live intended cookie (the bounce
-//   itself still happens).
-// - A value longer than 512 chars is rejected at CHECK time: even a validly
-//   signed oversized login_next/intended cookie never becomes the callback
-//   destination (or a Kit-visible returnTo); consumption falls back to the
-//   next layer, then to the default landing, and still clears both cookies.
-// - Destinations at or under the bound — including the recovery-retry
-//   preserved target re-recorded after a failed auto-join — keep working.
-// - Signed-cookie integrity semantics are unchanged (unsigned/tampered
-//   values still read as absent; pinned elsewhere, one control kept here).
-//
-// Acceptance-owned file: the Builder must not edit it. Hermetic only —
-// in-memory session store, mocked Discord, no database, no staging.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";

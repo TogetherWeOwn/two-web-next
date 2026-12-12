@@ -1,7 +1,3 @@
-// Session-window acceptance contract, revised for the profile/admin re-stamp:
-// authenticated gate views rotate (fresh bearer + fresh window + Set-Cookie),
-// mirroring readSession. Real gates, signed cookies and an in-memory session
-// store exercise rotation without a database, Discord or network transport.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

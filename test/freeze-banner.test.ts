@@ -160,7 +160,6 @@ describe("cutover freeze banner flag", () => {
   });
 
   it("flag on skips non-document responses untouched", async () => {
-    // /auth/discord is a 302 redirect: no HTML document, no banner, same status.
     const res = await app.request("/auth/discord", {}, onEnv);
     expect(res.status).toBe(302);
     expect(await res.text()).not.toContain(FREEZE_BANNER_TESTID);

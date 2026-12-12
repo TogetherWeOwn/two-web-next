@@ -25,8 +25,6 @@ import {
   transportFailureReason,
 } from "./qa-request.mjs";
 
-// TOG-13046: the staging QA token must not reach a Playwright failure
-// artifact. The canary stands in for the real token; it is never a secret.
 const CANARY = "canary-QA-token-do-not-leak-9f3a";
 
 // Shape of a Playwright 1.63 transport failure: the first line names the
@@ -128,11 +126,6 @@ function sweepWithOutput(token, ...dirs) {
   }
 }
 
-// Real Playwright output for a failing spec, no browser needed. The spec makes
-// a token-bearing request to a closed port, so its error text carries the
-// request headers (the real failure), records a standalone request trace, and
-// rethrows. That leaves the token in the places the sweep must reach: the
-// html report's embedded data zip, a trace zip, and plain error files.
 function realFailureArtifacts(token) {
   const root = mkdtempSync(join(tmpdir(), "scrub-qa-token-"));
   symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));

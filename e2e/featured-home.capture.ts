@@ -75,7 +75,6 @@ test(`homepage featured evidence: ${state}`, async ({ page }) => {
       }
     }
     if (state === "read-failure") {
-      // Only this job's disposable Postgres: force the real read's lock timeout.
       await sql.begin(async (tx) => {
         await tx`lock table featured_contents in access exclusive mode`;
         await capture();

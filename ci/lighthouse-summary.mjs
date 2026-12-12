@@ -1,9 +1,3 @@
-// One actionable summary for the web quality gate: per-route Lighthouse category scores vs ci/quality-budget.json,
-// the failing audits behind any miss, and the heaviest offending resources, plus the web-standards findings.
-// Written to .lighthouseci/quality-summary.md and printed (CI appends it to the job summary). Zero loaded LHRs
-// fails the step (exit 1 plus a ::error:: annotation) instead of publishing a blank summary, unless the run was
-// explicitly marked as skipped with LIGHTHOUSE_SUMMARY_ALLOW_EMPTY=1: the lhci and web-standards steps own the
-// verdict, and this guard owns the missing-evidence case. --selftest checks the formatter and the guard.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {

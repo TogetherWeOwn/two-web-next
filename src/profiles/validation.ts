@@ -1,8 +1,3 @@
-// Profile write validation (ports UpdateProfileRequest): bio ≤ 1000, games ≤ 20
-// entries of ≤ 80 chars (trimmed, blank dropped, de-duplicated in order),
-// timezone a real IANA zone or blank. `games_text` (one per line) is the form
-// shape; `games` the array shape.
-
 import { containsControlCharacters } from "../admin/validation-shared";
 import { exceedsCodePointLimit } from "../http/length-limit";
 

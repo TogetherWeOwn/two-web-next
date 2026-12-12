@@ -7,11 +7,6 @@ import { sha256Hex } from "../src/bot/signer";
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Acceptance contract for the signed event.read transport: the reader must
-// settle inside its existing 2.5-second observation budget and refuse
-// oversized bodies before parsing, even when the injected transport ignores
-// the abort signal or its cleanup never settles. The byte ceiling is the
-// existing 256 KiB provider-buffer convention (src/discord-http.ts).
 const BUDGET_MS = 2_500;
 const MAX_BYTES = 262_144;
 const MARKER = "provider-body-marker-must-not-leak";
@@ -119,19 +114,6 @@ async function flushRounds(rounds = 5) {
   for (let round = 0; round < rounds; round++) await vi.advanceTimersByTimeAsync(0);
 }
 
-// A transport gate that owns its in-flight observation. If the test fails
-// before observe() settles (for example request signing stalls past
-// untilFetcherCalled on a loaded runner), the abandoned chain would otherwise
-// finish signing during a LATER test, schedule its budget timer on that
-// test's fresh fake clock, and wait forever on this gate — a stable stray
-// timer that breaks that test's getTimerCount() assertion. Observed once on
-// CI as `expected 1 to be +0` in the byte-ceiling test immediately after a
-// slow-signing failure in the preceding deadline test
-// (https://github.com/TogetherWeOwn/two-web-next/actions/runs/39148879325,
-// attempt 1). settle() forces the chain to finish inside its own test:
-// reject the gate, fire any abandoned budget timer, then await settlement.
-// The reader converts every outcome (including the abort) into a resolved
-// value, so settle() always terminates without needing further advances.
 function startGatedObservation() {
   const gate = deferred<Response>();
   void gate.promise.catch(() => {});

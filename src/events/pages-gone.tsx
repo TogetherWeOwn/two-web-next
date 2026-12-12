@@ -1,7 +1,3 @@
-// Gone (cancelled) event screen: notice, upcoming same-game alternatives and
-// the per-event calendar download, plus the way back to upcoming. Mirrors the
-// Kit gone block (web/src/lib/EventGone.svelte): same testids, same order,
-// same formatter, no RSVP/join surface anywhere.
 import type { FC } from "hono/jsx";
 import { EXISTING_RESPONSES_TESTID, existingResponsesText } from "../islands/contracts";
 import type { EventLink, PublicEvent } from "./reads";

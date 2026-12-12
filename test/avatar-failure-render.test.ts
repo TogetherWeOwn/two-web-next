@@ -1,12 +1,3 @@
-// Legacy ProfileAvatarFailureTest pin: a broken avatar URL falls back to the
-// initial on /profile, /members/:user and the event attendee list — no
-// broken-image icon, no layout shift of the name/handle row.
-//
-// DB-free: mounted profilesApp with memory doubles plus direct EventPage
-// renders from local fixtures. No DATABASE_URL, no fetch, no session/DB reads
-// beyond the memory doubles. The "broken" URL is a valid-format Discord hash
-// whose CDN fetch fails client-side; SSR still ships img + hidden initial and
-// the shared public/islands/avatar.js binder swaps on error.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";

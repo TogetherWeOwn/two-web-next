@@ -368,10 +368,6 @@ describe("event refused-write telemetry values", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Invite leg: the /discord alert carries the exact fingerprint and route.
-// ---------------------------------------------------------------------------
-
 const BROKEN_INVITE = `https://discord.gg.evil.test/${INVITE_MARKER}`;
 const INVITE_FORBIDDEN = [INVITE_MARKER, BROKEN_INVITE];
 

@@ -8,9 +8,6 @@ import { loadPastArchivePage, toPublicPastArchiveRow } from "../../../../../src/
 import { MAX_QUERY_LENGTH } from "../../../../../src/events/search-log";
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "../../../../../src/islands/contracts";
 
-// Server-rendered only: no hydration bundle, so no inline bootstrap script that
-// the CSP (script-src 'self') would block. The archive island stays the
-// existing /islands/past-events.js, exactly as on the Hono page.
 export const csr = false;
 
 // Thin binding over the tested helper (src/kit-past-events.ts): the helper

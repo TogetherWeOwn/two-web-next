@@ -1,11 +1,3 @@
-// Upstream JSON response buffering: the four Discord/bot `res.json()` sites
-// (token exchange, user fetch, role lookup, widget snapshot) all read through
-// the shared bounded buffer in `src/discord-http.ts` (256 KiB,
-// DISCORD_HTTP_MAX_RESPONSE_BYTES). Overflow cancels the stream and hands back
-// an empty body with the real status, so each caller keeps its existing
-// fail-closed/fallback path. Hermetic oversized-body fixtures per site pin that
-// mapping; under-cap fixtures pin unchanged recovery behavior. No live Discord
-// calls; synthetic markers only, asserted absent from every log surface.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DiscordError, exchangeCode, fetchUser } from "../src/discord";
 import { DISCORD_HTTP_MAX_RESPONSE_BYTES } from "../src/discord-http";

@@ -1,7 +1,3 @@
-// Human-route throttles (N5: TOG-9897). Ports the legacy `throttle:10,1` /
-// `throttle:30,1` route middleware onto the shared Postgres fixed-window
-// counter (web_throttle_hits, join/service.ts) and refuses with the one 429
-// shape (errors.tsx rateLimitExceeded, ThrottleEnvelope::render).
 import type { Context, MiddlewareHandler } from "hono";
 import postgres from "postgres";
 import { rateLimitExceeded } from "./errors";
@@ -11,9 +7,7 @@ import { checkJoinThrottle } from "./join/service";
 import type { Sql } from "./sessions";
 import { createLogBudget } from "./log-budget";
 
-/** `throttle:10,1` — join redirect/callback, login callback, QA login. */
 export const AUTH_THROTTLE_PER_MINUTE = 10;
-/** `throttle:30,1` — logout, event writes, profile writes. */
 export const WRITE_THROTTLE_PER_MINUTE = 30;
 
 export type ThrottleStore = () => Promise<Sql | null>;
@@ -21,9 +15,6 @@ export type EnvWithThrottle = Env & { THROTTLE_STORE?: ThrottleStore };
 
 const THROTTLED = Symbol.for("two-web-next.throttled");
 
-/** Test seam first, then local URL or Hyperdrive; absent store degrades to allow.
- * No DDL here (TOG-19721): web_throttle_hits comes from the migrate workflow
- * (drizzle/1000); the runtime role stays read/write-only. */
 export async function throttleStore(c: { env: Env }): Promise<Sql | null> {
   const injected = (c.env as EnvWithThrottle).THROTTLE_STORE;
   if (injected) return injected();
@@ -67,7 +58,6 @@ function normalizeClientIpUnbounded(ip: string): string {
     }
     return `${pieces.slice(0, 4).join(":")}::/64`;
   } catch {
-    // Preserve the existing fallback key for malformed off-edge headers.
     return ip;
   }
 }
@@ -93,7 +83,6 @@ export function requestClientKey(headers: Headers): string {
   return "anon";
 }
 
-/** Class-only classification of a store rejection: never the message, which can quote statement bindings. */
 const MAX_THROTTLE_CLASS_LENGTH = 100;
 
 function exceptionClass(err: unknown): string {
@@ -101,43 +90,28 @@ function exceptionClass(err: unknown): string {
     err instanceof Error
       ? err.name
       : ((err as { constructor?: { name?: string } })?.constructor?.name ?? "unknown");
-  // Only strings are sanitized: a non-string name must degrade to unknown
-  // instead of throwing the fail-open catch into a 500.
   const name = typeof raw === "string" ? raw : "unknown";
-  // De-newline and bound: a hostile error name must not forge log lines.
   return name.replace(/[\r\n]+/g, "_").slice(0, MAX_THROTTLE_CLASS_LENGTH) || "unknown";
 }
 
 const takeThrottleLogToken = createLogBudget("throttle.refused.shed");
 
-/** Shared store policy and class-only telemetry for both HTTP adapters. */
 export async function checkRequestThrottle(request: Request, env: Env, name: string, max: number) {
   const bucket = `${name}:${requestClientKey(request.headers)}`;
   const verdict = await throttleStore({ env })
     .then((sql) => checkJoinThrottle(sql, bucket, max))
     .catch((err: unknown) => {
-      // Fail open with a throttle-naming, class-only line: the client segment
-      // is a member IP and must never be logged, and the message can quote
-      // statement bindings. Exactly one line per allow: the null-store
-      // allow already warned inside checkJoinThrottle (no throw, so this
-      // catch never runs for it), and the verdict transaction never warns
-      // before rethrowing.
       console.warn("Throttle store failed; allowing the request.", {
         throttle: name,
         exception: exceptionClass(err),
       });
       return { limited: false } as const;
     });
-  // Refusal telemetry: route class + outcome only — never the "<name>:<client>"
-  // bucket (the client segment is a member IP), never body bytes. One site
-  // covers the middleware and in-handler forms, over-budget and busy-path
-  // verdicts alike; the 429 itself is unchanged.
   if (verdict.limited && takeThrottleLogToken())
     console.warn("throttle.refused", { throttle: name, outcome: "rate_limited" });
   return verdict;
 }
 
-/** In-handler form for GET routes, where a middleware entry would widen the read inventory. */
 export async function throttleGuard<E extends { Bindings: Env }>(
   c: Context<E>,
   name: string,

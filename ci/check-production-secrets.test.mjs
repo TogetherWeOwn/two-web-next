@@ -84,8 +84,6 @@ for (const stub of [
 }
 
 test("extra fields that resemble values are ignored and never surface", () => {
-  // If wrangler ever added value-bearing fields, they must not leak into
-  // results, errors or CLI output. Fixture values are fake and never real.
   const stub = JSON.stringify([
     { name: "SESSION_SECRET", value: "fixture-fake-value-aaa" },
     { name: "DISCORD_CLIENT_SECRET", secret: "fixture-fake-value-bbb" },
@@ -407,10 +405,6 @@ test("rollback-version CLI keeps child stdout and stderr out of both parent stre
   assertNoChildCanary(result, stdoutCanary, stderrCanary);
 });
 
-// Child-stream boundary: the fake wrangler's stdout/stderr are untrusted
-// input. Only validated required names and locally constructed diagnostics
-// may reach the preflight's own stdout/stderr, on every outcome. Canaries
-// are synthetic strings, never real values.
 function assertNoChildCanary(result, ...canaries) {
   for (const canary of canaries) {
     assert.ok(
@@ -515,9 +509,6 @@ test("rollback target-version secrets preflight runs before wrangler rollback", 
     credentials < targetSecrets && targetSecrets < rollback,
     "order must be credentials check, rollback target-version secrets preflight, rollback",
   );
-  // The rollback deploys the recorded version's own bindings, never the
-  // dispatch SHA: latest-listing, moderator-config and dry-run build checks
-  // validate the wrong artifact and must never gate the emergency path.
   assert.ok(
     !workflow.includes("run: npm run check:worker-moderators-production"),
     "rollback must not gate on the dispatch SHA moderator config",
@@ -573,22 +564,7 @@ test("required-secrets preflight uses production-only credentials", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Production secrets are Environment-scoped.
-//
-// A job can only read an Environment secret when it names the Environment, and
-// GitHub's `secrets` context falls through to repo-level secrets, so a job
-// that reads a PRODUCTION_* secret without binding the protected `production`
-// Environment skips its required reviewers and main-only branch policy. Every
-// reference is counted as written (comments included, since interpolation also
-// runs inside shell comments), so a mention fails closed rather than being
-// guessed at.
-// ---------------------------------------------------------------------------
-
 const PRODUCTION_SECRET = /\bsecrets\s*(?:\.\s*|\[\s*['"])PRODUCTION_/i;
-// `inputs.target` (or `inputs.environment`) selects the Environment; the
-// secret is mapped only when it is exactly `production`, so a staging or
-// scheduled run never receives it.
 const GUARDED_PRODUCTION_SECRET =
   /\binputs\.(?:target|environment)\s*==\s*'production'\s*&&\s*secrets\s*\.\s*PRODUCTION_/i;
 const TARGET_ENVIRONMENT =
@@ -662,8 +638,6 @@ function delegatesToRollback(lines, environment) {
   );
 }
 
-// Permit only the exact Boolean scope checks in the database preflights. Inspect the
-// exact YAML value and keep scanning the rest of the job for secret references.
 function checksDatabaseSecretScope(file, lines) {
   const source = lines.join("\n");
   const document = parseDocument(source);
@@ -1001,15 +975,6 @@ test("db-backup opts into S3 separately per target and never falls back to stagi
   }
 });
 
-// ---------------------------------------------------------------------------
-// Backup docs pin to the implementation.
-//
-// docs/db-migrations.md "Backups" and the db-backup.yml header must state the
-// real schedule (staging nightly; production manual dispatch only) and the real
-// R2 key layout from bin/db-backup.sh prefix() / manifest_key(). No workflow
-// or script behavior changes here.
-// ---------------------------------------------------------------------------
-
 test("db-backup schedule dumps staging; production is manual dispatch only", () => {
   const workflow = readFileSync(new URL("db-backup.yml", WORKFLOWS), "utf8");
   assert.ok(workflow.includes("17 3 * * *"), "expected the 03:17Z cron in db-backup.yml");
@@ -1059,9 +1024,6 @@ test("db-backup schedule dumps staging; production is manual dispatch only", () 
     backups.includes("`production` Environment"),
     "Backups section must name the production Environment gate",
   );
-  // The promote-weekly + rotate step runs on scheduled runs only, so the
-  // docs must scope 7+4 retention to scheduled runs and say a production
-  // dispatch only backs up and checks.
   assert.ok(
     workflow.includes("github.event.schedule != ''"),
     "promote-weekly + rotate must run on scheduled runs only",
@@ -1258,8 +1220,6 @@ ${withBlock}
     const untrusted = pinned.replace("38581ef492f5c972969f5dfada396a9f0e2ee989", ref);
     assert.equal(productionSecretEnvironmentViolations(untrusted, "fixture.yml").length, 1);
   }
-  // The exemption is pinned to the rollback callee: the same shape against
-  // any other local workflow still fails closed.
   const otherCallee = production.replace("rollback-production.yml", "release.yml");
   assert.equal(productionSecretEnvironmentViolations(otherCallee, "fixture.yml").length, 1);
   const staging = caller("      environment: staging\n      version_id: abc");
@@ -1284,31 +1244,8 @@ test("script data cannot stand in for a production delegation", () => {
   assert.equal(productionSecretEnvironmentViolations(text, "fixture.yml").length, 1);
 });
 
-// ---------------------------------------------------------------------------
-// Staging Cloudflare and R2 S3 secrets are Environment-scoped too.
-//
-// The unprefixed CLOUDFLARE_* and R2_* credential names belong to
-// the `staging` Environment, the same way the PRODUCTION_* names belong to
-// `production`. A job that reads them without binding an Environment falls
-// through to repository scope and skips the Environment's main-only branch
-// policy, so every reference must come from a job bound to `staging` — or,
-// for a target-selected Environment, from a mapping that hands production
-// runs the PRODUCTION_* pair behind the inputs.target guard and hands the
-// staging name only to non-production runs. The staging branch must carry
-// its own `inputs.target != 'production'` guard: in a bare
-// `prod && secret || staging-secret` chain an empty production secret is
-// falsy, so a production run would silently fall back to the staging name.
-// Comments count as written, as above.
-// ---------------------------------------------------------------------------
-
 const STAGING_CLOUDFLARE_SECRET =
   /\bsecrets\s*(?:\.\s*|\[\s*['"])(?:CLOUDFLARE_(?:API_TOKEN|ACCOUNT_ID)|R2_(?:ACCOUNT_ID|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY))\b/i;
-// The production name is taken only under the same input that selects the
-// production Environment, and the staging name only under the inverse
-// guard, so an empty production secret resolves to '' (a loud downstream
-// auth failure), never to the staging credential. Both `inputs.target`
-// (db-backup, deploy) and `inputs.environment` (rollback-production)
-// select the Environment.
 const TARGET_GUARDED_STAGING_CLOUDFLARE =
   /\binputs\.(target|environment)\s*==\s*'production'\s*&&\s*secrets\s*\.\s*PRODUCTION_(CLOUDFLARE_(?:API_TOKEN|ACCOUNT_ID)|R2_(?:ACCOUNT_ID|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY))\s*\|\|\s*inputs\.\1\s*!=\s*'production'\s*&&\s*secrets\s*\.\s*\2\s*\|\|\s*''/i;
 
@@ -1625,7 +1562,6 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
     "secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID || inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(mismatched, "fixture.yml").length, 1);
-  // Both credential branches must use the exact input that binds the Environment.
   const mixedSelectors = guarded.replace("inputs.target !=", "inputs.environment !=");
   assert.equal(stagingCloudflareEnvironmentViolations(mixedSelectors, "fixture.yml").length, 1);
   const wrongSelector = mixedSelectors.replace("inputs.target ==", "inputs.environment ==");
@@ -1645,24 +1581,6 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
   );
   assert.equal(stagingCloudflareEnvironmentViolations(envUnguarded, "fixture.yml").length, 1);
 });
-
-// ---------------------------------------------------------------------------
-// Production secret set pins to Env.
-//
-// REQUIRED_PRODUCTION_SECRETS must equal the required (non-optional) secret
-// fields of `Env` in src/env.ts. "Secret" here means the name carries
-// SECRET or TOKEN: today that is DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN and
-// SESSION_SECRET. Public required config (APP_URL, DISCORD_CLIENT_ID,
-// DISCORD_GUILD_ID, DISCORD_INVITE_URL) never matches and stays out.
-// Optional SECRET/TOKEN fields (QA_AUTH_TOKEN, SOURCE_EVIDENCE_VERIFIER_TOKEN,
-// BOT_SHARED_SECRET via AgentEventsEnv) stay out until made required.
-// BOT_ENDPOINT_URL, BOT_KEY_ID and BOT_SHARED_SECRET are read from Env by the
-// deployed web/jobs paths, but they stay optional there and every reader
-// fails closed when they are missing — so they stay out of the required set,
-// covered by the same-change note in check-production-secrets.mjs pinned
-// below. If any of them is ever made required, it joins the gate set in the
-// same change.
-// ---------------------------------------------------------------------------
 
 const ENV_SECRET_NAME = /(SECRET|TOKEN)/;
 
@@ -1837,8 +1755,6 @@ function stripCommentsAndStrings(text) {
   return out;
 }
 
-// Fields at the top level of a stripped type body only (brace depth 1), so a
-// required key inside a nested object literal never counts as an Env secret.
 function topLevelFields(stripped) {
   const depthAt = new Array(stripped.length);
   let depth = 0;

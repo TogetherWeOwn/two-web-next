@@ -1,17 +1,3 @@
-// Zero-count provenance: untagged batches with no counts never wipe build_sha.
-//
-// Production runs crons on the app script every 10 minutes
-// (wrangler.jsonc "crons": ["*/10 * * * *", ...]). src/jobs/worker.ts seeds
-// release metadata but logs no release line on success, so every cron tick
-// and every successful queue batch reaches the tracker as an untagged batch
-// with no counts. Those batches must not change bucket provenance and must
-// not participate in the window SHA decision; otherwise every production
-// spike page would silently drop build_sha.
-//
-// This file pins that rule without touching the acceptance-owned contract
-// in test/tail-mixed-build-attribution-acceptance.test.ts (kept byte-for-byte).
-// Hermetic: real AggregateTracker and createTailWorker with a fake webhook
-// fetch. No Durable Object, webhook, database, or network is touched.
 import { describe, expect, it, vi } from "vitest";
 import {
   AggregateTracker,

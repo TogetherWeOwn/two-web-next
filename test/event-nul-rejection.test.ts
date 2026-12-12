@@ -2,14 +2,6 @@
 // field-named validation error before persistence — never a database 500,
 // never silently stripped. Postgres text columns reject NUL bytes, so any
 // field that lets NUL through turns member input into a 500 at write time.
-//
-// Pre-fix probe (base 38a700f4e): title/description/location already reject
-// NUL on every surface below; those rows are regression pins. `game` lets
-// NUL reach the persistence call on every surface; those rows are RED until
-// the paired build adds the guard. Only the field-error KEY is pinned —
-// message wording is free. Broadened control scope: non-NUL controls (BEL,
-// U+0007) in `game` are refused like the sibling fields, so the rows below
-// pin that refusal; tab, LF, CR and genuine emoji ZWJ sequences stay accepted.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";

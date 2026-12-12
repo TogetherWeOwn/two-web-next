@@ -19,10 +19,6 @@ import {
   type KitRenderer,
 } from "./helpers/event-scheduled-range";
 
-// Behavioral browser matrix (including shipped minified bytes) is a separate
-// node:test suite: node --import tsx --test ci/event-time-from-now.test.mjs.
-// Keeping Chromium out of the root unit runner preserves its existing contract.
-// Builder must wire that command to the existing browser-capable CI job.
 let kit: KitRenderer;
 beforeAll(async () => {
   kit = await compileScheduleKit();

@@ -128,7 +128,6 @@ export function createIgdbClient(
       if (error instanceof ResponseTooLarge) throw error;
       throw new Error("IGDB returned invalid JSON");
     } finally {
-      // Stop the transfer on every early exit, including invalid UTF-8.
       if (!complete) void reader.cancel().catch(() => {});
       reader.releaseLock();
     }

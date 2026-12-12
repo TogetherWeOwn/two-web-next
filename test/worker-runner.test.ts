@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChildProcess } from "node:child_process";
 
-// These regressions are offline: they pin the local runner's real boundaries
-// (the checked-in config file, Miniflare's live validators, and the runner's
-// own startup plumbing) without starting a Worker, touching a database, or
-// using credentials.
-
 async function readProbeConfig(): Promise<{
   bindingKind: string;
   bindingValue: string;
@@ -88,8 +83,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }
 
   async function waitReaped(pid: number, timeoutMs = 5000): Promise<boolean> {
-    // A non-integer PID is never "reaped": returning true here would let a
-    // reaping assertion pass vacuously on a PID that was never published.
     if (!Number.isInteger(pid)) return false;
     const started = Date.now();
     for (;;) {
@@ -110,14 +103,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
     settled: () => boolean;
   }
 
-  // Owned-process tracking: every wrapper/sentinel the harness spawns is
-  // registered synchronously at spawn time, so settleOwned can terminate and
-  // await exactly those processes on every path (readiness, PID-read, spawn,
-  // and assertion failures included). Cleanup signals direct PIDs only: never
-  // pkill/pgrep/killall, process-group scans, or broad matching, so unrelated
-  // processes always survive. Descendant PIDs already observed reaped are
-  // skipped rather than signalled, so a recycled number can never turn
-  // cleanup against an unrelated process.
   function trackOwned(child: ChildProcess): OwnedChild {
     let done = false;
     let resolveClosed!: () => void;
@@ -146,14 +131,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
     return !(await procReaped(pid));
   }
 
-  // SIGTERM the owned wrapper, escalate to SIGKILL after 15s, then await its
-  // close; afterwards TERM each still-live recorded owned descendant PID (then
-  // KILL the survivors). PIDs already observed reaped are never signalled: on
-  // the happy paths the test proved them dead before finally, and a reaped
-  // number may already belong to an unrelated process. Every step tolerates
-  // already-reaped processes, so this is safe in finally on both the happy
-  // and failure paths. Scratch removal (withScratchDir) only runs after this
-  // settles because callers await it inside the scratch callback.
   async function settleOwned(
     owned: OwnedChild | undefined,
     ownedDescendants: number[],
@@ -161,9 +138,7 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
     if (owned && !owned.settled()) {
       try {
         owned.child.kill("SIGTERM");
-      } catch {
-        // Already gone; the close wait below still settles.
-      }
+      } catch {}
       await Promise.race([
         owned.closed,
         new Promise<void>((resolve) => setTimeout(resolve, 15_000)),
@@ -171,9 +146,7 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
       if (!owned.settled()) {
         try {
           owned.child.kill("SIGKILL");
-        } catch {
-          // Exited concurrently; the close wait below still settles.
-        }
+        } catch {}
       }
       await owned.closed;
     }
@@ -184,18 +157,14 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
     for (const pid of liveDescendants) {
       try {
         process.kill(pid, "SIGTERM");
-      } catch {
-        // Reaped between the liveness check and the signal.
-      }
+      } catch {}
     }
     for (const pid of liveDescendants) {
       if (await waitReaped(pid)) continue;
       if (!(await isLiveProcess(pid))) continue;
       try {
         process.kill(pid, "SIGKILL");
-      } catch {
-        // Reaped between the wait and the signal.
-      }
+      } catch {}
       await waitReaped(pid);
     }
   }
@@ -203,9 +172,7 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   async function stopSentinel(sentinel: OwnedChild): Promise<void> {
     try {
       sentinel.child.kill("SIGKILL");
-    } catch {
-      // Sentinel already gone; close below still settles.
-    }
+    } catch {}
     await sentinel.closed;
   }
 
@@ -397,10 +364,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }, 90_000);
 
   it("reaps owned descendants when readiness is never published (offline)", async () => {
-    // Fault injection: the fake runner backgrounds a descendant but never
-    // publishes runner.pid, so the bounded readiness poll observes nothing
-    // and the readiness assertion fails. finally must still terminate the
-    // owned wrapper and reap the descendant.
     const { proc, fs, path } = await shellDeps();
     const sentinel = trackOwned(proc.spawn("sleep", ["60"], { stdio: "ignore" }));
     const sentinelPid = sentinel.child.pid ?? NaN;
@@ -465,10 +428,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }, 90_000);
 
   it("reaps owned processes when PID publication is missing (offline)", async () => {
-    // Fault injection: the fake runner publishes runner.pid but never
-    // child.pid, so the PID read throws. finally must still terminate the
-    // owned wrapper (whose group cleanup reaps the descendant) and settle
-    // before scratch removal.
     const { proc, fs, path } = await shellDeps();
     const sentinel = trackOwned(proc.spawn("sleep", ["60"], { stdio: "ignore" }));
     const sentinelPid = sentinel.child.pid ?? NaN;
@@ -534,10 +493,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }, 90_000);
 
   it("reaps owned descendants when an assertion fails mid-test (offline)", async () => {
-    // Fault injection: setup succeeds (both PIDs publish, descendant is
-    // observably live) and then an assertion fails before the test sends its
-    // own SIGTERM. finally must still terminate the owned wrapper and reap
-    // every owned descendant.
     const { proc, fs, path } = await shellDeps();
     const sentinel = trackOwned(proc.spawn("sleep", ["60"], { stdio: "ignore" }));
     const sentinelPid = sentinel.child.pid ?? NaN;
@@ -607,18 +562,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }, 90_000);
 
   it("reaps orphaned descendants when the wrapper ignores SIGTERM (offline)", async () => {
-    // Fixture: a fake wrapper that backgrounds one descendant, then ignores
-    // SIGTERM and execs into sleep (SIG_IGN survives exec, so the wrapper is
-    // immune to settleOwned's SIGTERM). The descendant is a subshell that
-    // also ignores SIGTERM before execing sleep, so it survives the wrapper's
-    // SIGKILL (which runs no trap) and settleOwned's descendant SIGTERM loop:
-    // only the descendant SIGKILL after the 5s waitReaped timeout can reap
-    // it. child.pid is published after the wrapper's trap is installed, so
-    // cleanup can never signal the wrapper before it ignores TERM. A
-    // call-through process.kill spy records the SIGTERM and the SIGKILL sent
-    // to the orphan, pinning both descendant loops; deleting either loop (or
-    // the wrapper escalation) keeps every other case green because the real
-    // wrapper's trap cleans its own process group.
     const { proc, fs, path } = await shellDeps();
     const sentinel = trackOwned(proc.spawn("sleep", ["60"], { stdio: "ignore" }));
     const sentinelPid = sentinel.child.pid ?? NaN;
@@ -657,10 +600,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
             const signalsToChild = killSpy.mock.calls
               .filter(([pid]) => pid === childPid)
               .map(([, signal]) => signal);
-            // The orphan ignores SIGTERM by construction, so a recorded
-            // SIGTERM proves the descendant TERM loop ran, a recorded SIGKILL
-            // proves the KILL loop ran after the 5s waitReaped timeout, and
-            // the reaped check below proves the KILL is what reaped it.
             expect(signalsToChild).toContain("SIGTERM");
             expect(signalsToChild).toContain("SIGKILL");
             expect(await waitReaped(childPid)).toBe(true);
@@ -677,12 +616,6 @@ describe("wrapper process-group teardown (TOG-9680 re-review P1)", () => {
   }, 90_000);
 
   it("never signals descendant PIDs already proven reaped (offline)", async () => {
-    // Pins the isLiveProcess filter in settleOwned: a PID already observed
-    // reaped must never receive SIGTERM/SIGKILL, because the number may
-    // already belong to an unrelated process. Signalling a dead PID throws
-    // ESRCH into settleOwned's bare catches, so without the spy this mutant
-    // is silent: reverting the filter to signal every integer PID keeps every
-    // other assertion green.
     const { proc } = await shellDeps();
     const short = proc.spawn("sleep", ["0"], { stdio: "ignore" });
     const deadPid = short.pid ?? NaN;

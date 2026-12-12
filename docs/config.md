@@ -1,11 +1,9 @@
 # Configuration reference
 
-Source of truth: [`src/env.ts`](../src/env.ts), the Worker entrypoint's `JobsEnv`
-contract, [`wrangler.jsonc`](../wrangler.jsonc), and the reviewed Kit staging
-configuration [`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc). This
-is a configuration reference, not a deployment, credential-provisioning or
-operational runbook.
-Only secret **names** are documented; never copy secret values into this file,
+Use the [Worker environment types](../src/env.ts) and
+the [Wrangler configurations checked in CI](../ci/check-config-docs.mjs) as the source of truth.
+See the [operations runbook](runbook.md) for deployment and recovery.
+Document only secret **names**. Never copy secret values into this file,
 PRs, logs or command arguments.
 
 ## Environment model
@@ -366,7 +364,7 @@ Worker host guard before any asset lookup. The Kit Worker serves its files
 from the edge instead, with headers from `web/_headers`. Queue consumer names, cron expressions, the Hyperdrive resource
 ID and route configuration are deployment metadata, not additional `Env` keys.
 
-## Drift check and selftest
+## Configuration checks
 
 ```sh
 npm run config:check
@@ -374,9 +372,8 @@ npm run config:check
 
 [`ci/check-config-docs.mjs`](../ci/check-config-docs.mjs) uses the locked
 TypeScript 7 native API to resolve `Env` and `JobsEnv` properties (including
-intersections/inheritance) and parses the actual JSONC Wrangler vars/bindings
-from `wrangler.jsonc`, `wrangler.local.jsonc` and `wrangler.jobs.jsonc`,
-including named-environment overrides if added. It separately resolves Tail
+intersections/inheritance) and checks Wrangler variables and bindings for Hono,
+Kit and the jobs Worker, including named environments. It separately resolves Tail
 `TailEnv` keys from
 `tail/worker.ts`, Tail vars (names only) from `tail/wrangler.jsonc` top level
 and named environments without assuming inheritance, Tail worker service names
@@ -397,6 +394,5 @@ email and rate limits; nested JSON var data is not a declaration. It rejects:
 - Duplicate rows, blank metadata, malformed/absent inventory markers or invalid
   source/config input. Mentions in prose and commented-out bindings do not count.
 
-CI does not run `npm run config:check`; run it after changing a binding.
-This check proves names and row completeness, not the semantic correctness of descriptions or live
-provider configuration; reviewers must verify those against source.
+CI checks names and row completeness. Reviewers still need to verify the
+descriptions and live provider configuration against the source.

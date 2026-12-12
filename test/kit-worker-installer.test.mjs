@@ -1,6 +1,3 @@
-// Inactive Kit Worker facade installer. Hermetic: a stub adapter in a
-// temporary directory, no build, no Wrangler.
-// Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3.
 import * as fsReal from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,8 +128,6 @@ describe("installWorkerFacade", () => {
       expect(alerts).not.toHaveBeenCalled();
       const background = [];
       const ctx = { waitUntil: (work) => background.push(work) };
-      // Enabled catalog jobs fail here (no Twitch credentials, no database), but
-      // they settle beside the failed reconcile and report their own diagnostics.
       const catalogEnv = {
         ...env,
         IGDB_GAMES_ENABLED: "true",
@@ -151,7 +146,6 @@ describe("installWorkerFacade", () => {
         "igdb",
         "steam-popularity",
       ];
-      // Steam store and game stats report their own outcomes outside catalogJob.
       expect(background).toHaveLength(expectedCatalogJobs.length + 2);
       await expect(Promise.all(background)).resolves.toEqual(background.map(() => undefined));
       const warnedJobs = warnings.mock.calls

@@ -1,12 +1,3 @@
-// Kit featured-list read model (GET /admin/featured).
-//
-// resolveKitFeaturedList is the framework-free decision behind
-// web/src/routes/admin/featured/+page.server.ts: it parses the bounded
-// filter/pagination query with the shared parseFeaturedListQuery, maps it
-// onto the shared listFeatured read exactly as the Hono handler does, and
-// serializes rows (ISO datetimes, shared featuredStatus) for the Svelte
-// view. Publication logic is shared, never copied: every status assertion
-// below derives from featuredStatus itself.
 import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -265,10 +256,6 @@ describe("featured Kit read boundaries", () => {
 });
 
 describe("featured Kit chrome (per-child AdminShell)", () => {
-  // The admin group outlet carries no chrome of its own (see
-  // test/kit-activity-log.test.ts): each child wraps itself so a new slice
-  // never inherits the wrong tab title during mixed mode. This pins the
-  // featured slice's own title, the Kit twin of its Hono Shell title.
   it("wraps itself in its own AdminShell title", () => {
     expect(read(featuredPage)).toContain(
       '<AdminShell restoredWrite={data.restoredWrite} title="Featured content">',

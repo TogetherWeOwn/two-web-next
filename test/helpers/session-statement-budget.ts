@@ -1,8 +1,3 @@
-// Statement budget for the signed-in session path, against real Postgres:
-// every count below is one database round trip set (one bound statement in
-// production). A change that adds a session statement to any of these paths
-// fails here. Registered inside the Postgres-gated suite in
-// test/sessions.test.ts, which owns the disposable fixture and row cleanup.
 import { serializeSigned } from "hono/utils/cookie";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../../src/env";
@@ -25,8 +20,6 @@ import {
 } from "../../src/sessions";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-// Complete recheck config: the cadence check runs, but fresh rows are not due,
-// so no Discord call happens.
 const ENV = {
   SESSION_SECRET: SECRET,
   DISCORD_GUILD_ID: "1",

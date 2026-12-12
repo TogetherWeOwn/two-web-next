@@ -32,7 +32,6 @@ export function watchTimeSnapshot(
     timer = undefined;
     const wall = Date.now();
     const monotonic = monotonicNow();
-    // Only a previously accepted claim can establish a wall-clock rollback.
     const badWall = !Number.isFinite(wall) || wall < acceptedAsOf;
     pageNow =
       badWall || !Number.isFinite(monotonic) || monotonic < lastMonotonic
@@ -46,7 +45,6 @@ export function watchTimeSnapshot(
       wall,
       monotonic,
     );
-    // Only a trustworthy snapshot can advance the page clock beyond its own reading.
     if (Number.isFinite(now)) pageNow = now;
     const { staleAt } = snapshot;
     if (staleAt === null || timeSnapshotIsStale(staleAt, now)) {

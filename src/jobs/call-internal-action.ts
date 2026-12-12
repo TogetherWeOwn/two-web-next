@@ -84,10 +84,6 @@ export async function handleCallInternalAction(
   const claimedAnnouncement = claimBacked && msg.kind === "announcement";
   let answer: InternalActionAnswer;
   try {
-    // Bounded: a never-settling bot round-trip must not stall the serial
-    // batch behind it. The deadline fails as a transport wait (same
-    // disposition as "bot down"); it never implies the remote call rolled
-    // back, and the carrier (idempotency key) is untouched for redelivery.
     answer = await withInternalActionDeadline<InternalActionAnswer>(
       msg.kind === "announcement"
         ? bot.postAnnouncement(msg.action, msg.idempotencyKey)
@@ -120,10 +116,6 @@ export async function handleCallInternalAction(
   if (attempts >= C.tries) {
     return { failed: botRetryExhaustedReason(name, answer.code, attempts) };
   }
-  // The bot's number is untrusted JSON: admit it into the Cloudflare retry
-  // range, falling back to this attempt's configured backoff (TOG-11629).
-  // The admitted value feeds both the ledger `availableAt` Date and
-  // `Queue.retry({ delaySeconds })` in the consumer, which share it.
   return {
     retryInSeconds: admitRetryDelay(
       answer.retryAfterSeconds,

@@ -3,11 +3,6 @@ import type { Env } from "../src/env";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { fetchApp } from "./helpers/fetch-app";
 
-// TOG-12247: the SvelteKit spike sets headers through securityHeadersFor()
-// instead of hono's secureHeaders(). Both must emit the same set, so a page
-// moved out of Hono cannot lose or loosen a header. The Hono app stays the
-// source of truth: drift in src/index.tsx fails here first.
-
 const env: Env = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",
@@ -18,8 +13,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// Every header hono's secureHeaders() can emit, so a new one in src/index.tsx
-// (say COEP or HSTS) shows up as missing from the builder.
 const SECURITY_HEADER =
   /^(cross-origin-|origin-agent-cluster$|referrer-policy$|strict-transport-security$|x-content-type-options$|x-dns-prefetch-control$|x-download-options$|x-frame-options$|x-permitted-cross-domain-policies$|x-xss-protection$|content-security-policy|permissions-policy$|reporting-endpoints$|report-to$)/;
 

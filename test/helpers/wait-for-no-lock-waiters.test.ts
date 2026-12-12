@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { waitForNoLockWaiters } from "./wait-for-no-lock-waiters";
 
-// Deterministic pins for the polling branches: the DB-gated sites always
-// resolve on read #1, so without these a single-shot or always-true mutant
-// keeps the full suite green. No DATABASE_URL gate here on purpose — a
-// scripted readCount exercises retry and timeout without Postgres.
 describe("waitForNoLockWaiters", () => {
   it("retries a nonzero count until zero", async () => {
     const scripted = [2, 1, 0];

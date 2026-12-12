@@ -2,29 +2,13 @@ import { MOUNT_ATTR } from "./contracts-shared";
 
 export const EVENTS_JSON_URL = "/events.json";
 
-/* --------------------------------------------------------------- going-count
- * Legacy: app/Livewire/GoingCount.php + going-count.blade.php (TOG-7966).
- * The badge lives outside the RSVP control, so a write must refresh it.
- * Re-spec: the button island broadcasts a DOM CustomEvent; this island
- * re-reads the aggregate from the frozen collection — never trusts the
- * writer's copy.
- */
-
 export const GOING_COUNT_ISLAND = "going-count";
 export const GOING_COUNT_TESTID = "event-going-count";
 export const SPOTS_LEFT_TESTID = "event-spots-left";
-/** Schedule availability line on calendar cards and month-grid entries
- * ("2 seats left", "RSVPs paused", "Ended", "No seat limit",
- * "Discord-managed"): a server-rendered snapshot from existing row data,
- * never a reservation. Distinct from {@link SPOTS_LEFT_TESTID}, which stays
- * the Full-only marker shared with the detail lineup. */
 export const SCHEDULE_AVAILABILITY_TESTID = "event-schedule-availability";
 export const EVENT_ONGOING_TESTID = "event-ongoing";
 export const EXISTING_RESPONSES_TESTID = "event-existing-responses";
 export const GOING_COUNT_STALE_TESTID = "event-going-count-stale";
-/** Explicit aggregate-only retry button inside the stale note (`Try again`,
- * keyboard-reachable native button; re-issues the same keyed GET, never an
- * RSVP write). */
 export const GOING_COUNT_RETRY_TESTID = "event-going-count-retry";
 export const GOING_UPDATED_EVENT = "going-count-updated";
 
@@ -92,11 +76,6 @@ export function renderGoingCount(eventKey: string, s: GoingCountState): string {
   );
 }
 
-/** Owned overall read deadline for one aggregate refresh: headers plus
- * response-body completion, at most 5 seconds. On expiry the binder aborts
- * the owned fetch and keeps the last good numbers, qualified as stale via
- * {@link GOING_COUNT_STALE_TESTID} with an aggregate-only retry; a confirmed
- * RSVP state is never retracted. */
 export const GOING_COUNT_READ_DEADLINE_MS = 5_000;
 
 export interface GoingRefreshRequest {

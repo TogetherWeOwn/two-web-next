@@ -4,16 +4,6 @@
 // for both create and edit. Postgres text cannot represent NUL, so a NUL that
 // passes validation only fails later as a persistence error instead of the
 // form's field-level 422.
-//
-// Contract notes for the implementer:
-// - Only the field-error key is pinned; the exact message wording is the
-//   implementer's choice (asserted non-empty, never matched literally).
-// - A single NUL field must be the ONLY error: no collateral broadening.
-// - NUL keeps its field-specific copy. Other control, bidi and invisible
-//   characters are now rejected too, with the event form's shared copy (see
-//   test/featured-control-invisible-acceptance.test.ts). Normal Unicode, emoji
-//   ZWJ sequences, multiline/tabbed body text, the 255-code-point limits and
-//   optional-empty behaviour all keep working exactly as today.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

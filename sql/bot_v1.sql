@@ -62,8 +62,6 @@ GRANT SELECT ON bot_v1.member_steam_link, bot_v1.member_steam_games, bot_v1.cont
 
 DO $rights$
 BEGIN
-  -- Fail the installation if an existing role, owner, PUBLIC grant, or column
-  -- grant would let this reader bypass the views.
   IF EXISTS (
     SELECT 1 FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
     WHERE n.nspname IN ('public', 'drizzle', 'bot_v1') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')

@@ -1,44 +1,3 @@
-// Acceptance contract: Kit profile/member guest bounce retains the intended
-// page through ordinary Discord sign-in (Hono url.intended parity).
-//
-// Defect at base: src/profiles/kit.ts calls its guest answer "the Hono
-// intended-page bounce" but resolves only { kind: "redirect", location:
-// "/auth/discord" }, and both +page.server.ts bindings redirect without
-// recording the requested pathname+query. A guest who asked for /profile or
-// /members/:user therefore lands on the default page after sign-in instead
-// of the member page they asked for, once the (still disabled) Kit routes
-// are enabled. Hono parity is src/return-journey.ts bounceToLogin: sign the
-// safe, length-bounded pathname+search into the login_intended cookie before
-// the same /auth/discord redirect; the callback (consumeLoginReturn) honors
-// it exactly once and clears it on every terminal path.
-//
-// Required Builder seam (this file is the specification; do not edit it):
-// - KitProfileRequest gains the full request URL (`url`), supplied by each
-//   binding from the SvelteKit load event.
-// - KitProfileDeps gains the cookie signer input (`sessionSecret`);
-//   kitProfileDeps(env) supplies env.SESSION_SECRET and each binding
-//   threads it through. No new secret, no session issuance.
-// - A guest redirect outcome gains `intendedCookie`: the full Set-Cookie
-//   serialization for LOGIN_INTENDED_COOKIE — a signed live value (same
-//   secret, options and 600s TTL as bounceToLogin) when pathname+search
-//   passes safeNext (including its 512-byte bound), and a clearing
-//   serialization (empty value, Max-Age=0) when it does not, so a stale
-//   intended cookie from an abandoned journey can never be honored.
-// - Each binding emits that cookie on the redirect response (SvelteKit
-//   cookies API or an equivalent Set-Cookie on the 302). The callback side
-//   is unchanged: consumeLoginReturn / readReturnJourney must verify and
-//   honor the cookie this bounce writes, which this suite proves by
-//   round-tripping through those real consumers.
-//
-// Passing controls pin the surrounding contract the fix must not break:
-// unknown session stays unavailable (503 mapping), signed-in non-member
-// stays forbidden (403 mapping), guests/non-members never touch the store,
-// authenticated reads still resolve, forged/hostile intended cookies still
-// fall back to the default landing, and both route-ownership flags stay
-// disabled (this is a pre-enablement parity fix, not an activation).
-//
-// Hermetic: memory stores, fixture secret, synthetic callback only. No
-// database, no OAuth, no network, no route activation.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,8 +82,6 @@ const reqFor = (
   url?: string,
 ): ReqWithUrl => ({ session, requestedId, joinResult: null, url });
 
-// Minimal browser jar over Set-Cookie serializations: later wins,
-// Max-Age=0 / empty value deletes — what a real browser sends back.
 type Jar = Record<string, string>;
 const applySetCookie = (jar: Jar, setCookie: string): Jar => {
   const [pair, ...attrs] = setCookie.split(";");
@@ -144,7 +101,6 @@ const cookieHeader = (jar: Jar): string =>
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
 
-// Synthetic sign-in completion: the real Hono callback consumer.
 const callback = new Hono<{ Bindings: Env }>();
 callback.get("/consume", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
 const consume = (jar: Jar) =>

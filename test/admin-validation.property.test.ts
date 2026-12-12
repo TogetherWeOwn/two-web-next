@@ -1,4 +1,3 @@
-// Pure fixtures only: no app, database, network or recurrence materialisation.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,7 +11,7 @@ import {
 
 const OPTIONS = { seed: 10849, numRuns: 100 };
 const MINUTE = 60_000;
-const MAX_CAPACITY = 2_147_483_647; // events.capacity is a Postgres integer.
+const MAX_CAPACITY = 2_147_483_647;
 const ZONES = ["UTC", ...Intl.supportedValuesOf("timeZone")];
 const instant = fc.integer({
   min: Date.UTC(2020, 0, 1) / MINUTE,
@@ -30,8 +29,6 @@ const FORM = {
   capacity: "8",
 };
 
-// Independent renderer for featured UTC windows: plain UTC getters, not Intl
-// and not the form parser. Featured windows carry PostgreSQL microseconds.
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 const pad3 = (n: number): string => String(n).padStart(3, "0");
 function featuredWindowText(micros: number): string {
@@ -50,7 +47,6 @@ const utcMicros = fc.integer({
   max: Date.UTC(2035, 11, 31, 23, 59, 59, 999) * 1000 + 999,
 });
 
-// Independent renderer: do not use utcToWall as the round-trip oracle.
 function wallAt(ms: number, timezone: string): string {
   const formatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: timezone,
@@ -130,7 +126,6 @@ const forbidden = fc
     fc.integer({ min: 0x202a, max: 0x202e }),
     fc.integer({ min: 0x2066, max: 0x2069 }),
     fc.constantFrom(0x200b, 0x200c, 0x200d, 0xfeff),
-    // Bidi marks, word joiner and invisible operators, fillers, stray tags.
     fc.integer({ min: 0x2060, max: 0x2064 }),
     fc.constantFrom(0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x180e, 0x200e, 0x200f, 0x3164),
     fc.constantFrom(0xffa0, 0xe0001, 0xe0041, 0xe007f),
@@ -347,14 +342,11 @@ describe("seeded admin event validation properties", () => {
         const parsed = () => parseFeaturedForm({ title: "Slot", starts_at, ends_at });
         if (end > start) {
           const window = parsed();
-          // Wall → UTC conversion agreement: canonical text matches the
-          // independent renderer, and the stored Date keeps the millisecond part.
           expect(window.startsAtUtcText).toBe(featuredCanonicalText(start));
           expect(window.endsAtUtcText).toBe(featuredCanonicalText(end));
           expect(window.startsAtUtc?.getTime()).toBe(Math.floor(start / 1000));
           expect(window.endsAtUtc?.getTime()).toBe(Math.floor(end / 1000));
         } else {
-          // Equality and reversal both rejected: the comparison is strict.
           expectFieldError(parsed, "ends_at");
         }
       }),

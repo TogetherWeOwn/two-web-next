@@ -78,7 +78,6 @@ async function claimSync(db: Db, memberId: string, token: string, daily: boolean
             AND (${budget.hour} < ${currentHour} OR (${budget.hour} = ${currentHour} AND ${budget.calls} < ${STEAM_CALLS_PER_UTC_HOUR}))`,
         })
         .returning({ id: budget.id });
-      // Roll back the per-member lease if the shared budget refuses the call.
       if (!permit) throw quotaExhausted;
       return { kind: "claimed", steamId: link.steamId } as const;
     });
@@ -112,7 +111,6 @@ export function steamStore(db: Db) {
           }
         : null;
     },
-    // Members without a Steam link still count through their wishlists.
     async communitySnapshotsOptOut(memberId: string) {
       const [row] = await keyedMemberRead(() =>
         db

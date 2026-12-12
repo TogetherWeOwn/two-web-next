@@ -159,8 +159,6 @@ export const EventMetadata: FC<{
   retainEmptyInstants?: boolean;
   refreshSeat?: boolean;
   ended?: boolean;
-  /** Kit-only: the C6 facts list owns the host row (and its event-organizer
-   * hook), so the metadata list skips it. Hono never sets this. */
   omitHost?: boolean;
   timeInBlock?: boolean;
 }> = ({
@@ -419,7 +417,6 @@ export function withEventDetailHtml<T extends DetailLeavesModel>(
   return {
     ...model,
     detailHtml: {
-      // Kit has always kept this hidden row for cancelled review; Hono has not.
       metadata: (
         <EventMetadata
           model={model}

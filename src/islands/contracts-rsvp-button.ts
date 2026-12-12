@@ -1,36 +1,10 @@
-/**
- * rsvp-button island contract: testids, write requests, status codes, copy
- * and abuse-trap helpers. Part of the island contract family; re-exported
- * from `./contracts` so existing import paths keep working.
- */
-
 import { GOING_UPDATED_EVENT, type GoingViewerState } from "./contracts-going-count";
 
 /** Singular RSVP resource: one answer per member per event (PUT + DELETE). */
 export const rsvpUrl = (eventKey: string): string => `/events/${encodeURIComponent(eventKey)}/rsvp`;
 
-/* --------------------------------------------------------------- rsvp-button
- * Legacy: app/Livewire/RsvpButton.php + rsvp-button.blade.php +
- * tests/Feature/Livewire/RsvpButtonTest.php, pinned at two-web main.
- * Row origins: TOG-8135 session-expiry, TOG-7976 throttle copy (CM-frozen),
- * TOG-6956 focus moves, TOG-6990 syncing-vs-failed, TOG-8715 honeypot
- * swallow, TOG-9354 419 interceptor, TOG-8725 moderator pause. Abuse
- * surface: two-web PR #431 (TOG-7297 all-clear) with the clock-ended hole
- * tracked as TOG-7419.
- *
- * Slice 2 adds the SSR form and shipped binder. Drift tests execute both.
- * Writes serialize until the response body settles; an abort cannot undo a
- * transaction, so repeated activations during saving fire no replacement.
- *
- * NOTE on re-spec §2: it lists PUT statuses as "going / waitlisted / none".
- * Legacy accepts the full RsvpStatus enum and "none" is the withdraw
- * viewerState, never a PUT body. Contract wins: the island PUT accepts the
- * full enum; TOG-9839 resolves the doc line against W9.
- */
-
 export const RSVP_BUTTON_ISLAND = "rsvp-button";
 
-/** Frozen testids (legacy blade `data-testid`, W8/W15 selector port targets). */
 export const RSVP_GOING_TESTID = "rsvp-going";
 export const RSVP_WITHDRAW_TESTID = "rsvp-withdraw";
 export const RSVP_CONFIRMED_TESTID = "rsvp-confirmed";
@@ -59,7 +33,6 @@ export const RSVP_STATUSES = ["going", "maybe", "not_going", "waitlisted"] as co
 
 export type RsvpWriteStatus = (typeof RSVP_STATUSES)[number];
 
-/** One request per click against the singular resource (re-spec §2). */
 export interface RsvpWriteRequest {
   method: "PUT";
   url: string;
@@ -130,7 +103,6 @@ export function rsvpBroadcast(eventKey: string, viewerState: GoingViewerState): 
   return { event: GOING_UPDATED_EVENT, eventKey, viewerState };
 }
 
-// Separate values let Kit tree-shake island-only feedback without duplicating copy.
 export const RSVP_CTA_COPY = "I'm in";
 export const RSVP_CONFIRMED_COPY = "You're in";
 export const RSVP_WITHDRAW_COPY = "Can't make it";
@@ -146,7 +118,6 @@ export const RSVP_GUEST_CTA_COPY = "Log in with Discord";
 export const RSVP_MAYBE_COPY = "You're down as a maybe for this one.";
 export const RSVP_NOT_GOING_COPY = "You can't go to this one.";
 
-/** Member-visible copy, pinned verbatim (CM-frozen rows noted). */
 export const RSVP_COPY = {
   cta: RSVP_CTA_COPY,
   saving: "Saving…",
@@ -173,7 +144,6 @@ export const RSVP_COPY = {
   guestCta: RSVP_GUEST_CTA_COPY,
 } as const;
 
-/** Closed-event copy by reason (legacy closed branch, role=status). */
 export type RsvpClosedReason = "cancelled" | "draft" | "past";
 
 export function rsvpClosedCopy(reason: RsvpClosedReason): string {
@@ -187,23 +157,16 @@ export function rsvpClosedCopy(reason: RsvpClosedReason): string {
   }
 }
 
-/** "Cap is N." names the cap beside the full message. */
 export function rsvpFullCapCopy(capacity: number): string {
   return `Cap is ${capacity}.`;
 }
 
-/** One-based place in line, in words and digits, never colour alone. */
 export function waitlistPositionCopy(position: number | null): string {
   return position === null
     ? RSVP_WAITLIST_FALLBACK_COPY
     : `You're on the waitlist — #${position} in line`;
 }
 
-/**
- * Announced throttle wait (TOG-7976, CM-frozen — do not reword without CM
- * sign-off). {N} is the ceiling of Retry-After, min 1; an unusable header
- * selects the "in a moment" fallback instead of a number.
- */
 export function throttleWaitCopy(retryAfterSeconds: number | null): string {
   if (retryAfterSeconds === null) {
     return "Slow down — try again in a moment. Nothing changed, just wait a bit.";
@@ -244,7 +207,6 @@ export function loginUrl(returnTo: string | null): string {
   return returnTo ? `/join/discord?next=${encodeURIComponent(returnTo)}` : "/join/discord";
 }
 
-/** Shared write budget, both verbs, per member (legacy RsvpRateLimit). */
 export const RSVP_RATE_LIMIT = { maxAttempts: 12, decaySeconds: 60 } as const;
 
 /**

@@ -12,18 +12,12 @@ import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import { loginUrl } from "../src/islands/contracts";
 import { decodeWireBody } from "./fixtures/decode-wire-body";
 
-// Workers runtime parity: no remote binding, deployment secrets or live HTTP.
-// Discord is intercepted; unmatched network access is forbidden.
 describe("W15 auth/join in Miniflare", () => {
   let mf: Miniflare;
   const calls: { path: string; method: string; auth: string | null; body: string }[] = [];
   const unexpected: string[] = [];
-  // The /join widget health probe rides waitUntil, so it can land after the
-  // test that caused it; it is kept apart from the auth-path ledger.
   const widgetProbes: { method: string; auth: string | null; cookie: string | null }[] = [];
   let joinStatus: 201 | 204 = 201;
-  // TOG-10355: when set, the token endpoint answers with this instead of the
-  // success body — the workerd fixture for expired-grant / outage responses.
   let tokenFailure: (() => WorkerResponse) | null = null;
   const cookie = (res: { headers: { getSetCookie(): string[] } }) =>
     res.headers
@@ -292,9 +286,6 @@ describe("W15 auth/join in Miniflare", () => {
     expect(calls).toHaveLength(0);
   });
 
-  // TOG-10355 worker-boundary fixtures: the classification contract holds in
-  // workerd, not only in the raw-app suite. The provider body carries a
-  // synthetic secret; it must never reach any response surface.
   const boundarySecret = "***synthetic-boundary-5e2c***";
   const grantAnswer = (status: number) => () =>
     new WorkerResponse(

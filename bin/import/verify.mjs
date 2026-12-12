@@ -22,8 +22,6 @@ export function quoteIdentifier(value) {
   return `"${value}"`;
 }
 
-// Maps are trusted SQL configuration, not data or command-line SQL. Both
-// connections enforce read-only transactions, including custom projections.
 export function validateMap(map) {
   if (!Array.isArray(map) || map.length === 0) fail("invalid_map");
   const names = new Set();
@@ -62,12 +60,6 @@ export function validateMap(map) {
   return map;
 }
 
-// Static same-database refusal: normalized host/port/dbname compare. This runs
-// on validated URLs before the map loads and before any connection opens, so a
-// same-DB invocation can never read-only report MATCH. Usernames, passwords and
-// query parameters never distinguish one database from another. DNS aliases can
-// still resolve distinct strings to one database; the importers pair this with
-// a live lock-domain probe, while verify stays a pure URL-identity check.
 export function assertDistinctDatabases(legacyRaw, nextRaw) {
   const endpoint = (raw) => {
     const url = new URL(raw);

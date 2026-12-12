@@ -1,6 +1,3 @@
-// Missing RSVP admission and withdrawal ordering cases. Real mounted Hono
-// routes and RSVP service, synthetic local DB/queue only. The producer seam
-// matches rsvp-post-key-alias-acceptance; this is not Worker/SQL parity proof.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";

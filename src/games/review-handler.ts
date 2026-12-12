@@ -44,7 +44,6 @@ type Dependencies = {
   limitRequest: () => Promise<Response | null>;
 };
 
-/** Only a current-bearer member writes; `lineage` is null for a grace-window predecessor cookie. */
 export async function reviewWriter(auth: {
   session: { userId: string; member: boolean };
   lineage: () => Promise<string | null>;
@@ -138,7 +137,6 @@ export async function handleGameReviewRequest(
   const method = request.method;
   if (!(reporting ? ["POST"] : ["GET", "HEAD", "PUT", "DELETE"]).includes(method))
     return reply(405);
-  // The public read: visible reviews and the score only, with no author or session lookup.
   if (method === "GET" || method === "HEAD") {
     const read = Response.json(await (await deps.store()).publicReviews(slug), { headers });
     return method === "HEAD" ? new Response(null, read) : read;

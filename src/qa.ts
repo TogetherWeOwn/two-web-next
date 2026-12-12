@@ -1,15 +1,3 @@
-// Staging-only QA sign-in. Legacy port of two-web `StagingQaLoginController`:
-// two deterministic identities, constant-time token check, unknown identity
-// and bad token are byte-identical 404s, and a blank configured token always
-// fails closed. The session written here is a normal DB session through the
-// same store and cookie as a Discord login; the identities keep the legacy
-// synthetic snowflakes so fixtures stay stable across the ports.
-//
-// Env gate: `APP_URL` must be the staging host (`https://next.togetherweown.com`)
-// AND `QA_AUTH_TOKEN` must be set to a value of MIN_QA_TOKEN_LENGTH to
-// MAX_QA_PRESENTED_TOKEN_LENGTH characters (32-512, no surrounding
-// whitespace). Anywhere else the route does not exist (404).
-
 export const QA_HEADER = "X-TWO-QA-Auth";
 
 export type QaIdentity = { discordId: string; username: string; moderator: boolean };
@@ -23,13 +11,6 @@ export function qaIdentity(name: string): QaIdentity | undefined {
   return Object.hasOwn(QA_IDENTITIES, name) ? QA_IDENTITIES[name] : undefined;
 }
 
-/** True for the synthetic QA fixture snowflakes above. Their session bits are
- * fixtures by construction — the identities are not Discord guild members —
- * so the mid-session role recheck (src/session-role-refresh.ts) leaves them
- * as issued. This predicate is the identity half only: callers must also
- * require `qaEnabled(APP_URL, QA_AUTH_TOKEN)` before treating a fixture id
- * as exempt, so an environment where the QA route does not exist (everywhere
- * but staging) never exempts any identity on the snowflake alone. */
 export function isQaFixtureId(userId: string): boolean {
   return Object.values(QA_IDENTITIES).some((identity) => identity.discordId === userId);
 }

@@ -1,16 +1,3 @@
-// Failing-first acceptance: overlong Kit past searches answer the 422 notice.
-//
-// The Kit archive binding throws error(422) for an overlong query, but the
-// root error boundary has no 422 entry, so members see the 500 outage shell
-// ("Something broke on our side... We have logged the failure.") instead of
-// the too-long notice the Hono twin serves. The fix adds the 422 notice to
-// the Kit boundary; these tests prove the outcome at the boundary and pin the
-// twin and valid-search behavior that must not change.
-//
-// Builder: build on this branch, never edit this file. RED tests fail on the
-// base HEAD without the fix and pass with a correct fix; GREEN controls pass
-// before and after. Local fixtures only, no live services, no session or DB
-// reads merely to render the notice.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -134,8 +121,6 @@ function privateNoStore(response: Response) {
   expect(response.headers.get("x-two-past-cacheable")).toBeNull();
 }
 
-// Recovery labels contain only text and Svelte comments, not inline elements.
-// Walk the original tokens for assertions; never sanitize or render the result.
 function recoveryLinkText(content: string): string {
   const text: string[] = [];
   let cursor = 0;

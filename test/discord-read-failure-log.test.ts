@@ -1,8 +1,3 @@
-// Why the calendar's Discord read failed must be visible in the Worker logs:
-// the error empty state alone cannot tell a revoked token (401/403), a rate
-// limit (429), a deadline miss or a network fault apart. Logs carry the failure
-// class only: never a message, header, URL or body, because a driver message can
-// echo the bot token. Hermetic: mocked fetch, no Discord.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {

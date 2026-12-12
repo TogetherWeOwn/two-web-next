@@ -14,9 +14,6 @@ import {
   partialHtml,
 } from "./helpers/calendar-discord-partial";
 
-// Read seams remove external SQL only. The model, empty-state decision,
-// Hono route and Kit renderer stay real. Removing the failure guard should
-// contaminate demand evidence; hiding healthy rows or notices should fail SSR.
 vi.mock("../src/events/reads", async (original) => ({
   ...(await original<typeof import("../src/events/reads")>()),
   listUpcoming: vi.fn(),

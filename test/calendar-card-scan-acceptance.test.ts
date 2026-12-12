@@ -12,10 +12,6 @@ import {
 } from "./calendar-card-scan.fixtures";
 import { renderCalendar } from "./helpers/calendar-multiday-acceptance";
 
-// Acceptance-owned: consume unchanged with the behavior implementation.
-// Breaks caught: clock-only cross-day ends, lost end instants, unbounded prose,
-// UTF-16 truncation, hidden participation, and divergent Hono/Kit card output.
-// No new product helper/import is required for these tests to collect on base.
 function cardIn(html: string, key = EVENT_KEY): string {
   const card = html.match(
     new RegExp(`<article\\b[^>]*data-event-key="${key}"[^>]*>[\\s\\S]*?</article>`),
@@ -188,7 +184,6 @@ for (const twin of ["Hono", "Kit"] as const) {
 }
 
 it("turns authored newlines into breaks only through schedule-theme.css", () => {
-  // Hono and Kit both serve this sheet on the list and archive pages.
   const css = readFileSync(new URL("../public/schedule-theme.css", import.meta.url), "utf8");
   expect(css).toContain(".events-page :is(.schedule-text,.archive-passage){white-space:pre-line}");
 });

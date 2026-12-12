@@ -1,29 +1,3 @@
-// Kit admin featured text-limit parity proof (acceptance suite).
-//
-// The Hono featured validator caps headline and image description at 255
-// code points server-side (src/admin/validation-featured-form.ts), counting
-// after trimming, and the backing columns are unbounded text — the
-// validator is the only cap. This proof posts through each Kit admin
-// featured path (new and edit) and records admitted-vs-divergent behavior
-// against that validator as oracle: expected field errors are computed by
-// running the same submitted fields through parseFeaturedForm, never by
-// restating the messages here.
-//
-// "Kit path" means the destination the Kit page itself names: the create
-// and edit POST targets are read out of the .svelte sources, so if the Kit
-// forms ever stop posting to the Hono controllers this suite follows them
-// to the new destination instead of silently passing against Hono. The
-// route-level harness mounts adminApp without the /admin prefix, so the
-// derived destination is stripped of that prefix before posting.
-//
-// Two kinds of divergence fail this suite:
-//   - a Kit path that admits what the oracle refuses (or persists it, or
-//     answers anything other than the oracle's 422 field error), and
-//   - a Kit path that refuses or truncates what the oracle admits —
-//     including a native maxlength on the Kit inputs, which counts UTF-16
-//     units and would cut a valid 255-code-point astral value in half
-//     before the server ever sees it.
-// Paths that pass are regression pins; paths that fail are the fix target.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
@@ -110,7 +84,6 @@ function kitInputTag(source: string, name: string): string {
   return tag!;
 }
 
-/** Field errors the Hono validator returns for the same submitted fields. */
 function oracleErrors(fields: Record<string, string>): Record<string, string> {
   try {
     parseFeaturedForm(fields);
@@ -121,7 +94,6 @@ function oracleErrors(fields: Record<string, string>): Record<string, string> {
   throw new Error("fixture error: the Hono validator admitted these fields");
 }
 
-/** The stored-value shape the Hono validator admits for these fields. */
 function oracleAdmits(fields: Record<string, string>) {
   return parseFeaturedForm(fields);
 }

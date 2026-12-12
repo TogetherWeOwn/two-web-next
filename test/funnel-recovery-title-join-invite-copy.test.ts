@@ -99,7 +99,6 @@ async function renderHonoRecovery(model: RecoveryModel): Promise<string> {
   return res.text();
 }
 
-/** The opening tag of the Svelte component that owns the metadata props. */
 function shellTag(source: string, component = "Shell"): string {
   const start = source.indexOf(`<${component}`);
   if (start < 0) throw new Error(`expected a <${component}> invocation`);
@@ -108,18 +107,12 @@ function shellTag(source: string, component = "Shell"): string {
   return source.slice(start, end + 1);
 }
 
-/** The value of one Svelte prop inside the tag, string or expression. */
 function shellProp(tag: string, name: string): string | null {
   const quoted = new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1];
   if (quoted !== undefined) return quoted;
   return new RegExp(`${name}=\\{([^}]*)\\}`).exec(tag)?.[1] ?? null;
 }
 
-/**
- * The tab title the Kit Recovery shell would render for a model title: the
- * SiteMetadata rule (exactTitle verbatim, else `${title} — site`) applied to
- * the props Recovery.svelte passes. A pre-suffixed title prop double-suffixes.
- */
 function kitRecoveryTitleFor(modelTitle: string): string {
   const tag = shellTag(recoveryLib, "SiteMetadata");
   if (tag.includes("exactTitle")) return `${modelTitle} ${SITE_SUFFIX}`;

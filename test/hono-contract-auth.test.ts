@@ -5,9 +5,6 @@ import type { Env } from "../src/env";
 import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
 
-// Native Hono request characterization, not built-Worker or cross-renderer parity.
-// Existing auth suites own outcome/redirect matrices and broad oversized probes;
-// these cases add exact cap edges, an independent cookie oracle and dispatch variants.
 const NOW = Date.UTC(2026, 9, 1);
 const STATE = "00000000-0000-4000-8000-000000000001";
 const STATE_COOKIE = "__Host-two_oauth_state";
@@ -30,8 +27,6 @@ const baseEnv: Env = {
   QA_AUTH_TOKEN: "fixture-qa-token-at-least-32-bytes-long",
 };
 
-// Do not use the Hono/Kit serializer to build its own expected bytes. The shipped
-// wire is URI-encoded value + '.' + padded standard-base64 HMAC-SHA256(value).
 const signedPair = (name: string, value: string, key = baseEnv.SESSION_SECRET) =>
   `${name}=${encodeURIComponent(`${value}.${createHmac("sha256", key).update(value).digest("base64")}`)}`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");

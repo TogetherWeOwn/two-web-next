@@ -53,9 +53,6 @@ const RIGHTS_EXTENSIONS = {
   },
 };
 
-// Candidate ceiling from the narrowed CISO proposal; it is not execution
-// authority. A newly-created object without an entry fails closed until its
-// exact rights are reviewed and added here.
 export const TABLE_RIGHTS = Object.freeze({
   "public.users": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.profiles": ["DELETE", "INSERT", "SELECT", "UPDATE"],
@@ -207,20 +204,6 @@ export function validateDefaultAclRows(rows) {
   return errors;
 }
 
-// The ledger table and its serial sequence are runner infrastructure: the
-// runtime role and PUBLIC must hold no rights on either, whatever default
-// ACLs say. pg_get_serial_sequence errors on a missing ledger, so the
-// sequence lookup stays behind the to_regclass guard. Ownership is authority
-// even with NULL/revoked ACLs; column grants live separately in attacl.
-// Membership is transitive authority even without INHERIT or SET today:
-// where some link carries ADMIN its holder can re-grant itself the role
-// WITH INHERIT/SET, or escalate through a longer ADMIN chain link by link. pg_has_role(..., 'MEMBER')
-// reports bare membership through any number of hops, so it covers the
-// inherited, assumable, and administered shapes alike; a guard that only
-// refuses over-approximates safely here. The drizzle schema is checked the
-// same way: its owner can drop and recreate the ledger whatever the ledger's
-// own ACLs say, CREATE lets a holder plant objects beside it, and the runtime
-// has no reviewed need for USAGE there either.
 const LEDGER_ACL_QUERY = `
   WITH runtimes AS (
     SELECT oid FROM pg_roles
@@ -706,9 +689,6 @@ function grantStatements(sql, errors) {
 }
 
 export function validateMigrationSql(fileName, source) {
-  // The relation ACL census has no routine model. Pin this one reviewed
-  // capability by its complete bytes, including the fixed SQL, search path,
-  // PUBLIC revoke and the runtime role's EXECUTE-only grant.
   if (fileName === "drizzle/1054_game-review-decision-retention.sql") {
     const hash = createHash("sha256").update(source).digest("hex");
     return hash === "1d7889c6a4a84ae264c00f42b1619366972184aa80a5f1ffd49b8f781ce4c3a5"
@@ -731,13 +711,6 @@ export function validateMigrationSql(fileName, source) {
     ];
   }
   for (const statement of statements) {
-    // No allowlist: SET search_path reroutes the unqualified identifiers the
-    // census resolves to public, SET ROLE/session_authorization (quoted, LOCAL,
-    // SESSION, or generic-GUC spellings alike) changes object ownership and
-    // default ACLs, and SET standard_conforming_strings=off reopens backslash
-    // escapes in plain strings, which the lexer does not model. The runner's
-    // own pins are issued by the runner rather than by migration SQL, and any
-    // timeout SET would only weaken those pins, so migrations cannot need SET.
     if (/^\s*SET\b/i.test(statement)) {
       errors.push(
         "SET is forbidden in runtime-rights migrations: session settings change object resolution, ownership, or string lexing outside the census",

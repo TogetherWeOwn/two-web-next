@@ -1,24 +1,6 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance oracle: the shared 10/min join throttle is one sliding 60 s
-// budget per client, not a fresh budget at every wall-clock minute.
-//
-// Production change that must make this fail if reverted: putting a minute
-// segment back into the join bucket key (join:<client>:<minute>) so a burst
-// straddling a minute rollover spends two budgets — 10 hits just before the
-// boundary plus 10 just after, all inside a few seconds. The oracle pins only
-// the observable contract:
-//   1. a burst crossing a minute boundary is refused on hit 11 (and every
-//      later hit inside the same 60 s window) with 429 + Retry-After;
-//   2. /join/discord and /join/callback draw on that one minute-free bucket
-//      (join:<client>, the same shape as the auth/QA/logout buckets);
-//   3. refusals spend nothing;
-//   4. steady-rate behaviour inside one minute is unchanged;
-//   5. the budget returns once the hits age past 60 s;
-//   6. a missing throttle store still degrades to allow, boundary or not.
-// Hermetic only: in-memory session + throttle doubles, a movable clock, no
-// network, no database.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -84,12 +66,12 @@ function fakeSql() {
   return { sql, throttle };
 }
 
-function isolated(clock: { nowMs: number }, deps: Partial<JoinRouteDeps> = {}) {
+function isolated(deps: Partial<JoinRouteDeps> = {}) {
   const fake = fakeSql();
   const e = {
     ...env,
     SESSION_STORE: createMemorySessionStore(),
-    JOIN_DEPS: { store: async () => fake.sql, now: () => clock.nowMs, ...deps },
+    JOIN_DEPS: { store: async () => fake.sql, ...deps },
   } as unknown as Env;
   return { fake, env: e };
 }
@@ -121,7 +103,7 @@ afterEach(() => {
 describe("join throttle across a minute boundary (acceptance)", () => {
   it("refuses hit 11 when the first 10 landed just before a minute rollover", async () => {
     const clock = movableClock(BOUNDARY - 500);
-    const { fake, env: e } = isolated(clock);
+    const { fake, env: e } = isolated();
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }
@@ -137,7 +119,7 @@ describe("join throttle across a minute boundary (acceptance)", () => {
 
   it("spends start and callback hits from one minute-free bucket across the boundary", async () => {
     const clock = movableClock(BOUNDARY - 500);
-    const { fake, env: e } = isolated(clock);
+    const { fake, env: e } = isolated();
     for (let i = 0; i < BUDGET; i++) {
       expect((await callback(e)).status).not.toBe(429);
     }
@@ -150,8 +132,8 @@ describe("join throttle across a minute boundary (acceptance)", () => {
   });
 
   it("control: steady rate inside one minute allows the budget, then refuses with Retry-After", async () => {
-    const clock = movableClock(BOUNDARY - 30_000);
-    const { fake, env: e } = isolated(clock);
+    movableClock(BOUNDARY - 30_000);
+    const { fake, env: e } = isolated();
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }
@@ -163,7 +145,7 @@ describe("join throttle across a minute boundary (acceptance)", () => {
 
   it("control: the budget returns once the hits age past 60 seconds", async () => {
     const clock = movableClock(BOUNDARY - 30_000);
-    const { fake, env: e } = isolated(clock);
+    const { fake, env: e } = isolated();
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }
@@ -175,7 +157,7 @@ describe("join throttle across a minute boundary (acceptance)", () => {
 
   it("control: a missing throttle store degrades to allow across the boundary", async () => {
     const clock = movableClock(BOUNDARY - 500);
-    const { env: e } = isolated(clock, { store: async () => null });
+    const { env: e } = isolated({ store: async () => null });
     for (let i = 0; i < BUDGET; i++) {
       expect((await start(e)).status).toBe(302);
     }

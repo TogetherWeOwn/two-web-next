@@ -13,8 +13,6 @@ import { steamText } from "../steam/provider";
 
 export const GAME_STAT_SCOPE_LABELS = { global: "Global", community: "Community" } as const;
 
-// Global ranks use worldwide public sources only, never member data. Chart ranks
-// are Steam's own positions; catalog ranks order our catalog by a public metric.
 export const GLOBAL_RANK_SOURCES = {
   rank_steam_most_played: {
     label: "Steam Most Played",
@@ -105,8 +103,6 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
 }
 
 function dueCharts(tx: postgres.TransactionSql) {
-  // A chart is due when any eligible game lacks a row from the last 24 hours for
-  // its current Steam app.
   return tx<{ metric: ChartKey }[]>`
     SELECT chart.metric
     FROM (VALUES ('rank_steam_most_played', 1), ('rank_steam_top_sellers', 2),
@@ -161,7 +157,6 @@ async function publishCharts(sql: postgres.Sql, charts: ChartSnapshot[]) {
   });
 }
 
-// Hourly catalog ranks from our worldwide Steam player samples and cached IGDB popularity.
 async function refreshCatalogRanks(tx: postgres.TransactionSql) {
   await tx`
       WITH scores AS (
@@ -203,8 +198,6 @@ export async function refreshGlobalRanks(sql: postgres.Sql, fetcher: typeof fetc
     return dueCharts(tx);
   });
 
-  // Steam requests can overlap across jobs after the catalog commit. Only
-  // publication takes the lock again, where request timestamps order writes.
   const charts: ChartSnapshot[] = [];
   for (const { metric } of due) {
     const requested_at = await chartRequestTime(sql);
@@ -238,7 +231,6 @@ export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
 
 export type RankRow = { metric: string; rank: string; observed_at: string };
 
-// A rank computed for a previous Steam app is hidden.
 export const currentGameRank = query`stat.igdb_id = game.igdb_id AND stat.value IS NOT NULL
   AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now()
   AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)`;

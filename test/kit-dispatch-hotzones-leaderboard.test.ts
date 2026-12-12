@@ -1,13 +1,3 @@
-// Dispatch ownership proof for the hot-zone Kit migration.
-//
-// Kit SSR serves /hotzones and /hotzones/:signal (joins|voice|games); the
-// member board is Kit-owned since its executed parity journey landed and
-// earned the fresh privacy verdict.
-// Shell existence does not prove ownership: only the shipped ROUTE_MANIFEST
-// decision does. These cases pin the shipped manifest (no override) so
-// flipping `enabled` flips the gate for the right reason. They fail while
-// the manifest has no entries (Hono fallback) and pass once the exact
-// method/paths are Kit-owned with the correct reads.
 import { describe, expect, it, vi } from "vitest";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import { emptyGrid } from "../src/hotzones/aggregates";
@@ -111,8 +101,6 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
   });
 
   it("answers /hotzones/bogus on Hono (unknown signals never claim a grid)", () => {
-    // Concrete signal entries only: no :param pattern claims siblings, so an
-    // unknown segment falls through to the Hono 404 instead of Kit.
     expect(resolveRouteOwner({ method: "GET", path: "/hotzones/bogus" })).toBe("hono");
   });
 

@@ -1,9 +1,3 @@
-// Optional join-funnel dashboard widget (TOG-11226): docs/parity.md promises
-// the legacy JoinFunnelStats 60 s cache; this module owns that cache plus the
-// bounded read the dashboard route awaits. The cache holds aggregate
-// per-outcome counts only — no member data, no rendered HTML, no viewer
-// identity. Same bounded-optional-widget contract as events/search-log.ts.
-
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
@@ -11,28 +5,12 @@ import { nonSensitiveRead } from "../member-reads";
 import { joinFunnelStats } from "./reads";
 
 export const FUNNEL_CACHE_TTL_MS = 60_000;
-/**
- * Read deadline: the optional widget must never hold the dashboard (a locked table would wait forever).
- * It must also outlast the DB-side cap with room for connect, BEGIN and the other widget's
- * transaction on the shared one-connection pool: a deadline that fires while the capped SELECT
- * is still pending leaves a counted read open, and the member-read boundary refuses the page.
- */
 export const FUNNEL_READ_DEADLINE_MS = 1500;
-/** DB-side cap well below the response deadline so Postgres cancels a lock-blocked SELECT server-side. */
 export const FUNNEL_DB_TIMEOUT_MS = 400;
 
 type Funnel = Record<string, number>;
 type FunnelRead = (db: Db) => Promise<Funnel>;
 
-// One settled entry per isolate bounds memory and scopes reuse to the DB
-// identity (the DATABASE_URL/Hyperdrive string in production, the injected Db
-// object in tests); a second identity replaces the slot rather than sharing
-// it. Pending I/O is never shared — a Worker invocation can end and cancel
-// it, stranding later callers on an unresolved promise — so concurrent cold
-// requests fill independently inside the deadline, and a generation counter
-// keeps an older late fill from overwriting a newer published snapshot.
-// Failures are not cached: a recovered database should show its widget on the
-// next request.
 let cache: { identity: unknown; value: Funnel; expiresAt: number } | undefined;
 let nextFill = 0;
 let publishedFill = 0;

@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Hardened mobile Lighthouse performance collection (`npm run lighthouse`).
-//
 // A bare `lhci autorun --config=ci/lighthouserc.cjs` has no collect retry, so
 // one transient Chrome/collect error (NO_NAVSTART, a Chrome crash) turns the
 // lighthouse job red with no budget evaluated. This runs the desktop step's
@@ -9,9 +7,6 @@
 // failed an assertion, plus `.lighthouseci/perf-collect.log` and, on failure,
 // `.lighthouseci/perf-collect-diagnosis.md`. ci/lighthouserc.cjs budgets are
 // never touched here.
-// Usage: npm run lighthouse [-- <extra lhci args>]
-// Selftest: node ci/lighthouse-perf-run.mjs --selftest (hermetic: stubbed
-// collect, the real mobile assertions, temp dirs, no network or browser).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -140,8 +135,6 @@ async function selftest() {
     assert.match(r.diagnosis, /chrome crash again/);
     assert.match(r.diagnosis, /do not\s+lower ci\/lighthouserc\.cjs/);
   }
-  // Full evidence over the real LCP budget: warn without retrying. If the
-  // first collect was short, retry only for evidence and retain the warning.
   for (const script of [
     [{ urls: planned, lcp: 2600 }],
     [

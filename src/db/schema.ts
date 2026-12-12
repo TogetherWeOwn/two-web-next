@@ -18,9 +18,6 @@ import {
 } from "drizzle-orm/pg-core";
 import { games } from "./catalog-schema";
 
-// First data slice (W3): Discord users who have signed in. Sessions stay in
-// signed cookies; this table is the durable roster (member = in the TWO guild
-// at last sign-in). Migrations run against agent-testdb until Neon exists (S1).
 export const users = pgTable("users", {
   // Discord user id (snowflake). Stable and globally unique: natural primary key.
   id: text("id").primaryKey(),
@@ -92,8 +89,6 @@ export const memberSteamGames = pgTable(
   ],
 );
 
-// A signed-in account's own wishlist and ignore list, keyed on catalog games.
-// Owned games are not stored here: they come from member_steam_games.
 export const memberGameLists = pgTable(
   "member_game_lists",
   {
@@ -105,8 +100,6 @@ export const memberGameLists = pgTable(
       .references(() => games.igdbId, { onDelete: "cascade" }),
     list: text("list").$type<"wishlist" | "ignored">().notNull(),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
-    // Opt-in price alert on a wishlist entry: notify when a USD offer drops to
-    // this price or below, on the channels the member chose. Null means none.
     alertBelowCents: integer("alert_below_cents"),
     alertEmail: boolean("alert_email").notNull().default(false),
     alertDiscord: boolean("alert_discord").notNull().default(false),
@@ -118,8 +111,6 @@ export const memberGameLists = pgTable(
     check("member_game_lists_list_check", sql`${t.list} IN ('wishlist', 'ignored')`),
     check(
       "member_game_lists_alert_check",
-      // Not tied to the list, so an older Worker's list moves still succeed.
-      // An alert is active only on a wishlist row set after its added_at.
       sql`CASE WHEN ${t.alertBelowCents} IS NULL
         THEN NOT (${t.alertEmail} OR ${t.alertDiscord}) AND ${t.alertSetAt} IS NULL
         ELSE ${t.alertBelowCents} BETWEEN 0 AND 100000 AND (${t.alertEmail} OR ${t.alertDiscord})
@@ -128,7 +119,6 @@ export const memberGameLists = pgTable(
   ],
 );
 
-// An address belongs to one consent attempt. Replacing it retires both links.
 export const memberAlertEmails = pgTable("member_alert_emails", {
   memberId: text("member_id")
     .primaryKey()
@@ -139,9 +129,6 @@ export const memberAlertEmails = pgTable("member_alert_emails", {
   confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
 });
 
-// Opt-in member reviews of catalog games. Writing one is the opt-in; public
-// reads show visible rows without author identity. New and edited rows wait
-// in `pending` for a moderator. No moderator ID is stored on the row.
 export const gameReviews = pgTable(
   "game_reviews",
   {
@@ -171,8 +158,6 @@ export const gameReviews = pgTable(
   ],
 );
 
-// One report per member per review. Reports carry no free text and are deleted
-// when a moderator acts on the review, the review goes, or either member is erased.
 export const gameReviewReports = pgTable(
   "game_review_reports",
   {
@@ -209,7 +194,6 @@ export const steamApiBudget = pgTable(
   ],
 );
 
-// Expiring Discord display cache, not canonical events, RSVP or reconciliation input.
 export const discordEventSnapshots = pgTable(
   "discord_event_snapshots",
   {
@@ -241,17 +225,10 @@ export const discordEventSnapshots = pgTable(
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 
-// W6: one row per terminal join path (ports two-web JoinController::recordAttempt, TOG-5617).
-// Only the four safe columns ever reach the table: outcome, source, request_id,
-// discord_id. The member OAuth token lives in the signed bot request body and the
-// stack frame only — never a parameter here, so it can never end up in the row.
-// The token-hygiene test (test/join.test.ts) pins this: a full join round trip
-// with a known token leaves no trace of it in any table.
 export const joinAttempts = pgTable(
   "join_attempts",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
-    // Source PK as a decimal string: no loss of legacy bigint precision.
     legacyId: text("legacy_id").unique(),
     outcome: varchar("outcome", { length: 16 }).notNull(),
     source: varchar("source", { length: 64 }),
@@ -270,10 +247,6 @@ export const joinAttempts = pgTable(
 export type JoinAttempt = typeof joinAttempts.$inferSelect;
 export type NewJoinAttempt = typeof joinAttempts.$inferInsert;
 
-// W6: throttle hits for the join journey (ports the `throttle:10,1` middleware on
-// legacy /join/discord + /join/callback). Same shape as agent_event_hits: one row
-// per counted request, the budget is the rows in the last 60 s. Never holds tokens,
-// user ids or anything but the bucket name — the token-hygiene scan covers it too.
 export const webThrottleHits = pgTable(
   "web_throttle_hits",
   {
@@ -284,9 +257,6 @@ export const webThrottleHits = pgTable(
   (t) => [index("web_throttle_hits_bucket_at_idx").on(t.bucket, t.at)],
 );
 
-// W14: scoped machine ingress for agent-originated events (ports two-web TOG-5510 Gate 2).
-// Grants, audits and replay keys support the shared events table (admin-schema.ts).
-// The temporary agent_events table was migrated and retired by 1019_shared-agent-events.
 export const agentEventGrants = pgTable(
   "agent_event_grants",
   {
@@ -294,11 +264,9 @@ export const agentEventGrants = pgTable(
     agentId: text("agent_id").notNull(),
     companyId: text("company_id").notNull(),
     guildId: text("guild_id").notNull(),
-    // SHA-256 hex of the opaque credential: the credential alone identifies the grant.
     verifierHash: varchar("verifier_hash", { length: 64 }).notNull().unique(),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
-    // Legacy cutover evidence; ingress still enforces its own one-event quota.
     maxEvents: integer("max_events").notNull().default(1),
     updatedAt: timestamp("updated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -321,11 +289,8 @@ export const agentEventIdempotencyKeys = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  // The replay store is unique on (grant, key); rows are never deleted by the request path.
   (t) => [
     unique("agent_event_idempotency_grant_key").on(t.grantId, t.key),
-    // Retention prune (W13 model:prune) deletes by age; without this the daily
-    // mass delete scans.
     index("agent_event_idempotency_created_at_idx").on(t.createdAt),
   ],
 );
@@ -349,13 +314,10 @@ export const agentEventAudits = pgTable(
   (t) => [
     index("agent_event_audits_grant_created_idx").on(t.grantId, t.createdAt),
     index("agent_event_audits_event_key_idx").on(t.eventKey),
-    // Retention prune (model:prune) deletes by age; without this the daily
-    // mass delete scans.
     index("agent_event_audits_created_at_idx").on(t.createdAt),
   ],
 );
 
-// One row per counted (non-replay) request; the budget is the rows in the last 60 s.
 export const agentEventHits = pgTable(
   "agent_event_hits",
   {
@@ -366,19 +328,12 @@ export const agentEventHits = pgTable(
   (t) => [index("agent_event_hits_bucket_at_idx").on(t.bucket, t.at)],
 );
 
-// W7: member-authored profile (ports two-web `profiles`). Split from `users` on
-// purpose: `users` is overwritten from Discord on every sign-in, this row is
-// written by the member and must survive that sync. user_id is the Discord
-// snowflake, plain text with no FK (same reasoning as rsvps.user_id: the roster
-// upsert is best-effort, so an FK would reject a legitimate save).
 export const profileTableWithoutMirror = () => pgTable("profiles", profileColumns());
 const profileColumns = () => ({
   userId: text("user_id").primaryKey(),
   bio: text("bio"),
   games: jsonb("games").notNull().$type<string[]>().default([]),
   timezone: text("timezone"),
-  // Member-leaderboard opt-out: an opted-out member never appears in (or moves)
-  // any member-rank aggregate. Default false keeps every existing row ranked.
   leaderboardOptOut: boolean("leaderboard_opt_out").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -399,12 +354,9 @@ export const profiles = pgTable("profiles", {
 
 export type ProfileRow = typeof profiles.$inferSelect;
 
-// W13: ShouldBeUnique lock rows for queued jobs (Cache::lock equivalent). Acquired atomically with a
-// conditional upsert that only wins over expired rows; see src/jobs/postgres.ts.
 export const jobUniqueLocks = pgTable("job_unique_locks", {
   key: text("key").primaryKey(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  // Null only for pre-fencing leases; expiry replaces them with a new owner.
   ownerToken: uuid("owner_token"),
 });
 
@@ -430,9 +382,6 @@ export const queueJobs = pgTable("queue_jobs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Terminal failures, mirroring legacy `failed_jobs`: reported by /up, never thresholded.
-// One outcome per dispatch jobId, not event key: transport redelivery must not
-// inflate failed depth, while independent dispatches for one event remain visible.
 export const queueFailedJobs = pgTable("queue_failed_jobs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   jobId: uuid("job_id").notNull().unique("queue_failed_jobs_job_id_unique"),
@@ -442,11 +391,6 @@ export const queueFailedJobs = pgTable("queue_failed_jobs", {
   failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Session store (TOG-19721): previously runtime-DDL-only (`migrate()` in
-// src/sessions.ts created this on first request, forcing the runtime role to
-// hold schema CREATE). The migrate workflow owns the DDL now; the request
-// path assumes the table exists. Shape is byte-identical to the retired
-// runtime DDL, including the additive `status_hash` rollout column.
 export const webSessions = pgTable(
   "web_sessions",
   {
@@ -460,8 +404,6 @@ export const webSessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     statusHash: text("status_hash"),
-    // Last mid-session role recheck attempt (src/sessions.ts). Null means the
-    // member/moderator bits still date from lineage start (`created_at`).
     rolesCheckedAt: timestamp("roles_checked_at", { withTimezone: true }),
   },
   (t) => [
@@ -471,9 +413,6 @@ export const webSessions = pgTable(
   ],
 );
 
-// OAuth journey admission (TOG-19721): same move as web_sessions —
-// `migrateOAuthJourneys()` in src/oauth-journeys.ts used to self-create this
-// table per request. Canonical DDL lives in the 1022 migration now.
 export const webOAuthJourneys = pgTable(
   "web_oauth_journeys",
   {
@@ -488,10 +427,6 @@ export const webOAuthJourneys = pgTable(
   ],
 );
 
-// Immediate-predecessor grace (10s from winning rotation, bounded by original
-// expiry): lets two overlapping tab requests both authenticate. One row per
-// rotation, pruned to the immediate predecessor only; separate from
-// web_sessions so live/revoked counts and status probing stay unchanged.
 export const webSessionGrace = pgTable(
   "web_session_grace",
   {

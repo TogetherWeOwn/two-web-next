@@ -1,6 +1,4 @@
 import { renderDate } from "../render-clock";
-// Detail event routes: GET /events/:key (JSON) and GET /e/:key (HTML).
-// Split out of src/events/routes.tsx; behavior unchanged.
 import { dbFor } from "../admin/db";
 import { savedEventReview } from "../admin/event-saved-review";
 import {
@@ -42,9 +40,6 @@ import { eventDetailJson } from "./routes-json";
 import { honoReadWire } from "./read-request";
 import { publicReadGuard, type App, type SessionReader } from "./routes-shared";
 
-// The per-event block stays a top-level Event (existing readers pin that
-// shape) with a stable @id, organizer reference and attendance mode; the
-// shared site identities travel in a second block (see pages-shared).
 function jsonLd(e: PublicEvent, appUrl: string): string {
   return eventJsonLd(e, appUrl);
 }
@@ -74,8 +69,6 @@ export function registerDetailRoutes(
     const limited = await publicReadGuard(c);
     if (limited) return limited;
     let viewer: string | null = null;
-    // Observe the entire existing handler, not only the attendee helper. An
-    // anonymous viewer can release classified public records, never member keys.
     c.header("vary", "Cookie");
     await memberReadBoundary(
       c,
@@ -89,10 +82,6 @@ export function registerDetailRoutes(
         const notFound = () => bufferedMemberHtml(c, "", 404);
         const render = async () => {
           const key = c.req.param("key") ?? "";
-          // One canonical key form per event: ULIDs are stored uppercase, so
-          // a valid key in another letter case 301s to the canonical URL
-          // before any read. Seed/demo keys and unparsable keys keep their
-          // current path (forged keys refuse, unknown keys 404).
           const canonical = canonicalEventKey(key);
           if (canonical && canonical !== key) {
             c.header("location", `/e/${encodeURIComponent(canonical)}${new URL(c.req.url).search}`);
@@ -111,15 +100,6 @@ export function registerDetailRoutes(
           if (!e) return notFound();
           if (e.status === "cancelled" && !wantsReview) {
             c.header("x-robots-tag", "noindex, nofollow");
-            // The live page personalizes on the session and the one-shot join
-            // confirmation, so it is never share-cached (main W16) and always
-            // varies on the cookie (TOG-10356 finding 5). The cancelled page is
-            // viewer-independent: it renders before any session read, so a
-            // store outage or a rotated cookie can never turn the static
-            // cancellation into a 500 (TOG-10356 review). The alternatives
-            // lookup degrades to an empty list when it fails (mirroring the
-            // Kit gone model), so a related-read outage keeps the 410 with its
-            // calendar download instead of becoming a 500.
             c.header("cache-control", "private, no-store");
             let related: EventLink[] = [];
             try {
@@ -138,13 +118,6 @@ export function registerDetailRoutes(
               410,
             );
           }
-          // Non-rotating fragment read: the attendees-live island re-reads
-          // this page after the member's own RSVP while the reloadable page
-          // view (and any in-flight write response) still holds the current
-          // bearer. Rotation mints single-use tokens, so a rotating fragment
-          // read racing the reload would leave exactly one winner and render
-          // the loser as a guest. Same x-two-island contract as the
-          // events-calendar fragment (routes-calendar.tsx).
           const session =
             reviewSession ??
             (c.req.header("x-two-island") === "attendees-live"
@@ -154,26 +127,10 @@ export function registerDetailRoutes(
           if (e.status === "draft" && !session?.moderator) return forbidden(c);
           if (wantsReview || e.status === "draft" || e.status === "past")
             c.header("x-robots-tag", "noindex, nofollow");
-          // One-shot join confirmation (legacy join_result flash): the event
-          // page is a join-CTA landing (`/join?next=/e/<key>`), so it consumes
-          // and renders the banner exactly once like /, /join and /profile.
-          // Read inside the boundary (audited reads defer consumption), then
-          // consume only after the boundary allows a visible response.
           const joinResult = await readJoinResult(c);
           const member = session?.member === true;
-          // Bounded member attendee window: the requested page plus the first
-          // row of the next page (lookahead, never rendered) that powers Next.
-          // Both go through the keyed read, so every retrieved identity —
-          // lookahead included — is audited before any private bytes release.
           const attendeePage = parseAttendeePageParam(c.req.query("attendees"));
           const archive = archiveContext(new URL(c.req.url).search);
-          // Decorative reads fail open: a flaky neighbors/related lookup
-          // settles to its empty shape instead of 503ing the whole page.
-          // The page already renders both shapes (a lone event has null
-          // neighbors; an event with no siblings has an empty related
-          // rail), and both reads stay nonSensitive published-only, so no
-          // private bytes release and no audit row is skipped. Viewer reads
-          // below stay closed: their throws still refuse.
           const neighborsSettled = getEventNeighbors(db, e, now).then(
             (neighbors) => neighbors,
             (): EventNeighbors => ({ previous: null, next: null }),
@@ -194,17 +151,10 @@ export function registerDetailRoutes(
             session ? waitlistPosition(db, e.id, session.id) : Promise.resolve(null),
             session && member ? getViewerRsvp(db, e.id, session.id) : Promise.resolve(null),
           ]);
-          // One-row lookahead probe that powers Next, only from a full page:
-          // a partial page cannot have a successor, so the probe (and its
-          // audit subject) is skipped there.
           const attendeeLookahead =
             session?.member && attendees.length === ATTENDEE_PAGE_SIZE
               ? await listGoingAttendees(db, e.id, nextAttendeePage(attendeePage), 1)
               : [];
-          // An empty past-end page links back to page one (the bare URL):
-          // page N-1 may itself be empty, stranding the viewer on empty
-          // pages. Guests never render this section, so the value is inert
-          // for them.
           const attendeesPaging = {
             page: attendeePage,
             prevHref:
@@ -221,9 +171,6 @@ export function registerDetailRoutes(
                 ? archiveEventHref(e.eventKey, archive, attendeePage + 1, wantsReview)
                 : null,
           };
-          // Auth return (`?next=`): normalized archive/attendee context
-          // bounded to auth's byte cap, never the raw request query — an
-          // oversized next is refused by auth and loses the way back here.
           const returnTo = authReturnHref(
             e.eventKey,
             archive,
@@ -261,8 +208,6 @@ export function registerDetailRoutes(
               returnTo={returnTo}
               joinSource={facebookEventSource(new URL(c.req.url).searchParams)}
               attendeePage={attendeePage}
-              // Drafts have no Markdown view: the session-free .md route 403s
-              // for every viewer, so only link it where it answers 200.
               markdownAlternate={e.status === "draft" ? undefined : `/e/${e.eventKey}.md`}
             />,
           );
@@ -272,15 +217,12 @@ export function registerDetailRoutes(
       databaseUnavailable,
     );
     if (c.res.status === 404) {
-      // The miss has passed the member-read boundary. The optional public
-      // suggestions may still have a query running when their deadline wins.
       c.header("x-robots-tag", "noindex, nofollow");
       c.res = await c.html(
         <NotFoundPage suggestions={await cachedNotFoundSuggestions(c.env, c.req.path)} />,
         404,
       );
     }
-    // Consume only after the keyed boundary allows a visible response.
     if (c.res.status === 200) await takeJoinResult(c);
     return c.res;
   });

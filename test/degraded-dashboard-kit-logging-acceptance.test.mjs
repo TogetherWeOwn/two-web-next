@@ -1,11 +1,3 @@
-// Acceptance (roadmap Q6, errors): a degraded Kit dashboard widget logs one
-// console.warn/console.info line carrying the widget name and the request's
-// correlation id — the same contract as the Hono twin. Drives the real load
-// (esbuild bundle, like kit-admin-dashboard-load.test.mjs) with a fake Db,
-// so a missing log line fails here. Failing-first: the widget-line
-// assertions fail until the Q6 build lands. Owned by the Test Author: do not
-// edit this file on the build card — return incorrect tests to the Test
-// Author instead.
 import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";

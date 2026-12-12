@@ -1,16 +1,3 @@
-// RSVP refusal outcomes through the shared HTML outcome renderer.
-//
-// Card 26/43: the no-JS POST /e/:key/rsvp refusal page (paused/closed writes,
-// throttled writes, outage writes) is a typed RsvpRefusalModel rendered once
-// through renderHtmlOutcome, never by an inline c.html() call. The mutation
-// itself stays Hono-owned and runs exactly once per POST; only the refusal
-// rendering moves onto the shared interface, so a future Svelte SSR adapter
-// consumes the same model with only the injected renderer changing.
-//
-// Part 1 is hermetic (no DB, no session): model mapping, outcome defaults and
-// single-execution. Part 2 pins the live POST contract that the refactor must
-// preserve byte-for-byte: statuses, Retry-After, copy, return link, focus and
-// privacy.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

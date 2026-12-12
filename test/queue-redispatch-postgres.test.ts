@@ -82,8 +82,6 @@ const operator = "100000000000000111";
 const secret = "test-session-secret-at-least-32-bytes-long";
 const sourceIdentity = "01ARZ3NDEKTSV4RRFFQ69G5FAA";
 
-// Derive host and credentials from the ambient DATABASE_URL so the suite runs
-// against the CI Postgres service as well as the local agent-testdb.
 function testDbUrl(): string {
   const url = new URL(process.env.DATABASE_URL!);
   url.pathname = `/${DB_NAME}`;
@@ -116,11 +114,6 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   let createdDb = false;
 
   beforeAll(async () => {
-    // Provisioning validates the ambient URL, refuses an existing target
-    // instead of dropping it, and creates exactly one database. The derived
-    // per-invocation target is validated by name inside provisionRedispatchDb:
-    // the full guard's CI branch only allows the /postgres path, so it cannot
-    // approve a derived fixture-database URL in CI.
     const adminUrl = new URL(process.env.DATABASE_URL!);
     adminUrl.pathname = "/postgres";
     const admin = postgres(adminUrl.href, {
@@ -184,11 +177,6 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     try {
       await sql?.end({ timeout: 1 });
     } finally {
-      // Drop only the exact database this invocation created, after its
-      // clients are closed. teardownRedispatchDb no-ops unless created is
-      // true and the target is owned, so a foreign or unproven name is left
-      // untouched even though the admin client is always constructed here
-      // (postgres.js connects lazily; no query is issued on the no-op path).
       const adminUrl = new URL(process.env.DATABASE_URL!);
       adminUrl.pathname = "/postgres";
       const admin = postgres(adminUrl.href, {

@@ -1,7 +1,5 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
-// RSVP writes tell the truth on every key spelling.
-//
 // ULIDs are stored uppercase and the per-key read routes (detail, .ics)
 // redirect a valid key in another letter case to the canonical URL before
 // any session or DB read. The RSVP resource must do the same on PUT and
@@ -10,19 +8,6 @@
 // event that exists and never a write against the wrong spelling. The write
 // redirect is 308 (not the reads' 301) so unsafe verbs keep their method and
 // body on every client (RFC 9110 §15.4.9).
-//
-// A DELETE that deletes nothing must also say so. When the caller has no
-// RSVP row for the key — the event exists but they never answered, only
-// another member answered, the key names no event, or the key is forged —
-// the answer is the same honest not-found the PUT already returns, never
-// a 204 that implies a withdrawal happened. A DELETE that really removes
-// the caller's row still answers 204, and the honeypot decoy still
-// answers its byte-identical implied success without touching rows,
-// budget or auth.
-//
-// Live against the disposable Postgres fixture (skipped without
-// DATABASE_URL, like test/rsvp.test.ts). Never point this at anything
-// but a test container.
 import { serializeSigned } from "hono/utils/cookie";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

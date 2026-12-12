@@ -232,8 +232,6 @@ function browser(entry = ENTRY) {
   let click!: (event: any) => void;
   let popstate!: () => void;
 
-  // Minimal FormData over the fixture form so either binder implementation
-  // (field reads or form serialization) resolves the same jump params.
   class FixtureFormData {
     #fields: [string, string][];
     constructor(form: Element) {

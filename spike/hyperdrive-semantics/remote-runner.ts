@@ -37,7 +37,6 @@ export async function collectRemoteReceipt(
   const versions = deployed.deployments?.[0]?.versions;
   if (!Array.isArray(versions) || versions.length !== 1 || versions[0].percentage !== 100)
     throw new Error("single_staging_source_version_required");
-  // Do NOT copy origin.password or provider responses into the receipt/config.
   const receipt: RemoteReceipt = {
     observedAt: new Date().toISOString(),
     executorAgentId: agentId,
@@ -168,8 +167,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const schemaPattern = /^w1_staging_[a-f0-9]{32}$/;
 const stages = ["connect", "create_schema", "setup", "a", "b", "c", "cleanup", "close"];
 
-// The proxy may return valid JSON that is not a Worker result. Copy only the
-// supported contract, never raw upstream fields/errors into sanitized evidence.
 export function parseRemoteResult(value: unknown): RemoteResult {
   const invalid = () => {
     throw new Error("remote_preview_invalid_result");
@@ -431,9 +428,7 @@ export async function main() {
           ready = true;
           break;
         }
-      } catch {
-        /* Only local readiness retries; no provider/auth retry or CI polling. */
-      }
+      } catch {}
       await delay(1000, undefined, { signal: abort.signal });
     }
     if (!ready) throw new Error("remote_preview_not_ready");

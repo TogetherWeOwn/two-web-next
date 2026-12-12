@@ -39,7 +39,6 @@ export function refusal(url, headers) {
   });
 }
 
-// Read the first frame directly so TCP teardown cannot pass as a policy Close.
 export function openIdle(url, headers) {
   const started = performance.now();
   return new Promise((resolve, reject) => {
@@ -49,7 +48,7 @@ export function openIdle(url, headers) {
       reject(new Error(`Idle WebSocket upgrade refused (${response.statusCode})`));
     });
     req.on("upgrade", (response, socket, head) => {
-      const accept = createHash("sha1") // RFC 6455 handshake.
+      const accept = createHash("sha1")
         .update(`${req.getHeader("Sec-WebSocket-Key")}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
         .digest("base64");
       if (

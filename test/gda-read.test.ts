@@ -57,7 +57,6 @@ function client(
     const { pathname, searchParams } = new URL(String(url));
     if (historyReply && pathname.endsWith("/history")) return historyReply(init?.signal);
     if (pathname.startsWith("/v1/games/")) return Response.json({ data: game });
-    // The page's price block reads one app's quote at /v1/prices/steam/<id>.
     const single = /\/prices\/steam\/(\d+)$/.exec(pathname)?.[1];
     if (single) {
       const entry = await reply(single, "us");

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { runRumCheck, runRumCheckWithRateLimitRetry } from "../ci/rum-check.mjs";
 
 const root = resolve(__dirname, "..");
@@ -30,15 +29,17 @@ const bodyFor = (count: number, quantiles: Quantiles | null = goodQuantiles) => 
 const json = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), { status: 200, ...init });
 
+type RumResponse = Response | (() => Promise<Response>);
+
 const run = (
-  response: unknown,
+  response: RumResponse,
   opts: { requireCollection?: boolean; env?: Record<string, string>; extra?: object } = {},
 ) => {
   const fetchImpl = typeof response === "function" ? response : async () => response;
   return runRumCheck({
     ...(opts.requireCollection === undefined ? {} : { requireCollection: opts.requireCollection }),
     env: opts.env ?? env,
-    fetchImpl: fetchImpl as never,
+    fetchImpl,
     budget,
     onSummary: vi.fn(),
     ...opts.extra,
@@ -50,8 +51,10 @@ afterEach(() => {
 });
 
 describe.each([false, true])("collection health (required: %s)", (requireCollection) => {
-  const check = (response: unknown, opts: { env?: Record<string, string>; extra?: object } = {}) =>
-    run(response, { ...opts, requireCollection });
+  const check = (
+    response: RumResponse,
+    opts: { env?: Record<string, string>; extra?: object } = {},
+  ) => run(response, { ...opts, requireCollection });
   it("reports missing configuration without calling fetch", async () => {
     const fetchImpl = vi.fn();
     const r = await check(fetchImpl, { env: {} });
@@ -218,7 +221,7 @@ describe.each([false, true])("collection health (required: %s)", (requireCollect
   });
 
   it("marks transport failures unavailable without leaking provider data", async () => {
-    const cases: Array<[string, unknown, object?]> = [
+    const cases: Array<[string, RumResponse, object?]> = [
       ["query-failed", new Response("<html>provider-secret-marker</html>", { status: 502 })],
       ["query-failed", new Response("{}", { status: 401 })],
       ["query-failed", () => Promise.reject(new Error("token-marker-abc123"))],

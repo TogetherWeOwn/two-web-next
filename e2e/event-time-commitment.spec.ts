@@ -1,6 +1,3 @@
-// Local fixture acceptance, automatically discovered by browser-smoke.
-// NODE_OPTIONS=--import=tsx npx playwright test --config=e2e event-time-commitment.spec.ts --workers=1
-// EVENT_TIME_SCREENSHOT_DIR captures the real baseline/implementation at both widths.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";

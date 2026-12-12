@@ -31,7 +31,6 @@ function run(script, args, { env = {}, cwd = undefined, setup = null } = {}) {
   const entry = join(repoRoot, script);
   const nodeArgs = setup ? ["--import", setup, entry, ...args] : [entry, ...args];
   return spawnSync(process.execPath, nodeArgs, {
-    // Never inherit a credential, target or libpq setting from the runner.
     env,
     cwd,
     encoding: "utf8",

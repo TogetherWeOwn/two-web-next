@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
-// @ts-expect-error standalone mjs has no type declarations
 import { connectDatabase, EventsRsvpsUsageError, main, parentFirst, parseArgs, reportExitCode } from "../bin/import/events-rsvps.mjs";
 
 const event = (id: string, parent: string | null = null) => ({ id, event_key: `key-${id}`, parent_event_id: parent });

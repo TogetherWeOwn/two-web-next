@@ -2,19 +2,6 @@
 import AdminShell from "#lib/AdminShell.svelte";
 import type { PageProps } from "./$types";
 
-// Markup contract of JoinAttemptPage (src/admin/pages/join-attempts.tsx):
-// the back link, the Outcome/Trace headings and definition terms, the UTC
-// <time datetime> instant, and the em-dash fallbacks for missing trace
-// fields are shared, so the existing admin E2E selectors still apply when
-// this route owns traffic. Values arrive from the load in the exact Hono
-// shape with the instant pre-rendered as an ISO string, exactly as the Hono
-// page emits it. Svelte escapes every value on render, like the Hono JSX
-// shell, so adversarial trace identifiers render as text, never markup.
-// (Wording here avoids bare Tailwind utility names: the v4 scanner lifts
-// candidates from Svelte sources and would otherwise emit unused rules for
-// any it finds into the client stylesheet.)
-// No <script> island: the Hono detail page ships no JavaScript, so this page
-// carries none either (csr=false comes from the admin group layout).
 let { data }: PageProps = $props();
 const view = $derived(data.view);
 </script>

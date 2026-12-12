@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 
-// Compare rendered properties to the actual generated token values, not copied
-// palette constants. The probe lets the browser resolve units, fonts and colors.
 export async function assertTagStyles(page) {
   const results = await page.evaluate(() => {
     const properties = [

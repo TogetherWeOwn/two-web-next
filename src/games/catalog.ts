@@ -76,7 +76,6 @@ export async function loadCatalogGame(
     FROM games game WHERE slug = ${slug} AND allowlisted`);
   const [game] = await read(includeSteamStore).catch((failure) => {
     if (!includeSteamStore) throw failure;
-    // Steam is optional. Retry the required read without it before any writes.
     logFailure("steam_read", failure);
     return read(false);
   });

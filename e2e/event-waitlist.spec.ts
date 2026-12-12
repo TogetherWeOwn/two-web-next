@@ -1,21 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { expect, localOrigin, qaLogin, test } from "./fixtures";
 
-// Local pin for the capacity-1 waitlist journeys, mirroring
-// e2e/staging/event-rsvp.spec.ts without its staging seam (no storageState
-// files, no re-sign: every test gets fresh contexts, and every qaLogin spends
-// the shared 10/min `qa-login` throttle, so this file's one test holds two
-// of the run's ten logins). Moderator creates capacity-1
-// fixture events and fills the single seat through the JSON resource; the
-// member drives the browser journey through the frozen RSVP testids
-// (src/islands/contracts.ts): waitlist-join at #1 in line, leave returning
-// the join control, and — on a second fixture — automatic promotion on
-// seat-holder withdraw (no claim click, `You're in` + `1 of 1 going`,
-// persisting across reload). Runs in the existing CI browser job with no
-// workflow change: playwright.config.ts already matches every local spec.
-// Fixture cleanup cancels through the request API (no cleanup page); a
-// local-origin-only global teardown sweep is the backstop for leftovers.
-
 async function cancelFixtureViaApi(request: APIRequestContext, eventKey: string): Promise<number> {
   const response = await request.post(`/admin/events/${eventKey}/cancel`, {
     headers: { Origin: localOrigin },
@@ -81,22 +66,12 @@ async function publishDraft(admin: Page): Promise<void> {
   ).toBeVisible();
 }
 
-// Waitlist journeys on capacity-1 fixtures, sharing one login pair: the two
-// journeys ran as separate tests before, spending four of the run's ten
-// `qa-login` throttle logins; the event-pause spec needs two, so they share
-// one member and one moderator login across two sequential fixtures. Seat
-// allocation runs through the server FIFO (src/events/rsvp.ts settles every
-// new seat request through the line and promotes into free seats in the same
-// transaction); the journey pins the member-visible states.
 test("member waitlist join/leave and promotion share one login pair", async ({
   page,
   context,
   browser,
 }) => {
   test.slow();
-  // The member drives the browser journey on the default context (so the
-  // network-isolation fixture covers it); the moderator works from a second
-  // context because the two identities hold different sessions.
   await qaLogin(context, "qa-member");
   const moderator = await browser.newContext({
     baseURL: localOrigin,

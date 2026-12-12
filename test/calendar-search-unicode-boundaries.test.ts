@@ -208,10 +208,6 @@ describe("calendar search Unicode boundaries", () => {
   );
 });
 
-// Opt in where Chromium is installed; SSR + route fixtures above are the CI gate.
-// CALENDAR_SEARCH_BROWSER_TESTS=true npx vitest run test/calendar-search-unicode-boundaries.test.ts
-// Ephemeral loopback fixtures serve the real SSR markup with mocked reads.
-// No database, staging identity or external service is used.
 describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
   "native calendar search input (real Chromium typing/paste)",
   () => {
@@ -262,14 +258,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           if (request.method === "GET" && url.search !== "") {
             submissions.push(q);
           }
-          // Render the real route per request URL/query with the ephemeral origin,
-          // preserving mocked reads. The island validates that the fetched
-          // fragment's canonical is same-origin /events and that every auth
-          // destination's sole next equals the committed address; serving one
-          // pre-rendered /events document (APP_URL https://next.example.test,
-          // next=/events) for a query would be refused as an invalid page.
-          // Admitted queries render 200 with the committed query in their auth
-          // destinations; over-limit queries render the route's real 422 notice.
           const headers: Record<string, string> = {};
           const islandHeader = request.headers["x-two-island"];
           if (typeof islandHeader === "string") headers["x-two-island"] = islandHeader;
@@ -300,9 +288,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      // The rendered markup itself must carry no maxlength; otherwise real
-      // typing/paste below is truncated before any submission exists.
-      // Check the same ephemeral-origin bytes the browser will receive.
       const initial = await app.request("/events", undefined, { ...env, APP_URL: base });
       expect(initial.status).toBe(200);
       expect(searchInputTag(await initial.text())).not.toMatch(/\bmaxlength\s*=/i);
@@ -345,8 +330,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       expect(submissions).toHaveLength(1);
     }
 
-    // Reuse this CI-wired Chromium gate for cancellation semantics after an
-    // actual keyboard-driven swap. Only HTTP is faked; HTML and binder are real.
     for (const member of [false, true]) {
       it.each([
         { width: 1280, height: 800 },

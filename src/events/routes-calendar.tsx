@@ -1,6 +1,4 @@
 import { captureRequest, renderDate } from "../render-clock";
-// Calendar/collection event routes: GET /events and GET /events/past.
-// Split out of src/events/routes.tsx; behavior unchanged.
 import { dbFor } from "../admin/db";
 import { isDatabaseUnavailable } from "../db/errors";
 import { databaseUnavailable } from "../errors";
@@ -60,18 +58,12 @@ export function registerCalendarRoutes(
         ? readFragmentSession(c)
         : readSession(c));
     } catch (err) {
-      // Rotation errors arrive already normalized (classified outage or plain
-      // Error) and answer 503, never a silent guest or a 500; named non-outage
-      // exceptions are genuine programming errors, so they rethrow like home.
-      // Class-only log: driver messages can carry DSN fragments.
       if (err instanceof Error && err.name !== "Error" && !isDatabaseUnavailable(err)) throw err;
       console.error("events calendar could not resolve the session; refusing.", {
         exception: err instanceof Error ? err.constructor.name : "unknown",
       });
       return databaseUnavailable(c);
     }
-    // Admission precedes session resolution. Discard its provisional timing
-    // once a session is known: signed-in requests retain the original log shape.
     if (session !== null) {
       phases = undefined;
       c.set("calendarPhaseRecorder", undefined);
@@ -79,10 +71,6 @@ export function registerCalendarRoutes(
     const now = new Date();
 
     const { searching } = input;
-    // Anonymous shared entry (N6 retire): only a cookieless, session-free,
-    // search-free render with no pending join flash may serve shared bytes.
-    // The peek reads without consuming; the miss path below still consumes
-    // exactly once, and island swaps keep their pending value like today.
     const island = c.req.header("x-two-island") === "events-calendar";
     const flashed = island ? null : await readJoinResult(c);
     const anonEligible = isAnonCacheEligible({
@@ -105,8 +93,6 @@ export function registerCalendarRoutes(
       anonKey = anonEventsKey(c.req.method, pathAndSearch, island);
       const hit = readAnonCache(anonKey, anonSource);
       if (hit) {
-        // Remaining TTL, not the stored full window: a browser must never
-        // extend the entry past its origin expiry.
         c.header(
           "cache-control",
           hit.cacheControl.replace(/max-age=\d+/, `max-age=${hit.maxAgeSeconds}`),
@@ -117,9 +103,6 @@ export function registerCalendarRoutes(
           : c.html(hit.body, hit.status as 200);
       }
     }
-    // Retire generation before the first render read: a publish, edit or RSVP
-    // that commits (and retires) while this render awaits its reads must stop
-    // the stale bytes from settling below.
     const anonGen = anonSource ? anonCacheGeneration() : 0;
     const loadModel = () =>
       loadCalendarPageModel({
@@ -146,28 +129,13 @@ export function registerCalendarRoutes(
       gameFilter,
     } = model;
 
-    // One-shot join confirmation (legacy join_result flash): /events is a
-    // join-CTA landing (`/join?next=/events`), so it consumes and renders the
-    // banner exactly once like /, /join, /profile and /e/:key (TOG-10356
-    // review). Island fragment swaps must not consume it: the banner renders
-    // outside the swapped zones, so a fragment would eat the flash without
-    // ever displaying it — the pending value survives for the next full load.
-    // `island` is hoisted above the anonymous-cache lookup; `flashed` peeked
-    // there, so this consume is a no-op on the cacheable path.
     const joinResult = island ? null : await takeJoinResult(c);
-    // Search analytics must run per request, not only on shared-cache misses.
     c.header(
       "cache-control",
       session || searching || joinResult ? "private, no-store" : "public, max-age=60",
     );
-    // First-fetch header for the same duplicates the in-body meta covers on
-    // cache hits (see `robots` above).
     if (robots !== undefined) c.header("x-robots-tag", "noindex, follow");
     c.header("vary", "Cookie, X-Two-Island");
-    // Guest sign-in links carry this page as ?next= so the OAuth round trip
-    // lands back here (TOG-10356). Rooted pathname + search only — the
-    // journey guard re-validates before any redirect, so a hostile query can
-    // at worst fall back to the default landing, never off-app.
     let loginReturnTo: string | null = null;
     try {
       const u = new URL(c.req.url);
@@ -201,12 +169,6 @@ export function registerCalendarRoutes(
           markdownAlternate="/events.md"
         />,
       );
-      // Settle the shared entry only from an anonymous 200: the header guard
-      // above already forced private on session/search/flash, so a `public`
-      // prefix re-checks that no viewer state slipped into shared bytes. Buffer
-      // the candidate before the final generation comparison so a retire that
-      // lands while clone().text() is in flight drops the stale bytes; the
-      // compare-and-write is synchronous, so it is atomic within the isolate.
       if (anonSource && anonKey && response.status === 200) {
         const cacheControl = response.headers.get("cache-control");
         if (cacheControl?.startsWith("public")) {
@@ -247,11 +209,6 @@ export function registerCalendarRoutes(
         : databaseUnavailable(c);
     }
     const page = normalizePastPage(Number.parseInt(c.req.query("page") ?? "1", 10));
-    // Anonymous shared entry (N6 retire): the archive renders no session, no
-    // flash and no RSVP controls. Only search-free cookieless renders share bytes.
-    // Only data pages settle — empty and out-of-range renders stay uncached
-    // so a fresh archive never pins a stale "never ran" state, and keys stay
-    // bounded.
     const pastEligible =
       !(
         typeof __TWO_LOCAL_CAPTURE__ !== "undefined" &&
@@ -278,8 +235,6 @@ export function registerCalendarRoutes(
         return c.html(hit.body, hit.status as 200);
       }
     }
-    // Same retire-generation guard as `/events`: an edit that commits while
-    // this archive render awaits its read must stop stale bytes settling.
     const pastGen = pastSource ? anonCacheGeneration() : 0;
     const { rows, hasMore, totalPages } = await listPast(
       db,
@@ -290,9 +245,6 @@ export function registerCalendarRoutes(
       q,
     );
     c.header("cache-control", input.searching ? "private, no-store" : "public, max-age=300");
-    // Browsing renders are public and shared, like the Kit twin: name the
-    // Cookie variance so shared caches key anonymous and signed-in shells
-    // apart. Searching renders stay private no-store with no Vary.
     if (!input.searching) c.header("vary", "Cookie");
     const pastResponse = await c.html(
       <PastEventsPage
@@ -304,9 +256,6 @@ export function registerCalendarRoutes(
         q={q ?? ""}
       />,
     );
-    // Buffer before the final generation comparison (see /events above): a
-    // retire that lands while clone().text() is in flight must stop stale
-    // archive bytes from settling; the compare-and-write stays synchronous.
     if (pastSource && pastKey && pastResponse.status === 200 && rows.length > 0) {
       const body = await pastResponse.clone().text();
       if (anonCacheGeneration() === pastGen) {

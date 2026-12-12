@@ -1,13 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 
-// Shared static-leaf chrome for the content leaves (about/faq/rules/privacy):
-// the community-information nav plus the content section wrapper. Mirrors
-// src/page-shell.tsx Leaf's body markup (same classes, same links, same
-// aria-current contract) so every static-page lane card renders one parity
-// surface instead of inventing its own. Title, canonical and header/footer
-// chrome stay in Shell.svelte; no per-leaf CSS lives here.
-//
 // Markup is compact on purpose: Svelte preserves source whitespace inside
 // text while Hono JSX collapses it, so only compact markup renders the same
 // bytes (same precedent as the archive page).

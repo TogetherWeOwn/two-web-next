@@ -6,7 +6,6 @@ import type { Db } from "../src/db/index";
 import { assetLikePath, NOT_FOUND_SUGGESTIONS_TTL_MS } from "../src/not-found-suggestions";
 import app from "./app";
 
-// TOG-12551: unknown URLs must not open one Postgres transaction each.
 const baseEnv: EnvWithAdminDb = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",

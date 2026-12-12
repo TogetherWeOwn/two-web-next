@@ -9,7 +9,6 @@
   const feedbackDeadlineMs = 5000;
   const resetMs = 4000;
   let timer;
-  // Monotonic attempt token: only the newest click may touch the toast or timer.
   let latest = 0;
 
   function fallback(text) {
@@ -120,12 +119,6 @@
   }
   link.addEventListener("click", onClick);
   if (!feed) link.addEventListener("keydown", onKey);
-  // Calendar fragment swaps replace the feed button node: rebind the newest
-  // node when it changes so the copy action follows the committed scope.
-  // Pages without swaps (event, past archive) and hosts without observers
-  // keep the single binding above. Only the calendar feed button swaps, so
-  // only click rebinds: putting the event link in a swapped zone must also
-  // rebind keydown (Space) there.
   if (window.MutationObserver) {
     new MutationObserver(() => {
       const now = q("[data-copy-link]");

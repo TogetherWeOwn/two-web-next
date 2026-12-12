@@ -1,32 +1,3 @@
-// Acceptance: a stray hit on the ordinary-login callback must not burn
-// the stored return target. Browsers and intermediaries produce stray
-// GETs — prefetch, double-click, back-button re-GET, a replayed URL from
-// an abandoned attempt — and today every such hit clears the signed
-// return-journey cookies before the callback knows whether the hit is
-// the real one, so the genuine sign-in that follows lands on the default
-// page instead of where the member was headed.
-//
-// The line this suite pins is admission:
-// - NOT admitted (stray): the state does not match the pending journey,
-//   the params are oversized, or an OAuth error arrives without a
-//   matching state. These hits keep answering the generic failure
-//   redirect, but they must leave the whole pending journey intact —
-//   the explicit-next cookie, the gate-recorded intended cookie AND the
-//   OAuth state cookie (burning the state cookie would make the real
-//   hit inadmissible even if the target survived). The next real hit on
-//   the same cookie jar still lands on the stored target.
-// - Admitted (terminal): the presented state matches and the journey is
-//   consumed — success, a real consent denial, or a failed code
-//   exchange. Every terminal path still clears both return cookies (and
-//   the state cookie), so no target sticks around for a later sign-in.
-//   The one deliberate exception is a failed auto-join re-recording the
-//   target as the intended page for its retry landing; that behavior is
-//   pinned by test/login-return.test.ts and is out of scope here.
-//
-// Hermetic: every Discord call is mocked, the session store is in
-// memory, and no database is touched. One cookie jar per scenario,
-// applied the way a browser applies Set-Cookie (later wins, Max-Age=0
-// deletes).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
@@ -76,7 +47,6 @@ function isolated() {
   return { store, env };
 }
 
-/** Discord stub with an exchange counter; optionally fails the exchange. */
 function mockDiscord({ failExchange = false } = {}) {
   const calls = { exchange: 0 };
   vi.stubGlobal(
@@ -99,8 +69,6 @@ function mockDiscord({ failExchange = false } = {}) {
   return calls;
 }
 
-// Minimal cookie jar: later Set-Cookie wins, Max-Age=0 deletes — what a
-// browser would send back on the next hit.
 type Jar = Record<string, string>;
 const jarFrom = (res: Response, into: Jar = {}): Jar => {
   for (const c of res.headers.getSetCookie()) {
@@ -120,11 +88,6 @@ const sendJar = (j: Jar) =>
 const setCookies = (res: Response) => res.headers.getSetCookie().join("\n");
 const clears = (res: Response, name: string) => setCookies(res).includes(`${name}=; Max-Age=0`);
 
-/**
- * Build one pending login journey in a fresh jar: optionally bounce off
- * the auth gate first (records the intended page), then start OAuth
- * (records the explicit next and the state). Returns the issued state.
- */
 async function pendingJourney(env: Env, { intended = true, next = TARGET as string | null } = {}) {
   const jar: Jar = {};
   if (intended) {

@@ -1,51 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance (test files only): hot-zone mistakes get a hotzone way forward,
-// not a generic dead end.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Today Hono answers a bad `?season=` with the bare branded 400
-// (`BadRequestPage` in src/error-pages.tsx: site chrome, recovery code, way
-// home — but no season grammar and no hotzone links) on all four paths, and
-// unknown signals with the framework default 404 (no shell, no recovery) in
-// isolation, or the site-generic suggestions 404 in the full app — never a
-// hotzone index or signal link. Kit throws `error(400, "Unknown season")`
-// and `error(404, "Not found")` into the generic boundary, whose 400/404
-// branches offer Browse-events/home/join recovery but no hotzone context.
-// The Kit signal binding also forks its own signal list instead of importing
-// the shared vocabulary.
-//
-// The contract, both twins:
-// - Hono bad-season 400 keeps the branded shell (chrome, recovery code 400,
-//   home recovery, noindex, no grid, zero throttle spend, zero board-view
-//   insert) and adds hotzone recovery: the season grammar named (the default
-//   plus year, month and quarter spellings) with links to the hotzone index
-//   and all three signals, pinned by test id. Still 400.
-// - Hono unknown-signal 404 answers a branded hotzone 404 (chrome, recovery
-//   code 404, noindex, no grid) naming joins/voice/games with links plus the
-//   index link, pinned by test id. Still 404. A bad season on an unknown
-//   signal answers 400, never 404 (season checked first).
-// - Kit bad-season 400 renders the same recovery (grammar + index + signals
-//   with the same test ids) via the route model or a route-level boundary;
-//   the status stays 400 and data payloads stay machine-shaped (no HTML in
-//   the thrown or returned model). Kit unknown-signal 404 renders the same
-//   signal list plus index link; season-before-signal order kept.
-// - Valid renders, 503 behavior and admission rules stay byte-stable: valid
-//   seasons/signals render cached 200 grids with no error recovery leaked
-//   in, the 503 copy and shells are untouched, and the shared public-read
-//   budget still guards valid paths while bad seasons skip it.
-// - The shared signal vocabulary is reused: the Kit binding imports it from
-//   the aggregates module instead of forking a literal list.
-//
-// How this fails before the Builder lands: every hotzone-recovery case fails
-// — Hono bodies carry no grammar and no hotzone test ids, no Kit hotzone
-// route file carries them either, and the Kit binding still forks the list.
-// Representation mutants (generic shell restored; recovery test ids dropped;
-// forked list restored) fail these tests. Positive controls (statuses,
-// shell, order, valid/503 stability, zero spend) pass now and must stay
-// green. Hermetic doubles only: no live DB, no network.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -139,8 +93,6 @@ function fixture() {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const readSource = (path: string) => readFileSync(resolve(root, path), "utf8");
 
-// The branded-shell body contract for hotzone errors: site chrome, the
-// decorative recovery code, noindex, the way home, and no board leaked in.
 function expectBrandedShell(body: string, code: "400" | "404", label: string) {
   expect(body, label).toContain("<html");
   expect(body, label).toContain("Together We Own");
@@ -219,15 +171,6 @@ function expectKitRecoveryWired(sources: { path: string; body: string }[], label
   expect(direct || imported, `${label} recovery wired to a hotzone route`).toBe(true);
 }
 
-// Executed Kit boundary pins: the real hotzones +error.svelte SSR-rendered
-// per status with a mocked $app/state page, in the style of the kit-home and
-// kit-event-states harnesses. Source greps alone keep the suite green when the
-// 400 predicate drifts to 418, when 503 joins the recovery condition, or when
-// the season/signal branches swap their content — the concatenated sources
-// still contain every test id and grammar string. These renders assert
-// boundary-specific markers (hotzone test ids plus the 400 grammar lead versus
-// the 404 signal lead), never the generic recovery-code/error-home markers the
-// shared ErrorShell also renders, so each mutant turns the suite red.
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile: compileHotzoneBoundary } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
@@ -436,9 +379,6 @@ describe("hotzone bad-season recovery (Kit 400)", () => {
     ]) {
       const source = readSource(path);
       expect(source, `${path} keeps a 400 mapping`).toContain("400");
-      // The binding throws a status with a plain message or a plain-data
-      // model; recovery HTML is rendered by Svelte, never serialized into
-      // the data payload.
       expect(source, `${path} throws no anchor`).not.toContain("<a");
       expect(source, `${path} throws no document`).not.toContain("<html");
     }
@@ -497,8 +437,6 @@ describe("hotzone unknown-signal recovery (Kit 404)", () => {
       }),
     ).rejects.toMatchObject({ status: 400 });
     expect(dbForFn).not.toHaveBeenCalled();
-    // The binding mirrors the Hono order whatever vocabulary it uses: the
-    // season parse precedes every signal check and every 404 mapping.
     const source = readSource("web/src/routes/hotzones/[signal]/+page.server.ts");
     const seasonPos = source.indexOf("parseSeasonParam");
     const signalPositions = ["SIGNALS", "isHotzoneSignal", "HOTZONE_SIGNALS", "error(404"]

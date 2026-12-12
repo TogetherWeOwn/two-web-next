@@ -120,13 +120,6 @@ const UPTIME_RETRY_DELAY_MS = 10_000;
 const EXPECTED_ORIGIN = "two-web-next";
 const ATTRIBUTION_TIMEOUT_MS = 2_000;
 const ATTRIBUTION_READ_CAP = 64_000;
-// Bound every aggregator call: aggregation runs before per-fingerprint paging
-// in the tail handler, so a stalled Durable Object must not stall that pager.
-// Each complete operation (request plus body parsing) settles within
-// AGGREGATOR_TIMEOUT_MS via an independent setTimeout race; the
-// AbortSignal.timeout on each fetch stays on as cooperative cleanup only.
-// Result acknowledgement is exactly two such attempts, so its total wait is
-// bounded by twice the per-operation budget.
 const AGGREGATOR_TIMEOUT_MS = 5_000;
 
 // Independent settlement deadline for one complete aggregator operation.
@@ -153,12 +146,6 @@ async function withAggregatorDeadline<T>(work: Promise<T>, ms = AGGREGATOR_TIMEO
   }
 }
 
-// Bound every outbound webhook POST the same way: the per-attempt delivery
-// budget is DELIVERY_TIMEOUT_MS via an independent setTimeout race; the
-// AbortSignal.timeout on each fetch stays on as cooperative cleanup only.
-// The verdict comes from the HTTP response alone: once a response is known,
-// body cleanup is still attempted but its outcome is inert and can never
-// flip success into failure or stall the caller.
 const DELIVERY_TIMEOUT_MS = 5_000;
 
 // Independent settlement deadline for one webhook attempt. AbortSignal.timeout
@@ -184,8 +171,6 @@ async function withDeliveryDeadline<T>(work: Promise<T>, ms = DELIVERY_TIMEOUT_M
   }
 }
 
-// Best-effort response cleanup: request cancel, swallow its outcome, never
-// let rejection or stall reach a receipt, a mute decision, or the process.
 function cleanupResponse(response: Response): void {
   try {
     const cleanup = response.body?.cancel();
@@ -224,10 +209,6 @@ async function withProbeDeadline(
     );
     return await Promise.race([work, timeout]);
   } catch (error) {
-    // The race already settled without this attempt: a late Response still
-    // gets inert cleanup, a late rejection stays swallowed, and the settled
-    // verdict below never changes. Attached only on the losing path so a
-    // winning attempt is still cleaned up exactly once by its caller.
     void work.then(
       (response) => {
         try {
@@ -292,23 +273,6 @@ export type TraceBatch = {
   crashes: number;
 };
 
-// Synthetic main-flow checks: the same cron also probes the conversion entry
-// and the main public pages, because a healthy /up does not prove members
-// can load the site or start Discord sign-in. Every check is an anonymous
-// GET with manual redirects: never a login attempt, form post or fault
-// injection, and no probe changes application data. The sign-in check
-// stops at /login on purpose: the next hop (/auth/discord) mints OAuth
-// state, writing a login-redirect throttle hit and an OAuth journey row
-// per attempt, so probing it would not stay passive in production. The
-// conversion check likewise stops at the /join page: the next hops
-// (/join/discord, /join/callback) mint journey state and write throttle
-// hits, while the page itself is a persistence-free leaf that writes
-// nothing. /events records one rate-limit counter hit (the events-read bucket) per
-// admitted attempt, exactly like any anonymous visitor; the existing
-// throttle expiry sweep deletes those counters. Expected values were
-// verified against staging: /login redirects to /auth/discord on the same
-// host. The redirect Location is compared by host/path only and never
-// logged, so nothing from its query can reach a page or log line.
 export type SyntheticCheck = {
   path: "/" | "/events" | "/join" | "/login";
   status: number;
@@ -440,9 +404,6 @@ export const ALERT_ROUTES = new Set([
   "/version",
 ]);
 const JOB_NAMES = new Set(["SyncEventToDiscord", "CallInternalAction", "AlertProbe"]);
-// Allowlisted scheduled-job discriminators for the direct scheduled.failing
-// paging signal. Sparse cron invocations can never trip the crash-loop gate
-// on their own, so one failed known reconcile/prune run pages directly.
 const SCHEDULED_JOBS = new Set(["events:reconcile", "model:prune"]);
 const EXCEPTION_CLASS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -510,10 +471,6 @@ export async function parseAlert(
     };
   }
   if (line.event === "scheduled.failing") {
-    // One failed known scheduled run pages directly, without waiting for the
-    // aggregate crash-loop gate. Only the allowlisted job discriminator and
-    // an identifier-shaped exception class pass; cron text, messages, SQL,
-    // event keys and identities are never forwarded.
     if (typeof line.job !== "string" || !SCHEDULED_JOBS.has(line.job)) return null;
     if (
       typeof line.exception !== "string" ||
@@ -532,10 +489,6 @@ export async function parseAlert(
   return null;
 }
 
-// Internal attempt identity for fencing retried results. One UUID per
-// admitted spike/health page attempt, persisted with the pending marker and
-// carried only on the aggregator wire (never in external alert payloads).
-// A result settles only the attempt whose identity it carries.
 function newAttemptId(): string {
   try {
     return crypto.randomUUID();
@@ -559,16 +512,11 @@ type ScriptState = {
   buckets: Bucket[];
   windowEndAt?: number;
   cooldownUntil: number;
-  // A page attempt is outstanding: set by observe, cleared by resolve. The
-  // cooldown arms only when resolve reports a delivered page, mirroring the
-  // per-fingerprint mute; an unresolved attempt stops blocking after one
-  // cooldown so a crashed delivery cannot mute the alarm forever.
   pendingAt?: number;
   pendingAttemptId?: string;
 };
 
 function orderSpike(alert: SpikeAlert): SpikeAlert {
-  // Fixed field order keeps Discord summaries and receipts diff-stable.
   return {
     event: alert.event,
     script: alert.script,
@@ -583,11 +531,6 @@ function orderSpike(alert: SpikeAlert): SpikeAlert {
   };
 }
 
-/**
- * Rolling per-script counts behind the aggregate alarm. Used inside the
- * AlertAggregator Durable Object (durable, one instance per environment) and
- * directly when no binding is configured (per-isolate best effort).
- */
 export class AggregateTracker {
   private readonly scripts = new Map<string, ScriptState>();
   constructor(private readonly now: () => number = Date.now) {}
@@ -615,12 +558,6 @@ export class AggregateTracker {
     );
   }
 
-  /**
-   * Replace the whole tracker state with a previously captured snapshot.
-   * Unlike restore (which merges into the live map for load), this also drops
-   * scripts the snapshot does not contain, so rolling back a failed write
-   * cannot leave behind an entry the failed observation created.
-   */
   resetTo(value: unknown): void {
     this.scripts.clear();
     this.restore(value);
@@ -696,10 +633,6 @@ export class AggregateTracker {
     }
   }
 
-  // Identity of the current pending spike attempt for one script, if any.
-  // Direct observe() callers keep the long-standing plain alert shape; the
-  // fencing identity travels via this accessor (local) and the aggregator
-  // wire (Durable Object), never in external alert payloads.
   pendingAttemptId(script: string): string | null {
     const state = this.scripts.get(script);
     return state?.pendingAt !== undefined && state.pendingAttemptId !== undefined
@@ -719,9 +652,6 @@ export class AggregateTracker {
     const cutoff = state.windowEndAt - SPIKE_WINDOW_MS;
     state.buckets = state.buckets.filter((b) => b.at + BUCKET_MS > cutoff);
     const bucketAt = Math.floor(at / BUCKET_MS) * BUCKET_MS;
-    // Expired arrivals are no-ops, before insertion, attribution or paging:
-    // they cannot fill the cap, evict live counts or retry an expired window.
-    // Equal timestamps and older buckets still overlapping the cutoff add.
     if (bucketAt + BUCKET_MS <= cutoff) return null;
     const incomingSha = shaFromVersionTag(batch.buildSha);
     const incomingCounts = batch.requests + batch.errors + batch.crashes;
@@ -753,11 +683,6 @@ export class AggregateTracker {
     let requests = 0;
     let errors = 0;
     let crashes = 0;
-    // The page counts every trace in the window whatever build produced it;
-    // the SHA is emitted only when every counted bucket in the window
-    // carries the same validated SHA. Mixed builds, or any counted bucket
-    // with unknown attribution (including restored legacy buckets), page
-    // with no build_sha rather than blaming the latest build.
     let windowSha: string | undefined;
     let windowMixed = false;
     for (const b of state.buckets) {
@@ -793,13 +718,6 @@ export class AggregateTracker {
     });
   }
 
-  /**
-   * Settle one pending spike attempt. A result carrying an attempt identity
-   * settles only that attempt: a duplicate or stale retry never clears, nor
-   * arms a cooldown for, a newer attempt. A result without an identity is a
-   * legacy caller and still settles any pending attempt; stored legacy state
-   * without an identity is settled by any result so upgrades keep retrying.
-   */
   resolve(script: string, delivered: boolean, attemptId?: unknown): void {
     const state = this.scripts.get(script);
     if (!state || state.pendingAt === undefined) return;
@@ -967,12 +885,6 @@ function validBatch(value: unknown): TraceBatch | null {
   };
 }
 
-// Skew-vs-malformed classifier for the /observe 400: true only for a batch
-// that would have counted but for its stamp. Every structural check mirrors
-// validBatch exactly, so a batch that is both malformed and future-stamped
-// (unknown script, bad counts, missing timestamp) reads as malformed, never
-// skew. Drop semantics and the slack bound live in validBatch; this function
-// only names the rejection reason for the log line.
 function isFutureSkewedBatch(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const b = value as Record<string, unknown>;
@@ -987,21 +899,10 @@ function isFutureSkewedBatch(value: unknown): boolean {
   return (b.at as number) > Date.now() + BATCH_FUTURE_SLACK_MS;
 }
 
-/**
- * Durable aggregate state: one instance per Tail Worker environment keeps the
- * rolling counts and the health window across isolate churn. Storage holds
- * only counts, timestamps and an allowlisted build SHA — never request data.
- */
 export class AlertAggregator {
   private readonly tracker = new AggregateTracker();
   private readonly health = new HealthTracker();
   private loaded: Promise<void> | undefined;
-  // Serializes mutating requests within one instance. Each observe/resolve
-  // mutates its tracker before its storage.put lands; without ordering, a
-  // late put rejection could roll back over a concurrent successful update
-  // (or interleave with one), stranding or duplicating alert state. The
-  // chain survives individual failures so one rejected write never wedges
-  // later requests.
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(private readonly state: DurableObjectState) {}
@@ -1010,11 +911,6 @@ export class AlertAggregator {
     if (!this.loaded) {
       const attempt = this.loadOnce();
       this.loaded = attempt;
-      // A rejected initial load must not wedge the instance: clear the
-      // cached promise so a later request retries once storage is healthy.
-      // Concurrent holders keep `attempt`, so one recovery load stays
-      // single-flight; the identity guard never clears a newer attempt.
-      // A resolved load stays cached: success remains single-flight.
       void attempt.catch(() => {
         if (this.loaded === attempt) this.loaded = undefined;
       });
@@ -1032,9 +928,6 @@ export class AlertAggregator {
   }
 
   private async loadOnce(): Promise<void> {
-    // Read both keys before restoring either: a rejected second read must
-    // not leave half-restored scripts state applied (or applied twice on
-    // recovery), and a failed load must not reach a snapshot write.
     const scripts = await this.state.storage.get("scripts");
     const health = await this.state.storage.get("health");
     this.tracker.restore(scripts);
@@ -1073,11 +966,6 @@ export class AlertAggregator {
         try {
           await this.state.storage.put("scripts", this.tracker.snapshot());
         } catch (error) {
-          // The write never landed, so the mutation must not become visible:
-          // a retained pending marker would suppress a recovered observation
-          // until expiry and retained counts would diverge from the snapshot
-          // a fresh instance restores. Rethrow so the caller takes its
-          // documented local fallback instead of reading a false success.
           this.tracker.resetTo(prior);
           throw error;
         }
@@ -1140,10 +1028,6 @@ export class AlertAggregator {
       try {
         await this.state.storage.put("health", this.health.snapshot());
       } catch (error) {
-        // Same contract as /observe: an unpersisted health mutation must not
-        // leak into this instance (a stranded window or pending page would
-        // suppress or restart the outage window). HealthTracker.restore
-        // overwrites every field, so no key cleanup is needed here.
         this.health.restore(prior);
         throw error;
       }
@@ -1207,7 +1091,6 @@ function webhookUrl(secret: string | undefined): URL | null {
   if (!secret) return null;
   try {
     const url = new URL(secret);
-    // Fail closed on non-Discord destinations, credentials, redirects and ports.
     if (
       url.protocol !== "https:" ||
       url.hostname !== "discord.com" ||
@@ -1304,7 +1187,7 @@ export function createTailWorker(
         }),
       );
       delivered = response.ok;
-      cleanupResponse(response); // Never read/log the message or credential-bearing error response.
+      cleanupResponse(response);
     } catch {}
     return {
       delivered,
@@ -1326,13 +1209,6 @@ export function createTailWorker(
   type ObservationSource = "aggregator" | "local";
   type SpikeObservation = SpikeAlert & { attemptId?: string; source: ObservationSource };
 
-  // Visibility for a malfunctioning aggregator: one classified console line
-  // per fallback (non-OK, unparseable, wrong-shape 200 on spike/observe and
-  // health). Console, not the sink: sink lines are delivery receipts and
-  // exact-receipt assertions pin them. Only fixed tokens plus a numeric
-  // status: never payload bytes, the webhook credential, the trace token,
-  // or the internal aggregator URL. Thrown/stalled operations stay silent
-  // (deliberately unpinned) so stall coverage keeps its exact shape.
   type AggregatorFallbackClass = "non-ok" | "unparseable" | "wrong-shape";
   function warnAggregatorFallback(
     path: "spike" | "health",
@@ -1429,9 +1305,6 @@ export function createTailWorker(
     }
   }
 
-  // Result calls clear the Durable Object's pending marker; a lost result
-  // would suppress the next due page until the marker ages out, so a thrown
-  // or non-ok attempt gets exactly one retry. Resolving twice is a no-op.
   async function postAggregatorResult(
     stub: DurableObjectStub,
     path: string,
@@ -1439,10 +1312,6 @@ export function createTailWorker(
   ): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        // Each attempt has its own settlement deadline, so a stalled
-        // acknowledgement still makes exactly one retry and the total wait
-        // stays finite. A late loser is ignored and cannot change the
-        // settled caller result.
         const response = await withAggregatorDeadline(
           stub.fetch(`https://aggregator.invalid${path}`, {
             method: "POST",
@@ -1465,11 +1334,6 @@ export function createTailWorker(
   ): Promise<void> {
     const stub = aggregator(env);
     if (!stub) return tracker.resolve(script, delivered, attemptId);
-    // A locally-originated page never matches the DO's pending attempt, so it
-    // posts without an identity: an applied-but-unacknowledged DO attempt
-    // still settles (legacy settle-any) instead of suppressing the failed
-    // delivery's retry for a full cooldown. The local tracker settles with
-    // its own identity.
     await postAggregatorResult(
       stub,
       "/spike-result",
@@ -1530,8 +1394,6 @@ export function createTailWorker(
         try {
           data = await response.json();
         } catch (error) {
-          // Same contract as the spike path: only SyntaxError is
-          // unparseable; stream/abort failures stay silent.
           if (!(error instanceof SyntaxError)) throw error;
           return { fallback: true as const, failure: "unparseable" as const };
         }
@@ -1568,13 +1430,6 @@ export function createTailWorker(
     }
   }
 
-  /**
-   * Read the already-fetched /up body for the public revision marker only.
-   * Stops at ATTRIBUTION_READ_CAP so a corrupt or hostile body cannot buffer
-   * unboundedly; a stalled stream simply never resolves and the caller's
-   * independent deadline wins. Returns "" when the body is unavailable, so
-   * the caller yields absent attribution, never a throw. Never logs.
-   */
   async function readAttributionBody(response: Response): Promise<string> {
     if (typeof response.text !== "function") return "";
     const stream = response.body;
@@ -1614,13 +1469,6 @@ export function createTailWorker(
       let result: ProbeOutcome = "ok";
       if (response.status !== 200) result = "http_mismatch";
       else if (response.headers.get("x-two-origin") !== EXPECTED_ORIGIN) result = "wrong_origin";
-      // Read the already-fetched body for the public revision marker only.
-      // No extra fetch: health still depends on status + origin alone, and an
-      // unreadable body yields absent attribution, never a throw. The read
-      // races an independent setTimeout deadline (not the cooperative fetch
-      // signal), so a body that stalls after its headers cannot stall the
-      // scheduled run. Cleanup stays inert (see #1095): its outcome can
-      // never flip this verdict.
       let attribution: UpAttribution = {};
       try {
         attribution = await withDeliveryDeadline(
@@ -1630,7 +1478,7 @@ export function createTailWorker(
       } catch {
         attribution = {};
       }
-      cleanupResponse(response); // Never read or log beyond the marker; cleanup stays inert.
+      cleanupResponse(response);
       return { result, status: response.status, attribution };
     } catch (error) {
       return { ...probeFailure(error, signal), attribution: {} };
@@ -1643,7 +1491,7 @@ export function createTailWorker(
       const response = await withProbeDeadline(
         send(new URL(check.path, base).toString(), {
           method: "GET",
-          redirect: "manual", // Never follow into Discord or a login flow.
+          redirect: "manual",
           signal,
         }),
         UPTIME_TIMEOUT_MS,
@@ -1657,9 +1505,6 @@ export function createTailWorker(
         result = "wrong_content_type";
       }
       if (result === "ok" && check.locationPath) {
-        // Compare host/path only; any Location query is discarded here and
-        // never reaches a log line or the webhook. The one redirect check
-        // (/login) must stay on the probed host.
         const location = response.headers.get("location");
         let target: URL | null = null;
         try {
@@ -1670,7 +1515,7 @@ export function createTailWorker(
         if (target === null || target.pathname !== check.locationPath || target.host !== base.host)
           result = "wrong_redirect";
       }
-      cleanupResponse(response); // Never read or log the body; cleanup stays inert.
+      cleanupResponse(response);
       return { result, status: response.status };
     } catch (error) {
       return probeFailure(error, signal);
@@ -1714,12 +1559,6 @@ export function createTailWorker(
     );
   }
 
-  /**
-   * Probe every synthetic check once; re-probe only the failures after the
-   * retry delay and page each check that still fails. The base origin comes
-   * from the configured UPTIME_URL, so staging and production each probe
-   * their own public host with no extra configuration.
-   */
   async function runSynthetics(
     url: URL,
     uptimeUrl: string,
@@ -1759,20 +1598,7 @@ export function createTailWorker(
   return {
     async tail(events: readonly TraceLike[], env: TailEnv): Promise<void> {
       const url = webhookUrl(env.OPS_ALERT_WEBHOOK_URL);
-      if (!url) return; // No secret: no parsing, no logging, no outbound work.
-      // Merge same-script traces by their 30-second event-time bucket, so
-      // one invocation makes at most one aggregation call per script and
-      // bucket; SHA is per-trace version metadata. Merging by script alone
-      // and re-stamping at the newest trace time would collapse minutes-old
-      // crashes into the newest bucket and page without any real in-window
-      // spike. Each bucket batch keeps a SHA only while every counted trace
-      // in that bucket shares one validated SHA. An untagged or invalid
-      // trace, or a second validated build, clears it to unknown: the last
-      // tag must never speak for the whole bucket.
-      // Drop traces skewed beyond now plus the documented slack before the
-      // merge: keeping one would let Math.max lift the merged batch into
-      // the future and wipe in-window buckets. Merely-late traces still
-      // count; a one-bucket future skew stays within the slack.
+      if (!url) return;
       const wallNow = now();
       const batches = new Map<string, TraceBatch>();
       let skewDropped = 0;

@@ -1,38 +1,3 @@
-// Acceptance contract: future-skewed Tail batch timestamps neither wipe
-// real spikes nor poison later paging.
-//
-// A trace batch carries a source timestamp (`at`, from the trace
-// eventTimestamp). Window eviction keys off that timestamp, so one batch
-// stamped far in the future must not be able to evict every in-window
-// bucket (a real spike then never pages), leave a retained bucket dated
-// beyond the window, date an alert in the future, or arm a
-// pending/cooldown marker in the future (real pages then stay
-// suppressed). Batches skewed beyond now plus a documented slack are
-// therefore rejected or clamped to around now at ingest. The pins below
-// are written so either disposition — and either fix site, at the ingest
-// boundaries or inside the tracker they feed — passes: skewed batches
-// that must not affect totals carry zero counts, and skewed batches with
-// counts assert only the shared invariants (prior buckets survive,
-// exactly one page, never future-dated). The slack bound itself is the
-// builder's documented choice; "far future" here starts at +24h, beyond
-// the five-minute spike window, the fifteen-minute cooldown, and any
-// sane slack, while a one-bucket (+30s) skew and merely-late batches are
-// positive controls whose counts must still land (so the slack is at
-// least one bucket, or beyond-slack batches are clamped, never silently
-// dropped for ordinary clock drift).
-//
-// Skewed timestamps enter production through exactly two boundaries, and
-// both are pinned end to end: the createTailWorker tail() path, where a
-// skewed trace eventTimestamp becomes a batch, and the AlertAggregator
-// /observe wire, where validBatch guards the durable tracker. A guard
-// covering only one boundary leaves the other able to wipe the window.
-// Mutable clocks advance with on-time arrivals, as a wall clock would;
-// skewed batches arrive while the clock still reads their arrival time.
-// The aggregator's clock is the real wall clock, so its fixtures are
-// dated from Date.now(). No live webhook, database, or network: the
-// Durable Object runs over fake storage and the worker over mock fetch.
-// The positive controls at the end pin the existing spike, cooldown,
-// late-batch, interleave, and per-script behavior a fix must not change.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -128,8 +93,6 @@ const crashTrace = (at: number) => ({
   logs: [],
 });
 
-// Durable Object aggregator over fake storage. Its clock is the real
-// wall clock, so wire fixtures date on-time batches from Date.now().
 function aggregatorFixture(seed?: Record<string, unknown>) {
   const store = new Map<string, unknown>();
   if (seed) store.set("scripts", structuredClone(seed));

@@ -1,7 +1,3 @@
-// House-rules content source, shared by the Hono leaf (src/screens/rules.tsx),
-// the Markdown alternate (src/ai-friendly/md.ts) and the Kit page
-// (web/src/routes/rules/). Pure data + the date-stamp mapping: no session, no
-// cookie, no database — importing this module must never connect to anything.
 import { rulesLastUpdated } from "./rules-last-updated";
 
 export const RULES_INTRO =
@@ -41,11 +37,6 @@ export type RulesPageData = {
   lastUpdated: ReturnType<typeof rulesLastUpdated>;
 };
 
-// The Kit load function only reorders the same reads as the Hono handler
-// (src/static-leaves.tsx): APP_URL plus the config stamp, mapped through the
-// shared validator so an empty or unparseable value hides the stamp. Kept here
-// (not in the Kit route) so the root suite can pin it without importing
-// SvelteKit or worker code.
 export function rulesPageData(appUrl: string, raw: string | undefined): RulesPageData {
   return { appUrl, rules: RULES, lastUpdated: rulesLastUpdated(raw) };
 }

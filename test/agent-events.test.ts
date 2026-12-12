@@ -407,11 +407,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
     expect(r.status).toBe(403);
     expect(r.body.reason).toBe("foreign_event");
   });
-  // Real PostgreSQL witnesses for receipt lock compatibility, post-write
-  // rollback and the actual Drizzle pg-proxy cancellation wrapper. No
-  // synthetic SQLSTATEs. These live under this file's existing DATABASE_URL
-  // gate: the fixture-only offline lane never opens a connection, and an
-  // absent DATABASE_URL never selects a built-in database.
   describe("statement deadlines through real ingress (Postgres)", () => {
     const sdCfg = {
       ...DEFAULT_CONFIG,
@@ -430,8 +425,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events ingress (agent-testdb)"
       capacity: 2,
     };
 
-    // Preserve native lazy queries, especially unsafe(...).values(). Only the
-    // post-UPDATE Drizzle SELECT is replaced, by real server-side execution work.
     function observe(raw: postgres.Sql, slowUpdateRead = false) {
       const errors: unknown[] = [];
       let wroteEvent = false;

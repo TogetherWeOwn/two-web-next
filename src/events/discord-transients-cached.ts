@@ -1,7 +1,3 @@
-// Discord transients: the shared-snapshot reader (structural split of
-// ./discord-transients; zero behavior change). Completed snapshots and atomic
-// admission live in the store; the HTTP reader stays request-owned.
-
 import type { Env } from "../env";
 import type { DiscordTransient } from "../islands/contracts";
 import {
@@ -52,9 +48,6 @@ export function cachedDiscordEventsSource(
       resolvedInner = liveDiscordEventsSource(env);
     } catch (err) {
       if (err instanceof DiscordGuildIdConfigError) {
-        // Fixed key only: the refused value must never reach a log line.
-        // Degrade like any failed Discord read so /events stays 200 and the
-        // home teaser still lists canonical events; zero fetches happened.
         console.warn("Discord guild id configuration invalid.");
         return refusedGuildIdSource();
       }
@@ -82,7 +75,6 @@ export function cachedDiscordEventsSource(
             : null;
         const snapshotAt = (at: number): typeof claim | null => {
           if (claimClockAnchor === null) {
-            // A tokenless success without an anchor could expire before it reaches the caller.
             if (!claim.token && claim.succeededAt !== null) return null;
             return claim;
           }
@@ -111,15 +103,12 @@ export function cachedDiscordEventsSource(
               )
                 result = { retryMs: Math.max(DISCORD_FAILURE_HOLD_MS, Math.ceil(retry * 1000)) };
             }
-          } catch {
-            // A throwing reader or rejected payload is a failed refresh, not a success.
-          }
+          } catch {}
           try {
             snapshot = { ...(await store.complete(key, claim.token, result)), token: null };
           } catch (error) {
             completionFailed = true;
             completionCode = safeSnapshotSqlState(error);
-            // Keep valid live data, or re-check stale age from the DB-clock query start.
             snapshot = {
               ...claim,
               ...(claimClockAnchor === null
@@ -141,7 +130,6 @@ export function cachedDiscordEventsSource(
               : usableDiscordSnapshot(claimCheckedNow)
             : usableDiscordSnapshot(snapshot);
         failed = recent === null;
-        // One bounded diagnostic per request, never a key, payload or error message.
         const outcome: DiscordSnapshotOutcome = failed
           ? "cold"
           : snapshot.retryAt > snapshot.now
@@ -155,8 +143,6 @@ export function cachedDiscordEventsSource(
           ...(completionCode ? { code: completionCode } : {}),
         });
         if (!completionFailed && (claim.token !== null || claimCheckedNow !== null)) {
-          // The payload was checked above, even for an expired generation. Use the
-          // raw store clock here: elapsed request time cannot legitimize a future epoch.
           const view = claim.token === null ? claim : snapshot;
           const epoch = view.succeededAt;
           if (
@@ -174,8 +160,6 @@ export function cachedDiscordEventsSource(
         }
         return recent ?? [];
       } catch (err) {
-        // No unadmitted live read on storage/corruption failure. Only known SQLSTATE
-        // codes may leave the store; never log the driver's message or other fields.
         failed = true;
         const code = safeSnapshotSqlState(err);
         const outcome: DiscordSnapshotOutcome = "error";

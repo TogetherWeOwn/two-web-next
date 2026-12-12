@@ -1,5 +1,3 @@
-// W1 local Worker control probe. This does NOT verify the Hyperdrive pooler.
-// Only agent-testdb is permitted; no remote dev, staging, or production target.
 import { Hono } from "hono";
 import postgres from "postgres";
 

@@ -51,8 +51,6 @@ test("only GET and HEAD count as read-only", () => {
   }
 });
 
-// A stand-in for a Playwright BrowserContext: records the registered route
-// handler so a test can feed it requests the way the browser would.
 function fakeContext() {
   const context = {
     pattern: undefined,
@@ -155,8 +153,6 @@ test("the beacon carve-out is exact: any other write still aborts and fails", as
     ["POST", "https://next.togetherweown.com/cdn-cgi/trace"],
     ["POST", "https://next.togetherweown.com/e/01ABC/rsvp"],
     ["POST", "https://next.togetherweown.com/csp-reports"],
-    // Other hosts: only the three watch origins. Discord's own beacon is not
-    // stubbed either: its widget frame is, so that script never runs.
     ["POST", DISCORD_JSD],
     ["POST", "https://discord.com/api/v10/channels/1/messages"],
     ["POST", "https://discord.com/cdn-cgi/rum"],
@@ -241,8 +237,6 @@ test("watch config stays guest-only and out of the default project", () => {
   assert.match(config, /requireWatchOrigin\(process\.env\.WATCH_ORIGIN\)/);
   assert.match(config, /storageState:\s*\{\s*cookies:\s*\[\],\s*origins:\s*\[\]\s*\}/);
   assert.doesNotMatch(config, /\.auth\//);
-  // The default project would run the spec against the local wrangler dev
-  // Worker, so it must ignore e2e/watch like it ignores e2e/staging.
   const defaultConfig = readFileSync(new URL("../playwright.config.ts", import.meta.url), "utf8");
   assert.match(defaultConfig, /testIgnore:\s*"[^"]*watch[^"]*"/);
 });

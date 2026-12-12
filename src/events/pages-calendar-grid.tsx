@@ -1,4 +1,3 @@
-// Calendar month grid: prev/next anchors are real links; cells link into the list.
 import type { FC } from "hono/jsx";
 import {
   CALENDAR_DAY_TESTID,
@@ -81,23 +80,8 @@ const MonthGridBody: FC<{
                   {day.events.map((e) => {
                     const hostZone = rowZone(e, zone);
                     const entryZone = isValidZone(hostZone) ? hostZone : "UTC";
-                    // A row lands on a non-start cell only through canonical
-                    // interval expansion — transients and past rows bucket on
-                    // their start day — so a day mismatch is exactly the
-                    // continuation case.
                     const continued = day.iso !== wallDateIso(e.startsAt, entryZone);
-                    // Cancelled entries keep their day-jump to the retained
-                    // list card, but say so in words — never color alone —
-                    // with the same badge word the card carries.
                     const cancelled = !isTransient(e) && e.status === "cancelled";
-                    // Same availability verdict as the list card, so the grid
-                    // exposes paused/full/remaining without opening the
-                    // night. Cancelled and draft rows carry no suffix: the
-                    // badge is the verdict there. The suffix sits inside the
-                    // visible prefix of the accessible name (WCAG 2.5.3).
-                    // Keep canonical availability tied to the event interval, not
-                    // the displayed month. Spillover cells use their own month
-                    // when deciding whether to show the snapshot badge.
                     const inCurrentMonth = day.iso.slice(0, -3) === wallMonth(now, zone);
                     const availability = rowAvailability(e, now, isTransient(e) && !inCurrentMonth);
                     const ongoing = inCurrentMonth && (availability?.ongoing ?? false);
@@ -168,7 +152,6 @@ const MonthGridBody: FC<{
   </div>
 );
 
-/** The month grid: prev/next anchors are real links; cells link into the list. */
 export const MonthGrid: FC<{
   state: CalendarState;
   weeks: CalendarDay<CalRow>[][];
@@ -190,8 +173,6 @@ export const MonthGrid: FC<{
       >
         →
       </a>{" "}
-      {/* This month is server-derived in the model zone, like the grid's
-          today column: the same instant both pick the same month. */}
       <a
         href={calendarUrl({ ...state, month: wallMonth(now, zone) })}
         data-testid={CALENDAR_THIS_MONTH_TESTID}
@@ -199,9 +180,6 @@ export const MonthGrid: FC<{
         {CALENDAR_THIS_MONTH_COPY}
       </a>
     </p>
-    {/* Native GET jump: view, game and the committed past state ride as hidden
-        fields, so the no-JS submit lands on the same URL the binder fetches.
-        A jump is month-scoped — the search query never rides along. */}
     <form data-testid={CALENDAR_MONTH_JUMP_TESTID} method="get" action="/events">
       <label for={CALENDAR_MONTH_JUMP_INPUT_ID}>{CALENDAR_MONTH_JUMP_LABEL}</label>{" "}
       <input

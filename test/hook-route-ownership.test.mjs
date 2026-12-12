@@ -1,16 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The hook wiring test targets the framework-free dispatch core in
-// src/route-ownership.ts, not web/src/hooks.server.ts: the root Vitest suite
-// cannot transform that file (web/tsconfig.json extends the
-// SvelteKit-generated $app/tsconfig, so the vite:oxc transform fails under
-// coverage). dispatchHookRequest imports the trust check and the owner
-// decision itself; web/src/hooks.server.ts passes only env, honoFetch,
-// resolve and the archive binding (plus no owner logic), so these cases pin
-// the shipped ordering plus
-// the production Kit decoration exactly, and the wiring case pins that the
-// hook carries no swappable owner seam.
 vi.mock("cloudflare:workers", () => ({
   env: { APP_URL: "https://example.com", FEATURED_IMAGE_HOSTS: "" },
   waitUntil: vi.fn(),
@@ -240,8 +230,6 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("returns honoFetch before resolve for a Hono-owned path, undecorated", async () => {
-    // The archive is Kit-owned now, so the Hono-owned half of this pin uses
-    // the still-disabled privacy route.
     const request = new Request(new URL("/privacy", APP_URL).href, {
       headers: { host: "example.com" },
     });
@@ -342,9 +330,6 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("decodes an encoded path before the dispatch decision", async () => {
-    // %70 is "p": /%70rivacy decodes to /privacy, which the shipped manifest
-    // keeps on Hono; /events/%70ast decodes to the Kit-owned archive, which
-    // KIT_MANIFEST also moves to Kit.
     const shipped = trustedEvent("/%70rivacy");
     shipped.route = { id: "/privacy" };
     const dShipped = deps();
@@ -404,8 +389,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(d.resolve).toHaveBeenCalledOnce();
     const leafOpts = d.resolve.mock.calls[0][1];
     expect(typeof leafOpts?.transformPageChunk).toBe("function");
-    // The forwarded transform is the production strip, proved on the
-    // fixture: stylesheet gone, Hono body class on, leaf style intact.
     const shaped = leafOpts.transformPageChunk({ html: layoutHtml });
     expect(shaped).not.toContain('rel="stylesheet"');
     expect(shaped).toContain('<body class="base-theme content-theme">');
@@ -419,9 +402,6 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("answers an untrusted URL host via Hono with the body unread, even with a trusted Host header", async () => {
-    // Pins the event.url.host half of the trust guard: the manifest below
-    // makes POST Kit-owned, so dropping event.url.host from the check would
-    // send this request to resolve instead of Hono.
     const KIT_POST_MANIFEST = [
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },
       { method: "POST", path: "/events/past", enabled: true, reads: "public" },
@@ -964,7 +944,6 @@ describe("dormant API family admission", () => {
         }),
       });
 
-      // This slice does not need a release of any Hono-reserved path.
       if (!route.dynamic) expect(resolveRouteOwner(route, [route])).toBe("kit");
       const response = await dispatchHookRequest(event, d);
       expect(response.status).toBe(304);

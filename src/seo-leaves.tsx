@@ -1,14 +1,3 @@
-// Policy/SEO leaves: `/privacy`, `/sitemap.xml`, `/sitemap_index.xml`, `/robots.txt`,
-// `POST /csp-reports`.
-//
-// Disjoint from the OAuth/login extraction: no session reads here —
-// `/privacy` and `/robots.txt` are fully static, `/sitemap_index.xml`
-// degrades to the static entries when the database is down, and the CSP
-// sink answers 204 when everything behind it is down. One register function
-// behind the same barrel pattern as the event routes and the static leaves;
-// `src/index.tsx` only calls it. Registered pre-session so the CSP sink
-// keeps its funnel posture (same placement as the Worker entry had it:
-// before the session-touching join/auth handlers).
 import type { Hono } from "hono";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
@@ -29,13 +18,6 @@ import {
 const PRIVACY_HTML = renderPolicyMarkdown(POLICY_MARKDOWN);
 
 export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
-  // Versioned privacy policy (N1: TOG-9893 — ports two-web routes/funnel.php's
-  // `/privacy` + PrivacyController). Funnel-style: no session, no cookie, no
-  // cache, no database — stays 200 during an app-DB outage. The markdown is
-  // bundled at build (src/privacy-content.ts, generated from
-  // content/privacy-policy-vN.md) and pre-rendered once at module load, so the
-  // request path performs zero reads of any kind. CSP comes from the global
-  // secureHeaders middleware in the Worker entry.
   app.get("/privacy", (c) => {
     c.header("cache-control", "public, max-age=3600");
     return c.html(<Privacy appUrl={c.env.APP_URL} version={POLICY_VERSION} html={PRIVACY_HTML} />);
@@ -69,11 +51,5 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
 
   app.get("/robots.txt", (c) => robotsResponse(c.env));
 
-  // CSP violation sink (TOG-10107 — ports two-web routes/funnel.php's
-  // `POST /csp-reports`). Funnel posture by placement: registered before any
-  // session-touching handler and the handler itself reads no session, no
-  // cookie, no cache, no database — it answers 204 during an app-DB outage.
-  // Deliberately no throttle: throttle reads the database-backed store, like
-  // `/discord`. Flood control lives in the handler instead.
   app.post("/csp-reports", cspReportsRoute);
 }

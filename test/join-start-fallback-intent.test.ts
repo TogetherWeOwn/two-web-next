@@ -1,19 +1,6 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /join
 // route-inventory: GET /join/discord
-// Acceptance: when the journey store fails transiently, GET /join/discord
-// degrades to /join (never a 500, never a minted state) — and the fallback
-// target must carry the fixed start-failed notice (rendered as a visible
-// explanation, never a silent bounce) plus the already-sanitized ?next=
-// return target and ?source= attribution the request arrived with, so a
-// retry keeps both. Hostile or absent intent values keep the bare notice
-// target and are never echoed. The landing itself allowlists the notice:
-// only the exact start-failed value renders the banner, and anything else
-// renders the plain page, so a shared or bookmarked ?notice= can never
-// mislabel a healthy landing as a failed start.
-//
-// Hermetic: mounted app with an in-memory session store whose journey leg is
-// broken per test, plus a fake journey Sql double. No database, no network.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

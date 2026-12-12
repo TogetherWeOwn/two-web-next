@@ -5,10 +5,6 @@ import type { AdminWayBack } from "./admin-wayback";
 import type { SuggestedEvent } from "./events/suggestions";
 import { RecoveryShell } from "./pages";
 
-// Branded error pages (N2 slice, TOG-9906). Ports of the four legacy two-web
-// errors/*.blade.php views (TOG-5626/TOG-6788). No session or cookie reads.
-// Only 404 attempts a bounded, optional, per-isolate cached DB read — every
-// shell works without it.
 const NOINDEX = "noindex, nofollow";
 
 const JOIN_HREF = "/auth/discord";
@@ -47,7 +43,6 @@ export const BadRequestPage: FC<{ code?: "400" | "415" }> = ({ code = "400" }) =
   </ErrorShell>
 );
 
-// 404 recovery stays available even when the optional event lookup fails.
 export const NotFoundPage: FC<{ suggestions?: SuggestedEvent[] }> = ({ suggestions = [] }) => (
   <ErrorShell
     code="404"
@@ -122,7 +117,6 @@ export const NotFoundPage: FC<{ suggestions?: SuggestedEvent[] }> = ({ suggestio
   </ErrorShell>
 );
 
-// Same JSX serialization as c.html for callers without a Hono context.
 export async function renderErrorDocument(page: JSX.Element): Promise<string> {
   return String(await resolveCallback(page, HtmlEscapedCallbackPhase.Stringify, false, {}));
 }
@@ -138,10 +132,6 @@ export const SupportReference: FC<{ reference?: string }> = ({ reference }) =>
     </p>
   ) : null;
 
-// 500 (ports errors/500). Never echoes the failure: message and trace stay in
-// the logs, never in a member's browser. The CTA — and the header nav — point
-// at the Discord invite URL directly, never /auth/discord: during a store
-// outage the OAuth start is dead, same as 503.
 export const InternalErrorPage: FC<{ inviteUrl: string; supportReference?: string }> = ({
   inviteUrl,
   supportReference,
@@ -167,11 +157,6 @@ export const InternalErrorPage: FC<{ inviteUrl: string; supportReference?: strin
   </ErrorShell>
 );
 
-// 429 (ports errors/429 + App\Support\ThrottleEnvelope::render). Same outage-safe
-// CTA as 500/503: the invite URL works when the session store is throttled or down.
-// A throttled admin write additionally names the refused form: adminBack is
-// path-derived (no session or DB reads) and states plainly that the submission
-// was not saved, since no-store kills back-button draft recovery.
 export const RateLimitedPage: FC<{
   inviteUrl: string;
   supportReference?: string;
@@ -208,13 +193,6 @@ export const RateLimitedPage: FC<{
   </ErrorShell>
 );
 
-// 403. Branded form of the bare "Forbidden" refusals: the viewer
-// is signed in but lacks membership or the moderator bit, so there is no login
-// loop and no OAuth start — re-signing in cannot mint the member bit. The
-// primary recovery names the join-to-unlock path (/join); the invite URL that
-// works during an outage and the way back home stay. Moderator-only areas
-// stay locked by design, and the lead says so. The Support reference
-// correlates the refusal for incident follow-up. No session or DB reads.
 export const ForbiddenPage: FC<{ inviteUrl: string; supportReference?: string }> = ({
   inviteUrl,
   supportReference,
@@ -243,11 +221,6 @@ export const ForbiddenPage: FC<{ inviteUrl: string; supportReference?: string }>
   </ErrorShell>
 );
 
-// 403 for a signed-in member writing another member's profile: only the
-// member's own profile can be edited, so the recovery links back to the
-// viewer's own profile (/profile) — never the join-to-unlock path (re-signing
-// in cannot mint ownership) and never the refused target (no leak surface).
-// Static copy only: no session, DB, target-id or target-field reads.
 export const OwnProfileOnlyPage: FC = () => (
   <ErrorShell code="403" title="Only your own profile">
     <p class="lead">
@@ -265,9 +238,6 @@ export const OwnProfileOnlyPage: FC = () => (
   </ErrorShell>
 );
 
-// 410. Generic retired-page shell, distinct from the event-specific
-// EventGonePage: unknown and URL-freeze-retired paths stay 404, while an
-// explicitly retired document answers here. No session or DB reads.
 export const GonePage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <ErrorShell code="410" title="This page is gone">
     <p class="lead">The page was removed. The lobby is still open — come in and say hello.</p>
@@ -283,10 +253,6 @@ export const GonePage: FC<{ supportReference?: string }> = ({ supportReference }
   </ErrorShell>
 );
 
-// 413. The refused body is gone, so the copy says nothing was saved and the
-// primary action only recovers the place, never the draft: member-write
-// surfaces return to their form (via returnHref/returnLabel), unknown and
-// admin paths keep the homepage return.
 export const PayloadTooLargePage: FC<{
   returnHref?: string;
   returnLabel?: string;
@@ -307,9 +273,6 @@ export const PayloadTooLargePage: FC<{
   </ErrorShell>
 );
 
-// 503 (ports errors/503). The CTA — and the header nav — point at the Discord
-// invite URL directly, never /auth/discord: during an outage /auth may itself
-// be down, so nothing on this page sends the member there.
 export const MaintenancePage: FC<{ inviteUrl: string; supportReference?: string }> = ({
   inviteUrl,
   supportReference,

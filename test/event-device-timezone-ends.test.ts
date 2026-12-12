@@ -1,12 +1,3 @@
-// Independent acceptance contract for Ends device-timezone conversion. No database, account, or external requests.
-// Browser command: A11Y_BROWSER_TESTS=true npx vitest run test/event-device-timezone-ends.test.ts
-// Test-author owned: the Builder consumes this file without editing it; corrections return to the Test Author.
-// Ends reuses the Starts mount shape verbatim (same button label, same binder, same
-// unavailable-copy path); the mounts differ only by position and by button/status testids.
-// Register this suite with the a11y job's executed-case verifier in the combined PR:
-//   1. SUITES entry in ci/a11y-native-browser-suites.test.mjs,
-//   2. a11y job step in .github/workflows/ci.yml (vitest JSON report + a11y-require-executed.mjs),
-//   3. README.md Browser regressions table row.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -26,7 +17,6 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { collectImportedCss } from "./helpers/kit-imported-css";
 
-// Browser callbacks run in Chromium; keep their DOM surface local to this module.
 interface BrowserElement {
   outerHTML: string;
   textContent: string | null;
@@ -579,8 +569,6 @@ for (const view of VIEWS) {
   });
 }
 
-// Same explicit Chromium opt-in used by the existing device-timezone browser suites.
-// The Builder must wire the executed-case verifier; a skipped browser run is not proof.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "event device timezone ends browser acceptance",
   () => {

@@ -5,13 +5,6 @@
 // route-inventory: GET /api/public/events/:key
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
-// C4 acceptance (Test Author owned, failing-first): MCP tools advertise a
-// typed output schema for every successful result through tools/list, and
-// /llms.txt discovers the read-only machine surface (/mcp, /openapi.json and
-// one short repo machine-interface guide). The Builder implements against
-// this file and never edits it; follow-up test corrections return to the
-// acceptance card. Real app + agent-testdb/CI Postgres for the tools suite;
-// the discovery suite is DB-free.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
@@ -209,13 +202,6 @@ function matchesType(value: unknown, type: string): boolean {
   }
 }
 
-/**
- * Minimal conformance check against an advertised output schema: the same
- * subset test/helpers/public-api-schema.ts covers (type, required,
- * properties, items, enum) plus the const/anyOf/oneOf spellings zod emits,
- * so the assertion pins the contract, not the derivation. Unknown keywords
- * ($schema, formats, descriptions, bounds, additionalProperties) are ignored.
- */
 function validateAdvertised(value: unknown, schema: JsonSchemaLike, path = "$"): string[] {
   const problems: string[] = [];
   if (schema.const !== undefined) {

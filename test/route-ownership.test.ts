@@ -4,10 +4,6 @@ import { decideOwner, resolveRouteOwner } from "../src/route-ownership";
 const get = (path: string, init?: RequestInit) =>
   new Request(`http://localhost${path}`, { method: "GET", ...init });
 
-// The ownership contract for the SvelteKit strangler: one method-aware,
-// server-controlled decision per request, made before Kit resolve and before
-// any auth/body read. Hono is the default; a native route renders in Kit only
-// when its manifest entry is explicitly enabled.
 describe("route ownership", () => {
   it("sends unknown paths to Hono", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/unknown" })).toBe("hono");
@@ -100,7 +96,6 @@ describe("route ownership", () => {
     ];
     expect(resolveRouteOwner({ method: "POST", path: "/api/agent-events" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "POST", path: "/api/anything-new" }, manifest)).toBe("hono");
-    // Both the bare prefix and its slash variant remain Hono-owned.
     expect(resolveRouteOwner({ method: "GET", path: "/api" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/api/" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/up" }, manifest)).toBe("hono");

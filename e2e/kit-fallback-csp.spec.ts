@@ -1,13 +1,3 @@
-// CSP-gated rendering proof for the catastrophic Kit fallback: the same
-// substituted standalone document served WITH the exact production CSP must
-// render the branded shell (the hash allowlist permits the inline style),
-// while the unwidened policy documents the blocked presentation. The control
-// pair is self-validating: if route.fulfill headers were ignored, both tests
-// would see styled output and the control would fail.
-// Self-contained mount (no Test Author helper import); standalone local HTML
-// only: no Kit layout, stylesheets, DB, login or service.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e kit-fallback-csp.spec.ts --workers=1
-// The normal browser-smoke *.spec.ts glob also runs these tests, without skips.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { expect as playwrightExpect, test, type Page } from "@playwright/test";

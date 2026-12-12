@@ -1,11 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: control bytes (Unicode Cc) in the stored event key resolve to
-// null. A key carrying LF, CR, TAB, DEL or any other Cc character must take
-// the existing event_not_found / null-audit paths — no new refusal shapes,
-// no control bytes in denied-audit `event_key` values, and no control bytes
-// in advisory-lock names (every control variant shares the null-key lock).
-// Clean ULID keys are unaffected. Synthetic rows only, in an owned schema
-// on the guarded test container.
 import { randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

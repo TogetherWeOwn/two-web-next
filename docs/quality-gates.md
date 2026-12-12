@@ -1,10 +1,7 @@
 # Quality gates
 
-CI runs only the jobs in [ci.yml](../.github/workflows/ci.yml): `make lint`,
-`make typecheck`, `make build`, `make test-unit`, `make test-smoke test-tier0`
-and the `Migration safety` check. [AGENTS.md](../AGENTS.md#rules-and-what-enforces-them)
-lists each repository rule and what enforces it. Tools under `ci/` that no make
-target or workflow calls are manual.
+See [the CI workflow](../.github/workflows/ci.yml) for required checks and
+[development](operations/00_development.md#product-checks-outside-make-check) for manual checks.
 
 ## Patch coverage CLI
 
@@ -95,10 +92,8 @@ marker), an omitted-line count and `::warning::` below the floor, even in
 strict mode. Errors retain bounded `::error::` diagnostics. Complete IDs
 remain available in JSON; human output sanitizes control characters.
 
-`npm run patch:coverage:selftest` runs the original seven checks, the
-independently authored acceptance corpus, and supplementary edge fixtures
-through the existing required CI step. Fixtures exercise real local Git and
-the shipped CLI: exact counts/line IDs, default/strict exits, malformed
-reports with canaries, repeatability, and no writes/network/timers/retries.
-They do not need a full coverage run. Generating a real report still requires
-the disposable test database described in [the README](../README.md#coverage-ratchet).
+`npm run patch:coverage:selftest` exercises the CLI with local Git fixtures.
+It checks counts, line IDs, exit codes, malformed reports, repeatability and
+the absence of writes, network calls, timers and retries.
+It needs no coverage run. Generating a real report still requires
+the [disposable test database](operations/00_development.md#test-database).

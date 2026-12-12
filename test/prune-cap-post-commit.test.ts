@@ -1,15 +1,3 @@
-// Post-commit prune cap paging (implementation-owned regression proof).
-// A capped model:prune drain must page only after the advisory-lock flight
-// commits: a pre-commit cap page shares the Tail mute key
-// scheduled.failing@model:prune with a later commit failure's page, muting
-// the real failure. A rolled-back pass therefore pages only its real error,
-// while a committed capped pass still pages exactly once.
-//
-// Hermetic seams only: the postgres driver is a fake (full-batch deletes,
-// controllable commit), cron routing, the advisory-lock single flight, the
-// scheduled handler and the Tail parser/delivery are the real code. The
-// direct-call paging contract stays pinned by
-// test/prune-cap-paging-acceptance.test.ts, which this file must not weaken.
 import type postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";

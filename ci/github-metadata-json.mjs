@@ -1,4 +1,3 @@
-// One GitHub metadata page, including job steps and their associated metadata.
 const maxBytes = 1024 * 1024;
 
 export async function readGitHubMetadataJson(body) {

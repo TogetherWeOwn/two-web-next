@@ -1,9 +1,3 @@
-// Acceptance: an index on join_attempts.discord_id backs the admin viewer's
-// exact-match search (listJoinAttempts q, src/admin/reads.ts). The index is
-// delivered by a new drizzle migration registered in the journal, the head
-// snapshot and migrations.lock, declared in the Drizzle schema, safe to apply
-// twice, and it changes neither the write path (recordAttempt) nor the
-// age-only prune. All DDL/data stays in the guarded disposable schema.
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -150,8 +144,6 @@ describe.skipIf(!process.env.DATABASE_URL)("discord_id index (agent-testdb)", ()
       connection: { search_path: fixture.schemaName },
       onnotice: () => {},
     });
-    // A retained-window population of distinct discord ids, plus the null
-    // discord_id rows the denied/error terminal paths still leave behind.
     await client`
       insert into join_attempts (outcome, source, request_id, discord_id, created_at)
       select case g % 3 when 0 then 'joined' when 1 then 'failed' else 'already_member' end,

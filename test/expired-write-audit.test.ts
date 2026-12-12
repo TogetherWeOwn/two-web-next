@@ -453,9 +453,6 @@ describe("non-session writes: reasons, never a recovery bounce", () => {
   });
 
   it("POST /logout/everywhere on a dead bearer still clears and redirects, never bounces", async () => {
-    // Same terminal contract as POST /logout, through the production route:
-    // the member cannot be resolved from a dead bearer, so nothing is swept,
-    // but the browser still clears and lands signed-out.
     const f = recoveryFixture();
     const dead = await f.login(new Date(0));
     const res = await f.request("/logout/everywhere", {

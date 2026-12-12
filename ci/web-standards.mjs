@@ -1,10 +1,3 @@
-// Web standards gate (owner request 2026-10-10): on the Lighthouse fixture worker, every audited route must
-// send the app's security headers (src/headers.ts), carry the HTML basics a crawler and a screen reader need,
-// and link only to internal URLs that resolve. HSTS is set at the edge, not by the worker (src/index.tsx),
-// so it is not required here. Writes .lighthouseci/standards-summary.md; exits 1 on any finding.
-// --selftest checks the pure helpers without a server.
-// --dry-run inventories the audited routes and checks without starting the fixture worker.
-// --format json prints a versioned machine-readable report to stdout; the summary file is still written.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
@@ -36,9 +29,6 @@ export const paths = [
 const readyPattern = "Lighthouse fixture content admitted";
 const maxLinks = 300;
 const maxMalformedPerRoute = 10;
-// Malformed href preview cap: the finding names the head of the href (at most
-// the contracted 120 characters) while a pathological run of one repeated
-// character can never dominate the finding text.
 const malformedPreviewLength = 60;
 const reportMessageLength = 300;
 const argErrorLength = 500;
@@ -318,7 +308,6 @@ function linkPathname(link) {
 }
 
 function isMalformedLink(link) {
-  // This phase accepts classified internal targets, never raw URL authorities.
   if (typeof link !== "string" || !link.startsWith("/") || link.startsWith("//")) return true;
   try {
     decodeURI(linkPathname(link));
@@ -328,8 +317,6 @@ function isMalformedLink(link) {
   }
 }
 
-// Never echo an unparseable authority: it may contain userinfo credentials.
-// Only a bounded root-relative pathname is useful as a diagnostic preview.
 function malformedPreview(raw) {
   if (typeof raw !== "string" || !raw.startsWith("/") || raw.startsWith("//"))
     return "[invalid href]";
@@ -412,8 +399,6 @@ async function readBodyText(res, refs) {
         byteChunks.push(value);
       }
       if (received > MAX_HTML_BODY_BYTES) {
-        // The verdict is known: cancel in the background (a stalled cancel must
-        // not hold the collector) before the lock is released below.
         try {
           reader.cancel()?.catch?.(() => {});
         } catch {}
@@ -869,7 +854,6 @@ async function main() {
     printDryRun(args.format, args.origin);
     return;
   }
-  // --origin <allowlisted origin>: check a deployed site (no fixture worker; DB-free routes only).
   const deployed = args.origin;
   const base = deployed ?? origin;
   const routes = deployed ? paths.filter((p) => !p.startsWith("/e/")) : paths;

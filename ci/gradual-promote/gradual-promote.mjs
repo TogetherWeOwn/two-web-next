@@ -1,24 +1,3 @@
-// Gradual production promotion helpers.
-//
-// Canonical home: this file ships inside the shared composite action, which
-// resolves it from its own path (github.action_path), so every caller repo
-// runs the same traffic math with no copy. Self-contained on purpose: it
-// takes no dependency on the caller repo, so a caller needs only the action
-// reference plus its own smoke checker.
-//
-// Wrangler's `versions deploy` refuses a lone `TAG@5%` spec: the named
-// percentages must total exactly 100 (see validateTrafficSubtotal in the
-// installed wrangler bundle). Every gradual step therefore names both
-// versions: the new tag at N% and the pre-promote version at (100-N)%.
-// The 100% step promotes the tag alone, which replaces the deployment.
-//
-// The action pipes `wrangler ... --json` output into this CLI:
-//   wrangler deployments list --env production --name <worker> --json \
-//     | node "$ACTION_PATH/gradual-promote.mjs" --capture-rollback-target
-//   wrangler versions list --env production --name <worker> --json \
-//     | node "$ACTION_PATH/gradual-promote.mjs" --resolve-tag <tag>
-// Both commands fail closed on unparseable or ambiguous input and never
-// echo the piped content (it may name infrastructure).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -89,9 +68,6 @@ export function latestDeployment(deployments) {
   return newest;
 }
 
-// The auto-rollback target: the live version of a single-version 100%
-// deployment. A split deployment refuses: rolling one side back over an
-// active gradual rollout would silently discard the other side's traffic.
 export function rollbackTarget(deployments) {
   const { versions } = latestDeployment(deployments);
   if (
@@ -186,12 +162,6 @@ export function parseWindowStartIso(windowStartIso) {
   return start;
 }
 
-// The judged window starts when the stage's smoke gate finished
-// (windowStartIso, recorded by the action), so that stage's own probes —
-// version-pinned Worker invocations — never satisfy the minimum sample
-// or dilute the rate. The lookback caps how far the window can stretch
-// across the soak and retries. Without a recorded start (direct CLI
-// use) the window is the trailing lookback.
 export function errorRateWindowSince({ windowStartIso, until, windowMinutes }) {
   if (!(until instanceof Date) || !Number.isFinite(until.getTime())) {
     throw new Error("error-rate window end must be a valid Date");
@@ -231,10 +201,6 @@ export function buildErrorRateQuery({ accountId, scriptName, versionId, sinceIso
   };
 }
 
-// Parses one GraphQL envelope into { requests, errors }. Fails closed on
-// GraphQL errors, a malformed shape, or a row for a different version than
-// the one being promoted. Error messages never echo the payload: a
-// GraphQL error may carry request detail.
 export function parseErrorRateResponse(payload, versionId) {
   assertRollbackVersionId(versionId);
   if (!payload || typeof payload !== "object") {
@@ -269,11 +235,6 @@ export function parseErrorRateResponse(payload, versionId) {
   return { requests, errors };
 }
 
-// A stage is judged only once the new version served `minRequests`
-// invocations in the post-smoke window; below that the verdict is
-// "insufficient" (the gate retries while analytics aggregates catch
-// up). At or below the threshold the version passes; strictly above
-// it, it fails.
 export function evaluateErrorRate({ requests, errors, threshold, minRequests }) {
   if (typeof threshold !== "number" || !(threshold >= 0 && threshold <= 1)) {
     throw new Error("threshold must be a number between 0 and 1");
@@ -306,8 +267,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } else if (flag === "--resolve-tag" && typeof arg === "string") {
       process.stdout.write(`${versionIdForTag(JSON.parse(readStdin()), arg)}\n`);
     } else if (flag === "--deploy-spec") {
-      // Prints the positional spec line (empty at 100%) then the version-tag
-      // spec line, so the workflow builds wrangler args without interpolation.
       const { positional, versionTag } = splitDeploySpecs({
         tag: arg,
         percentage: Number(extra),

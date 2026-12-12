@@ -1,8 +1,5 @@
 export const UNSAFE_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 
-// Exact method + path exemptions, never whole prefixes or cookie presence.
-// These endpoints authenticate or validate their transport independently, or
-// accept bounded, non-persistent CSP reports without a reliable Origin.
 export const SAME_ORIGIN_EXEMPTIONS = [
   { method: "POST", path: "/api/agent-events" },
   { method: "POST", path: "/csp-reports" },
@@ -31,9 +28,7 @@ export function isSameOriginAllowed(input: {
   try {
     const url = new URL(input.appUrl);
     if (url.protocol === "https:" || url.protocol === "http:") expected = url.origin;
-  } catch {
-    /* Invalid configuration fails closed, never trusts the request host. */
-  }
+  } catch {}
 
   return (
     expected !== undefined &&

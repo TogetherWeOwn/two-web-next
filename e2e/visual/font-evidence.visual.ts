@@ -13,7 +13,6 @@ const FONT_URL = `${localOrigin}/fonts/mona-sans-latin-wght.woff2`;
 const SERIF_URL = `${localOrigin}/fonts/instrument-serif-latin-400-italic.woff2`;
 async function fixturePage(page: Page) {
   await page.goto("/about");
-  // Keep the inherited CSP: fixture styles use its permitted same-origin source.
   await page.route("**/font-evidence.css", (route) =>
     route.fulfill({
       contentType: "text/css",

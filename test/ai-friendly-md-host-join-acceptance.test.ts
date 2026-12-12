@@ -1,48 +1,6 @@
 // route-inventory: GET /events.md
 // route-inventory: GET /e/:file{.+\.md}
 // route-inventory: GET /e/:key
-// U2 acceptance: markdown alternate carries host and public joining details.
-//
-// Test Author-owned, failing-first handoff. Builder builds on this branch and
-// never edits this file; follow-up test corrections return to the Test Author.
-//
-// Agent-runnable local check (fully offline: no DATABASE_URL, no network):
-//   npx vitest run test/ai-friendly-md-host-join-acceptance.test.ts
-//
-// Contract under test: per-event `.md` detail renders a Host line with the
-// non-blank public organizer name and, when present, the public join URL as a
-// link plus the join instructions as text; `/events.md` renders the compact
-// Host line per event with no joining block. Labels are stable (`- Host:`,
-// `- Join:`) so an agent can parse them. Visibility matches HTML detail
-// exactly: the same public name/URL/instructions, no Discord ID, no member
-// link, no session read, no cookie set, viewer-independent bytes. ETag/304,
-// cache TTLs, robots, and the 403/404/410/503 Markdown envelopes are unchanged.
-//
-// Threat model (verified against src/ai-friendly/md.ts + routes.ts at handoff):
-// toMdEvent drops organizer/join columns and mdEvent/mdEventBlock never read
-// them, so every Host/Join presence assertion below fails on the unpatched
-// head for the right reason (missing lines). Absence, envelope, TTL, robots,
-// no-cookie, and nothing-more guards pass both before and after.
-//
-// Explicit non-claim: neutralizing markup says nothing about natural-language
-// prompt injection. An instruction-shaped organizer sentence stays a sentence;
-// these tests only pin that it appears as inert text under a stable label.
-//
-// GREEN path for the builder (one coherent PR, no new route or media type):
-//  1. Extend MdEvent with organizer_name/join_url/join_instructions (nullable
-//     text, matching the PublicEvent column names so toMdEvent's spread carries
-//     them); extend toMdEvent's parameter the same way.
-//  2. mdEventBlock: after the Where line, emit `- Host: <inline>` when the
-//     trimmed organizer is non-blank (inline-escaped, newlines collapsed like
-//     game/location). Never emit a Join line in list rows.
-//  3. mdEvent: after the Where line, emit the same Host line; then, when the
-//     trimmed join URL or instructions are non-blank, emit `- Join: ` with the
-//     URL as a `[url](url)` link when present and the instructions as escaped
-//     text after it (same line or following lines, but after the label and
-//     before the next `- ` label, `## ` heading, or footer links).
-//  4. Escape organizer/instructions with the existing mdText/mdInlineText
-//     helpers so hostile input stays inert; keep ETag/TTL/robots/envelopes
-//     untouched and update the concise machine-docs guidance in the same PR.
 import { createHash } from "node:crypto";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -171,13 +129,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-// ---------------------------------------------------------------------------
-// CommonMark-subset inline scanner (copied from the C1 inert suite so this file
-// stays self-contained). Detects author-controlled HTML, autolink, link, and
-// image nodes. Used only on docs with no expected Join link: organizer-only
-// and instructions-only fixtures, where any such node is author-made.
-// ---------------------------------------------------------------------------
 
 type InertKind = "html" | "autolink" | "link" | "image";
 interface InertNode {
@@ -693,10 +644,6 @@ describe("HTML-detail visibility diff", () => {
     expect(authorControlledNodes(md)).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Hostile organizer/join text stays inert markup
-// ---------------------------------------------------------------------------
 
 describe("Hostile organizer and join text stays inert", () => {
   const EVIL = "evil.example.test";

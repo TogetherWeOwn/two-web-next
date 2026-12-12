@@ -1,23 +1,3 @@
-// Kit home guest-cache acceptance: the Kit homepage load serves its merged
-// upcoming events plus visible featured rows through the shared isolate-local
-// guest cache, the same module the Hono homepage handler uses — same TTL,
-// same in-flight-retire guard, same never-store rules for outages, empty
-// bases and Discord-degraded reads, and the same validated cf-ray correlation.
-//
-// Hermetic and test-only: the real route load is bundled with esbuild (the
-// same harness as the Kit admin load suites) together with the real shared
-// cache module, so the retire this file drives is the same export the
-// committed featured/event mutations call. Only the Worker env binding is
-// stubbed; the database and Discord seams are the production ADMIN_DB and
-// DISCORD_EVENTS injection points backed by counting pg-proxy fakes.
-//
-// Failing-first: the memory-hit, stale-without-retire, in-flight, TTL and
-// sourcing pins run red against the current direct-read load; the
-// correlation, DTO and retire-caller pins are guards that must stay green
-// through the move. Acceptance-owned fixtures: the paired build works on this
-// branch and never edits this file — corrections come back to the test author
-// through the tracker, and the paired build updates the Kit home reader pins
-// that still name the direct readers.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -266,8 +246,6 @@ function fixture(
   let eventQueries = 0;
   let featuredQueries = 0;
   let discordCalls = 0;
-  // In-flight gate for the canonical events select only: the auxiliary reads
-  // (past zones, persisted Discord ids, RSVP aggregates) stay ungated.
   let holdEvents = false;
   let eventsEntered = false;
   let latched: unknown[][] | null = null;
@@ -546,8 +524,6 @@ describe("Kit home guest cache: never-store rules", () => {
     expect(degraded.eventsUnavailable).toBe(false);
     expect(degraded.upcomingEvents.map((row) => row.title)).toEqual(["Game night 1"]);
 
-    // Discord recovers with a transient row: visible with no retire, because
-    // the degraded list never seeded the cache.
     f.setDiscordFailed(false);
     f.setDiscordRows([discordTransient("d-1", 5)]);
     const recovered = await load(loadArgs().args);
@@ -571,8 +547,6 @@ describe("Kit home guest cache: correlation and DTOs", () => {
     f.setDown(true);
 
     await load(loadArgs({ cfRay: CF_RAY }).args);
-    // A full outage warns once per leg, exactly like Hono: the featured leg
-    // settles first, then the events leg.
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[0]?.[0]).toBe("Home featured unavailable; serving the fallback.");
     expect(warn.mock.calls[1]?.[0]).toBe("Home events unavailable; serving the fallback.");
@@ -709,12 +683,8 @@ describe("Kit home guest cache: shared sourcing, no duplicate retire path", () =
     expect(server).toContain("cachedFeatured");
     expect(server).toContain("cachedHomeUpcoming(");
     expect(server).toContain("cachedFeatured(");
-    // The direct per-request reads are gone: every Kit home hit would
-    // otherwise pay full DB plus Discord reads again.
     expect(server).not.toContain("loadHomeUpcomingMerged(");
     expect(server).not.toContain("listVisibleFeatured(");
-    // Hono-equivalent inputs survive the move: env-backed factories, the
-    // Discord source and the validated cf-ray correlation.
     expect(server).toContain("dbFor");
     expect(server).toContain("discordEventsSource");
     expect(server).toContain('request.headers.get("cf-ray")');

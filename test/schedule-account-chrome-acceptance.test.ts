@@ -1,15 +1,3 @@
-// Schedule account chrome acceptance: who the /events header names per viewer.
-//
-// The schedule shell renders three header states: guests see the sign-in call
-// to action, signed-in non-members see their username with a sign-out control,
-// and members keep the Open Discord shortcut. The past archive keeps its
-// session-free guest header for every viewer, and the native Kit list renders
-// the same header bytes as Hono for the same viewer.
-//
-// Mounted app through the real routes on a pg-proxy fake: no database, no
-// browser, no live Discord reads. Sessions are real memory-store rows behind
-// signed cookies; the Kit renders go through the real session bridge, list
-// load and HTML renderer. No token/secret echo.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";

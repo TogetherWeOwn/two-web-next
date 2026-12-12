@@ -6,10 +6,6 @@
 // percent-encode and let through as a valid http(s) link. Postgres text
 // cannot represent NUL, so a NUL that passes validation only fails later
 // as a persistence error instead of the form's field-level 422.
-//
-// Contract mirrors the oracle: only the field-error key is pinned; the
-// exact message wording is the implementer's choice (asserted non-empty,
-// never matched literally).
 import { describe, expect, it } from "vitest";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
 

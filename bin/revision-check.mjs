@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Live revision marker for a deployed Worker, read from `GET /up` (the
-// `revision` object: Worker Version ID plus the commit the deploy tagged it
-// with). Two uses in the staging deploy workflow:
-//
-//   node bin/revision-check.mjs <origin> [--json]            record what is live now
-//   node bin/revision-check.mjs <origin> <sha> [--json]      prove <sha> is live now
-//   node bin/revision-check.mjs --help                       print usage, no probe
-//
 // Record mode never fails: before the first deploy of a revision-aware build
 // the live Worker reports no `revision`, and that is a fact to log, not an
 // error. Verify mode fails closed. It retries because a new Version takes a

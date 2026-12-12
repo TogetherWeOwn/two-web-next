@@ -1,13 +1,5 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance: every join recovery render shows the Support reference a
-// member can quote to support, carrying the same validated request ID as
-// the response's x-request-id header (admitted Ray ID, or a generated
-// ULID; client-supplied IDs are ignored). This is the contract the 500
-// and 503 pages already meet; the join recovery page must meet it too.
-//
-// Hermetic: mounted app with in-memory stores and a stubbed Discord
-// fetch only. No database, no network, no live Discord contact.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

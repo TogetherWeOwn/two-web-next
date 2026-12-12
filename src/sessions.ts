@@ -1,17 +1,3 @@
-// DB-backed sessions over Postgres via Hyperdrive in production.
-// Local/dev: DATABASE_URL (agent-testdb). Production: a Hyperdrive binding
-// plumbed through the same Sql contract (W1/S1 own the binding shape).
-//
-// Table contract (kept in raw SQL until W3's Drizzle scaffold merges, then
-// re-expressed as a Drizzle table on the same `web_sessions` name):
-//   web_sessions(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
-//     username TEXT NOT NULL, avatar TEXT, member BOOLEAN NOT NULL,
-//     moderator BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL,
-//     expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ,
-//     status_hash TEXT, roles_checked_at TIMESTAMPTZ)
-// The cookie carries a random token (`two_` + 32 bytes, base64url); the DB
-// stores only its SHA-256 hex. Nothing session-shaped lives in KV.
-
 import {
   createMemoryOAuthJourneyStore,
   createPostgresOAuthJourneyStore,
@@ -122,12 +108,6 @@ export type Sql = (<T = Record<string, unknown>[]>(
   ...values: unknown[]
 ) => Promise<T>) & { unsafe: (query: string) => Promise<unknown> };
 
-// Fixture/backfill helper only (TOG-19721): the canonical DDL for these
-// shapes lives in drizzle/1022_web-sessions-oauth-journeys.sql and
-// drizzle/1030_session-predecessor-grace.sql and is applied by the migrate
-// workflow. The request path must NOT call migrate(): the runtime role holds
-// read/write only, no schema CREATE. Tests use this to build disposable
-// schemas; its statements stay identical to the migrations.
 const MIGRATION = [
   `create table if not exists web_sessions (
     token_hash text primary key,
@@ -141,9 +121,6 @@ const MIGRATION = [
     revoked_at timestamptz
   )`,
   `alter table web_sessions add column if not exists status_hash text`,
-  // Mid-session role recheck stamp (drizzle/1033): nullable, null = the bits
-  // still date from lineage start (created_at), so existing rows recheck on
-  // their next privileged request once past the cadence.
   `alter table web_sessions add column if not exists roles_checked_at timestamptz`,
   `update web_sessions set status_hash = token_hash where status_hash is null`,
   `create index if not exists web_sessions_status_hash_idx on web_sessions (status_hash)`,
@@ -183,9 +160,6 @@ function toRow(r: Record<string, unknown>): DbSessionRow {
   };
 }
 
-/** What the statement behind one Postgres get() also observed about its token:
- * the answers statusHash() and roleRecheckDue() would give, read on the same
- * row in the same statement, so callers skip those round trips. */
 export type SessionReadFacts = { statusHash: string | null; roleRecheckDue: boolean };
 
 const readFacts = new WeakMap<DbSessionRow, SessionReadFacts & { tokenHash: string }>();
@@ -203,10 +177,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     async replace(oldTokenHash, replacement) {
       if (oldTokenHash === replacement.tokenHash)
         throw new Error("Session replacement must use a fresh token");
-      // Both writes are one statement. An insert failure rolls back revocation;
-      // unlike rotation, an unknown prior cookie does not veto fresh login.
-      // Fresh login mints a new lineage: drop any grace the prior token carried
-      // as predecessor or successor so a shared-terminal prior cannot linger.
       await sql`with revoked as (
           update web_sessions set revoked_at = now()
           where token_hash = ${oldTokenHash} and revoked_at is null returning 1
@@ -319,10 +289,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         : null;
     },
     async roleRecheckDue(tokenHash) {
-      // Store-clock staleness: the DB clock judges its own stamps. A null
-      // stamp dates the bits from lineage start, so a pre-1033 row is due
-      // once its lineage passes the cadence. Only privileged rows are due:
-      // an unprivileged row has no access for a Discord change to revoke.
       const rows = await sql<{ due: boolean }[]>`select exists (
         select 1 from web_sessions where token_hash = ${tokenHash}
           and revoked_at is null and expires_at > clock_timestamp()
@@ -333,13 +299,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       return rows[0]?.due === true;
     },
     async applyRoleRecheck(tokenHash, bits) {
-      // One statement: the stamp and (on a definitive answer) the new bits
-      // land together, and a live predecessor grace serving this successor
-      // gets the same bits so its remaining seconds authorize identically.
-      // A row that died or rotated since the read updates nothing. The
-      // still-stale clause is the concurrency guard: if a parallel recheck
-      // already landed (fresh stamp), this older-read verdict must not
-      // overwrite it — first applier wins, and the caller re-reads.
       if (!bits) {
         const rows = await sql<Record<string, unknown>[]>`update web_sessions
           set roles_checked_at = clock_timestamp()
@@ -367,9 +326,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       return Number(rows[0]?.updated ?? 0) > 0;
     },
     async renew(tokenHash, expiresAt) {
-      // Check wall-clock liveness after the lock wait, just like rotation. Never
-      // recreate a revoked/expired row or let an older request shorten renewal.
-      // Past the absolute cap the row refuses renewal without writing.
       const rows = await sql<{ renewed: number }[]>`with locked as materialized (
           select token_hash, revoked_at, expires_at, created_at from web_sessions
           where token_hash = ${tokenHash} for update
@@ -409,26 +365,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
             and created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
         return Number(rows[0]?.n ?? 0) > 0;
       }
-      // One winner: only the deleter inserts the successor and its grace row.
-      // Grace keeps the predecessor's own member row for 10s from this commit,
-      // bounded by its original expiry; a grandparent grace (successor = old)
-      // is pruned so only the immediate predecessor stays valid. Reads never
-      // extend the deadline and never mint siblings: get() only follows the
-      // stored successor while it is live.
-      // The successor carries the source's created_at: rotation preserves the
-      // lineage clock instead of restarting it, so the lineage dies with the
-      // cap. It likewise carries roles_checked_at, but only when the caller's
-      // bits still match the source row: a fresh bearer never freshens the
-      // bits' derivation stamp, and if a recheck changed the row after the
-      // caller's read, the successor's bits must not inherit the new stamp —
-      // a null stamp dates them from lineage start, so they re-derive on the
-      // successor's next authorizing read. The successor's bits themselves
-      // are the least-privileged combination of the caller's and the deleted
-      // row's, so that same race cannot resurrect a cleared bit even while
-      // Discord is unavailable to re-derive it; the grace row carries that
-      // same combination, so the old bearer cannot outrank its successor
-      // during the 10s overlap either. Past the cap the source
-      // refuses rotation and plants nothing.
       const rows = await sql<Record<string, unknown>[]>`with locked as materialized (
           select token_hash, revoked_at, expires_at, created_at, user_id, username, avatar, member, moderator,
             coalesce(status_hash, token_hash) as status_hash
@@ -518,14 +454,6 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         select 1`;
     },
     async sweepExpired(now) {
-      // `<=`: reads require expires_at > now(), so a row expiring exactly at
-      // `now` is already invisible. Idempotent: a second pass matches nothing.
-      // General-store full drain; the scheduled pass uses the bounded adapter
-      // in `src/jobs/postgres.ts` instead, so daily holds stay capped.
-      // Grace drains when either its fixed 10s deadline or the predecessor's
-      // own expiry passes.
-      // Absolutely-aged rows go too: reads require age < cap, so a row aged
-      // exactly the cap is already invisible (`created_at <= now - cap`).
       const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
       const rows = await sql<Record<string, unknown>[]>`delete from web_sessions
         where expires_at <= ${now} or created_at <= ${ageCutoff} returning 1`;
@@ -591,16 +519,12 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
     },
     async create(s) {
       grace.delete(s.tokenHash);
-      // Postgres `on conflict` preserves created_at while resetting the status
-      // lineage; mirror it so a re-created hash keeps its lineage clock.
       const prior = rows.get(s.tokenHash);
       rows.set(s.tokenHash, {
         ...s,
         expiresAt: s.expiresAt.getTime(),
         statusHash: s.tokenHash,
         createdAt: prior?.createdAt ?? clock(),
-        // The bits a create installs were just derived by its caller (fresh
-        // login), mirroring the Postgres on-conflict restamp.
         rolesCheckedAt: clock(),
       });
     },
@@ -702,16 +626,6 @@ export function createMemorySessionStore(clock: () => number = Date.now): Sessio
         graceExpiresAt: clock() + SESSION_PREDECESSOR_GRACE_SECONDS * 1000,
       });
       rows.delete(oldHash);
-      // The successor inherits the lineage start: rotation never restarts the
-      // absolute clock, so it dies with the lineage at the cap. It also
-      // inherits the role-recheck stamp, but only when the caller's bits
-      // still match the source row: a fresh bearer never freshens the bits'
-      // derivation time, and bits a recheck changed after the caller's read
-      // date from lineage start instead, so the successor re-derives them on
-      // its next authorizing read (the PG store's null stamp). Its bits are
-      // the least-privileged combination of the caller's and the source's,
-      // mirroring the PG store, so that race cannot resurrect a cleared bit;
-      // the grace row above carries that same combination.
       rows.set(replacement.tokenHash, {
         ...replacement,
         member: replacement.member && source.member,
@@ -782,7 +696,6 @@ export async function hashToken(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Never a substitute for signature verification: always verify first, then shape-check. */
 const SESSION_TOKEN_RE = /^two_[A-Za-z0-9_-]{43}$/;
 
 export function isValidSessionToken(token: unknown): token is string {

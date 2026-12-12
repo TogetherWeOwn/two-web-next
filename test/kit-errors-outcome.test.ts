@@ -423,10 +423,6 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
   it("+error.svelte falls unknown statuses back to the 500 shell, no echo, noindex intact", async () => {
     const { isKitErrorStatus, kitErrorCopy } = await import("../src/kit-errors");
     const page = read("web/src/routes/+error.svelte");
-    // Svelte cannot be transformed here, so pin the exact fallback expression
-    // and evaluate its semantics: a pass-through (`: page.status`), a wider
-    // status set, a dropped shell, an echoed failure or a dropped noindex
-    // each fail below instead of silently rendering nothing or leaking.
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );

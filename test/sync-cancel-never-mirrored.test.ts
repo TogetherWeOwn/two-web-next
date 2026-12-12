@@ -1,9 +1,3 @@
-// Never-mirrored cancel skips the bot.
-//
-// Legacy SyncEventToDiscord never calls the bot when a cancelled event was
-// never mirrored (discord_event_id null); it stamps RSVPs locally and resolves
-// the ledger revision without a bot revision. The Next consumer routed every
-// event.cancel to bot.cancelEvent (src/jobs/sync-event.ts:136-137) with no test.
 import { describe, expect, it, vi } from "vitest";
 import { handleSyncEvent } from "../src/jobs/sync-event";
 import { BotTransportError } from "../src/jobs/types";

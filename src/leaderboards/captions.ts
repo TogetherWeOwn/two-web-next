@@ -1,7 +1,3 @@
-// Board caption copy: the single source for the scope + window line both
-// twins render. Pure (no store, no db): the Kit twin imports this module
-// directly, so the Hono and Kit captions stay byte-identical and the window
-// math lives in exactly one place.
 import type { MemberScope } from "./members";
 
 export const RELATIVE_NEIGHBORS = 5;

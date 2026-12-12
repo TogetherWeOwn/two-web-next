@@ -182,9 +182,6 @@ describe("acceptance: detail route classification and audited release", () => {
       enabled: true,
       reads: { resource: "join_attempts", action: "view", route: "admin.join-attempts.show" },
     });
-    // Enabled means the hook dispatches the request to Kit inside the
-    // member-read boundary; returning the entry to enabled: false hands it
-    // back to Hono as the rollback.
     expect(
       decideRoute(new Request(new URL("/admin/join-attempts/7", APP_URL)), ROUTE_MANIFEST),
     ).toBe(entry);

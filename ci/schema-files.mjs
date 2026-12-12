@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 
-// Canonical Drizzle declarations live directly in src/db, not nested fixtures.
 export function schemaFiles(dbDir) {
   const entries = readdirSync(dbDir, { withFileTypes: true });
   const files = entries

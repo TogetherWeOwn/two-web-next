@@ -17,8 +17,6 @@ type Flag =
   | "IGDB_GAMES_ENABLED"
   | "STEAM_LINKING_ENABLED";
 type Flags = Pick<Env, Flag>;
-// Lists resolve catalog games and live on Kit /profile, which needs Steam linking.
-// A build that forces the catalog off (1033 compat) keeps the lists off too.
 export const accountGameListsEnabled = (env: Flags) =>
   catalogBuildEnabled() &&
   env.ACCOUNT_GAME_LISTS_ENABLED === "true" &&
@@ -36,7 +34,6 @@ export function kitAccountGameListFamily(env: Flags) {
 }
 
 export type AccountGameListDeps = {
-  /** Throttled session member id, or the HTTP status or throttle response to refuse with. */
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;

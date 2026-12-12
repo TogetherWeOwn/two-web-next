@@ -192,7 +192,6 @@ async function checkWorker() {
   const deadline = Date.now() + WORKER_DEADLINE_MS;
   let child;
   let exited = Promise.resolve();
-  // The child runs in its own process group so cleanup also stops wrangler's own children.
   const stop = (signal) => {
     try {
       if (child?.pid) process.kill(-child.pid, signal);

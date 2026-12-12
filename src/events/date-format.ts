@@ -1,4 +1,3 @@
-/** Full card wall time shared by Hono and Kit; ISO on a bad zone. */
 export const fmt = (d: Date, tz: string): string => {
   try {
     return new Intl.DateTimeFormat("en-GB", {

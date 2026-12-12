@@ -1,17 +1,3 @@
-// Failed-read recovery markup contract, shared by both calendar route twins.
-//
-// The server screen carries the recovery host the fragment binder wires when a
-// search/month/view read fails: an explicit retry, a safe return/clear, and a
-// polite status naming the attempted destination. The controls are present but
-// inert until a failure the binder observes, so they never fire on first paint
-// and never take part in a fragment swap. Stable testids (the builder promotes
-// them to island contract constants):
-//   events-read-retry  explicit retry of the last failed GET intent
-//   events-read-clear  safe return that drops the failed intent
-//   events-read-status polite status for the failed destination
-//
-// Both twins render through the same screen component; these pins fail loudly
-// if either twin diverges. Direct component render only: no DB, no network.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EventsCalendarPage } from "../src/events/pages";

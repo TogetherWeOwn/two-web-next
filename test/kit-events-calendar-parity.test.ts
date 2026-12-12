@@ -1,14 +1,3 @@
-// Kit calendar/search progressive-enhancement parity.
-//
-// The native GET /events endpoint renders the Hono calendar screen through
-// renderEventsHtml with no Svelte page and no global hydration; the shipped
-// binder (assets/islands/events-calendar.js) upgrades the same markup. These
-// pins prove the Kit render preserves the contract the merged island fixes
-// rely on: one shareable URL model for list/month/search/bookmark, fragment
-// swaps that never touch auth lineage, the data hooks every fix reads, the
-// no-JS fallback (real anchors + GET form) and the CSP/keyboard surface.
-// Green on arrival: the shared screen already carries all of it; the pins
-// exist so a Kit divergence fails loudly instead of silently dropping a fix.
 import { describe, expect, it, vi } from "vitest";
 import { loadEventsPage } from "../src/kit-events";
 import { renderEventsHtml } from "../src/kit-events-html";
@@ -359,9 +348,6 @@ describe("Kit calendar fragment auth lineage", () => {
       discordForFn: () => ({ upcoming: async () => [], lastReadFailed: () => false }) as never,
     });
 
-    // The fragment still resolves viewer bits (member chrome) through the
-    // read-only session path, but a refresh that only swaps zones must never
-    // spend the one-shot banner or rotate the session: no cookie write is queued.
     expect(data).toMatchObject({ member: true, joinResult: null });
     expect(journeyForFn).not.toHaveBeenCalled();
     expect(deleteJoinCookie).not.toHaveBeenCalled();

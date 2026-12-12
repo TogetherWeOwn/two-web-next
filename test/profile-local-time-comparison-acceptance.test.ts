@@ -1,11 +1,3 @@
-// Independent, test-author-owned contract. No application implementation here.
-// LCT-1 activation/labels; LCT-2 one instant/no ticking; LCT-3 truthful civil time;
-// LCT-4 safe fallback; LCT-5 no extra authority/effects; LCT-6 editor isolation.
-// Run (no DB): A11Y_BROWSER_TESTS=true npx vitest run test/profile-local-time-comparison-acceptance.test.ts
-// Root + web locked dev dependencies and Playwright Chromium are required.
-// The combined implementation PR must add this file to the existing a11y browser
-// step and its a11y-require-executed verifier: ancestor below, minimum 72 cases.
-// The inventory gate already discovers this .test.ts. Do not merge RED alone.
 import { existsSync, readFileSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";

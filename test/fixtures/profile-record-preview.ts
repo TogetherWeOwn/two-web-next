@@ -24,8 +24,6 @@ type ProfileRecord = {
   record: readonly (EchoEntry | (typeof profileRecordEntries)[number])[];
 };
 
-// The dormant preview's self-read fixture accepts synthetic, settled events.
-// Its trail carries positive event days only. Record rows use the event title and day.
 export function profileRecordFixture(
   viewerId: string,
   subject: { id: string; leaderboardOptOut: boolean },

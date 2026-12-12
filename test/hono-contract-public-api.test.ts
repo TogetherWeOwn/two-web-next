@@ -3,10 +3,6 @@
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
 // route-inventory: GET /openapi.json
-// Mounted Hono characterization, not built-Worker or Kit parity. Existing
-// api-public-* suites own payload/filter/failure/cache-lifecycle coverage.
-// Only external read/admission edges are doubled; routing, middleware,
-// serialization, validators and the isolate cache are the real app's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFor } from "../src/admin/db";
 import { readCounts } from "../src/counts";

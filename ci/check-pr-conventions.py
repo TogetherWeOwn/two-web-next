@@ -53,7 +53,6 @@ def internal_id_findings(title, body, subjects):
     found = []
     if INTERNAL_ID.search(title):
         found.append("the PR title")
-    # Raw body: an ID inside an HTML comment is still published text.
     if INTERNAL_ID.search(body):
         found.append("the PR body")
     found.extend(f"commit subject {n}" for n, subject in enumerate(subjects, 1)
@@ -65,7 +64,6 @@ def report_internal_ids(where, level):
     """Print the finding at the configured level; return True when it must fail the check."""
     if not where:
         return False
-    # Fail closed: only the exact value "warning" downgrades the finding.
     kind = "warning" if level == "warning" else "error"
     print(f"::{kind} title=Internal ID::Found an internal card ID (TOG-1234 or PAP-1234 form) in "
           f"{', '.join(where)}. This repository is public: remove it and link a public GitHub "

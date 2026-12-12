@@ -61,7 +61,6 @@ describe("privacy policy generation drift gate", () => {
   });
 
   it("byte-matches the selected source, documented generator output, and committed bundle", () => {
-    // Compare Markdown bytes, not TypeScript formatting.
     assertNoPolicyDrift(source, regenerate(source).markdown);
     assertNoPolicyDrift(source, POLICY_MARKDOWN);
   });

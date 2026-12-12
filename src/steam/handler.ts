@@ -87,7 +87,6 @@ function startedFromProfile(request: Request, origin: string) {
   const site = headers.get("sec-fetch-site");
   if (site !== null) return site === "same-origin";
   const referrer = headers.get("referer");
-  // Credential-URL pages (the signed notice) send only the origin as Referer.
   return (
     referrer === `${origin}/profile` ||
     referrer === `${origin}/` ||
@@ -124,8 +123,6 @@ export async function handleSteamRequest(
   if (request.method !== (action === "login" || action === "callback" ? "GET" : "POST"))
     return reply(405);
   if (action === "login" && !startedFromProfile(request, origin)) return reply(403);
-  // Require an exact Origin for Steam form mutations. The kit-wide gate also
-  // rejects cross-origin requests before session resolution.
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
   if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;

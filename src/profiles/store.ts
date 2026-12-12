@@ -120,8 +120,6 @@ export function createMemoryProfileStore(
       return member;
     },
     async save(id, attrs) {
-      // Mirror the Postgres upsert: a missing row is created, and an absent
-      // switch preserves the stored choice.
       const m = rows.get(id);
       rows.set(id, {
         id,

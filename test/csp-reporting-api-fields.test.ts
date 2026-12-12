@@ -245,8 +245,6 @@ describe("Reporting API CSP fields", () => {
     const warn = captureLogs();
     const raw = JSON.stringify([{ ...report(), type: "deprecation" }, report()]);
     await post(raw);
-    // The non-CSP first report is malformed accounting, not a violation row
-    // for the later valid report.
     expect(warn.mock.calls).toEqual([["csp.report.malformed", { bytes: raw.length }]]);
   });
 

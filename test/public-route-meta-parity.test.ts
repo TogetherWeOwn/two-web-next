@@ -67,9 +67,6 @@ function eventRow(): EventRow {
   };
 }
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
-// One published upcoming event: neighbors/related stay empty, the going-count
-// aggregate answers from the same row.
 function publicHarness() {
   const row = eventRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];

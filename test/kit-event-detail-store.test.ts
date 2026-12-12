@@ -1,7 +1,3 @@
-// SvelteKit migration card 25/43: production wiring for the Kit event-detail
-// read model. The hermetic suite pins the resolver through a fake store; this
-// suite pins the real store delegates so the src/events/** function gate stays
-// green (the wiring is nine functions that would otherwise read as uncovered).
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/admin/db", () => ({ dbFor: vi.fn() }));

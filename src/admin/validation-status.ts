@@ -1,8 +1,3 @@
-// Event status transition guard (W11). Pure move out of `./validation`,
-// ports EventService::transitionTo and EventStatus::isMirrored.
-// `./validation` re-exports every name below, so all existing importers keep
-// working untouched.
-
 import { ValidationError } from "./validation-shared";
 
 export type EventStatus = "draft" | "published" | "cancelled" | "past";
@@ -23,7 +18,6 @@ export function nextStatus(from: EventStatus, to: "published" | "cancelled"): Ev
   return to;
 }
 
-/** Whether a row in this status is mirrored to Discord (ports EventStatus::isMirroredInDiscord). */
 export function isMirrored(status: EventStatus): boolean {
   return status === "published" || status === "cancelled";
 }

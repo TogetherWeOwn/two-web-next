@@ -8,7 +8,6 @@ import {
   createTailWorker,
   parseAlert,
 } from "../tail/worker";
-// @ts-expect-error JSONC comment/trailing-comma stripper has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { ALERT_WINDOW_MS, AlertRateLimit, alertRequestError } from "../src/alerts";
 
@@ -492,10 +491,6 @@ describe("Tail scheduled uptime prober", () => {
     throw?: unknown;
   };
 
-  // Healthy synthetic answers per path, mirroring the verified staging
-  // responses. There is deliberately no /auth/discord answer: the prober
-  // must never request that state-minting hop (the healthy-run test below
-  // pins the exact probed path list).
   const healthySynthetic = (path: string): Probe => {
     if (path === "/login") return { status: 302, location: "/auth/discord" };
     return { status: 200, contentType: "text/html; charset=UTF-8" };
@@ -745,11 +740,6 @@ describe("Tail scheduled uptime prober", () => {
       "/join",
       "/login",
     ]);
-    // Every probe is an anonymous GET that never follows a redirect into a
-    // login flow, and the sign-in check stops at /login: /auth/discord
-    // mints OAuth state (throttle hit + journey row), so probing it would
-    // not stay passive in production. The conversion check likewise stops
-    // at the /join page and never requests /join/discord.
     for (const [, init] of probeGets(send)) {
       expect(init?.method).toBe("GET");
       expect(init?.redirect).toBe("manual");

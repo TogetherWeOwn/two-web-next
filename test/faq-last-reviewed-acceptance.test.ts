@@ -1,13 +1,4 @@
 // route-inventory: GET /faq
-// Acceptance: FAQ shows when answers were last reviewed, on both twins.
-// The Hono leaf (src/screens/faq.tsx) and the Kit page
-// (web/src/routes/faq/) render a validated "Last reviewed <date>" stamp
-// from config, mirroring the /rules invalid-hides behavior
-// (src/rules-last-updated.ts): a valid YYYY-MM-DD renders the stamp with
-// machine-readable time, while a missing/empty value hides it silently
-// and a malformed/impossible date warns and hides it — never a wrong date.
-// The question list, order, anchors, strap, lead and join CTA stay unchanged,
-// and the page stays a DB-free, session-free, no-JS static leaf.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,7 +6,6 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { FAQS, faqPageData } from "../src/faq-content";
 import { FAQS as screenFaqs } from "../src/screens/faq";
@@ -131,8 +121,6 @@ async function honoFaq(raw: string | undefined) {
   return { res, html: await res.text() };
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (

@@ -1,8 +1,3 @@
-// Independent acceptance: device timezone is an explicit draft edit, never a
-// location lookup or a save. Removing guidance, auto-applying detection, losing
-// a reset baseline, or letting an old save own a newer choice must fail here.
-// Run: PROFILE_DEVICE_TIMEZONE_BROWSER_TESTS=true npx vitest run test/profile-device-timezone.test.ts
-// Chromium and the locked root/web development dependencies are required.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -173,9 +168,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
       { method: request.method(), headers, body: request.postData() ?? undefined },
       env,
     );
-    // Fulfilled synthetic origins have no DNS. Follow only this native-save
-    // redirect through the real router, not the network; the loopback controls
-    // separately cover the browser's redirect mechanics.
     if (response.status === 302 || response.status === 303) {
       const target = new URL(response.headers.get("location")!, ORIGIN);
       expect(target.origin).toBe(ORIGIN);
@@ -185,8 +177,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
     }
     let body = await response.text();
     if (editor === "Kit" && request.method() === "GET" && url.pathname === "/profile") {
-      // Compile the real server component; do not create a second mutation flow.
-      // Native POSTs and JSON PATCHes still dispatch to the real Hono routes.
       body = renderKit({
         member: await data.store.find(ID),
         stats: null,
@@ -269,9 +259,6 @@ async function guidance(page: Page) {
   const field = timezoneField(page);
   expect(await field.isEditable()).toBe(true);
   expect(await page.getByRole("textbox", { name: /timezone/i }).count()).toBe(1);
-  // No-error association: the field's aria-describedby must resolve exactly
-  // once to the visible IANA help text. A mistyped help id in either
-  // renderer fails here instead of silently dropping screen-reader guidance.
   const describedBy =
     (await field.getAttribute("aria-describedby"))?.split(/\s+/).filter(Boolean) ?? [];
   expect(describedBy.filter((token) => token === "profile-timezone-help")).toHaveLength(1);

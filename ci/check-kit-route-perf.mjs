@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Cold-cache route closure, not entry-file size and not a network waterfall.
-// Include bootstrap, page/layout/error nodes, static AND dynamic dependencies,
-// and CSS, deduplicated by emitted path. Only the generated app router's node
-// dispatch edges are restricted to the current route; navigation to other
-// routes is covered by their own budgets and the existing aggregate gate.
-// Legacy public/ islands, fonts, inline scripts/styles and endpoint responses
-// remain outside this immutable-JS/CSS metric and under existing served gates.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, readdirSync, readFileSync } from "node:fs";
@@ -339,7 +332,6 @@ function jobSummary(result) {
   const title = "## Kit route performance (report only)\n\n";
   if (result.exitCode === 2) return `${title}Measurement failed; see the step's JSON output.\n`;
 
-  // Route IDs come from source paths. Keep Markdown and HTML syntax inert.
   const label = (id) =>
     `\`${JSON.stringify(id).slice(1, -1).replaceAll("`", "\\u0060").replaceAll("|", "\\u007c")}\``;
   const row = (id, { js, css }) =>

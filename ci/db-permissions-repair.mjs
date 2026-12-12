@@ -67,8 +67,6 @@ function parsePlan(raw, digest) {
   return plan;
 }
 
-// Reviewed scope: the database already grants CREATE to the migrator. Only
-// drizzle schema USAGE/CREATE, listed owners and public defaults change.
 function statements(plan, forward) {
   const schema = ["USAGE", "CREATE"];
   const changes = inventory.flatMap(([name, kind, parent], index) =>

@@ -1,12 +1,4 @@
-// Auth callback refuses oversized OAuth params before throttle.
 // route-inventory: GET /auth/discord/callback
-//
-// Oversized code/state on GET /auth/discord/callback is refused before
-// `throttleGuard` spend (zero login-callback budget consumed) with the same
-// 302 `/?n=signin_failed` and state/next/intended cookies intact. The branch
-// emits its own warn class (never InvalidState, never the values);
-// replay/invalid-state lines stay unchanged (silent). Hermetic: memory session
-// store, in-memory throttle double, stubbed fetch — no live Discord.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -43,8 +35,6 @@ const cookiesFrom = (res: Response) =>
 const sessionCookie = (res: Response) =>
   res.headers.getSetCookie().find((c) => c.startsWith("__Host-two_session="));
 
-// In-memory stand-in for the shared Postgres fixed-window counter. Records
-// every debited bucket so tests assert exactly which bucket a request spent.
 function fakeThrottleStore() {
   const hits: { bucket: string; at: number }[] = [];
   const sql = (async (strings: TemplateStringsArray, ...v: unknown[]) => {

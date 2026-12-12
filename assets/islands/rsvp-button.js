@@ -1,38 +1,3 @@
-// RsvpButton island binder (board-9839, W10 slice 2).
-//
-// Progressive enhancement over the SSR mount in `src/events/pages.tsx`
-// (EventPage): one PUT per join/claim click, one DELETE per withdraw/leave
-// click. All controls stay disabled until the write and body settle: aborting
-// a fetch cannot cancel a server transaction, so conflicting writes never overlap.
-// Optimistic saving in flight (`aria-busy` on the mount, clicked control
-// disabled with the saving/removing copy); on success the nodes are patched
-// in place and focus moves to the new state (board-6956) unless the member
-// has moved focus or pressed outside the widget since the write started, then a
-// `going-count-updated` CustomEvent `{eventKey, viewerState}` is broadcast
-// for the going-count badge — the button re-reads nothing itself.
-// Throttle (429) shows the CM-frozen wait copy (board-7976) in `role="status"`
-// with the button left enabled; refused writes show the failure alert with
-// retry enabled and focus restored to that control (disabling it in flight
-// drops focus to BODY). Response-less transport requires SSR
-// recovery with mutations disabled; 401/419/302-to-login shows
-// the session-expired notice with the recovery link (or SSR guest login link).
-// Both carry a page return path, never the update endpoint (board-8135, board-9254)
-// or the native confirm (board-9354). Closed/paused SSR states carry no controls; a 403 from a stale
-// page reloads into the fresh SSR (board-7419 clock-ended hole stays shut).
-// Sync notes mirror the contract copy: a fresh write answers
-// `synced_to_discord_at: null`, so success shows "Saved. Syncing to
-// Discord." beside the enabled control; a stamped row renders "Synced to
-// Discord." on the next SSR pass. The click island carries no trap: a bare
-// click never sends a honeypot field (board-8715).
-// Honest DELETE: a withdraw that deletes no caller row answers 404
-// {error: not_found}. The member's wanted end state is already "no row",
-// so a 404 on withdraw converges like a 204 — paint withdrawn and broadcast
-// none — covering a second DELETE, a cross-tab double-withdraw, and a retry
-// after a lost 204. Any other 404 (a PUT for an unknown key) keeps the
-// failure alert.
-//
-// Budget: one request per click; no polling; no GETs.
-
 (function () {
   var MOUNT = '[data-island="rsvp-button"]';
   var EVENT = "going-count-updated";
@@ -123,10 +88,6 @@
   if (!root) return;
   var eventKey = root.getAttribute("data-event-key");
   if (!eventKey) return;
-  // DOM text is never assigned to href unvalidated. The SSR contract only
-  // ever emits "/join/discord" or "/join/discord?next=<pct-encoded return>",
-  // so accept exactly that shape, normalize the return path through
-  // decode/encode, and fall back to the location-derived link otherwise.
   function safeLoginUrl(raw, fallback) {
     if (typeof raw !== "string") return fallback;
     var marker = "?next=";
@@ -156,13 +117,6 @@
     "/join/discord?next=" +
       encodeURIComponent(typeof location !== "undefined" ? location.pathname : "/"),
   );
-  // Unknown-outcome recovery keeps the member on the attendee page they
-  // were already on (?attendees=N), never dropping to page 1. The live
-  // page URL is preferred when its path is this event; otherwise the SSR
-  // sign-in `next` path is used only if it is the same event. Mount data
-  // is untrusted: the href is always rebuilt from eventKey, and only a
-  // positive-integer attendees value (>1) is carried over. Anything else
-  // falls back to the bare event.
   function isSameEventPath(pathname) {
     if (typeof pathname !== "string") return false;
     try {
@@ -229,8 +183,6 @@
   }
   document.addEventListener("focusin", releaseFocusOnOutsideInteraction, true);
   document.addEventListener("pointerdown", releaseFocusOnOutsideInteraction, true);
-  // Feedback deadline only: it cannot cancel or determine the server write.
-  // Unknown outcomes stay locked until the member refreshes the SSR page.
   var FEEDBACK_DEADLINE_MS = 8000;
 
   function clearOutcome() {
@@ -270,10 +222,6 @@
       el.appendChild(a);
     }
     controls.appendChild(el);
-    // Focus is opt-in (board-6956): failure/throttle notices never take
-    // focus themselves — the alert announces, and the caller restores focus
-    // to the re-enabled control. Only the session-expired notice moves
-    // focus to the login path.
     if (shouldFocus === true && el.focus) el.focus();
     return el;
   }
@@ -341,9 +289,6 @@
     }
     var el = document.createElement("p");
     if (syncFailed) {
-      // board-6990 syncing-vs-failed: the write held the spot but the Discord
-      // mirror failed. No server signal yet (writeRsvp always persists null),
-      // so this branch is future-proofing for a sync_failed flag.
       el.setAttribute("data-testid", TESTID.syncFailed);
       el.setAttribute("role", "status");
       el.textContent = COPY.syncFailed;
@@ -359,9 +304,6 @@
   }
 
   function removeSoft() {
-    // A settled write supersedes the stored soft answer: the neutral line
-    // goes with the source controls so a stale answer can never survive
-    // beside the new state.
     [TESTID.maybe, TESTID.notGoing].forEach(function (t) {
       var n = root.querySelector('[data-testid="' + t + '"]');
       if (n && n.parentNode) n.parentNode.removeChild(n);
@@ -382,9 +324,6 @@
     var full = root.querySelector('[data-testid="' + TESTID.full + '"]');
     if (full && full.parentNode) full.parentNode.removeChild(full);
     else if (full && full.remove) full.remove();
-    // Remove every source node (join CTA(s) and/or position line) so a stale
-    // duplicate can never survive beside the confirmation; the first anchors
-    // the replacement.
     var sources = [];
     [TESTID.going, TESTID.waitlistJoin, TESTID.waitlistPosition].forEach(function (t) {
       var nodes;
@@ -681,10 +620,6 @@
   function onAction(action, button, ev) {
     if (ev && ev.preventDefault) ev.preventDefault();
     if (inflight || root.getAttribute("data-outcome-unknown") === "true") return;
-    // SSR only renders going/waitlisted/withdraw controls; any other
-    // data-action (e.g. maybe/not_going) never fires — the server stays
-    // authoritative and the member sees the failure alert, never a 422
-    // masquerading as confirmation.
     if (action !== "going" && action !== "waitlisted" && action !== "withdraw") {
       clearOutcome();
       setBusy(false, button);
@@ -727,8 +662,6 @@
               broadcast(viewerState("withdraw"));
               return;
             }
-            // A committed write with no readable answer is not a failed write
-            // or a confirmed seat. Recover through SSR, never guess or resend.
             if ((res.status !== 200 && res.status !== 201) || typeof res.json !== "function") {
               return unknownOutcome(button);
             }
@@ -770,9 +703,6 @@
             }
           }
           if (isWithdraw && res.status === 404) {
-            // Converged withdraw: the row is already gone (second DELETE,
-            // cross-tab double-withdraw, retry after a lost 204). Paint the
-            // withdrawn end state like a 204, never the failure alert.
             setBusy(false, button);
             paintWithdrawn();
             broadcast(viewerState("withdraw"));
@@ -936,7 +866,6 @@
         },
         function () {
           if (controller && inflight !== controller) return;
-          // No response cannot prove refusal or cancel a delivered transaction.
           unknownOutcome(button);
         },
       )

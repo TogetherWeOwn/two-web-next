@@ -1,6 +1,3 @@
-// Shared by featured-image validation and CSP: exact HTTPS hosts, never
-// wildcards or user-supplied CSP source expressions. Discord avatars retain
-// their existing CDN permission even when no featured hosts are configured.
 const DISCORD_IMAGE_HOST = "cdn.discordapp.com";
 const PRIVATE_SUFFIXES = [
   "localhost",

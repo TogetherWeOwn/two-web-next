@@ -1,12 +1,5 @@
 import { test, expect } from "./fixtures";
 
-// Browser pin for the legacy EventClipboardFallbackTest denial path: with the
-// Clipboard API denied, the shipped copy-link binder falls back to the
-// selectable-text copy carrying the canonical /e/{key} URL, reports the copy,
-// and leaks nothing to console. Unit parity lives in
-// test/event-copy-link-fallback.test.ts; this spec proves the same binder
-// through the browser against wrangler dev + CI Postgres only. It never
-// touches staging or production: one local event page, no QA token.
 const EVENT_KEY = "01J00000000000000000000001";
 const COPIED_TEXT = "Event link copied.";
 

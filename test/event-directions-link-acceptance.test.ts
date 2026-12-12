@@ -1,27 +1,4 @@
 // route-inventory: GET /e/:key
-// Failing-first acceptance: a "Get directions" link for in-person venues.
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic fixtures only: a disposable pg-proxy fixture for the
-// served Hono page, the framework-free Kit resolver plus the real
-// EventDetail.svelte SSR bundle for the Kit twin. No DATABASE_URL, no network.
-//
-// Venue renders today as plain text (`event-venue` testid, Where block) with
-// no maps link on either renderer. RED tests fail on that head and pass only
-// with the builder change; CONTROL tests pass before and after, proving the
-// fixtures are live and the preserved contract holds.
-//
-// Binding Test-Author decisions (the roadmap is silent on these):
-// - Shared testid `event-directions`, exact link copy "Get directions".
-// - Maps shape is the documented Google Maps Universal URL:
-//   `https://www.google.com/maps/search/?api=1&query=<venue>` with exactly
-//   those two params; no tracking params beyond the query.
-// - The link lives inside the Where block next to the venue text, as a plain
-//   server-rendered anchor (no-JS works by construction). If it opens a new
-//   tab, `rel` must contain `noopener`.
-// - Exactly one directions link per page: related/neighbor cards keep plain-text locations.
-// - Intentionally unpinned: past/draft/cancelled status behavior,
-//   whitespace-only venues, and target/rel beyond the noopener implication.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -95,10 +72,6 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-// Served Hono answers through a disposable pg-proxy fixture, as a guest: the
-// directions link is viewer-independent, so no session or attendee reads run.
-// Neighbors/related are decorative and fail open; the lone-event empty shapes
-// keep this suite focused on the Where block.
 async function honoHtml(row: EventRow): Promise<{ status: number; html: string }> {
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
   const db = drizzle(async (sql, params) => {
@@ -158,8 +131,6 @@ async function kitModel(row: EventRow): Promise<KitEventDetailModel> {
   return outcome.model;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -168,10 +139,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as the event-detail
-// parity bundle: #lib/* resolves through the web alias). Built once per file:
-// every test renders a model through the same bundle.
 let detailBundle: Promise<{ renderDetail: (model: Record<string, unknown>) => string }> | null =
   null;
 

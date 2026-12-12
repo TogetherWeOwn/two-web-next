@@ -3,29 +3,6 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
-// Acceptance suite for the join preview widget focus/error state.
-//
-// Contract under test (from the card spec, written blind to the fix):
-//  1. Nothing is created or contacted before the visitor clicks.
-//  2. After a click the frame is built with the unchanged sandbox/referrer
-//     attributes, but focus moves into it ONLY after the frame signals
-//     `load` — never immediately.
-//  3. If the frame signals `error` (blocked frame fixture), focus never
-//     moves into the dead frame and a visible message appears in the
-//     preview slot pointing at the invite fallback (text mentioning the
-//     invite, or a link to the invite URL).
-//  4. If the frame never signals load within a bounded timeout
-//     (load-timeout fixture: a scheduled timer between 0.5s and 30s),
-//     the same guided-fallback outcome as (3) happens.
-//  5. A load that arrives after the failure outcome must not steal focus,
-//     and an error after a successful load must not replace the loaded
-//     preview with guidance.
-//
-// The harness is deliberately shape-tolerant: listeners may be registered
-// via addEventListener or onload/onerror, timers via the global or window,
-// and guidance may be any element/text/link inserted into the preview slot.
-// It pins outcomes, not the Builder's DOM structure.
-
 const binder = readFileSync(
   new NodeURL("../public/islands/join-widget.js", import.meta.url),
   "utf8",

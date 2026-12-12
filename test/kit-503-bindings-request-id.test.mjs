@@ -1,19 +1,3 @@
-// Kit public-read 503 bindings thread the dispatch's served request id.
-//
-// The /events, /events/past and /e/:key bindings must pass locals.requestId
-// (the id the dispatch validated or minted before resolve) into their load
-// helpers, never the raw cf-ray header: with no valid cf-ray the dispatch
-// mints a ULID for the 503 page Support reference and x-request-id, and an
-// alert naming only the header would log a null request_id the operator
-// holding the page value cannot join. The 503-alerts acceptance suite pins
-// that the helpers forward a passed id to error.alert; this file pins that
-// the production bindings supply the served one.
-//
-// Same bundling pattern as test/kit-events-endpoint.test.mjs: bundle each
-// real route with esbuild (the root Vitest config does not run SvelteKit's
-// sync hook), keep the load helper real, stub only the framework, env, db,
-// alert, session, render and const imports. Hermetic: no live database (the
-// db seam throws), no network.
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";

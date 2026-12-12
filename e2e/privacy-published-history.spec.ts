@@ -1,15 +1,3 @@
-// Existing browser-smoke discovers e2e/*.spec.ts. Hermetic SSR fixtures only.
-// Local: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e privacy-published-history.spec.ts --workers=1
-// PRIVACY_HISTORY_SCREENSHOT_DIR saves the real before/after route states; open every image.
-// Design contract: members/moderators inspect previous text without mistaking it
-// for today's policy. Keep Open Lobby/Logo 1 chrome, semantic tokens, typography,
-// current legal body and join/back navigation. Add a native h2/list after the
-// current body with Version N links naming GitHub and historical-not-current
-// status. Current version stays explicit. At 1280x800 / 390x844 links wrap inside
-// the content column; native Tab/Enter works without JavaScript. No archive
-// endpoint, old body bundles, client code, new tokens or quality-budget changes.
-// References/assumptions: existing privacy twins and content-leaf navigation;
-// no new visual direction. States: normal current page + keyboard-focused history.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";

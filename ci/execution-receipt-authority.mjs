@@ -1,12 +1,3 @@
-// Single receipt-admission authority behind the TAP and Vitest browser-proof
-// verifiers. Both adapters parse their own report format, then admit through
-// this module so named-suite, distinct-identity, all-passed, minimum,
-// error-code and output policy cannot diverge between formats.
-//
-// Every refusal message is static text plus operator argv (suite/min) and
-// counts. Report bytes, report paths, stacks and raw diagnostics never reach
-// stdout, stderr or the CI summary, so a hostile report cannot leak through a
-// receipt.
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
@@ -93,9 +84,6 @@ function countBy(cases, status) {
   return cases.filter((entry) => entry.status === status).length;
 }
 
-// Shared admission: distinct identities, every matched case passed, at least
-// the minimum ran. Cases carry adapter-built {id, status} pairs with canonical
-// statuses; ids must already be distinct-safe (hashes), never raw names.
 export function admitCases(suite, min, cases) {
   const ids = cases.map((entry) => entry.id);
   if (new Set(ids).size !== ids.length)

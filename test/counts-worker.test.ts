@@ -2,9 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
-// Actual reader in workerd; only postgres is replaced. Driver delays and read
-// deadlines are owned by Worker invocations, not Node timers or another request.
-// No database, Hyperdrive binding, deployment secrets or outbound network.
 describe("counts cache invocation lifetime in workerd", () => {
   let mf: Miniflare;
 
@@ -136,7 +133,7 @@ describe("counts cache invocation lifetime in workerd", () => {
             expect(await response.json()).toMatchObject({ counts: expected });
           }),
         );
-        await pause(150); // Node only schedules arrivals; reads/deadlines run in workerd.
+        await pause(150);
       }
       await Promise.all(replies);
       const settled = await stats();

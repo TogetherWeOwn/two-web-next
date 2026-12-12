@@ -9,14 +9,6 @@
 // so the clamp yields the empty range exactly where the true window holds no
 // app-reachable rows. The windows themselves stay literal (see
 // test/hotzone-season-window.test.ts); only the SQL binds move.
-//
-// Finished events keep counting (same live suite). The 10-minute close job
-// (closeFinished, src/jobs/events.ts) flips ended events from `published` to
-// `past`. Both consumers filtered `published` only, so every finished night
-// dropped out of the member board and the hotzones event count. A `past`
-// event with a `going` RSVP in the season window must count on the overall
-// board, the relative board and in the event count; `draft` and `cancelled`
-// events still never count.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";
 import { joinAttempts, users } from "../src/db/schema";

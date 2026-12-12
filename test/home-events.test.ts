@@ -1,4 +1,3 @@
-// Homepage teaser parity. Local fixtures only: the proxy records real Drizzle SQL.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -154,9 +153,6 @@ function fixture(
       );
       return { rows: countRows };
     }
-    // Hidden-event suppression probe: persisted discord ids for the merge.
-    // The canonical teaser selects every column (including the title); the
-    // probe selects only the discord id, so the title distinguishes them.
     if (sql.includes("discord_event_id") && !sql.includes('"title"')) {
       return {
         rows: rows
@@ -192,9 +188,6 @@ function fixture(
     };
   }) as unknown as Db;
   Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
-  // Homepage merges Discord snapshot transients like /events: the seam keeps
-  // this suite hermetic (no live Discord fetch, no timer leak under fake
-  // timers). Discord-only coverage passes rows/failed per case below.
   const discordRows = discord?.rows ?? [];
   const discordFailed = discord?.failed ?? false;
   const env = {

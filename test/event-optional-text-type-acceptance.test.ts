@@ -1,33 +1,5 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-//
-// Acceptance suite: a supplied non-null, non-string value for an optional
-// event text field (game, description, location) is a client error, never a
-// silent clear. From the spec:
-// - object, array, boolean and number values for game, description or
-//   location are refused with the existing field-specific 422 shape
-//   ({ error: "invalid", fields: { <field>: <message> } }) on the event
-//   parser and on the authenticated POST/PATCH JSON writes alike — the
-//   field-error key is the pin; the message wording is free. A refusal
-//   names exactly the offending field, so the failure cannot be blamed on
-//   another broken field.
-// - a refused write changes nothing: the populated saved text survives, and
-//   no event row, activity-audit row, sync job/lock, queued write-back or
-//   anonymous-cache retirement happens.
-// - controls that already pass stay pinned: valid strings are stored
-//   (trimmed), explicit null and blank strings still clear where they
-//   already could, omitted PATCH fields keep their saved value, form
-//   (urlencoded) edits keep working, overlong strings still fail on length,
-//   and a published event still refuses to lose its location.
-//
-// The wrong-type PATCH cases run against a draft as well as a published
-// event on purpose: the published-row blank-location guard would already
-// refuse a cleared location for a different reason, so only the draft row
-// proves the type contract itself for location.
-//
-// Hermetic parser pins plus the real mounted routes against an owned schema
-// on the guarded disposable test database only (route suites skipped
-// without DATABASE_URL). Synthetic rows only; never production or staging.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

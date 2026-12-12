@@ -28,11 +28,6 @@ def check_queue_visible_waivers(body):
     if not base_sha:
         print("::error::Missing immutable PR base SHA for floor-waiver validation.")
         sys.exit(2)
-    # The base branch name lets the scan exclude commits already on the base
-    # branch after an update-branch merge, while still including waivers from
-    # a merged side branch that floor-guard honours at the PR head. A
-    # --first-parent scan would skip those side-branch waivers and let pr-lint
-    # pass while the queue squash (which lacks them) fails floor-guard.
     base_ref = (
         os.environ.get("FLOOR_WAIVER_BASE_REF", "").strip()
         or os.environ.get("BASE_BRANCH", "").strip()
@@ -72,8 +67,6 @@ def check_queue_visible_waivers(body):
 
 
 def resolve():
-    # Bind identity/revision before publishing any output, then keep the decoded
-    # JSON intact through the job-owned file (including trailing LFs and CRs).
     response = subprocess.run(
         [sys.executable, str(Path(__file__).with_name("resolve-pr-metadata.py"))],
         check=True, stdout=subprocess.PIPE, text=True,
@@ -99,13 +92,6 @@ def check():
     runpy.run_path(str(Path(__file__).with_name("check-pr-conventions.py")), run_name="__main__")
     if metadata["event"] == "pull_request":
         check_queue_visible_waivers(metadata["body"])
-    # Upstream body/branch/reference gate: the strict title/body subset (tracker IDs,
-    # instance UI links, the internal host) always fails on a public repo; the rest
-    # follows the mode. Pull requests only: push and workflow_dispatch keep the proven
-    # first-checker behavior. It shares the exact TITLE/BODY/AUTHOR the binding step pinned;
-    # HEAD_REF and REPO_PRIVATE arrive through the step env. Absent in the
-    # hermetic harness, so repo tests keep proving the error-level policy alone.
-    # A nonzero exit here must fail the step, like the checker above.
     if os.environ["EVENT"] == "pull_request" and os.environ.get(
         "PR_STANDARDS_MODE", ""
     ).strip().lower() in ("warn", "error"):

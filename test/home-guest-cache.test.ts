@@ -87,10 +87,6 @@ function fixture(opts: { events?: (typeof events.$inferSelect)[]; featured?: boo
           : [],
       };
     }
-    // Entry signal for the upcoming read: the canonical events query plus
-    // its auxiliary reads (past-zone timezones, persisted Discord ids, RSVP
-    // aggregates) all belong to the upcoming path, so any of them proves the
-    // read started.
     if (sql.includes('from "events"') || sql.includes('from "rsvps"')) {
       upcomingEntered = true;
     }
@@ -343,8 +339,6 @@ describe("homepage production memory path (non-injected)", () => {
   });
 
   it("never uses the shared edge cache", async () => {
-    // A shared edge entry would re-seed memory after a retire from an isolate
-    // that never stored a key, so the module must not touch caches.default.
     const env = prodEnv();
     const f = fixture();
     let edgeTouched = false;
@@ -372,9 +366,6 @@ describe("homepage production memory path (non-injected)", () => {
 
 describe("homepage guest cache retire", () => {
   it("never stores a discord-failed upcoming read, so recovery is visible", async () => {
-    // Canonical rows exist but the Discord read failed: the degraded list
-    // must not seed the cache, or one slow Discord read would hide Discord
-    // recovery behind the TTL.
     const f = fixture();
     let discordCalls = 0;
     const failedSource = () => ({
@@ -408,13 +399,13 @@ describe("homepage guest cache retire", () => {
     }) as unknown as Db;
     Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
     const env = { ...baseEnv, ADMIN_DB: db } as Env;
-    const first = await cachedFeatured(env, async () => db, NOW, undefined);
+    const first = await cachedFeatured(env, async () => db, NOW);
     expect(first).toHaveLength(1);
-    const hit = await cachedFeatured(env, async () => db, NOW, undefined);
+    const hit = await cachedFeatured(env, async () => db, NOW);
     expect(hit).toHaveLength(1);
     rows = [];
     await retireHomeGuestCache();
-    await expect(cachedFeatured(env, async () => db, NOW, undefined)).resolves.toEqual([]);
+    await expect(cachedFeatured(env, async () => db, NOW)).resolves.toEqual([]);
   });
 
   it("does not cache an empty featured base, so a later row shows without a retire", async () => {
@@ -426,9 +417,9 @@ describe("homepage guest cache retire", () => {
     }) as unknown as Db;
     Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
     const env = { ...baseEnv, ADMIN_DB: db } as Env;
-    await expect(cachedFeatured(env, async () => db, NOW, undefined)).resolves.toEqual([]);
+    await expect(cachedFeatured(env, async () => db, NOW)).resolves.toEqual([]);
     rows = [[2, "Late slot", "Appeared after the empty read", null, null, null, null, null]];
-    const seen = await cachedFeatured(env, async () => db, NOW, undefined);
+    const seen = await cachedFeatured(env, async () => db, NOW);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.title).toBe("Late slot");
   });
@@ -459,7 +450,7 @@ describe("homepage guest cache retire", () => {
     }) as unknown as Db;
     Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
     const env = { ...baseEnv, ADMIN_DB: db } as Env;
-    const pending = cachedFeatured(env, async () => db, NOW, undefined);
+    const pending = cachedFeatured(env, async () => db, NOW);
     for (let i = 0; i < 100 && !entered; i++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -473,7 +464,7 @@ describe("homepage guest cache retire", () => {
     release();
     const settled = await pending;
     expect(settled.map((row) => row.title)).toEqual(["Old slot"]);
-    const next = await cachedFeatured(env, async () => db, NOW, undefined);
+    const next = await cachedFeatured(env, async () => db, NOW);
     expect(next.map((row) => row.title)).toEqual(["New slot"]);
     expect(featuredQueries).toBe(2);
   });

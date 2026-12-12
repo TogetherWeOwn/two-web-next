@@ -10,7 +10,6 @@ const ciReadTimeoutMs = 10_000;
 // GitHub reports a matrix job skipped by its `if` once, under the unexpanded name.
 const unselectedNode22Matrix = "node22-shard (${{ matrix.shard }})";
 const mergeQueueBranch = /^gh-readonly-queue\/main\/./;
-// Every merge group runs the full scope, so each of these must report exactly once.
 const fullSuiteJobs =
   `a11y,check,ci-ok,static-check,dependency-admission,coverage-merge,node22-compat,lighthouse,
   bundle-budget,kit-browser-fixture,kit-browser-calendar,kit-browser-lifeline,coverage-shard (1),coverage-shard (2),
@@ -57,10 +56,6 @@ export function deploymentTarget({ eventName, event, repository, ref, sha, check
   return target;
 }
 
-// Read-only, bounded queries; no polling and no successful-only filter that
-// could hide pending/failed runs. Incomplete or multiple evidence fails closed.
-// https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow
-// https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run
 export async function requireSuccessfulCi(
   context,
   { token, fetchImpl = fetch, onTimeoutRetry } = {},
@@ -85,10 +80,6 @@ export async function requireSuccessfulCi(
 export const requireSuccessfulMergeQueueCi = ({ repository, sha }, options) =>
   requireSuccessfulMainPushCi({ repository, sha, event: "merge_group" }, options);
 
-// Also used by the trusted manual rollback dispatcher before checking out the
-// requested scripts. That caller proves main ancestry separately. A main push
-// the merge queue already tested skips its suite; it is admitted only with the
-// full job evidence of the merge-queue run that main was fast-forwarded to.
 export async function requireSuccessfulMainPushCi(
   { repository, sha: target, triggeringRun, event = "push" },
   { token, fetchImpl = fetch } = {},
@@ -197,8 +188,6 @@ export async function requireSuccessfulMainPushCi(
       finished(job) &&
       (job.conclusion === "success" ||
         (["pr-admission", "queue-mode"].includes(job.name) && job.conclusion === "skipped") ||
-        // ci.yml replays the Node 22 floor only when the scope selects it;
-        // node22-compat succeeds without it only if the matrix stayed skipped.
         (job.name === unselectedNode22Matrix && job.conclusion === "skipped")),
   );
   const deferred =

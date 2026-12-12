@@ -1,4 +1,3 @@
-// Acceptance-owned fixture: actual page renderers, synthetic rows, no DB or login.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -60,8 +59,6 @@ function cssCompiler(componentCss: string[]) {
     ) => Promise<{ build: (candidates: string[]) => string }>;
   };
   const source = (path: string) => readFileSync(join(root, path), "utf8");
-  // app.css loads the real theme first. Strip component references so the
-  // fixture does not shadow its emitted tokens with reference-only definitions.
   const styles = [
     source("web/src/app.css"),
     source("vendor/design-kit/tokens.css"),
@@ -147,7 +144,6 @@ export function renderMemberBoard(
   empty = false,
   overrides: Data = {},
 ) {
-  // Overall is long; relative is the real eleven-row neighborhood with absolute ranks.
   const size = empty ? 0 : scope === "overall" ? 60 : 11;
   const viewerIndex = scope === "overall" ? 8 : 5;
   const rows = Array.from({ length: size }, (_, index) => ({
@@ -189,8 +185,6 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
   const candidates = [...html.matchAll(/class="([^"]+)"/g)].flatMap((match) =>
     match[1]!.split(/\s+/),
   );
-  // Match each shell's external stylesheet links. Kit gets its --surface
-  // alias from app.css, not the Hono-only theme-tokens.css fallback.
   const sheets =
     twin === "hono"
       ? ["styles", "theme-tokens", "theme", "schedule-theme"]
@@ -198,22 +192,15 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
   const css = sheets
     .map((name) => readFileSync(join(root, `public/${name}.css`), "utf8"))
     .join("\n");
-  // Mirror the Kit layout's header import for the scrolled mobile bar.
   const styles =
     twin === "hono"
       ? css
       : `${css}\n${(twin === "kit" ? kit : seasonBoard).css.build(candidates)}\n${readFileSync(join(root, "web/src/lib/site-header.css"), "utf8")}`;
   if (styles.includes("</style")) throw new Error("Fixture CSS must not close its style tag");
-  // Keep the real shell and page, but inline the served styles and never execute islands.
-  // Preserve the real <body> attributes: the Hono shell themes through
-  // body.base-theme.schedule-theme, and a bare <body> drops every token.
   const head = html.match(/<head[^>]*>([\s\S]*?)<\/head>/)?.[1] ?? "";
   const bodyMatch = html.match(/<body([^>]*)>([\s\S]*?)<\/body>/);
   const bodyAttrs = bodyMatch?.[1] ?? "";
   const body = bodyMatch?.[2] ?? html;
-  // Strip link/script chrome by walking angle-bracket tokens instead of tag
-  // regexes (CodeQL js/bad-tag-filter): drop link tokens and lone script
-  // closers case-insensitively, and skip raw script bodies through </script>.
   const inert = (value: string): string => {
     const lower = value.toLowerCase();
     let out = "";
@@ -232,9 +219,7 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
       while (pos < value.length) {
         const code = value.charCodeAt(pos);
         const word =
-          (code >= 48 && code <= 57) || // 0-9
-          (code >= 65 && code <= 90) || // A-Z
-          (code >= 97 && code <= 122); // a-z
+          (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
         if (!word) break;
         pos += 1;
       }
@@ -264,9 +249,9 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
       const tagEnd = end + 1;
       const next = value.charCodeAt(pos);
       const delimited =
-        next === 62 || // ">"
-        next === 47 || // "/"
-        next === 32 || // " "
+        next === 62 ||
+        next === 47 ||
+        next === 32 ||
         next === 9 ||
         next === 10 ||
         next === 13 ||
@@ -314,8 +299,6 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
           `src="data:image/svg+xml;base64,${readFileSync(join(root, "public/logo.svg")).toString("base64")}"`,
         )
       : inert(body);
-  // The detached frozen captures block requests. Embed the served font files
-  // in the existing declarations so the browser measures the pinned faces.
   const fixtureStyles =
     twin === "season" && "echo" in overrides
       ? styles.replaceAll(/url\(\/fonts\/([a-z0-9-]+\.woff2)\)/g, (_, filename: string) => {

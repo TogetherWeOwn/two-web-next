@@ -1,6 +1,3 @@
-// Real Hono/Kit renderer contracts and shipped islands in intercepted Chromium.
-// Catches stale subscription help/copy targets after a successful fragment,
-// premature scope changes on failures/races, and a broken native GET fallback.
 import { readFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";

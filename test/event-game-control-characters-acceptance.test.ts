@@ -1,25 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance suite: control/invisible characters in the event `game` field.
-//
-// The sibling text fields (title, description, location) already refuse
-// control, bidi and zero-width characters on both event write paths, while
-// `game` is only length-checked and then persists to the same row. This suite
-// pins the sibling rule for `game`, from the spec:
-// - a `game` bearing NUL, another C0/C1/DEL control, a bidi control/isolate,
-//   a zero-width character or a BOM is refused with a 422 naming `game` (the
-//   field-error key is the pin; the message wording is free), and no row is
-//   written — on POST/PATCH /events and on agent create/update alike;
-// - there is no silent stripping: a refused value never persists in cleaned
-//   form, and a refused correction retry reuses its idempotency key;
-// - valid `game` values keep passing verbatim: tab, LF and CR inside the
-//   value, a genuine emoji ZWJ sequence, multibyte text, and the 100
-//   code-point edge length; a blank `game` stays null and 101 code points
-//   stays refused on length.
-//
-// Hermetic: pure validator pins, the real moderator JSON handlers over a
-// stubbed store (no SQL), and the mounted agent route against an owned
-// schema on the guarded disposable test database only (skipped without
-// DATABASE_URL). Synthetic rows only; never production or staging data.
 import { Hono } from "hono";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

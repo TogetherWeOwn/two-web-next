@@ -13,7 +13,6 @@ import {
   createTailWorker,
   shaFromVersionTag,
 } from "../tail/worker";
-// @ts-expect-error JSONC comment/trailing-comma stripper has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
 const healthySynthetic = (target: string): Response | null => {
@@ -551,9 +550,6 @@ describe("durable aggregator (Durable Object)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  // Observe calls fail over to the per-isolate tracker, but result calls reach
-  // the recovered Durable Object. The local pending marker must still clear,
-  // or a failed delivery could not retry until it ages out.
   function flappyAggregatorEnv() {
     return {
       OPS_ALERT_WEBHOOK_URL: secret,
@@ -636,8 +632,6 @@ describe("durable aggregator (Durable Object)", () => {
     ]);
   });
 
-  // The first result call to the real Durable Object fails in flight; the
-  // pending marker it would clear must not suppress the delivery retry.
   function failingResultEnv(resultPath: string) {
     const { state } = fakeState();
     const aggregator = new AlertAggregator(state as never);

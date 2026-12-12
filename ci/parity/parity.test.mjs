@@ -128,8 +128,6 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
       ...extra,
     },
   });
-  // Hono answers with the asset layer default; the Kit edge adds the five-minute
-  // TTL from web/_headers on /styles.css and the other listed paths.
   const honoAsset = { ...safe, "cache-control": "public, max-age=0, must-revalidate" };
   const asset = { ...safe, "cache-control": "public, max-age=300" };
   const missingAsset = {
@@ -148,8 +146,6 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     "GET if-none-match:weak",
     "GET if-none-match:star",
   ];
-  // Hono's recording of the same file: the Worker ran, so it has a request
-  // id, a harness route and a redacted Tail label.
   const worker = { route: "/*", tailLabel: "[redacted]" };
   const baseline = {
     ...Object.fromEntries(
@@ -237,7 +233,6 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     "POST headers.x-frame-options",
     "POST headers.cache-control",
   ]);
-  // A refusal carries only the file's own policy: no cache or robots drift.
   const drift = { ...safe, "cache-control": "public, max-age=31536000, immutable" };
   const refusal = row(405, { ...drift, "x-robots-tag": "noindex" }, { body: { kind: "empty" } });
   assert.deepEqual(compare({ ...good, POST: refusal }), [

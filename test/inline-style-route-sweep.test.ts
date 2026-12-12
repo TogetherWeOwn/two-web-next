@@ -1,17 +1,3 @@
-// Inline-style route sweep + leaf-bundle hash lifecycle (threat-model gaps
-// row: a page outside the five inline-critical paths emits an inline <style>
-// block, or the leaf bundle is regenerated without updating its recorded
-// hash). The sweep walks the live Hono route registry, so a new route is
-// swept automatically; the canary fixtures below prove the assertion is not
-// vacuous. The lifecycle check fails when bundle bytes change without the
-// recorded hash, on mutate-copy fixtures only — never the real bundle.
-//
-// Stable check IDs: style-route-sweep, leaf-hash-lifecycle (see
-// ci/check-security-pins.mjs and docs/security-pin-contracts.md). The
-// threat-model rows stay the single source of truth; this file only pins the
-// executable behavior. Kit-rendered responses mirror the same bytes and hash
-// under the kit-parity gates and are outside this Hono sweep.
-
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
@@ -30,9 +16,6 @@ const env: Env = {
 };
 
 const TRUSTED = "next.example.test";
-// The only Hono responses allowed to carry an inlined block (src/headers.ts
-// INLINE_CRITICAL_CSS_PATHS). The static gate pins this set byte-for-byte;
-// the sweep pins what each path actually emits.
 const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set([
   "/",
   "/about",
@@ -64,9 +47,6 @@ async function classifyResponse(
 ): Promise<SweepOutcome> {
   const contentType = res.headers.get("content-type") ?? "";
   if (!contentType.includes("text/html")) {
-    // Defense in depth: a skipped (non-HTML) response can still carry a CSP
-    // (e.g. an unauthenticated 302). A widened style-src there means the
-    // predicate was widened behind the exact literal set.
     const earlyCsp = res.headers.get("content-security-policy") ?? "";
     if (earlyCsp && !ctx.allowlist.has(path)) {
       const earlyStyleSrc = cspDirective(earlyCsp, "style-src");
@@ -159,9 +139,6 @@ async function sweepAll(): Promise<SweepOutcome[]> {
   return outcomes;
 }
 
-// Fixture-only Hono app: the canary route emits an inline block the sweep
-// must flag, and the wrong-block route carries different bytes under the
-// real hash. Neither route exists in src/; they prove the sweep detects.
 function canaryFixture() {
   const fixture = new Hono();
   fixture.get("/clean", (c) => {

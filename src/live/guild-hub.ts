@@ -29,7 +29,6 @@ export class LiveGuildHub {
   readonly #sequence?: LiveSequence<LiveState, LiveDelta>;
   readonly #sockets: LiveSockets;
   readonly #publicRooms: ReadonlySet<string> | null;
-  // Producer recovery can restore the raw cursor. Only a browser pull arms delivery.
   #publicUntil = 0;
   #publicPull: Promise<boolean> | null = null;
 
@@ -146,7 +145,6 @@ export class LiveGuildHub {
     const proof = await sequence.refresh();
     if (proof?.validUntil === undefined) return false;
     await this.#sockets.scheduleExpiry(proof.validUntil);
-    // Only continuous state from the browser's observation can use this alarm.
     if (!sequence.stillCovers(proof)) return false;
     this.#publicUntil = proof.validUntil;
     this.ctx.waitUntil(this.#sockets.publish());

@@ -204,14 +204,13 @@ export async function importAudit({
   identifier(targetSchema);
   const at = now.toISOString();
   const cutoff = new Date(now.getTime() - IDEMPOTENCY_RETENTION_DAYS * 86400000).toISOString();
+  /** @type {Record<string, Record<"read" | "inserted" | "would_insert" | "existing" | "expired" | "updated", number>>} */
   const counts = {};
   // One frozen source snapshot and one atomic destination transaction. A dry run
   // is genuinely read-only, not an INSERT followed by a rollback (which can
   // still advance sequences or invoke triggers).
   await legacy.begin("isolation level repeatable read read only", async (source) => {
     await source`SET LOCAL TIME ZONE 'UTC'`;
-    // Timestamp text must use the same unambiguous format at both boundaries,
-    // including when callers supply clients with hostile session defaults.
     await source`SET LOCAL DateStyle TO 'ISO, YMD'`;
     await target.begin(dryRun ? "isolation level repeatable read read only" : "", async (dest) => {
       await dest`SET LOCAL TIME ZONE 'UTC'`;
@@ -256,9 +255,6 @@ export async function importAudit({
         const expiry = isReplay
           ? ", (created_at IS NULL OR NOT isfinite(created_at) OR created_at < $1::timestamp) AS import_expired"
           : "";
-        // Ownership is not copied into Next events by this importer.
-        // Admit only demonstrably untouched grants; any history (including
-        // expired replay keys) is conservatively spent/unknown, not new quota.
         const admission =
           table.name === "agent_event_grants"
             ? `, (${

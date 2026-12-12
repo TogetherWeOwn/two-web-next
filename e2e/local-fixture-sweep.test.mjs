@@ -7,7 +7,6 @@ import {
   sweepLocalFixturesDb,
 } from "./local-fixture-sweep.mjs";
 
-// Fake postgres.js client: records the interpolated statement, returns canned rows.
 function fakeSql(rows) {
   const seen = [];
   const sql = (strings, ...values) => {

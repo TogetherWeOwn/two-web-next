@@ -1,14 +1,3 @@
-// Kit featured load must await moderator admission before touching the
-// database. The layout guard owns guest (302), non-moderator (403) and
-// unavailable (503) rejections; the page load must propagate those unchanged
-// with zero dbFor/listFeatured/setHeaders calls, and must do zero work while
-// parent() is still pending. A resolving moderator admission allows the read
-// once, keeps Hono's first-value duplicate-key rule, and preserves the
-// result/headers.
-//
-// Bundles the real route with esbuild (like test/kit-join-attempts-admission)
-// so a missing `await parent()` or a dropped `.reverse()` fails here instead
-// of shipping silent reads or last-value query keys.
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
@@ -225,7 +214,6 @@ describe("Kit featured load: moderator admission ordering", () => {
     const data = await load(event);
     expect(dbForCalls()).toEqual(["dbFor"]);
     expect(listCalls()).toHaveLength(1);
-    // The shared list read sees the Hono-mapped boolean, not the raw string.
     expect(listCalls()[0][1]).toMatchObject({ published: true });
     expect(data.query.published).toBe("1");
     expect(headerCalls).toEqual([{ "cache-control": "private, no-store" }]);

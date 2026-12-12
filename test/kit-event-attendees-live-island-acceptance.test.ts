@@ -1,34 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: the SvelteKit event detail must mount the existing
-// attendees-live island exactly as the Hono page does
-// (src/events/pages-detail.tsx): the who's-going section carries
-// data-island="attendees-live" and the page emits one deferred
-// /islands/attendees-live.js script tag, unconditionally (the Hono tag
-// sits outside the roster conditional, so a first RSVP on an empty
-// roster can still create the section). Zero island-logic changes are
-// required: the shipped island already refreshes the roster from the
-// non-rotating fragment read on the going-count-updated broadcast and
-// surfaces a stale/retry signal when that read fails.
-//
-// Hermetic fixture contract (no browser, network or database):
-// - The real Kit EventDetail presentation is SSR-compiled with the web
-//   workspace's svelte/compiler (same bundle shape as
-//   kit-event-detail.test.ts) from a model resolved through
-//   resolveKitEventDetail with in-memory store fakes.
-// - For the live-refresh pins the rendered HTML is parsed into the fake
-//   DOM below and every island script the page itself references is
-//   executed from public/islands, in page order (same harness as
-//   event-attendees-live-refresh.test.ts, driven by Kit HTML instead
-//   of Hono HTML). The member's own RSVP is driven by clicking the
-//   shipped controls; writes are answered with the existing success
-//   contract and every later read from one post-write server truth:
-//   /events.json returns the aggregate row, JSON reads return the
-//   attendee list, and any other GET returns the Kit page re-rendered
-//   with the post-write roster. In the failure case every read is 500
-//   and timers are pumped so bounded retries can run.
-// - Assertions read only the rendered DOM / HTML: the mount attribute,
-//   script tags, roster names, heading + badge counts, reload count,
-//   the fragment request header, and a newly surfaced stale signal.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -867,9 +837,6 @@ describe("Kit event detail attendees-live mount", () => {
   });
 
   it("emits the script but no mount when a member roster is empty on page one", async () => {
-    // Hono parity: the script tag is unconditional so the member's
-    // first RSVP can create the section live; the mount exists only
-    // on a rendered section.
     const html = await kitHtml({ attendees: [] });
     expect(html).not.toContain('data-testid="event-attendees"');
     expect(html).not.toContain(MOUNT);

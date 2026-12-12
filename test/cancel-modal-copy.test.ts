@@ -1,17 +1,3 @@
-// TOG-12105: pin the cancellation dialog copy/state contract.
-//
-// Ledger docs/w15-events-acceptance-ledger.md (`Unit/EventCancelModalCopyTest`
-// row): the cancellation dialog copy/state is not covered by the server
-// transition guard. In Next there is deliberately no modal: mutating buttons
-// submit immediately (docs/moderator-admin-guide.md: "there is no
-// action-confirmation dialog"). This suite pins that replacement contract
-// from the island contract (src/islands/contracts.ts) and its agreement with
-// the server guard (src/admin/validation.ts: cancelled is terminal, no
-// reopen/republish, past-banner coexistence).
-//
-// Hermetic: pure renders + pure guard functions, no DATABASE_URL. Runs on
-// agent-testdb runners and CI Postgres alike. Test-only: contracts.ts is hot
-// (PR #61) — do not edit it here; if copy drifts, park blocked with the diff.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";

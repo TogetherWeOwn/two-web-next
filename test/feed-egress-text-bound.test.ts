@@ -1,12 +1,3 @@
-// Feed stored-text admission: the RSS, ICS and Markdown collection read
-// fetches only the columns the builders render, and admits each text column
-// in SQL up to its FEED_EGRESS_TEXT_MAX_BYTES UTF-8 budget. An oversized
-// value never leaves the database; its row is refused whole, keeps its slot
-// under the 1000-row cap and is counted in one text-free warning.
-//
-// Hermetic pins run over a local pg-proxy transport. The real octet_length
-// admission proof lives in the live bounded-reads suite
-// (test/events-bounded-reads.test.ts). Synthetic rows only.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { Db } from "../src/db/index";

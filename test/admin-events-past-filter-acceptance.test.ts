@@ -1,12 +1,3 @@
-// Acceptance-owned: Past finds stored-past AND published-ended nights without
-// changing stored statuses, other filters, paging, or the inventory read budget.
-// The Builder incorporates this file unchanged; corrections return to its author.
-//
-// RED cases fail until the shared admin read gains elapsed-published eligibility.
-// CONTROL cases pin behavior already present. All cases run ungated: a supplied
-// DATABASE_URL uses the guarded disposable PostgreSQL fixture; an absent URL
-// uses a local SQL fixture. Offline evidence does not replace PostgreSQL CI.
-// Run: npm test -- test/admin-events-past-filter-acceptance.test.ts
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "../src/admin/event-list";
 import { buildEventListView } from "../src/admin/kit-events";
@@ -22,8 +13,6 @@ const at = (delta: number) => new Date(NOW.getTime() + delta);
 const HOUR = 3_600_000;
 const keys = (rows: { eventKey: string }[]) => rows.map((row) => row.eventKey).sort();
 
-// Only Date is frozen: Postgres and the timeout/transaction machinery retain
-// real timers. A fixed instant distinguishes < from <= and start from end time.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -47,8 +36,6 @@ describe("admin Past filter read budget (hermetic)", () => {
       }),
     ]);
     await listEvents(transport.db, { status: "past" });
-    // Observe real Drizzle execution, not a mock listEvents implementation.
-    // The transport also throws if another SELECT is attempted.
     expect(transport.queries).toHaveLength(2);
     expect(transport.transactions).toBe(1);
     expect(transport.executions).toHaveLength(1);

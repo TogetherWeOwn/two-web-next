@@ -1,5 +1,3 @@
-// Registered inside the existing featured native browser opt-in. No new skip or CI gate.
-// FEATURED_NATIVE_BROWSER_TESTS=true npx vitest run test/featured-native-length.test.ts
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import type { Browser } from "playwright";

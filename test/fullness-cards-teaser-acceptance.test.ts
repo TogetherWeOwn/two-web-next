@@ -1,21 +1,3 @@
-// F3 acceptance: full events are marked on calendar cards and the home teaser.
-//
-// Owned by the F3 acceptance card: the paired build works from this branch
-// and never edits this file; corrections return to the acceptance card.
-// Local fixtures only: pg-proxy fakes record real Drizzle SQL, no database.
-//
-// Contract pinned here (mirrors the event-detail lineup):
-// - `listHomeUpcoming` rows carry `capacity`; the teaser renders capped rows
-//   as "N of M going" via the shared `goingCountText` helper.
-// - A full row carries the same Full marker as detail: the `event-spots-left`
-//   node rendering "Full".
-// - The card full verdict reads seat occupancy (`goingOccupancy`), never the
-//   attributable count alone, so a card never offers a seat the write path
-//   cannot grant. The teaser verdict reads the attributable `goingCount` it
-//   carries: `HomeEvent` gains capacity only, not occupancy.
-// - Uncapped rows render exactly as today (bare "N going", no marker node);
-//   past-drawer and archive cards are untouched by the build.
-//
 // route-inventory: GET /events
 // route-inventory: GET /events/past
 // route-inventory: GET /

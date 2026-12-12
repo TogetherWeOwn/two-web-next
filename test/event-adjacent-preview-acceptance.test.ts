@@ -7,7 +7,6 @@ import {
 } from "./helpers/event-adjacent-preview";
 
 const rails = ["event", "event-series"] as const;
-// Read text between inert SSR tokens; never rewrite markup into new tags.
 const text = (html: string): string => {
   let content = "";
   let last = 0;

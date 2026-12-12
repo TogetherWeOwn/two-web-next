@@ -1,25 +1,3 @@
-// Bot transport throws carry no raw provider/runtime text (acceptance).
-//
-// When the signed fetch itself rejects — DNS failure, connection refused,
-// abort/timeout, a redirect the runtime refuses to hand back — the rejection
-// text is untrusted, input-derived material: runtimes embed the endpoint
-// URL, resolved addresses, redirect targets, and anything a hostile or
-// broken endpoint can get echoed into the error. The transport must surface
-// that failure as a BotTransportError whose `message` is one fixed string,
-// with the original rejection carried structurally as `cause` — never
-// interpolated into the message. Error messages travel into queue failure
-// records and operator diagnostics, so a raw interpolated message is a
-// redaction bypass even when nothing here logs it directly.
-//
-// Sibling suites cover the neighbouring surfaces and must stay green:
-// test/bot-client-provider-metadata-redaction.test.ts (envelope metadata in
-// log lines) and test/bot-client-no-secret-log.test.ts (secret/signature in
-// log lines). The fixed-string throws in client-serialization and
-// client-factory are the positive pattern; the controls below pin them so
-// the fix cannot regress them.
-//
-// Hermetic: a mocked fetch only. No live bot, no database, synthetic
-// canaries only.
 import { describe, expect, it, vi } from "vitest";
 import { exceptionClass } from "../src/alerts";
 import { createBotClient } from "../src/bot/client";

@@ -212,7 +212,6 @@ describe("operator override mounted transport contract", () => {
     "refuses an oversized %s body before rendering it",
     async (kind) => {
       const json = JSON.stringify(record());
-      // The UTF-8 case has fewer than 256 KiB characters but too many bytes.
       const payload =
         kind === "utf8"
           ? JSON.stringify({ ...record(), enforcement: "é".repeat(MAX_BODY / 2) })

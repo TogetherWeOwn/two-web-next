@@ -73,10 +73,6 @@ async function createMigrationFixture(raw: string) {
     throw error;
   }
   // Match Drizzle's transactional migration boundary, including the final DROP.
-  // Later migrations (1020_event-sync-revisions: sync_revision columns the
-  // current service selects) apply after 1019 so post-migration ingress sees
-  // the schema current code expects. 1019's own assertions still verify its
-  // data migration: 1020 only adds, never alters 1019's rows.
   const migrate = (beforeClaimColumn?: (sql: postgres.TransactionSql) => Promise<void>) =>
     client.begin(async (sql) => {
       await apply(sql, migration1019.sql);
@@ -351,8 +347,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await Promise.all(evidenceTables.map((table) => snapshot(sql, table)))).toEqual(
         evidenceBefore,
       );
-      // Both event_key references and the original replay body still identify the
-      // same shared row. Do not invoke ingress, Discord or any network service.
       const references = await sql`SELECT count(*)::int AS n FROM agent_event_idempotency_keys k
       JOIN events e ON e.event_key = k.event_key AND e.agent_grant_id = k.grant_id
       JOIN agent_event_audits a ON a.event_key = e.event_key AND a.grant_id = e.agent_grant_id
@@ -433,7 +427,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("stores object receipts and replays all five operations with a standalone postgres.js client", async () => {
       await fixture.migrate();
-      const sql = fixture.client; // Never wrapped in drizzle(), like deployed ingress.
+      const sql = fixture.client;
       const credential = `standalone-fixture-${randomUUID()}`;
       const cfg = {
         ...DEFAULT_CONFIG,

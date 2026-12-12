@@ -10,8 +10,6 @@ import { loadEventsPage } from "../../src/kit-events";
 export const CALENDAR_AUTH_ORIGIN = "https://calendar.example.test";
 export const CALENDAR_AUTH_QUERY = 'Raid & friends 雪 🦊 /?#=+% "night"';
 
-// The real mounted Hono route and shared renderers read only these local rows.
-// No database, credentials, OAuth request or Discord source is involved.
 export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
   const rows = Array.from({ length: 26 }, (_, i): typeof events.$inferSelect => ({
     id: i + 1,

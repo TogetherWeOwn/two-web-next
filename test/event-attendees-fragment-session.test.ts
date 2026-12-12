@@ -14,8 +14,6 @@ const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const FRAGMENT_HEADERS = { "x-two-island": "attendees-live" };
 
-// Same fixture shape as test/event-page.test.ts: real Drizzle queries and
-// Hono/session rendering; all data is local, no DB connection.
 function fixture(over: Partial<typeof events.$inferSelect> = {}) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

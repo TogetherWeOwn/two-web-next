@@ -1,15 +1,4 @@
 // route-inventory: PUT /events/:key/rsvp
-// TOG-20410 R2: pin the per-member RSVP write budget (12/min, shared by PUT
-// and DELETE) with a hermetic kill.
-//
-// `chargeThrottle` in src/events/rsvp.ts refuses the 13th write in the window
-// with `limited`. A mutant that weakens that check (e.g. `&& false`) lets the
-// over-budget write through, so this test — count already at the budget —
-// fails against the mutant and kills it.
-//
-// Hermetic and DB-free: drives `writeRsvp` directly with the ordered-script
-// fake Db in test/helpers/fake-rsvp-db.ts. No DATABASE_URL, no Discord, no
-// secrets. Matches the sessions-join nightly contract exactly.
 
 import { describe, expect, it } from "vitest";
 import { writeRsvp } from "../src/events/rsvp";

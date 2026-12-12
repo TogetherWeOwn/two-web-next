@@ -121,8 +121,6 @@ function holdChart(endpoint: string, fallback: typeof fetch = async () => unavai
   return { started, reply, fetcher };
 }
 
-// Real Postgres, guarded before driver construction: agent-testdb or the CI
-// service only. Each fixture migrates and drops only its disposable schema.
 describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -354,7 +352,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-b", "Global #2"],
         ["rank-c", null],
       ]);
-      // Top sellers shows Steam's chart position. A charted row of NULL carries no badge.
       const sellers = async () =>
         (
           await listGamesIndex(isolated.db, { sort: "top-sellers", page: 1, community: false })
@@ -372,12 +369,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-a", null],
       ]);
 
-      // A remapped Steam app hides ranks that were computed for the previous app.
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
       expect((await played()).map(([, rank]) => rank)).toEqual([null, null, null]);
 
-      // A chart position taken for a previous Steam app, or an expired one, carries no badge.
       await client`update games set steam_app_id = 9100005 where igdb_id = 9100001`;
       expect((await sellers()).map(([, rank]) => rank)).toEqual([null, null, null]);
       await client`update games set steam_app_id = 9100001 where igdb_id = 9100001`;
@@ -585,7 +580,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         from generate_series(1, 30) as n, (values (9200001), (9200003), (9200004)) games(game)
         where (game = 9200001 and (n <= 9 or n = 28)) or (game <> 9200001 and n <= 20)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}28`, true);
-      // The profile reads the opt-out with or without a Steam link.
       await client`insert into users (id, username, member) values (${`${member}x`}, 'No Steam', true)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}x`, true);
       expect(await steamStore(isolated.db).communitySnapshotsOptOut(`${member}x`)).toBe(true);
@@ -606,8 +600,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank_community_trending", 1],
       ]);
       expect(await ranks(9200004)).toEqual([]);
-      // A Steam rank expires with the oldest sync it counts. Member 1 (synced 47 hours
-      // ago) owns A but did not play it this week, so only Owned expires early.
       expect(
         await client`select metric, valid_until < now() + interval '90 minutes' as early
           from game_member_stats where igdb_id = 9200001 and value is not null order by metric`,
@@ -2403,7 +2395,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       const macFilters: GamesFilters = { deck: "verified", platform: ["Mac"] };
       expect((await browse(1, macFilters)).games.map(({ slug }) => slug)).toEqual(["deck-01"]);
 
-      // The old application remains Verified in the cache after an IGDB mapping change.
       await sql`update games set steam_app_id = 1900000026 where igdb_id = 9100001`;
       expect((await browse(1, macFilters)).games).toEqual([]);
     } finally {

@@ -1,5 +1,3 @@
-// Token-bearing staging requests (TOG-13046, CISO condition C2 on TOG-13035).
-//
 // Playwright puts the full request headers, including `X-TWO-QA-Auth`, into
 // two places a caught error cannot reach: the message of a transport-level
 // `apiRequestContext.post` failure (socket hang up, timeout, reset), which
@@ -199,10 +197,6 @@ export async function qaLogin({ origin, identity, token, header }) {
       .getSetCookie()
       .map((setCookie) => parseSetCookie(setCookie, origin))
       .filter((cookie) => cookie !== null);
-    // Persist only a real Set-Cookie session: the Secure HttpOnly __Host-
-    // cookie for this origin's host must be among them before anything is
-    // saved. A `__Host-` cookie carries no Domain attribute; if one ever
-    // arrives it still has to name this host.
     const session = cookies.find((cookie) => cookie.name === QA_SESSION_COOKIE);
     assert.equal(session?.domain.replace(/^\./, ""), new URL(origin).hostname);
     assert.equal(session?.httpOnly, true);

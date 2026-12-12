@@ -11,7 +11,6 @@ import {
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
-// @ts-expect-error Standalone operator CLI has no declaration file.
 import { IDEMPOTENCY_RETENTION_DAYS, importAudit } from "../bin/import/audit.mjs";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -71,7 +70,6 @@ describe.skipIf(!databaseUrl)("importer output verifies clean for the audit tabl
         .replaceAll("legacy.", `"${schema}".`),
     );
     await legacy.unsafe(extraRows(schema));
-    // Owner-only reset lifting the TRUNCATE guard (drizzle/1018); the importer never does this.
     await truncateLiftingAuditGuard(
       fixture.client,
       AUDIT_TABLES,

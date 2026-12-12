@@ -1,13 +1,3 @@
-// Shared Kit/Hono section comparison.
-//
-// The canonical treatment lives in ci/kit-preview-e2e.mjs
-// (stripHydrationMarkers/normalize): Svelte SSR emits hydration markers with
-// no Hono counterpart, boolean-attribute serialization differs per framework,
-// `>` escaping is serializer-owned, and inter-tag whitespace is a serializer
-// choice. Every parity comparison (preview fetches, Playwright cross-target)
-// must apply this treatment, or a correct Kit render fails on framework
-// bytes alone. Keep in sync with kit-preview-e2e.mjs; that script keeps its
-// own copy because it runs on import and cannot take on callers.
 export function stripHydrationMarkers(html) {
   let previous;
   do {

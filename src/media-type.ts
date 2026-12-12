@@ -29,9 +29,6 @@ export const mediaType = (value: string | null | undefined): string => {
 export const isJsonMediaType = (value: string | null | undefined): boolean =>
   mediaType(value) === "application/json";
 
-// Split an Accept header on commas that sit outside quoted parameter values.
-// A backslash inside quotes escapes the next character (e.g. `\"`), so an
-// escaped quote never toggles the quoted state.
 export const splitAcceptRanges = (value: string | null | undefined): string[] => {
   const input = value ?? "";
   const out: string[] = [];
@@ -65,10 +62,5 @@ export const splitAcceptRanges = (value: string | null | undefined): string[] =>
   return out;
 };
 
-// Response selection mirrors request admission: a range selects JSON only when
-// its type/subtype is exactly application/json. Substring lookalikes
-// (application/jsonx, x-application/json, quoted parameter notes) stay on the
-// HTML path. Preference weighting and wildcards are unchanged: any exact JSON
-// range selects JSON, anything else keeps the native HTML contract.
 export const acceptsJson = (value: string | null | undefined): boolean =>
   splitAcceptRanges(value).some((range) => mediaType(range) === "application/json");

@@ -78,7 +78,6 @@ export default {
       console.warn("Deals edge cache read unavailable");
     }
 
-    // The fill excludes viewer headers so a new origin variant cannot inherit one.
     const fill = new Request(request.url, {
       headers: { accept: "text/html", [DEALS_EDGE_FILL]: "1" },
     });

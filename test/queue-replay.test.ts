@@ -171,8 +171,6 @@ describe("sync-event replay key and reconciliation", () => {
   });
 });
 
-// Same posture as test/queue-redrive.test.ts: real Postgres in an isolated
-// schema, never the caller's tables; skipped when DATABASE_URL is unset.
 describe.skipIf(!process.env.DATABASE_URL)("sync-event replay ledger transitions", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;
   let sql: Awaited<ReturnType<typeof createLedgerFixture>>["sql"];

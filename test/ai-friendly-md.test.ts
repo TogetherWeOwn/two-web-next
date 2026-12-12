@@ -396,9 +396,6 @@ describe("static .md routes (DB-free)", () => {
     }
   });
 
-  // Same hostile list as the Hono /join funnel pins: /join.md is the
-  // markdownAlternate advertised on /join, so it degrades through the same
-  // shared rule instead of echoing the raw env (or a bare gap on empty).
   const hostileJoinInvites = [
     "",
     "not a URL",

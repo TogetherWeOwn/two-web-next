@@ -1,19 +1,7 @@
-// Recurring series (W13). Ports two-web app/Support/RecurrenceSchedule.php and
-// RecurrenceInput.php (legacy main, TOG-8399) as pure functions.
-//
-// A series is ordinary event rows: the parent holds the rule and is index 1;
-// every occurrence is a row. `occurrences` answers "which indexes exist and
-// when"; materialisation tops up whatever is missing and never touches an
-// existing row, so cancelling one instance to skip a week is never undone.
-//
-// Weeks step in the host's zone, not in UTC: "20:00 London every Sunday" must
-// stay 20:00 London across the clocks-change weekend.
-
 import { parseRecurrenceDate } from "./recurrence-date";
 import { type FieldErrors, isKnownTimezone, ValidationError } from "./validation";
 import { type PreciseWall, preciseWallToUtc, utcToPreciseWall } from "./recurrence-wall";
 
-/** A series that never ends is a runaway reconcile pass: 52 weeklies is a year of Sunday Squads. */
 export const MAX_OCCURRENCES = 52;
 
 export const RECURRENCE_FREQUENCIES = ["weekly"] as const;
@@ -22,7 +10,6 @@ export type RecurrenceFrequency = (typeof RECURRENCE_FREQUENCIES)[number];
 export type RecurrenceInput = {
   frequency: RecurrenceFrequency;
   count: number | null;
-  /** Calendar date, stored as UTC midnight of that date. */
   endsOn: Date | null;
 };
 
@@ -54,7 +41,6 @@ function resolveWall(wall: PreciseWall, timezone: string): Date {
   } catch (e) {
     if (!(e instanceof ValidationError)) throw e;
   }
-  // Gap: read the offset from the day before (pre-transition) and apply it.
   const probe = preciseWallToUtc(addDaysToWall(wall, -1), timezone);
   const probeWall = utcToPreciseWall(probe, timezone);
   const offsetMs = asUtcMs(probeWall) - probe.getTime();
@@ -88,10 +74,6 @@ export function occurrences(
   const localStart = utcToPreciseWall(startsAt, timezone);
   const localEnd = utcToPreciseWall(endsAt, timezone);
   const endDate = endsOn ? endsOn.toISOString().slice(0, 10) : null;
-  // Seed's real elapsed length. When gap resolution lands the end on or before
-  // the start (a spring-forward can map both walls to the same instant), the
-  // occurrence keeps this duration from its resolved start instead of storing
-  // a zero-length meeting the event parser would reject.
   const durationMs = endsAt.getTime() - startsAt.getTime();
   const out = new Map<number, Occurrence>();
   for (let index = 1; index <= limit; index++) {
@@ -169,7 +151,6 @@ export function parseRecurrenceForm(data: Record<string, unknown>): RecurrenceIn
     });
   }
 
-  // The event rules own bad starts/timezone fields; only compare when they parse.
   const startsRaw = str(data.starts_at);
   const timezone = str(data.timezone) ?? "Europe/London";
   if (endsOn && startsRaw && isKnownTimezone(timezone)) {

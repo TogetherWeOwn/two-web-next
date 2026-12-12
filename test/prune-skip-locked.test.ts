@@ -1,13 +1,3 @@
-// Lock-skipping controls for the three non-scoped scheduled prune adapters:
-// join_attempts, web_sessions and job_unique_locks still skip held rows.
-// The five scoped age tables instead defer a whole batch on lock timeout;
-// their scheduled-flight/isolation proof lives in
-// prune-lock-free-contention-acceptance.test.ts. Cutoff and recovery controls
-// here remain unchanged. Reconciled by the test owner for that contract.
-//
-// Live round-trips use a guarded disposable schema on agent-testdb or the CI
-// service only; memory fakes are not used here because row locks need real
-// Postgres.
 import { describe, expect, it } from "vitest";
 import postgres from "postgres";
 import { pruneModelTables } from "../src/jobs/cron";

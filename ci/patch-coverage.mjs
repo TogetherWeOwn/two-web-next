@@ -1,22 +1,3 @@
-// Changed-lines coverage gate (WARN, 80%): every added TypeScript line should
-// be executed by the suite. Aggregate floors in vitest.config.ts stay; this
-// gate stops a well-covered patch from hiding behind them.
-//
-// Inputs: `git diff -U0 <base>...HEAD` for added lines, and the v8
-// `coverage/coverage-final.json` report (the `json` reporter in
-// vitest.config.ts) for per-line hits. An added statement line counts as
-// covered when any statement starting on it ran. Changed files absent from
-// the report count as fully uncovered. Non-statement lines (blanks, braces)
-// and non-TS lines are out of scope.
-//
-// Modes: default WARN prints ::warning:: and exits 0 (new checks start
-// WARN). --strict exits 1 under 80% (a future HARD flip). --base <ref>
-// overrides the diff base (default origin/main). --selftest runs fixtures.
-// --json emits schema v1; --help discovers docs and the hermetic corpus.
-// Missing or malformed coverage always fails closed (::error::, exit 1): a
-// warn-and-pass would let a broken `test:coverage` step silence its own
-// downstream gate. Docs-only and draft PRs skip via the ci.yml scope guard
-// before this script runs, so the script itself always requires the file.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, dirname, relative, isAbsolute, join } from "node:path";

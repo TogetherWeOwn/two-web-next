@@ -24,7 +24,6 @@ export async function writeKitReconciliation(
     };
   }
 
-  // Adapt the shared Hono body cap and throttle without registering a Hono route.
   const c = new Context<{ Bindings: Env }>(request, { env });
   const refused = await cap(c, () => Promise.resolve());
   if (refused) return { status: refused.status };

@@ -1,14 +1,9 @@
-// Preparation only: no fetch handler, Wrangler config, deploy or public SQL route.
-// A future approved PRIVATE Worker entrypoint must supply its actual bindings and
-// freshly authenticated control-plane records. Offline fixtures are not evidence.
 import postgres from "postgres";
 import { requireStagingPreflight, type StagingPreflight } from "./staging-preflight";
 import { runFixedStagingChecks } from "./staging-checks";
 
 type Env = { DB?: Hyperdrive; CF_VERSION_METADATA?: { id: string } };
 
-// Runtime fields only; never accept a URL or ambient PG* options. Caller validates the target first.
-// Source: https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/postgres-js/
 export function openHyperdriveClient(binding: Hyperdrive) {
   return postgres({
     host: binding.host,

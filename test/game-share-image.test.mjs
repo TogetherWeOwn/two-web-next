@@ -6,7 +6,6 @@ import { decodePNGFromStream } from "pureimage";
 import { expect, it, vi } from "vitest";
 
 it("renders distinct 1200×630 PNGs and reuses raster and encode work while titles are resident", async () => {
-  // Root Vitest does not generate Kit's `$app/tsconfig`.
   const renderer = new URL("../web/src/lib/server/game-share-image.ts", import.meta.url);
   const resolveDir = fileURLToPath(new URL(".", import.meta.url));
   const { outputFiles } = await build({

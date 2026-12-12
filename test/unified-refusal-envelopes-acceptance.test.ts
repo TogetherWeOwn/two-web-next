@@ -763,8 +763,6 @@ describe("same-origin guard refusal", () => {
   });
 
   it("cross-origin HTML negotiates to the forbidden page (control)", async () => {
-    // A generic path: POST /events is a JSON-only contract that keeps JSON
-    // even for browsers, so negotiation is proven off that contract.
     const res = await originHarness(true).request(
       "/probe",
       {

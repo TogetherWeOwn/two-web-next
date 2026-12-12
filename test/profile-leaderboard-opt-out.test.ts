@@ -302,7 +302,6 @@ describe.each(backends)("owner-only leaderboard opt-out ($name)", (backend) => {
       member: true,
       moderator: false,
     });
-    // Carol must exist for the test below; the postgres seed already inserted her.
     const res = await send(
       `/members/${CAROL.userId}`,
       jsonPatch(carolCookie, { ...FULL_JSON, leaderboard_opt_out: true }),

@@ -1,14 +1,6 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
 // route-inventory: PATCH /events/:key
-// Acceptance: retirement that lands while a cache candidate's body is still
-// being buffered ( clone().text() in flight ) must stop that candidate from
-// settling into the shared anonymous cache at all four settlement sites:
-// Kit calendar, Kit past archive, Hono calendar and Hono past archive. The
-// original caller may still receive its original response; the NEXT guest
-// request must resolve fresh content. Existing suites retire during
-// resolution/database reads; these cases retire during body consumption.
-// Controlled streams/latches only, no sleeps.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,9 +20,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Hono harness (mirrors test/anonymous-event-card-cache-retire.test.ts): keep
-// the routes real in an owned disposable schema; the postgres constructor is
-// still reachable for the fixture itself.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -76,13 +65,6 @@ function gatedBody(
   });
 }
 
-/**
- * Hono routes build their response internally, so buffering cannot be gated
- * at the source. Gate it at the settlement clone instead: the first clone
- * whose buffered bytes contain `marker` pauses until released. Middleware
- * clones of other responses pass through, and the gate is one-shot so the
- * concurrent moderator write can never deadlock on it.
- */
 function gateNextMarkedClone(marker: string): {
   pausedAtBuffering: Promise<void>;
   release: () => void;

@@ -1,9 +1,5 @@
 // route-inventory: GET /api/public/events
 // route-inventory: GET /api/public/events/:key
-// Bounded public read API: event collection + single event. Real app +
-// agent-testdb/CI Postgres only. The session-gated /events.json contract
-// stays unchanged; these routes read no session and serve published rows
-// only to every viewer.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
@@ -359,9 +355,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("serves one published event and 404s drafts, cancelled rows and missing keys", async () => {
-    // Synthetic mirror id: non-numeric on purpose, so the secret scanner
-    // never reads it as a Discord snowflake. The property under test is
-    // non-reflection of the stored id, whatever its shape.
     await seed(11, { discordEventId: "mirror-ev-11" });
     await seed(12, { status: "draft" });
     await seed(13, { status: "cancelled" });
@@ -371,7 +364,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
     expect(row.event_key).toBe(key(11));
     expect(row.synced_to_discord).toBe(true);
     expect(validatePublicSchema(row, "PublicApiEvent")).toEqual([]);
-    // The raw Discord mirror id never leaves the server.
     const raw = await (await get(`/api/public/events/${key(11)}`)).text();
     expect(raw).not.toContain("mirror-ev-11");
     for (const missing of [key(12), key(13), key(99)]) {
@@ -621,10 +613,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: events", () => {
   });
 
   it("answers an overtaken pre-retirement read with a non-reusable cache-control", async () => {
-    // The generation fence refuses the deferred settle, but the overtaken
-    // response still answers its own pre-retire bytes: those bytes must not
-    // carry a reusable max-age downstream, or a cancelled event stays fresh
-    // in browsers and CDNs past the retire.
     await seed(204, { title: "Old title" });
     let releaseGate!: () => void;
     const gate = new Promise<void>((resolve) => {

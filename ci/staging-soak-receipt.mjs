@@ -105,8 +105,6 @@ function sampleReceipt(base, sample, nowMs) {
   };
 }
 
-// Validate archived v1 records only. Promotion requires a live v2 sample.
-// Known supersession takes precedence even if the earlier sample is retained.
 export function validateStagingSoakReceipt(evidence, receipt, { nowMs = Date.now() } = {}) {
   const base = receiptBase(evidence, nowMs);
   const expected =
@@ -240,7 +238,6 @@ async function readBoundedProviderJson(response, signal, maxBytes) {
   }
 }
 
-// A restored Worker gets a new allocation that must span fresh E2E and sampling.
 export async function captureAllocationSoak(
   { sha, e2e },
   { accountId, token, fetchImpl = fetch, now = Date.now },

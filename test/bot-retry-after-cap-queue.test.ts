@@ -1,15 +1,3 @@
-// Queue-level pin for the shared Retry-After cap (review follow-up).
-//
-// The shared parser caps representable-but-absurd headers at
-// MAX_RETRY_DELAY_SECONDS before the bot transport hands them to queue
-// admission. This test runs that full chain — header string through the
-// signed bot transport into both queue consumers — so a bot 429 with
-// `Retry-After: 86401` (or larger) parks for 24h instead of silently
-// falling back to the attempt's backoff. Parser-only coverage lives in
-// test/retry-after-shared-parser-acceptance.test.ts; this file owns the
-// transport-to-queue contract the operator runbooks describe.
-//
-// Hermetic: stubbed fetch only, no live Discord or bot calls, no DB.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { handleCallInternalAction } from "../src/jobs/call-internal-action";

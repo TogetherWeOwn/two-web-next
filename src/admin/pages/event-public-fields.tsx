@@ -1,5 +1,3 @@
-// Shared escaped fields for Hono and the server-only Kit editor. Keep one
-// renderer for these optional values so the two stacks cannot omit them.
 import type { FC } from "hono/jsx";
 import { eventTextHasLineBreak, textareaInitialText } from "../event-text";
 import { Field, val } from "./shell";

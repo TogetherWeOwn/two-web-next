@@ -28,7 +28,6 @@ const alertProbe = {
   body: /We cannot find that page/,
   headers: { "sec-fetch-site": "same-origin" },
 };
-// The cutover origins refuse voice probes before reading a body or session.
 const voiceProbes = ["/__probe/voice-move", "/__probe/voice-move/session"].map((path) => ({
   path,
   method: "POST",
@@ -68,19 +67,6 @@ const routes = [
   { path: "/discord", statuses: [302], redirect: "discord" },
   { path: "/profile", statuses: [302], redirect: "login" },
   { path: "/admin", statuses: [302, 403], redirect: "login" },
-  // Session-free public read API (anonymous by construction in
-  // src/public-data/routes.ts): the collection envelope, one missing
-  // event, the community snapshot, the join handoff, and the discovery
-  // document. No auth, no cookies, no flags; the session-gated /events.json
-  // stays out (staging-only bin/json-smoke.mjs covers it). The single-event
-  // probe uses an all-digit ULID so no secret scanner trips; the probe key
-  // is defined once as SMOKE_PROBE_KEY above and the test fixtures import
-  // it by name. That key is a valid
-  // PUBLIC_EVENT_ID carried by no migration, seed or src row, so no
-  // database has it and the real handler answers 404 not_found
-  // (src/public-data/routes.ts): the probe asserts that real contract —
-  // admission, key parsing, cache bypass, the DB lookup and the static
-  // error envelope — instead of a success body no environment serves.
   { path: "/api/public/events", statuses: [200], type: "application/json" },
   {
     path: `/api/public/events/${SMOKE_PROBE_KEY}`,
@@ -90,13 +76,6 @@ const routes = [
   { path: "/api/public/community", statuses: [200], type: "application/json" },
   { path: "/api/public/join", statuses: [200], type: "application/json" },
   { path: "/openapi.json", statuses: [200], type: "application/json" },
-  // Single-event HTML detail (src/events/routes-detail.tsx GET /e/:key): the
-  // same fixed probe key exists in no database, so the real handler answers
-  // the branded missing-event page (404 text/html via notFound(), the same
-  // NotFoundPage the unknown-route probe asserts). A published-event 200
-  // would depend on seed data no environment guarantees, so the probe pins
-  // the missing-page contract — HTTP 404 plus the branded marker — with no
-  // live Discord data and no fixture seeding.
   {
     path: `/e/${SMOKE_PROBE_KEY}`,
     statuses: [404],
@@ -117,30 +96,11 @@ const routes = [
 // <worker-name>="<lowercase version uuid>".
 export const VERSION_OVERRIDE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}="[0-9a-f-]{36}"$/;
 
-// Queue thresholds shared with src/up-queue.ts (re-exported by src/up.ts).
-// This file runs on plain node with no TS loader, so the values are
-// duplicated here and pinned by the drift guard in test/smoke.test.mjs: a
-// threshold change in src/up-queue.ts fails `npm run test:smoke` at PR time
-// with a drift message; update the values below to match.
 export const SMOKE_QUEUE_WARN_AT = 20;
 export const SMOKE_QUEUE_CRITICAL_AT = 100;
 
-// Pinned review date shared with src/security-txt.ts (re-exported expiry).
-// This file runs on plain node with no TS loader, so the value is duplicated
-// here and pinned by the drift guard in test/smoke.test.mjs: an expiry change
-// in src/security-txt.ts fails `npm run test:smoke` at PR time with a drift
-// message; update the value below to match.
 export const SMOKE_SECURITY_TXT_EXPIRES = "2027-10-01T00:00:00Z";
 
-// Previously reviewed Expires values, oldest last. The rollback smoke runs
-// HEAD's checker against the rolled-back Worker, so after a renewal it would
-// fail the Expires assertion although the rollback worked. Accepting the
-// outgoing reviewed pin keeps that emergency path green; the renewal procedure
-// (docs/runbook.md) moves the outgoing pin here when it bumps the pin above.
-// Empty today: the pin dates to the route's introduction and has never been
-// renewed. Versions predating the route cannot pass this probe; covering those
-// needs the target version's own checker in rollback-production, which is
-// outside this slice (no deployment changes).
 export const SMOKE_SECURITY_TXT_PREVIOUS_EXPIRES = [];
 
 export function assertVersionOverride(value) {
@@ -170,11 +130,6 @@ export function assertFailedBaseline(value) {
   return parsed;
 }
 
-// Candidate UUID pinned by a validated version-override header value:
-// worker-name="<lowercase version uuid>". A green HTTP response does not
-// prove which Worker version served it (Cloudflare falls back to normal
-// routing when the override is ignored), so the /up revision.version_id
-// must equal this UUID or the probe fails.
 export function versionIdFromOverride(value) {
   assertVersionOverride(value);
   return value.slice(value.indexOf('="') + 2, -1);
@@ -399,9 +354,6 @@ export async function smoke(
         "X-Content-Type-Options nosniff",
         headers.get("x-content-type-options") ?? "missing",
       );
-      // Static security headers (src/headers.ts SECURITY_HEADERS): every
-      // response carries them, not only HTML, so these run unconditionally
-      // like the CSP/nosniff pair above. Values are case-insensitive.
       check(
         headers.get("referrer-policy")?.toLowerCase() === "strict-origin-when-cross-origin",
         "Referrer-Policy strict-origin-when-cross-origin",
@@ -436,10 +388,6 @@ export async function smoke(
       }
       const body = await response.text();
       if (route.path === "/up") {
-        // Cutover identity gate (TOG-12863): the deploy target must answer as
-        // two-web-next with an uncacheable liveness envelope. A 500 (status
-        // gate above) or a missing origin marker fails the gate; liveness
-        // never becomes a DB gate beyond the db:ok shape below.
         check(
           headers.get("x-two-origin") === "two-web-next",
           "X-TWO-Origin two-web-next",
@@ -459,26 +407,6 @@ export async function smoke(
       if (route.json) {
         try {
           const data = JSON.parse(body);
-          // Healthy, degraded (warn/critical, still degraded never down)
-          // and unknown-ledger envelopes all pass; thresholds pinned to
-          // src/up.ts QUEUE_WARN_AT / QUEUE_CRITICAL_AT via the exported
-          // SMOKE_QUEUE_* constants above (drift guard in test/smoke.test.mjs).
-          // A stuck staging queue is not promotable: with
-          // failOnReadyWaitCritical (S6, staging deploy only),
-          // ready_wait_severity critical fails closed, as does a blind
-          // queue-observability path (queue.status or ready_wait_severity
-          // unknown). Only healthy / warning severities pass: an absent,
-          // null, wrong-type or unrecognized severity fails closed too,
-          // independently of a healthy/degraded queue.status. The flag is
-          // staging-only by design: the age derives from the shared
-          // queue_jobs table (src/jobs/postgres.ts min(available_at)), not
-          // the Worker version under test, so a production canary probed
-          // with --version-override would report the same critical and a
-          // fail-closed production gate would block its own fix from
-          // shipping (and fail post-rollback smoke after a good rollback).
-          // Without the flag, critical logs WARN and passes; healthy /
-          // warning pass, and unknown / missing severity pass to preserve
-          // the production/rollback posture.
           const valid =
             data?.db === "ok" &&
             data?.pending_migrations === 0 &&
@@ -491,17 +419,6 @@ export async function smoke(
             "JSON /up db:ok, pending_migrations:0, status and queue.status",
             "valid JSON with unexpected health shape",
           );
-          // Dead letters are not promotable. Ad-hoc runs without a baseline
-          // fail closed on any positive numeric queue.failed with the count
-          // in the output. Promotion workflows capture the retained-rows
-          // count from /up before the deploy/promote (SMOKE_FAILED_BASELINE)
-          // and fail only on growth past it, so history never blocks a
-          // deploy while new dead letters still do. When the workflows could
-          // not read a baseline (SMOKE_ALLOW_MISSING_BASELINE) the gate is
-          // skipped with a notice instead of falling back to the absolute
-          // gate, so a transient /up blip never reds on retained history.
-          // failed 0/null (an unreadable ledger, or an envelope without the
-          // field) does not fail this gate on its own.
           const failed = data?.queue?.failed;
           if (baseline === undefined && allowMissingBaseline) {
             log("SKIP /up dead-letter gate: no baseline (unreadable /up), not failing on history");
@@ -517,12 +434,6 @@ export async function smoke(
               `queue.failed ${typeof failed === "number" ? failed : "unknown"}`,
             );
           }
-          // Version attribution (S4/M35): when the probe pins a candidate
-          // version, /up.revision.version_id must equal its UUID. Cloudflare
-          // falls back to normal routing when the override is ignored, so a
-          // healthy old version (or a missing/malformed revision) fails even
-          // though every readiness assertion above would pass. Commit equality
-          // is not identity: only the exact version UUID passes.
           if (versionOverride !== undefined) {
             const served =
               data?.revision !== null &&
@@ -538,15 +449,6 @@ export async function smoke(
                 : `revision.version_id ${served}`,
             );
           }
-          // Ordinary-traffic identity (rollback): when the caller records an
-          // expected version, /up.revision.version_id must equal it even
-          // though no version-override header pins the probe. During
-          // propagation a healthy unwanted version can satisfy every
-          // readiness assertion above without proving the recorded target
-          // serves normal routing, so a missing, malformed or different
-          // identity fails. Commit equality is not identity: only the exact
-          // version UUID passes. Sends no routing header; exact identity
-          // still requires every existing health/security check.
           if (expectedVersionId !== undefined) {
             const served =
               data?.revision !== null &&
@@ -608,29 +510,17 @@ export async function smoke(
         );
       }
       if (route.path === "/.well-known/security.txt") {
-        // RFC 9116 publication (S8): field-parsed assertions shared with the
-        // unit tests (securityTxtAssertions above). Do not print response
-        // bodies into deploy logs: the actual side stays a fixed string.
         for (const [expected, actual] of securityTxtAssertions(body, base)) {
           check(false, expected, actual);
         }
       }
       if (route.path === "/sitemap_index.xml") {
-        // Same-environment sitemap: every loc stays on the probed origin, and
-        // the index is never empty (static leaves render even with the DB down).
         const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1].trim());
         check(locs.length > 0, "at least one sitemap <loc>", `${locs.length} <loc> entries`);
         const foreign = locs.filter((loc) => !loc.startsWith(`${base.origin}/`)).length;
         check(foreign === 0, "same-origin sitemap locs", `${foreign} foreign locs`);
       }
       if (route.path === "/api/public/events") {
-        // Collection envelope (src/public-data/contracts.ts
-        // PublicApiEventCollectionDto): a data array (empty or populated),
-        // numeric page and limit, and a meta object with numeric
-        // current_page, per_page, total and last_page. An error envelope, a
-        // truncated envelope, wrong-typed paging fields, or a non-JSON body
-        // fails this entry only. Do not print response bodies into deploy
-        // logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const meta =
@@ -667,15 +557,6 @@ export async function smoke(
         }
       }
       if (route.path.startsWith("/api/public/events/")) {
-        // Missing-event error envelope (src/public-data/contracts.ts
-        // PublicDataErrorDto): the fixed probe key exists in no database,
-        // so the real handler answers 404 with { error: { code:
-        // "not_found", message } } (src/public-data/routes.ts). The probe
-        // pins the code and a non-empty message, not the message text. A
-        // 200 success body, an empty object, a collection array, a wrong
-        // error code, a missing message, or a non-JSON body fails this
-        // entry only. Do not print response bodies into deploy logs: the
-        // actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const error =
@@ -699,13 +580,6 @@ export async function smoke(
         }
       }
       if (route.path === "/api/public/community") {
-        // Community snapshot (src/public-data/contracts.ts
-        // CommunitySnapshotDto): member_count and online_count are null
-        // when the collectors are unavailable (never 0 by default) or
-        // finite numbers, and ranks is an array of key/label/member_count
-        // rows. An error envelope, an empty object, wrong-typed counts,
-        // or a non-JSON body fails this entry only. Do not print response
-        // bodies into deploy logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const countsValid = (value) =>
@@ -736,12 +610,6 @@ export async function smoke(
         }
       }
       if (route.path === "/api/public/join") {
-        // Join handoff (src/public-data/contracts.ts JoinHandoffDto):
-        // database-free like the /join leaf, a non-empty intro plus the
-        // public HTTPS invite. An error envelope, an empty object,
-        // wrong-typed fields, a non-HTTPS invite, or a non-JSON body
-        // fails this entry only. Do not print response bodies into
-        // deploy logs: the actual side stays a fixed string.
         try {
           const data = JSON.parse(body);
           const valid =
@@ -834,7 +702,6 @@ export async function smoke(
             : target?.origin === base.origin &&
               target.pathname === "/auth/discord" &&
               (route !== authRedirect || (!target.search && !target.hash));
-        // Do not print OAuth/query values or response bodies into deploy logs.
         check(
           Boolean(valid),
           `Location to ${route.redirect === "discord" ? "HTTPS Discord invite" : "same-origin /auth/discord"}`,
@@ -966,13 +833,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       try {
         if (versionOverride !== undefined) assertVersionOverride(versionOverride);
         if (expectedVersionId !== undefined) assertExpectedVersionId(expectedVersionId);
-        // Promotion workflows export the pre-deploy/promote retained-rows count
-        // as SMOKE_FAILED_BASELINE so the gate fails only on growth; an
-        // explicit --failed-baseline flag wins over the environment. An empty
-        // SMOKE_FAILED_BASELINE means the capture could not read /up and maps
-        // to no baseline. SMOKE_ALLOW_MISSING_BASELINE=1 (or the flag) makes
-        // that no-baseline state skip the dead-letter gate instead of failing
-        // on any positive count; ad-hoc runs without it keep the absolute gate.
         const baselineRaw = failedBaseline ?? process.env.SMOKE_FAILED_BASELINE;
         const baseline =
           baselineRaw === undefined || baselineRaw === ""

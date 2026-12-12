@@ -56,8 +56,6 @@ function event(status: PublicEvent["status"]): PublicEvent {
   };
 }
 
-// Only external reads are fixtures: the resolver and Svelte component are
-// real. An unanswered member and spare capacity isolate time from RSVP state.
 function store(status: PublicEvent["status"]): KitEventDetailStore {
   return {
     dbForFn: async () => ({}) as Db,

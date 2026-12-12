@@ -29,7 +29,7 @@ describe("published featured deadline warns once and serves []", () => {
     vi.setSystemTime(NOW);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const stalled = { transaction: () => new Promise<never>(() => {}) } as unknown as Db;
-    const pending = cachedFeatured(baseEnv, async () => stalled, NOW, undefined, RID);
+    const pending = cachedFeatured(baseEnv, async () => stalled, NOW, RID);
     await vi.advanceTimersByTimeAsync(FEATURED_READ_DEADLINE_MS + 100);
     await expect(pending).resolves.toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);

@@ -1,28 +1,3 @@
-// Fixed-purpose staging NOLOGIN role bootstrap (check-then-create).
-//
-// Ensures the fixed application role exists before overlay GRANTs can apply,
-// using the EXISTING staging-environment secret in place: no copy, no new
-// credential, no mint/rotate. No inputs: no target/branch/SQL parameters, no
-// dispatch of the migrate workflow.
-//
-// Safety: the check is one hardcoded SELECT on pg_roles and the only DDL the
-// bootstrap may ever emit is the byte-exact CREATE_ROLE_DDL constant below
-// (no grants, membership, ownership, ALTER, LOGIN, password, default ACL,
-// schema/data changes or migration journal changes). Check first: a present
-// compatible role is a no-op, an incompatible existing role — including one
-// carrying any role membership — is refused without any DDL.
-// Staging-endpoint pin (same PlanetScale staging
-// host/branch pins as ci/db-migrate.mjs), TLS required, max one connection,
-// bounded statement/lock/connect timeouts; a duplicate-object (42710) race
-// resolves to whatever is actually present. The secret value is never
-// printed, written, or included in errors.
-//
-// Manual dispatch only via .github/workflows/staging-role-bootstrap.yml
-// (staging environment, reviewed main only). Direct local runs need
-// PLANETSCALE_STAGING_DATABASE_URL in the environment; `--selftest` runs
-// the DB-free checks below.
-// The normal run exits 0 for a verified result with a clean close, 1 for a
-// bootstrap failure, or 3 for a verified result with closeFailed in its JSON.
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
 import {
@@ -35,8 +10,6 @@ import {
 export const SECRET_NAME = "PLANETSCALE_STAGING_DATABASE_URL";
 export const ROLE_NAME = "two_web_app";
 
-// The ONLY DDL this bootstrap may ever emit: byte-exact, no semicolon, no
-// variants. assertBootstrapDdl enforces the fence at every use site.
 export const CREATE_ROLE_DDL = "CREATE ROLE two_web_app NOLOGIN";
 
 // Single hardcoded status read for the fixed role. PostgreSQL CREATE ROLE
@@ -235,8 +208,6 @@ class BootstrapCloseError extends Error {}
 export async function runBootstrap(env = process.env, { createClient = postgres } = {}) {
   const url = validateStagingUrl(env[SECRET_NAME]);
   assertBootstrapDdl(CREATE_ROLE_DDL);
-  // createClient is a test seam only; the workflow always connects through
-  // postgres with the pinned secret, so no caller can redirect the target.
   const client = createClient(url.href, buildClientOptions(url));
   let evidence;
   let closeFailed = false;

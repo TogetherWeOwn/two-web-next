@@ -13,7 +13,6 @@ const SOURCE_DIRS = ["src", "web", "edge", "tail", "lib", "integrations", "drizz
 const TEST_DIRS = ["test", "tier0", "e2e"];
 const inDirs = (file, dirs) => dirs.some((dir) => file === dir || file.startsWith(`${dir}/`));
 
-// [] means inert; null means unknown and requires every job.
 function gatesOf(file) {
   if (INERT.some((pattern) => pattern.test(file))) return [];
   if (RUNS_EVERYTHING.has(file.split("/").pop())) return null;

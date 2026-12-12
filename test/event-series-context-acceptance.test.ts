@@ -1,43 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: series context on event detail (S1). Paired Test-Author handoff:
-// RED-first tests only, no src/ or web/ changes in this file's commit. The
-// builder (paired build card) builds on this branch and never edits this file.
-//
-// Locked contract (builder must satisfy without editing this file):
-// - Series hosts line in <dl class="event-meta">, after Hosted-by when present:
-//   <div><dt>Series hosts</dt><dd><p data-testid="event-series-hosts">Jo, Riley, Sam</p></dd></div>.
-//   Each distinct non-blank organizer across the published/past series run, current
-//   host first, the rest in ascending series-index order (parent index 1, first
-//   child 2, ...). Duplicates collapsed. Null/blank organizers omitted; when no
-//   published sibling (including current) has a non-blank organizer, the hosts
-//   line is omitted but prev/next still render.
-// - Series navigation in <div class="event-discovery">, alongside (never instead
-//   of) the existing global event-pagination:
-//   <nav aria-label="Series events" data-testid="event-series-nav"> with
-//   <a href="/e/<prevKey>" rel="prev" data-testid="event-series-previous">← Previous in series: {title}</a>
-//   and <a href="/e/<nextKey>" rel="next" data-testid="event-series-next">Next in series: {title} →</a>.
-//   Previous/next are the adjacent published/past siblings by recurrenceIndex.
-//   Future dates do not make a past-status row invisible. Draft and
-//   cancelled siblings are excluded from hosts and navigation entirely. First
-//   published sibling omits previous, last omits next; a standalone event (no
-//   published siblings) renders no series markup at all (byte-identical to today).
-// - Same block, copy and testids on Hono detail and Kit detail. Kit model gains
-//   `series: { hosts: string[]; previous: KitEventDetailLink | null; next: KitEventDetailLink | null } | null`
-//   (null for standalone); EventDetail.svelte renders the block above from it.
-//   Organizer names are escaped (no arbitrary HTML); hostile names render as text.
-// - Bounded single series read: one SQL query mentioning parent_event_id per
-//   detail render for series events (no per-sibling event_key lookups); at most
-//   one for standalone (zero preferred, one empty read allowed). Anonymous-safe
-//   (organizer names are already public on detail); private/no-store, Vary:
-//   Cookie and audit behavior unchanged (guests audit nothing).
-//
-// Hermetic only: pg-proxy fixtures through the real Hono route, the production
-// Kit store through resolveKitEventDetail, and the real Svelte SSR bundle. No
-// DATABASE_URL, no network, no production/staging data.
-//
-// RED expectations on the base head: every test marked RED fails (missing
-// series block/read); tests marked CONTROL pass before and after (regression
-// pins). The suite as a whole is red until the builder lands.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { renderSeriesDetail as renderDetail } from "./helpers/event-series-context-render";
@@ -544,9 +505,6 @@ describe("series context in the Kit detail model (hermetic)", () => {
   });
 });
 
-// Kit presentation parity: the real Svelte SSR bundle, same recipe as
-// test/kit-event-detail.test.ts. The model gains `series` (see above); the
-// view renders the same block, copy and testids as Hono.
 async function baseKitModel(): Promise<Record<string, unknown>> {
   const { model } = await resolveSeries(11);
   return { ...model };

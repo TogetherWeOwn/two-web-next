@@ -1,28 +1,5 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
-// Failing-first acceptance: visible calendar search scope + past-card
-// zone/location (roadmap S3).
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic pg-proxy fixtures + the compiled Kit archive binding:
-// no DATABASE_URL, no network. RED tests fail on the base HEAD (no hint
-// association, past cards carry a bare time); CONTROL tests pass before and
-// after, proving the fixtures are live and the preserved contract holds.
-//
-// Builder contract:
-// - Hono calendar search: add a persistent VISIBLE scope hint and tie it to
-//   the search input with aria-describedby. The hint id and exact copy are
-//   the Builder's choice, except the hint text must name the searched scope:
-//   titles and descriptions. Label, placeholder, testids, debounce and the
-//   island binder stay unchanged; the hint renders in every calendar state
-//   (plain, searching, month grid). Kit has no schedule-index search page,
-//   so the hint half is Hono-only.
-// - Past cards on both twins: extend the time line to the upcoming-card
-//   shape (time · zone · location) using the row's timezone/location. The
-//   zone label and location strings must render identically on both twins
-//   for shared fixtures. A missing location renders cleanly: no dangling or
-//   doubled separators, no empty spans. Time formatting itself is not pinned
-//   here — only the zone/location facts and their order (zone, then location).
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

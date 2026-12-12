@@ -1,9 +1,3 @@
-// Kit admin events-list load wiring: the no-db/outage-to-503 decisions in
-// web/src/routes/admin/events/+page.server.ts are behavioural, not source
-// text. buildEventListView is unit-tested; this drives the real load with a
-// fake Db so an inverted outage check or a dropped normalization fails here
-// instead of shipping a 500/503 swap or an unfiltered query silently.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC cannot
 // resolve the route's generated `$app/tsconfig`. Bundle the real route with
 // esbuild instead, stubbing only its framework and database-binding imports.

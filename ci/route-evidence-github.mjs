@@ -1,7 +1,5 @@
 import { readGitHubMetadataJson } from "./github-metadata-json.mjs";
 
-// This client is for GitHub metadata only. Artifact bytes need a separate,
-// bounded download path and must never provide a URL to this client.
 const endpoint =
   /^(?:\/actions\/workflows\/ci\.yml|\/actions\/runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*(?:\/jobs\?per_page=100&page=(?:[1-9]|10))?)?|\/actions\/artifacts\/[1-9]\d*|\/pulls\/[1-9]\d*)$/;
 

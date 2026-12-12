@@ -1,7 +1,3 @@
-// No console.* call under src/ logs a `user` or `userId` key: the published
-// privacy text says logs hold no Discord IDs, so warning lines carry request_id
-// instead. Raw-text scan: typescript@7 exposes only typescript/unstable/*, so
-// there is no stable compiler API to parse with.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 

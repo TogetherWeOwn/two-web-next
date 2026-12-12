@@ -11,7 +11,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
-// @ts-expect-error standalone mjs has no type declarations
 import { importEventsRsvps, reportExitCode } from "../bin/import/events-rsvps.mjs";
 
 const url = process.env.DATABASE_URL;

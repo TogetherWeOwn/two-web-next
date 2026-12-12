@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Offline refusal-vocabulary check (docs/machine-errors.md "Write refusals"):
-// the REFUSAL_CODES list in src/json-refusal.ts and the documented table must
-// name the same codes, and no source file may answer a JSON `error` in a
-// capitalized or spaced form. Read-only, network- and database-free. Prints one
-// JSON summary line; exit 0 on pass, 1 on drift. Run via `npm run check:refusals`.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";

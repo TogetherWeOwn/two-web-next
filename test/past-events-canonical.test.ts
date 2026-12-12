@@ -55,7 +55,6 @@ function eventRow(n: number): typeof events.$inferSelect {
   };
 }
 
-// Execute the real Drizzle selects and Hono route, but never connect to a database.
 function archive(total: number) {
   const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
   const db = drizzle(async (sql, params) => {
@@ -88,9 +87,6 @@ const islands = (html: string) => [...html.matchAll(/data-island="([^"]+)"/g)].m
 const scripts = (html: string) => [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
 const keys = (html: string) => [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]);
 
-// Extract the archive island section so forbidden-control checks ignore
-// themed header/footer chrome: SiteHeader/SiteFooter legitimately carry
-// auth/search links, buttons and forms outside the archive section.
 function archiveSection(html: string): string {
   const match = html.match(/<section[^>]*data-island="past-events"[\s\S]*?<\/section>/);
   expect(match).not.toBeNull();
@@ -106,10 +102,6 @@ function expectArchiveSeo(html: string, canonical: string) {
   for (const name of mounted) expect(name).toBe("past-events");
   expect(html).not.toMatch(/data-testid="(?:rsvp-|waitlist-|event-going-count)/);
   expect(html).not.toContain("/rsvp");
-  // Header/footer chrome is tolerated outside the archive section; the
-  // section itself carries the GET archive search form plus the native,
-  // non-submitting feed-copy action. Strip the form before asserting the
-  // copy button is the only control left and nothing else remains.
   const section = archiveSection(html);
   expect(section).not.toMatch(/data-testid="(?:rsvp-|waitlist-|event-going-count)/);
   expect(section).not.toContain("/rsvp");

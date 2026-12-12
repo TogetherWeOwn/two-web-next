@@ -1,4 +1,3 @@
-// Missing or current-tree-only evidence must not hide a theme-only CSP change.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -304,7 +303,6 @@ exec "$REAL_GIT" "$@"
   it("snapshots each revision with its own generator, not the head's", () => {
     const { dir, base, commit, run } = fixture();
     const generator = join(dir, "ci/build-leaf-css.mjs");
-    // Generator-only change, CSS untouched: the CSP hash must still move.
     writeFileSync(generator, readFileSync(generator, "utf8").replace('.join("\\n")', '.join("")'));
     const head = commit();
     const result = run(head);

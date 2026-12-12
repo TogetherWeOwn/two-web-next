@@ -1,15 +1,3 @@
-// TOG-20410: ordered-script fake Db for hermetic RSVP write-admission kills.
-//
-// `writeRsvp` in src/events/rsvp.ts needs a `Db` transaction, but the nightly
-// mutation run is DB-free by contract (no DATABASE_URL, no Discord, no
-// secrets). This double scripts one `writeRsvp` transaction — executes in call
-// order (advisory lock, prune, charge lock, budget count, hit insert,
-// waitlist position), bare selects in call order (event row, existing row,
-// final row), projected selects by shape — so a kill test can force a
-// throttle refusal or observe the waitlisted allocation without a database.
-// Select chains are thenables: every builder method returns another chainable
-// resolving to the scripted value.
-
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { Db } from "../../src/db/index";
@@ -26,8 +14,6 @@ export type FakeRsvpScript = {
   finalRow: () => FakeRsvpRow;
 };
 
-// A drizzle query chain: any builder method returns another chain, and the
-// chain resolves to the scripted value when awaited.
 type Chain = PromiseLike<unknown> & {
   [method: string]: (...args: unknown[]) => Chain;
 };

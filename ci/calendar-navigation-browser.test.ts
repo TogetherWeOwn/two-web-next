@@ -1,4 +1,3 @@
-// Independent, unconditional Chromium acceptance; no live DB or external server.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";

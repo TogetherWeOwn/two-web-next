@@ -1,20 +1,3 @@
-// Test-Author-owned acceptance contract: profile/admin session re-stamp.
-//
-// A1/M267: authenticated profile and admin Hono page views re-stamp the
-// sliding window exactly like rotating readSession views (fresh token, fresh
-// window, Set-Cookie), bounded by the predecessor's original expiry and the
-// 24-hour absolute cap. The Builder changes production code, not these
-// expectations. Failing-first: on the pre-change head the gates renew the
-// same bearer (expiry-only, no rotation), so every test marked RED below
-// fails because no successor is minted; the fix makes them green. Tests
-// marked CONTROL pass before and after: they pin the behavior the re-stamp
-// must preserve (anonymous/failed reads never rotate, cap still binds,
-// logout ends acceptance, POST never rotates, Kit bridge stays read-only).
-//
-// Disposable postgres only: the session store is a real Postgres store on a
-// w15_ schema (createJobsFixture), skipped without DATABASE_URL. Real DB
-// clocks are used throughout (no fake timers): expiry assertions carry an
-// explicit skew tolerance instead of exact instants.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -582,8 +565,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
       const replace = vi.spyOn(store, "replace");
       const create = vi.spyOn(store, "create");
 
-      // Either tab's read is pure: no rotation, no renewal, no Set-Cookie by
-      // construction (the bridge returns a decision, never a cookie).
       for (const cookie of [before.cookie, successorCookie]) {
         const decision = await resolveRequestSession(requestWith(cookie), {
           sessionSecret: SECRET,

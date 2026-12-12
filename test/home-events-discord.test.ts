@@ -1,5 +1,3 @@
-// Homepage source-aware teaser: canonical plus display-only Discord rows.
-// Local fixtures only, generic titles (no deleted test-event names).
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -116,11 +114,6 @@ function fixture(
           .map((r) => [r.discordEventId]),
       };
     }
-    // Past-zones probe for the /events-parity display zone: the homepage
-    // derives the Discord-row zone from canonical upcoming zones plus a
-    // capped set of recent past zones, like loadCalendarPageModel. The probe
-    // selects only the timezone column (no title), so it is distinguished
-    // here from the canonical teaser and the suppression probe.
     if (sql.includes('"timezone"') && !sql.includes('"title"')) {
       const cutoff = new Date(
         String((params as unknown[]).find((p) => !Number.isNaN(Date.parse(String(p)))) ?? NOW),
@@ -317,8 +310,6 @@ describe("homepage Discord rendering", () => {
     const pending = loadHomeUpcomingMerged(
       async () => db,
       () => ({
-        // A stale-snapshot refresh claimant holds the Discord read past the
-        // homepage deadline; the teaser must still show the canonical rows.
         upcoming: () => new Promise<DiscordTransient[]>(() => {}),
         lastReadFailed: () => false,
       }),

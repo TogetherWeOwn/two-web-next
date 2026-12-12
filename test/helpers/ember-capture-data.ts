@@ -1,4 +1,3 @@
-// Invented capture data. No Discord calls, copied member data or session material.
 import { createHash } from "node:crypto";
 import { priorGrid } from "../../src/hotzones/aggregates";
 

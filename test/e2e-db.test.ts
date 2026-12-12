@@ -11,9 +11,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// Full login → rotate → logout → replay flow against a real Postgres (agent-testdb
-// locally; skipped in CI). The memory store proves the same contract in test/db.test.ts;
-// this proves the wiring: callback writes a row, views rotate it, logout revokes it.
 describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
   const sql = postgres(url!, { max: 4 }) as unknown as Sql & { end: () => Promise<void> };
 

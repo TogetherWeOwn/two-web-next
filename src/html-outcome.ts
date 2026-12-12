@@ -1,17 +1,3 @@
-// Shared HTML outcome renderer.
-//
-// Hono-owned controllers that return HTML recovery or form-validation
-// outcomes render through this injected, buffered interface instead of
-// calling c.html() directly. The controller supplies a typed model, a status
-// and extra headers; the injected renderer turns the model into bytes. The
-// bytes are buffered to completion inside the member-read boundary (when one
-// is active) and the renderer executes exactly once per outcome object, so a
-// re-read never double-renders and a refused audit never leaks a partial body.
-//
-// Framework-free: the core never imports Hono JSX or Svelte. The default
-// Hono adapter lives beside its controller (see src/recovery-outcome.ts); a
-// future Svelte SSR adapter supplies the same model shape. Tests inject a
-// counting fake to prove single execution and response identity.
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bufferedMemberHtml } from "./member-reads";

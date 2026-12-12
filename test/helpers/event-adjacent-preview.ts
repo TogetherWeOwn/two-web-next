@@ -61,8 +61,6 @@ export const previewNeighbors: EventNeighbors = {
   }),
 };
 
-// Only the persistence seams are replaced. Hono's real page, Kit's real model
-// formatting and the real Svelte SSR view remain under test. No client HTML.
 export async function renderAdjacentDetail(
   twin: DetailTwin,
   options: {

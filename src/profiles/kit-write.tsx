@@ -130,8 +130,6 @@ async function readFormOverride(request: Request): Promise<Input | null> {
   return input;
 }
 
-/** Owned route only. The Kit hook checks trusted host and same origin before
- * either entry point reaches the body cap, signed session and owner gate. */
 export async function writeKitProfile(
   request: Request,
   env: Env,

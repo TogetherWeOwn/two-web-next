@@ -1,12 +1,3 @@
-// Kit profile-read port contract: GET /profile and GET /members/:user
-// through one Svelte view/model, Hono-owned until the edit-parity
-// enablement review.
-//
-// Hermetic: memory session/store doubles, no database, no network. The
-// member-gate order mirrors src/profiles/routes-gate.ts (member bit before
-// any store read) and the audit order mirrors src/profiles/routes-reads.tsx
-// (the retrieved subject — never the requested id — is declared before any
-// output is released).
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

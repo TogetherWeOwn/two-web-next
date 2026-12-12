@@ -1,9 +1,5 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Both OAuth legs mint, read or clear per-visitor cookies (the signed state, the
-// session), so no outcome of either may sit in a shared cache. The siblings
-// (/join/discord, /auth/recover) already send `no-store, private`; this pins the
-// same header on every response of /auth/discord and /auth/discord/callback.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";

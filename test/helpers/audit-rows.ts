@@ -1,7 +1,3 @@
-// Audit tables are append-only (drizzle/1018_audit-immutability.sql): DELETE of
-// a fresh row and TRUNCATE raise. Test teardown connects as the table owner, so
-// it may lift the TRUNCATE guard inside one transaction, which is exactly the
-// DDL right the deployed non-owner web role never holds.
 import { sql as raw } from "drizzle-orm";
 import type postgres from "postgres";
 import type { Db } from "../../src/db/index";

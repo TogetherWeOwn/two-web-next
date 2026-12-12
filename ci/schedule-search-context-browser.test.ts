@@ -1,5 +1,3 @@
-// Standalone, unconditional Chromium acceptance. Builder owns browser-CI
-// registration and UI evidence; corrections to this oracle return to its author.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";

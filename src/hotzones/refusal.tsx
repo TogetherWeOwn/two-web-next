@@ -3,8 +3,6 @@ import type { Ctx } from "../events/routes-shared";
 import { safeRequestId } from "../request-log";
 import { HotzoneBadSeasonPage, HotzoneSignalNotFoundPage } from "./pages";
 
-// The reference is the validated id requestLog (Hono) or the Kit dispatcher
-// put on x-request-id and the http.request line; anything else renders none.
 export function refuseHotzone(
   c: Ctx,
   status: 400 | 404,

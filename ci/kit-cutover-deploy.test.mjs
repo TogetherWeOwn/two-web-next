@@ -675,12 +675,10 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() =>
     verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
   );
-  // Secret updates: only listed credentials and the GDA trio, with the GDA origin re-pinned.
   const current = new Map(bindings.map((binding) => [binding.name, binding]));
   const gda = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: "k", GDA_ENABLED: "true" };
   verifySecretUpdates({ ...gda, TWITCH_CLIENT_SECRET: "rotated" }, current);
   verifySecretUpdates({ GDA_ENABLED: "false" }, current);
-  // First-time Twitch provisioning on an Auth-only Worker.
   const authOnlyBindings = new Map(
     version(kit, undoDigest, "true").resources.bindings.map((b) => [b.name, b]),
   );
@@ -711,7 +709,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     ["GDA_API_URL", { name: "GDA_API_URL", type: "plain_text" }],
   ]);
   assert.throws(() => verifySecretUpdates(gda, plainGda), /non-secret binding/);
-  // Promotion allocates under the production environment only.
   assert.deepEqual(reissueDeployArgs(kit), [
     "versions",
     "deploy",

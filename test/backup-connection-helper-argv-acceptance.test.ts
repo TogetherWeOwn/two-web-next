@@ -4,11 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Acceptance: the connection helper refuses flag-shaped output paths with a
-// usage error and exit 2, never invoking pg_dump and never creating a file.
-// Valid paths, missing argv and invalid URLs keep their existing behavior.
-// Offline only: stubbed pg_dump, synthetic URLs, scratch cwd, no credentials.
-
 const SYNTHETIC_URL = "postgres://tester@fake-host:5432/testdb";
 const HELPER = join(process.cwd(), "bin/backup/connection-helper");
 

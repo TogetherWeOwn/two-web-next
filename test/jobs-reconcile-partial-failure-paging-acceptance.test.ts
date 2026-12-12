@@ -9,43 +9,6 @@ import { __resetReleaseForTests } from "../src/release-tag";
 import { DeliveryMute, createTailWorker, parseAlert } from "../tail/worker";
 import { parseJsonLines } from "./helpers/parse-json-lines";
 
-// Acceptance contract (acceptance-owned; the implementation change must not
-// edit this file): a RESOLVED scheduled reconcile that isolated one or more
-// failed dispatch keys pages once, instead of the failure count being
-// discarded by the scheduled wrapper while Tail ignores the warn/info lines.
-//
-// Source signal: after the scheduled reconcile resolves with failed > 0, the
-// scheduled wrapper emits exactly one single-line JSON object on
-// console.error in the existing scheduled.failing format:
-//   { level: "critical", event: "scheduled.failing",
-//     job: "events:reconcile",
-//     exception: <dedicated identifier-shaped class>, error_class: <same>,
-//     build_sha: <40-hex | null>, release: <same as build_sha> }
-// No other fields. The exception is a dedicated class for this resolved
-// partial-failure signal (not a bare "Error"), so an operator can tell a
-// committed pass with isolated failures apart from a thrown outage, which
-// keeps carrying the real exception class. The alerts runbook names that
-// class and gives its first read-only check: the same pass's
-// "Event reconcile pass completed." counts in the jobs Worker logs.
-//
-// The signal is emitted by the scheduled wrapper after the resolved result
-// (the prune-cap post-commit precedent), not inside reconcileEvents: a
-// direct reconcile call stays page-free, and a later flight failure cannot
-// be muted by an earlier partial-failure page. The wrapper still RESOLVES
-// for a partial pass (isolated failures are never rethrown), healthy,
-// absorbed-only, skipped and advisory-lock-skipped passes stay silent, the
-// existing all-failed throw path keeps exactly its one existing page, and a
-// throwing alert sink cannot fail a resolved pass or skip pool cleanup.
-// No event keys, SQL, raw exception messages, member data, cron expressions
-// or secrets enter the source line or the delivered page.
-//
-// Hermetic seams only: the postgres driver and the two job bodies are fakes;
-// cron routing, the advisory-lock single flight, the scheduled handler and
-// the Tail parser/delivery are the real code. No database is contacted. The
-// poison-key isolation and healthy-dispatch preservation behind these counts
-// are pinned against the real reconcileEvents in
-// jobs-reconcile-partial-isolation-acceptance.test.ts.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TIMESTAMP = Date.parse("2026-10-01T00:00:00Z");
 const WEBHOOK = "https://discord.com/api/webhooks/123456789/test-only-token";
@@ -447,9 +410,6 @@ describe("resolved partial reconcile failure runbook (acceptance)", () => {
     const exceptionClass = expectPartialLine(lines[0]!.line);
 
     const runbook = readFileSync("docs/runbook-alerts.md", "utf8");
-    // The class the page actually carries is the class the runbook explains,
-    // and the first check is read-only log inspection of the same pass's
-    // completed-pass counts (never a live queue/Discord probe).
     expect(runbook).toContain(exceptionClass);
     expect(runbook).toContain("Event reconcile pass completed");
   });

@@ -1,18 +1,3 @@
-// RSVP verdicts on the post-lock database clock: writeRsvp must judge
-// whether an event has ended (and stamp the rows it writes) from the
-// database clock read inside the transaction, not from the worker clock
-// the caller injects. Direct service calls against the disposable
-// Postgres fixture (skipped without DATABASE_URL, like
-// test/rsvp-withdraw-clock.test.ts). Never point this at anything but a
-// test container.
-//
-// The database clock here is the fixture's real wall time, so each
-// new-behavior case puts the event end on the opposite side of the two
-// clocks: an event that ended years ago by the database clock is still
-// open to a worker clock frozen before its end, and an event decades
-// from ending is already over to a worker clock frozen past its end.
-// A verdict taken from the worker clock gives the opposite outcome
-// from the one the database clock requires.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";

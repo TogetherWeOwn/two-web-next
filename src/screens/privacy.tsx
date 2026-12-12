@@ -3,12 +3,6 @@ import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
 
-// Versioned privacy policy (N1: TOG-9893). The body is pre-rendered markdown
-// HTML (see src/privacy.ts); the component only stamps the version and wraps
-// it in the funnel leaf chrome. No JavaScript ships on this page. The history
-// list below renders from the previous-published metadata authority
-// (src/privacy-history.ts): native links to immutable public snapshots, never
-// bundled old bodies, and the strap keeps the current policy authoritative.
 export const Privacy: FC<{ appUrl: string; version: number; html: string }> = ({
   appUrl,
   version,

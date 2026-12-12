@@ -16,8 +16,6 @@ type MemberRow = Identity & {
   role?: "Moderator" | "Guide" | "Host";
 };
 
-// Synthetic inputs only. This module does not resolve sessions, authorize a
-// member read, or define how production member data may be projected.
 export type DirectoryFixtureMember = MemberRow & {
   handle: string;
   active: boolean;

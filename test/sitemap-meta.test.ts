@@ -1,28 +1,3 @@
-// TOG-12090 (W15c): sitemap + meta-tag rows, island-independent.
-//
-// Ports the legacy two-web Pest rows that need no RSVP islands:
-//   - tests/Feature/SitemapTest.php @ e1e939a (lines 6-86):
-//       :6   "advertises the public pages as XML" — home/join/events.index
-//            present, profile/login.callback absent, XML content type.
-//       :21  "lists published event pages with lastmod, never drafts, gone
-//            or gated URLs" — one published /e/{key} row with lastmod =
-//            updated_at atom string; draft/cancelled/past excluded; every loc
-//            same-host with no /profile, /members/, /events.json, /auth/,
-//            /admin leak; the advertised page opens 200 for a guest.
-//       :75  "serves a valid sitemap with no events" — static leaves only.
-//   - tests/Feature/ShareMetaTagsTest.php @ e1e939a (lines 9-76):
-//       :28  "tags the homepage for sharing" — canonical + OG/Twitter set.
-//       :39  "tags the join page for sharing" — own canonical + intro.
-//       :50  "tags the events page for sharing" — /events canonical, title
-//            "Events — Together We Own", community description.
-//       :61  "keeps exactly one canonical per page, pointing at itself".
-//
-// Local fixtures only: pg-proxy DB (no agent-testdb), memory sessions, a
-// DISCORD_EVENTS stub. A throwing global fetch proves nothing reaches
-// Discord, a preview service or a staging/production database. The sitemap
-// rows go through the real GET /sitemap_index.xml route (dbFor reads the
-// injected ADMIN_DB); the meta rows through the real page routes.
-
 import { getTableColumns, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pg-proxy";
@@ -139,8 +114,6 @@ function harness(rows: EventRow[]) {
 }
 
 beforeEach(() => {
-  // Even a swallowed fetch error is a test failure: nothing reaches Discord,
-  // a preview service or a staging/production database in this suite.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {

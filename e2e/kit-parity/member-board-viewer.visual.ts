@@ -1,7 +1,3 @@
-// Protected acceptance/visual spec, imported by the existing Kit visual entrypoint.
-// Offline actual SSR twins, served CSS, synthetic Overall/relative rankings.
-// Catches: absent viewer styling, color-only forced-colors marking, and headers
-// that scroll out of view. Baselines belong to the implementation PR, from CI.
 import { expect, test } from "@playwright/test";
 import { textContrast } from "../../ci/a11y-interactions.mjs";
 import {

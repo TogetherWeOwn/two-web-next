@@ -8,12 +8,6 @@ import {
   ROUTE_MANIFEST,
 } from "../src/route-ownership";
 
-// Fixture-only ownership for the executed member-board parity journey: the
-// Playwright Kit fixture (ci/kit-worker-dev.mjs, loopback only, never
-// deployed) enables just that entry for its own worker, so the journey
-// executed the Kit load before the shipped manifest enabled the board. Any
-// non-loopback APP_URL or a missing flag keeps the shipped manifest, and
-// the fixture seam still supplies no override on a deployed APP_URL.
 describe("fixtureManifestFor (Kit parity fixture only)", () => {
   it("adds attendance only to the opted-in loopback fixture manifest", () => {
     const path = "/admin/attendance";
@@ -508,7 +502,6 @@ describe("fixtureManifestFor (event-detail RSVP companion)", () => {
       enabled: true,
       reads: { resource: "member", action: "list", route: "events.page" },
     });
-    // The shipped entry stays disabled: Hono keeps serving until the flip slice.
     expect(ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/e/:key")?.enabled).toBe(
       false,
     );

@@ -1,16 +1,3 @@
-/**
- * Tonight / This week / Later buckets for the homepage teaser. One shared
- * module so the Hono screen and the Kit home page never drift: both group
- * the same capped rows at render time with the same wall-calendar rule.
- *
- * Buckets are event-timezone calendar-day differences from `now`: tonight is
- * the same wall day (a past-start row clamps here, never drops), this-week
- * is 1-7 wall days ahead, later is 8+. "This week" is a 7-day window, not a
- * locale calendar week. Invalid zones read as UTC, like every wall reader.
- *
- * Pure and framework-free: the only row reads are the start instant and its
- * zone, and rows pass through by reference, so grouping adds no queries.
- */
 import { wallDateIso, wallDayStart } from "./date-format";
 
 export type TeaserGroupKey = "tonight" | "this-week" | "later";

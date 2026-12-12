@@ -1,139 +1,69 @@
 # TWO web
 
-TWO web is the Together We Own website on Cloudflare Workers: Discord sign-in, member profiles, events and RSVPs, deals, and moderator admin tools. The apex is served by the SvelteKit app in `web/`; the legacy Hono app in `src/` still provides the non-page APIs and the jobs Worker, and is being retired route by route ([ADR 0001](docs/adr/0001-sveltekit-page-renderer.md)). Postgres (PlanetScale through Hyperdrive) holds member and event data. A mistake here can lock members out, leak member data, or break a live event. Use synthetic members and the disposable test database only. Keep credentials, Discord IDs, member data, private paths, internal card IDs (`TOG-`, `PAP-`) and personal names out of public files, commits, pull requests, comments and logs.
+Together We Own runs on Cloudflare Workers. Keep Discord sign-in, sessions and RSVPs working through every deploy. Protect member data from loss and disclosure.
 
+Choose the smallest change that meets the request. Prefer inferred types and avoid type-system escape hatches. Replace repeated mistakes with checks. Follow the developer's stated preferences. If a rule conflicts with the task, explain the conflict and get human sign-off before breaking it.
 
-## What makes TWO web special?
+Use **member** for someone signed in with Discord, **moderator** for a member with the moderator role, **visitor** for someone signed out and **operator** for a maintainer with production access.
 
-- Members keep access: sign-in, sessions and RSVPs work through every deploy.
-- Member data stays private and survives every deploy: deployed names stay, migrations only append.
-- Every merge to `main` deploys production, so merge only what you would ship now.
-- New pages land in the SvelteKit app; the Hono pages only shrink.
+## Safety
 
-## A note from Ricky
+- Use synthetic members only. Keep credentials, Discord IDs, member data, private paths, internal card IDs (`TOG-`, `PAP-`) and personal names out of public files, commits, pull requests, comments and logs.
+- Use only the disposable database (`agent-testdb` or CI Postgres) for tests. Never run tests, probes or migrations against staging or production yourself. Stop and report a credential failure. Do not try another credential.
+- `BOT_DB` is read-only. Get the owner's approval for any production-facing tool. Never rename live resources or deploy `web/wrangler.production.jsonc` directly.
+- Every merge to `main` deploys production, including migrations, without further approval. Merge only after review and a green `Check`. Deploy production only through [the production workflow](.github/workflows/deploy-production.yml). Fix forward with a fix or revert PR.
+- Never use `pkill -f`, pipe `pgrep` to `kill`, or kill by name, pattern or worktree path. Other servers and your agent can match. Stop only a PID captured at spawn or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is this worktree.
+- Run servers and builds from your shell. Detach only if asked. Stop background tasks through the harness that started them. Put extra worktrees beside this one and remove them when done.
 
-I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
+## Before editing
 
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
-
-The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
-
-Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md](docs/runbook.md).
-
-## Terminology
-
-- Say **member** for someone signed in with Discord, **moderator** for a member with the moderator role, **visitor** for someone signed out, and **operator** for a maintainer with production access.
-- Domain terms (Kit, Hono app, member, moderator, cutover, `/up`, jobs Worker, disposable test database): [00_glossary.md](docs/internals/00_glossary.md).
-
-## The ways to hurt yourself
-
-1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Pointing a test at a real database.** Tests run only against the disposable test database (`agent-testdb`) or the CI Postgres service. Never point tests, probes or migrations at staging or production yourself; production migrates only through `deploy-production.yml`. If a credential fails, stop and report it; do not try another one.
-3. **Renaming a deployed resource.** Keep the Worker names (`two-web-next`, `two-web-next-production`, `two-web-jobs-production`), the queues and the Hyperdrive bindings `DB` and `BOT_DB`. `BOT_DB` is the bot's database, read-only.
-4. **Deploying `web/wrangler.production.jsonc` directly.** It is a source contract; production goes through `deploy-production.yml`.
-
-
-## Hit every surface
-
-The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling user-facing work done, walk this list and say which entries applied:
-
-- **Both renderers.** A page change lands in the SvelteKit app under `web/`; the Hono `src/` pages are being retired and change only for a fix.
-- **Data.** A schema change is a new Drizzle migration. The merge deploys it with no approval, so it must be expand-only; contract in a later release, marked `-- contract: <why>`.
-- **Config.** A new binding, variable or secret lands in the Wrangler configs, `.dev.vars.example` (name only) and [docs/config.md](docs/config.md).
-- **Every width.** UI changes hold at 1280×800 and 390×844, keep labels, focus order and contrast, and use the TWO design tokens.
-- **Member data.** A new read of another member's data is recorded, and the read is refused when recording fails.
-
-- **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
-
-## Production deploys
-
-Merging to `main` is the deploy: [deploy-production.yml](.github/workflows/deploy-production.yml) runs `scripts/deploy.sh` on the `production` Environment (main-only, no reviewers), migrates, promotes 5% → 50% → 100% and rolls back by itself on a failure. Nothing gates it after the merge, so `Check` and review are the gate. Fix forward with a fix or a revert PR. A same-repository PR labeled `preview` gets its own workers.dev Worker (`ts-two-web-next-pr<n>`) and loses it when closed; staging no longer deploys on its own. Details: [03_release.md](docs/operations/03_release.md), [runbook.md](docs/runbook.md).
-
-## Dev servers and test data
-
-See [00_development.md](docs/operations/00_development.md) for setup, the two npm packages, and the test database. Agent-specific rules:
-
-- **Process lifecycle:** Start dev servers, and builds from your own shell so they exit with your session—never detach with `systemd-run`, `nohup`, `setsid`, or `tmux` unless asked. Stop background tasks with your harness's own stop.
-- **UI evidence:** for a user-visible change, capture desktop (1280×800) and phone (390×844) screenshots of the real app and open every image; a DOM snapshot is not a visual review.
-- **Modern web guidance:** before changing browser-facing code under `web/`, run `DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest search "<2-5 word capability>"`, then `retrieve "<id>"`; apply what fits and name the guide in the PR body.
-- **Extra checkouts:** Put `git worktree add` next to this worktree, not in `/tmp`, and remove it when done.
-
-## Verifying
-
-- Before you push, run `make fmt lint typecheck` and the narrowest `make test` target that covers what you touched. **Do not run repo-wide or full-matrix checks** unless asked—CI owns the full suite.
-- Iterate with `make test TEST_ARGS=<file>` and `make typecheck`.
-- Proof of a fix is not automatically a permanent test: commit a new test only when it clears the keep bar in [15_testing.md](docs/internals/15_testing.md) (zero new tests is valid, and almost never add a new standalone test file for a single bug fix). Follow [15_testing.md](docs/internals/15_testing.md).
-- Give user-visible user-facing changes one integrated pass in a real client: `test-app` (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Report what you opened, what you did, and what you saw.
-
-## Pull requests
-
-- Never make a PR unless the developer explicitly asks you to do so.
-- Conventional commit titles, plain language: `fix(events): keep the RSVP state after a reload`.
-- Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
-- UI changes need before/after images; motion or timing needs a short video. Upload them to GitHub.
-- One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
-- When babysitting: watch the PR with your forge tooling and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
-
-## Documentation
-
-Most code changes do not need an internal documentation change. Agents can read the code.
-
-- `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
-- Do not document every feature, enumerate fields, methods, constants, timeouts, or migration numbers, narrate control flow, maintain file catalogs, or append PR summaries. Anything that can drift will drift; types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
-- When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
-- `docs/user/` helps users accomplish tasks in the shipped product's voice, without implementation details or contributor tooling. Focus on what a feature does, how to start, and anything unintuitive—not descriptions of buttons, layouts, or UI tweaks.
-- `docs/operations/` holds maintainer setup, release, and debugging runbooks. Keep end-user server instructions in `docs/user/`.
-
-## Plans and work artifacts
-
-- Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
-- Track active maintainer work in its GitHub issue or project item; external proposals belong in Ideas discussions. A merged PR is the implementation record.
-
-## Where code lives
-
-- `web/`: the SvelteKit app that serves the apex (`two-web-next` on staging, `two-web-next-production` in production). A separate npm package with its own lockfile.
-- `src/`: the Hono Worker (non-page APIs, sign-in, profiles, events, admin, queues) and the jobs Worker entry (`src/jobs/worker.ts`).
-- `drizzle/`, `sql/`, `migrations.lock`: Postgres schema, migrations and the migration ownership lock.
-- `edge/`, `tail/`: the `/events` edge Worker and the tail Worker.
-- `lib/`, `integrations/`, `vendor/`, `content/`, `assets/`, `public/`: shared modules, third-party clients, vendored code, site copy and static assets (`npm run build:assets` minifies `assets/` into `public/`).
-- `ci/`: build helpers (critical CSS, ember tokens), checks and the product's own gates, plus `ci/disposable-runtime-role.sql` for the test database.
-- `bin/`: operator CLIs (smoke, moderator checks, staging seed). Production-touching runs need the owner's approval.
-- `test/`, `tier0/`, `e2e/`: Vitest suites, the report-only tier-0 suite, and Playwright specs.
-
-
-### Internal docs by area
-
-Read the matching doc before changing code in that area; code review enforces them.
+Read the guides for each area you touch.
 
 | Area | Read first |
 | ---- | ---------- |
-| Architecture | [architecture.md](docs/architecture.md), [00_glossary.md](docs/internals/00_glossary.md), [ADR 0001](docs/adr/0001-sveltekit-page-renderer.md) |
-| Sign-in, sessions, member data | [threat-model.md](docs/threat-model.md), [member-erasure.md](docs/member-erasure.md) |
-| Database, migrations | [db-migrations.md](docs/db-migrations.md), [db-outage-matrix.md](docs/db-outage-matrix.md) |
-| Configuration, bindings, secrets | [config.md](docs/config.md) |
-| Deploy, rollback, queues | [runbook.md](docs/runbook.md), [03_release.md](docs/operations/03_release.md) |
-| Moving routes to Kit | [cutover-gates.md](docs/cutover-gates.md), [kit-parity-gates.md](docs/kit-parity-gates.md) |
-| Testing | [15_testing.md](docs/internals/15_testing.md) |
+| Architecture | [Overview](docs/architecture.md), [glossary](docs/internals/00_glossary.md), [renderer decision](docs/adr/0001-sveltekit-page-renderer.md) |
+| Sign-in, sessions, member data | [Threat model](docs/threat-model.md), [erasure](docs/member-erasure.md) |
+| Database, migrations | [Migrations](docs/db-migrations.md), [outages](docs/db-outage-matrix.md) |
+| Configuration, bindings, secrets | [Configuration](docs/config.md) |
+| Deploy, rollback, queues | [Runbook](docs/runbook.md), [release and previews](docs/operations/03_release.md) |
+| Moving routes to Kit | [Cutover](docs/cutover-gates.md), [parity](docs/kit-parity-gates.md) |
+| Testing | [Testing](docs/internals/15_testing.md) |
+| Security audits and triage | [Security](SECURITY.md). Focus on member risks. Give development and maintainer-only issues less weight. |
 
-## Taste
+Before changing browser-facing code in `web/`, search with two to five words and retrieve the relevant guide.
 
-- Inferred types over annotations where the language allows it. Escape hatches around the type system are the enemy.
-- Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
-- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+```sh
+DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest search "<capability>"
+DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest retrieve "<id>"
+```
 
-## Rules and what enforces them
+Apply relevant guidance and name the guide in the PR.
 
-Prefer a check to a sentence. When an agent repeats a mistake, add the check here and drop the sentence. A rule marked "nothing" is a judgment call or still open.
+## Verifying
 
-| Rule | Enforced by |
-| ---- | ----------- |
-| Applied migrations never change | `test/dormant-migration-prefix.test.ts` hashes every migration against `migrations.lock` |
-| Migrations are expand-only | `.github/scripts/check-migration-safety.cjs` (`Migration safety` job) |
-| Tests use the disposable test database | `test/global-test-db-guard.ts` |
-| Generated CSS is never committed | `.gitignore`, `test/leaf-css-drift.test.ts` |
-| PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` (that path only) |
-| Every tool path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`), for paths under a root in its `ROOTS` pattern that end in an extension in its `EXT` pattern |
-| Config is documented in `docs/config.md` | `npm run config:check` (manual) |
-| Schema and runtime rights match the migrations | `npm run db:check`, `npm run migration:rights` (manual) |
-| UI passes accessibility checks | `npm run a11y` (manual) |
-| Process kills, deployed names, production deploys, test data | nothing (judgment) |
+See [development](docs/operations/00_development.md) for setup. Before pushing, run `make fmt lint typecheck` and the narrowest applicable `make test` target. Iterate with `make test TEST_ARGS=<file>` and `make typecheck`. Leave full suites and matrices to CI unless asked.
+
+Keep new tests only when they meet [the testing criteria](docs/internals/15_testing.md#what-to-test). A temporary reproduction can prove a fix. Rarely add a standalone test file for a single bug.
+
+For user-facing changes, check each item below and report which applied.
+
+- The SvelteKit app in `web/` serves the apex. Put new pages there. Change legacy Hono pages in `src/` only for fixes.
+- Use a new Drizzle migration for schema changes. Keep the old Worker compatible. Contract only in a later release with a `-- contract: <why>` marker.
+- Add new bindings, variables and secrets to each applicable Wrangler environment. Include names only in `.dev.vars.example`. Verify the [configuration reference](docs/config.md) describes the actual behavior.
+- Record each new read of another member's data. Refuse the read if recording fails.
+- Use TWO design tokens. Check labels, focus order and contrast. The primary agent runs [test-app](.agents/skills/test-app/SKILL.md) and captures desktop and phone screenshots of the real flow. Inspect layout, hierarchy and usability. Fix rough spots and repeat. Subagents must not start dev servers.
+- Check whether existing guidance is still accurate.
+
+## Pull requests
+
+Open a PR only when explicitly asked. Keep one request per PR and split only on request. Follow the [PR template](.github/pull_request_template.md) for the title, explanation, verification evidence and model attribution. Upload before and after images for UI changes and a short video for motion or timing. Never commit PR evidence. For outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
+
+When babysitting, watch the PR with forge tooling and end the turn. Do not poll or sleep. Verify each bot finding against the source. Fix real issues and dismiss false positives with a written reason. Stay quiet when nothing changes. Stop once bots are green on the latest commit.
+
+## Documentation
+
+- Keep `docs/internals/` for durable architectural decisions, their reasons, cross-component constraints and traps a maintainer could miss in the source. Most code changes need no internal docs. Omit feature walkthroughs, file or API catalogs, constants, timeouts, migration numbers and PR summaries. Use the glossary for shared vocabulary.
+- Rewrite or remove outdated guidance. Add a new internal page only for a distinct, lasting need.
+- In `docs/user/`, explain tasks, starting points and surprises in the product's voice. Keep implementation details, contributor tools and descriptions of UI tweaks out.
+- Put maintainer setup, release and debugging runbooks in `docs/operations/` and end-user server instructions in `docs/user/`.
+- Keep plans, research and scratch files outside the worktree and out of commits. Track maintainer work in its issue or project item and external proposals in Ideas discussions. The merged PR records the implementation.

@@ -157,7 +157,6 @@ describe("sync-event bot calls are bounded by the shared deadline", () => {
       upsertEvent: vi.fn(async () => okAnswer),
       cancelEvent: vi.fn(() => gate.promise),
     } as unknown as BotClient;
-    // Mirrored cancel (a Discord object exists), second request attempt.
     const d = fixture(makeAttempt(1, "event.cancel"));
     const { box, done } = capture(handleSyncEvent({ eventKey, idempotencyKey }, 1, { ...d, bot }));
 

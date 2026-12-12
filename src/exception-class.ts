@@ -1,6 +1,3 @@
-// Import-free and strip-safe: src/roles.ts loads this from the strip-only
-// bin/check-moderators.mjs CLI.
-
 const MAX_EXCEPTION_CLASS_LENGTH = 100;
 
 export function sanitizeExceptionClass(raw: unknown): string {

@@ -100,7 +100,7 @@ describe("anonymous event-card cache decision (TOG-18976, ledger A5)", () => {
     const row = ledger.split("\n").find((line) => line.startsWith("| A5 "));
     expect(row, "ledger keeps an A5 row").toBeDefined();
     expect(row!).toMatch(/Partial\/adapted/i);
-    expect(row!).toMatch(/TOG-18976/);
+    expect(row!).toMatch(/home shared cache dropped with measurement/);
     expect(row!).toMatch(/timed expiry/i);
     expect(row!).toMatch(/guest-calendar-anon/);
     expect(row!).toMatch(/islands-past-events/);

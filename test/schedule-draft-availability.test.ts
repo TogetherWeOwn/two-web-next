@@ -1,5 +1,3 @@
-// Owned regression pins: deleting the draft verdict guard must expose incorrect
-// availability through the actual Hono/Kit list and calendar renderers.
 import { describe, expect, it } from "vitest";
 import { KEY, event, model, render } from "./fixtures/schedule-availability";
 

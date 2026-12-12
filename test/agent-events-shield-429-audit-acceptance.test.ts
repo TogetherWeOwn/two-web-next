@@ -1,47 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance contract: outer-shield 429s are audited on a bounded sample,
-// never one row per refusal.
-//
-// The outer shield refuses over-budget hits before auth. Refusals are
-// post-admission (each carries its own request_id on the 429 envelope), so
-// a sampled audit gives operators traceable examples without letting a
-// throttle storm grow the audit table linearly: the sampling rate is
-// ~1% (SHIELD_REFUSAL_AUDIT_RATE). These pins run under a forced sampler so
-// they are deterministic: shape/privacy tests stub Math.random to 0 (every
-// refusal sampled, exact one row per refusal) and boundedness tests stub it
-// to the rate itself (never sampled, exact zero rows). Volume itself is a
-// counter signal surfaced on the sampled warn, not an audit-table signal
-// (see src/agent-events/shield.ts).
-//
-// The contract pinned here:
-// - Over a flood of outer-shield 429s with the sampler forced on, every
-//   refusal writes exactly one denied/rate_limited audit row carrying its own
-//   refusal's request_id (the ULID on that refusal's envelope, distinct
-//   per row and from every admitted hit), result "denied" and reason_code
-//   "rate_limited" — the inner refusal's existing outcome convention. The
-//   row is pre-auth like the contention row: grant_id null. With the sampler
-//   forced off, a flood writes exact zero rows: at most one audit insert per
-//   refusal either way, never one row per refusal under live sampling.
-// - A sampled row records the bucket CLASS — credential-hash vs anonymous —
-//   in the existing audit columns (no migration, no new column is assumed).
-//   Which existing column carries the class is the builder's choice; these
-//   tests pin the observable outcome on the forced-sampled rows:
-//   anonymous rows from different addresses are identical once request_id
-//   is removed, credentialed and anonymous rows differ, and any
-//   per-credential difference is the credential's sha256 hash and nothing
-//   else. No audit value may carry the raw credential, an IP address, or
-//   an IP bucket. Forcing the sample keeps these comparisons non-vacuous:
-//   every flood segment contributes exactly FLOOD rows.
-// - Every refused hit still writes no hit row and reaches no grant
-//   lookup, and every 429 envelope still carries its request_id. The
-//   contention path is unchanged (controls below).
-// - Storm volume stays bounded: a single refusal costs at most one audit
-//   insert, no hit insert, and a small bounded number of statements, and
-//   admission for a fresh bucket still works afterwards.
-//
-// Hermetic and DB-free: the in-memory fake agent-event store plus an
-// INSERT-recording wrapper that maps audit values to their column names,
-// so no DATABASE_URL, network, or Discord access is involved.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
 import { SHIELD_REFUSAL_AUDIT_RATE } from "../src/agent-events/shield";

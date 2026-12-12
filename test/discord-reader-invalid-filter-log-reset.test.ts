@@ -1,7 +1,3 @@
-// Discord scheduled-events list-reader proof: invalid-row filtering on the live
-// and cached sources with stubbed fetch, sanitized failure logging, invalid
-// cached-payload failure, and failure reset after a clean empty read. Hermetic:
-// stubbed fetch and in-memory snapshot bytes only, no Discord and no database.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {

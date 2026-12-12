@@ -12,14 +12,9 @@
 
   var initial = snapshot();
   var draft = editor.hasAttribute("data-event-draft");
-  // One synchronous starting point for a rejected document, not a pageshow
-  // reset or an async validation result that could overwrite a newer draft.
   var summary = draft && query("[data-admin-validation-summary]");
   if (summary) summary.focus();
   var saving = false;
-  // An expired session vetoes the probe reload (the unsaved draft only exists
-  // in this document). Departure protection stays armed; only a normal,
-  // explicit activation of the recovery link exempts that one trip.
   var leavingForRecovery = false;
   var SUBMIT_LOCK_MS = 10000;
   var locked = false;

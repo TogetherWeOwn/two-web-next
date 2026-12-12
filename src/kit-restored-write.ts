@@ -21,9 +21,6 @@ export function isKitNoticeDocument(request: Request, isDataRequest = false): bo
   return !/^\/auth(?:\/|$)/.test(path) && !/\/__data\.json$/.test(path);
 }
 
-// Separate from the session bridge: public documents need only a signature
-// check, never a session-store read. Expose a boolean, not the signed destination,
-// through root layout data. Pending/tampered/unsafe values remain invisible.
 export async function readKitRestoredWrite(
   request: Request,
   sessionSecret: string | undefined,

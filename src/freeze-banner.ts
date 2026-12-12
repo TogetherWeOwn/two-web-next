@@ -51,7 +51,6 @@ export async function withFreezeBanner(
   );
 }
 
-/** Hono middleware over withFreezeBanner. */
 export async function freezeBanner(c: Ctx, next: Next): Promise<void> {
   await next();
   const res = await withFreezeBanner(c.req.raw, c.req.path, c.env, c.res);

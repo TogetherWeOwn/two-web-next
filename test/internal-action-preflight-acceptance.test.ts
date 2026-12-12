@@ -6,39 +6,6 @@ import type { BotClient } from "../src/jobs/types";
 import { runBotSmoke } from "../src/probes/bot-smoke";
 import { runInternalActionDrill } from "../src/probes/internal-action-drill";
 
-// Acceptance: the internal-action tools refuse ambiguous arguments and
-// validate every input that applies to the chosen mode before the first
-// effect.
-//
-// Two defects are pinned here.
-//
-// 1. Both CLIs (bin/internal-action-smoke.mjs, bin/internal-action-drill.mjs)
-//    pick individual options out of argv and ignore everything else. A
-//    valued or duplicate --dry-run, an unknown flag, a duplicate option,
-//    positional garbage or a malformed option form therefore does not stop a
-//    configured live run: the tool proceeds as if the extra tokens were absent.
-//    The contract is exit 2 with bounded usage, before any fetch, for every
-//    such token. Bare --dry-run selects the effect-free plan.
-//
-// 2. The orchestration (runBotSmoke, runInternalActionDrill) performs
-//    effects in sequence and only validates each payload inside the client
-//    call that sends it. A later input that the existing validators refuse
-//    (a 65-character event key, a whitespace or overlong channel key) is
-//    discovered only after the role assignment and the announcements have
-//    already happened. The contract is that every applicable input is
-//    preflighted with the existing validators before the first client call:
-//    an invalid later input means zero role assignments, zero announcements,
-//    zero queued carrier calls and zero event writes, surfaced as the
-//    validators' BotTerminalError (exit 2 at the CLI).
-//
-// The counting clients below deliberately do not validate anything: they
-// record every call and answer success. If preflight is missing, an invalid
-// input shows up here as a recorded effect (or a passing report), never as a
-// fixture failure. CLI cases run the real scripts as subprocesses against a
-// closed loopback port with synthetic configuration only, so any fetch a
-// broken parser still attempts fails instantly on loopback; no staging,
-// Discord or external network is ever contacted.
-
 const FIXED_NOW = () => new Date("2026-10-01T00:00:00.000Z");
 const OVERLONG = "k".repeat(65);
 const AT_CAP = "k".repeat(64);

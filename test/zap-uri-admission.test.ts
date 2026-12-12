@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { summarize } from "../ci/zap-gate.mjs";
 
 const origin = "https://scan.example.invalid";

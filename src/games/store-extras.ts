@@ -4,16 +4,8 @@ import { z } from "zod";
 import type { Db } from "../db";
 import { retrySeconds } from "../steam/provider";
 
-// Flag-off cache for public game data from store providers, starting with
-// Steam store fields. Game pages only read it; the jobs Worker refreshes due
-// rows under the shared Steam budget (store-extras-job.ts). One atomic claim
-// on `refresh_after` keeps overlapping runs to one upstream call per row.
-// Prices and review summaries are owned elsewhere.
-
 export type Sql = postgres.Sql;
 
-// Request paths pass their Drizzle client: db.execute keeps the per-request
-// statement timeout and read fence that dbFor installs on every query here.
 export const viaDb = (db: Pick<Db, "execute">) =>
   ((strings: TemplateStringsArray, ...values: unknown[]) =>
     db.execute(drizzleSql(strings, ...values))) as unknown as Sql;

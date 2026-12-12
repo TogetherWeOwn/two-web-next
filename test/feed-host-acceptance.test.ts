@@ -1,17 +1,6 @@
 // route-inventory: GET /events.ics
 // route-inventory: GET /events.rss
 // route-inventory: GET /events/:file{.+\.ics}
-// U1 feed-host acceptance (Test Author owned, protected): feeds carry the host
-// name from the already-public `organizer_name`.
-//
-// PROTECTED: the Builder builds on this branch and never edits this file.
-// RED on the unpatched head: every `host present` assertion fails because no
-// ORGANIZER/author is emitted. GREEN controls (blank/missing omission, header,
-// ETag, redirect and query-count parity) pass before and after.
-//
-// Builder contract (GREEN path):
-// - Non-blank means `organizer_name != null` and `trim() !== ""`. Blank,
-//   whitespace-only, null or missing omits the property entirely.
 // - ICS VEVENT gains one line for non-blank hosts:
 //     ORGANIZER;CN="<normalized>":mailto:noreply@example.invalid
 //   CN is always double-quoted; inside `"` normalizes to `'` and runs of C0
@@ -21,21 +10,8 @@
 //   round-trip literally inside the quotes. Fold with the
 //   existing 75-octet `fold()` so long hosts stay wire-valid. Value is always
 //   the non-routable placeholder, never member text.
-// - RSS `<item>` gains one child for non-blank hosts:
-//     <author>noreply@example.invalid (Name)</author>
-//   where `Name` is the trimmed organizer escaped with the existing `rssXml()`
-//   (so `<`, `>`, `&`, quotes round-trip). No other address appears.
-// - No new queries: `organizer_name` already arrives on the feed row
-//   (`select *`); the builders only read it. Headers, ETag/304, redirects and
-//   canonical behaviour stay byte-identical apart from the new property.
 // - Placeholder is fixed and non-routable (`.invalid`, RFC 2606): ICS
 //   `mailto:noreply@example.invalid`, RSS `noreply@example.invalid`.
-//
-// Validation is parser-based, never regex over the new property: the ICS
-// reader below unfolds, checks CRLF/75-octet structure and extracts ORGANIZER
-// params+value; the RSS reader is an independent well-formedness XML parser.
-// Raw-byte `includes`/`split` checks only prove escaping and placeholder-only
-// (no other `mailto:` / real domain), never presence.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";

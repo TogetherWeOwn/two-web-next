@@ -1,14 +1,3 @@
-// Kit admin event-edit dispatch: GET /admin/events/:key through
-// dispatchHookRequest with the shipped edit-form declaration proves the new
-// manifest entry routes (Kit when enabled, Hono while disabled) and the
-// privileged boundary releases exactly what it should — moderator HTML with
-// private/no-store and the audited roster subjects — and refuses the rest
-// (audit failure, missing sink) with the sanitized 503 that names no member.
-//
-// The manifest override mirrors the shipped /admin/events/:key entry with
-// enabled:true: the shipped entry stays Hono-owned until the enablement
-// review, and the first test derives the override from it so the pins track
-// the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { eventEditUrl } from "../src/admin/event-edit-url";
@@ -72,10 +61,7 @@ const eventFor = (path = "/admin/events/EVT1"): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: "/admin/events/[key]" } };
 };
 
-/** What SvelteKit's resolve() returns: the edit form with its roster section. */
 const editResolve = () => async () => {
-  // The shared listRoster keyed read: the retrieved roster members are the
-  // access-log subjects, like the Hono handler's keyed read.
   await keyedMemberRead(async () => {
     memberQueryPermit();
     declareMemberResult([SUBJECT]);

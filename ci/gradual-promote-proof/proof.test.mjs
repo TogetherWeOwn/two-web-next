@@ -1,12 +1,3 @@
-// Gradual-promotion proof harness: hermetic contract tests.
-//
-// The fixture is exercised against the REAL bin/smoke.mjs checker over
-// loopback, the generated config against the production-exclusion rules,
-// and the workflow against its pins (exact central action SHA, manual
-// dispatch only, staging credentials only, no post-action restore). No network
-// beyond loopback, no Cloudflare credentials.
-//
-// Run: node --test ci/gradual-promote-proof/proof.test.mjs
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -398,12 +389,8 @@ test("workflow pins the exact central action and keeps production unreachable", 
   assert.match(onBlock, /workflow_dispatch:/);
   assert.doesNotMatch(onBlock, /^\s+(push|pull_request|schedule|workflow_run|release):/m);
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
-  // Staging-scoped credentials only; the production secret names never appear.
   assert.doesNotMatch(workflow, /PRODUCTION_CLOUDFLARE/);
   assert.match(workflow, /secrets\.CLOUDFLARE_API_TOKEN/);
-  // No restore path of its own: restoration is the action's rollback or a
-  // documented manual operator step, never a hidden workflow step, and the
-  // deliberate failure is never masked.
   assert.doesNotMatch(workflow, /wrangler rollback/);
   assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
   assert.match(workflow, /id: gradual\n\s+uses: /);
@@ -434,8 +421,6 @@ test("workflow pins the exact central action and keeps production unreachable", 
   const restoreBlock = workflow.slice(restoreAt, actionAt);
   assert.ok(restoreBlock.includes('--version-tag "${ORIGINAL_TAG}@100%"'));
   assert.ok(restoreBlock.includes("--assert-deployed"));
-  // Every live attribution probe retries with bounded attempts; a single
-  // stale edge response must not fail the run.
   assert.equal(workflow.split("--attempts 6 --delay-ms 5000").length - 1, 3);
   assert.equal(workflow.split('probe.mjs "https://$DOMAIN"').length - 1, 3);
 });
@@ -454,8 +439,6 @@ test("proof pin equals the production deploy pin so they cannot drift", () => {
     assert.equal(matches.length, 1, `${label} must contain exactly one active pin`);
     return matches[0];
   };
-  // Per-caller inputs that must differ: deployment identity, credentials,
-  // and the proof's indexability lock. Anything else must match exactly.
   const PER_CALLER_INPUTS = new Set([
     "worker-name",
     "version-tag",

@@ -1,46 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: a supplied `guild_id` is admitted only when it is a string
-// exactly equal to the grant guild. Every other supplied (non-null,
-// non-omitted) value — arrays, objects, booleans, numbers — answers the
-// existing 403 `wrong_guild` refusal; it is never coerced with `String(...)`
-// and never throws its way to a 500.
-//
-// Premise (from the paired build card, verified against the public
-// `handleAgentEvent` seam before writing this file): admission currently
-// compares `String(doc.guild_id)` to the grant guild, ahead of replay and
-// inner rate admission. On the source this suite was written against:
-//   - `["12345"]`, `12345` and `{ toString: () => "12345" }` all created an
-//     event (201) for a grant bound to guild "12345";
-//   - `{ toString: null, valueOf: null }` (exactly what a JSON body
-//     `{"toString":null,"valueOf":null}` parses to) and an object whose
-//     `toString` throws rejected the service call with a TypeError, which
-//     the mounted route maps to 500 `internal_error`.
-// Input correctness only: the grant stays authoritative throughout — no
-// case here claims a cross-guild authorization bypass.
-//
-// The production change that makes the RED tests pass: accept a supplied
-// `guild_id` only when `typeof guild_id === "string"` and it equals the
-// grant guild exactly (no trimming, no stringification), keeping the
-// existing omitted/`null` allowance, the existing admission precedence
-// (credential/grant checks before the guild check; the guild check before
-// replay and inner rate admission), the correlated denied audit and the
-// `{reason, message, request_id}` refusal envelope. Coercing first and
-// comparing afterwards ("12345" from a number, an array or a `toString`)
-// must fail these tests, as must sanitising a hostile value into an
-// omitted one.
-//
-// The admitted guild here is "12345" rather than the default snowflake so
-// a *number* can be exactly equal after coercion (a snowflake-length
-// number loses precision in JS and would be refused even by the coercing
-// comparison, hiding the bug). One route-level case also runs on the
-// default snowflake guild.
-//
-// Hermetic and DB-free: in-memory fake agent-event store only, fetch and
-// bot effects stubbed/spied. No DATABASE_URL, no Discord, no live calls.
-//
-// Scope guard: drive only through the public `handleAgentEvent` seam and
-// the mounted app (`test/app.ts`), like the sibling ingress suites; do not
-// import ingress/grants/shield/rate-limit/idempotency internals.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -125,9 +83,6 @@ async function setup(grant: FakeGrant | null = liveGrant(), config: IngressConfi
   return { fake, grant: grant as FakeGrant, fetchSpy, effects, call } as Ctx;
 }
 
-// The full refusal accounting for a 403 wrong_guild on a fresh admitted
-// grant: exact envelope, one correlated denied audit, only the single
-// outer-shield hit (no inner rate budget), no event/bot effect.
 function expectWrongGuild(a: Answer, ctx: Ctx) {
   expect(a.status).not.toBeGreaterThanOrEqual(500);
   expect(a.status).toBe(403);
@@ -165,9 +120,6 @@ const hostile = (key: string, guildId: unknown) => ({
 });
 
 describe("non-string guild_id is refused without coercion", () => {
-  // Each case runs on a fresh fake with a fresh admitted grant, so shield
-  // and inner budgets start unspent and audits start empty. Values are
-  // built per case so no object is shared between tests.
   const HOSTILE_CASES: Array<{ label: string; make: () => unknown }> = [
     { label: "array containing the admitted guild", make: () => [GUILD] },
     { label: "nested array containing the admitted guild", make: () => [[GUILD]] },
@@ -224,8 +176,6 @@ describe("non-string guild_id is refused without coercion", () => {
       const ctx = await setup();
       const key = `guild-type-corrected-${label}`;
       expectWrongGuild(await ctx.call(hostile(key, make())), ctx);
-      // No successful replay was stored under the key: the corrected
-      // request is a fresh create, not a replay and not a conflict.
       const corrected = await ctx.call(hostile(key, GUILD));
       expect(corrected.status).toBe(201);
       expect(corrected.body).not.toHaveProperty("replayed");
@@ -278,9 +228,6 @@ describe("admission precedence is preserved with a hostile guild_id", () => {
     expect(a.status).not.toBeGreaterThanOrEqual(500);
     expect(a.status).toBe(401);
     expect(a.body).toMatchObject({ reason: "unauthenticated", request_id: expect.any(String) });
-    // Grant-first ingress refuses unknown credentials with zero audit rows:
-    // pre-auth refusals stay zero-audit (sampled warn only). Envelope,
-    // request_id correlation and precedence pins below are unchanged.
     expect(ctx.fake.audits).toEqual([]);
     expect(ctx.fake.hits.filter((h) => !h.bucket.startsWith("shield:"))).toHaveLength(0);
   });

@@ -227,8 +227,6 @@ test("expected marker derives the join owner from its own entry", () => {
     expectedMarkerFor('{ method: "GET", path: "/join", enabled: true }', "/join?next=%2Fevents"),
     "kit",
   );
-  // A prefix entry (/join/discord) is not the /join entry: a parity route
-  // with no manifest entry of its own fails closed, never quiet-Hono.
   assert.throws(
     () =>
       expectedMarkerFor(
@@ -256,8 +254,6 @@ test("expected marker derives the recover owner from its own entry", () => {
     ),
     "kit",
   );
-  // A prefix entry (/auth/discord) is not the /auth/recover entry: a parity
-  // route with no manifest entry of its own fails closed, never quiet-Hono.
   assert.throws(
     () =>
       expectedMarkerFor(
@@ -362,10 +358,6 @@ test("nested reads objects never blind the manifest parser", () => {
 });
 
 test("an enabled nested-reads member board is covered by the executed parity run", () => {
-  // The parser still sees the nested-reads entry (the original blindness
-  // regression), but the board now has executed runs — the unit contract
-  // above, the authenticated preview journeys in PARITY_ROUTES and the
-  // Playwright Hono-vs-Kit journey — so the catch-all no longer fails it.
   const silent = { write: () => {} };
   const journeys = runUnitMode({
     stdout: silent,
@@ -444,8 +436,6 @@ test("preview member-board journeys execute with a QA session and pass", () => {
     },
     stub: membersPreviewStub(),
   });
-  // The stub serves only the archive + member-board contracts, so other
-  // routes fail in this run; the member journeys themselves must all pass.
   assert.match(output, /\[passed\] preview Kit \/leaderboards\/members: contract/);
   assert.match(output, /\[passed\] preview Hono \/leaderboards\/members: no Kit marker/);
   assert.doesNotMatch(output, /\[failed\] preview [^\n]*leaderboards\/members/);
@@ -485,8 +475,6 @@ test("preview member-board journeys skip loud without a QA token", () => {
     stub: membersPreviewStub(),
   });
   assert.match(output, /\[skipped\] preview [^\n]*leaderboards\/members[^\n]*KIT_PARITY_QA_TOKEN/);
-  // The guest bounce needs no session and still executes; only the
-  // authenticated board fetches skip.
   assert.doesNotMatch(output, /\[passed\] preview [^\n]*scope=relative: contract/);
   void status;
 });
@@ -549,8 +537,6 @@ test("preview join-attempts journeys execute with QA sessions and pass", () => {
     },
     stub: joinAttemptsPreviewStub,
   });
-  // The stub serves only the archive + join-attempts contracts, so other
-  // routes fail in this run; the join-attempts journeys must all pass.
   assert.match(output, /\[passed\] preview Kit \/admin\/join-attempts: contract/);
   assert.match(output, /\[passed\] preview Hono \/admin\/join-attempts: no Kit marker/);
   assert.doesNotMatch(output, /\[failed\] preview [^\n]*join-attempts/);
@@ -1045,7 +1031,6 @@ test("each admin publish/cancel action route fails the admin journey", () => {
     `{ method: "POST", path: "/admin/events/:key/rsvp-pause", enabled: true }`,
     `{ method: "POST", path: "/admin/events/:key/rsvp-reopen", enabled: true }`,
     `{ method: "GET", path: "/admin/events/new", enabled: true }`,
-    // Renamed :param must not escape the admin journey either.
     `{ method: "POST", path: "/admin/events/:id/publish", enabled: true }`,
   ]) {
     const journeys = runUnitMode({
@@ -1090,8 +1075,6 @@ test("preview Hono-only break fails with the Hono journey named", () => {
     `<section data-testid="past-events"><div data-testid="past-events-list">` +
     `<article data-event-key="${key}"></article></div></section></main>` +
     `<p>Welcome, guest</p><script src="/islands/past-events.js"></script></body></html>`;
-  // Hono side lacks <main> and shows signed-in chrome: passes the old
-  // status+marker-only check, fails the full assertRouteContract.
   const honoBroken = good("same-key")
     .replace(/<main id="main">/, '<div id="main">')
     .replace(/<\/main>/, "</div>")
@@ -1218,10 +1201,6 @@ test("recovery contract proves the shared shell, safe retry hrefs and private no
     });
     assert.equal(failures.length, 0, `${name}: ${failures.join("; ")}`);
   }
-  // Forced-failure proof: a missing retry action, a hostile retry href, a
-  // javascript: invite, a missing invite fallback and a shared-cacheable
-  // recovery must all FAIL. A gate that cannot fail on a planted break
-  // proves nothing.
   const good = goodCases[0][1];
   const mutants = [
     ["no-retry", (html) => html.replace('data-testid="recovery-retry"', 'data-testid="x"')],
@@ -1254,9 +1233,6 @@ test("recovery contract proves the shared shell, safe retry hrefs and private no
 
 test("enabled routes outside every journey scope fail via the catch-all", () => {
   const silent = { write: () => {} };
-  // GET /join, GET /events and the moderator join-attempts pair are covered
-  // by the executed parity run (PARITY_ROUTES), so none belongs in this
-  // uncovered list; /join/discord proves the funnel tail stays Hono-owned.
   for (const route of [
     `{ method: "GET", path: "/admin", enabled: true }`,
     `{ method: "GET", path: "/admin/featured", enabled: true }`,
@@ -1397,8 +1373,6 @@ test("executed-run coverage includes the moderator join-attempts pair via its nu
     isCoveredByExecutedRun({ method: "GET", path: "/admin/join-attempts/:id", enabled: true }),
     true,
   );
-  // A renamed :param is the same pattern family to the runtime router, so
-  // the numeric instance still covers it; a static sibling never does.
   assert.equal(
     isCoveredByExecutedRun({
       method: "GET",
@@ -1541,7 +1515,6 @@ test("join contract proves every widget state, the flash view and hostile next",
     ["no-oneclick", (html) => html.replace('data-testid="join-oneclick"', 'data-testid="x"')],
     ["both-zones", (html) => html.replace("</div></section>", `</div>${fallback}</section>`)],
     ["presence-without-facade", (html) => html.replace(facade, "")],
-    // A hostile next must leave no trace in the one-click href.
     [
       "hostile-next",
       (html) =>
@@ -1693,8 +1666,6 @@ test("events contract proves the calendar island, search form, archive link and 
     });
     assert.ok(failures.length > 0, `events mutant ${name} was NOT detected`);
   }
-  // Vary pins both tokens: full and island-fragment representations share the
-  // URL and differ by X-Two-Island, so dropping either token must FAIL.
   for (const [name, vary] of [
     ["vary-cookie-only", "Cookie"],
     ["vary-island-only", "X-Two-Island"],

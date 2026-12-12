@@ -10,21 +10,16 @@ import {
 } from "../db/schema";
 import { keyedMemberRead } from "../member-reads";
 
-// A signed-in account's own game lists. This is private account data: it never
-// feeds Global stats, and Community counts may only read it in aggregate.
 export const GAME_LIST_KINDS = ["wishlist", "ignored"] as const;
 export type GameListKind = (typeof GAME_LIST_KINDS)[number];
 export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
-/** Owned catalog games shown per read; the Steam import itself stays bounded. */
 export const MAX_OWNED_GAMES_READ = 500;
 
 export type AccountGame = { igdbId: number; slug: string; name: string };
 export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
 export const MAX_ALERT_CENTS = 100_000;
-/** Hidden entries are the owner's saved games that left the catalog; they can only be removed. */
 export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
   alerts: Record<string, PriceAlert>;
-  /** Shown wishlist slugs without a Steam app: delivery never prices them. */
   unpriced: string[];
 };
 
@@ -80,8 +75,6 @@ export function accountGameLists(db: Db) {
           .orderBy(desc(lists.addedAt), games.igdbId)
           .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
       );
-      // Owned comes only from the member's opted-in Steam import; an unlinked or
-      // opted-out account has no rows here.
       const owned = await keyedMemberRead(() =>
         db
           .select({ memberId: memberSteamLinks.memberId, ...gameFields })
@@ -99,9 +92,6 @@ export function accountGameLists(db: Db) {
           .limit(MAX_OWNED_GAMES_READ),
       );
       const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
-      // An alert set before the row's last list change is stale: an older
-      // Worker may have moved the game without clearing it. Compare in SQL at
-      // full precision, and only when the owner has an alert at all.
       const alerting = shown.some((r) => r.list === "wishlist" && r.belowCents !== null);
       const current = alerting
         ? await keyedMemberRead(() =>
@@ -147,8 +137,6 @@ export function accountGameLists(db: Db) {
 
     async set(memberId: string, igdbId: number, list: GameListKind): Promise<boolean> {
       if (!isIgdbId(igdbId) || !isGameListKind(list)) return false;
-      // Serialize writes per account so concurrent adds cannot pass the cap.
-      // It waits on other users-row writes (roster refresh, Steam link), not FK checks.
       return db.transaction(async (tx) => {
         const [owner] = await tx
           .select({ id: users.id })
@@ -156,9 +144,6 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
-        // Purge hidden entries in the same statement, so the cap counts only
-        // what survives the purge in one snapshot. A data-modifying CTE runs
-        // even when the insert is refused, so the savepoint undoes it then.
         await tx.execute(sql`SAVEPOINT account_game_list_write`);
         const rows = await tx.execute(sql`
           WITH purged AS (${pruneHidden(memberId)} RETURNING l.igdb_id)
@@ -189,11 +174,6 @@ export function accountGameLists(db: Db) {
       });
     },
 
-    /**
-     * Set or clear the price alert on the owner's wishlist entry. Like other
-     * saves, it first purges the owner's delisted entries, alerts included,
-     * and a refused write changes nothing. Clearing always succeeds.
-     */
     async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
       if (alert && !isPriceAlert(alert)) return false;
       return db.transaction(async (tx) => {
@@ -220,7 +200,6 @@ export function accountGameLists(db: Db) {
         const target = tx
           .select({ igdbId: games.igdbId })
           .from(games)
-          // Delivery prices only Steam games, so an alert needs a current Steam app.
           .where(
             alert
               ? and(eq(games.slug, slug), published, isNotNull(games.steamAppId))
@@ -232,7 +211,6 @@ export function accountGameLists(db: Db) {
             alertBelowCents: alert?.belowCents ?? null,
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
-            // Wall-clock time after the lock, so it is never before added_at.
             alertSetAt: alert ? sql`clock_timestamp()` : null,
           })
           .where(

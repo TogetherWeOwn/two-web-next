@@ -5,8 +5,6 @@ import { keyedMemberRead } from "../member-reads";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
 
-// Opt-in member reviews. Public reads never include author identity, and the
-// aggregate only counts visible reviews once there are enough of them.
 export const MIN_REVIEWS_FOR_SCORE = 3;
 export const PUBLIC_REVIEWS_LIMIT = 20;
 export const MODERATION_QUEUE_LIMIT = 50;
@@ -165,10 +163,6 @@ export function gameReviewStore(db: Db) {
       });
     },
 
-    /**
-     * Records one report per member on another member's visible review of the named
-     * game. Reports never hide a review by themselves; a moderator decides.
-     */
     async report(reporterId: string, slug: string, reviewId: string, reason: ReviewReportReason) {
       const rows = await db.execute(sql`
         WITH target AS (
@@ -223,14 +217,11 @@ export function gameReviewStore(db: Db) {
         const counts: Partial<Record<ReviewReportReason, number>> = {};
         for (const { reviewId, reason } of reports)
           if (reviewId === review.id) counts[reason] = (counts[reason] ?? 0) + 1;
-        const revision = updatedAt.toISOString(); // a decision must name it, to the millisecond
+        const revision = updatedAt.toISOString();
         return { ...review, game: { slug, name }, revision, reports: counts };
       });
     },
 
-    // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
-    // newer edit or decision makes it a no-op, so a retry cannot clear later reports.
-    // Only a landed decision resolves the reports, with one audit row naming the moderator.
     async setStatus(reviewId: string, seen: Date, status: Decision, actorId: string) {
       return db.transaction(async (tx) => {
         await boundModeratorWrite(tx);

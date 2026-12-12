@@ -1,41 +1,4 @@
 // route-inventory: GET /leaderboards/members
-// Acceptance (test files only): the relative member board answers from a
-// bounded ranking read instead of fetching one row per ranked member and
-// slicing the viewer's +/-5 window in application code.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass. This file is
-// acceptance-owned: the Builder never edits it and returns it to the Test
-// Author if a test looks wrong.
-//
-// Locked contract:
-// - Serving a relative view (Hono route and the shared Kit loader) fetches
-//   at most MAX_RELATIVE_FETCHED_ROWS database result rows for the ranking,
-//   and that fetched-row count is identical whether the seeded community
-//   holds 30 or 330 ranked members. "Fetched rows" is every result row the
-//   driver returns on the database handle the route/loader is given, so the
-//   bound holds for any internal design (window CTE, rank lookup plus
-//   LIMIT/OFFSET, ...) and cannot be met by fetching everything and slicing.
-// - Visible rows are identical to today for a viewer at the top edge, the
-//   bottom edge, mid-board, and unranked (no rows, the "not ranked" copy):
-//   ranks, usernames and counts, in `count DESC, user_id ASC` tie order.
-// - Counting is unchanged: only `going` RSVPs for published events inside
-//   the season window count; the `?activity=` game filter still applies;
-//   opted-out members, non-members and erased members never appear, never
-//   shift a rank, and never shift a window.
-// - The overall scope is untouched: still capped at 100 rows, still the
-//   same rows. The route still serves 200 inside the member-read boundary,
-//   which means every statement the relative read issues still matches the
-//   statement-shape guard (a guard mismatch refuses the read and the board
-//   answers 503, so a served board proves the match).
-// - No new throttle, cache or schema migration is needed to pass: the same
-//   seeded database serves both community sizes back to back.
-//
-// How this fails before the Builder lands: the relative scope issues the
-// full grouped ranking read, so a 330-member community makes the driver
-// return 330 rows for an 11-row window and the fetched count grows with
-// community size. Every visible-window, tie, filter and overall-cap control
-// passes today and must keep passing.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";

@@ -1,5 +1,3 @@
-// Hermetic Kit dispatch + real Svelte SSR; only the database reads are replaced.
-// No auth-status prop or controller is injected by this fixture.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -29,9 +27,7 @@ export type MemberAuthRenderers = {
   profile: (data: Data) => string;
   other: (data: Data) => string;
   admin: () => string;
-  // The real root +layout.server.ts load, bundled from the shipped file.
   root: (locals: Record<string, unknown>) => Data;
-  // Public content leaves: real +page.svelte with root data and the page load's data.
   about: (appUrl: string, locals: Record<string, unknown>) => string;
   faq: (appUrl: string, locals: Record<string, unknown>) => string;
   dispose: () => void;
@@ -51,7 +47,6 @@ export async function memberAuthRenderers(): Promise<MemberAuthRenderers> {
     admin,
     `<script>import Shell from ${JSON.stringify(join(root, "web/src/lib/AdminShell.svelte"))};</script><Shell title="Fixture"><h1>Moderator control</h1></Shell>`,
   );
-  // CI generates this module before tests; missing CSS must fail the fixture.
   const leafCssImport = `import { LEAF_CRITICAL_CSS as leafCss } from ${JSON.stringify(join(root, "src/leaf-critical-css.ts"))};`;
   const entry = join(scratch, "render.mjs");
   writeFileSync(
@@ -160,7 +155,6 @@ export function kitMemberAuthFixture(
     return dispatchHookRequest(event, {
       appUrl: f.env.APP_URL,
       sessionSecret: f.env.SESSION_SECRET,
-      // Held profile/admin twins only: never mutate the shipped manifest or claim a rollout.
       ...(isProfile || isAdmin
         ? {
             manifest: ROUTE_MANIFEST.map((entry) =>
@@ -247,7 +241,6 @@ export function kitMemberAuthFixture(
             const merged = { ...render.root(hookEvent.locals as Data), ...data };
             html = url.pathname === "/profile" ? render.profile(merged) : render.other(merged);
           } else if (url.pathname === "/about" || url.pathname === "/faq") {
-            // Same cache policy as the shipped about/faq page loads.
             headers.set("cache-control", "public, max-age=3600");
             const locals = hookEvent.locals as Data;
             html =
@@ -287,7 +280,6 @@ export function kitMemberAuthFixture(
   return { ...f, referenceRequest: f.request, profileState: f.state, clock, request, audit, state };
 }
 
-/** Signed restored-write cookie pair ("name=value") as the recovery flow sets it. */
 export async function restoredWriteCookie(
   value = "restored|/events/42",
   secret = SECRET,

@@ -55,13 +55,10 @@ export async function createMemberDataFixture(
   raw: string,
   opts: { max?: number; onStatement?: (query: string) => void } = {},
 ) {
-  const url = testDatabaseUrl(raw); // Must run before postgres() or any DDL.
+  const url = testDatabaseUrl(raw);
   const schemaName = `w15_${randomUUID().replaceAll("-", "")}`;
   // postgres.js treats password: "" as absent and falls back to PGPASSWORD.
   // A callback pins the authorized empty test password without that fallback.
-  // max stays 1 unless the caller runs lock holders + racing requests on the
-  // same pool (W9 RSVP race tests hold a transaction open while the app pool
-  // serves concurrent writes through the same scoped client).
   const options = {
     max: opts.max ?? 1,
     port: 5432,

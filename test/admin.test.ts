@@ -12,18 +12,6 @@
 // route-inventory: POST /admin/featured
 // route-inventory: POST /admin/featured/:id
 // route-inventory: POST /admin/featured/:id/delete
-// Canonical mounted paths; these tests also exercise adminApp at its child root.
-// Admin pt1 tests (W11 M9): 403-pins + CRUD round-trips.
-//
-// Two layers, same seams as the site (src/index.tsx, test/app.test.ts):
-// - Guard pins (memory session store, no DB): guests redirect to OAuth,
-//   signed-in non-moderators 403 on every admin route shape, wrong-origin
-//   POSTs 403, no store at all 503s fail-closed.
-// - Live round-trips (agent-testdb, skipped without DATABASE_URL like
-//   test/db.test.ts): moderator event create→publish→cancel with audit rows,
-//   featured create→update→delete, admin reads emit access-log rows.
-//
-// The live suite truncates only the tables this slice owns, in FK-safe order.
 
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -443,7 +431,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     };
 
     beforeEach(async () => {
-      // Keep event fixtures in the future without faking Postgres timers.
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-11-04T12:00:00Z"));
       await clearAuditRows(db, ["member_data_access_logs", "activity_log"]);
@@ -462,7 +449,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       await db.delete(featuredContents);
     });
 
-    // Sessions resolve through the memory store; admin tables hit Postgres.
     const app = () => adminApp({ sessionStore: store, db });
 
     it.each(["untouched", "cleared", "omitted"] as const)(
@@ -1544,9 +1530,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
       nextTransaction = undefined;
       sessions = createMemorySessionStore();
       cookie = await cookieFor(sessions, MODERATOR);
-      // Gate the real session adapter: dbFor clones the Drizzle facade for
-      // read observation, so replacing only db.transaction would be bypassed.
-      // The callback still executes against Postgres and COMMIT/ROLLBACK stays real.
       db = fixture.db;
       const session = (db as unknown as { session: { transaction: Db["transaction"] } }).session;
       const transaction = session.transaction.bind(session);

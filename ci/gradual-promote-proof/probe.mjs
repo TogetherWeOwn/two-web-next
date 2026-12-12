@@ -1,22 +1,3 @@
-// Version-attribution probe for the gradual-promotion proof harness.
-//
-// A green HTTP response does not prove which Worker version served it:
-// Cloudflare falls back to normal routing when a version override is not
-// applied. This probe reads the fixture's x-proof-version-id header
-// (sourced from the version-metadata binding) and fails unless it equals
-// the expected version, so override and live-traffic attribution are
-// evidence rather than assumption.
-//
-// Usage: node ci/gradual-promote-proof/probe.mjs <base-url> <expected-version-id>
-//          [--version-override worker-name="<version-uuid>"]
-//          [--attempts <1-10>] [--delay-ms <0-30000>]
-//
-// The CLI retries a bounded number of times (default 6 attempts, 5s apart)
-// and prints one JSON line per attempt, so a deployment change still
-// propagating to an edge does not fail the run on a single stale response,
-// and every attempt is preserved in the evidence file. Cloudflare applies
-// a version override only when the named version is in the current
-// deployment; the workflow deploys the candidate at 0% before probing it.
 import { pathToFileURL } from "node:url";
 import { assertVersionOverride } from "../../bin/smoke.mjs";
 

@@ -1,44 +1,9 @@
-// Acceptance contract: health observation ordering is fenced by source
-// timestamp, not arrival order.
-//
-// A delayed older healthy sample must not clear a newer outage (or its
-// pending page attempt), and a delayed older red sample must not resurrect
-// an outage a newer healthy sample already cleared. The tracker therefore
-// persists a monotonic source-observation watermark: an observation whose
-// source time is STRICTLY OLDER than the newest observation already applied
-// is ignored before it can mutate the outage start, the pending attempt, or
-// the cooldown. An ignored observation is a successful no-op (it returns
-// null / an ok null response), never an error: the caller treats an
-// aggregator error as "fall back to local counting", which would
-// double-apply a merely stale sample.
-//
-// Equal timestamps are NOT strictly older, so they are processed normally:
-// a same-time duplicate or retry (e.g. a healthy retry inside the same
-// scheduled run, stamped with the same source time as the red run before
-// it) still takes effect. This definition is pinned explicitly below.
-//
-// The watermark is part of the persisted state: it survives snapshot /
-// restore and a Durable Object restart, a rejected persistence write rolls
-// it back together with the rest of the state (an unpublished observation
-// must not fence out a slightly older later one), and legacy persisted
-// snapshots that predate the watermark load safely and establish the
-// watermark from the first observation accepted after the restore.
-//
-// Assertions are behavioral only (return values, snapshot equality across an
-// ignored observation, persisted-store equality, page timing). They do not
-// name the watermark field, so any storage shape that satisfies the
-// ordering contract passes. Hermetic: direct HealthTracker (the local
-// fallback tracker) plus the real AlertAggregator over cloning fake
-// storage. No live Durable Object, webhook, Worker, or network.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AlertAggregator, HEALTH_COOLDOWN_MS, HealthTracker } from "../tail/worker";
 
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 
-// ---------------------------------------------------------------------------
-// Fake Durable Object storage: cloning, with a scriptable next-put rejection.
-// ---------------------------------------------------------------------------
 function fakeState() {
   const store = new Map<string, unknown>();
   let rejectNext = false;

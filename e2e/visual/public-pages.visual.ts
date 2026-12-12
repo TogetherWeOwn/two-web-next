@@ -11,10 +11,6 @@ import {
   renderedPlatformFonts,
 } from "./font-evidence";
 
-// Public pages only: no session, no writes. Server-rendered times depend on the
-// wall clock, so every <time> element is masked; everything else must match the
-// committed baseline within maxDiffPixels (playwright.visual.config.ts).
-// Changing a baseline is a deliberate act: see docs/visual-regression.md.
 const ROUTES: Array<[name: string, path: string]> = [
   ["home", "/"],
   ["events", "/events"],
@@ -294,20 +290,12 @@ test.describe("event member states", () => {
     });
   }
 
-  // Sign in through the stubbed Discord OAuth round trip (the same stub as
-  // e2e/join.spec.ts), not POST /auth/qa/:identity: the journeys that run next
-  // already spend the whole 10/min qa-login throttle (e2e/fixtures.ts), so one
-  // more QA login here pushes the last journey login into a 429. The OAuth
-  // routes have their own buckets with plenty of headroom. One login serves
-  // both widths.
   test("paused as a signed-in member @ desktop and mobile", async ({ page, context }) => {
     await context.route(`${localOrigin}/auth/discord`, async (route) => {
       const response = await route.fetch({ maxRedirects: 0 });
       expect(response.status()).toBe(302);
       const state = new URL(response.headers().location!).searchParams.get("state");
       expect(state).toBeTruthy();
-      // Keep the production state cookie; swap only the authorize hop for the
-      // stub's local callback. No request reaches Discord.
       await route.fulfill({
         response,
         headers: {

@@ -1,15 +1,3 @@
-// Review follow-up for the statement-timeout bounds: pins the four blocking
-// findings without touching the Test-Author owned acceptance file.
-// - Wrapped cancellations (DrizzleQueryError.cause carrying PostgresError
-//   57014/55P03, as on dispatch's pg-proxy update path) map to the audited
-//   operation_busy 503 like top-level codes.
-// - A grant deleted between lookup and the busy receipt does not turn the
-//   retryable 503 into a 23503 500: the busy audit revalidates liveness and
-//   attributes a vanished grant as null.
-// - The deep-payload and inner-429 denial audits each run in their own bounded
-//   transaction: reverting either call site to a bare audit fails these tests.
-//
-// Hermetic via the in-memory fake (no DATABASE_URL, no Discord, no network).
 import type postgres from "postgres";
 import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";

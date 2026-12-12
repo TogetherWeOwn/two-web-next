@@ -109,12 +109,6 @@ const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
   deck: () => "Steam Deck Verified",
 };
 
-/**
- * One link per price, release, historical-low and platform value. Each drops only that value,
- * keeps the sort and returns to page one. Dropping an explicit price restores the preset cap it
- * overrode; if that cap sits below the remaining `price_min`, the minimum goes too, so the link
- * never leads to a 404.
- */
 function refinementRemovals(query: GamesQuery, deals: boolean, sort: string, deck: boolean) {
   return query.params.flatMap(([name = "", value = ""], index) => {
     const label = REFINEMENT_LABELS[name];

@@ -1,18 +1,3 @@
-// GoingCount island binder (board-9689, slice 1).
-//
-// Progressive enhancement over the SSR badge in `renderGoingCount`:
-// listens for the `going-count-updated` CustomEvent broadcast by the
-// rsvp-button island after every successful write, then re-reads the
-// aggregate from GET /events.json and patches the count + announcement
-// nodes in place (no full re-render).
-//
-// Budget: one GET per answered event; non-matching keys fire nothing.
-// No polling. A failed refresh keeps the last known-good numbers but visibly
-// qualifies them as stale (a polite note with last-saved context plus one
-// explicit aggregate-only retry); the optimistic answer on the button island
-// is the member-visible write confirmation, and a confirmed RSVP state is
-// never retracted by a later read failure.
-
 (function () {
   var MOUNT = '[data-island="going-count"]';
   var EVENT = "going-count-updated";
@@ -115,8 +100,6 @@
       if (stale.parentNode) stale.parentNode.removeChild(stale);
       else if (typeof stale.remove === "function") stale.remove();
       if (refocus) {
-        // Recovery removed the focused retry: <main> is already focusable;
-        // never steal focus that moved away while the read was pending.
         var fallback = document.querySelector("main");
         if (fallback && typeof fallback.focus === "function") fallback.focus();
       }
@@ -149,8 +132,6 @@
     try {
       retry = document.createElement("button");
     } catch (_retryCreateIgnored) {
-      // Fall through with retry null: the stale note still renders, only the
-      // manual retry control is missing, and the next broadcast retries.
       retry = null;
     }
     if (retry) {
@@ -158,9 +139,6 @@
       retry.setAttribute("data-testid", RETRY_TESTID);
       retry.textContent = "Try again";
       retry.addEventListener("click", function () {
-        // Aggregate-only retry: the same keyed GET, never an RSVP write, and
-        // no viewer state to replay. Nodes re-resolve at click time so a
-        // re-rendered badge still shares the one read.
         var current = nodesForKey(key);
         if (current.length) refresh(current, key);
       });
@@ -191,10 +169,6 @@
     }
     var request = {};
     latest.set(key, request);
-    // Best effort: a host whose AbortController construction throws must not
-    // suppress the count read (or, on the shared broadcast chain, a later
-    // island's read). Without a controller the deadline below still guards
-    // the fetch and the late completion is fenced by the inflight check.
     var controller = null;
     if (canAbort) {
       try {
@@ -249,12 +223,6 @@
             showStale(key, nodes);
             return;
           }
-          // The keyed snapshot carries the current cap (`eventJson`); a
-          // moderator capacity edit between SSR and refresh must move both
-          // displays, not just the count. Any malformed snapshot capacity
-          // rejects the row as a whole, like a malformed count. Rows without
-          // the key are an older shape: each badge keeps its strictly
-          // validated SSR cap instead.
           var fromSnapshot = row.capacity !== undefined;
           if (
             fromSnapshot &&
@@ -307,9 +275,6 @@
             showStale(key, nodes);
             return;
           }
-          // Authoritative success: the numbers are current again, so the stale
-          // qualification (if any) clears. A focused retry hands to <main>;
-          // focus that moved away is never stolen.
           revealSeatCount(nodes);
           clearStale();
           document.dispatchEvent(

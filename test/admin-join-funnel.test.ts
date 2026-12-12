@@ -1,8 +1,3 @@
-// TOG-11226: connection-scoped 60 s cache + bounded optional read for the
-// dashboard's join-funnel widget. Deterministic fake-clock/stub tests; the
-// route-level check injects a failing ADMIN_DB stub — no live Postgres needed
-// (the real-aggregate path is covered by test/admin-reads.test.ts).
-
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,9 +143,6 @@ describe("dashboardJoinFunnel cache", () => {
       const pending = dashboardJoinFunnel(stubDb, "conn-late", 100, late);
       await vi.advanceTimersByTimeAsync(100);
       await expect(pending).resolves.toBeUndefined();
-      // The underlying read rejects after the caller already resolved undefined;
-      // vitest fails the run on an unhandled rejection, so unwinding cleanly is
-      // the assertion.
       reject(error);
       await vi.advanceTimersByTimeAsync(0);
     },

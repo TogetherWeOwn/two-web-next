@@ -9,8 +9,6 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const requireWeb = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = requireWeb("svelte/compiler");
 
-// Compile a trusted Svelte fixture without starting a server. The client bundle
-// hydrates the server-rendered body inside #fixture.
 export async function compileKitFixture({ fixture, props, ssrOnly = false }) {
   let css = "";
   async function bundle(generate, contents) {

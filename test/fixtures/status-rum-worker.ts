@@ -31,8 +31,6 @@ export default {
   async fetch(request: Request, env: StatusRumBindings): Promise<Response> {
     if (request.method !== "GET") return withStatusRum(request, renderStatus(request), env);
 
-    // Both layers use the URL alone. A downstream cache hit skips the Worker,
-    // so the test gives that cache the first chance to serve every request.
     const key = new Request(request.url);
     const sharedCache = await caches.open("public-response");
     const reused = await sharedCache.match(key);

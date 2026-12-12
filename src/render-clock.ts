@@ -19,14 +19,10 @@ export function captureRequest(request: Request, env: RenderClockEnv): boolean {
   );
 }
 
-// A fresh value per call: never put a mutable Date on env, an isolate global,
-// a session, or a cache. Consumers may use it only for derived display state.
 export function renderDate(request: Request, env: RenderClockEnv): Date {
   return captureRequest(request, env) ? new Date(SSR_CAPTURE_INSTANT) : new Date();
 }
 
-// Deliberately bounded coverage. Other frozen rows have unresolved source,
-// privacy-window or operational-clock dependencies; they must not qualify.
 export function capturePathCovered(path: string): boolean {
   return (
     ["/about", "/faq", "/rules", "/privacy", "/auth/recover"].includes(path) ||

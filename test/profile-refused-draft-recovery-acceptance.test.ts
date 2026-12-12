@@ -1,42 +1,3 @@
-// Acceptance contract: a profile save that passes owner admission, bounded
-// parsing and validation but hits a classified retryable store failure must
-// return the private no-store editor with the submitted bounded draft, the
-// original saved baseline intact, and honest failure/uncertainty guidance.
-// Pre-admission 429/403/auth refusals must never echo a draft or add reads.
-//
-// Stored profile "A" and submitted draft "B" below are synthetic. Everything
-// runs on the real profiles routes, the real SSR page and the shipped
-// public/islands/member-profile.js binder over in-memory stores. No database,
-// staging identity or external service is used.
-//
-// Contract definitions used here (the builder implements these exact shapes):
-// - Unavailable (definitely failed, safe to retry): a transport / server
-//   outage error where isDatabaseUnavailable is true and
-//   isDatabaseQueryCancellation is false (for example ECONNREFUSED). Native
-//   answers 503 HTML editor; JSON answers 503 {error:"db_unavailable"} with
-//   explicit try-again guidance and no uncertain language.
-// - Unknown-write (outcome unknown, may have committed): a cancellation error
-//   where isDatabaseQueryCancellation is true (PostgresError 57014 or 55P03).
-//   Native answers 503 HTML editor with uncertain guidance ("may still have
-//   gone through", never "not saved"/"failed"); JSON answers 503
-//   {error:"profile_save_uncertain"} with the same uncertain copy. The island
-//   maps that code to the existing profile-uncertain notice, never saveFailed.
-// - Throttled (429): the island reads a bounded Retry-After (header wins,
-//   body retry_after falls back, using the shared parseRetryAfterSeconds
-//   posture: numeric-only delta-seconds, fractions round up, absurd caps at
-//   86400, anything else falls back) and names a useful manual retry time in
-//   a throttled notice (profile-save-throttled when present, otherwise the
-//   enhanced profile-save-failed). No automatic resend.
-// - Arbitrary programming faults (no transport/cancellation code) stay generic
-//   500s with no draft echo. Unproven 2xx bodies stay saveFailed (existing
-//   pins stand; out of scope to reclassify here).
-// - Recovery is manual Save/Cancel (existing keyboard-reachable controls).
-//   Any new retry control the builder adds must meet the same bar: keyboard
-//   reachable, submits the current draft (never a stale B), and never sends
-//   while a write is pending.
-//
-// The browser cases are opt-in where Chromium is installed:
-// A11Y_BROWSER_TESTS=true npx vitest run test/profile-refused-draft-recovery-acceptance.test.ts
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
@@ -916,7 +877,6 @@ describe("island throttling reads a bounded Retry-After and names the retry time
     expect(f.form.hidden).toBe(false);
     expect(f.form.getAttribute("aria-busy")).toBeNull();
     expect(f.document.activeElement).toBe(alert);
-    // No automatic resend over the cooldown and the owned deadline.
     f.advance(120_000 + 10_000);
     await flush();
     expect(f.fetch).toHaveBeenCalledTimes(1);

@@ -1,10 +1,3 @@
-// Kit admin event-edit load wiring: the guard-first/no-store/404/503
-// decisions in web/src/routes/admin/events/[key]/+page.server.ts are
-// behavioural, not source text. resolveKitEventEdit is unit-tested; this
-// drives the real load with a fake Db so a dropped parent() await, a missing
-// cache header, a 404/503 swap or an unfiltered roster query fails here
-// instead of shipping a guard bypass or a shared-cacheable moderator form.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC
 // cannot resolve the route's generated `$app/tsconfig`. Bundle the real route
 // with esbuild instead, stubbing only its framework and database-binding

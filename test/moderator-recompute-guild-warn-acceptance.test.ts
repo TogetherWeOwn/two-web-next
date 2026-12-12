@@ -2,10 +2,6 @@ import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchMemberRoles, recomputeModerator } from "../src/roles";
 
-// Synthetic fixtures only: no deployment bindings, sessions or live Discord calls.
-// Acceptance contract: both moderator-recompute lookup warnings carry the guild
-// under test as `guild_id` (the guildId argument), alongside any existing fields,
-// and never log the userId (a Discord ID is member data).
 const GUILD_A = "111111111111111111";
 const GUILD_B = "333333333333333333";
 const USER_ID = "222222222222222222";

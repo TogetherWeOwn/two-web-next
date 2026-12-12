@@ -1,9 +1,3 @@
-// On-disk format of a route-parity recording (docs/kit-parity-gates.md,
-// "Pure-Hono route parity goldens"). Most vectors repeat the same security
-// headers, so each shared field is stored once in the `shared` table of
-// index.json, keyed by a prefix of the sha256 of its JSON, and the vector keeps
-// only `"=<key>"`. A full set stays small enough for GitHub's PR diff and the
-// diff-based review bots; a changed CSP is one table line, not 2,563.
 import { createHash } from "node:crypto";
 
 export const SHARED_FIELDS = [

@@ -1,6 +1,3 @@
-// Local fixtures only. No DB, login, remote source or opt-in/skip.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e calendar-multiday-acceptance.spec.ts --workers=1
-// CALENDAR_MULTIDAY_SCREENSHOT_DIR captures baseline/implementation evidence.
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";

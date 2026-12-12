@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Revoke one Discord member's active web sessions.
-//
-//   node --import ./bin/ts-hook.mjs bin/revoke-sessions.mjs --discord-id=<snowflake> [--dry-run | --apply] [--target staging|production]
-//
-// Dry-run is the default and prints counts only. DATABASE_URL is env-only;
-// Remote URLs require --target staging or --target production;
-// production-looking URLs require exactly --target production.
-// Exit 0 on success, 2 on usage/config/refusal, 1 on driver/transaction failure.
 import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import {

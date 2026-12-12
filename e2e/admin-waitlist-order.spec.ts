@@ -1,9 +1,3 @@
-// Waitlist queue ranks on the moderator roster: the Waitlist column shows
-// the global FIFO position (`#n`) for waitlisted rows and a dash otherwise,
-// and searching, paging, or sorting never renumbers the queue. Reached by
-// the existing browser-smoke *.spec.ts glob. All routes/assets are local
-// fixtures. Run in the normal browser harness:
-// npm run e2e -- e2e/admin-waitlist-order.spec.ts
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { resolve, sep } from "node:path";

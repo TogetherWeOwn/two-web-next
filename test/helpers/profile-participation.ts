@@ -1,5 +1,3 @@
-// Synthetic route fixtures shared by the participation acceptance cases.
-// Keep the real admission, audited read, render and shared Hono write paths.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -295,7 +293,6 @@ export async function participationFixture(
       sessionFor: async () => locals,
       accessSink: async () => accessLog,
       resolve: renderKit,
-      // Mutations retain their real Hono owner. No Kit-only write endpoint.
       honoFetch: async (request) => app.request(request, undefined, env),
     };
     return rememberSession(

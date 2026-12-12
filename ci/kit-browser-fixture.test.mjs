@@ -617,8 +617,6 @@ const data = {
     async ({ page, open }) => {
       const fixtureUrl = new URL(page.url());
       const formUrl = new URL("/game-reviews/example-game/form", fixtureUrl);
-      // Capture the browser's real native POST without writing to a review store.
-      // The form-route tests cover the server's 303 and status mapping.
       await page.route(formUrl.href, (route) =>
         route.fulfill({ status: 200, contentType: "text/plain", body: "Form received" }),
       );
@@ -869,9 +867,6 @@ import SiteFooter from '#lib/SiteFooter.svelte';
       assert.equal(pill.radius, "999px");
       assert.equal(pill.padding, "7px");
       assert.equal(pill.font, '"Fragment Mono", ui-monospace, monospace');
-      // The shipped footer consumes a generated Tailwind theme token. Compare
-      // its computed background with the browser-resolved custom property, not
-      // merely the presence of a token name in the emitted stylesheet.
       const footer = page.locator("footer");
       const assertFooterTheme = async () => {
         const resolved = await footer.evaluate((el) => {
@@ -1256,8 +1251,6 @@ const calendarViewports = [
   ["narrow", { width: 320, height: 844 }],
 ];
 
-// Each family shares one scratch build. Every scenario gets its own SSR response
-// and starts at Chromium's default viewport before running its original checks.
 async function testCalendarVariants(t, scenarios, fixture, check) {
   const searches = scenarios.map((scenario) => `?${new URLSearchParams({ scenario })}`);
   const [search, ...otherSearches] = searches;

@@ -1,6 +1,3 @@
-// Execute both real loads and SvelteKit's cookie serializer. The root suite
-// has no Kit transform; bundle the binding with fixture env/store imports,
-// as in kit-admin-dashboard-load.test.mjs. OAuth completion stays synthetic.
 import { build } from "esbuild";
 import { Hono } from "hono";
 import { fileURLToPath } from "node:url";

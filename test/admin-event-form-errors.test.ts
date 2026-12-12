@@ -1,4 +1,3 @@
-// Real POST responses, with an owned synthetic schema on agent-testdb / CI Postgres.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
@@ -58,14 +57,12 @@ function expectFormErrors(
     expect(input).toContain(`value="${escape(values[name]!)}"`);
     if (errors[name]) {
       expect(input).toContain('aria-invalid="true"');
-      // Field owns association: hint id first when the field carries hint copy.
       const hintPrefix = field!.includes(`id="${id}-hint"`) ? `${id}-hint ` : "";
       expect(input).toContain(`aria-describedby="${hintPrefix}${id}-error"`);
       expect(field).toMatch(new RegExp(`<p[^>]*id="${id}-error"[^>]*role="alert"`));
       expect(field).toContain(escape(errors[name]!));
     } else {
       expect(input).not.toContain("aria-invalid");
-      // Timezone always carries hint copy, so Field wires the hint id even clean.
       const hintOnly = field!.includes(`id="${id}-hint"`)
         ? `aria-describedby="${id}-hint"`
         : "aria-describedby";
@@ -159,7 +156,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
     await fixture?.dispose();
   });
   beforeEach(async () => {
-    // A failed request may rotate the session before its assertions run.
     const store = createMemorySessionStore();
     const token = newSessionToken();
     await store.create({
@@ -207,7 +203,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
   const getEditPage = async () => {
     const res = await app.request(APP_URL + `/admin/events/${KEY}`, { headers: { cookie } }, env);
     expect(res.status).toBe(200);
-    // Replay the rotated bearer. A grace-period response would not rotate again.
     const replacement = res.headers
       .getSetCookie()
       .find((value) => value.startsWith(`${SESSION_COOKIE}=`))
@@ -217,7 +212,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
     return res.text();
   };
 
-  // The saved_baseline the guarded edit GET renders right now.
   const editToken = async (): Promise<string> => {
     const html = await getEditPage();
     const tag = html.match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
@@ -348,7 +342,6 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
       { name: "accessibility_notes", column: "accessibilityNotes", max: 1000 },
       { name: "join_instructions", column: "join_instructions", max: 5000 },
     ] as const;
-    // N code points after normalisation: mixed CRLF, CR and LF breaks, astral filler.
     const mixed = (n: number) => `a\r\n😀\rb\n${"😀".repeat(n - 6)}`;
     const mixedStored = (n: number) => `a\n😀\nb\n${"😀".repeat(n - 6)}`;
     const nonMutating = async (run: () => Promise<Response> | Response, status: number) => {

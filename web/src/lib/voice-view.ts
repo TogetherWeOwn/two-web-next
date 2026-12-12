@@ -6,7 +6,6 @@ type Room = {
   occupants: readonly { name: string; avatarUrl?: string }[];
 };
 
-// Only pass the trusted audience projection, never wire rooms or raw IDs.
 export type VoiceView =
   | { audience: "guest"; snapshot: (Freshness & { count: number }) | null }
   | { audience: "member"; snapshot: (Freshness & { rooms: readonly Room[] }) | null };

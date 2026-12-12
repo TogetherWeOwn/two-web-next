@@ -1,41 +1,6 @@
 // route-inventory: GET /join
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance (E1: the join funnel tells the truth): silent and mislabeled
-// join recovery paths name the real failure with a working way forward.
-//
-// Pinned contract, per path (status, header and copy agree):
-//   1. Store-down start: GET /join/discord with a failing journey store still
-//      degrades (never 500), but the landing page carries a VISIBLE explanation
-//      naming the failed start plus the one-click retry — not today's silent
-//      bounce to a notice-less /join. The redirect chain terminates: no loop.
-//   2. Unadmitted access_denied: a Cancel that arrives without an admitted
-//      journey (forged/stray state) renders the same cancelled-consent copy as
-//      the admitted denial ("Join cancelled"), never the expiry sentence.
-//      True expired-state (no error) keeps the expiry copy.
-//   3. Rate-limited bot add: a classified `rate_limited` add answers 503 +
-//      `Retry-After` with copy that names throttling — 200 tells clients and
-//      caches success, and Retry-After on 200 is ignored. The forbidden path
-//      keeps its non-throttle copy: the two pages are no longer identical.
-//   4. Exchange 429: a throttled token exchange (or user fetch) keeps 503 +
-//      `Retry-After` but its copy names throttling/wait instead of
-//      "unreachable". A true outage (5xx, transport throw) keeps the
-//      unreachable copy. Status governs classification on every path: a 429
-//      with an invalid_grant/forbidden body is still throttled, a 503 with an
-//      invalid_grant body is still an outage, and throttle words never leak
-//      onto the forbidden/outage/expired pages.
-//   5. Nowhere is a provider detail or `error_description` echoed.
-//
-// Fail-first suite: the RED tests below fail at the evidence pin and green up
-// under the E1 build, which owns the exact new copy within the worded
-// contracts above. The builder also updates the two suites that pin today's
-// contradictory contracts (the 200 + byte-identical pin in
-// test/join-bot-add-rate-limited-acceptance.test.ts and the unreachable-for-429
-// pin in test/join-discord-429-backoff.test.ts) but MUST NOT edit this file.
-//
-// Mounted-app suite with local fixtures only: the global fetch is stubbed, the
-// journey store is the memory store (poisoned where named), no live Discord,
-// no database, no credentials beyond inert fixtures.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -59,10 +24,6 @@ const PROVIDER_MARKER = "provider-body-must-never-appear";
 const START_FAILURE_WORDS =
   /couldn.t start|failed to start|went wrong|unable to start|trouble starting/i;
 
-// Throttle copy names throttling in plain words. None match today's blocked
-// copy ("You're nearly there — ...") or today's outage copy ("Discord is
-// unreachable ... Try again in a moment ..."), so each is a real RED pin.
-// "Try again in" is deliberately NOT listed: the outage page already says it.
 const THROTTLE_WORDS = /throttl|rate.limit|backoff|too many requests|slow down/i;
 
 const cookiesFrom = (res: Response) =>
@@ -116,8 +77,6 @@ type Answer = () => Response | Promise<Response>;
 
 type DiscordCall = { path: string; method: string };
 
-// Full Discord stub (token -> user -> PUT member -> GET roles); any leg can be
-// overridden per test. A PUT the test did not configure is a test bug.
 function stubDiscord(config: { token?: Answer; user?: Answer; put?: Answer } = {}) {
   const calls: DiscordCall[] = [];
   const tokenAnswer =

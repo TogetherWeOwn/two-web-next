@@ -1,14 +1,6 @@
 // route-inventory: GET /api/public/events
 // route-inventory: GET /api/public/events/:key
 // route-inventory: POST /mcp
-// Acceptance: an event representation whose irreducible metadata (title,
-// game, location) alone exceeds API_PUBLIC_BOUNDS.maxBodyBytes must never
-// be returned or cached as a success. Description trimming cannot save it,
-// so the only contract-preserving answer is the existing static
-// "unavailable" envelope: REST 503 with no-store, private; MCP tool error
-// inside the unchanged JSON-RPC result envelope. Rows must never be
-// dropped, metadata never truncated, the cap never raised, and code points
-// never split. Real app + agent-testdb/CI Postgres only.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import app from "./app";
 import { parseEventForm } from "../src/admin/validation";
@@ -35,11 +27,6 @@ const MAX_BYTES = API_PUBLIC_BOUNDS.maxBodyBytes;
 const encoder = new TextEncoder();
 const byteLength = (value: string) => encoder.encode(value).length;
 
-// One astral code point: 1 code point, 2 UTF-16 units, 4 UTF-8 bytes. At
-// the event-form caps (title 100, game 100, location 255 code points) one
-// row of maximum-width metadata is (100 + 100 + 255) * 4 = 1,820 bytes
-// before any JSON overhead, so a full 20-row page is 36,400 bytes of
-// metadata alone — irreducibly above the 32 KiB cap.
 const ASTRAL = "😀";
 const MAX_TITLE = ASTRAL.repeat(100);
 const MAX_GAME = ASTRAL.repeat(100);

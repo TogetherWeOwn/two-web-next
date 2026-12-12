@@ -44,10 +44,6 @@ export async function execute(
   };
 
   if (op === "create") {
-    // The final admission lock follows the operation/event locks, never precedes
-    // an event-row wait (main #215). Only the table name changed here: the
-    // shared `events` rows carry the agent ownership columns, not the retired
-    // standalone table.
     const refusedCreate = await checkGrant(tx, grant, op, key, dig, requestId, null, true);
     if (refusedCreate) return refusedCreate;
     const [existing] = await tx`SELECT event_key FROM events WHERE agent_grant_id = ${grant.id}`;
@@ -106,8 +102,6 @@ export async function execute(
       (await tx`SELECT count(*)::int AS n FROM events WHERE agent_grant_id = ${grant.id}`) as [
         { n: number },
       ];
-    // The bounded window (two-web AgentEventReceiptWindowTest): the latest 50,
-    // oldest first. Newest-first then reversed — LIMIT applies before the flip.
     const newest =
       await tx`SELECT operation, result, reason_code, request_id, created_at FROM agent_event_audits WHERE grant_id = ${grant.id} AND event_key = ${ek} ORDER BY id DESC LIMIT 50`;
     const receipts = [...newest].reverse();
@@ -202,8 +196,6 @@ export async function execute(
     );
   }
 
-  // Past is not cancellable. Return the closed-event envelope without auditing
-  // or updating: denyOutcome would insert a denial row for a move that did not happen.
   if (op === "cancel" && event.status === "past") {
     return {
       status: 409,
@@ -215,7 +207,6 @@ export async function execute(
     };
   }
 
-  // publish / cancel: cancelled stays terminal.
   const ok = op === "publish" ? event.status === "draft" : event.status !== "cancelled";
   if (!ok)
     return denyOutcome(
@@ -226,8 +217,6 @@ export async function execute(
       ek,
     );
   const next = op === "publish" ? "published" : "cancelled";
-  // Judge the persisted end after the row-lock wait, mirroring transitionEvent's
-  // strict end-before-now boundary. Cancellation is exempt.
   if (op === "publish" && new Date(event.ends_at).getTime() < Date.now()) {
     return denyOutcome(
       422,
@@ -257,8 +246,6 @@ export async function execute(
   return done(200, { event_key: ek, status: next }, ek, writeBackFor(ek, next));
 }
 
-// An explicit event_key addresses that event; omitted, the grant's single owned event answers.
-// Unknown key is 404; known-but-not-mine is 403. Row-locked so the answer is the latest state.
 async function ownedEvent(
   tx: Tx,
   grant: Grant,
@@ -275,7 +262,6 @@ async function ownedEvent(
   return event.agent_grant_id === grant.id ? event : "foreign_event";
 }
 
-// Only proof-owned fields cross this boundary.
 const proofFields = (e: Row) => ({
   event_key: e.event_key,
   title: e.title,
@@ -292,8 +278,6 @@ const proofFields = (e: Row) => ({
   discord_event_id: e.discord_event_id,
 });
 
-// Read speaks minute-precision wall text, not an offset. An unchanged endpoint
-// and zone must keep the exact instant, including a migrated second fold.
 function updatedInstant(
   wall: string,
   timezone: string,

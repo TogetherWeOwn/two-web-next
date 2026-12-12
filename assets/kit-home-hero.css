@@ -1,4 +1,3 @@
-/* Kit home only; keep the specificity of the original component rules. */
 .base-theme .hero.kit-home {
   display: block;
   min-height: 0;

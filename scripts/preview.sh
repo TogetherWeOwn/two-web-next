@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# PR previews for .github/workflows/preview.yml and preview-cleanup.yml:
-#   scripts/preview.sh deploy <pr-number>   deploy the checked-out PR as ts-two-web-next-pr<N>
-#   scripts/preview.sh destroy <pr-number>  delete that Worker (already gone is fine)
-# A preview is the staging Kit app on workers.dev, sharing the staging database.
-# It never migrates: a PR that adds a migration previews against the staging schema.
-# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the staging account.
 set -euo pipefail
 
 action="${1:?usage: scripts/preview.sh deploy|destroy <pr-number>}"

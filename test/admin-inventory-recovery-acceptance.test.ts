@@ -38,7 +38,6 @@ function textOf(fragment: string) {
     .join("");
 }
 
-// Inspect rendered anchors, never Svelte/TSX source or a production URL builder.
 function links(html: string) {
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((match) => {
     const attributes = match[1]!;

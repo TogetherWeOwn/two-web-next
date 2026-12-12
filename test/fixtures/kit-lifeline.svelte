@@ -72,7 +72,6 @@ const examples = {
   ended: { now: time("21:50"), facts: { terminalSiteReminder } },
 } satisfies Record<typeof state, { now: number; facts: LifelineFacts }>;
 const ended = $derived(state === "ended");
-// The Now Line fixtures exercise the ordinary time fallback around the snapshot.
 const ongoingDetail = $derived(!nowLineCase && state === "frozen");
 
 const _model: KitEventDetailModel = $derived(

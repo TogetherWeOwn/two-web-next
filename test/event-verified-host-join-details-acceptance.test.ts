@@ -1,6 +1,3 @@
-// Acceptance contract for optional public event organizer and joining details.
-// These tests use a local pg-proxy fixture through the real Hono detail route;
-// no database connection, production/staging data, or network calls are made.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";

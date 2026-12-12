@@ -1,13 +1,3 @@
-// W16b (TOG-11942): TOG-9016 rows 3 + 18 parity as one named net.
-// Row 3 (sitemap + per-env robots): staging and production diverge
-// side-by-side — robots Sitemap host, sitemap loc origin, HTML noindex.
-// Row 18 (headers/CSP/TrustHosts/SESSION_DOMAIN): the four static headers
-// are byte-identical to legacy AddSecurityHeaders::HEADERS, and every CSP
-// delta from legacy AddContentSecurityPolicy is pinned with its reason —
-// stricter (free), added (needs a proof), or restored here. TrustHosts and
-// host-only cookies are pinned at the slice level; the exhaustive matrices
-// stay in test/trust-hosts.test.ts and test/auth-acceptance.test.ts.
-
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
@@ -111,16 +101,6 @@ describe("row 18: static headers byte-identical to legacy", () => {
 });
 
 describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
-  // Legacy baseline (AddContentSecurityPolicy SHA 56b8df8): script-src 'self'
-  // 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src
-  // 'self' data: https:; font-src 'self' data:; connect-src 'self';
-  // frame-ancestors 'none'; base-uri 'self'; object-src 'none';
-  // upgrade-insecure-requests on https; NO form-action (reverted TOG-7095).
-  // Restored here: base-uri, connect-src, object-src. upgrade-insecure-
-  // requests is omitted: every source list is 'self' or an explicit https://
-  // host, so an http: subresource is blocked, not upgraded; HSTS is
-  // edge-owned (TOG-8729).
-
   it("drops unsafe-inline/unsafe-eval: no inline code survives", async () => {
     const csp = directives(await app.request("/", {}, staging));
     expect(csp["script-src"]).toBe("'self'");
@@ -149,9 +129,6 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
   });
 
   it("narrows img-src to self + Discord CDN + exact allowlist (no https:/data:)", async () => {
-    // No data: URIs or remote http: subresources exist in src/ or public/, so
-    // the legacy broad sources have nothing to serve; avatars come from the
-    // Discord CDN and moderator URLs pass the exact-host allowlist.
     const csp = directives(await app.request("/about", {}, staging));
     expect(csp["img-src"]).toContain("'self'");
     expect(csp["img-src"]).toContain("https://cdn.discordapp.com");

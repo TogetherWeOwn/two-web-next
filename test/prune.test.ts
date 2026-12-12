@@ -1,10 +1,3 @@
-// Daily model:prune retention sweep over agent-event audits,
-// access logs, join attempts, idempotency keys and search logs (90-day windows)
-// plus the web_sessions expiry cleanup (no legacy equivalent).
-// Runs inside the existing prune cron under the advisory-lock single-flight.
-//
-// Memory fakes always run; live round-trips use a guarded disposable schema
-// on agent-testdb or the explicitly allowed GitHub CI Postgres service.
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -70,8 +63,6 @@ function memStores(now: Date) {
 
 describe("model:prune windows and sweep (memory, no DB)", () => {
   it("retention windows match the legacy 90-day defaults", () => {
-    // Legacy: config/member_access_log.php, config/join.php,
-    // config/agent-events.php, config/event_search_log.php — all 90.
     expect(AGENT_EVENT_AUDIT_RETENTION_DAYS).toBe(90);
     expect(MEMBER_ACCESS_LOG_RETENTION_DAYS).toBe(90);
     expect(JOIN_ATTEMPT_RETENTION_DAYS).toBe(90);
@@ -80,10 +71,6 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
   });
 
   it("prune deletes carry a documented fixed per-statement batch bound", () => {
-    // Each statement removes at most this many rows per pruned table,
-    // including the scheduled session expiry sweep; the pass drains per
-    // table up to PRUNE_DELETE_MAX_BATCHES batches and pages once per pass
-    // when the cap is hit with rows possibly pending.
     expect(PRUNE_DELETE_BATCH_SIZE).toBe(1000);
     expect(PRUNE_DELETE_MAX_BATCHES).toBe(100);
   });
@@ -164,9 +151,7 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
         boardViews: perTable,
         jobUniqueLocks: 0,
       });
-      // Each of the six tables stopped after exactly the max batches.
       expect(callCounts.n).toBe(6 * PRUNE_DELETE_MAX_BATCHES);
-      // The capped pass pages once for the whole pass instead of warning.
       expect(warn).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledTimes(1);
       const raw = error.mock.calls[0]![0];
@@ -189,7 +174,6 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
       });
       expect(line.error_class).toBe(line.exception);
       expect(line.release).toBe(line.build_sha);
-      // The page line carries no table or count detail.
       expect(raw as string).not.toContain("agentEventAudits");
       expect(raw as string).not.toContain("cappedTables");
       expect(info).not.toHaveBeenCalled();
@@ -219,9 +203,6 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
     });
     for (const [name, t] of Object.entries(stores.tables)) {
       expect(t.at, name).toEqual([edge, fresh]);
-      // Two calls with the identical cutoff: the short first batch is not
-      // drained proof (a SKIP LOCKED window can hide unvisited rows), so the
-      // pass runs one empty proving batch before reporting uncapped.
       expect(t.cutoffs, name).toEqual([edge, edge]);
     }
   });
@@ -335,8 +316,6 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
       false,
     );
     expect(prune).not.toHaveBeenCalled();
-    // The flight hands the body its reserved transaction client; the body
-    // must receive it (the max:1 deadlock fix pins work to that client).
     expect(
       await runScheduled(PRUNE_CRON, async (_name, fn) => (await fn(tx as never), true), {
         reconcile: prune,
@@ -348,8 +327,6 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
   });
 });
 
-// The shared fixture validates testDatabaseUrl() before constructing a driver,
-// pins credentials/port, and migrates only its owned schema (no public writes).
 describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -452,13 +429,11 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
       jobUniqueLocks: 0,
     });
 
-    // Audit cutoff-exact rows survive; newer rows remain untouched.
     const audits = await sql<
       { request_id: string }[]
     >`select request_id from agent_event_audits where request_id in ('old', 'edge', 'fresh') order by id`;
     expect(audits.map((r) => r.request_id)).toEqual(["edge", "fresh"]);
 
-    // Survivors: cutoff-exact age rows stay; only expired sessions are gone.
     const access = await sql<
       { occurred_at: Date }[]
     >`select occurred_at from member_data_access_logs order by id`;
@@ -495,9 +470,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
   });
 
   it("each age-pruned statement is batch-bounded; one pass drains the backlog", async () => {
-    // More expired rows than one batch per table; markers carry a `cap-`
-    // prefix so the earlier test's leftover edge/fresh rows stay out of the
-    // survivor assertions (the shared fixture drops its schema on dispose).
     const now = new Date();
     const old = new Date(now.getTime() - 91 * DAY);
     const edge = new Date(now.getTime() - 90 * DAY);
@@ -533,16 +505,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
     await sql`insert into board_view_logs (normalized_board_key, scope, season, result_count, occurred_at)
       values ('hotzones','overall','all',1,${edge}),('hotzones','overall','all',0,${fresh})`;
 
-    // Each table holds `extra` expired rows of its own (91 days old: past
-    // both the 90-day cutoff and the audit database-clock guard by a full day,
-    // so no clock skew can flip them), plus the earlier test's edge/fresh
-    // leftovers. Expired backlog per table is therefore above one batch.
-    // One pass drains the whole backlog: each statement stays batch-bounded
-    // while the pass repeats until an empty batch. No per-pass total exceeds
-    // the batch cap (batches × size); global totals are not asserted because
-    // the earlier test's leftover edge rows sit exactly on the audit
-    // clock-guard boundary and can flip eligibility between statements — the
-    // marker-scoped checks below are the exact drain proof instead.
     await sql`delete from job_unique_locks`;
     const first = await pruneModelTables(pgPruneStores(sql), now);
     const perPassCap = PRUNE_DELETE_BATCH_SIZE * PRUNE_DELETE_MAX_BATCHES;
@@ -558,7 +520,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
     expect(first.searchLog).toBeGreaterThanOrEqual(extra);
     expect(first.boardViews).toBeGreaterThanOrEqual(extra);
 
-    // A re-run is clean: the backlog drained in the single pass above.
     expect(await pruneModelTables(pgPruneStores(sql), now)).toEqual({
       agentEventAudits: 0,
       accessLog: 0,
@@ -570,8 +531,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
       jobUniqueLocks: 0,
     });
 
-    // Every expired `cap-` row is gone; only the cutoff-exact and fresh
-    // markers remain, so the reported counts were exact, not estimates.
     const gone = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;
     expect(
       await gone(
@@ -600,16 +559,12 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
     expect(
       await gone(sql`select count(*)::int as n from board_view_logs where occurred_at < ${old}`),
     ).toBe(0);
-    // Access logs carry no text marker; every row this test inserted at `old`
-    // (91 days, a full day past cutoff and guard) is gone. The earlier test's
-    // leftovers are newer than `old`, so they cannot match.
     expect(
       await gone(
         sql`select count(*)::int as n from member_data_access_logs where occurred_at < ${old}`,
       ),
     ).toBe(0);
 
-    // Cutoff-exact rows survive, newer rows remain.
     const audits = await sql<
       { request_id: string }[]
     >`select request_id from agent_event_audits where request_id like 'cap-%' order by id`;
@@ -629,22 +584,12 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
   });
 
   it("each age-pruned statement obeys its per-statement batch bound", async () => {
-    // Per-statement oracle: the shared batch test above proves the draining
-    // pass clears a backlog, but an unbounded statement would also pass it.
-    // This test calls each adapter's pruneOlderThan directly on an isolated
-    // schema: 1,003 eligible old rows plus cutoff-exact/fresh markers must
-    // report 1,000, then 3, then 0, with exact survivors after each call.
     const iso = await createJobsFixture(process.env.DATABASE_URL!, { max: 4 });
     try {
       const { migrate } = await import("../src/sessions");
       await migrate(iso.client as unknown as Parameters<typeof migrate>[0]);
       const psql = iso.client;
       const stores = pgPruneStores(psql);
-      // Fixed cutoff for every direct call: edge markers sit exactly on it
-      // (`< cutoff` is false, so they survive even as the database clock
-      // advances past them). Old rows are 91 days back, a full day past both
-      // the cutoff and the audit database-clock guard, so no skew can flip
-      // eligibility mid-test.
       const now = new Date();
       const cutoff = new Date(now.getTime() - 90 * DAY);
       const old = new Date(now.getTime() - 91 * DAY);
@@ -683,7 +628,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
 
       const remaining = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;
 
-      // agentEventAudits.
       expect(await stores.agentEventAudits.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(
@@ -714,7 +658,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
         ).map((r) => r.request_id),
       ).toEqual(["per-audit-edge", "per-audit-fresh"]);
 
-      // accessLog.
       expect(await stores.accessLog.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(
@@ -743,7 +686,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
         ).map((r) => r.viewer_discord_id),
       ).toEqual(["per-access-edge", "per-access-fresh"]);
 
-      // joinAttempts.
       expect(await stores.joinAttempts.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(
@@ -767,7 +709,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
         ).map((r) => r.request_id),
       ).toEqual(["per-join-edge", "per-join-fresh"]);
 
-      // idempotencyKeys.
       expect(await stores.idempotencyKeys.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(
@@ -791,7 +732,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
         ).map((r) => r.key),
       ).toEqual(["per-key-edge", "per-key-fresh"]);
 
-      // searchLog.
       expect(await stores.searchLog.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(
@@ -815,7 +755,6 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
         ).map((r) => r.normalized_query),
       ).toEqual(["per-search edge", "per-search fresh"]);
 
-      // boardViews.
       expect(await stores.boardViews.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(
         await remaining(

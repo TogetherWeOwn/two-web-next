@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { createEraseClient, parseEraseArgs, validateEraseEnvironment } from "../bin/erase-member.mjs";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { createRevokeClient, parseRevokeArgs, validateRevokeEnvironment } from "../bin/revoke-sessions.mjs";
+import {
+  createEraseClient,
+  parseEraseArgs,
+  validateEraseEnvironment,
+} from "../bin/erase-member.mjs";
+import {
+  createRevokeClient,
+  parseRevokeArgs,
+  validateRevokeEnvironment,
+} from "../bin/revoke-sessions.mjs";
 
 const MEMBER = "100000000000000201";
 const REMOTE_NO_TLS = "postgres://fixture@db.example.test/neondb";

@@ -3,8 +3,6 @@ import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// workerd proves actual route/session/HTML behavior, NOT Postgres persistence.
-// Real audit INSERT and existing-handler bypass proofs are in keyed-profile-routes.
 describe("keyed profile route in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {

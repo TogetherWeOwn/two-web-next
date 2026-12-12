@@ -107,8 +107,6 @@ export const lastMatchKeys = [
 export const eventKeys = (html: string): string[] =>
   [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]!);
 
-// Walk text tokens in our synthetic inline markup, respecting quoted attributes
-// and Svelte comments. This is assertion text, never sanitized or rendered HTML.
 function linkLabel(fragment: string): string {
   const text: string[] = [];
   let cursor = 0;
@@ -167,7 +165,6 @@ export function archiveReadFixture() {
   const db = drizzle(async (sql, params) => {
     statements.push({ sql, params });
     if (sql.includes('from "rsvps"') || !sql.startsWith("select ")) return { rows: [] };
-    // Calendar upcoming/Discord-id lookups are empty in this past-only fixture.
     if (!params.includes("past") && !sql.includes('"events"."ends_at" < '))
       return { rows: sql.startsWith("select count(*)") ? [[0]] : [] };
     const pattern = sql.toLowerCase().includes("ilike")
@@ -236,8 +233,6 @@ type KitBinding = {
   request: (request: Request, env: Env, deps: typeof kitDependencies) => Promise<Response>;
 };
 
-// Compile the real Kit loader AND Svelte page. Only the Workers env binding and
-// imported dependency identity are adapted, not URL parsing, loading or markup.
 export async function compileArchiveKit() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const requireWeb = createRequire(join(root, "web/package.json"));

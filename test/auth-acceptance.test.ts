@@ -7,8 +7,6 @@ import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import { createMemorySessionStore, hashToken, type SessionStore } from "../src/sessions";
 import { isModerator, parseModeratorRoleIds } from "../src/roles";
 
-// W15: legacy Auth/* and SessionCookieFlagsTest (file mapping in docs/w15-auth-tests.md).
-// Fixtures are synthetic. These tests never read a deployment binding or contact Discord.
 const env: Env = {
   APP_URL: STAGING_APP_URL,
   DISCORD_CLIENT_ID: "test-client",
@@ -40,7 +38,6 @@ function isolated() {
   const store = createMemorySessionStore(() => Date.now());
   return { store, env: { ...env, SESSION_STORE: store } as Env };
 }
-// Default dispatch is the mounted Hono app, not a built Kit Worker.
 const qaLogin = (e: Env, identity = "qa-member", headers: Record<string, string> = {}) =>
   fetchApp(
     new Request(new URL(`/auth/qa/${identity}`, e.APP_URL), {
@@ -104,9 +101,6 @@ describe("W15 Discord login and callback boundaries", () => {
     expect(url.searchParams.get("state")).not.toBe(
       new URL(second.headers.get("location")!).searchParams.get("state"),
     );
-    // A bare /auth/discord emits the state cookie plus the stale-clear
-    // deletion for the explicit next (TOG-10356 finding 6): find by name,
-    // never by position.
     const stateCookie = first.headers
       .getSetCookie()
       .find((c) => c.startsWith("__Host-two_oauth_state="))!;
@@ -139,12 +133,6 @@ describe("W15 Discord login and callback boundaries", () => {
       e,
     );
     expect(result.status).toBe(302);
-    // State admission gates the OAuth-error mapping: a denial without a
-    // presented, admitted state is a failed sign-in, not a cancelled consent.
-    // None of these rows presents an admitted state (no state param, or a
-    // forged one), so all keep the generic banner; the admitted-denial copy
-    // is pinned in auth-admission.test.ts. None of these rows may reach
-    // Discord.
     expect(result.headers.get("location")).toBe("/?n=signin_failed");
     expect(fetch).not.toHaveBeenCalled();
     expect(result.headers.getSetCookie().join("\n")).not.toContain("Max-Age=0");
@@ -158,9 +146,6 @@ describe("W15 Discord login and callback boundaries", () => {
       mockDiscord(step);
       const res = await signIn(e);
       expect(res.status).toBe(302);
-      // Classification, not a blanket banner (TOG-10355): a 401 on the token
-      // endpoint is OUR credentials being rejected (generic failure copy); a
-      // 503 from the user endpoint is a Discord outage ("on Discord, not you").
       const notice = step === "exchange" ? "signin_failed" : "signin_unavailable";
       expect(res.headers.get("location")).toBe(`/?n=${notice}`);
       expect(await res.text()).not.toContain("untrusted-upstream-body");

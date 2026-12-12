@@ -2,27 +2,6 @@ import type { Page } from "@playwright/test";
 import { expect, localOrigin, qaLogin, test } from "./fixtures";
 import { expectSavedReviewActions } from "./saved-review-actions";
 
-// Moderator admin event-list journey against local wrangler dev + disposable
-// Postgres: create two fixtures (a draft with RSVPs open by default, and a
-// second draft that is published below), prove the publish path the old
-// admin.spec pinned (draft hidden from guest with 403, published guest view
-// 200, public calendar navigation), pause the published fixture's RSVPs, then
-// prove the Status and RSVPs filters each show only matching rows through
-// the frozen filter controls (src/admin/pages/events-list.tsx): Status
-// select, RSVPs select (Open = rsvp_open=1, Paused = rsvp_open=0), Filter
-// button, events-table / events-empty testids. The run ends with the
-// event-cancel finale the old admin.spec pinned (JSON cancel, guest 410
-// notice, refused RSVP write, STATUS:CANCELLED feed) on the published
-// fixture. Guest-redirect and member-403 are unit-pinned and not re-proven
-// here. This file subsumes the create/publish/calendar/cancel journey so the
-// sequential smoke holds its 10/min shared `qa-login` throttle budget (one
-// login here, none elsewhere added): POST /auth/qa/:identity is throttled at
-// 10/min per runner IP (src/throttle.ts), so a separate create/publish spec
-// file would push the run to 11 logins and 429 the late profile journeys.
-// Fixtures are cancelled in `finally` through the request API (cancel is
-// terminal, so the journey-cancelled fixture needs no cleanup); the local
-// teardown sweep is the backstop.
-
 async function createDraft(
   page: Page,
   title: string,
@@ -70,9 +49,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     draftKey = await createDraft(page, draftTitle);
     pausedKey = await createDraft(page, pausedTitle, publishedNotes);
 
-    // 2. Publish path (subsumes the old create/publish spec): the draft is
-    // hidden from guests, publishing flips the status, and the published
-    // event renders for guests and on the public calendar.
     const draft = await guest.request.get(`/e/${draftKey}`, { maxRedirects: 0 });
     expect(draft.status()).toBe(403);
     const captureReview = async (state: string, reviewPage = page) => {

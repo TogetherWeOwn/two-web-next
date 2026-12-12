@@ -1,33 +1,8 @@
 #!/usr/bin/env node
-// Hardened desktop Lighthouse quality collection: one retry plus a diagnosis
-// that tells a transient collect failure apart from a real floor breach.
-//
 // `lhci autorun` has no collect retry, so one transient Chrome/collect error
 // (NO_NAVSTART, a Chrome crash, a staging timeout) yields partial or zero
 // LHRs, and the gate then fails closed with "No Lighthouse LHRs loaded" —
 // indistinguishable from a real floor breach, holding the staging deploy.
-// This wrapper keeps the same config, floors and evidence, and adds:
-//   1. a tee of the full lhci output to stdout (job log) AND
-//      .lighthouseci/quality-collect.log (uploaded artifact);
-//   2. an LHR count vs expected (routes x numberOfRuns from
-//      ci/lighthouserc.quality.cjs: 21 on a deployed origin, 24 on the fixture
-//      worker), counted from collect's own per-run `.lighthouseci/lhr-*.json`
-//      files — the quality dir holds only the median report per route, so it
-//      can never reach the expected total;
-//   3. ONE whole-run retry when lhci fails with short evidence (transient
-//      suspected); a full-evidence assert failure (real breach) never retries;
-//   4. .lighthouseci/quality-collect-diagnosis.md classifying COLLECT FAILURE
-//      (short evidence: re-run the step, do NOT lower floors) vs BUDGET
-//      BREACH (full evidence plus an evaluated assertion failure: see
-//      quality-summary.md) vs an unclassified step failure (full evidence but
-//      no assertion verdict: the tails below name it).
-// ci/quality-budget.json floors are never touched here.
-// The mobile performance step (`npm run lighthouse`, ci/lighthouse-perf-run.mjs)
-// runs this same flow with PROFILES.mobile: its own config, report dir, log and
-// diagnosis, and the same rule that only short evidence ever retries.
-// Usage: npm run lighthouse:quality [-- <extra lhci args>]
-// Selftest: node ci/lighthouse-quality-run.mjs --selftest (hermetic: injected
-// lhci stub and temp dirs, no network or browser).
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -153,8 +128,6 @@ export function routeOf(url) {
   }
 }
 
-// Same LHR filter as ci/lighthouse-summary.mjs: parsed JSON reports that carry
-// categories (manifest.json and non-report files excluded).
 export function loadLhrs(dir) {
   return readLhrFiles(dir, (name) => name.endsWith(".json") && name !== "manifest.json");
 }
@@ -198,11 +171,6 @@ export function loadAssertions(dir = LHCI_DIR) {
   }
 }
 
-// Fresh evidence for every attempt: stale quality reports AND stale saved LHRs
-// (from the mobile `lhci autorun` step sharing this checkout, or an earlier
-// invocation) must never count toward the new attempt. Mirrors lhci's own
-// clearSavedReportsAndLHRs. The collect log and any earlier diagnosis live
-// outside both dirs and survive.
 export function clearAttemptEvidence({
   qualityDir = PROFILES.desktop.reportsDir,
   lhciDir = LHCI_DIR,
@@ -315,9 +283,6 @@ export async function main(
       `Lighthouse ${profile.label} collect: attempt ${n}/${MAX_ATTEMPTS} (${mode}, expecting ${expected} LHRs).`,
     );
     const started = Date.now();
-    // Sequential by design: attempt 2 runs only when attempt 1 came up short.
-    // A spawn failure (missing CLI, process error) is a failed attempt with
-    // its error text, so the retry and diagnosis flow still handles it.
     let result;
     try {
       result = await run({ env, extraArgs, config: profile.config });
@@ -516,7 +481,6 @@ async function selftest() {
     assert.equal(calls, 1);
     assert.equal(loadCollectedLhrs(join(caseDir, ".lighthouseci")).length, 24);
   }
-  // Full evidence never retries: only a desktop performance miss is advisory.
   for (const [category, severity] of [
     ["performance", "warn"],
     ["accessibility", "error"],
@@ -591,8 +555,6 @@ async function selftest() {
     assert.equal(calls, 1);
     assert.match(readFileSync(join(caseDir, "diagnosis.md"), "utf8"), /BUDGET BREACH/);
   }
-  // Full evidence but no assertion verdict (upload/config blew up): NO
-  // retry, and the verdict must NOT claim a floor breached.
   {
     const { code, calls, caseDir } = await runCase([{ exitCode: 1, urls: fixtureUrls }]);
     assert.equal(code, 1);
@@ -618,9 +580,6 @@ async function selftest() {
   console.log("lighthouse-quality-run selftest: ok");
 }
 
-// Gated on being the entry point: ci/lighthouse-origin-run.mjs imports the
-// helpers above, and must never trigger this selftest (or a main run) as a
-// side effect of that import.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (process.argv.includes("--selftest")) {
     try {

@@ -1,17 +1,3 @@
-// TrustHosts re-expression (W16: TOG-10110). Ports two-web's
-// App\Http\Middleware\TrustHosts (APP_URL host only): only the APP_URL host
-// is trusted; anything else is refused before routing. Workers terminate TLS
-// at the edge, so there is no proxy layer — and X-Forwarded-Host is ignored
-// (client-controlled; honouring it is the poisoning vector).
-//
-// Contract pinned here:
-// - foreign Host → branded DB-free 404 (same page as an unknown path), never
-//   a bare error, and the body never names the refused host.
-// - per-env: the allowlist derives from that environment's APP_URL, so
-//   staging never accepts the production host and vice versa.
-// - absolute URLs (canonical, OAuth redirect_uri, sitemap, robots) derive
-//   from APP_URL, never from Host: stable under a spoofed Host.
-
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import app from "../src/index";

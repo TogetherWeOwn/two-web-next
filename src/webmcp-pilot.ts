@@ -1,13 +1,3 @@
-// B1 read-only WebMCP pilot: feature-flagged `document.modelContext` tools.
-//
-// Flag-gated, off by default: unset (or anything but "true"/"1") leaves every
-// page byte-identical. When enabled, the four pilot pages (homepage, events
-// list, event detail, join) carry one deferred island that registers exactly
-// the read-only tools T1–T4 against the session-free `/api/public/*` surface.
-// The middleware reads no session, no cookie and no database, so it adds no
-// session-dependent markup of its own: every viewer gets the same island,
-// hence the same four tools and no extras. No polyfill and
-// no CDN script: without the browser API the island returns before any fetch.
 import type { Context, Next } from "hono";
 
 type Ctx = Context<any>;

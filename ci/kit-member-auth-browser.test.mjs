@@ -1,6 +1,3 @@
-// Local Chromium acceptance, no DB or live auth. Run:
-// node --import tsx --test ci/kit-member-auth-browser.test.mjs
-// The combined implementation must wire this command into browser-enabled CI.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -55,8 +52,6 @@ before(async () => {
     { stdio: "ignore" },
   );
   render = await memberAuthRenderers();
-  // Trust only this fixture's ephemeral certificate so Chromium can exercise
-  // its real HTTP cache, rather than disabling caching for a TLS error.
   const cert = new X509Certificate(await readFile(join(scratch, "cert.pem")));
   const spki = createHash("sha256")
     .update(cert.publicKey.export({ type: "spki", format: "der" }))
@@ -153,7 +148,6 @@ async function fixture(t, mode = "kit", storage = false, httpCache = false) {
             { headers: { "content-type": "text/html" } },
           );
         else if (path === "/auth/discord")
-          // The guest bounce is observable, but no OAuth provider is contacted.
           response = new Response(
             "<!doctype html><title>Mock sign-in boundary</title><h1>Explicit sign-in required</h1>",
             { headers: { "content-type": "text/html" } },
@@ -444,8 +438,6 @@ describe("Kit member auth in Chromium", () => {
     assert.equal(await page.getByTestId("auth-error").count(), 1);
   });
 
-  // The Hono cases are healthy controls, not substitute evidence for Kit. Both
-  // modes execute the same minified bytes; Kit must obtain them from its own SSR.
   for (const mode of ["reference", "kit"]) {
     test(`${mode}: focus/visibility and two-tab messages recheck read-only; 503 never invents logout`, async (t) => {
       const f = await fixture(t, mode);

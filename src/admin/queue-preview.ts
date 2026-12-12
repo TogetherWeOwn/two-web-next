@@ -36,8 +36,6 @@ export async function recordQueuePreviewAccess(
     connection: { statement_timeout: 5000 },
   });
   try {
-    // This is the only write: one audit receipt, no job/source mutations.
-    // Do not persist payloads, failure diagnostics or bot request identities.
     await sql`insert into activity_log
       (log_name, description, subject_type, subject_id, causer_type, causer_id, event, properties)
       values ('operations', 'queue.failed.preview', 'queue_failed_jobs', ${String(preview.failure.id)},
@@ -71,8 +69,6 @@ export async function queuePreviewAdmission(
   ) {
     return c.json({ error: "preview_disabled" }, 404);
   }
-  // GET has no global CSRF guard. Require its own explicit same-origin
-  // assertion; never infer it from a cookie, token or forwarded host header.
   if (c.req.header("origin") !== c.env.APP_URL) return c.json({ error: "cross_origin" }, 403);
   if (c.req.method !== "GET") {
     c.header("allow", "GET");

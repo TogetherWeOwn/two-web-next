@@ -155,8 +155,6 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
       searches: [withReference],
     },
     async ({ page, open }: { page: Page; open: (search: string) => Promise<string> }) => {
-      // Fulfill destination documents in the browser so Enter proves a GET
-      // navigation without starting OAuth or leaving the offline fixture.
       for (const destination of [retryUrl, inviteUrl]) {
         await page.route(new URL(destination, page.url()).href, async (route) => {
           expect(route.request().method()).toBe("GET");

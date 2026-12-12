@@ -1,17 +1,3 @@
-// Unknown-event withdraw must not spend throttle budget.
-//
-// Hermetic unit kill for `withdrawRsvp` in src/events/rsvp.ts: an event key
-// that resolves to no event row must return quietly WITHOUT stamping a
-// `web_throttle_hits` row. A mutant that keeps the prune+charge calls on the
-// unknown-event path inserts one hit per call, so the burst below observes
-// nonzero inserts and fails.
-//
-// DB-free by design: drives `withdrawRsvp` directly with a minimal ordered
-// fake Db (no DATABASE_URL, no Discord, no secrets). The fake scripts one
-// withdraw transaction — member advisory lock, then the event-row select —
-// and records every `tx.execute` whose serialization mentions the throttle
-// table with an insert, so the assertion is mechanism-agnostic about lock
-// versus prune ordering.
 import { describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { withdrawRsvp } from "../src/events/rsvp";

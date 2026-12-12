@@ -1,21 +1,3 @@
-// Acceptance: gradual-promote gates against the REAL bin/smoke.mjs checker.
-//
-// The review bug this pins: the composite action's canary gates passed
-// --version-override "$WORKER_NAME=$NEW_VERSION" (unquoted), while the
-// checker only accepts the Cloudflare dictionary form
-// worker-name="<lowercase version uuid>" and exits 2 before any probe.
-// Every canary gate therefore failed, every promote rolled back, and the
-// fake-checker workflow tests stayed green. These tests extract each gate's
-// actual `run:` block from the action and execute it (bash, same retry loop,
-// same argument token) against the real checker and a loopback stub, so the
-// two halves cannot drift again.
-//
-// Local adaptations, and only these: `https://$DOMAIN` becomes
-// `http://$DOMAIN` (the loopback stub has no TLS) and `sleep 10` becomes
-// `sleep 0` (the attempt count is unchanged). The --version-override token
-// under test is never rewritten in the positive cases.
-//
-// Run: node --test ci/gradual-promote-gate-acceptance.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";

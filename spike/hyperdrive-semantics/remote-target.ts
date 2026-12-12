@@ -1,5 +1,3 @@
-// Operator staging mapping: TOG-9836, comment 8f2a94fd-5663-4a0a-9087-42bfe94fae43.
-// Fresh Cloudflare reads verify this exact resource/origin, not independent Neon API access.
 export const REMOTE_TARGET = {
   accountId: "209cf7dd678adfb683947dd7874d05af",
   worker: "two-web-next",

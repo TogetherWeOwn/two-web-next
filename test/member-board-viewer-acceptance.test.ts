@@ -1,6 +1,3 @@
-// Protected acceptance tests. Builder consumes these unmodified with the fixture
-// and visual spec. Removing/duplicating the viewer mark must fail these controls;
-// visible marking and sticky positioning are exercised by the paired browser spec.
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   prepareMemberBoardFixtures,

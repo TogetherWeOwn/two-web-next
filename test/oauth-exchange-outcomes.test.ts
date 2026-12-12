@@ -1,20 +1,5 @@
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-// TOG-12617: pin OAuth exchange outcome copy — expired grant vs outage vs replay.
-//
-// Ports no new product behaviour. Mounted-app suite (local fixtures, no live
-// Discord) pinning the three user-visible exchange outcomes end to end on both
-// the ordinary login journey (`/auth/discord/callback`) and the one-click join
-// journey (`/join/callback`):
-//   1. expired/spent grant (400 + invalid_grant) -> expired copy with a
-//      fresh-start CTA, never the outage copy;
-//   2. provider outage/timeout (5xx with an invalid_grant body, or a transport
-//      throw) -> outage copy, never the expired copy (status governs);
-//   3. replayed code/state after a successful exchange -> refused before a
-//      second exchange with no duplicate success side effects.
-//
-// Scope guard: drives the mounted app only. No src edits; no imports from the
-// hot modules beyond the memory session store test seam.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

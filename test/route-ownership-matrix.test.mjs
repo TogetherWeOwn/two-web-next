@@ -15,7 +15,6 @@ const goldenDir = new URL(
   "./fixtures/parity/hono-9822a6e60c6b2229c8b823bb481c87fb29fa85c9/",
   import.meta.url,
 );
-// Read the snapshot as data; do not load the Worker recorder in Vitest.
 const recording = new Map(
   ["routes", "kit", "static"].flatMap((section) => {
     const dir = new URL(`${section}/`, goldenDir);

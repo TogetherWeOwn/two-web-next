@@ -16,30 +16,6 @@ import {
 } from "../tail/worker";
 import { parseJsonLines } from "./helpers/parse-json-lines";
 
-// Acceptance contract (acceptance-owned; the implementation change must not
-// edit this file): one failed known scheduled job pages directly, without
-// waiting for the aggregate crash-loop gate.
-//
-// Source signal: exactly one single-line JSON object on console.error per
-// failed reconcile/prune invocation:
-//   { level: "critical", event: "scheduled.failing",
-//     job: "events:reconcile" | "model:prune",
-//     exception: <exception class>, error_class: <same class>,
-//     build_sha: <40-hex | null>, release: <same as build_sha> }
-// No other fields. Never the exception message, SQL, the cron expression,
-// event keys or identities. The handler still rejects with the original
-// error and still closes every pool, even when writing the signal throws.
-// Healthy runs, advisory-lock skips and unknown crons stay silent.
-//
-// Tail signal: parseAlert accepts that line only for an allowlisted job and
-// an identifier-shaped exception class, and the Tail Worker delivers one
-// redacted page for a single failed invocation (fingerprint
-// "scheduled.failing@<job>", build_sha from the existing release pair).
-//
-// Hermetic seams only: the postgres driver and the two job bodies are fakes;
-// cron routing, the advisory-lock single flight, the scheduled handler and
-// the Tail parser/delivery are the real code. No database is contacted.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TIMESTAMP = Date.parse("2026-10-01T00:00:00Z");
 const WEBHOOK = "https://discord.com/api/webhooks/123456789/test-only-token";

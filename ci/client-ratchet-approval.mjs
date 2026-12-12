@@ -1,5 +1,3 @@
-// Replay the complete measured client plan. Route-only decisions advance the
-// same chain as aggregate decisions; neither can fork or reset the other.
 import assert from "node:assert/strict";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -86,7 +84,6 @@ export function approvedClientPlan(root) {
     }
     const name = inventoryDecisions.shift();
     assert.ok(name, "measured client decisions do not extend the approved ceiling chain");
-    // Replay prior lowerings first. Later lowerings must match the new plan.
     const inventory = validateRouteBudget(JSON.parse(readDecision(root, `${dir}/${name}`)));
     if (name === ADMIN_ACTION_RETIREMENT) {
       const id = "/admin/[...action]";

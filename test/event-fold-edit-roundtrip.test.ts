@@ -1,11 +1,3 @@
-// Fold edit-route round-trip (TOG-11711): legacy
-// Feature/Admin/EventEditFoldRoundTripTest.php. The parser boundary already
-// pins carrier preservation in test/event-time-validation.test.ts; this suite
-// proves the REAL edit route: GET renders minute wall text, POST pairs it with
-// the stored instant server-side, so an unchanged save keeps the exact instant
-// on either side of the fold, a deliberate wall edit drops the carrier, and
-// sub-minute precision survives. Hermetic part: none — all route assertions
-// need agent-testdb / CI Postgres.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";

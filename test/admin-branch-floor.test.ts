@@ -1,11 +1,3 @@
-// Admin branch-floor behavior pins: validation rejections, store failure and
-// rollback paths, error/empty page states, guard denials, and route/query edge
-// cases. Every test asserts an observable outcome (HTTP status, body text, or
-// persisted rows) — never call counts or private structure.
-//
-// Live suites use an owned synthetic schema on approved disposable Postgres and
-// skip without DATABASE_URL, like test/admin.test.ts. Pure render/guard/parser
-// suites run everywhere with no database.
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { jsx } from "hono/jsx/jsx-runtime";

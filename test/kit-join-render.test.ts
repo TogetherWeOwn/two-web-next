@@ -98,7 +98,6 @@ describe("Kit join SSR", () => {
       sameSite: "lax",
     });
 
-    // The next request represents the browser after applying the cookie deletion.
     const next = await renderRequest(new Request(url));
     expect(next).not.toContain('data-testid="join-result"');
     expect(cookies.delete).toHaveBeenCalledTimes(1);

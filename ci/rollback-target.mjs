@@ -1,21 +1,3 @@
-// Rollback targets: one definition for the rollback workflow, the daily
-// staging rollback drill and the production promotion preflight.
-//
-// rollback-production.yml rolls one environment's Worker back to a recorded
-// Worker Version. The environment table below is the only place that maps an
-// environment name to its Worker, origin and smoke flags, so the drill
-// exercises the exact code path production uses.
-//
-// The promotion preflight refuses to promote when production has no valid
-// rollback target: /up must name the live version and its commit (the deploy
-// job then confirms that version is the single 100% deployment and still
-// has its required secrets), and every migration the candidate
-// adds since that commit must keep the live code working (no destructive
-// statement unless the migration carries a reviewed `-- rollback-safe:`
-// note). A red staging rollback drill also refuses promotion until the next
-// drill is green.
-//
-// CLIs read `wrangler ... --json` from stdin and never echo it.
 import { addAbortListener } from "node:events";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -87,15 +69,10 @@ function requireFullVersion(deployment) {
   return id;
 }
 
-// The live version: the single 100% version of the newest deployment. A
-// split deployment refuses: an active gradual rollout has no single target.
 export function liveVersion(deployments) {
   return requireFullVersion(newestFirst(deployments)[0].deployment);
 }
 
-// The version that served 100% before the live one: the newest older
-// single-version 100% deployment whose version differs from the live one.
-// Split deployments (a past gradual rollout) are skipped, never chosen.
 export function previousVersion(deployments) {
   const [latest, ...older] = newestFirst(deployments);
   const current = requireFullVersion(latest.deployment);
@@ -113,11 +90,6 @@ export function previousVersion(deployments) {
   throw new Error("No earlier single-version 100% deployment to roll back to");
 }
 
-// Guard before a rollback mutates traffic. "rollback" when the live version
-// is the expected one, "skip" when the target already serves (a rerun or a
-// restore after a rollback that never moved traffic), and a refusal when
-// anything else is live: someone deployed in between, and rolling back now
-// would discard that deploy.
 export function rollbackAction(deployments, { expected, target, allowKnownSplit = false }) {
   assertRollbackVersionId(expected);
   assertRollbackVersionId(target);
@@ -145,9 +117,6 @@ export function rollbackAction(deployments, { expected, target, allowKnownSplit 
   );
 }
 
-// Statements that can break code already running against the schema. N-1
-// code must keep working after a migration, so these refuse the rollback
-// target unless the migration names why it is safe.
 const DESTRUCTIVE_PATTERNS = [
   /\bDROP\s+(TABLE|COLUMN|VIEW|MATERIALIZED\s+VIEW|TYPE|SCHEMA|FUNCTION)\b/i,
   /\bRENAME\s+(TO|COLUMN)\b/i,
@@ -260,8 +229,6 @@ export async function rollbackCompatibility({
 
 const LIVE_REVISION_BYTES = 16 * 1024;
 
-// /up names the serving version and its commit. The preflight trusts the
-// commit only when /up reports the same version the deployments list does.
 export async function readLiveRevision({ origin, fetchImpl = fetch }) {
   const signal = AbortSignal.timeout(10_000);
   const response = await fetchImpl(new URL("/up", origin), {

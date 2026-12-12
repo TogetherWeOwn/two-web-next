@@ -57,14 +57,6 @@ test("explore staging as a guest", async ({ browser }) => {
       const status = response?.status() ?? 0;
       if (path === "/" && viewportName === "desktop") expect(status, "staging home").toBe(200);
       crawled.push(`${viewportName} ${path} ${status}`);
-      // General off-origin guard: some staging paths 302 off-site (for
-      // example /discord to a Discord invite). page.goto follows the
-      // redirect, so without this check the explorer would audit the foreign
-      // page and report its breakage as staging findings. Record a low
-      // off-origin finding and skip the audit when landing off staging.
-      // Only http(s) landings count as off-origin: a failed navigation
-      // leaves chrome-error://chromewebdata/ or about:blank, which falls
-      // through to the status branch (status 0, medium) below.
       let landedOrigin = "";
       try {
         landedOrigin = new URL(page.url()).origin;

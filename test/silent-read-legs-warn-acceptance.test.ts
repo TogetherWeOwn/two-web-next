@@ -1,27 +1,3 @@
-// ACCEPTANCE-OWNED (silent read-leg warnings): the Builder builds on this
-// branch and never edits this file. Fail-first contract for the three
-// remaining silent read legs:
-//
-//   - Content-gap read (src/events/search-log.ts topZeroResultSearches)
-//     warns CONTENT_GAP_READ once (class-only) on ordinary failure; the
-//     dashboard omits the widget (undefined). Classified DB outages still
-//     propagate (reject) to the dashboard's shared 503 boundary, silently.
-//   - Member-stats (src/profiles/stats.ts memberStatsWithBudget and
-//     readMemberStats) warns MEMBER_STATS once with the exception class
-//     plus an aborted flag; the profile renders the explicit unavailable
-//     state (membershipUnavailable). A milestones-only failure warns
-//     MEMBER_MILESTONES once and keeps the membership facts.
-//   - Counts (src/counts.ts readCounts) warns COUNTS_READ once per failed
-//     view with the view key plus the exception class; fallbacks unchanged.
-//
-// Boundaries: success stays silent on every leg; the content-gap deadline
-// omits silently and an unconfigured database keeps the silent UNAVAILABLE
-// fallback. A stats budget trip settles the unavailable outcome and warns
-// once with aborted:true; Every new field is class-only —
-// never a message, token, cookie, URL, query text or member identity.
-//
-// Hermetic only: fake Db/tx fixtures, stubbed postgres module, fake timers
-// for the budget test. No DATABASE_URL, no live bot database.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";

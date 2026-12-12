@@ -1,8 +1,3 @@
-// Event create/edit form parser (W11). Pure move out of `./validation`,
-// ports the legacy Filament EventForm/EventInput rules. `./validation`
-// re-exports every public name below, so all existing importers keep working
-// untouched.
-
 import { isPublicJoinUrl } from "../events/public-join-url";
 import { exceedsCodePointLimit } from "../http/length-limit";
 import {
@@ -21,9 +16,6 @@ import {
 } from "./validation-wall-time";
 
 export type EventFormInput = {
-  // Deliberately no event key: the route key is minted server-side
-  // (newEventKey) at create and immutable once written. parseEventForm
-  // refuses forged event_key/eventKey input (legacy EventKeyTest).
   title: string;
   game: string | null;
   description: string | null;
@@ -61,23 +53,15 @@ function parseEventInput(
   carriers: EventTimeCarriers | undefined,
   humanEditor: boolean,
 ): EventFormInput {
-  // Raw data stays intact for the forbidden-character checks below (including BOM).
   const text = (value: unknown) =>
     str(humanEditor && typeof value === "string" ? value.replace(/\r\n?/g, "\n") : value);
   const fields: FieldErrors = {};
-  // The route key is minted server-side and immutable once written (legacy
-  // EventKeyTest): a forged key is refused with 422 rather than applied or
-  // silently ignored. Both spellings are refused; no caller sends a key.
   if (data.event_key !== undefined || data.eventKey !== undefined) {
     fields.event_key = "The event key is assigned when the event is created and cannot be changed.";
   }
   const title = text(data.title);
   if (!title) fields.title = "Give the event a title.";
   else if (exceedsCodePointLimit(title, 100)) fields.title = "Keep the title to 100 characters.";
-  // A supplied non-string must never silently clear saved text: null, blank
-  // and omitted stay empty (timezone keeps its Europe/London default), but
-  // objects, arrays, booleans and numbers are refused with the existing
-  // field-specific 422 shape.
   for (const field of [
     "game",
     "description",
@@ -135,8 +119,6 @@ function parseEventInput(
   }
 
   let capacity: number | null = null;
-  // Forms carry strings; JSON and stored PATCH defaults carry numbers. A non-string
-  // value must not silently erase a cap and bypass the occupied-seat guard.
   const capRaw = typeof data.capacity === "number" ? String(data.capacity) : str(data.capacity);
   const capError = "Capacity is a headcount from 1 to 2147483647, or empty for unlimited.";
   if (
@@ -160,10 +142,6 @@ function parseEventInput(
   let startsAtUtc: Date | null = null;
   let endsAtUtc: Date | null = null;
   if (!fields.timezone) {
-    // Untouched fold/gap-ambiguous wall text keeps the exact instant the
-    // form rendered (TOG-6805): the carrier rides in the hidden field, and a
-    // match on minute precision means "no keystroke", so the stored instant
-    // wins over a re-parse that could land on the other side of the fold.
     for (const [raw, carrier, field] of [
       [startsRaw, carriers?.startsAtUtc, "starts_at"],
       [endsRaw, carriers?.endsAtUtc, "ends_at"],
@@ -175,7 +153,6 @@ function parseEventInput(
         else endsAtUtc = instant;
       } catch (e) {
         if (!(e instanceof ValidationError)) throw e;
-        // The shared parser speaks "wall"; the event form needs the input's name.
         for (const [name, message] of Object.entries(e.fields)) {
           fields[name === "wall" ? field : name] = message;
         }
@@ -205,8 +182,6 @@ function preservedOrParsed(wall: string, carrier: string | undefined, timezone: 
   if (carrier) {
     const captured = new Date(carrier);
     if (!Number.isNaN(captured.getTime())) {
-      // Minute precision: the picker speaks minutes, so seconds would never
-      // match and the carrier would be dead. Seconds survive in the carrier.
       const submitted = parseWall(wall);
       if (submitted && wallString(submitted) === utcToWall(captured, timezone)) return captured;
     }

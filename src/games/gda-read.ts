@@ -14,10 +14,6 @@ import {
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
 
-// Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
-// prices, falling back per field and per offer to the catalog. Each page logs one
-// `gda_read` record of labels only. Community counts and other stores stay TWO web's.
-
 export const GDA_READ_TIMEOUT_MS = 800;
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
@@ -106,7 +102,6 @@ function quote<D extends Deal>(
 }
 
 function dealSteamId(deal: Deal) {
-  // A network link wraps the verified Steam page; price the page it carries.
   return deal.store.toLowerCase() === "steam"
     ? steamAppId(networkDestination(deal.href) ?? deal.href)
     : null;

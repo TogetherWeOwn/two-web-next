@@ -1,27 +1,4 @@
 // route-inventory: GET /e/:key
-// Failing-first acceptance: a closed event detail shows final attendance,
-// never a spots-left invitation (roadmap refresh).
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic pg-proxy + fake-store fixtures: no DATABASE_URL, no
-// network. RED tests pin the fixed rendering and fail at the base pin;
-// CONTROL tests pass before and after, proving the fixtures are live and the
-// preserved contract holds.
-//
-// Base-pin behavior this suite was written against:
-// - Hono past detail (EventPage, showSpotsLeft: true) renders the going count
-//   PLUS a spots-left/Full line; the RED tests fail on that line.
-// - Hono cancelled detail (EventGonePage, 410) renders NO attendance line at
-//   all; the RED tests fail on the missing existing-responses line.
-// - Kit mirrors both (EventDetail.svelte hardcodes showSpotsLeft: true;
-//   EventGone.svelte has no attendance block).
-// GREEN contract (both twins): past shows the going count with no spots/full
-// line; cancelled shows existingResponsesText with no capacity; published
-// keeps count plus spots-left unchanged. Schedule cards already suppress both
-// lines (src/events/pages-calendar-card.tsx:96-118) and are pinned as CONTROL.
-// The two no-capacity past cases already pass at the base pin (an uncapped
-// badge has no spots line to remove); they pin the shape the build must keep.
-// RED run at the base pin: 20 failed, 16 passed (36 total).
 import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,12 +124,6 @@ function detailRow(status: DetailStatus, capacity: number | null): typeof events
   };
 }
 
-// Served Hono answers through a disposable pg-proxy fixture. The SQL dispatch
-// mirrors the reads the detail branches perform: the single-row lookup by key
-// (getPublicEvent, no status predicate), the status-filtered sibling lookup
-// (listRelatedEvents) and the two going-count aggregates (named join vs seat
-// occupancy). Everything else finds nothing, as in the gone-alternatives and
-// event-page suites.
 function honoFixture(
   status: DetailStatus,
   counts: DetailCounts,
@@ -252,9 +223,6 @@ function kitEvent(status: DetailStatus, counts: DetailCounts): PublicEvent {
   } as PublicEvent;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally (same shape as the
-// kit-event-detail parity bundle: #lib/* resolves through the web alias).
 const webRequire = createRequire(new NodeURL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -883,8 +851,6 @@ describe("keyboard and no-JS detail journeys (CONTROL: green before and after)",
     expect(html).toContain(
       '<p role="status" aria-live="polite" data-testid="event-device-timezone-starts-status"></p>',
     );
-    // The readonly URL supports manual copying without JS; Copy stays hidden
-    // until enhanced. Only Hono keeps the elapsed calendar link.
     expect(html).toMatch(
       /<a href="[^"]*" data-copy-link=[^>]*data-testid="event-copy-link" hidden/,
     );

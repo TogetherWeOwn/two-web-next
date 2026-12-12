@@ -1,14 +1,3 @@
-// Agent ingress answers over-deep bodies with a static 422 message.
-//
-// Pins the decoupling between the internal digest error and the public API
-// contract: the digest throws a distinct internal diagnostic (never the API
-// constant), and the ingress answers the static constant verbatim instead of
-// echoing `err.message`. Reverting the ingress to `err.message` answers the
-// internal text and fails the contract pin; drifting the throw site back to
-// the API literal fails the separation pin.
-//
-// Hermetic and DB-free: real digest plus `handleAgentEvent` against the
-// in-memory fake store. No DATABASE_URL, no Discord, no network.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   DEFAULT_CONFIG,

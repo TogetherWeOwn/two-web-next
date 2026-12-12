@@ -123,8 +123,6 @@ async function checkUp(
   console.info(`${build.sha} /up: HTTP ${status}, pending=${pending}, rows=${rows}`);
 }
 
-// The migration selftest owns both disposable databases and validates the
-// target before connecting. Every fixture login changes only the identity.
 export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
   const login = `runtime_${randomUUID().replaceAll("-", "")}`;
   const queries = [];

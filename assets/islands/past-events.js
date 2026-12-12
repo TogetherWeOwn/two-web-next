@@ -1,10 +1,3 @@
-// PastEvents: SSR-first archive; page-turn reads only, never a polling loop.
-//
-// One owned read deadline (READ_DEADLINE_MS, at most 10 seconds) spans response
-// headers plus HTML body settlement. On expiry the read is aborted where
-// possible, busy/loading is released and accessible failure recovery is shown,
-// even when abort is ignored. Late or superseded completions never commit
-// content, history or metadata and never clear a newer read. No repeat read.
 (function () {
   "use strict";
   var root = document.querySelector('[data-island="past-events"]');
@@ -28,12 +21,6 @@
   var renderedAddress = pageAddress(new URL(window.location.href));
   var READ_DEADLINE_MS = 10000;
 
-  // Finite HTML byte cap for one discovery read (mirrors
-  // DISCOVERY_HTML_MAX_BYTES in src/islands/contracts-shared.ts). It counts
-  // bytes consumed from the body stream, never Content-Length (advisory), and
-  // cancels the stream on overflow, before DOMParser sees anything. A
-  // body-less response falls back to text(): that only bounds the parse, not
-  // the download, which the runtime has already buffered.
   var HTML_MAX_BYTES = 1048576;
 
   async function readHtml(response, signal) {
@@ -157,8 +144,6 @@
       if (event && event.target !== focusAtStart) focusMoved = true;
     };
     document.addEventListener("focusin", trackFocus);
-    // One idempotent, per-read cleanup: success, failure, timeout and
-    // supersession all call it, and it only ever removes this read's listener.
     var released = false;
     controller.release = function () {
       if (released) return;

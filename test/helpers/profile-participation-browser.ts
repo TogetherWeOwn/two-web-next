@@ -1,5 +1,3 @@
-// Registered inside the existing Chromium suite, so its existing CI opt-in
-// and executed-test verifier apply without a new skip, workflow or gate.
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";

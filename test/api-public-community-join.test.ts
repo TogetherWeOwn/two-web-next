@@ -1,8 +1,5 @@
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
-// Bounded public read API: community snapshot (live counts, null when
-// unavailable — never 0) and the join handoff (Discord only, no member
-// data). Real app + agent-testdb/CI Postgres only.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import type { Env } from "../src/env";

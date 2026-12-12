@@ -13,7 +13,6 @@ import {
 import { AUDIT_TABLES, truncateLiftingAuditGuard } from "./helpers/audit-rows";
 import { DEFAULT_CONFIG, handleAgentEvent } from "../src/agent-events/service";
 import { sha256Hex } from "../src/bot/signer";
-// @ts-expect-error Standalone operator CLI has no declaration file.
 import { importAudit } from "../bin/import/audit.mjs";
 
 const raw = process.env.AUDIT_IMPORT_TEST_DATABASE_URL;
@@ -72,9 +71,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
   });
 
   beforeEach(async () => {
-    // Only the schemas created by this suite are mutable. The application
-    // import itself never truncates, deletes, updates or disables triggers;
-    // this owner-only reset lifts the audit TRUNCATE guard (drizzle/1018).
     await truncateLiftingAuditGuard(
       fixture.client,
       AUDIT_TABLES,
@@ -218,7 +214,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
       agent_event_audits: ["created_at", "updated_at"],
       agent_event_idempotency_keys: ["created_at", "updated_at"],
     };
-    // Compare in Postgres at full precision, not through either client's Date parser.
     for (const [table, columns] of Object.entries(timestamps)) {
       for (const column of columns) {
         const mismatches =
@@ -313,7 +308,7 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
       const [row] = await fixture.client.unsafe(`SELECT count(*)::int AS n FROM "${name}"`);
       expect(row!.n).toBe(0);
     }
-    expect(result.tables.agent_event_idempotency_keys.expired).toBe(1);
+    expect(result.tables.agent_event_idempotency_keys).toMatchObject({ expired: 1 });
     expect(await fixture.client`SELECT last_value, is_called FROM activity_log_id_seq`).toEqual(
       before,
     );
@@ -386,8 +381,8 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
     }
     try {
       const first = await run({ dryRun: false });
-      expect(first.tables.member_data_access_logs.inserted).toBe(2);
-      expect(first.tables.agent_event_audits.inserted).toBe(2);
+      expect(first.tables.member_data_access_logs).toMatchObject({ inserted: 2 });
+      expect(first.tables.agent_event_audits).toMatchObject({ inserted: 2 });
       expect(first.tables.activity_log).toMatchObject({ inserted: 1, existing: 1, updated: 0 });
       const again = await run({ dryRun: false, enableGrants: true });
       for (const name of names)

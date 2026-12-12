@@ -1,11 +1,3 @@
-// Acceptance: when the Discord widget probe finds the widget unavailable,
-// the operator-facing warning must say WHICH guild was probed. A bare status
-// or exception with no guild cannot be attributed when more than one guild is
-// in play, and the verdict already stores the guild, so both unavailability
-// warnings carry it as `guild_id` alongside the existing field. The warning
-// stays a bare posture line: no member data, token, probe URL, or response
-// body is ever added to either line. Local stub transports only: no request
-// leaves the test process.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDiscordWidgetHealth } from "../src/discord-widget";
 

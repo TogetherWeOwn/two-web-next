@@ -1,16 +1,3 @@
-// Acceptance (fail-first): event-detail decorative reads fail open, Hono twin.
-//
-// GET /e/:key must stay 200 when the neighbors or related read throws,
-// omitting only that section while every viewer section stays intact. Viewer
-// reads (attendees, waitlist position, answer) keep failing closed with the
-// existing 503 contract refusal. Hermetic fakes behind vi.mock: no database,
-// no network.
-//
-// Owned by the acceptance card; the Builder implements on this branch and
-// never edits this file. Degraded shape (Builder contract): a throwing
-// neighbors read renders as { previous: null, next: null } (no
-// event-pagination nav, exactly like a lone event); a throwing related read
-// renders as [] (no event-related section). Viewer reads are untouched.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { serializeSigned } from "hono/utils/cookie";

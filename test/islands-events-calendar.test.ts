@@ -1,7 +1,3 @@
-// EventsCalendar island drift tests (W10 slice 3, TOG-9840): contract pins,
-// SSR state resolution through the real /events route on a pg-proxy fake, and
-// binder-execution tests mirroring islands-past-events.test.ts. No database,
-// no browser, no network — the Discord source comes through DISCORD_EVENTS.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -314,7 +310,7 @@ describe("EventsCalendar review regressions", () => {
     const headers = { cookie: auth.cookie, ...fragmentHeaders };
     const first = src.request("/events?view=calendar", { headers, signal: controller.signal });
     await reached;
-    controller.abort(); // The server may finish, but the browser discards its response/cookie.
+    controller.abort();
     try {
       expect(await auth.store.get(auth.hash)).not.toBeNull();
       const second = await src.request("/events", { headers });

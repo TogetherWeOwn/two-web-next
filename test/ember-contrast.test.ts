@@ -3,13 +3,6 @@ import { join } from "node:path";
 import { URL, fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Ember Hours contrast acceptance (two-design-kit v0.2.0, tokens §1.8).
-// The pairs below are read out of public/theme-tokens.css itself, so the
-// test verifies the sheet's actual pairs with independent WCAG 2.x relative
-// luminance math -- not the kit's published ratios. Full declared table:
-// the kit's docs/tokens.md §1.8 at the pinned tag. Static pins only:
-// no app, no database, no network.
-
 function channel(hex: string, offset: number): number {
   const v = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
   return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

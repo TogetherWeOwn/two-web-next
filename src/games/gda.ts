@@ -3,12 +3,6 @@ import type { Env } from "../env";
 import { parseHttpDateMs } from "../http-date";
 import type { SubscriptionService } from "./subscription-services";
 
-// Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
-// is an ordinary keyed customer: no code imports and no shared database. Types
-// are hand-written from the fields TWO web reads in GDA's published OpenAPI 3.1
-// contract (`GET /v1/openapi.json`); re-check them when its `info.version` moves.
-// No edge cache: GDA marks every response `no-store`, and a cached hit would
-// skip its per-request key revocation check.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
 export const GDA_BATCH_MAX = 100;

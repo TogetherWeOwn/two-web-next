@@ -9,7 +9,6 @@ import type { ProfileFormValues } from "./presentation";
 import type { MemberView, ProfileStore } from "./store";
 import { normalizeLeaderboardOptOut, validateProfile } from "./validation";
 
-// Mirror the Hono PATCH allowlist until the route contracts can be integrated.
 const writable = new Set([
   "bio",
   "games",
@@ -48,7 +47,6 @@ export async function admitProfilePatch(
   const viewer = await deps.admitMember();
   if (viewer.kind !== "member") return viewer;
 
-  // Existing Hono ordering: even an authenticated non-owner can get 429.
   const verdict = await deps.throttle(`profile-write:${viewer.id}`);
   if (verdict.limited) return { kind: "limited", retryAfter: verdict.retryAfter } as const;
   if (!SNOWFLAKE.test(subjectId) || viewer.id !== subjectId) return { kind: "nonOwner" } as const;

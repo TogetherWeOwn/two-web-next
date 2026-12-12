@@ -12,8 +12,6 @@ import { cookieFor, env, EVENT_KEY, MEMBER, MODERATOR } from "./helpers/member-d
 const clients = vi.hoisted(() => [] as Sql[]);
 const OUTAGE_URL = "postgres://outage_fixture@127.0.0.1:1/outage_fixture";
 
-// Keep the real postgres driver/socket failure. Track its per-request clients
-// so migration/read failures cannot leave reconnect timers behind after a test.
 vi.mock("postgres", async (importOriginal) => {
   const original = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -75,9 +73,6 @@ const MATRIX: Case[] = [
     }),
   ),
   { method: "GET", route: "/up", status: 503, format: "json" },
-  // One-use admission: the ordinary login start persists its journey, so with
-  // the app DB down it fails closed to the sign-in failure notice instead of
-  // sending the member through an OAuth round trip that could never be admitted.
   { method: "GET", route: "/auth/discord", status: 302, location: "/?n=signin_failed" },
   { method: "GET", route: "/auth/discord/redirect", status: 302, location: "/auth/discord" },
   { method: "GET", route: "/login", status: 302, location: "/auth/discord" },
@@ -127,9 +122,6 @@ const MATRIX: Case[] = [
     path: route === "/e/:file{.+\\.md}" ? `/e/${EVENT_KEY}.md` : undefined,
   })),
   { method: "GET", route: "/events.json", status: 503, actor: "member", format: "json" },
-  // A3 bounded public read API: refused event reads stay machine-readable
-  // (the 503 envelope, never an empty list), the counts degrade to nulls,
-  // and the database-free handoff and spec stay 200.
   { method: "GET", route: "/api/public/events", status: 503, format: "json" },
   {
     method: "GET",
@@ -143,9 +135,6 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/openapi.json", status: 200, format: "json" },
   { method: "POST", route: "/mcp", status: 403, format: "json", body: "{}" },
   { method: "OPTIONS", route: "/mcp", status: 403, format: "json" },
-  // Main #109/#98: JSON event show. Anonymous browsers redirect to the join
-  // funnel before any DB read. The member-session outage envelope is pinned
-  // below, outside the inventory, so the route string stays unique.
   {
     method: "GET",
     route: "/events/:key",
@@ -197,7 +186,6 @@ const MATRIX: Case[] = [
     body: '{"status":"going"}',
   },
   { method: "ALL", route: "/events/:key/rsvp", status: 405 },
-  // Aggregate heatmaps read Postgres with no member rows; an outage is a 503.
   { method: "GET", route: "/hotzones", status: 503, format: "html" },
   {
     method: "GET",
@@ -257,9 +245,6 @@ const MATRIX: Case[] = [
   })),
   { method: "GET", route: "/admin/queue/failed/:id/preview", status: 404, format: "json" },
   { method: "POST", route: "/admin/queue/failed/:id/redispatch", status: 404, format: "json" },
-  // Evidence-only verifier is inert without runtime-only settings, so the
-  // outage envelope sees the DB-free disabled refusal; write verbs refuse
-  // before any middleware or source read.
   { method: "GET", route: "/admin/queue/source-evidence/:id", status: 404, format: "json" },
   ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) => ({
     method,
@@ -295,7 +280,6 @@ const MATRIX: Case[] = [
     actor: "moderator",
     location: "/admin/featured/new",
   },
-  // Imported featured IDs must be resolved in Postgres; never guess a target.
   {
     method: "GET",
     route: "/admin/featured-contents/:id/edit",
@@ -429,7 +413,6 @@ it("an enabled dedicated operator redispatch refuses a real source socket outage
 });
 
 beforeEach(() => {
-  // HTTP dependencies stay local too. No real Discord/OAuth/alert traffic.
   vi.spyOn(globalThis, "fetch").mockRejectedValue(
     new Error("External HTTP is disabled in the outage matrix"),
   );

@@ -8,34 +8,12 @@ import { loadReplayCandidateWithSql, parseFailureId } from "../jobs/preview";
 import { STAGING_APP_URL } from "../qa";
 import { crossOriginRefusal } from "../same-origin";
 
-/**
- * Evidence-only source/cache verifier. Protected, default-off, staging-only.
- *
- * Unlike the operational preview next to it, this route is session-free by
- * construction: no cookie is read, no session is looked up, no OAuth redirect
- * is ever issued, and it never calls the preview-success handler, so the
- * operational audit-table write is unreachable from here. Authentication is a one-time bearer
- * token plus the authorized incident ID and expiry instant, all runtime-only
- * settings (never checked-in config; merging leaves this route inert).
- * Provisioning and teardown of those settings belong to the separately
- * authorized execution workflow, not to this slice.
- *
- * Execution is exactly one attempt: one guarded snapshot, no loop, no retry.
- * Single-invocation discipline is executor-side and attested in the
- * control-plane receipt. Output is technical identity/freshness evidence only.
- */
-
 export const SOURCE_EVIDENCE_STATEMENT_TIMEOUT_MS = 10_000;
 const MAX_AUTHORIZATION_WINDOW_MS = 3_600_000;
 const MARKER_SKEW_MS = 60_000;
 const CLOCK_SKEW_MS = 60_000;
 const MIN_TOKEN_LENGTH = 32;
 
-/** Canonical fixed source SELECTs. Comparison/hash material only: these
- * strings are never executed. Execution uses `loadReplayCandidateWithSql`;
- * `test/source-evidence-statements.test.ts` asserts each entry is present
- * verbatim (whitespace-insensitive) in the module that executes it, so any
- * SQL edit fails the test and forces a reviewed hash update. */
 const CANONICAL_STATEMENTS: ReadonlyArray<{ statement: SourceReadStatement; text: string }> = [
   {
     statement: "queue_failed_jobs_by_id",
@@ -92,7 +70,6 @@ export async function statementSetHash(): Promise<string> {
   return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Pinned by `test/source-evidence-statements.test.ts`; recompute there. */
 export const STATEMENT_SET_HASH =
   "sha256:928edb69121ac0eaeda08ef88ca2c0c8f108e30b5c5465ad67323ab3b38e37b0";
 
@@ -179,7 +156,6 @@ function bearerToken(request: Request): string {
   return header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
 }
 
-/** Registered method refusals run before admin admission or any source read. */
 export const SOURCE_EVIDENCE_REFUSED_METHODS = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 export const sourceEvidenceBodyLimit = requestBodyLimit("action");
 
@@ -231,17 +207,12 @@ async function sourceEvidenceResponse<E extends { Bindings: Env }>(
   ) {
     return c.json({ error: "evidence_disabled" }, 404);
   }
-  // GET and HEAD share admission. The other registered methods take the
-  // capped refusal path under either owner.
   const id = parseFailureId(readId() ?? "");
-  // No query overrides are admitted.
   if (id === null || new URL(c.req.url).search !== "") {
     return c.json({ error: "invalid_failure_id" }, 422);
   }
   const expectedToken = env.SOURCE_EVIDENCE_VERIFIER_TOKEN ?? "";
   const authorizedId = parseFailureId(env.SOURCE_EVIDENCE_VERIFIER_INCIDENT_ID ?? "");
-  // The authorization lifetime is bounded, not just its expiry: issued and
-  // expiry instants pin a window of at most one hour containing now.
   const issuedAt = Number(env.SOURCE_EVIDENCE_VERIFIER_ISSUED_AT ?? "");
   const expiresAt = Number(env.SOURCE_EVIDENCE_VERIFIER_EXPIRES_AT ?? "");
   const now = Date.now();
@@ -261,8 +232,6 @@ async function sourceEvidenceResponse<E extends { Bindings: Env }>(
   }
   const url = databaseUrl(env);
   if (!url) {
-    // No database configured: the exception class is fixed (nothing threw),
-    // plus the incident id. Never the env, a URI, or any payload.
     console.error("source evidence database missing; refusing evidence.", {
       exception: "MissingConfiguration",
       incidentId: id,
@@ -276,8 +245,6 @@ async function sourceEvidenceResponse<E extends { Bindings: Env }>(
   });
   const startedAt = Date.now();
   try {
-    // Exactly one guarded snapshot. No loop, no retry: any throw below fails
-    // the attempt and the teardown removes the capability.
     const reports: SourceReadReport[] = [];
     const candidate = await loadReplayCandidateWithSql(sql, id, env.APP_URL, {
       onSourceRead: (report) => {
@@ -299,7 +266,6 @@ async function sourceEvidenceResponse<E extends { Bindings: Env }>(
       expiresAt: new Date(expiresAt).toISOString(),
     });
   } catch (err) {
-    // Exception class + incident id only: no message, SQL, bindings, URI or payload.
     console.error("source evidence snapshot failed; refusing evidence.", {
       exception: err instanceof Error ? err.name : typeof err,
       incidentId: id,

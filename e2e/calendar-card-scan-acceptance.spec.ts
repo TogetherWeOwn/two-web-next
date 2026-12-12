@@ -1,6 +1,3 @@
-// Fixture-only acceptance, collected by browser-smoke's **/*.spec.ts glob.
-// Local: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e calendar-card-scan-acceptance.spec.ts --workers=1
-// No opt-in/skip, database, remote page, product helper or replacement island.
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -147,8 +147,6 @@ function errors(data: Record<string, unknown>): Record<string, string> {
   throw new Error("Expected event validation to fail");
 }
 
-// Backend character limits count code points, not UTF-16 units or graphemes.
-// Native HTML maxlength and browser editor parity are outside these fixtures.
 describe("moderator event Unicode boundaries", () => {
   for (const { field, max } of limits) {
     describe(field, () => {

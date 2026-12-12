@@ -85,7 +85,6 @@ function loadIslands(
 describe.each(["assets", "public"])("%s moderator draft history token binding", (directory) => {
   const load = (token: string, state: unknown = null, unavailable = false) =>
     loadIslands(directory, token, state, unavailable);
-  // A genuine user edit: the browser sets the value, then fires input/change.
   function userEdit(islands: ReturnType<typeof loadIslands>, field: string, value: string) {
     islands.values.set(field, value);
     islands.formListeners.get("input")!(new Event("input"));
@@ -180,9 +179,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
       const original = loadIslands(directory, A, null, false, "", pathname);
       userEdit(original, field, draft);
       const freshValue = field === "title" ? "Saved title" : field === "capacity" ? "8" : "0";
-      // Restoration at initialization: the browser hands the old draft to the
-      // reload before the island runs. Injected restoration is adversarial
-      // simulation, not native reproduction.
       const restoredAtInit = loadIslands(
         directory,
         B,
@@ -197,8 +193,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
       restoredAtInit.formListeners.get("submit")!(new Event("submit", { cancelable: true }));
       expect(restoredAtInit.baseline.value).toBe(A);
       expect(restoredAtInit.values.get(field)).toBe(draft);
-      // Restoration after pageshow, and immediately before submit: same entry,
-      // fresh values at init, old values reappear with no user input events.
       for (const timing of ["pageshow", "submit"] as const) {
         const late = loadIslands(directory, B, original.history.state, false, "reload", pathname, {
           [field]: freshValue,

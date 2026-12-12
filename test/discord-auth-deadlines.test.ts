@@ -12,7 +12,6 @@ import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
 
-// Inert fixtures only: no real OAuth grants or Discord credentials.
 const exchange = () =>
   exchangeCode("fixture-code", "fixture-client", "fixture-secret", "https://example.test/callback");
 const identity = () => fetchUser("fixture-access");
@@ -223,9 +222,6 @@ describe("Discord auth deadlines", () => {
   });
 
   it("contains a body read error as an empty body with the real status", async () => {
-    // Provider-rejection contract (PR #144/#206): once headers arrived, an
-    // unreadable body is Discord's failure, not a transport outage. The raw
-    // error (which can quote provider text) never escapes the helper.
     const failure = new Error("fixture read failure");
     const body = new ReadableStream<Uint8Array>({
       pull(c) {

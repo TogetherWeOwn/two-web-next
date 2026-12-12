@@ -5,15 +5,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Acceptance fixtures: safe --help for the runtime probe CLIs
-// (bin/db-ping.mjs, bin/admin-authwall-probe.mjs, bin/json-smoke.mjs).
-// Owned by the Test Author: the Builder builds on this branch and never edits
-// this file; corrections go back through the acceptance handoff, not a local fix.
-// Every case runs offline in a subprocess with a scrubbed environment: no
-// inherited DATABASE_URL, QA_AUTH_TOKEN or PG* settings. --help must exit 0
-// with usage on stdout, empty stderr, and zero side effects; mis-invocation
-// exit codes and existing behavior stay pinned below.
-
 const syntheticUrl = "postgres://fixture:synthetic-password@agent-testdb/probe";
 const syntheticToken = "fixture-qa-token";
 
@@ -35,8 +26,6 @@ globalThis.fetch = async (input) => {
   return setup;
 }
 
-// A --import loader that redirects the "postgres" specifier to a fake driver
-// recording import/construction. A clean receipt proves zero DB effects.
 function dbTrap(directory, receipt) {
   const driver = join(directory, "driver.mjs");
   writeFileSync(
@@ -72,7 +61,6 @@ function run(script, args, { env = {}, cwd = undefined, setup = null } = {}) {
   const entry = join(repoRoot, script);
   const nodeArgs = setup ? ["--import", setup, entry, ...args] : [entry, ...args];
   return spawnSync(process.execPath, nodeArgs, {
-    // Never inherit a credential, target or libpq setting from the runner.
     env,
     cwd,
     encoding: "utf8",

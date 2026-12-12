@@ -1,22 +1,3 @@
-// Branded Kit error copy + framework-free negotiation.
-//
-// The Hono shells in src/error-pages.tsx stay the HTML source of truth; this
-// module carries the same copy as data so the SvelteKit error boundary
-// (web/src/lib/ErrorShell.svelte, web/src/routes/+error.svelte) renders
-// byte-identical titles without importing Hono JSX. No session, cookie or DB
-// reads: every shell works without them, so recovery is always offerable.
-//
-// Negotiation mirrors src/error-responses.tsx (quality/specificity/q=0,
-// machine-only contracts win, feeds stay non-HTML) but operates on a plain
-// Request, so the Kit hook and Svelte loads can use it without a Hono Context.
-//
-// 400 has no RecoveryShell counterpart: its Hono twin is
-// the member-shell board-filter page (src/leaderboards/pages.tsx), so the
-// title and lead below are Kit's own client-error copy, never outage copy.
-// 422 is the other: its Hono twin is the overlong-search notice page
-// (EventsSearchTooLongPage in src/events/pages-calendar-screen.tsx), so the
-// title and lead below match that notice exactly, never outage copy.
-
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "./islands/contracts";
 
 export type KitErrorStatus = 400 | 404 | 403 | 410 | 422 | 429 | 500 | 503;

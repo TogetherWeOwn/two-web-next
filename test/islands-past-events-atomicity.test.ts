@@ -239,8 +239,6 @@ function browser() {
   function snapshot() {
     return {
       zones: live.zones.map((zone) => ({
-        // Activating pager links are test chrome inside the pager zone, not
-        // committed content: exclude them so pre-turn snapshots compare clean.
         children: zone.childNodes
           .filter((child) => !child.label.startsWith("activating-link-"))
           .slice(),

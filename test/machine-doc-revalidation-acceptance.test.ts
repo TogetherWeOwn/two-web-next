@@ -1,11 +1,3 @@
-// Failing-first acceptance: machine docs revalidate without changing their 200 contract.
-// Test Author owned. Builder builds on this branch; corrections return to the author.
-// Run: env -u DATABASE_URL -u BOT_DATABASE_URL npx vitest run test/machine-doc-revalidation-acceptance.test.ts
-// Only the event-read boundary is replaced: real mounted routes, Markdown builders,
-// OpenAPI serialization, validator matching and robots middleware run unchanged.
-// Breaks caught: missing/constant/weak validators, hashing anything but response bytes,
-// per-route omissions, stale APP_URL/content validators, cacheable errors, lost robots
-// headers on 304, and accidental 200-body/TTL/media-type changes.
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -254,11 +246,6 @@ describe("Markdown refusals remain uncacheable", () => {
 
 describe("agent-facing revalidation guidance", () => {
   it("keeps the index in its current sub-3-KiB footprint", async () => {
-    // The merged index is 2288 UTF-8 bytes at APP_URL: main's reviewed MCP
-    // section alone (2158 bytes) already exceeds the former 2 KiB pin. No
-    // tracked llms-specific numeric ceiling exists; 3 KiB preserves the
-    // small-index intent with headroom for that growth plus the requested
-    // short revalidation sentence.
     const res = await get(INDEX.path);
     expect(res.status).toBe(200);
     expect((await bodyBytes(res)).byteLength).toBeLessThanOrEqual(3072);

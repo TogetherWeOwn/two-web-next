@@ -1,12 +1,3 @@
-// Pin: a released Kit admin 404 ROTATES the session like Hono (the guard
-// attaches its replacement on 404s when the bearer survives rendering;
-// src/admin/guard.ts). Companion to the Test Author acceptance in
-// test/kit-admin-session-renewal.test.ts, which pins the 200, bounce,
-// refusal, redirect and non-HTML outcomes. This file supersedes the slide
-// pin that preceded it: the 404 renewal signs a NEW bearer through
-// rotate(), never renew(), and the presented bearer becomes
-// predecessor-only. Failing-first on the slide head, where the cookie
-// re-signs the presented bearer.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
@@ -62,7 +53,6 @@ async function mint(
 }
 
 function harness404() {
-  // Controllable clock so the replay test can cross the grace deadline.
   let now = Date.now();
   const store = createMemorySessionStore(() => now);
   const env = { ...baseEnv, SESSION_SECRET: SECRET, SESSION_STORE: store } as Env;
@@ -91,9 +81,6 @@ function harness404() {
       entries.push(entry);
       return true;
     },
-    // Missing-record 404, answered before any record lookup (like the
-    // canonical-ID admission 404 in the real detail load): no member read,
-    // no audit row, but the released document still rotates the bearer.
     resolve: async () =>
       new Response("<main><h1>Join attempt not found</h1></main>", {
         status: 404,
@@ -153,7 +140,6 @@ describe("released Kit admin 404s rotate the session", () => {
     const sets = sessionSets(res);
     expect(sets).toHaveLength(1);
     expect(sets[0]!.toLowerCase()).toContain(`max-age=${SESSION_TTL_SECONDS}`);
-    // Rotate, not slide: the 404 renewal signs a NEW bearer.
     const replacement = bearerOfSetCookie(sets[0]!);
     expect(replacement, "the 404 must mint a fresh bearer").not.toBe(token);
     expect(isValidSessionToken(replacement)).toBe(true);
@@ -169,8 +155,6 @@ describe("released Kit admin 404s rotate the session", () => {
       moderator: true,
     });
     expect(h.renewCalls, "the 404 must rotate, never slide").toEqual([]);
-    // The presented bearer is predecessor-only; the successor is current
-    // and keeps the lineage key. The 404 itself writes no audit row.
     expect(await h.store.statusHash(tokenHash)).toBeNull();
     expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
     expect(await h.store.get(successorHash)).toMatchObject({ userId: MOD_ID });
@@ -192,9 +176,6 @@ describe("released Kit admin 404s rotate the session", () => {
     expect(bearerOfSetCookie(sessionSets(first)[0]!)).not.toBe(token);
     expect(h.rotateCalls).toHaveLength(1);
 
-    // In-grace replay of the retired bearer: the released 404 still
-    // stands, but a grace read never rotates — no second rotate call,
-    // no cookie, no sibling minted for the old tab.
     h.advanceTime((SESSION_PREDECESSOR_GRACE_SECONDS - 2) * 1000);
     const replay = await dispatchHookRequest(h.eventFor(cookie), h.deps);
     expect(replay.status).toBe(404);
@@ -202,8 +183,6 @@ describe("released Kit admin 404s rotate the session", () => {
     expect(h.rotateCalls, "a grace read attempts no rotation").toHaveLength(1);
     expect(h.renewCalls).toEqual([]);
 
-    // Past the fixed grace deadline the retired bearer is no longer
-    // current, so the replay still rotates nothing and sets no cookie.
     h.advanceTime(3000);
     const late = await dispatchHookRequest(h.eventFor(cookie), h.deps);
     expect(late.status).toBe(404);
@@ -288,7 +267,6 @@ describe("released Kit admin 404s rotate the session", () => {
     expect(writes, "non-moderator/anonymous reads write nothing").toEqual([]);
     expect(h.rotateCalls).toEqual([]);
     expect(h.renewCalls).toEqual([]);
-    // The member's row is untouched as its own current bearer.
     expect(await h.store.get(memberHash)).not.toBeNull();
     expect(await h.store.statusHash(memberHash)).toBe(memberHash);
   });

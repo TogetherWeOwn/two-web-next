@@ -9,7 +9,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 import { AUDIT_TABLES, truncateLiftingAuditGuard } from "./helpers/audit-rows";
-// @ts-expect-error Standalone operator CLI has no declaration file.
 import { importAudit } from "../bin/import/audit.mjs";
 
 const raw = process.env.AUDIT_IMPORT_TEST_DATABASE_URL;
@@ -45,7 +44,6 @@ suite("audit import DateStyle boundary (disposable test DB only)", () => {
       password: () => url.password,
       onnotice: () => {},
     };
-    // Raw, directly supplied clients: neither inherits the fixture's Drizzle serializers.
     legacy = postgres(url.href, { ...options, connection: { timezone: "Pacific/Honolulu" } });
     target = postgres(url.href, { ...options, connection: { timezone: "Asia/Tokyo" } });
     const ddl = await readFile(new URL("./fixtures/legacy/audit.sql", import.meta.url), "utf8");
@@ -67,7 +65,6 @@ suite("audit import DateStyle boundary (disposable test DB only)", () => {
   });
 
   beforeEach(async () => {
-    // Owner-only reset of this suite's schema; lifts the audit TRUNCATE guard (drizzle/1018).
     await truncateLiftingAuditGuard(
       fixture.client,
       AUDIT_TABLES,
@@ -142,7 +139,7 @@ suite("audit import DateStyle boundary (disposable test DB only)", () => {
             updated: 0,
             would_insert: name === "agent_event_idempotency_keys" ? 1 : 2,
           });
-        expect(preview.tables.agent_event_idempotency_keys.expired).toBe(1);
+        expect(preview.tables.agent_event_idempotency_keys).toMatchObject({ expired: 1 });
         expect(await snapshot()).toEqual(before);
         expect(await sequences()).toEqual(sequenceBefore);
 

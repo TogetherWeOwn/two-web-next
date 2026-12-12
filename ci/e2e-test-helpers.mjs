@@ -1,10 +1,3 @@
-// Dependency inventory for change-scope.sh. Runs before npm ci, so use only
-// Node built-ins. Conservatively follow quoted relative paths, not JS syntax:
-// this covers multiline imports, re-exports, require and literal import(`...`).
-// A computed import()/require() path, or a multiline relative template, fails
-// closed, as does any backslash line continuation. Comments may separate a module
-// keyword from its opening paren. Import-like comments/strings may select extra
-// smoke, never suppress it.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -64,9 +57,6 @@ while (pending.length) {
     const specifier = match[2];
     const target = posix.normalize(posix.join(posix.dirname(file), specifier)).replace(/\/+$/, "");
     if (/[\\$]/.test(specifier)) {
-      // Don't infer variable dataflow. Opaque test paths, escaped paths, or
-      // opaque relative paths in a file with dynamic imports all run smoke.
-      // A plain file-reader template (no dynamic import) is not a module path.
       if (/\\/.test(specifier) || /^test(\/|$)/.test(target) || hasModuleCall) {
         throw new Error("Cannot resolve an escaped or computed helper import");
       }

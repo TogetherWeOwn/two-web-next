@@ -1,27 +1,8 @@
-// Anonymous event-card response cache (N6, follow-up to the R12 decision).
-//
-// R12 keeps timed expiry on the anonymous `/events` (`public, max-age=60`)
-// and `/events/past` (`public, max-age=300`) cards with home staying
-// `private, no-store`. This module adds the missing retire: one settled HTML
-// entry per anonymous URL, served only to cookieless anonymous rendering (no
-// session, no search, no one-shot join flash), cleared on every committed
-// event or RSVP mutation. Expiry still bounds the worst case; the retire is
-// the fast path so the next guest fetch after a publish, edit or RSVP
-// land/leave shows the new title and going count.
-//
-// Entries are isolate-local, like `src/counts.ts` and
-// `src/not-found-suggestions.ts`: the mutating isolate retires immediately,
-// every other isolate converges on expiry (at most 60 s on `/events`, 300 s
-// on `/events/past` from the last write — the R12 bound, unchanged). Hits
-// serve the entry's remaining TTL, so a browser never extends it past entry
-// expiry. A render already in flight when a retire lands never settles its
-// pre-retire bytes: each render captures the retire generation before its
-// first read and skips the write when the generation moved. The Worker Cache
+// The Worker Cache
 // API would share entries across isolates, but retire-by-enumeration needs
 // `keys()` and the pinned Miniflare/workerd build neither implements it nor
 // persists synthetic keys deterministically (probed 2026-10-10), so a shared
-// retire is not provable here. Only the anonymous calendar and past-archive
-// entries live here — home never does.
+// retire is not provable here.
 import { databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 
@@ -47,10 +28,6 @@ interface AnonEntry {
 
 const entries = new Map<string, AnonEntry>();
 
-// Retire generation: bumped on every retire so a render that started its
-// reads before the retire can refuse to settle stale bytes after it. The
-// capture-then-compare in the route is synchronous between its last await
-// and the write, so it is atomic within the isolate.
 let generation = 0;
 
 export function anonCacheGeneration(): number {

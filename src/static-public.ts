@@ -65,7 +65,6 @@ export const vanityRedirects = {
     }
     return privateRedirect(destination);
   },
-  // Only the OAuth entry point starts a sign-in journey and issues cookies.
   "/login": (request: Request) => privateRedirect(discordRedirectLocationFor(request)),
   "/community": () => privateRedirect("/"),
 };

@@ -1,17 +1,6 @@
 // route-inventory: GET /events
 // route-inventory: POST /events
 // route-inventory: GET /events.json
-// Acceptance tests: events index under Kit ownership.
-//
-// Test files only: the sibling build card builds on this branch
-// and never edits this file. Failing-first: the ownership pins below require
-// the shipped ROUTE_MANIFEST to carry GET /events enabled, so they fail on
-// current main (Hono-owned) and pass only once the sibling flips the flag.
-// POST /events and GET /events.json stay Hono-owned in both states.
-//
-// Journey coverage: a seeded Hono listing contract (rows, calendar controls,
-// navigation, guest chrome) plus the Kit load+render preserving the same
-// contract through loadEventsPage/renderEventsHtml against the same fixture.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Db } from "../src/db/index";
@@ -297,7 +286,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(html).toContain('href="/events.md"');
     expect(html).toContain('class="skip-link"');
     expect(html).toContain('id="main"');
-    // Guest chrome: header sign-in plus the in-page join CTA, never member chrome.
     expect(html).toContain("Welcome, guest");
     expect(html).toContain('data-testid="signin"');
     expect(html).toContain("/auth/discord?next=%2Fevents");

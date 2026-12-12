@@ -1,41 +1,4 @@
 // route-inventory: (none; service-level)
-// Acceptance: authenticate the grant before hashing; refuse pre-auth cheaply.
-//
-// Contract under test:
-// - Credential/grant resolution precedes the recursive payload digest.
-//   Unknown or missing grants are refused (401 `unauthenticated`, the
-//   existing envelope) without hashing the body: an over-deep grantless body
-//   is answered 401, never 422 `payload_too_deep`, and a nested payload
-//   probe is never traversed.
-// - Audit growth is split at admission (bounded compromise):
-//   grantless-deep refusals, refused before any digest work, insert
-//   zero audit rows exactly. Admitted-then-grantless 401s and
-//   outer-shield 429s carry a `request_id` and may write *sampled*
-//   audit rows: single-hit pins assert boundedness (rows <= cap,
-//   never one row per refusal), and the flood pin forces the sampler
-//   off to assert exact zero rows deterministically. Refused
-//   (429) hits still write no hit row and reach no grant lookup. (A
-//   sampled warn log is the builder's choice and is deliberately not
-//   pinned here; the audit-table bound is.)
-// - Authenticated oversized/deep payloads keep the existing 422
-//   `payload_too_deep` plus exactly one audit row, now attributed to the
-//   resolved grant. Admission, idempotency and shield semantics are
-//   unchanged: the shield still counts every hit (including grantless
-//   ones) and a spent bucket still refuses 429 first.
-//
-// Order left to the builder, pinned only on audit growth: for a grantless
-// malformed envelope or a grantless hit on a disabled ingress, whether the
-// cheap envelope/disabled refusal or the 401 wins is an implementation
-// choice — either status passes, but neither may write an audit row.
-//
-// Driven hermetically through `handleAgentEvent` against the in-memory
-// fake store: no DATABASE_URL, no Discord, no network. "No digest work"
-// is observed without timing: (a) an over-deep body can only answer
-// `payload_too_deep` if the recursive digest ran, and (b) a Proxy-wrapped
-// nested payload counts every traversal trap the digest sets off. The
-// granted Proxy control proves the probe registers traversal when the
-// digest legitimately runs, so a zero count on the grantless paths is
-// evidence, not a dead instrument.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
 import { SHIELD_REFUSAL_AUDIT_RATE } from "../src/agent-events/shield";

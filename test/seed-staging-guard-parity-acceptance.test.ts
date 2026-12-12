@@ -3,9 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STAGING_APP_URL } from "../src/qa";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
 import { createSeedClient, validateEnvironment } from "../bin/seed-staging.mjs";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
 import { isProductionDatabaseUrl, LOCAL_HOSTS } from "../bin/operator-db-core.mjs";
 
 const script = fileURLToPath(new URL("../bin/seed-staging.mjs", import.meta.url).href);

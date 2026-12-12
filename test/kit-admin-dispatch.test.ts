@@ -1,14 +1,3 @@
-// Kit admin dispatch: GET /admin through dispatchHookRequest
-// with the shipped dashboard declaration proves the privileged boundary
-// releases exactly what it should — moderator HTML with private/no-store,
-// SvelteKit-converted guest bounce and non-moderator 403 — and refuses the
-// rest (audit failure, undeclared reads, missing sink) with the sanitized
-// 503 that names no member.
-//
-// The manifest override mirrors the shipped /admin entry with enabled:true:
-// the shipped entry stays Hono-owned until the enablement review, and the
-// first test derives the override from it so the pins track the real
-// declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { loadActivityLogPage } from "../src/admin/kit-activity-log";
@@ -78,10 +67,7 @@ const recordingSink = () => {
   return { entries, sink };
 };
 
-/** What SvelteKit's resolve() returns after converting load outcomes. */
 const dashboardResolve = () => async () => {
-  // The bounded optional widgets: classified, subject-free, like the Hono
-  // dashboard's funnel and zero-search reads.
   await nonSensitiveRead("join-funnel", async () => {
     memberQueryPermit();
     return { started: 1 };

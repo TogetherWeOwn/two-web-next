@@ -18,7 +18,6 @@ import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../../../../src/thrott
 
 const sessionCookie = new Set([SESSION_COOKIE]);
 
-// Mirrors the Steam writes: a grace-window predecessor cookie has no status key.
 async function reviewMember(request: Request) {
   const sessionSecret = env.SESSION_SECRET;
   const wire = signedCookiePairs(request.headers.get("cookie"), sessionCookie);

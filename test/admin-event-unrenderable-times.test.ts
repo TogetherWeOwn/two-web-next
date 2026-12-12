@@ -1,10 +1,3 @@
-// Moderator inventory resilience: one imported event row whose stored
-// timestamps cannot be represented as a JS Date (Postgres infinity or an
-// out-of-range year decodes to an Invalid Date) must not take down the
-// events list or the edit page — the bad row is exactly the row a moderator
-// needs to open and repair. These pins drive the admin read seams directly:
-// the Hono EventsPage render, the Kit list serializer, the Kit edit read
-// model, and the PATCH merge that saves a corrected time.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -165,12 +158,6 @@ describe("Kit moderator inventory with an unrenderable stored time", () => {
     expect(view.rows[1]!.endsAt).toBe("");
   });
 
-  // Executed, not structural: the real Kit events page, SSR-compiled with
-  // the web workspace's svelte/compiler and bundled by esbuild (same shape
-  // as test/kit-admin-event-edit-acceptance.test.ts), rendered with the
-  // serialized mixed rows the load hands it. A source-substring pin cannot
-  // see a deleted display branch; these assertions fail when either
-  // placeholder branch is removed or disabled.
   describe("Kit page SSR with mixed renderable and unrenderable rows", () => {
     const root = fileURLToPath(new URL("../", import.meta.url).href);
     let scratch = "";

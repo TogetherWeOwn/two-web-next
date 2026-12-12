@@ -12,52 +12,6 @@ import type { Sql } from "../src/sessions";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { webThrottleRoundTrips } from "./helpers/web-throttle-round-trips";
 
-// Acceptance: the web-throttle admission lock wait is bounded.
-//
-// `checkJoinThrottle` takes `pg_advisory_xact_lock(web-throttle:<bucket>)`
-// before counting. While another connection holds that exact advisory lock,
-// a call for the held bucket must settle — while the holder remains locked —
-// via the `WEB_THROTTLE_LOCK_TIMEOUT_MS` database lock_timeout instead of
-// waiting for the holder.
-//
-// Busy mapping (pinned here, from the human-throttle domain contract, not
-// the agent-events ingress): refuse `{ limited: true, retryAfter: 1 }` (the
-// shared 429), with no hit charged. Every bucket is per client, so
-// contention on a bucket's lock is that client's own burst — a fail-open
-// allow on lock-timeout would let a same-client burst bypass the throttle.
-// `ThrottleVerdict` has only admit/refuse shapes; a missing store still
-// degrades to allow, but a contended lock is not a missing store. The join
-// funnel calls this function with no catch of its own, so the mapping must
-// live inside `checkJoinThrottle`: a lock-timeout error (55P03) must never
-// propagate to a caller and never charge the bucket. The bound's magnitude is
-// pinned twice, both without reading the JavaScript clock: the containment
-// suite pins WEB_THROTTLE_LOCK_TIMEOUT_MS to 2000, and every busy case holds
-// its lock on a database-side self-release schedule (pg_sleep(5) inside the
-// holder transaction, then ROLLBACK). A wait honoring the 2s lock_timeout
-// refuses long before the 5s release; a wait that ignored it (say 20s) would
-// still be blocked at 5s, see the release, and be admitted instead of
-// refused, failing the verdict assert. An unbounded wait hangs past the
-// vitest test timeout instead of answering refusal.
-//
-// Prune stays outside the admission lock on every path, busy included: an
-// expired row seeded in another bucket is deleted by a busy pass while the
-// holder remains locked (the agent-events inner limiter prunes on its busy
-// pass the same way), and by ordinary admitted/refused passes as today.
-//
-// Lock acquisition is coordinated explicitly: the holder's advisory-lock
-// query resolving inside its open transaction on a second connection is
-// the handshake that the lock is held. The holder then sleeps on the
-// database clock (pg_sleep, still inside its transaction so the lock stays
-// held) and releases itself; the measured call is awaited directly with no
-// JavaScript timer — arrival of the refusal verdict before that self-release
-// IS the proof the 2s database lock_timeout fired. No wall-clock race, no
-// fake timers, no timing-only sleep proves anything here. Every busy
-// assertion runs before the self-release resolves: releasing first could let
-// a hung request complete and mask it.
-//
-// Live against the guarded test database in a throwaway schema. Skipped
-// when DATABASE_URL is unset. Never point this at production or staging.
-
 describe("web-throttle lock-busy test containment", () => {
   it("refuses staging/production URLs before a driver can connect", () => {
     for (const host of ["production.example.test", "staging.example.test"]) {

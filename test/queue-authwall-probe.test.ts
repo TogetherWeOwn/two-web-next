@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
 import * as probe from "../bin/queue-authwall-probe.mjs";
 
 const {
@@ -66,8 +65,6 @@ function greenFetch(admission: Admission = ALL_ENABLED) {
       if (path === SOURCE_EVIDENCE_PATH) {
         if (method !== "GET") return response(405, { allow: "GET" });
         if (!admission.evidence) return response(404);
-        // Session-free by construction: only the runtime bearer admits, and
-        // the probe owns no bearer.
         if (!bearer) return response(403);
         return response(403);
       }

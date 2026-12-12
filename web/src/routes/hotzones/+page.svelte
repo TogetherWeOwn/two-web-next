@@ -5,9 +5,6 @@ import type { PageProps } from "./$types";
 import "./hotzones.css";
 
 let { data }: PageProps = $props();
-// Only escaped JSX produced by renderHotzoneGrid/renderPeriodPicker in the
-// server loader enters these HTML slots; captions, every cell and the picker
-// values are escaped by the shared renderer.
 const {
   season,
   joinsHtml,

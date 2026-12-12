@@ -1,8 +1,3 @@
-// Frozen two-web CountsReader contract. Bot-owned views only; no migrations
-// or writes here. The views live in the bot database (BOT_DB/BOT_DATABASE_URL),
-// never in the web database: without a bot source the reads degrade to hidden.
-// Each read degrades independently so ranks can survive a
-// missing collector snapshot (and live counts can survive a missing ladder).
 import postgres from "postgres";
 import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
@@ -193,7 +188,7 @@ const readRanks = cachedRead<Rank[]>("counts.ranks", [], async (sql) => {
 });
 
 export async function readCounts(env: Env): Promise<Counts> {
-  const url = botDatabaseUrl(env); // Explicit local/dev URL, else Hyperdrive BOT_DB.
+  const url = botDatabaseUrl(env);
   const [live, ranks] = await Promise.all([readLive(url), readRanks(url)]);
   return { ...live.legacy, ranks };
 }

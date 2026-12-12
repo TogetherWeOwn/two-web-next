@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-// Deploy-time moderator role-config probe (docs/parity.md §7, W16 pre-flip).
-// Port of two-web `php artisan discord:check-moderators`.
-//
-//   node --import ./bin/ts-hook.mjs bin/check-moderators.mjs [--require-configured] [--json]
-//   node --import ./bin/ts-hook.mjs bin/check-moderators.mjs --config=<path> [--env=<name>] [--require-configured] [--json]
-//
-// Reads DISCORD_MODERATOR_ROLE_IDS from the environment as the login path
-// parses it, plus DISCORD_GUILD_ID for the guild binding: the configured
-// pair must be the pair bound to the queried guild, so a production pair in
-// a staging config fails. Network-free: it checks resolved config, never
-// Discord, so it cannot target production. Exit 0 when nothing FAILs,
-// 1 otherwise; 2 for usage/input refusals (docs/operator-probes.md).
-//
 // With --config alone it reads top-level vars; with --config plus --env it
 // reads env.<name>.vars only, with no fallback to the top level (Wrangler
 // does not inherit top-level vars into named environments, so a fallback

@@ -6,46 +6,6 @@
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: POST /mcp
 // route-inventory: GET /openapi.json
-// Acceptance (failing-first, Test Author owned): one machine error vocabulary
-// with request_id and next action across surfaces (K4).
-//
-// Every machine error carries stable `code`, human `message`, `request_id`
-// for correlation, and `next` naming one safe action. Ingress keeps `reason`
-// as a deprecated alias with `code` primary (strictly additive, no renames).
-// Feed 503s stay no-store but gain a structured JSON envelope for
-// Accept: application/json callers. MCP POST errors are all well-formed
-// JSON-RPC error objects with stable numeric codes + data.next.
-//
-// Fail-first on the pre-fix code: the RED tests below assert the new keys
-// (request_id/next on REST, code/next on ingress, JSON on feed 503s for JSON
-// callers, JSON-RPC on MCP 429s, data.next on MCP transport, OpenAPI + doc
-// agreement) and fail because the current code emits the four dialects.
-// The PIN tests assert stability (no renames of PUBLIC_DATA_ERROR_CODES or
-// ingress reasons, feed 429 plaintext preserved, batch -32600 preserved) and
-// stay green pre and post.
-//
-// Hermetic and DB-free: mounted app with memory throttle doubles, fake
-// ADMIN_DB chains, and the in-memory fake agent-event store only. No
-// DATABASE_URL, no Discord, no network (fetch stubbed to throw). Success
-// bodies are never asserted here; the paired build must not change them.
-//
-// Scope guard: must not import implementation internals beyond contracts,
-// openapi, and test helpers; drive only through the mounted app
-// (`test/app.ts`) with minimal env, plus direct contract/doc reads.
-//
-// Expected breaks for the Builder (exact-equality pins that gain keys):
-// - test/mcp-budget-before-batch.test.ts:167,178 (REST 429 on /mcp -> JSON-RPC)
-// - test/route-native-machine-failures-acceptance.test.ts:346,360,376,549
-//   (REST_INTERNAL without request_id/next)
-// - test/agent-events-pre-service-request-id.test.ts:227,236,246,268
-//   (Object.keys exactly message/reason/request_id -> gains code/next)
-// - test/agent-events-ingress-429-request-id-acceptance.test.ts:320 (same)
-// - test/agent-events-shield.test.ts:211,212 (same)
-// - test/agent-events-version-range.test.ts:185 (same)
-// - test/agent-events-guild-id-type-acceptance.test.ts:134 (same)
-// - test/w15b-exposure-throttle-race.test.ts:191 (same + retry_after)
-// - test/public-reads-detail-serializer-pins.test.ts:82 (REST internal exact)
-// toMatchObject pins on ingress/MCP stay green (lenient to new keys).
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,7 +67,6 @@ const limitedEnv = {
   THROTTLE_STORE: async () => memoryThrottleSql(true, 42),
 } as unknown as Env & EnvWithThrottle;
 
-/** Drizzle chain double resolving to `rows` for every select. */
 function fakeDbWithRows(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
   const thenable = Promise.resolve(rows);

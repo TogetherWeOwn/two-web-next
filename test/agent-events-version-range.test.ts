@@ -19,8 +19,6 @@ const state = vi.hoisted(() => ({
   schema: "",
   clients: [] as { end: () => Promise<void> }[],
 }));
-// Keep the real mounted route, driver and SQL. Only pin request connections to
-// the fixture's schema and the explicitly authorized empty test password.
 vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -108,7 +106,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     async function call(body: Record<string, unknown>) {
       const pending: Promise<unknown>[] = [];
       try {
-        // Default dispatch is the mounted Hono app, not a built Kit Worker.
         const response = await fetchApp(
           new Request("https://next.example.test/api/agent-events", {
             method: "POST",
@@ -180,8 +177,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           fields: FIELDS,
         });
         await expectDenial(refused, 422, "validation_failed", eventKey);
-        // The submitted value is never echoed back: the body carries only the
-        // reason, the standing message and the request id.
         expect(Object.keys(refused.body).sort()).toEqual([
           "code",
           "message",
@@ -189,11 +184,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           "reason",
           "request_id",
         ]);
-        // No event mutation, no idempotency write and no write-back: the refusal
-        // stores nothing, so only the seed create holds a key.
         expect(await sql`SELECT * FROM events`).toEqual(before);
         expect(await sql`SELECT key FROM agent_event_idempotency_keys`).toHaveLength(1);
-        // A corrected payload under the same key still executes.
         const corrected = await call({
           op: "update",
           idempotency_key: `version-range-${version}`,
@@ -219,8 +211,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           version,
           fields: FIELDS,
         });
-        // Inside int4 the value reaches the version comparison, not the 422:
-        // the stored version (1) is echoed, never the submitted limit.
         expect(stale.status).toBe(409);
         expect(stale.body).toMatchObject({ reason: "stale_version", agent_version: 1 });
         expect(await sql`SELECT * FROM events`).toEqual(before);

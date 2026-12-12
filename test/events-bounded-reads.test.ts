@@ -1,19 +1,3 @@
-// Bounded event reads + correct aggregates on the home, JSON collection and
-// show read paths (ports legacy EventQueryCountTest.php; recorded as row A7 in
-// docs/w15-events-acceptance-ledger.md).
-//
-// Real Postgres through the disposable W15 fixture (skipped without
-// DATABASE_URL, like the other live suites). Statement counts come from a
-// Drizzle logger on a second database handle over the same pool, so every
-// Drizzle-issued statement is observed — including the timeout-scoping
-// `set_config` selects inside transactions — while transaction BEGIN/COMMIT
-// framing stays uncounted, matching the legacy query-log semantics. Each
-// path is asserted two ways: under the legacy bar (fewer than five
-// statements with ten rows present) and flat (the same count with more rows),
-// so an N+1 regression — one extra per-row query — fails the suite. The
-// aggregates are asserted exactly, with non-going answers present, so a
-// wrong aggregate fails too. The public collection path is listJson alone;
-// viewer-specific waitlist reads are intentionally not part of its contract.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
@@ -45,10 +29,6 @@ describe("bounded-reads test containment", () => {
 });
 
 describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)", () => {
-  // Owned disposable schema: raw seeds and resets below resolve unqualified
-  // names inside `w15_<uuid>`, never in the caller's tables. The counted
-  // handle shares the fixture pool, so seeds issued through fixture.client
-  // never touch the statement counter — only Drizzle reads do.
   let fixture: MemberDataFixture;
   let statements = 0;
   let countedDb: MemberDataFixture["db"];

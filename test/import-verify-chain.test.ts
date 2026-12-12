@@ -8,12 +8,9 @@ import { fileURLToPath, URL } from "node:url";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verify, type VerificationReport } from "../bin/import/verify.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importUsersProfiles } from "../bin/import/users-profiles.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importEventsRsvps } from "../bin/import/events-rsvps.mjs";
 import { importContentFunnel } from "../bin/import/content-funnel.mjs";
-// @ts-expect-error Standalone operator CLI has no declaration file.
 import { IDEMPOTENCY_RETENTION_DAYS, importAudit } from "../bin/import/audit.mjs";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
 import {

@@ -6,8 +6,6 @@ import type { Db } from "../db/index";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Uses the same event -> ordered RSVPs -> ordered offers lock order as creation.
-// The caller owns the transaction and must commit or roll back all changes.
 export async function claimWaitlistOffer(
   tx: Tx,
   eventId: number,

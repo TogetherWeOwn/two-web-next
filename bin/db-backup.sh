@@ -109,8 +109,6 @@ usage() {
   exit 2
 }
 
-# --help answers on stdout with exit 0 before any branch, credential, temp
-# or storage work. Every other argv path below is unchanged.
 if [ "${1:-}" = "--help" ]; then
   print_usage
   exit 0
@@ -154,11 +152,6 @@ if [ "$APPLY" = 1 ] && [ "$DRY_RUN" = 1 ]; then
   usage
 fi
 
-# --dry-run/--apply/--json are documented for rotate only (see usage above).
-# For any other command --dry-run used to be silently ignored — `backup
-# --dry-run` still dumped and uploaded, `promote-weekly --dry-run` still wrote
-# the manifest. Reject them here, before any connection, pg_dump, wrangler,
-# temp-dir or manifest work can happen.
 if [ "$DRY_RUN" = 1 ] && [ "$CMD" != "rotate" ]; then
   echo "db-backup: --dry-run is only supported for 'rotate'" >&2
   usage
@@ -172,11 +165,8 @@ if [ "$JSON_OUT" = 1 ] && [ "$CMD" != "rotate" ]; then
   usage
 fi
 
-# Refuse mislabeling before connection checks, temp files, or any storage I/O.
 BRANCH="$(python3 "$ROOT/bin/backup/branch-target-helper" "${BACKUP_TARGET:-}" "$BRANCH")"
 
-# DATABASE_URL comes from the environment only. No .env parsing, no defaults:
-# a dump must never guess which database it is reading.
 require_database_url() {
   if [ -z "${DATABASE_URL:-}" ]; then
     echo "db-backup: refusing: DATABASE_URL is unset. Export it (e.g. from PLANETSCALE_STAGING_DATABASE_URL) before running." >&2
@@ -184,28 +174,16 @@ require_database_url() {
   fi
 }
 
-# pg_dump must never see a password on argv: split DATABASE_URL into
-# PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE via python (present everywhere
-# this script runs: CI image, operator boxes) and exec pg_dump with PG* env.
-# The password may be empty (agent-testdb trust auth): only
-# unset DATABASE_URL refuses. An empty PGPASSWORD is exported so libpq never
-# falls back to prompting.
 dump_to_file() {
   local out="$1"
   require_database_url
   command -v pg_dump >/dev/null || { echo "db-backup: pg_dump not found" >&2; exit 1; }
-  # No eval or parent-shell credential exports. The helper validates before
-  # exec and isolates libpq from ambient PG* target/service/password settings.
-  # Exit here on failure while do_backup's local temp-file trap is still in scope.
   python3 "$ROOT/bin/backup/connection-helper" "$out" || exit "$?"
 }
 
 prefix() { printf '%s/%s-%s' "$BACKUP_PREFIX" "$BRANCH" "$BRANCH"; }
 manifest_key() { printf '%s/%s-%s/MANIFEST.txt' "$BACKUP_PREFIX" "$BRANCH" "$BRANCH"; }
 
-# WRANGLER_BIN overrides the wrangler invocation (ci/db-backup-selftest.sh
-# points it at a stub; production uses the real CLI). Never a token: auth is
-# ambient (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID env).
 wr() {
   if [ -n "${WRANGLER_BIN:-}" ]; then
     "$WRANGLER_BIN" "$@"
@@ -288,9 +266,6 @@ obj_missing() {
   [[ $error != *$'\n'* && $error =~ ^An\ error\ occurred\ \(NoSuchKey\)\ when\ calling\ the\ GetObject\ operation:.*$ ]]
 }
 
-# Rewrite the remote manifest from the local list of keys (one per line,
-# sorted). The manifest is the rotation/check source of truth because wrangler
-# has no `r2 object list`.
 admit_manifest() {
   python3 "$ROOT/bin/backup/manifest-helper" "$1" "$(prefix)" "$2" "${@:3}"
 }
@@ -309,7 +284,6 @@ fetch_manifest() {
   if obj_get "$(manifest_key)" "$out"; then
     admit_manifest validate "$out"
   elif [ "$allow_missing" = 1 ] && obj_missing "$out"; then
-    # Only a confirmed missing object with no partial bytes initializes first use.
     : > "$out"
   else
     echo "db-backup: manifest read failed; refusing remote mutation" >&2
@@ -321,9 +295,6 @@ remote_tmp() { mktemp -d; }
 receipt_key() { printf '%s.digest.json' "$1"; }
 integrity() { python3 "$ROOT/bin/backup/integrity-helper" "$@"; }
 
-# Retention counts are validated before any storage call. Unset or empty means
-# the documented defaults (already applied via := above); any other value must
-# be a canonical decimal integer (^[1-9][0-9]*$) within the supported bounds.
 validate_retention_counts() {
   local val
   val="$BACKUP_KEEP_DAILY"
@@ -338,7 +309,6 @@ validate_retention_counts() {
   fi
 }
 
-# Byte-stable retention-plan JSON: sorted keys, sorted arrays, no timestamps.
 emit_retention_json() {
   python3 - "$@" <<'PY'
 import json, pathlib, sys
@@ -401,8 +371,6 @@ sys.stdout.write("\n")
 PY
 }
 
-# Verify remote bytes against the local receipt before publishing a pair. Receipt
-# read-back must also match; two mutually consistent corrupted objects are not proof.
 upload_verified() {
   local key="$1" archive="$2" dir="$3" receipt
   receipt="$(receipt_key "$key")"
@@ -422,16 +390,11 @@ do_backup() {
   key="$(prefix)-${ts}.dump"
   dir="$(remote_tmp)"
   trap '[ -n "${dir:-}" ] && rm -rf "$dir"' EXIT
-  # Target validation and the local dump come first: an invalid target must
-  # refuse before any storage call. Then admit the existing inventory and the
-  # new archive + receipt keys before any remote mutation (archive upload,
-  # receipt upload, manifest rewrite).
   dump_to_file "$dir/local.dump"
   [ -s "$dir/local.dump" ] || { echo "db-backup: refusing to upload an empty dump" >&2; exit 1; }
   fetch_manifest "$dir/MANIFEST.txt" 1
   admit_manifest append "$dir/MANIFEST.txt" "$key" "$(receipt_key "$key")"
   upload_verified "$key" "$dir/local.dump" "$dir"
-  # Manifest publication is separate from byte verification; retain its proof.
   write_manifest "$dir/MANIFEST.txt"
   fetch_manifest "$dir/PROOF.txt"
   for published in "$key" "$(receipt_key "$key")"; do
@@ -470,11 +433,6 @@ do_promote_weekly() {
   echo "promote-weekly: $weekly (from $src)"
 }
 
-# Only registered receipts are managed. Pre-receipt manifests stay valid without
-# inventing/backfilling receipts. A failed paired delete never rewrites the manifest.
-# Deletes are idempotent: an already-missing object (a retried partial apply,
-# confirmed by the explicit missing-key diagnostic) counts as done; any other
-# probe outcome after a failed delete fails.
 delete_archive_pair() {
   local key="$1" manifest="$2" workdir="$3" receipt probe target
   receipt="$(receipt_key "$key")"
@@ -499,10 +457,6 @@ do_rotate() {
   dir="$(remote_tmp)"
   trap '[ -n "${dir:-}" ] && rm -rf "$dir"' EXIT
   fetch_manifest "$dir/MANIFEST.txt"
-  # One deterministic plan shared by preview and apply: archives sorted
-  # ascending, newest BACKUP_KEEP_DAILY dailies + newest BACKUP_KEEP_WEEKLY
-  # weeklies kept, the rest deleted. keep + delete are disjoint and cover every
-  # manifest archive; receipt lines never enter either set.
   grep -E '\.dump$' "$dir/MANIFEST.txt" | grep -v '\-weekly\-' | sort > "$dir/dailies.txt" || true
   grep -E '\-weekly\-.*\.dump$' "$dir/MANIFEST.txt" | sort > "$dir/weeklies.txt" || true
   daily_total="$(wc -l < "$dir/dailies.txt" | tr -d ' ')"
@@ -528,7 +482,6 @@ do_rotate() {
   : > "$dir/keep.txt.tmp"; grep -v '^$' "$dir/keep.txt" > "$dir/keep.txt.tmp" || true; mv "$dir/keep.txt.tmp" "$dir/keep.txt"
   : > "$dir/delete.txt.tmp"; grep -v '^$' "$dir/delete.txt" > "$dir/delete.txt.tmp" || true; mv "$dir/delete.txt.tmp" "$dir/delete.txt"
   delete_total="$(wc -l < "$dir/delete.txt" | tr -d ' ')"
-  # Preview: bare rotate and --dry-run are identical and nonmutating.
   if [ "$APPLY" = 0 ]; then
     if [ "$JSON_OUT" = 1 ]; then
       next_action="Run ./bin/db-backup.sh rotate $BRANCH --apply to delete $delete_total planned archives"
@@ -541,7 +494,6 @@ do_rotate() {
     trap - EXIT
     return 0
   fi
-  # Apply: delete exactly the planned targets, nothing else.
   : > "$dir/completed.txt"
   : > "$dir/failed.txt"
   apply_failed=0
@@ -619,7 +571,6 @@ do_check() {
   fetch_manifest "$dir/MANIFEST.txt"
   while IFS= read -r key || [ -n "$key" ]; do
     [ -n "$key" ] || continue
-    # A sidecar is verified with its archive, never as an independent backup.
     case "$key" in
       *.dump.digest.json)
         if ! grep -qxF "${key%.digest.json}" "$dir/MANIFEST.txt"; then

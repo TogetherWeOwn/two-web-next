@@ -70,7 +70,6 @@ export default {
       console.warn("About edge cache read unavailable");
     }
 
-    // The fill excludes viewer headers so a new origin variant cannot inherit one.
     const fill = new Request(request.url, {
       headers: { accept: "text/html", [ABOUT_EDGE_FILL]: "1" },
     });

@@ -20,11 +20,6 @@ const REVIEWED_PINS: Pin[] = [
       "QA sign-in exists only where APP_URL equals this exact staging origin; the pin is the gate.",
   },
   {
-    file: "src/qa.ts",
-    line: "// Env gate: `APP_URL` must be the staging host (`https://next.togetherweown.com`)",
-    reason: "Comment documenting the STAGING_APP_URL gate.",
-  },
-  {
     file: "src/http/robots.ts",
     line: 'export const PRODUCTION_APEX = "togetherweown.com";',
     reason: "One fixed apex for search indexing and the exact-origin Kit production rollout.",

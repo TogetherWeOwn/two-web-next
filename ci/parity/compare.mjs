@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Compare a route-parity recording against a baseline (docs/kit-parity-gates.md,
-// "Pure-Hono route parity goldens").
-//
-//   node ci/parity/compare.mjs --baseline <dir> --candidate <dir>
-//   PARITY_DATABASE_URL=... node --import tsx ci/parity/compare.mjs \
-//     --baseline test/fixtures/parity/hono-<sha> --config web/wrangler.staging.jsonc
-//
-// With --config the candidate is recorded first, from any Worker config.
-// Differences listed in the approved-exceptions table of
-// docs/kit-parity-gates.md are reported but do not fail; everything else does.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";

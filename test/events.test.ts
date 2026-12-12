@@ -7,8 +7,6 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /events/:key/cancel
-// W8: events sync carrier (unit, no DB) + public pages / JSON / moderator round-trips
-// (agent-testdb; skipped without DATABASE_URL like test/admin.test.ts).
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -22,11 +20,7 @@ import { buildSyncMessage, enqueueEventSync } from "../src/events/sync";
 import { SYNC_EVENT, backoffFor } from "../src/jobs/constants";
 import type { QueueMessage } from "../src/jobs/types";
 
-// Carrier integration (real ledger/unique lock) lives in event-writeback.test.ts.
-// This suite covers message construction and public route behavior in isolation.
 vi.mock("../src/jobs/worker", () => ({
-  // Mirrors the real signature: the producer only ever emits the sync-event
-  // variant, so the jobId spread stays assignable now alert-probe exists.
   enqueueSyncEvent: async (env: Env, message: Extract<QueueMessage, { kind: "sync-event" }>) => {
     await env.SYNC_EVENT_QUEUE!.send(
       { ...message, jobId: crypto.randomUUID() },
@@ -193,8 +187,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
   let fixture: MemberDataFixture;
   let db: Db;
   const store = createMemorySessionStore();
-  // Routes only enqueue the sync-event variant; narrowing keeps idempotencyKey
-  // readable now the alert-probe variant (no idempotency key) exists.
   const sent: Extract<QueueMessage, { kind: "sync-event" }>[] = [];
   const env = {
     ...baseEnv,
@@ -204,8 +196,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       send: async (m: Extract<QueueMessage, { kind: "sync-event" }>) => void sent.push(m),
     },
   } as unknown as Env;
-  // Independent sessions keep these requests isolated from page rotation and
-  // its bounded predecessor grace.
   const MOD = "mod" as const;
   const MEMBER = "member" as const;
   const fresh = (who: typeof MOD | typeof MEMBER) =>
@@ -214,7 +204,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       moderator: who === MOD,
     });
 
-  // Default dispatch is the mounted Hono app, not a built Kit Worker.
   const req = (path: string, init: RequestInit = {}) =>
     fetchApp(
       new Request(new URL(path, APP_URL), init),
@@ -270,9 +259,8 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     const key = ((await created.json()) as { data: { event_key: string; status: string } }).data;
     expect(key.event_key).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(key.status).toBe("draft");
-    expect(sent).toHaveLength(0); // drafts never sync
+    expect(sent).toHaveLength(0);
 
-    // draft: 403 for a member, 200 for a moderator
     expect((await req(`/e/${key.event_key}`, await as(MEMBER))).status).toBe(403);
     expect((await req(`/e/${key.event_key}`, await as(MOD))).status).toBe(200);
 
@@ -282,7 +270,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       (await patched.json()) as { data: { title: string; game: string; starts_at: string } }
     ).data;
     expect(pj.title).toBe("Renamed");
-    // EventScheduleTest.php: the game the create asked for survives to the stored row.
     expect(pj.game).toBe("Chess");
     expect(pj.starts_at).toBe("2099-11-04T20:00:00.000Z");
     expect(sent).toHaveLength(0);
@@ -300,7 +287,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     expect(await list.text()).toContain(key.event_key);
     expect(await (await req("/sitemap_index.xml")).text()).toContain(`/e/${key.event_key}`);
 
-    // /events.json needs a session and carries going_count
     expect((await req("/events.json")).status).toBe(401);
     const j = await req("/events.json", await as(MEMBER));
     expect(j.status).toBe(200);
@@ -321,7 +307,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     expect(gone.status).toBe(410);
     expect(gone.headers.get("x-robots-tag")).toContain("noindex");
     expect(await (await req("/sitemap_index.xml")).text()).not.toContain(key.event_key);
-    // cancelled is terminal
     expect((await write("POST", `/events/${key.event_key}/publish`, MOD)).status).toBe(422);
   });
 
@@ -364,7 +349,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
   };
 
   it("pages published rows earliest-first without repeats or skips for every role", async () => {
-    // Insert later rows first; six tied starts straddle two page boundaries.
     const seeded = await db
       .insert(events)
       .values([
@@ -441,15 +425,11 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     const first = await collection("?per_page=3&page=1");
     expect(first.page).toBe(1);
     expect(first.meta).toEqual({ current_page: 1, per_page: 3, total: 7, last_page: 3 });
-    // Valid pages unchanged.
     const second = await collection("?per_page=3&page=2");
     expect(second.page).toBe(2);
     expect(second.meta.current_page).toBe(2);
     expect(second.data).not.toEqual(first.data);
-    // Clamped-paging contract unchanged: a valid past-end page still clamps.
     expect((await collection("?per_page=3&page=99")).page).toBe(3);
-    // Sibling-strict: parseAttendeePageParam and the admin table viewers accept
-    // only /^[1-9]\d*$/ in full; parseInt would accept "2x" as 2.
     for (const value of [
       "2x",
       "0x10",
@@ -517,8 +497,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     expect(unchanged.status).toBe(304);
     expect(await unchanged.text()).toBe("");
     expect(unchanged.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    // EventJsonAccessTest.php: a member is refused the draft outright, with or
-    // without the moderator's validator.
     expect((await req(path, await as(MEMBER))).status).toBe(403);
     expect((await req(path, await as(MEMBER, { "if-none-match": etag }))).status).toBe(403);
     expect(
@@ -553,7 +531,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
         rsvpOpen: false,
       })
       .returning();
-    // Attributable seeds: the going count only counts named rows.
     await db
       .insert(users)
       .values([
@@ -622,7 +599,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       waitlist_position: 2,
     });
     expect(res.headers.get("x-robots-tag")).toBeNull();
-    // Public collection (A0): same base fields, published-only, no viewer state.
     const { waitlist_position: _dropped, ...publicData } = data;
     const listed = (await collection()).data;
     expect(listed).toHaveLength(1);
@@ -637,10 +613,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
   });
 
   it("emits the attributable count beside seat occupancy when a nameless row holds a seat", async () => {
-    // Regression pin for the live refresh: the going-count island re-reads
-    // /events.json after a member answers, so the emission must carry both
-    // aggregates when they differ — dropping occupancy flips data-full and
-    // the CTA back to the named count.
     const [event] = await db
       .insert(events)
       .values({ ...eventRow(1), capacity: 2 })
@@ -708,7 +680,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     await db.insert(events).values(eventRow(4, "published", 5));
     expect((await req(path, await as(MEMBER, { "if-none-match": etag }))).status).toBe(200);
     const current = (await req(path, await as(MEMBER))).headers.get("etag")!;
-    // Attributable seed: the going count only counts named rows.
     await db.insert(users).values({ id: "going", username: "going" }).onConflictDoNothing();
     await db.insert(rsvps).values({ eventId: seeded[0]!.id, userId: "going", status: "going" });
     expect((await req(path, await as(MEMBER, { "if-none-match": current }))).status).toBe(200);
@@ -818,9 +789,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     expect(keys(html)).toEqual(Array.from({ length: 20 }, (_, i) => `archive-${25 - i}`));
     expect(html).toContain('data-total-pages="2"');
     expect(html).not.toContain("excluded-");
-    // The archive section carries the GET search form plus the native,
-    // non-submitting feed-copy action; strip the form before asserting zero
-    // RSVP surface and that the copy button is the only control left.
     const withoutSearch = html.replace(
       /<form[^>]*action="\/events\/past"[^>]*>[\s\S]*?<\/form>/,
       "",
@@ -828,7 +796,6 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     expect(withoutSearch).not.toMatch(
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
-    // Only the native, non-submitting feed-copy action is allowed in the archive.
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,

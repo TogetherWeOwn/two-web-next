@@ -1,11 +1,3 @@
-// Route-level length limits for profile saves: bio at most 1000 characters,
-// each game name at most 80, at most 20 games (characters count as Unicode
-// code points). Overlong input is refused with a 422 naming the field and
-// its limit, nothing is saved, and the refusal is identical for direct
-// PATCH requests and native `_method=PATCH` form POSTs. The games_text
-// spelling of the list is pinned by the profile native-length suite; this
-// suite pins the JSON games array at the route, combined-field refusals,
-// multipart forms, and admission precedence under overlong payloads.
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

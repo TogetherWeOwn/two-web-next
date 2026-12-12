@@ -51,7 +51,6 @@ export async function recordAccess(db: Db, opts: AccessEntry): Promise<boolean> 
   return true;
 }
 
-/** GIN index the query planner needs for "who looked at *this member*?" (legacy DDL, drizzle-kit cannot emit it). */
 export async function ensureAccessLogGin(db: Db): Promise<void> {
   await db.execute(
     sql.raw(

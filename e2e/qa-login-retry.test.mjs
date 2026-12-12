@@ -62,12 +62,6 @@ test("the retry budget rejects a non-count instead of returning a bogus timeout"
   }
 });
 
-// Static guard, qa-login-budget.test.mjs style: the staging config's 30 s
-// timeout also bounds beforeAll hooks, and one capped Retry-After wait is
-// 65 s, so any staging login running under the bare config timeout fails as
-// a hook/test timeout instead of completing its bounded retry (or failing
-// with qaLoginThrottleError). Every login call site in a staging spec must
-// raise its block's timeout first, sized by that call's own login count.
 test("every staging spec login raises its block timeout by the retry budget first", () => {
   const stagingDir = new URL("./staging/", import.meta.url);
   const files = readdirSync(stagingDir, { withFileTypes: true })
@@ -180,11 +174,6 @@ test("parity QA login never retries a non-429 verdict", async () => {
     assert.equal(waits, 0, `status ${status} must not wait`);
   }
 });
-
-// Static guards, staging-guard style: the parity spec routes its one QA login
-// through the bounded retry (the isolated renewal session is DB-minted and
-// spends no throttle budget), keeps exactly-one logical counts with one login
-// total, and raises the beforeAll hook timeout by the one-login retry budget.
 
 const paritySpecUrl = new URL("./kit-parity/parity.spec.ts", import.meta.url);
 

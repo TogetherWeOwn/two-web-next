@@ -1,32 +1,3 @@
-// E8 acceptance: single admin tab titles plus styled hints and fieldset.
-//
-// TEST AUTHOR OWNED — the Builder builds on this branch and never edits this
-// file. Corrections come back to the Test Author.
-//
-// Failing-first map (repo pin 45f29820):
-//   RED now, GREEN after the Builder fix:
-//     - Kit join-attempts list/detail pages declare their own <title> on top
-//       of AdminShell's (duplicate declarations in the component tree).
-//     - No bare-`.hint` rule exists (only `.field .hint`), so bare hint
-//       paragraphs render at full body size on five admin surfaces.
-//     - No `fieldset`/`legend` rules exist, so the Repeat group renders a
-//       browser-default groove border.
-//   GREEN now (controls that must stay green through the fix):
-//     - Hono response HTML serves exactly one <title> with unchanged tab text
-//       on both join-attempts routes.
-//     - Kit SSR heads serve exactly one <title> with the same unchanged text
-//       (Svelte 5 SSR dedupes identical <title> declarations today, so served
-//       validity already holds; the duplication pins below are source-level
-//       and that is where they fail).
-//     - Hono-vs-Kit render equality on the five admin pages: list, detail,
-//       activity-log, new-event (fieldset) and edit-event (series-info and
-//       roster-hint). The Builder changes chrome, not markup or copy.
-//
-// Builder contract: remove the page-level <title> declarations (keep the
-// AdminShell title props byte-identical), add the bare-`.hint` and
-// fieldset/legend rules to the reviewed assets/styles.css source, and rebuild
-// with `npm run build:assets` so public/styles.css carries them. Local
-// fixtures only: no DB, no network, no Discord.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -55,11 +26,6 @@ import { pageShellFixture } from "./helpers/page-shells";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string): string => readFileSync(join(root, p), "utf8");
 
-// --- Stylesheet helpers ------------------------------------------------------
-// A minimal comment-strip + rule-split over the shared admin sheet, applied
-// identically to the reviewed assets/ source and the deterministic esbuild
-// --minify output in public/. No new dependencies.
-
 type CssRule = { selectors: string[]; block: string };
 
 function cssRules(css: string): CssRule[] {
@@ -80,12 +46,6 @@ const findRule = (rules: CssRule[], selector: string): CssRule | undefined =>
 
 const findBareHintRule = (rules: CssRule[]): CssRule | undefined =>
   [...rules].reverse().find((r) => r.selectors.some((s) => s === ".hint" || s === "p.hint"));
-
-// --- Kit SSR harness ---------------------------------------------------------
-// One esbuild bundle SSR-renders the five Kit admin pages through web's
-// svelte/compiler, following test/kit-activity-log-render.test.mjs. Each
-// renderer returns the full svelte/server result so pins can read head (tab
-// titles) and body (hint/fieldset markup) separately.
 
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as any;
@@ -213,9 +173,6 @@ const roster: RosterEntry[] = [
   { userId: "u1", username: "Alice", status: "going", answeredAt: at },
 ];
 
-// The Hono series sentence (event-form-fields.tsx) and the Kit resolver
-// sentence (kit-event-edit.ts) share this copy; the edit equality pin feeds
-// the same frequency to both renderers and compares the rendered fragments.
 const SERIES_NOTE =
   "Part of a weekly series. Moving this event moves the not-yet-started occurrences by the same amount.";
 
@@ -246,7 +203,6 @@ const kitActivityData = () => ({
   hasNext: false,
 });
 
-// The Kit edit page injects the shared Hono roster as server-rendered HTML.
 const kitRosterHtml = (): string =>
   String(
     jsx(EventRosterSection, {
@@ -298,8 +254,6 @@ const kitEditData = () => ({
   },
 });
 
-// Collapse render whitespace so Hono JSX line wraps and Kit SSR spacing
-// compare as the copy readers see them.
 const normalize = (html: string): string => html.replace(/\s+/g, " ").trim();
 
 function bareHintInner(html: string): string {
@@ -432,8 +386,6 @@ describe("E8 stylesheet: bare hints and fieldset/legend in source and built outp
     expect(findRule(cssRules(read("public/styles.css")), ".field .hint")).toBeDefined();
   });
 });
-
-// --- Hono-vs-Kit render equality (controls) ----------------------------------
 
 describe("E8 Hono-vs-Kit equality on the five admin pages", () => {
   it("list: the same bare hint on both renderers", () => {

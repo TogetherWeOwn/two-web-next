@@ -1,5 +1,3 @@
-// Non-secret control-plane evidence only. Validation is not authentication:
-// the executor must collect these records through their OWN existing read route.
 export const STAGING_TARGET = {
   project: "two-web-next",
   branch: "staging",
@@ -62,7 +60,6 @@ export function requireStagingPreflight(
   )
     fail();
   const worker = evidence?.worker;
-  // Discover name/version from Worker settings, never from the Hyperdrive name.
   if (
     !present(worker?.name) ||
     !present(worker?.versionId) ||

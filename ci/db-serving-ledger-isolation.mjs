@@ -170,8 +170,6 @@ async function assertIsolated(tx, login, end = originalEnd) {
   assert.ok(role?.scoped, "Unexpected serving role authority");
 }
 
-// Capture only role and ACL metadata. The reviewed plan carries hashes of both
-// endpoints and the exact delta, so an inverse can run after the journal grows.
 export async function planServingIsolation(tx, identity, version, artifact, login = app) {
   const before = await catalog(tx, login);
   const { add, remove, after } = delta(before);

@@ -81,7 +81,6 @@ export const igdbSyncState = pgTable(
 
 export const gameStatScope = pgEnum("game_stat_scope", ["global", "community"]);
 
-// Public Steam metrics have their own cadence and never contain account data.
 export const gameSteamApps = pgTable(
   "game_steam_apps",
   {

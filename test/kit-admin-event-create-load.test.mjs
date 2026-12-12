@@ -1,9 +1,3 @@
-// Kit admin event-create load wiring: the guard-first/no-store decisions in
-// web/src/routes/admin/events/new/+page.server.ts are behavioural, not source
-// text. buildEventCreateView is unit-tested; this drives the real load so a
-// dropped parent() await or a missing cache header fails here instead of
-// shipping a guard bypass or a shared-cacheable moderator form.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC
 // cannot resolve the route's generated `$app/tsconfig`. Bundle the real route
 // with esbuild instead, stubbing only its framework import.

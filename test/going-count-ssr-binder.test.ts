@@ -11,13 +11,6 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-/**
- * TOG-11227: the event page's going-count badge must mount the shipped
- * `public/islands/going-count.js` binder. The contract tests pin the pure
- * functions; this file executes the real binder source against the real SSR
- * markup so a markup/binder drift fails here instead of in the browser.
- */
-
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
@@ -28,7 +21,6 @@ const binder = readFileSync(
   "utf8",
 );
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
 function fixture(over: Partial<typeof events.$inferSelect> = {}, earlierEvents = 0) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

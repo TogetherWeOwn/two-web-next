@@ -21,7 +21,6 @@ for (const [scenario, renderer, visitor, copy, accepted, tag = "h1"] of [
   ["Hono with Kit scheduled copy", "hono", "guest", scheduled, false],
 ] as const) {
   test(`staging Home arrival fixture: ${scenario}`, async ({ page }) => {
-    // Exercise the browser's actual navigation response without contacting either renderer.
     await page.route("**/*", (route) =>
       route.request().url() === homeUrl
         ? route.fulfill({

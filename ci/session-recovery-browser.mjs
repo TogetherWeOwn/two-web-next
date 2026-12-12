@@ -1,6 +1,3 @@
-// Local-only real browser proof. No database, remote bindings or Discord traffic.
-// Routing/cookie APIs: https://playwright.dev/docs/network
-// https://playwright.dev/docs/api/class-browsercontext#browser-context-add-cookies
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:https";
@@ -41,7 +38,6 @@ try {
   let heldResolve;
   let statusCalls = 0;
   let patchCalls = 0;
-  // Generated test-only loopback certificate; never trusts a remote environment.
   execFileSync(
     "openssl",
     [
@@ -90,8 +86,6 @@ try {
         });
         const destination = response.headers.get("location");
         if (destination && new URL(destination, f.env.APP_URL).origin !== f.env.APP_URL) {
-          // Defense in depth: no external redirect ever reaches a browser request.
-          // Only the non-following local API fetch below can inspect the OAuth 302.
           assert.equal(path, "/auth/discord");
           assert.equal(req.headers["x-fixture-stopped-redirect"], "1");
         }
@@ -205,7 +199,6 @@ try {
   await b.unroute("**/auth/status");
   console.log("PASS outages, network failure and malformed status cannot assert logout");
 
-  // Focus/visibility bursts coalesce and storage fallback always rechecks authority.
   const beforeBurst = statusCalls;
   await b.evaluate(() => {
     for (let i = 0; i < 20; i++) window.dispatchEvent(new Event("focus"));
@@ -245,7 +238,6 @@ try {
   await navigation;
   console.log("PASS two-tab delayed rotation-cookie probe: no false logout, no old-token grace");
 
-  // Refused logout keeps the editor and its in-memory draft; retry is explicit.
   await a.goto(url("/profile?edit=1"));
   await a.waitForFunction(() => !!window.TwoAuth);
   await a.evaluate(() => {
@@ -588,9 +580,6 @@ try {
   await a.keyboard.press("Enter");
   await a.getByRole("link", { name: "Complete mocked authorization" }).click();
   await a.waitForURL(url("/profile?edit=1"));
-  // The profile save is a JSON fetch, so its bounce arms no pending notice
-  // (only a genuine form-POST bounce does): the return shows no banner, and
-  // never a recovery link back to the expired-session landing.
   assert.equal(await a.getByTestId("auth-error").count(), 0);
   assert.equal(await a.locator('a[href*="/auth/recover"]').count(), 0);
   await a.screenshot({ path: "artifacts/session-recovery/post-login-banner.png", fullPage: true });
@@ -617,7 +606,6 @@ try {
   assert.equal(b.url(), url("/profile"));
   console.log("PASS revoked profile focus/visibility veto preserves in-memory fields");
 
-  // Exercise the cross-tab storage transport with BroadcastChannel unavailable.
   for (const page of [a, b])
     await page.addInitScript(() => {
       window.BroadcastChannel = undefined;

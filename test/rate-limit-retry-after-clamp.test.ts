@@ -1,13 +1,3 @@
-// Pins the 429 Retry-After clamp edges in `rateLimitExceeded`
-// (src/error-responses.tsx:96-99 at 33114c2): Math.floor, non-finite -> 60,
-// Math.max(1, ...). Every caller passes store/provider values through
-// unchecked (src/throttle.ts:102, src/profiles/routes-admission.ts:31,
-// src/events/routes-rsvp.tsx:88,119, src/join/route-shared.ts:88) and the
-// only existing pins feed retry_after 30/45, so the clamp branches never
-// execute. These unit pins drive rateLimitExceeded directly with the edge
-// inputs and assert the Retry-After header and the retry_after body agree,
-// with the {reason, message} envelope unchanged. Hermetic: local Hono
-// fixture, no requestLog (so no request_id), no DB, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

@@ -23,7 +23,6 @@ const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 const activeAlert = sql`l.list = 'wishlist'
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
-/** Alerts at or above a quote for the game's current Steam app, on a still-published game. */
 const matching = (quotes: Quote[], where: SQL) => sql`
   FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
   JOIN (VALUES ${sql.join(
@@ -54,7 +53,6 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
     ${activeAlert} AND l.alert_email AND EXISTS (SELECT 1 FROM ${memberAlertEmails} e
       WHERE e.member_id = l.member_id AND e.confirmed_at IS NOT NULL)`;
   return {
-    /** Published Steam games with an active alert, in random order so a capped run is fair. */
     async dueGames(limit: number): Promise<DueGame[]> {
       return redacted(() =>
         db.execute<DueGame>(sql`

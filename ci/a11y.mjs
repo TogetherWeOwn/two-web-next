@@ -53,7 +53,6 @@ try {
   await mkdir(output, { recursive: true });
   scratch = await lifecycle.acquire(() => mkdtemp(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "two-a11y-")), (path) => rm(path, { recursive: true, force: true }));
   await lifecycle.run(() => symlink(resolve("node_modules"), join(scratch, "node_modules"), "dir"));
-  // Route discovery and Wrangler use one bundle with isolated bot read models.
   const bundled = join(scratch, "routes.mjs");
   await lifecycle.run(() => buildAuditWorker(bundled));
   const { routes, coverage } = await lifecycle.run(() => import(pathToFileURL(bundled).href));
@@ -80,7 +79,6 @@ try {
     vars: { APP_URL: origin, A11Y_DATABASE_URL: database, A11Y_SCHEMA: fixture.schemaName, A11Y_CI: String(process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true"), SESSION_SECRET: fixture.sessionSecret, FREEZE_BANNER_DATES: A11Y_FREEZE_DATES, DISCORD_CLIENT_ID: "local-fixture", DISCORD_GUILD_ID: "local-fixture", DISCORD_INVITE_URL: "/discord" },
     dev: { local_protocol: "https" },
   })));
-  // Do not inherit DB URLs, Cloudflare credentials, or .dev.vars. This worker has no remote bindings.
   const env = Object.fromEntries(["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LD_LIBRARY_PATH", "FONTCONFIG_FILE", "FONTCONFIG_PATH", "NODE_EXTRA_CA_CERTS"].filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
   server = await lifecycle.acquire(() => spawn(process.execPath, [resolve("node_modules/wrangler/bin/wrangler.js"), "dev", "--local", "--config", config, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0", "--persist-to", join(scratch, "state")], { cwd: scratch, env: { ...env, CI: "true", WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] }), stopChildProcess);
   server.on("error", (error) => { serverLog += `\n${error.message}`; });
@@ -104,7 +102,6 @@ try {
       const label = `${scenario.identity} ${scenario.path} ${scenario.state || "default"} ${viewport.width}px`;
       const result = { ...scenario, viewport, label };
       const context = await browser.newContext({ viewport, ignoreHTTPSErrors: true, extraHTTPHeaders: { "x-a11y-read-state": scenario.readState || "populated", "x-a11y-freeze-banner": ["freeze-banner", "both-banners"].includes(scenario.state) ? "true" : "false", "x-a11y-ops-state": scenario.opsState || "populated", ...(scenario.opsBearer ? { authorization: `Bearer ${A11Y_OPS_CONTROL_TOKEN}` } : {}) } });
-      // Block every off-origin browser request, including redirects to Discord.
       await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       const page = await context.newPage();
       const resourceErrors = [];

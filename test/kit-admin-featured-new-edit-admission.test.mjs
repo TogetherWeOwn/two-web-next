@@ -1,16 +1,3 @@
-// Kit featured create/edit loads must await moderator admission before any
-// work. The shared layout guard owns guest (302), non-moderator (403) and
-// unavailable (503) rejections; each page load must propagate those unchanged
-// with zero dbFor/getFeatured/setHeaders calls, and must do zero work while
-// parent() is still pending. Admitted create returns the empty model with one
-// private/no-store header write; admitted edit reads once through the real
-// resolveKitFeaturedEdit and preserves the view/header behavior with the Hono
-// 404/503 mappings.
-//
-// Bundles both real routes with esbuild (like test/kit-admin-featured-load)
-// so a missing `await parent()` fails here instead of shipping a guard
-// bypass: without the await, the pending-period assertions see early header/db
-// work and the rejection cases see headers set or the error swallowed.
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";

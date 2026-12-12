@@ -1,7 +1,3 @@
-// Admin/event/profile DB seam. Tests can inject a drizzle Db through ADMIN_DB.
-// Otherwise, build a per-request client from the explicit DATABASE_URL or the
-// existing Hyperdrive DB binding. With neither, routes fail closed to 503.
-
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
@@ -20,11 +16,6 @@ export async function dbFor(c: { env: Env }): Promise<Db | null> {
   const url = databaseUrl(c.env);
   if (!url) return null;
   const { default: postgres } = await import("postgres");
-  // Per-request statement bound (SET LOCAL in a short transaction per
-  // query): a stuck read cancels into the existing outage handling instead
-  // of wedging the page. The client is fresh and exclusively owned, so the
-  // bound is installed on it directly; injected DBs pass through untouched.
-  // Only drizzle holds the client, so its waiting reads may be grouped.
   const client = installPerRequestStatementBound(postgres(url, databaseOptions), {
     groupReads: true,
   });

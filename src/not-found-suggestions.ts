@@ -1,7 +1,3 @@
-// Every unknown URL renders the branded 404, and scanners probe hundreds of
-// them. The optional "Happening soon" rows are the same guest view for every
-// visitor (no session, no member data), so one per-isolate snapshot serves
-// them all instead of one Postgres transaction per probe (TOG-12551).
 import type { EnvWithAdminDb } from "./admin/db";
 import { databaseUrl } from "./db/connection";
 import type { Env } from "./env";

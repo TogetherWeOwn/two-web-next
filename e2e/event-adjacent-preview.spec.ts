@@ -1,6 +1,3 @@
-// Author-owned local renderer journeys, auto-discovered by browser-smoke.
-// NODE_OPTIONS=--import=tsx npx playwright test --config=e2e/adjacent-preview-fixtures.config.ts
-// ADJACENT_PREVIEW_SCREENSHOT_DIR captures the real BEFORE/AFTER fixtures.
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -60,8 +57,6 @@ async function mount(context: BrowserContext, twin: DetailTwin, long = false) {
         body: html.replace("</head>", `<style>${rootCss}</style></head>`),
       });
     }
-    // Real shipped styles, fonts and native islands. Every other request is
-    // refused, including Discord and live event/attendee APIs.
     const asset = resolve(root, "public", url.pathname.slice(1));
     const type = url.pathname.endsWith(".css")
       ? "text/css"

@@ -1,7 +1,3 @@
-// Standalone local HTML only: no Kit layout, stylesheets, DB, login or service.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e kit-catastrophic-fallback.spec.ts --workers=1
-// The normal browser-smoke *.spec.ts glob also runs these tests, without skips.
-// Set FALLBACK_SCREENSHOT_DIR to capture desktop/mobile/forced-colors evidence.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";

@@ -6,13 +6,6 @@ import { createMemorySessionStore, type Sql } from "../src/sessions";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
-// Acceptance: Discord guild/user ids are charset-bound to the provider
-// snowflake charset (ASCII digits) before any credentialed call, and member
-// path segments cannot be reshaped by `/`, `?`, `#` or percent-encoded kin.
-// Positive controls use realistic 18-digit snowflakes; the length of an
-// all-digit id is deliberately unpinned (charset is the contract here), so a
-// builder may accept any digit run or a bounded snowflake length.
-// Inert fixtures only: no real OAuth grants or Discord credentials.
 const GUILD = "2".repeat(18);
 const USER = "3".repeat(18);
 const ACCESS = "fixture-access";
