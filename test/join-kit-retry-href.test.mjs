@@ -1,7 +1,3 @@
-// Execute the real Kit load: reverting its source arms must lose attribution
-// here, not stay green behind source-text checks or a copied href builder.
-// Like kit-admin-dashboard-load.test.mjs, bundle in memory so root Vitest
-// needs neither Kit's generated route types nor the Workers runtime.
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";

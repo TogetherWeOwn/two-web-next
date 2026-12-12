@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// Offline machine-contract check (docs/machine-interface.md): the guide, the
-// /llms.txt discovery links and the MCP tools/list output schemas must all
-// match the canonical public-data contract. Network-free and database-free:
-// tools/list runs over an in-memory transport against a null database, so a
-// stale guide or a drifting schema fails here the same way in CI and on a
-// laptop. Run via `npm run check:machine-contract`; exit 0 on pass, 1 with
-// the failing assertions on stdout otherwise.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -442,13 +435,6 @@ const rpc = async () => {
         sameKeys(joinSchema.required, schemas.JoinHandoff.required),
       );
     }
-    // Deep type pinning: every advertised property — including the nested
-    // collection rows, paging meta and community ranks — matches the
-    // OpenAPI property type, nullability and enum. Required-key checks
-    // alone let a drifted type through while the SDK rejects real
-    // payloads, so each property fails by name here.
-    // Use the same exported zod schemas registered with the SDK, not a
-    // partial JSON Schema interpreter that silently ignores constraints.
     const expectValid = (label, value, schema) => {
       const result = schema.safeParse(value);
       const problems = result.success

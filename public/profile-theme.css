@@ -1,4 +1,3 @@
-/* Player profiles extend the base theme, without adding weight to the homepage. */
 .profile-theme main { max-width: 76rem; padding: 2rem 2rem 4rem; }
 .profile-theme section { border-color: var(--line); }
 .profile-theme h1, .profile-theme h2, .profile-theme h3 {

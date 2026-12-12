@@ -1,9 +1,3 @@
-// Featured content leaves of the admin store (W11). Pure move out of
-// `./store`: FeaturedContent CRUD + delete (safe: nothing downstream refers
-// to it) with the spatie LogsActivity dirty-only audit. `./store`
-// re-exports every name below, so all existing importers keep working
-// untouched.
-
 import { and, asc, desc, eq, getTableColumns, ilike, sql, type SQL } from "drizzle-orm";
 import { FEATURED_PAGE_SIZE, parseFeaturedListQuery } from "./table-list";
 import { escapeLikeTerm } from "../islands/contracts";
@@ -51,9 +45,6 @@ function featuredAuditValues({ startsAtText, endsAtText, ...row }: FeaturedEditR
   return { ...row, startsAt: startsAtText, endsAt: endsAtText };
 }
 
-// Every editable field nulled out: diffed against the locked-row snapshot,
-// the delete audit reconstructs the slot. dirty() omits null-to-null fields,
-// so the receipt keeps the same sparse shape as create/update audits.
 const NULL_FEATURED_SNAPSHOT = {
   title: null,
   body: null,
@@ -98,7 +89,6 @@ export async function createFeatured(
     });
     return row;
   });
-  // Committed: the new slot is visible to guests on the next homepage fetch.
   await retireHomeGuestCache();
   return row;
 }
@@ -154,7 +144,6 @@ export async function updateFeatured(
     }
     return row;
   });
-  // Committed: the edit is visible to guests on the next homepage fetch.
   await retireHomeGuestCache();
   return row;
 }
@@ -189,15 +178,9 @@ export async function unpublishFeatured(db: Db, actor: Actor, id: number): Promi
     });
     return true;
   });
-  // Only a committed change retires the cache; repeated withdrawals are no-ops.
   if (changed) await retireHomeGuestCache();
 }
 
-/**
- * Deleting featured content is safe — nothing downstream refers to it — one row at a time, audited.
- * The delete audit snapshots the full locked row (update-audit value shape, after null per field),
- * so a mistaken delete stays reconstructable from the activity log alone. Receipt only: no restore.
- */
 export async function deleteFeatured(db: Db, actor: Actor, id: number): Promise<void> {
   await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
@@ -220,15 +203,9 @@ export async function deleteFeatured(db: Db, actor: Actor, id: number): Promise<
       ),
     });
   });
-  // Committed: the homepage drops the slot on the next fetch.
   await retireHomeGuestCache();
 }
 
-/**
- * Featured inventory: one transaction behind the shared transaction-local
- * lock/statement bound, so a stalled table cancels server-side and the
- * caller refuses only after the transaction settles.
- */
 export async function listFeatured(
   db: Db,
   opts: { published?: boolean; q?: string; sort?: string; order?: string; page?: string | number },
@@ -247,7 +224,6 @@ export async function listFeatured(
     const column =
       query.sort === "updated_at" ? featuredContents.updatedAt : featuredContents.position;
     const order = query.order === "desc" ? desc(column) : asc(column);
-    // Fetch one extra row so pagination needs no separate count query.
     return nonSensitiveRead("featured", () =>
       tx
         .select()

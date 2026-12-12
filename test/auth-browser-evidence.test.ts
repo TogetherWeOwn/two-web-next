@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { checkAuthBrowserEvidence } from "../ci/require-auth-browser-evidence.mjs";
 
 const OAUTH_SCREENSHOTS = [
@@ -26,7 +25,6 @@ const OAUTH_SUITE = "test:auth-signin-browser";
 
 async function loadAuthEvidenceSchema(): Promise<any> {
   try {
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     return await import("../ci/auth-evidence-schema.mjs");
   } catch (error) {
     throw new Error(
@@ -277,7 +275,6 @@ describe("auth-browser receipt schema (reject incomplete receipts)", () => {
       expect(typeof id).toBe("string");
       expect(id.length).toBeGreaterThan(0);
     }
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     const again = await import("../ci/auth-evidence-schema.mjs");
     expect(again.AUTH_BROWSER_CHECK_IDS).toEqual(schema.AUTH_BROWSER_CHECK_IDS);
     expect(again.SESSION_RECOVERY_CHECK_IDS).toEqual(schema.SESSION_RECOVERY_CHECK_IDS);

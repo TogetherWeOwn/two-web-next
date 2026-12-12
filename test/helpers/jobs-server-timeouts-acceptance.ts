@@ -1,12 +1,3 @@
-// Acceptance-owned: consume unchanged; corrections return to the test author.
-// Run with an approved disposable DATABASE_URL:
-//   npm test -- test/jobs-postgres.test.ts
-// Registered from inside test/jobs-postgres.test.ts's DATABASE_URL-gated describe:
-// the floor guard counts any added conditional skip in a new test file, so the
-// suite reuses that existing gate instead of adding its own.
-// Removing a statement's DB budget must fail its trigger case. A JS-only race,
-// swallowed cancellation, disconnected backend, leaked SET or partial failed()
-// commit must fail the error, PID, settings or persisted-row observations.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";

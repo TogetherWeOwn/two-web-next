@@ -114,8 +114,6 @@ function assertFixtureContent(path, response, html, before, after) {
       );
     }
     for (const [index, [, instant]] of times.entries()) {
-      // Both detail and calendar expose the two-hour end. Normalize only that
-      // endpoint; retain the request-time/epoch guard for every rendered instant.
       const startsAt = Date.parse(instant) - (range && index === 1 ? 7200_000 : 0);
       assert.ok(
         startsAt >= before + 7 * 86400_000 && startsAt <= after + 7 * 86400_000,
@@ -220,7 +218,6 @@ module.exports = { assertFixtureContent, probeFixture, startFixture, readyPatter
 
 if (require.main === module) {
   const { child, admission, stop } = startFixture(require("./lighthouserc.cjs").ci.collect.url);
-  // Wrangler's fixed port must not survive LHCI shutdown or an admission failure.
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   process.once("exit", stop);

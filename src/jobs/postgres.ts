@@ -33,7 +33,7 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
     let ran = false;
     await sql.begin(async (tx) => {
       const [row] = await tx`select pg_try_advisory_xact_lock(hashtextextended(${name}, 0)) as got`;
-      if (!row?.got) return; // another invocation holds it: skip, cheap when idle
+      if (!row?.got) return;
       ran = true;
       await fn(tx as unknown as TxClient);
     });
@@ -41,24 +41,6 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
   };
 }
 
-/**
- * Postgres prune stores (W13 model:prune). Every age delete is age-only, the
- * Laravel MassPrunable shape: strictly older than the cutoff goes
- * (`occurred_at`/`created_at < cutoff`), cutoff-exact rows survive. The
- * scheduled session and unique-lock adapters each delete at most
- * PRUNE_DELETE_BATCH_SIZE expired rows per statement, and only rows expired
- * by BOTH clocks (`expires_at <= now` AND `expires_at <= clock_timestamp()`,
- * mirroring the audit guard: expiry-exact rows go, live rows stay,
- * caller-ahead skew rows are skipped); the scheduled pass drains each via
- * `drainPruneTable`. The general session store's `sweepExpired` keeps its
- * existing full-drain contract for non-scheduled callers.
- *
- * Column-scoped prune tables use DELETE without explicit row locks. Each
- * statement's 5-second lock and statement timeouts bound waits on held rows;
- * a failed table drain rolls back to its savepoint and retries in a later pass.
- * Other scheduled tables retain `FOR UPDATE SKIP LOCKED`, so held rows defer
- * while unlocked rows still delete. Bounds, cutoffs, guards and counts stay intact.
- */
 export function pgPruneStores(
   sql: TxClient | Sql,
   {
@@ -114,7 +96,6 @@ export function pgPruneStores(
   };
   const runBatch = async (work: (client: TxClient | Sql) => Promise<number>): Promise<number> => {
     const count = await withBoundary(work);
-    // Pool batches can survive both a later batch failure and a flight rollback.
     if (count > 0 && typeof candidate.savepoint !== "function") reportCommittedWork?.();
     return count;
   };
@@ -193,21 +174,6 @@ export function pgPruneStores(
         ) returning 1`
       ).length,
   );
-  // Scheduled session adapter: per-statement bounded expiry sweep. Deletes
-  // only rows expired by BOTH clocks — `expires_at <= now` (the read-visibility
-  // predicate: expiry-exact rows go, live rows stay) AND expired by the
-  // database's own clock at statement time (`expires_at <= clock_timestamp()`),
-  // mirroring the audit-table guard above. A caller clock running ahead skips
-  // the skew-window rows instead of over-deleting them, and never raises; a
-  // caller clock running behind stays caller-bounded (AND, not DB-clock-only).
-  // Absolutely-aged rows go under the same both-clocks shape: past the lineage
-  // cap by the caller clock (`created_at <= now - cap`) AND by the database
-  // clock, so skew never over-deletes a live lineage. Deletes at most one
-  // batch per statement; the cron pass drains via `drainPruneTable` and
-  // reports exact totals plus the cap. The predecessor grace table drains in
-  // the same budget: expired grace rows (either its fixed 10s deadline or the
-  // predecessor's own expiry, by both clocks) go with the leftover batch
-  // slots, so one call never exceeds the batch cap.
   const sessions = expiryTable(async (client, now) => {
     const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
     const live = await client`delete from web_sessions where token_hash in (
@@ -229,20 +195,6 @@ export function pgPruneStores(
       ) returning 1`;
     return live.length + grace.length;
   });
-  // Expired unique-lock sweep: per-statement bounded expiry delete. Uses the
-  // scheduled session-sweep expiry predicate: only rows expired by BOTH
-  // clocks (`expires_at <= now` AND `expires_at <= clock_timestamp()`).
-  // Expiry-exact rows go, live leases stay, and a caller clock running ahead
-  // skips the skew-window rows instead of deleting leases acquire (which
-  // answers the database clock: `expires_at < clock_timestamp()`) still
-  // honors. Deletes at most one batch per statement; the cron pass drains via
-  // `drainPruneTable`.
-  //
-  // The outer DELETE rechecks both expiry predicates (not just candidate
-  // keys): under READ COMMITTED a concurrent acquire that renews a swept
-  // candidate between the subquery snapshot and the delete would otherwise
-  // still match on key alone and delete the live lease. The recheck makes the
-  // renewed row fail the predicate after the row-lock wait instead.
   const jobUniqueLocks = expiryTable(
     async (client, now) =>
       (
@@ -265,8 +217,6 @@ export function pgPruneStores(
     sessions,
     jobUniqueLocks,
     ...(accountRetention && {
-      // The roster refresh records sign-in. Lock the roster and list rows
-      // together so a concurrent refresh or save can defer an expired candidate.
       memberGameLists: ageTable(async (client, cutoff) => {
         const [result] = await client`with cutoff as (
           select least(${cutoff}::timestamptz,
@@ -438,7 +388,6 @@ export function pgUniqueLock(sql: TxClient | Sql): UniqueLock {
   };
 }
 
-/** Move one dispatch to the failed ledger inside the caller's transaction. */
 export async function stampQueueFailure(
   tx: TxClient,
   jobId: string,
@@ -452,7 +401,6 @@ export async function stampQueueFailure(
     insert into queue_failed_jobs (job_id, kind, key, reason)
     select ${jobId}::uuid, ${kind}, ${key}, ${reason.slice(0, 2000)}
     where not exists (select 1 from queue_failed_jobs where job_id = ${jobId}::uuid)`;
-  // Keep the first failure, but retire any live row. Insert errors abort before delete.
   await tx`delete from queue_jobs where job_id = ${jobId}::uuid`;
 }
 
@@ -469,19 +417,6 @@ export async function deleteQueueJob(client: TxClient, jobId: string): Promise<v
 export function pgQueueLedger(sql: Sql): QueueLedger {
   return {
     async enqueued({ jobId, kind, key, availableAt }) {
-      // One row per accepted transport message. `job_id` is the primary key
-      // (minted per dispatch), so each live message keeps its own transitions
-      // even when a retry delay (up to 3600s) outlives the 300s uniqueness
-      // window and a second dispatch of the same event key lands while the
-      // first message is still delayed or reserved. (An earlier key-upsert
-      // collapsed that case to one row and lost the first message.)
-      //
-      // No sweep: an age test cannot tell a transport-paused backlog from an
-      // orphan — a compensating-delete row and a still-queued message look
-      // identical in this table (no pickup receipt exists on the ledger side).
-      // Deleting by age undercounts live depth (TOG-9895 review: 21 accepted
-      // reported 20/healthy). Stale rows, if any, stay visible as backlog
-      // until the consumer settles them; /up reports, never deletes.
       await withLedgerTimeout(sql, async (client) => {
         await client`
           insert into queue_jobs (job_id, kind, key, available_at)
@@ -505,10 +440,6 @@ export function pgQueueLedger(sql: Sql): QueueLedger {
     },
     async failed(jobId, kind, key, reason) {
       await sql.begin("isolation level read committed", async (tx) => {
-        // Same server-side bound as the sibling ledger statements, set before
-        // the advisory lock so a lock-blocked or wedged settlement is
-        // cancelled by Postgres (rolling the whole move back) instead of
-        // outliving the consumer's client-side race on this connection.
         await tx`select set_config('lock_timeout', ${`${LEDGER_DB_LOCK_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${LEDGER_DB_TIMEOUT_MS}ms`}, true)`;
         await stampQueueFailure(tx as unknown as TxClient, jobId, kind, key, reason);
       });
@@ -516,7 +447,6 @@ export function pgQueueLedger(sql: Sql): QueueLedger {
   };
 }
 
-/** Ledger counts plus creation age (parity) and current eligibility age (operational). */
 export type QueueDepth = {
   pending: number;
   delayed: number;
@@ -527,12 +457,6 @@ export type QueueDepth = {
   oldestReadyWaitAgeSeconds: number | null;
 };
 
-/**
- * Ports QueueHealth::measure() onto the ledger: one round-trip, the same bucket
- * semantics (pending = available now and unclaimed; delayed = not yet available,
- * counted even when claimed, same as legacy). Throws on driver/table error — the
- * caller maps that to `queue.status: unknown`, never a 500.
- */
 export async function pgQueueDepth(sql: Sql | postgres.TransactionSql): Promise<QueueDepth> {
   // Health setup precedes this statement inside a transaction. now() would
   // freeze availability at BEGIN; use one measurement-time clock instead.

@@ -10,8 +10,6 @@ const canonicalId = (value) =>
 const ownRepository = (repo) =>
   repo?.full_name === REPOSITORY && repo.fork === false && positiveId(repo.id);
 
-// The caller pins these expectations independently of the archive and attestation.
-// sourceSha is the archive writer's GitHub head_sha, not the promotion candidate.
 export async function fetchPureHonoRecoveryRun(expected, token, fetchImpl) {
   const { runId, runAttempt, sourceSha, workflow, event } = expected ?? {};
   if (

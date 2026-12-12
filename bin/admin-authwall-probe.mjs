@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Staging-only operator probe: admin POST auth-wall parity across the three
-// legs — guest bounces to session recovery, member 403s on the moderator bit,
-// moderator reads the dashboard. Mirrors bin/alert-probe.mjs conventions:
-// staging-only target, QA_AUTH_TOKEN from env only (never argv), redacted
-// JSON result (statuses and fixed redirect classes — never raw locations,
-// tokens, cookies or bodies), nonzero exit claims nothing.
-//
-// Throttle budget: 2 qa-login hits (10/min shared) + 18 admin-write hits
-// (30/min) per run. POST bodies are empty: every expectation is decided by
-// the same-origin middleware or the admin guard, before any handler touches
-// the database, so the probe writes nothing.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGING_ORIGIN } from "../ci/operator-constants.mjs";
@@ -58,11 +47,9 @@ export function sessionCookieValue(res) {
 }
 
 function discard(res) {
-  // Disposal is best-effort: never wait for it or expose its exception text.
   try {
     void Promise.resolve(res.body?.cancel()).catch(() => undefined);
   } catch {
-    // A synchronous cancellation failure must not decide the auth-wall verdict.
     return;
   }
 }
@@ -85,6 +72,12 @@ function checkLocation(label, actual, expected) {
   return { ...result, actual: result.pass ? expected : locationShape(actual) };
 }
 
+/**
+ * @param {{ baseUrl?: string, token: string,
+ *   fetch?: (url: string, init: { method?: "POST", headers?: Record<string, string>, redirect: "manual", signal: AbortSignal, body?: string }) =>
+ *     Promise<{ status: number, headers: Pick<Headers, "get" | "getSetCookie">, body?: { cancel(): Promise<unknown> } | null }>
+ * }} options
+ */
 export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fetch }) {
   if (baseUrl !== STAGING_URL) throw new Error("Refusing non-staging auth-wall probe target");
   if (!token) throw new Error("QA_AUTH_TOKEN is required; do not pass it as a CLI argument");
@@ -111,7 +104,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
       pass: recovery,
     });
   }
-  // Guest control A: forged cross-origin write keeps the 403, never a bounce.
   {
     const res = await send(`${baseUrl}${ADMIN_POST_PATHS[0]}`, {
       method: "POST",
@@ -126,7 +118,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     discard(res);
     checks.push(check("guest POST without trusted origin status", res.status, 403));
   }
-  // Guest control B: the dashboard has no login page; guests fall into OAuth.
   {
     const res = await send(`${baseUrl}/admin`, {
       redirect: "manual",
@@ -139,8 +130,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
     );
   }
 
-  // Member leg: qa-member signs in, then every mutation POST 403s on the
-  // moderator bit — never a login loop, never a write.
   const login = async (identity) => {
     const res = await send(`${baseUrl}/auth/qa/${identity}`, {
       method: "POST",
@@ -185,9 +174,6 @@ export async function runProbe({ baseUrl = STAGING_URL, token, fetch: send = fet
 
 async function main() {
   if (process.argv.slice(2).includes("--help")) {
-    // Discovery only: usage to stdout, exit 0, zero side effects — no token
-    // read, no login, no probe. Checked before the argv refusal so --help is
-    // never parsed as a positional.
     console.log(USAGE);
     return;
   }

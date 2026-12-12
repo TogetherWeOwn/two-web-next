@@ -1,21 +1,3 @@
-// Acceptance: the daily model:prune pass sweeps expired job_unique_locks rows.
-//
-// Today acquire only wins over an expired row for the SAME key and release
-// compare-deletes by token, so a key that is never dispatched again leaves its
-// expired lock row behind forever. The daily pass must delete expired lock
-// rows (and only those), through the same drain/bound discipline as every
-// other pruned table, without changing acquire/release semantics.
-//
-// Contract pinned here (mirrors the web_sessions expiry sweeper):
-// - PruneStores gains `jobUniqueLocks: { sweepExpired(now): Promise<number> }`.
-// - pruneModelTables drains it at `now` (not a retention cutoff) via the
-//   per-statement batch bound and per-table batch cap, warning when capped.
-// - PruneCounts gains `jobUniqueLocks` with the exact number of rows removed.
-// - pgPruneStores implements it as one batch-bounded statement per call:
-//   expired rows go, live leases and unrelated keys survive.
-//
-// Memory fakes always run; live round-trips use a guarded disposable schema
-// on agent-testdb or the explicitly allowed GitHub CI Postgres service.
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PRUNE_DELETE_BATCH_SIZE, PRUNE_DELETE_MAX_BATCHES } from "../src/jobs/constants";

@@ -1,26 +1,10 @@
 #!/usr/bin/env node
-// floor-guard.mjs — diff-scoped enforcement of the CONSTRAINTS.md floor.
-//
-// The literal CONSTRAINTS.md name in this header keeps ci/change-scope.sh
-// treating floor edits as gate inputs, not prose: a CONSTRAINTS.md-only
-// change still runs the full suite.
-//
-// Detects the five bar-lowering moves: a weakened threshold in
-// CONSTRAINTS.md, a test made easier (skip added, test file deleted,
-// assertion stripped from a surviving test), a silenced checker (a new
-// suppression comment), unfinished work (a stub), a new Exceptions row.
-// Tightening the bar is silent; loosening it fails.
-//
-// Usage: node ci/floor-guard.mjs [--base <ref>]   (default base: origin/main)
-// Exit codes: 0 clean, 1 at least one floor violation, 2 guard could not run.
-// A 2 must never read as a 0.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
 
-// Silenced checker — extend for the ecosystem; biome-ignore is this repo's form.
 const SUPPRESSIONS =
   /@ts-ignore|@ts-nocheck|eslint-disable|biome-ignore|# *noqa|# *type: *ignore|istanbul ignore|nosemgrep|gitleaks:allow|Stryker disable/;
 const CODE_PATH = /\.(?:[cm]?[jt]sx?|py|sh|go|rs)$/i;
@@ -221,11 +205,6 @@ const stripPrefix = (p) => p.replace(/^[ab]\//, "");
 // rename) is a deletion from the suite, even though the name still looks
 // like a test.
 const VITEST_RE = /^test\/.*\.test\.(ts|mjs)$/;
-// Tier-0 suites run from tier0/ through their own vitest config
-// (tier0/vitest.config.ts, `npm run test:tier0`), report-only. A move out of
-// tier0/ unwires them, and a move across the test/tier0 boundary promotes
-// report-only to blocking (or demotes blocking to report-only), so every
-// such move trips the same floor as a move out of test/.
 const TIER0_RE = /^tier0\/.*\.test\.ts$/;
 const E2E_SPEC_RE = /^e2e\/.*\.spec\.ts$/;
 const E2E_SAFETY_RE = /^e2e\/.*\.test\.mjs$/;
@@ -288,10 +267,6 @@ export function parseDiff(diff) {
     } else if (line.startsWith("+") && !line.startsWith("+++")) {
       added.push({ file, text: line.slice(1), line: newLine++ });
     } else if (line.startsWith("-") && !line.startsWith("---")) {
-      // In a renamed file the hunk keeps the destination as its pairing key
-      // and carries the old path separately; in a pure deletion (file reset
-      // to "") there is no origin, so a deleted test reports test-deleted
-      // only, not assertion-removed on top.
       removed.push({
         file,
         from: renameFrom && file ? renameFrom : undefined,
@@ -449,11 +424,6 @@ export function checkThresholds(removed, added, waivers = new Map()) {
     const b = nums(before);
     return nums(after).some((n, i) => b[i] !== undefined && n < b[i]);
   };
-  // Removed rows read the origin: a rename carries the destination as `file`
-  // (the old path is only in `from`), so filtering on `file` would miss a
-  // CONSTRAINTS.md moved to another name. Added rows stay on `file`, so a
-  // move leaves the rows unpaired and they flag as threshold-removed unless
-  // waived; findings name the origin so the waiver target is clear.
   const originOf = (l) => l.from ?? l.file;
   const removedRows = removed.filter(
     (l) => CONSTRAINTS_FILE.test(originOf(l)) && isEnforcedRow(l.text),
@@ -580,11 +550,6 @@ function main() {
   const repoRoot =
     git(["rev-parse", "--show-toplevel"])?.trim() ||
     resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  // The ignore list is pinned to the merge base: entries the branch adds take
-  // effect only behind a reasoned new-exemption waiver (flagged by
-  // scanIgnoreAdditions otherwise), so an author cannot silently waive the
-  // HARD gate with an ignore edit. A missing file at the base is not an
-  // error; it means nothing is grandfathered.
   const baseIgnore = (git(["show", `${mergeBase}:.constraintsignore`]) ?? "")
     .split("\n")
     .map((l) => l.trim())

@@ -1,4 +1,3 @@
-// Shared calendar and RSS handlers plus their existing Hono registrations.
 import { dbFor } from "../admin/db";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Session } from "../env";
@@ -56,9 +55,6 @@ export const feedHandlers = {
     const db = await dbFor(c);
     if (!db)
       return unavailableFeed(c, "Events temporarily unavailable", OUTAGE_RETRY_AFTER_SECONDS);
-    // Same status scope as the ICS collection: cancelled rows ship marked
-    // (`Cancelled: ` title prefix plus the one-line description note), so RSS
-    // subscribers never keep a stale "it's on" entry.
     const rows = await listFeed(db, ["published", "cancelled"]);
     const skippedUpdatedAt = rows.filter((r) => !isWireInstant(r.updatedAt)).length;
     if (skippedUpdatedAt > 0) {
@@ -76,8 +72,6 @@ export const feedHandlers = {
   async calendar(c: EventReadWire): Promise<Response> {
     const limited = await c.admit();
     if (limited) return limited;
-    // Scope validation precedes any read and any conditional success: a
-    // malformed scope refuses instead of 304ing, with no reflected input.
     const scope = parseFeedGameScope(c.req.query("game"));
     if (scope === undefined) {
       return c.text("Invalid game filter.", 400, { "cache-control": "no-store" });
@@ -93,8 +87,6 @@ export const feedHandlers = {
     });
   },
 
-  // Same view policy as /e/:key: drafts are moderator-only; cancelled/past download fine.
-  // Missing keys use the branded 404 (suggestions + noindex), never bare plaintext.
   async eventCalendar(
     c: EventReadWire,
     readKey: () => string,
@@ -103,10 +95,6 @@ export const feedHandlers = {
     const limited = await c.admit();
     if (limited) return limited;
     const key = readKey();
-    // One canonical key form per event, mirroring /e/:key: a valid key in
-    // another letter case 301s to the canonical URL before any read.
-    // Seed/demo keys and unparsable keys keep their current path (forged
-    // keys still refuse, unknown keys still 404).
     const canonical = canonicalEventKey(key);
     if (canonical && canonical !== key) {
       const search = new URL(c.req.url).search;
@@ -129,12 +117,6 @@ export const feedHandlers = {
       try {
         session = await readSession();
       } catch (err) {
-        // Rotation errors arrive already normalized (classified outage or
-        // plain Error) and answer 503, never a silent guest; rotate resolving
-        // false (row ineligible) already returned null and stays the 403
-        // guest refusal below. Named non-outage exceptions are genuine
-        // programming errors, not outages, so they rethrow to 500 like home.
-        // Class-only log: driver messages can carry DSN fragments.
         if (err instanceof Error && err.name !== "Error" && !isDatabaseUnavailable(err)) throw err;
         console.error("draft ICS could not resolve the session; refusing.", {
           exception: err instanceof Error ? err.constructor.name : "unknown",
@@ -143,9 +125,6 @@ export const feedHandlers = {
       }
       if (!session?.moderator) return c.text("Forbidden", 403);
     }
-    // A single-event download has no other rows to protect: a
-    // sequence- or timestamp-poison row answers the honest 503 with no-store
-    // (no ETag, no attachment) instead of an event-less 200 calendar.
     return calendarFeedResponse(c, () => eventIcs(e, c.env.APP_URL), {
       "content-type": "text/calendar; charset=utf-8",
       "content-disposition": `attachment; filename="${e.eventKey}.ics"`,

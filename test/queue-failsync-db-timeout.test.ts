@@ -1,8 +1,3 @@
-// Builder-owned proof for the Paperclip Review finding on PR #1178: racing
-// `failSync` in the consumer only stops the wait, so the UPDATE must also be
-// cancelled by Postgres or it keeps the handler pool's single connection and
-// the next message's `prepareSync` still stalls. This pins the server-side
-// bound (transaction-scoped lock_timeout/statement_timeout before the UPDATE).
 import { describe, expect, it } from "vitest";
 import { FAIL_SYNC_DB_TIMEOUT_MS, pgEventStore } from "../src/jobs/events";
 import type { TxClient } from "../src/jobs/types";

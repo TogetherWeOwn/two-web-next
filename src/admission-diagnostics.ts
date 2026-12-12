@@ -1,8 +1,6 @@
 import type { Context } from "hono";
 import { safeRequestId } from "./request-log";
 
-// Fixed categories only: even an error name/constructor can carry member data
-// or a throwing getter. Diagnostics must not turn an accepted fallback into 500.
 export function admissionExceptionClass(err: unknown): string {
   try {
     if (err instanceof TypeError) return "TypeError";

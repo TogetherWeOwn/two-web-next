@@ -42,16 +42,6 @@ type AggregateRow = { user_id: string; username: string; count: number | string 
 type RankRow = { user_id: string; rank: number | string };
 type WindowRow = AggregateRow & { rank: number | string };
 
-/**
- * The relative window, answered from the database in two bounded statements
- * (a viewer rank lookup, then the window around it): at most
- * 2 * RELATIVE_NEIGHBORS + 2 rows cross the driver no matter how many members
- * rank. Each statement runs under its own keyed-read permit (exactly one
- * statement per permit), and both match the raw-member-owner guard in
- * src/db/read-classification.ts. Rows carry their board rank from SQL: a
- * fetched window cannot self-number, and an unranked viewer (no rank row)
- * gets no rows. Counting, filters and tie order match the overall read.
- */
 async function loadRelativeWindow(
   db: Db,
   dateFilter: ReturnType<typeof sql>,

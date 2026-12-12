@@ -1,36 +1,4 @@
 // route-inventory: GET /events/past
-// Acceptance: event clocks label UTC fallbacks honestly (schedule + archive).
-//
-// Locked contract (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// A stored zone Intl rejects (or a blank one) already computes its wall
-// clock as UTC on the card helpers. The dishonesty is the label beside that
-// clock: upcoming cards, archive cards (Hono + Kit) and the event-list
-// Markdown print the rejected stored string as if the clock were computed
-// in it. The fix is one shared effective-zone authority:
-// - Invalid/blank zones label UTC, never the rejected zone name. The wall
-//   clock shown is the UTC reading of the same instant: on CalCard the
-//   existing card label computed in UTC; on archive/Markdown either the
-//   existing ISO-instant fallback text or the equivalent full UTC format —
-//   both name the UTC reading, and Hono/Kit must agree with each other.
-// - calendarZone ignores invalid/absent zones BEFORE modal selection: an
-//   invalid majority must not beat a valid minority, and UTC is the answer
-//   only when no valid choice remains. Deterministic first-seen tie order
-//   among valid zones is preserved.
-// - Valid zones and valid aliases (e.g. US/Eastern) keep their exact stored
-//   label and wall clock, byte-for-byte. Stored zones are never rewritten,
-//   UTC `datetime` instants never move, and detail-Markdown behavior (which
-//   already labels UTC) stays as it is.
-//
-// Coverage: the real CalCard renderer, the real archive route/read/render
-// path on both twins (Hono page + compiled Svelte EventCard), the real
-// Markdown list builder, and the shared calendarZone helper. Fixtures are
-// synthetic in-memory rows only — no database, no network.
-//
-// RED proof: every RED test fails on base HEAD for the missing behavior
-// (bogus/blank label printed, or invalid modal winner collapsing to UTC);
-// CONTROL tests pass before and after, proving the fixtures are live.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mdEvent, mdEvents, type MdEvent } from "../src/ai-friendly/md";
 import { calendarZone } from "../src/events/date-format";

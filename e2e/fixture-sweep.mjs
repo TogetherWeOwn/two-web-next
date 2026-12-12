@@ -1,14 +1,3 @@
-// Backstop sweep for staging E2E event fixtures.
-//
-// A journey cancels its own fixture in `finally`, but that cleanup runs after
-// the test body and loses to anything that tears the browser contexts down
-// first: a 30 s test timeout made the cancel throw `Failed to find browser
-// context`, and the published fixture stayed live on staging. The global
-// teardown signs the moderator in fresh and cancels every fixture still live,
-// so no failure path (timeout, crash, a flaked cancel) leaves one behind.
-// Pure helpers only: no browser, safe to unit-test with node:test.
-
-/** Every events fixture a staging spec creates starts with this title prefix. */
 export const FIXTURE_TITLE_PREFIX = "Staging E2E ";
 
 export const SWEEP_STATUSES = Object.freeze(["published", "draft"]);

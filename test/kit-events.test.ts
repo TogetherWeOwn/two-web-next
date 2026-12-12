@@ -464,8 +464,6 @@ describe("Kit events list query-state contract", () => {
         throw new Error("down");
       },
     });
-    // Hono consumes the flash only after loadCalendarPageModel succeeds, so a
-    // branded 503 must not eat the banner the member never saw.
     await expect(loadEventsPage(failingModel.args)).rejects.toMatchObject({ status: 503 });
     expect(failingModel.deleteJoinCookie).not.toHaveBeenCalled();
   });
@@ -571,9 +569,6 @@ describe("Kit events list endpoint binding", () => {
   it("pins the island, cookie, wiring and 503 contract of +server.ts", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
     const source = readFileSync(join(root, "web/src/routes/events/+server.ts"), "utf8");
-    // Replacing the catch body with a rethrow stays green without these:
-    // only error(503) proves what Kit sends, since SvelteKit's get_status
-    // ignores the helper's status:503 Error property and renders a 500.
     expect(source).toContain('error(503, "Events temporarily unavailable")');
     expect(source).toMatch(/catch\s*\{[\s\S]*?error\(503,\s*"Events temporarily unavailable"\)/);
     expect(source).toContain('request.headers.get("x-two-island") === "events-calendar"');

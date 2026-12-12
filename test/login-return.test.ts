@@ -1,10 +1,3 @@
-// TOG-10356: the ordinary-login return journey and the join-result
-// confirmation. Ports two-web ReturnToPageTest (login_next / url.intended /
-// join_next precedence, hostile values never leaving the app) and
-// AlreadyMemberReinviteTest (join_result flash → data-testid="join-result"
-// banner + reinvite link) onto the signed-cookie journey in
-// src/return-journey.ts. No production or staging login is touched; every
-// Discord call is mocked.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
@@ -68,7 +61,6 @@ function isolated(extra: Record<string, unknown> = {}) {
   return { store, env };
 }
 
-/** Discord stub identical to join.test.ts: exchange, identity, guild join, roles. */
 function mockDiscord({
   joinStatus = 201,
   memberRoles = [],
@@ -90,8 +82,6 @@ function mockDiscord({
   );
 }
 
-// Minimal cookie jar: later Set-Cookie wins, Max-Age=0 deletes — mirrors what a
-// real browser sends back, including rotated session values.
 type Jar = Record<string, string>;
 const jarFrom = (res: Response, into: Jar = {}): Jar => {
   for (const c of res.headers.getSetCookie()) {
@@ -202,9 +192,6 @@ describe("login_next (legacy ReturnToPageTest)", () => {
     mockDiscord();
     const { env } = isolated();
     const start = await startLogin(env, `?next=${next}`);
-    // Stale-clear emits a deletion cookie (Max-Age=0) for missing/hostile
-    // values, so absence of the name is the wrong pin: assert no live cookie
-    // survives in the browser jar instead.
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeUndefined();
     const cb = await finishLogin(env, start.state, start.jar);
     expect(cb.status).toBe(302);
@@ -465,13 +452,6 @@ describe("/join next forwarding (legacy ReturnToPageTest)", () => {
   });
 });
 
-// Rendered-state checks that need real rows behind the page. CI runs these
-// against the postgres service; locally they run against agent-testdb. The
-// disposable W15 fixture owns a per-run schema: the guard refuses non-test
-// URLs before any driver exists, reset/dispose confine every write, and no
-// caller table is ever touched. Never production or staging.
-// Static containment pin: the guard this file wires below refuses non-test
-// URLs before any driver exists. Always runs, needs no database.
 describe("login-return test containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -493,8 +473,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
         return db;
       },
       JOIN_DEPS: { store: async () => fakeSql() },
-      // No live Discord scheduled-events read: the calendar merges local rows
-      // with transients, and the mocked fetch would read as a failed source.
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
     }) as unknown as Env;
 

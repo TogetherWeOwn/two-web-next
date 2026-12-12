@@ -8,7 +8,6 @@ import { gathering } from "./helpers/calendar-multiday-acceptance";
 let projectEventsCalendar: typeof import("../web/src/lib/server/events-calendar").projectEventsCalendar;
 
 beforeAll(async () => {
-  // Bundle the real Kit module without asking root Vitest to resolve Kit's $app/tsconfig.
   const { outputFiles } = await build({
     entryPoints: [
       fileURLToPath(new URL("../web/src/lib/server/events-calendar.ts", import.meta.url)),

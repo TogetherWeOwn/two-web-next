@@ -1,5 +1,3 @@
-// CONTROLs stay green on the execution base; preview must not broaden guest readers.
-// This proves emitted SQL and parameters with pg-proxy, not Postgres execution.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db";

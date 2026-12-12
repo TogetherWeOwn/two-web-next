@@ -275,9 +275,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
       },
     );
 
-    // OAuth-error mapping requires state admission first: a denial that was
-    // never admitted is a failed sign-in, not a cancelled consent. Reordering
-    // the error branch ahead of admission makes these report signin_denied.
     it("auth OAuth denial without a state cookie reports signin_failed, not signin_denied", async () => {
       const f = fixture(make(), sql);
       const fetch = mockDiscord();
@@ -525,9 +522,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
         { headers: { cookie: original.cookie } },
         disabled,
       );
-      // Main's blank-bot contract (TOG-12680): the OAuth exchange and user
-      // lookup still run, but no bot-credentialed call is emitted and the
-      // callback renders recovery without a member session.
       expect(await res.text()).toContain("We couldn&#39;t add you automatically");
       expect(sessionCookie(res)).toBeUndefined();
       expect(

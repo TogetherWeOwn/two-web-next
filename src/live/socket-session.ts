@@ -53,8 +53,6 @@ export async function readTimedSocketSession(
   const elapsed = elapsedNow() - started;
   const wallNow = now();
   const wallElapsed = wallNow - wallStarted;
-  // The store sampled between request and response. Debit the entire round
-  // trip; wall-clock rollback must not erase monotonic elapsed time.
   const debit = Math.ceil(Math.max(elapsed, wallElapsed));
   const validUntil = Math.floor(wallNow + (live.remainingMs - debit));
   if (elapsed < 0 || !Number.isFinite(wallElapsed) || !Number.isFinite(validUntil)) {
@@ -76,8 +74,6 @@ export async function resolveLiveSocketSession(
   let session: string | undefined;
   for (const raw of cookie.split(";")) {
     const pair = raw.replace(/^[ \t]+/, "");
-    // Recognize the name even in malformed segments; only SP/HTAB before
-    // the pair is permitted. Do not confuse a longer cookie name with ours.
     const name = /^[\w!#$%&'*+.^`|~-]+/.exec(pair.trimStart())?.[0];
     if (name !== SESSION_COOKIE) continue;
     if (

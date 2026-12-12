@@ -1,5 +1,3 @@
-// Renders the real GamesFilterForm.svelte (kit-rsvp-refusal-render harness) and
-// resubmits its controls through the loader's normaliser and parser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

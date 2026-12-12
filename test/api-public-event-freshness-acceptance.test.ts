@@ -8,20 +8,6 @@
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /api/agent-events
-// Acceptance (failing-first, Test Author owned): public API preserves event
-// freshness across cache hits and mutations (J2). At source pin c84bbef9,
-// src/public-data/cache.ts grants a 60s isolate TTL with no mutation fence,
-// src/public-data/routes.ts replays a full max-age=60 on cached 200/304 and
-// publishes reads without a generation check, and event mutations retire
-// HTML/home caches only — so a near-expiry hit extends downstream freshness
-// and pre-retirement reads refill after mutation. These tests pin the fix:
-// remaining-TTL hits, retire on committed moderator/agent mutations (never on
-// refusal/rollback), a generation fence for deferred readers, and preserved
-// bounds/ETags/session-free/community/join behavior plus machine-checkable
-// docs. Real app + agent-testdb/CI Postgres only for the DB slice; the docs
-// slice is offline. Fake clock plus explicit deferred-reader gates, no sleeps.
-// The builder implements on this branch and never edits this file; corrections
-// return to the Test Author.
 import { readFileSync, readdirSync } from "node:fs";
 import { URL } from "node:url";
 import { serializeSigned } from "hono/utils/cookie";
@@ -85,9 +71,6 @@ vi.mock("../src/events/reads", async (importOriginal) => {
   };
 });
 
-// The Discord write-back carrier stays out of this suite (covered by the
-// write-back suites): stub the transport edge and keep the store transactions
-// real. Without this the routes warn on the missing queue binding.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async () => true,
 }));
@@ -819,10 +802,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public API event freshness acceptanc
   });
 
   it("exposes no privileged data and offers no live invalidation tool", async () => {
-    // Control: the fix adds no privileged bytes (no Discord ids, no member
-    // data) and no privileged purge endpoint. Unknown invalidation paths
-    // stay 404 (an event-key-shaped path keeps its 422 malformed-key refusal,
-    // never a purge) and the spec keeps exactly its four public paths.
     await seed(116, { discordEventId: "mirror-fresh-116" });
     const raw = await (await get("/api/public/events")).text();
     expect(raw).not.toContain("mirror-fresh-116");

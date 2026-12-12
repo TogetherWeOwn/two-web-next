@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Deploy-time moderator role-audit (W16 pre-flip verification).
-//
-// Compares the Discord-moderator set against the app-moderator set and exits
-// non-zero on drift with a bounded report. Read-only: it reads ID lists from
-// files or flags, never touches the network or a database, never mutates
-// roles, and never reads or prints tokens or secrets.
-//
-//   node --import ./bin/ts-hook.mjs bin/role-audit.mjs --discord-file=<path> --app-file=<path> [--json]
-//   node --import ./bin/ts-hook.mjs bin/role-audit.mjs --discord-ids=<csv> --app-ids=<csv> [--json]
-//
-// Each side needs exactly one source (--*-file or --*-ids, not both, not
-// neither). Files hold either a JSON array of strings or newline/comma
-// separated IDs. Exit 0 = sets match (empty-safe), 1 = drift, 2 = usage or
-// malformed input. Output is bounded to ROLE_AUDIT_MAX_SHOWN IDs per side.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {

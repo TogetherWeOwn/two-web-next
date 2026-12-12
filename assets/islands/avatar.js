@@ -1,4 +1,3 @@
-// Shared profile/attendee avatar fallback. External listeners keep CSP unchanged.
 (function () {
   document.querySelectorAll("[data-avatar]").forEach(function (root) {
     var image = root.querySelector("img");

@@ -2,9 +2,6 @@ import { defineConfig, devices } from "@playwright/test";
 import { requireGithubRunner } from "./e2e/ci-only.mjs";
 import { EXPLORE_ORIGIN } from "./e2e/explore/crawl-utils.mjs";
 
-// Daily guest explorer of the STAGING Worker (docs/explore-staging.md). Runs
-// only in GitHub Actions (explore-staging.yml). The origin is fixed to staging:
-// there is no input and no production target. GET-only via the watch guard.
 requireGithubRunner();
 
 export default defineConfig({

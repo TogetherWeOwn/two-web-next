@@ -1,7 +1,3 @@
-// Standalone, unconditional real Chromium acceptance. No DB or external traffic.
-// Run: npx vitest run --config ci/calendar-game-recovery-browser.vitest.ts
-// Builder owns registration in browser CI and before/after visual/a11y evidence.
-// Test Author owns this file: implement the behavior, never edit these assertions.
 import { readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -423,8 +419,6 @@ for (const twin of GAME_TWINS)
         expect(await h.input.inputValue()).toBe("newest draft");
         expect(await h.game.inputValue()).toBe("");
         expect(await h.input.evaluate((node) => node === document.activeElement)).toBe(true);
-        // Unsent edits own controls, not a newly submitted history entry. A retry
-        // may commit its admitted snapshot, but never overwrite those drafts.
         const committed = new URL(h.page.url()).searchParams.get("game");
         expect(["Chess", "Go"]).toContain(committed);
         expect(await h.content.innerText()).toMatch(new RegExp(`${committed} fixture night`, "i"));

@@ -1,12 +1,3 @@
-// Implementation-owned pins for Kit error request correlation. The
-// failing-first acceptance suite (test/kit-error-request-correlation.test.ts,
-// owned by the acceptance card) pins the shell markup, the boundary
-// threading and the dispatch header contract; this file pins the links the
-// Builder added around it: the Kit same-origin refusal carries an id, the
-// member-read boundary alerts with the served id, the load helpers forward
-// the binding's id to their error.alert lines, the guard-built 429 pages
-// render the dispatch id as their support reference, and the Hono-fallback
-// return keeps Hono's own header untouched. Hermetic: local fixtures only.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { loadActivityLogPage } from "../src/admin/kit-activity-log";
@@ -124,8 +115,6 @@ describe("Kit dispatch correlation around the acceptance contract", () => {
           }),
       },
     );
-    // Hono answering through Kit: its middleware-set header stands, and the
-    // response carries neither the Kit marker nor the dispatch id.
     expect(res.headers.get("x-request-id")).toBe(honoId);
     expect(res.headers.get("x-two-renderer")).toBeNull();
   });
@@ -197,9 +186,6 @@ describe("Kit load helpers forward the binding request id to error.alert", () =>
 });
 
 describe("Kit guard 429s render the dispatch support reference", () => {
-  // Exhausted throttle-store double (same shape as
-  // test/kit-past-events.test.ts): the shared budget reports over-limit so
-  // the real guard chain refuses with the Hono 429 page.
   function throttledEnv(): Env {
     let sql: ((parts: TemplateStringsArray) => Promise<unknown[]>) & {
       begin: (run: (tx: never) => Promise<unknown>) => Promise<unknown>;

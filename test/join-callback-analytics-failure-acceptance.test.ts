@@ -8,21 +8,6 @@ import { recordAttempt } from "../src/join/service";
 import type { JoinRouteDeps } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance: a throwing analytics write must never 500 the join callback.
-//
-// `recordAttempt` writes one queryable `join_attempts` row per terminal join
-// path (the funnel's analytics). That row is never worth the member's join:
-// when the INSERT throws, every callback path must still answer exactly as
-// it does with a healthy store — denied/expired/degraded render their
-// recovery page, an outage keeps its 503 recovery status, and success still
-// signs the member in and redirects. The failure may be bounded-logged
-// (exception class only) or silently skipped, but neither the response nor
-// any log line may quote the thrown error's message or the live user token.
-//
-// Hermetic: an in-memory Sql double (throttle statements succeed, only the
-// `join_attempts` INSERT throws), a memory session store, and a stubbed
-// Discord fetch. No database, no network, no live Discord.
-
 const MOD_ROLE = "1546777856984481792";
 const INSERT_PROBE = "attempt-insert-probe-must-never-surface";
 const USER_TOKEN = "user-token-probe-must-never-surface";
@@ -237,7 +222,6 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     const { fake, env: e } = isolated(true);
     const calls = mockDiscord();
     const { state, cookie } = await startJoin(e);
-    // Valid consumed state, but Discord came back without a code.
     const res = await app.request(`/join/callback?state=${state}`, { headers: { cookie } }, e);
     expect(res.status).toBe(200);
     const html = await res.text();

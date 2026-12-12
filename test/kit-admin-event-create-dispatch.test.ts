@@ -1,12 +1,3 @@
-// Kit admin event-create dispatch: GET /admin/events/new through
-// dispatchHookRequest with the shipped create-form declaration proves the new
-// manifest entry routes (Kit when enabled, Hono while disabled) and the
-// privileged boundary releases exactly what it should.
-//
-// The manifest override mirrors the shipped /admin/events/new entry with
-// enabled:true: the shipped entry stays Hono-owned until the enablement
-// review, and the first test derives the override from it so the pins track
-// the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import type { RenderTransitionRefusal } from "../src/admin/error-pages";
@@ -68,7 +59,6 @@ const eventFor = (): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: "/admin/events/new" } };
 };
 
-/** What SvelteKit's resolve() returns: the empty create-form view. */
 const createResolve = () => async () =>
   new Response('<main id="main"><form action="/admin/events"></form></main>', {
     status: 200,

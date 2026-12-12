@@ -1,13 +1,3 @@
-// Builder-owned unit pins for the terminal-intent review findings.
-//
-// The acceptance suite (Test Author-owned) drives the consumer through
-// hermetic doubles that bypass the pgEventStore row builder, so these pins
-// cover what it cannot see without editing its doubles: the attemptFrom
-// terminal_reason mapping through fake-SQL prepareSync/pendingSync, the
-// intent-before-budget order at the request-budget boundary, the
-// failed-with-intent late-settlement redelivery, the rejecting intent-note
-// race with claim reopen, and the past-budget distinct alert. Hermetic stub
-// stores only; no database, queue or network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNC_EVENT, backoffFor } from "../src/jobs/constants";
 import { consume } from "../src/jobs/consumer";
@@ -66,7 +56,6 @@ function pendingAttempt(
       description: null,
     },
   };
-  // Only the builder spelling: the row mapping is the single path under test.
   if (over.terminalReason !== undefined) attempt.terminalReason = over.terminalReason;
   return attempt;
 }
@@ -116,8 +105,6 @@ describe("attemptFrom terminal_reason mapping", () => {
     },
   });
 
-  // Shape-dispatched fake postgres client: the cached prepareSync SELECT and
-  // the pendingSync SELECT answer the row; nothing else is queried here.
   const fakeSql = (row: ReturnType<typeof dbRow> | null) =>
     (async (strings: TemplateStringsArray) => {
       const q = strings.join(" ");
@@ -296,14 +283,11 @@ describe("failed intent note with claim reopen", () => {
 
     await consume({ messages: [m] }, s.deps);
 
-    // Settlement still ran; both store writes failed, so the released-only
-    // path holds the row without any terminal effect.
     expect(s.noteTerminalIntent).toHaveBeenCalledExactlyOnceWith(
       IDEMPOTENCY_KEY,
       expect.any(String),
     );
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
-    // The claim reopened to a due deadline so a healed redelivery re-derives.
     expect(s.pendingSync).toHaveBeenCalledExactlyOnceWith(EVENT_KEY);
     expect(s.deferSync).toHaveBeenCalledOnce();
     const reopenedAt = s.deferSync.mock.calls[0]?.[1] as Date;
@@ -337,16 +321,12 @@ describe("failed intent note with claim reopen", () => {
     await consume({ messages: [s.message(carrier(), 1)] }, s.deps);
     expect(s.ledger.failed).not.toHaveBeenCalled();
 
-    // The store heals: the reopened due claim re-runs the bot flow,
-    // re-derives the refusal, re-notes and settles.
     s.modes.note = "ok";
     s.modes.fail = "ok";
     s.setPrepared(pendingAttempt({ requestAttempts: 2 }));
     const m2 = s.message(carrier(), 2);
     await consume({ messages: [m2] }, s.deps);
 
-    // The bot ran on both deliveries (re-derivation), settlement committed
-    // once, and the terminal effects landed exactly once.
     expect(s.upsertEvent).toHaveBeenCalledTimes(2);
     expect(s.failSync).toHaveBeenCalledTimes(2);
     expect(s.ledger.failed).toHaveBeenCalledTimes(1);
@@ -363,7 +343,6 @@ describe("failed intent note with claim reopen", () => {
 
     await consume({ messages: [m] }, s.deps);
 
-    // The batch was never held hostage: the rejecting race gave up the wait.
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(s.pendingSync).toHaveBeenCalledExactlyOnceWith(EVENT_KEY);
     expect(s.deferSync).toHaveBeenCalledOnce();
@@ -437,7 +416,6 @@ describe("past-budget distinct alert", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain("terminal settlement unavailable");
     expect(alerts[0]).not.toContain(INTENT);
-    // Still no failed stamp and no ack before settlement commits.
     expect(s.ledger.failed).not.toHaveBeenCalled();
     expect(s.ledger.dequeued).not.toHaveBeenCalled();
     expect(s.message.ack).not.toHaveBeenCalled();

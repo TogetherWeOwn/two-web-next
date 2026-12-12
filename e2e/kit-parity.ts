@@ -4,16 +4,6 @@ import { normalizeParityOrigins } from "../ci/kit-parity-origin.mjs";
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { STAGING_APP_URL } from "../src/qa";
 
-// Shared helpers for the Kit parity project
-// (playwright.kit-parity.config.ts, e2e/kit-parity/parity.spec.ts): the same
-// no-login journeys run against the Hono worker and the built Kit Worker,
-// and every comparison is origin-normalized before it can pass.
-//
-// The Hono test worker maps local HTTPS transport to the virtual staging
-// origin (e2e/worker.ts), so Hono bodies pin STAGING_APP_URL. The Kit fixture
-// serves its own APP_URL (ci/kit-worker-dev.mjs). Host strings therefore
-// differ by design; normalize both to one placeholder before comparing, so a
-// host-string diff can never hide a contract diff — or fake a pass.
 export interface ParityTarget {
   name: "hono" | "kit";
   origin: string;
@@ -21,10 +11,6 @@ export interface ParityTarget {
 }
 
 export const HONO_ORIGIN = "https://localhost:8787";
-// One variable owns the Kit fixture address: KIT_WORKER_ORIGIN wins when set,
-// otherwise it derives from KIT_WORKER_PORT (the same variable
-// ci/kit-worker-dev.mjs listens on), so setting one without the other cannot
-// silently point the spec at a dead origin.
 export const KIT_ORIGIN =
   process.env.KIT_WORKER_ORIGIN ?? `http://127.0.0.1:${process.env.KIT_WORKER_PORT ?? "8788"}`;
 
@@ -35,12 +21,6 @@ export function parityTargets(): ParityTarget[] {
   ];
 }
 
-// Expected Kit renderer marker for a path, derived from the shipped manifest
-// (src/route-ownership.ts), never hard-coded: flipping `enabled` flips the
-// gate for the right reason. Hono never carries the marker. Derived per path
-// (query stripped), field-order independent — the same derivation as
-// ci/kit-parity-gates.mjs expectedMarkerFor, minus its fail-closed throw for
-// entry-less parity routes (this helper only ever asks about listed routes).
 export function expectedKitMarker(path: string): string | null {
   const source = readFileSync(
     fileURLToPath(new URL("../src/route-ownership.ts", import.meta.url).href),
@@ -65,14 +45,6 @@ export function kitFixtureSessionSecret(): string {
   return secret;
 }
 
-// Whether the Kit parity fixture owns the member board for this journey.
-// The shipped manifest now owns the board on Kit for deployed workers too,
-// so the fixture flag (ci/kit-worker-dev.mjs, honoured only on loopback by
-// fixtureManifestFor in src/route-ownership.ts) is redundant for this entry
-// (rollback is enabled: false); it stays pinned here so a fixture that
-// stops owning the board fails loud instead of silently returning to a
-// Hono-vs-Hono proof. Read from the fixture config's single source, like
-// the session secret above.
 export function kitFixtureOwnsMemberBoard(): boolean {
   const source = readFileSync(
     fileURLToPath(new URL("../ci/kit-worker-dev.mjs", import.meta.url).href),
@@ -81,11 +53,6 @@ export function kitFixtureOwnsMemberBoard(): boolean {
   return /KIT_PARITY_FIXTURE_MEMBER_BOARD: "true"/.test(source);
 }
 
-// Whether the Kit parity fixture owns the live event detail for its journey.
-// The shipped manifest keeps GET /e/:key disabled until the RSVP companion
-// passes, so the fixture flag alone enables the Kit load on the loopback
-// worker; the journey asserts the Kit marker on that target, so a fixture
-// that stops owning the route fails loud instead of proving Hono-vs-Hono.
 export function kitFixtureOwnsEventDetail(): boolean {
   const source = readFileSync(
     fileURLToPath(new URL("../ci/kit-worker-dev.mjs", import.meta.url).href),
@@ -110,11 +77,6 @@ export function scrubSecrets(...bodies: string[]): string[] {
   return hits;
 }
 
-// The member board's ranked table, extracted and given the shared
-// framework-tolerant treatment (ci/kit-section-contract.mjs) so the Hono
-// and Kit tables can be compared as contracts, not bytes. Throws when a
-// body carries no table — an empty board ("Nobody is ranked …") must fail
-// a ranked-content assertion, never pass it by absence.
 export function memberBoardTable(html: string): string {
   const match = html.match(/<table(?:\s[^>]*)?>[\s\S]*?<\/table>/);
   if (!match) throw new Error("member board table is missing");

@@ -1,14 +1,3 @@
-// Acceptance: the Kit join-attempt detail load must await moderator
-// admission (the admin layout guard) before touching the database. Guest
-// (302), non-moderator (403) and unavailable (503) rejections propagate
-// unchanged with zero dbFor/getJoinAttempt/setHeaders calls, and the load
-// does zero work while parent() is still pending. A resolving moderator
-// admission allows exactly the shared retention-window read.
-//
-// Bundles the real route with esbuild (like
-// test/kit-join-attempts-admission.test.mjs) so a missing `await parent()`
-// fails here instead of shipping silent reads. Failing-first: without the
-// Kit detail route this bundle cannot be built.
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";

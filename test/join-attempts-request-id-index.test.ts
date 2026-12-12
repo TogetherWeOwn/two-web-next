@@ -1,9 +1,3 @@
-// Acceptance: an index on join_attempts.request_id backs the admin viewer's
-// exact-match search (listJoinAttempts q, src/admin/reads.ts). The index is
-// delivered by a new drizzle migration registered in the journal, the head
-// snapshot and migrations.lock, declared in the Drizzle schema, safe to apply
-// twice, and it changes neither the write path (recordAttempt) nor the
-// age-only prune. All DDL/data stays in the guarded disposable schema.
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

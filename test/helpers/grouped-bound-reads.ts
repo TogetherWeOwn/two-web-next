@@ -1,6 +1,3 @@
-// Grouped bound reads (src/db/connection.ts boundReadGroups) against real
-// Postgres. Registered inside the Postgres-gated suite in
-// test/sessions.test.ts, which already owns the DATABASE_URL gate.
 import { describe, expect, it } from "vitest";
 import { databaseOptions, installPerRequestStatementBound } from "../../src/db/connection";
 

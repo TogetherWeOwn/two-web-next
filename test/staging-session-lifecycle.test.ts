@@ -97,12 +97,6 @@ function trackPersist(calls: Promise<unknown>[]): PersistFn {
   };
 }
 
-// Compile one staging spec to CJS and execute it in a fresh vm realm with a
-// stubbed require. The ./fixtures stub exposes ONLY the spec's own state key
-// at the temp path (the other key points at a decoy file, so a swapped key
-// writes the decoy and fails the read below) and an observed persist wrapper
-// that tracks every real helper promise; ./qa-login throws so capture runs
-// can never sign in.
 async function captureAfterEachHooks(
   specFile: string,
   stateKey: string,

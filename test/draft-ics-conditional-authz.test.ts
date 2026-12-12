@@ -1,8 +1,3 @@
-// Ledger DraftIcsConditionalAuthorizationTest (docs/w15-events-acceptance-ledger.md:129):
-// capture a real moderator draft ETag from agent-testdb/CI Postgres, then prove
-// authorization runs before conditional success: guest/member replay stays 403
-// (never 304/200, no draft bytes), an unchanged moderator replay is an empty 304,
-// and a title edit invalidates the validator.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
@@ -62,7 +57,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         moderator,
         expiresAt: new Date(Date.now() + 3600_000),
       });
-      // Sessions rotate on every authenticated view, so each request mints a fresh cookie.
       return (
         await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
           path: "/",

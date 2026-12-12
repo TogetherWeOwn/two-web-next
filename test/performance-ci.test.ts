@@ -178,8 +178,6 @@ describe("performance CI", () => {
         imageAlt: null,
       },
     ]);
-    // Exercise the exact guest-cache base SQL too: visible-only coverage missed
-    // the inherited fixture drift and let Lighthouse admit an empty homepage.
     expect(await listPublishedFeatured(db, now)).toEqual(
       featured.map((row) => ({ ...row, startsAt: null, endsAt: null })),
     );
@@ -636,7 +634,6 @@ describe("performance CI", () => {
       expect(fetchPage).not.toHaveBeenCalled();
       expect(output.write).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
-      // Late Wrangler startup cannot admit content after the watchdog failed.
       child.stdout.emit("data", "Ready on http://127.0.0.1:8787\n");
       expect(fetchPage).not.toHaveBeenCalled();
       expect(output.write.mock.calls.flat().join("")).not.toContain(readyPattern);

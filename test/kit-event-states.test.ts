@@ -1,9 +1,4 @@
 // route-inventory: GET /e/:key
-// SvelteKit migration card 24/43: the /e/:key cancelled410 and missing404
-// presentations share the sessionless models in src/kit-event-states.ts. The
-// full detail family stays Hono-owned until the read/RSVP companions
-// complete, so this suite pins the classifier, the header contract and the
-// compiled Svelte presentations — never a live Kit route.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,7 +9,6 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { build } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { events } from "../src/db/admin-schema";
@@ -145,8 +139,6 @@ async function resolve(
 
 describe("event-state route ownership", () => {
   it("keeps the /e/:key family on Hono: the detail entry stays disabled", () => {
-    // Card 25/43 adds the disabled member-read entry for the live detail; the
-    // renderer decision stays Hono until the RSVP companion passes.
     const entry = ROUTE_MANIFEST.find(
       (candidate) => candidate.method === "GET" && candidate.path === "/e/:key",
     );
@@ -296,9 +288,6 @@ describe("event-state safety rails", () => {
   });
 });
 
-// The served Hono contract this port mirrors. Real app requests through a
-// disposable pg-proxy fixture: the Kit presentations must agree with these
-// answers when the route is eventually enabled.
 function honoFixture(queryError?: Error) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
@@ -392,8 +381,6 @@ describe("served Hono /e/:key contract under port", () => {
   });
 });
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -402,9 +389,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentations, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as the rules parity
-// bundle: #lib/* resolves through the web alias).
 async function buildKitEventStatesBundle(): Promise<{
   renderGone: (model: Record<string, unknown>) => string;
   renderMissing: (model: Record<string, unknown>) => string;
@@ -585,9 +569,6 @@ describe("Kit missing presentation", () => {
     const missing = await source.request(undefined, "/e/01ARZ3NDEKTSV4RRFFQ69G5FA9");
     expect(missing.status).toBe(404);
     const honoHtml = await missing.text();
-    // The Hono 404 for an unknown row carries no suggestions in this
-    // fixture (the suggestion query finds no rows); the Kit empty model
-    // must agree with exactly that section.
     const { store } = fakeStore({ event: null, suggestions: [] });
     const { outcome } = await resolve(KEY, store);
     if (outcome.kind !== "missing") throw new Error("unreachable");

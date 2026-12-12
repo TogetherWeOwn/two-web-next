@@ -11,7 +11,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
 function fixture(over: Partial<typeof events.$inferSelect> = {}) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

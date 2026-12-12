@@ -405,8 +405,6 @@ describe("dispatchHookRequest event detail throttle (Kit branch)", () => {
     const event = detailEventFor("/e/abc123");
     const res = await dispatchHookRequest(event, deps);
     expect(eventDetail).toHaveBeenCalledTimes(1);
-    // Clients the budget allows through still get the bridged session before
-    // the member-read render.
     expect(deps.sessionFor).toHaveBeenCalledTimes(1);
     expect(eventDetail.mock.calls[0]![0]).toBe(event.request);
     expect(typeof eventDetail.mock.calls[0]![1]).toBe("function");
@@ -446,8 +444,6 @@ describe("dispatchHookRequest event detail throttle (Kit branch)", () => {
     });
     const res = await dispatchHookRequest(detailEventFor("/e/abc123"), deps);
     expect(eventDetail).toHaveBeenCalledTimes(1);
-    // Throttle-first: the budget runs before the session bridge, so a
-    // limited client costs no Postgres session read.
     expect(sessionFor).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
     expect(sink).not.toHaveBeenCalled();
@@ -649,8 +645,6 @@ describe("decideRoute", () => {
     for (const path of ["/join/discord", "/join/callback"]) {
       expect(decideRoute(new Request(new URL(path, APP_URL)))).toBeUndefined();
     }
-    // The moderator dashboard, featured list, create and edit forms, and
-    // activity log stay Hono-served until their enablement reviews.
     expect(decideRoute(new Request(new URL("/admin", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
     expect(
       decideRoute(new Request(new URL("/admin/featured", APP_URL)), ROUTE_MANIFEST),
@@ -664,8 +658,6 @@ describe("decideRoute", () => {
     expect(
       decideRoute(new Request(new URL("/admin/activity-log", APP_URL)), ROUTE_MANIFEST),
     ).toBeUndefined();
-    // The join-attempts list and detail dispatch to Kit inside the
-    // member-read boundary; disabling either entry restores Hono (rollback).
     const attemptsList = ROUTE_MANIFEST.find((entry) => entry.path === "/admin/join-attempts");
     const attemptsDetail = ROUTE_MANIFEST.find(
       (entry) => entry.path === "/admin/join-attempts/:id",
@@ -687,7 +679,6 @@ describe("decideRoute", () => {
       ]),
     ).toBeUndefined();
     expect(decideRoute(new Request(new URL("/profile", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
-    // Live event detail stays Hono-served until the RSVP companion passes.
     expect(decideRoute(new Request(new URL("/e/abc123", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
   });
 });
@@ -698,7 +689,6 @@ describe("Kit home flash release", () => {
     const event = eventFor("/");
     event.route = { id: "/" };
     const deletion = "__Host-two_join_result=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
-    // A different subject forces an audit; an own-only RSVP read does not.
     const resolve = vi.fn(async () => {
       await readOwners([SUBJECT], null);
       return new Response("home", {

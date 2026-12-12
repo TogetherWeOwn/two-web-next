@@ -161,7 +161,6 @@ export async function runExecutorAuthority(operation, env, connect = migrationCl
       closeFailed = true;
     }
   }
-  // Only reached when begin() acknowledged the checked transaction.
   if (closeFailed) {
     throw new ExecutorCloseError("Executor connection cleanup failed after acknowledgement.");
   }

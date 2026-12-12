@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Staging acceptance only: ephemeral edge preview, not wrangler deploy/local control.
 set -euo pipefail
 scratch="${PAPERCLIP_RUN_SCRATCH_DIR:-${PAPERCLIP_SCRATCH_DIR:-}}"
 [[ -n "$scratch" && -d "$scratch" ]] || { printf '%s\n' 'Paperclip run scratch required' >&2; exit 2; }
@@ -52,7 +51,6 @@ def reap_children():
 
 
 def run_bounded(command, cwd, env, timeout_s, grace_s=10, output=None):
-    # Wrangler must inherit this group (no detached:true in the Node runner).
     child = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     deadline = time.monotonic() + timeout_s
@@ -61,8 +59,6 @@ def run_bounded(command, cwd, env, timeout_s, grace_s=10, output=None):
             time.sleep(0.05)
         status = child.returncode if child.returncode is not None else (130 if STOP else 124)
     finally:
-        # Teardown runs for timeout, abrupt runner exit, build failure, and signals.
-        # It is not contingent on the killed Node runner's finally block.
         kill_group(child.pid, signal.SIGTERM)
         grace = time.monotonic() + grace_s
         while time.monotonic() < grace:
@@ -80,7 +76,6 @@ def run_bounded(command, cwd, env, timeout_s, grace_s=10, output=None):
 
 
 def git(repo, *args):
-    # Do not print Git's paths/errors (or allow ambient Git config to run helpers).
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(repo),
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
     result = subprocess.run(["git", "-C", str(repo), *args], env=env,
@@ -103,21 +98,16 @@ def require_clean(repo, revision=None):
 
 def snapshot_source(repo, run_dir):
     revision = require_clean(repo)
-    # Git objects, not working files, are the only source input. Even an edit
-    # after the final clean check cannot change either bundle's archived inputs.
     archive = git(repo, "archive", "--format=tar", revision)
     source = run_dir / "source"
     source.mkdir(mode=0o700)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tree:
         for entry in tree.getmembers():
-            # The fixed harness needs only regular files/directories. Refuse
-            # links/special files rather than let an import escape the snapshot.
             if (not entry.isfile() and not entry.isdir()) or Path(entry.name).is_absolute() or ".." in Path(entry.name).parts:
                 raise RuntimeError("remote_source_snapshot_unsafe")
         tree.extractall(source)
     require_clean(repo, revision)
     (source / ".w1-source-revision").write_text(revision + "\n")
-    # Installed dependencies remain lockfile-pinned; no install/network is done.
     lock = json.loads((source / "package-lock.json").read_text())
     for package in ("esbuild", "wrangler", "postgres"):
         installed = json.loads((repo / "node_modules" / package / "package.json").read_text())
@@ -136,8 +126,6 @@ def snapshot_source(repo, run_dir):
 
 
 def final_result_exists(run_dir, revision):
-    # Node atomically publishes only a validated/allowlisted response. Still
-    # reject absent, truncated, wrong-revision or unsupported final envelopes.
     try:
         evidence = json.loads((run_dir / "result.json").read_text())
         if not isinstance(evidence, dict) or set(evidence) != {"revision", "wranglerVersion", "runtime", "receipt", "result"}:
@@ -170,7 +158,7 @@ def final_result_exists(run_dir, revision):
 
 def persist_runner_failure(run_dir, source, revision, status):
     if final_result_exists(run_dir, revision):
-        return False  # Preserve already complete check/cleanup evidence verbatim.
+        return False
     result = {"ok": False, "error": "remote_runner_failed", "cleanup": "not_verified"}
     try:
         text = (run_dir / "private-wrangler.log").read_text(errors="replace")
@@ -203,7 +191,7 @@ def persist_runner_failure(run_dir, source, revision, status):
 
 def main(repo, scratch):
     os.umask(0o077)
-    enable_subreaper()  # Refuse unsupported teardown before any provider access.
+    enable_subreaper()
     signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGTERM, interrupted)
     deadline = time.monotonic() + 600
@@ -218,7 +206,6 @@ def main(repo, scratch):
                              source, build_env, min(30, max(0, deadline - time.monotonic())), output=log)
     if status or STOP:
         raise RuntimeError("remote_runner_build_failed")
-    # Internal provenance/scratch fields come from this supervisor, not callers.
     env = {**build_env, "CLOUDFLARE_API_TOKEN": os.environ.get("CLOUDFLARE_API_TOKEN", ""),
            "PAPERCLIP_AGENT_ID": os.environ.get("PAPERCLIP_AGENT_ID", ""),
            "W1_REMOTE_RUN_DIR": str(run_dir), "W1_SOURCE_REVISION": revision}
@@ -227,8 +214,6 @@ def main(repo, scratch):
         status = run_bounded(["node", str(runner), "--run"], source, env,
                              max(0, deadline - time.monotonic()))
     finally:
-        # After reaping, the surviving owner preserves exact-schema uncertainty
-        # even when Node's finally/result write never ran. Process death is not DROP.
         missing = persist_runner_failure(run_dir, source, revision, status)
     return status or (1 if missing else 0)
 
@@ -237,7 +222,6 @@ if __name__ == "__main__":
     try:
         status = main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
     except Exception as error:
-        # Never expose arbitrary tool output, filesystem paths or credentials.
         message = str(error)
         print(message if re.fullmatch(r"remote_[a-z_]+", message) else
               "remote_supervisor_failed; no success or cleanup claimed", file=sys.stderr)

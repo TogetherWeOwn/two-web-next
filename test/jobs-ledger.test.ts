@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pgQueueDepth, pgQueueLedger } from "../src/jobs/postgres";
 
-// Real Postgres in an isolated schema, never the caller's tables (TOG-9895
-// review: this suite used to `drop table queue_jobs` on the shared database,
-// erasing live ledger history). A disposable schema owns the ledger tables;
-// the fixture is dropped at the end. Skipped when DATABASE_URL is unset.
 import { createLedgerFixture } from "./helpers/queue-ledger-fixture";
 describe.skipIf(!process.env.DATABASE_URL)("postgres queue ledger + depth", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;

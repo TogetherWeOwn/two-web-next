@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Deploys production for .github/workflows/deploy-production.yml: scripts/deploy.sh <commit>.
-# Every merge to main runs this; nothing else gates it. togetherweown.com, Worker
-# `two-web-next-production` (the Kit app in web/).
-#   1. build the minified public assets (drift fails closed) and the Kit Worker;
-#      check the web and jobs Worker secret names, the moderator config and the
-#      alert Tail Worker;
-#   2. apply the Drizzle migrations (ci/db-migrate.mjs plan, apply, verify). They
-#      must be expand-only: the Check workflow refuses a drop, rename or bare NOT NULL;
-#   3. upload the Kit version without touching routes, domains or cron triggers.
-#      Route-family and catalog vars stay as live (ci/production-kit-config.mjs);
-#   4. promote it 5% -> 50% -> 100% with a smoke check and a live error-rate check
-#      at every step, rolling back to the version that was live before on any failure;
-#   5. deploy the alert Tail Worker and the Jobs Worker (queues and crons).
-# Roll forward by merging a fix or a revert: each merge deploys. A failed promotion
-# already restored the previous version.
-#
-# Needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, PRODUCTION_DATABASE_URL and
-# PRODUCTION_MIGRATION_IDENTITY_SHA256 for production.
 set -euo pipefail
 
 usage="usage: scripts/deploy.sh <commit>"
@@ -79,11 +61,8 @@ deploy_production() {
   node ci/check-production-secrets.mjs
   node ci/check-jobs-secrets.mjs --env=production
   npm run check:worker-moderators-production
-  # The app's tail_consumers binding needs the production alert Tail Worker.
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
-  # Migrations only expand (the Check workflow refuses a drop, rename or bare NOT
-  # NULL), so the version still serving traffic keeps working while they apply.
   export MIGRATION_TARGET=production GITHUB_SHA="$commit"
   node ci/db-migrate.mjs plan
   node ci/db-migrate.mjs apply
@@ -101,8 +80,6 @@ deploy_production() {
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
 
-  # From the first traffic change on, any failure or cancellation restores the
-  # version that was live before, within a bounded time, and fails the release.
   trap rollback EXIT
   trap 'exit 130' INT TERM
 
@@ -118,21 +95,17 @@ deploy_production() {
     if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
     npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
-    # Pin the smoke check to the new version, so a 5% canary is tested directly.
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
     if [ "$pct" = 100 ]; then
       retry node bin/smoke.mjs "https://$domain" --allow-indexable
     fi
     echo "$pct percent smoke ok"
-    # Judge the live error rate only on traffic after the smoke probes.
     finished_at="$(node -e "process.stdout.write(new Date(Date.now() + 1000).toISOString())")"
     ERROR_RATE_WINDOW_START="$finished_at" node "$promote/error-rate-gate.mjs"
   done
   trap - EXIT INT TERM
   echo "$worker serves $new at 100%"
 
-  # Neither Worker has routes, so a full deploy is domain-safe. They follow the web
-  # Worker: a failure here leaves the web version live and fails the run.
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
 }

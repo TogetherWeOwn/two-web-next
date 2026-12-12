@@ -1,11 +1,5 @@
 import { test, expect } from "./fixtures";
 
-// Offline parity for the legacy blocked-join browser behaviour: when Discord
-// refuses the guild add, the one-click journey renders the blocked-outcome
-// recovery copy with a retry and an invite fallback, and never signs in.
-// Unit parity lives in test/join-blocked-copy.test.ts; this spec proves the
-// same path through the browser against wrangler dev + CI Postgres only.
-// It never touches staging or production: no QA token, no live guild write.
 const BLOCKED_CODE = "e2e-blocked-code";
 const INVITE_URL = "https://discord.gg/e2e-never-follow";
 const MEMBER_PUT =
@@ -15,10 +9,6 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
   page,
   context,
 }) => {
-  // Start the one-click journey without rendering /join: its click-to-load
-  // preview sends no Discord traffic before a visitor click, and that path is
-  // covered by e2e/join-widget.spec.ts. Fetch the local entry only, validate
-  // the Discord authorize redirect, keep the state cookie.
   const entry = await context.request.get("/join/discord", { maxRedirects: 0 });
   expect(entry.status()).toBe(302);
   const rawLocation = entry.headers()["location"];
@@ -34,9 +24,6 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
   const state = authorize.searchParams.get("state");
   expect(state).toBeTruthy();
 
-  // Finish in the browser with the blocked-join code: the test Worker answers
-  // the token exchange, then refuses the guild add (403), so the app must
-  // render the blocked recovery page with status 200 and no session.
   const callback = `/join/callback?code=${BLOCKED_CODE}&state=${encodeURIComponent(state!)}`;
   const response = await page.goto(callback);
   expect(response?.status()).toBe(200);
@@ -59,8 +46,6 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
     await expect(page.getByText(other)).toHaveCount(0);
   }
 
-  // Never a member session: the browser holds no session cookie, the home
-  // page stays guest, and the profile bounces to the OAuth flow.
   expect(
     (await context.cookies()).find((item) => item.name === "__Host-two_session"),
   ).toBeUndefined();

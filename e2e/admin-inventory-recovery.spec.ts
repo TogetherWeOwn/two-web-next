@@ -1,5 +1,3 @@
-// Fixture-only native navigation. No QA identity, network or database is used.
-// The same spec is discovered by the ordinary browser-smoke runner in CI.
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";

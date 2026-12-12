@@ -1,14 +1,3 @@
-// Builder regression for the dense-calendar review finding: a supported
-// month (85 long published events, under the 200-row read cap) renders an
-// October grid whose per-cell "Happening now" badges take the page past the
-// events-calendar island's finite HTML byte cap. The bounded reader must
-// still reject that body before DOMParser, but an explicit month navigation
-// falls back to the full document its real anchor would have loaded without
-// the island, instead of stranding the member on the previous month with a
-// retry that can never succeed. A settled search keeps the last-good view
-// (typing never loses focus to a full navigation).
-//
-// Run: env -u DATABASE_URL npx vitest run test/event-ongoing-dense-calendar-builder.test.ts
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";

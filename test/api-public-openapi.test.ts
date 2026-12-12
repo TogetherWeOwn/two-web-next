@@ -1,8 +1,4 @@
 // route-inventory: GET /openapi.json
-// The served OpenAPI document matches the response schemas: every live
-// public-API body validates against the spec's components, every spec path
-// is a registered route, and the serializer field lists are the spec's
-// required fields. Real app + agent-testdb/CI Postgres only.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -63,7 +59,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
     await fixture?.dispose();
   });
 
-  // Default dispatch is the mounted Hono app, not a built Kit Worker.
   const get = async (path: string) =>
     fetchApp(
       new Request(new URL(path, APP_URL), { headers: { "cf-connecting-ip": "192.0.2.76" } }),

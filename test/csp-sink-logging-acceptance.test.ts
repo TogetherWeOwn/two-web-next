@@ -1,10 +1,4 @@
 // route-inventory: POST /csp-reports
-// Acceptance: CSP sink must account malformed bodies and sink throws.
-// Failing-first for the T4 observability build: malformed bodies and sink
-// throws currently answer 204 with no log line at all. After the build, each
-// emits a sampled warn reusing the existing token bucket (shed path included)
-// or folds into shed accounting, with 204 behavior unchanged and no body, URI
-// or exception message in any new line.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";

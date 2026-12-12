@@ -63,9 +63,6 @@ const islands =
       <a href={webcalUrl(appUrl)} data-testid={EVENTS_SUBSCRIBE_TESTID}>{EVENTS_EMPTY_COPY.subscribe}</a>{" "}
       <a href={rssUrl(appUrl)}>RSS feed</a> <a href={calendarFeedUrl}>Download calendar (.ics)</a>
     </p>
-    <!-- Static mirror of subscriptionHelp() (src/events/subscription-help.tsx):
-         {@html} inside this section leaves hydration anchors with no Hono
-         counterpart and breaks the cross-target section contract. -->
     <details class="subscription-help" data-testid="subscription-help">
       <summary>How to subscribe to the calendar</summary>
       <p>{SUBSCRIPTION_GUIDANCE[0]}</p>
@@ -106,8 +103,6 @@ const islands =
   {@html islands}
 </Shell>
 
-<!-- The archive cards are server-only; include their presentation in the
-     route stylesheet so it is available to the browser. -->
 <style>
   :global {
     .base-theme [data-testid="past-events"] {

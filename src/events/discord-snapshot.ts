@@ -124,7 +124,6 @@ export function encodeDiscordSnapshot(rows: DiscordTransient[]): string {
   return JSON.stringify(payload);
 }
 
-/** Even a future/corrupt timestamp cannot authorize serving data. */
 export function usableDiscordSnapshot(view: SnapshotView): DiscordTransient[] | null {
   if (view.payload === null && view.succeededAt === null) return null;
   if (view.payload === null || view.succeededAt === null || !Number.isFinite(view.succeededAt))

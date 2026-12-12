@@ -92,7 +92,6 @@ describe("admin new-event dirty navigation", () => {
     const b = eventEditorBrowser({ initial: NEW });
     b.values.set("title", "Unsaved game night");
     b.submit();
-    // No departure, input, or pageshow before the ten-second lock lapses.
     b.fireTimers();
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();

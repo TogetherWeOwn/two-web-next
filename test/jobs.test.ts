@@ -191,7 +191,7 @@ describe("SyncEventToDiscord", () => {
     const q = { send: async (body: unknown, o?: unknown) => void sent.push({ body, o }) };
     const lock = memLock();
     expect(await dispatchSyncEvent(q, lock, "e1")).toBe(true);
-    expect(await dispatchSyncEvent(q, lock, "e1")).toBe(false); // absorbed
+    expect(await dispatchSyncEvent(q, lock, "e1")).toBe(false);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.o).toEqual({ delaySeconds: 10 });
     expect(sent[0]!.body.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
@@ -220,7 +220,7 @@ describe("SyncEventToDiscord", () => {
     lock.held.add(uniqueKey("e1"));
     await consume({ messages: [last] }, { bot, events: store(), lock, ledger: memLedger() });
     expect(last.acked).toBe(true);
-    expect(lock.held.has(uniqueKey("e1"))).toBe(false); // lock freed on terminal outcome
+    expect(lock.held.has(uniqueKey("e1"))).toBe(false);
   });
 
   it("bot Retry-After beats the backoff; terminal refusal fails now", async () => {
@@ -325,9 +325,6 @@ describe("SyncEventToDiscord", () => {
       expect(carrier.acked).toBe(exhausted);
       expect(ledger.rows.get("job")!.state).toBe(exhausted ? "failed" : "released");
       if (!exhausted) {
-        // The durable release must agree with the queue delay on the original
-        // absolute deadline: start + 42s survives 10s of failed persistence
-        // (clock ends at start + 10s, 32s remain).
         expect(ledger.rows.get("job")!.availableAt).toEqual(new Date(start + 42_000));
       }
       expect(bot.upsertEvent).toHaveBeenCalledOnce();
@@ -704,7 +701,7 @@ describe("queue ledger (N3)", () => {
       { messages: [msg({ kind: "sync-event", eventKey: "e1", idempotencyKey: "k", jobId: "j1" })] },
       { bot, events: store(), lock: memLock(), ledger },
     );
-    expect(ledger.rows.has("j1")).toBe(false); // dequeued on terminal success
+    expect(ledger.rows.has("j1")).toBe(false);
 
     const bad = {
       postAnnouncement: async () => fail({ retryable: false, code: "action_not_allowed" }),
@@ -782,9 +779,6 @@ describe("queue ledger (N3)", () => {
   });
 
   it("a hung ledger never stalls handling or the rest of the batch", async () => {
-    // A row-lock-wedged `reserved()` neither resolves nor rejects, so `.catch`
-    // alone cannot rescue processing. The bounded ledger path must time out so
-    // the handler still runs and every message still reaches ack/retry.
     vi.useFakeTimers();
     try {
       const hung: QueueLedger = {
@@ -863,10 +857,10 @@ describe("queue ledger (N3)", () => {
       expect(bot.upsertEvent).toHaveBeenCalledTimes(2);
       expect(ledger.enqueued).toHaveBeenCalledOnce();
       expect(send).not.toHaveBeenCalled();
-      unblock(); // the timed-out insert may actually complete after ACK
+      unblock();
       await vi.advanceTimersByTimeAsync(0);
       expect(send).not.toHaveBeenCalled();
-      expect(rows.size).toBe(0); // late insert compensated, not phantom depth
+      expect(rows.size).toBe(0);
       expect(lock.held.size).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -910,13 +904,10 @@ describe("queue ledger (N3)", () => {
       expect(first.acked && second.acked).toBe(true);
       expect(send).toHaveBeenCalledOnce();
       expect(ledger.rows.size).toBe(1);
-      // AB7 producer deadline: the 2000 ms bound releases the lease while the
-      // already-started send keeps its tracked row (row-without-message fails
-      // visible per N3).
       expect(lock.held.has(uniqueKey("e1"))).toBe(false);
       accepted();
       await vi.advanceTimersByTimeAsync(0);
-      expect(ledger.rows.size).toBe(1); // acceptance is ambiguous until its consumer settles it
+      expect(ledger.rows.size).toBe(1);
       expect(lock.held.has(uniqueKey("e1"))).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -952,9 +943,6 @@ describe("queue ledger (N3)", () => {
   });
 
   it("an exhausted throw acks and frees the sync lock instead of retrying", async () => {
-    // At the tries cap an unexpected throw is terminal: the row is already
-    // moved to failed, so requeueing would run the job again with no live
-    // depth accounting (and stack duplicate failure rows).
     const bot = {
       upsertEvent: async () => {
         throw new TypeError("boom");
@@ -976,9 +964,6 @@ describe("queue ledger (N3)", () => {
   });
 
   it("an exhausted throw acks and continues the batch when lock cleanup rejects", async () => {
-    // TOG-9895 review: a rejecting lock.release used to propagate out of
-    // consume() and skip every later ack (firstAck=0, secondAck=0, whole
-    // batch lost). Cleanup is best-effort — the lock row self-heals via TTL.
     const bot = {
       upsertEvent: async () => {
         throw new TypeError("boom");
@@ -1008,8 +993,6 @@ describe("queue ledger (N3)", () => {
   });
 
   it("an exhausted throw acks and continues the batch when lock cleanup hangs", async () => {
-    // A hung release must not hold the batch open either: the bounded cleanup
-    // times out, the terminal ack lands, and the rest of the batch runs.
     vi.useFakeTimers();
     try {
       const bot = {
@@ -1137,8 +1120,6 @@ describe("cron", () => {
 
   it("routes by cron and rejects unknown expressions", async () => {
     const ran: string[] = [];
-    // The flight hands the body its reserved transaction client; the fake
-    // stands in with a dummy the memory jobs ignore.
     const flight: SingleFlight = async (name, fn) => (
       ran.push(name), await fn({} as TxClient), true
     );

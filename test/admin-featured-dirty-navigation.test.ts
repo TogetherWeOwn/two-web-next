@@ -124,7 +124,6 @@ describe("admin featured dirty navigation", () => {
     const b = eventEditorBrowser({ initial: DRAFT });
     b.values.set("title", "Unsaved headline");
     b.submit();
-    // No departure, input, or pageshow before the ten-second lock lapses.
     b.fireTimers();
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();

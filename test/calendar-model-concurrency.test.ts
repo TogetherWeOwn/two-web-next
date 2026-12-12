@@ -1,13 +1,3 @@
-// Calendar page-model server-time slice: the list-view reads (upcoming page,
-// past drawer, Discord transients) are independent, so they must start
-// together like the homepage reads (perf(home) #856). Sequential awaits sum
-// every database round trip into /events server time, which the staging
-// mobile Lighthouse budget (server-response-time <= 600 ms) measures.
-//
-// The barrier below holds all three reads pending at once: each read signals
-// when it is issued, the test waits for all three signals (no settle-timer
-// guess), proves none has resolved while the model is still pending, then
-// releases all three and asserts each read's rows land in the model shape.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it, vi } from "vitest";

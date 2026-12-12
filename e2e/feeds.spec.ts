@@ -1,16 +1,6 @@
 import { test, expect } from "./fixtures";
 import { STAGING_APP_URL } from "../src/qa";
 
-// Public GET-only pin for the local CI browser smoke: sitemap, robots, RSS
-// and ICS need no session or test-owned fixtures. The local run is unauthenticated
-// by default, so no storageState override is required here (unlike the
-// staging config, which inherits a member storageState). CI runs e2e/seed.mjs
-// first; pin its published event as well as the feed envelopes so a broken
-// database read cannot silently pass by returning an empty collection.
-// Handler contracts live in src/index.tsx (sitemap/robots) and
-// src/events/routes-feeds.ts (feeds). Runs in the existing browser-smoke job
-// with no workflow change: playwright.config.ts already picks up every
-// e2e/*.spec.ts outside staging/ and watch/.
 test("public feeds and SEO endpoints answer unauthenticated GETs", async ({ request }) => {
   const eventKey = "01J00000000000000000000001";
   const eventUrl = `${STAGING_APP_URL}/e/${eventKey}`;

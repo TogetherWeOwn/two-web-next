@@ -1,7 +1,3 @@
-// Archive-only Kit/Hono presentation delta. Parse raw markup before normalization.
-// An event-card's schedule-info may contain the exact event-title wrapper with
-// SVG glyph, h2 and label. Cut only validated chrome ranges and retain residual
-// bytes for strict comparison. Partial or misplaced Ember markup is rejected.
 import { parseFragment } from "parse5";
 const SVG = "http://www.w3.org/2000/svg";
 const HTML = "http://www.w3.org/1999/xhtml";

@@ -1,36 +1,3 @@
-// Acceptance: every who's-going roster read attempt settles at its own
-// five-second deadline and is fenced once it times out or is superseded.
-//
-// Pins (from the card spec, written blind to any implementation diff):
-// - Each read attempt has independent ownership and exactly-once
-//   settlement. At the existing five-second deadline the attempt is
-//   invalidated and recovery advances whether or not abort causes a
-//   rejection; abort stays best effort (missing or throwing
-//   AbortController included).
-// - At most two reads, the existing retry delay, the same same-origin
-//   read URL/headers on every attempt, no polling and no RSVP-write
-//   replay. Exhaustion shows the existing stale/retry message.
-// - Late headers, bodies and rejections from timed-out or superseded
-//   attempts cannot change the roster, clear a newer timer, add
-//   retries or clear stale feedback. A newer RSVP broadcast supersedes
-//   every old attempt.
-// - Successful add/remove, attendee page selection, session-loss
-//   privacy and the server-rendered fallback are preserved.
-//
-// Design contract (test-only slice; no visual change): audience is a
-// signed-in member watching the roster after their own RSVP; the only
-// user-visible states exercised are the existing roster and the
-// existing "could not refresh" stale line, in local fixtures with fake
-// names. No layout, copy or styling changes are proposed here, so
-// desktop/mobile screenshot evidence belongs to the builder's PR if
-// (and only if) their implementation changes anything rendered.
-//
-// Hermetic fixture: real SSR EventPage HTML in the fake DOM below,
-// every island the page references executed from public/islands, fake
-// timers recording each delay, and fetch promises the test settles by
-// hand. The fake fetch deliberately ignores AbortSignal. Assertions
-// read only the rendered roster, surfaced stale copy, issued requests
-// and pending timer delays.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";

@@ -1,18 +1,3 @@
-// TOG-12615: pin reduced-motion loader behavior on the events calendar island.
-//
-// Legacy CalendarReducedMotionLoaderTest pins the same invariant on the blade
-// surface: with reduced motion preferred the loading shimmer/animation is
-// suppressed while results still render, and month navigation stays operable.
-// Next pins only the theme-level `prefers-reduced-motion` rule in
-// test/home-theme.test.ts — nothing asserts the calendar island honors it.
-//
-// Fixtures only, no DB/network/browser. SSR pins the motion-safe loader markup
-// (hidden by default, no shimmer/animation hooks) and real month links; the
-// shipped binder is executed in a VM under both matchMedia states to prove
-// month navigation issues one GET and settles with results in both.
-//
-// Hot files stay untouched (open theme PRs): src/events/pages.tsx,
-// public/islands/events-calendar.js, src/index.tsx, public/theme.css.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";

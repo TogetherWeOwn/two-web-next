@@ -29,7 +29,6 @@ describe.skipIf(!process.env.DATABASE_URL)("empty RSS validators (isolated test 
   beforeEach(async () => {
     await fixture.reset();
     sessionAccess.mockClear();
-    // Only fake Date: Postgres I/O and request deadlines keep real timers.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(NOW));
   });
@@ -107,7 +106,6 @@ describe.skipIf(!process.env.DATABASE_URL)("empty RSS validators (isolated test 
     expect(populated.etag).not.toBe(empty.etag);
     expect(populated.body).toContain(KEY);
     vi.setSystemTime(new Date(END));
-    // ends_at >= now remains eligible at the exact boundary.
     expect(await read()).toEqual(populated);
     await unchanged(populated.etag);
     vi.setSystemTime(new Date("2026-10-01T14:00:00.001Z"));

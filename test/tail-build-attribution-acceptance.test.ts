@@ -1,38 +1,3 @@
-// Acceptance contract: Tail uptime/synthetic pages carry build
-// attribution read from the /up body the prober already fetched.
-//
-// Pre-fix red proof: the scheduled prober discards the /up response
-// body, so uptime.down and synthetic.down pages name no build even
-// when that body publicly carries revision { version_id, commit }.
-// Every attribution assertion below fails before the fix; the guards
-// that already hold (pages still fire, exact probe sets, garbage is
-// never echoed) pass before and after.
-//
-// Post-fix contract:
-// - revision.commit is accepted only through the existing exact
-//   40-hex SHA allowlist. A valid commit attaches optional build_sha,
-//   plus version_id only when the same revision marker carries a Worker
-//   Version UUID (a raw non-UUID string is omitted, never echoed: it
-//   could push the page past Discord's 2,000-character limit).
-// - A body that stalls after its headers yields absent attribution on a
-//   2 s independent deadline — never the cooperative fetch signal — so
-//   the scheduled run still pages and still runs its synthetic checks.
-// - Attribution comes from the /up body observed in the run that
-//   pages — including a failing 503 /up body, which still carries the
-//   marker. An unreadable body in the paging run yields absent
-//   attribution, never a throw and never a stale SHA blamed from an
-//   earlier run (the same no-blame-the-previous-build discipline the
-//   aggregate summaries already follow).
-// - Non-SHA commit values are ignored entirely: no build_sha, and the
-//   raw value reaches neither the page payload nor the delivery
-//   receipt.
-// - No extra probe traffic and no alert-protocol change: the probed
-//   path sets, retry, mute identity and page shapes are otherwise
-//   exactly as before. Attribution is payload only — a new build
-//   answering /up mid-incident does not split the mute and re-page.
-//
-// Everything is hermetic: injected fetch/sleep, a fake clock, no
-// webhook, database or network contact.
 import { describe, expect, it, vi } from "vitest";
 import { DeliveryMute, createTailWorker } from "../tail/worker";
 
@@ -73,8 +38,6 @@ const stalledStream = () =>
     },
   });
 
-// Healthy synthetic answers per path. There is deliberately no
-// /auth/discord answer: the prober must never request that hop.
 const healthySynthetic = (path: string): Probe => {
   if (path === "/login") return { status: 302, location: "/auth/discord" };
   return { status: 200, contentType: "text/html; charset=UTF-8", body: "<main>ok</main>" };
@@ -334,9 +297,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       stall: true,
     };
     const fx = fixture(stalled);
-    // Three red runs past the >2 min gate: six stalled reads at the 2 s
-    // attribution deadline. The vitest timeout is the stall detector:
-    // without the independent deadline this run would hang it.
     await runDownPastGate(fx);
     const pages = pagePosts(fx.send);
     expect(pages).toHaveLength(1);

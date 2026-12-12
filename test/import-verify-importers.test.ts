@@ -5,9 +5,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { verify, type TableMapping, type VerificationReport } from "../bin/import/verify.mjs";
 import { defaultTableMap } from "../bin/import/verify-map.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importUsersProfiles } from "../bin/import/users-profiles.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importEventsRsvps } from "../bin/import/events-rsvps.mjs";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
 import {

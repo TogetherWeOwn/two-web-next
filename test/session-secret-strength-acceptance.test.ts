@@ -1,47 +1,4 @@
 // route-inventory: GET /up
-// Acceptance (test files only) for the SESSION_SECRET strength gate.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Oracle: the existing readiness refusal seam. `GET /up` already answers 503
-// with a `config` key when a required Worker secret is absent or empty, and
-// `configReadiness` is the unit seam behind it. A weak SESSION_SECRET must
-// refuse the same way; a valid one must leave the ready body byte-shape
-// unchanged. This file pins only that observable behaviour, never a helper
-// name, a new `config` token, or log wording beyond naming the requirement.
-//
-// Strength contract pinned here (the documented local-example minimum,
-// "32+ random bytes", taken as the floor):
-// - length at least 32, counted on the value as configured. Every boundary
-//   fixture below is ASCII, so a character count and a UTF-8 byte count
-//   agree; multibyte boundary counting is deliberately unpinned.
-// - no leading or trailing whitespace: a whitespace-padded value is refused
-//   as configured, never trimmed and silently accepted. Whitespace inside
-//   the value is deliberately unpinned.
-// - low-entropy-but-long values (for example one repeated character) are
-//   deliberately unpinned in either direction: length is the documented
-//   floor for randomly generated secrets, and no entropy estimator is
-//   required by this contract.
-//
-// Refusal contract:
-// - HTTP 503, `status: "degraded"`, a non-empty string `config` key, and the
-//   database/queue measurements untouched (`db: "ok"` on the healthy
-//   fixture), so the configuration fault is the isolated cause.
-// - the response body names neither the secret nor its value (the existing
-//   /up leak rule), sets no cookie, and stays `cache-control: no-store`.
-// - the server-side log (warn or error) names SESSION_SECRET and the
-//   requirement it failed, and never contains the planted value.
-//
-// Scope guard: the gate is SESSION_SECRET only. The Discord secrets in the
-// base fixture are short ("client-secret", "bot-token", as in test/up.test.ts)
-// and every valid case below proves they must not trip readiness. Signing
-// behaviour itself is unchanged and out of scope; valid cases prove only
-// that readiness still admits dev-shaped and rotation-shaped secrets
-// (documented generation shapes: base64 of 32 or 48 random bytes, hex of
-// 32 random bytes, and the long-standing 42-character test fixture).
-//
-// All fixtures are synthetic and patterned; no real secret is read.
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { configReadiness } from "../src/up";

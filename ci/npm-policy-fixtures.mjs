@@ -1,5 +1,3 @@
-// Standalone npm enforcement fixtures, extracted from #2133.
-// Only synthetic packages and harmless marker hooks are installed in scratch space.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -195,7 +193,6 @@ export async function runNpmFixtures({ log = console.log, env = process.env } = 
   const scratch = mkdtempSync(join(env.RUNNER_TEMP || tmpdir(), "asset-gen-npm-"));
   let registry;
   try {
-    // 1. the job must carry the native policy, and npm must report it back.
     const missing = jobPolicyProblems(env);
     must("job sets ignore-scripts=true and min-release-age=3", !missing.length, missing.join("; "));
     const policy = { ignoreScripts: "true", minReleaseAge: "3" };
@@ -271,7 +268,6 @@ export async function runNpmFixtures({ log = console.log, env = process.env } = 
   return { ok: checks.every((c) => c.ok), checks };
 }
 
-// Usage: node ci/npm-policy-fixtures.mjs <result.json>
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.length !== 3) {
     console.error("Usage: node ci/npm-policy-fixtures.mjs <result.json>");

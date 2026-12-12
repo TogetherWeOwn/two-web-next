@@ -175,8 +175,6 @@ export const CalendarSearchForm: FC<{
         </a>
       ) : null}
     </span>
-    {/* Persistent visible scope hint: the input is never swapped, so this
-        association survives every fragment turn and calendar state. */}
     <p id="events-search-scope">Searches event titles and descriptions.</p>
   </form>
 );

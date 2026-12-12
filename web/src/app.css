@@ -7,28 +7,18 @@
 @layer theme, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-/* Shared brand roles also exist in the leaf adapter. Keep the Kit semantic
- * hooks in the unlayered stylesheet below. */
 @import "../../public/theme-tokens.css" layer(theme);
-/* Generated @theme roles and unlayered operator hooks from the pinned kit CSS. */
 @import "./ember-theme.css";
 
-/* Utility classes live in Kit components, not prose in server helpers.
- * Head-only metadata has no utility classes and also stays out of detection. */
 @source "./**/*.svelte";
 @source not "./lib/SiteMetadata.svelte";
 /* SkipLink uses scoped CSS, not utility classes. Its CSS declarations are
  * otherwise scanned as utility candidates; restore detection if it uses any. */
 @source not "./lib/SkipLink.svelte";
-/* These primitives use scoped styles and reference-backed theme fallbacks, not
- * utilities. Revisit if they acquire utility classes or forward class names. */
 @source not "./lib/Chip.svelte";
 @source not "./lib/SegmentedControl.svelte";
 @source not "./lib/StructuredTime.svelte";
-/* The unmounted season board uses scoped styles and must not emit shared utilities. */
 @source not "./lib/SeasonBoard.svelte";
-/* Prose, attributes, component CSS and the relative leaderboard scope produce
- * these false candidates, never classes. kit-tailwind-sources.test.ts guards that boundary. */
 @source not inline("visible relative static block hidden table inline outline flex flex-wrap");
 
 /* The join-attempts audit page keeps the Hono viewer's `filters` form class
@@ -40,8 +30,6 @@
  * the rule silently will not generate. */
 @source not "./routes/admin/join-attempts";
 
-/* Unlayered: public sheets still set a legacy body background. Paint both
- * the html canvas (overscroll) and body from the generated Kit roles. */
 :root {
   color-scheme: dark;
   --ember-panel: linear-gradient(var(--color-g2), var(--color-g1));
@@ -57,10 +45,6 @@ html body {
   color: var(--color-lobby-ink);
 }
 
-/* Styled-shell site footer: the pinned Ember footer roles (vendor/design-kit
- * tokens.css canvas, hair-1, tertiary text, link and focus ring) through the
- * .base-theme variables. Content leaves strip this sheet and keep the leaf
- * CSS footer. These selectors outrank the theme.css footer, link and focus rules. */
 .base-theme footer.site-footer {
   background: var(--g0);
   border-top: 1px solid var(--color-hair1);

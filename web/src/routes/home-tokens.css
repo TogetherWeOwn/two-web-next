@@ -1,9 +1,5 @@
-/* Keep the shared brand ramp below the Kit theme's surface and text roles. */
 @import "../../../public/theme-tokens.css" layer(home-brand);
 
-/* Home uses this subset of vendor/design-kit/tokens.css (v0.3.1).
- * Keep values in sync with the pin, including the reduced-motion overrides.
- * Includes reads by the home hero, shared footer, voice panel, and avatars. */
 .ember-home {
   --two-color-hair-1: rgba(255, 236, 220, 0.08);
   --two-color-text-primary: #f6f1ea;

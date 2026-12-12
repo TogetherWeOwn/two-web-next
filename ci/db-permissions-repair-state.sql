@@ -1,4 +1,3 @@
--- Bounded migration ledger and catalog metadata only. No application rows.
 WITH objects AS (
     SELECT c.oid, c.relowner, c.relkind, n.nspname || '.' || c.relname AS name,
            c.relrowsecurity, c.relforcerowsecurity, c.relacl

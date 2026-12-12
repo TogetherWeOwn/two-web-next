@@ -1,6 +1,3 @@
-// Event fields come from the runner's event file; livePull and run are fetched
-// independently from GitHub. Neither report contents nor producer output is an
-// authority for the source SHA. This check does not authenticate workflow code.
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 
 export function bindRouteEvidencePullRequest(context, event, run, livePull) {

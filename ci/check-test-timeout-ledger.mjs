@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-// Timeout-ledger ratchet (HARD): every per-test timeout literal below the
-// 30 s Vitest default must have a ledger row in docs/ci-load-sensitive-tests.md
-// naming its file with an exact (N× <limit>) pin, plus a "why it stays"
-// justification. Pins count timeout LOCATIONS per limit, not the tests an
-// .each table or a suite expands to.
-//
-// Scope: every Vitest config (vitest.config.*, vitest.<name>.config.*, a
-// vite.config.* with a test block, and any `vitest --config` target in the
-// package.json scripts). Each literal test.include array, inline projects
-// included, is globbed from the config's package root. The scan covers every
-// matched file (excluded and opt-in ones too), each literal test.setupFiles
-// and test.globalSetup module, and every module those files import through a
-// relative path, transitively, since setup files can set limits and helpers
-// can define tests.
-// Config scope must stay statically enumerable: only imported defineConfig and
-// Node path/URL helpers are callable, and test-block mutation/deletion, dir,
-// includeSource, project-file paths and scope-changing CLI flags fail closed.
-//
 // A per-test limit is a numeric literal that Vitest reads as a timeout: the
 // third argument, or a direct `{ timeout: N }` option in the second, of a
 // test or suite API. Those are it, test, describe or suite (a suite limit
@@ -29,16 +11,6 @@
 // `vi.setConfig({ testTimeout: N })` under any alias counts too, since it
 // binds every later test in a file, as does a literal 0: Vitest reads 0 as
 // "no limit", which also overrides the default hang detector.
-// Hook limits (beforeEach/afterEach/beforeAll/afterAll) are explicitly OUT of
-// scope: per-hook limits are a follow-up, not this gate. Helper timeouts
-// (setTimeout, sql.end, expect.poll, vi.waitFor, Playwright options),
-// non-literal timeouts, elapsed-time asserts and literals at or above the
-// default are ignored.
-//
-// Exit codes: 0 = every flagged file is pinned with its exact limits,
-// 1 = a file without a row or pin, a pin whose counts or limits differ from
-// the source, or a pin on a file with no flagged literal,
-// 2 = usage, read, parse or config-scope error (fail closed).
 import {
   globSync,
   readFileSync,
@@ -73,9 +45,6 @@ const CONFIG_GLOBS = ["vitest.config", "vitest.*.config", "vite.config"].map(
 );
 const SKIP_DIR = /(^|\/)(node_modules|\.[^/]+)$/;
 
-// Parse syntax rather than approximating JavaScript lexical rules: templates,
-// keyword regexes, TypeScript generics and curried test builders all occur in
-// this suite. Never evaluate the config or test modules.
 function syntax(source, file = "") {
   const plugins = /x$/.test(file) ? ["typescript", "jsx"] : ["typescript"];
   return parse(source, { sourceType: "module", plugins });
@@ -702,13 +671,6 @@ function project(root) {
   };
 }
 
-// What `expression` can evaluate to in module `scope`: vitest exports
-// ({ vitest: name }), module namespaces ({ scope, source }) and object or
-// array literals ({ scope, literal }), followed through bindings,
-// destructuring, member reads, imports, re-exports, namespaces and
-// `await import(...)`; not through function returns, parameters, classes,
-// `.call`/`.apply` or reflection. `stack` cuts cycles on the current path
-// only.
 function values(ctx, scope, expression, stack = new Set()) {
   const node = unwrap(expression);
   switch (node?.type) {
@@ -785,7 +747,6 @@ function nameValues(ctx, scope, name, stack) {
   const key = `${scope.file}\0${name}`;
   if (stack.has(key)) return [];
   stack.add(key);
-  // Global Vitest API names count even when a same-named binding exists.
   const found = API_GLOBALS.has(name) ? [{ vitest: name }] : [];
   if (GLOBAL_OBJECTS.has(name)) found.push({ global: true });
   const imported = scope.imports.get(name);
@@ -996,9 +957,6 @@ export function scanTestTimeouts(source, file = "test/inline.test.ts", root = re
   return scanModule(ctx, ctx.load(file, source));
 }
 
-// Vitest configs the repo runs: the conventional names anywhere outside
-// dependencies and dot-directories, plus every `vitest --config <file>` in the
-// package.json scripts. Scope-changing CLI flags are rejected.
 function configFiles(root) {
   const explicit = new Set();
   const files = new Set(
@@ -1155,9 +1113,6 @@ function configRootMatchesPackage(root, config, base, ast, expression) {
   return configured === cwd;
 }
 
-// Config composition and mutation can change scope without a literal root
-// beside `test`. Reject arbitrary config execution rather than pretending to
-// resolve it; plain Vite configs without a test block are not test scopes.
 function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
   const importedNames = new Map();
   const importedNamespaces = new Map();
@@ -1288,8 +1243,6 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
       keyName(node.key, node.computed) === "__proto__"
     )
       throw new Error(`${config}: config prototype changes are not statically verifiable`);
-    // Ungated: a root in any config file, including a skipped plain Vite
-    // config another config could merge, must match the package root.
     if (
       node.type === "ObjectProperty" &&
       keyName(node.key, node.computed) === "root" &&
@@ -1316,8 +1269,6 @@ function listTestFiles(root) {
       )
         blocks.push({ block: unwrap(node.value), parent });
     });
-    // An auto-discovered plain Vite config (the Kit app's) carries no test
-    // block; an explicitly selected config must describe its Vitest scope.
     if (blocks.length === 0 && /(^|\/)vite\.config\./.test(config)) {
       if (discovered.explicit.has(config))
         throw new Error(`${config}: explicit Vitest config has no literal test block`);
@@ -3746,7 +3697,6 @@ function selftest() {
       ["computed config option keys must be static"],
     );
 
-    // Scope: every Vitest config, include array and setupFiles path.
     check(
       "a second Vitest config's includes are scanned",
       {

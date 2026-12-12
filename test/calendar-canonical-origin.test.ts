@@ -58,7 +58,6 @@ const event: PublicEvent = {
   updatedAt: NOW,
 };
 
-// Render the real page shells directly: no DB, Discord, timers or network.
 describe("event-list canonical origins", () => {
   const states: CalendarState[] = [
     { view: "list", month: "2030-01", q: "", game: "", past: false, page: 1 },

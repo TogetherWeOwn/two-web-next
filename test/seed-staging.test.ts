@@ -8,9 +8,17 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 import type { Env } from "../src/env";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import app from "./app";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { applySeed, buildSeed, createSeedClient, main, parseMode, SEED_OWNER, SEED_USERS, summarize, validateEnvironment } from "../bin/seed-staging.mjs";
+import {
+  applySeed,
+  buildSeed,
+  createSeedClient,
+  main,
+  parseMode,
+  SEED_OWNER,
+  SEED_USERS,
+  summarize,
+  validateEnvironment,
+} from "../bin/seed-staging.mjs";
 
 const script = fileURLToPath(new URL("../bin/seed-staging.mjs", import.meta.url).href);
 const localEnv = {
@@ -235,7 +243,6 @@ describe("staging seed: fail-closed offline CLI", () => {
         SEED_PRODUCTION_DB_HOSTS: " STAGING-ABC123.PG.PSDB.CLOUD. ",
       }),
     ).toThrow("production database host");
-    // Unreachable synthetic PlanetScale host: preview succeeds because no driver is constructed.
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       await main([], remotePlanetScaleEnv);
@@ -386,22 +393,22 @@ describe("staging seed fixture contract", () => {
       recurrence_index: 1,
       parent_key: null,
     });
-    expect(seed.events.slice(5, 8).map((e: { parent_key: string }) => e.parent_key)).toEqual(
+    expect(seed.events.slice(5, 8).map((e) => e.parent_key)).toEqual(
       Array(3).fill("seed-calendar-05"),
     );
-    expect(
-      seed.events.slice(4, 8).map((e: { timezone: string; game: string }) => [e.timezone, e.game]),
-    ).toEqual(Array(4).fill(["Asia/Tokyo", "Tabletop"]));
+    expect(seed.events.slice(4, 8).map((e) => [e.timezone, e.game])).toEqual(
+      Array(4).fill(["Asia/Tokyo", "Tabletop"]),
+    );
     for (let i = 5; i < 8; i++)
-      expect(seed.events[i].starts_at.getTime() - seed.events[i - 1].starts_at.getTime()).toBe(
+      expect(seed.events[i]!.starts_at.getTime() - seed.events[i - 1]!.starts_at.getTime()).toBe(
         7 * 86_400_000,
       );
     for (const featured of seed.featured)
       expect(new URL(featured.url).pathname).toMatch(/^\/e\/seed-calendar-/);
     const tomorrow = buildSeed(new Date(day.getTime() + 86_400_000));
     seed.events.forEach((e: { starts_at: Date; event_key: string }, i: number) => {
-      expect(tomorrow.events[i].event_key).toBe(e.event_key);
-      expect(tomorrow.events[i].starts_at.getTime() - e.starts_at.getTime()).toBe(86_400_000);
+      expect(tomorrow.events[i]!.event_key).toBe(e.event_key);
+      expect(tomorrow.events[i]!.starts_at.getTime() - e.starts_at.getTime()).toBe(86_400_000);
     });
   });
 
@@ -531,7 +538,7 @@ describe.skipIf(!url)("staging seed against isolated test Postgres", () => {
       if (kind === "event")
         await fixture.client`INSERT INTO events (event_key, title, starts_at, ends_at, created_by) VALUES ('seed-calendar-01', 'Existing', ${day.toISOString()}, ${day.toISOString()}, 'not-seed')`;
       if (kind === "user")
-        await fixture.client`INSERT INTO users (id, username) VALUES (${SEED_USERS[0].id}, 'not-seed')`;
+        await fixture.client`INSERT INTO users (id, username) VALUES (${SEED_USERS[0]!.id}, 'not-seed')`;
       if (kind === "featured")
         await fixture.client`INSERT INTO featured_contents (title, created_by) VALUES ('seed-featured-1', 'not-seed')`;
       if (kind === "duplicate featured")
@@ -543,9 +550,9 @@ describe.skipIf(!url)("staging seed against isolated test Postgres", () => {
   );
 
   it("rolls back a mid-transaction failure and accepts only the two reserved QA display names", async () => {
-    await fixture.client`INSERT INTO users (id, username) VALUES (${SEED_USERS[0].id}, 'QA Member'), (${SEED_USERS[1].id}, 'QA Moderator')`;
+    await fixture.client`INSERT INTO users (id, username) VALUES (${SEED_USERS[0]!.id}, 'QA Member'), (${SEED_USERS[1]!.id}, 'QA Moderator')`;
     const broken = buildSeed(day);
-    broken.events[49].title = null;
+    Object.assign(broken.events[49]!, { title: null });
     await expect(applySeed(fixture.client, broken)).rejects.toThrow();
     expect(await counts()).toEqual({ users: 2, events: 0, rsvps: 0, featured: 0 });
     await applySeed(fixture.client, buildSeed(day));
@@ -573,7 +580,7 @@ describe.skipIf(!url)("staging seed against isolated test Postgres", () => {
       const token = newSessionToken();
       await store.create({
         tokenHash: await hashToken(token),
-        userId: SEED_USERS[0].id,
+        userId: SEED_USERS[0]!.id,
         username: "seed-qa-member",
         avatar: null,
         member: true,

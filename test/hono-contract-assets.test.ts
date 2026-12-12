@@ -21,9 +21,6 @@ const fontHeaders = {
   etag,
 };
 
-// These doubles supply asset outcomes, not a filesystem or ETag implementation.
-// The real CSS binding is exercised by trust-hosts-worker.test.ts. Here the
-// registered Hono fallback must delegate raw requests and preserve the result.
 const fixture = (response: Response) => {
   const fetch = vi.fn(async (_request: Request) => response);
   return { fetch, env: { ...baseEnv, ASSETS: { fetch } } };

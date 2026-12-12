@@ -1,7 +1,4 @@
 // route-inventory: GET /e/:key
-// Independent Test-Author contract: execute real SQL only in an owned test
-// schema. Builder keeps this file unchanged. Run with the render acceptance:
-// npx vitest run test/event-discovery-preview*-acceptance.test.ts
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminSchema, schema, type Db } from "../src/db/index";

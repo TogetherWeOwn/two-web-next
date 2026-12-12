@@ -1,5 +1,3 @@
-// TOG-10355: OAuth failure classification + redaction acceptance net.
-// Failure-path suite for GET /join/callback (no new routes).
 // route-inventory: GET /join/callback
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -151,7 +149,6 @@ function isolatedJoin(attemptError?: unknown) {
   return { fake, env: e as Env };
 }
 
-/** Drive /join/discord then its callback with the fixture answer. */
 async function joinRoundTrip(e: Env, handler: (url: string) => Response | Promise<Response>) {
   const logs = captureDiagnosticStream();
   const calls = stubFetch(handler);
@@ -342,8 +339,6 @@ describe("exchange failure classification (legacy JoinCallbackFailureTest contra
     expect(isProviderOutage("provider_outage")).toBe(true);
     expect(isProviderOutage("transport_failure")).toBe(true);
     expect(isProviderOutage("rate_limited")).toBe(true);
-    // Unknown (a bug of ours, not Discord's) keeps the generic banner — legacy
-    // login only reserved "unavailable" for ConnectionException.
     expect(isProviderOutage("unknown")).toBe(false);
   });
 });

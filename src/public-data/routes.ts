@@ -56,12 +56,6 @@ import { parseRetryAfterSeconds } from "../jobs/retry-delay";
 const PUBLIC_MAX_AGE = "public, max-age=60";
 const TEXT = new TextEncoder();
 
-/**
- * Unexpected fault on an event read: alert once with the class fingerprint
- * (the same privacy boundary as the global handler — class, never message)
- * and answer the static `internal` envelope, never branded HTML, exception
- * text, SQL or row data. Transport failures stay on the 503 path.
- */
 function internalFault(c: EventReadWire, err: unknown, route: string): Response {
   alertRequestError(err, {
     method: c.req.method,
@@ -345,10 +339,6 @@ export const publicApiHandlers = {
     const key = apiPublicCacheKey("GET", "/api/public/events", canonicalQuery);
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
-    // Out-of-range replay: only an entry at its own last page proves a clamp,
-    // so never combine metadata and bytes from different cached snapshots.
-    // The game isolates clamps: each game's past-the-end page replays only its
-    // own last page.
     const clampTarget = findCachedClampTarget(limit, page, gameKey);
     if (clampTarget !== null && clampTarget !== page) {
       const clampedQuery = gameKey
@@ -359,8 +349,6 @@ export const publicApiHandlers = {
       );
       if (clampedHit) return cachedEntry(c, clampedHit);
     }
-    // Fence: a retire that lands while this read is in flight refuses the
-    // settle below, so pre-retire bytes never refill the retired entry.
     const generation = apiPublicCacheGeneration();
     const db = await dbFor(c);
     if (!db) return unavailable(c);
@@ -376,9 +364,6 @@ export const publicApiHandlers = {
       if (!listed) return unavailable(c);
       clamped = listed.page;
       const { rows, total } = listed;
-      // A filtered total of zero answers the canonical default empty page,
-      // ignoring the requested paging: unknown and hostile games degrade to
-      // one representation, never a 422 and never unfiltered rows.
       if (game !== null && total === 0) return await emptyEventCollection(c, generation);
       const payload = serializeEventCollection(rows.map(serializeEvent), total, clamped, limit);
       try {
@@ -413,8 +398,6 @@ export const publicApiHandlers = {
     const key = apiPublicCacheKey("GET", c.req.path, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
-    // Fence: same as the collection route — a retire that lands mid-read
-    // refuses the settle, so a deferred 200 never resurrects a retired entry.
     const generation = apiPublicCacheGeneration();
     const db = await dbFor(c);
     if (!db) return unavailable(c);

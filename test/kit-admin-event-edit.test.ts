@@ -1,16 +1,3 @@
-// Kit event-edit read model: GET /admin/events/:key through
-// resolveKitEventEdit mirrors the Hono handler (src/admin/routes.tsx,
-// admin.events.edit) — the same getEvent read with a 404 on a missing key,
-// the same eventValues wall fill in the row's zone, the same bounded
-// parseRosterQuery/listRoster roster page, the same status-action admission
-// (publish only from draft, cancel from draft/published, RSVP pause/reopen
-// only on a live published event) and the same series note, with the Hono
-// 422 values/errors/draft shape carried so the Svelte page renders the
-// identical error DOM when the write slice migrates. POST
-// /admin/events/:key, the publish/cancel/RSVP-pause/RSVP-reopen siblings and
-// the guarded /admin/events/:key/edit legacy redirect stay Hono-owned, so
-// this model carries no write: UTC carriers, future recurrence propagation
-// and postcommit writeback keep one Hono authority.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
@@ -448,8 +435,6 @@ describe("resolveKitEventEdit: status actions and series note", () => {
 });
 
 describe("resolveKitEventEdit: rosterHtml is the shared EventRosterSection render", () => {
-  // The Kit page injects view.rosterHtml via {@html}; it must be byte-equal to
-  // what the Hono edit page renders for the same roster, query and total.
   const honoRoster = (
     rawQuery: Record<string, string>,
     list: { rows: KitEventEditRosterRow[]; total: number },

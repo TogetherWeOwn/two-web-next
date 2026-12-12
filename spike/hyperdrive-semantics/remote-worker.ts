@@ -1,4 +1,3 @@
-// Ephemeral wrangler dev --remote preview only. Never mount in the application.
 import { runFixedStagingChecks, StagingCheckFailure, type SchemaState } from "./staging-checks";
 import { openHyperdriveClient } from "./staging-probe";
 import { REMOTE_TARGET, requireRemoteReceipt, type RemoteReceipt } from "./remote-target";

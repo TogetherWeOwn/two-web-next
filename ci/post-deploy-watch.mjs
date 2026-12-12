@@ -1,24 +1,3 @@
-// Post-deploy watch: for 30 minutes after a promotion reaches 100%, probe
-// production readiness every minute and judge the promoted version's live
-// error rate every five minutes. A breach exits 1, and deploy-production.yml
-// then rolls back to the recorded pre-promote version through
-// rollback-production.yml.
-//
-// Readiness is the /up envelope bin/smoke.mjs already requires (HTTP 200,
-// db ok, zero pending migrations, healthy or degraded status) plus identity:
-// revision.version_id must be the promoted version. Three consecutive misses
-// breach, so one dropped request never rolls back a healthy release. A
-// different live version means someone else deployed or rolled back: the
-// watch stands down without a verdict on it.
-//
-// Only a breach writes breach=true to GITHUB_OUTPUT; the rollback job keys
-// on that output, so a misconfigured watch fails red without rolling back a
-// healthy release.
-//
-// The error rate reuses the gradual-promote gate (Workers analytics for the
-// promoted scriptVersion since the watch began, same 5% threshold and
-// 20-request floor). An insufficient sample passes; a query error warns and
-// does not roll back, because readiness still probes the version directly.
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runErrorRateGate } from "./gradual-promote/error-rate-gate.mjs";
@@ -142,8 +121,6 @@ export async function watchProduction(config, deps = {}) {
     const final = at >= durationMs;
     const due = final ? opportunities : Math.floor(at / rateEveryMs);
     if (due > handled) {
-      // One bounded query for the latest due slot, never a burst of backfills.
-      // Earlier slots lost to I/O latency remain unavailable evidence.
       missed += due - handled - 1;
       handled = due;
       const rate = await errorRate(

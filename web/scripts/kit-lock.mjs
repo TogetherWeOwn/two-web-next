@@ -15,7 +15,7 @@ export function createKitLock({ admit, mkdir, lstat, rmdir }) {
     const cleanupErrors = [];
     try {
       handle.recheck();
-      mkdir(lock, { mode: 0o700 }); // EEXIST, including a stale lock, fails closed.
+      mkdir(lock, { mode: 0o700 });
       const stat = lstat(lock);
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("lock is not a directory");
       owned = { dev: stat.dev, ino: stat.ino };
@@ -48,7 +48,7 @@ export function createKitLock({ admit, mkdir, lstat, rmdir }) {
         if (!current.isDirectory() || current.dev !== owned.dev || current.ino !== owned.ino) {
           throw new Error("lock identity changed before release");
         }
-        rmdir(lock); // Nonrecursive: unexpected contents prevent release.
+        rmdir(lock);
       } catch (error) {
         cleanupErrors.push(error);
       }
@@ -69,7 +69,6 @@ export function createKitLock({ admit, mkdir, lstat, rmdir }) {
   };
 }
 
-// Inactive until a separately reviewed installer calls it.
 export const withKitLock = createKitLock({
   admit: admitKitLockRoot,
   mkdir: mkdirSync,

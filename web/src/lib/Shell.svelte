@@ -53,10 +53,6 @@ let {
 } = $props();
 
 const themeClass = $derived(theme === "home" ? "homepage-theme" : `${theme}-theme`);
-// Content leaves are styled solely by the inlined leaf block (Hono parity):
-// no Tailwind utilities here, so the served page needs nothing from the
-// root-layout stylesheet the hook strips (transformContentLeafChunk). Every
-// other theme keeps the Open Lobby chrome below.
 const shellClass = $derived(
   theme === "content"
     ? `base-theme ${themeClass}`
@@ -65,10 +61,6 @@ const shellClass = $derived(
 </script>
 
 <SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {leafCss} />
-<!-- Open Lobby chrome: colours resolve through src/app.css semantic tokens
-  (bg-lobby-*/text-lobby-*/font-sans); no hard-coded palette values here. A
-  restyle is a token swap in that one file. The content theme is the
-  exception: it renders leaf-CSS classes only (see shellClass). -->
 <div class={shellClass} data-theme={theme}>
   <SiteHeader {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} menuFallbackOnly={menuFallbackOnly || !activeNav || theme === "content"} />
   <main class={mainClass} id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>

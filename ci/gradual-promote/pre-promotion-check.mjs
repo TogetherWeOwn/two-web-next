@@ -1,5 +1,3 @@
-// Run a trusted caller-owned module, never a shell expression. This is a
-// freshness boundary, not a sandbox or an implementation of recovery policy.
 import { spawn } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";

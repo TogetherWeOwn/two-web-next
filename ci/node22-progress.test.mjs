@@ -19,16 +19,6 @@ const command = step
 const shardCommand = (shard) =>
   `npm test -- --shard=${shard}/3 --reporter=dot --reporter=blob --outputFile.blob=vitest-${shard}.json`;
 const sentinel = "fixture-private-value-not-for-telemetry";
-// Test-only readiness wrapper, installed in the fixture at the
-// `ci/node22-progress.mjs` path the pinned workflow shell invokes. The shell
-// starts the sidecar and the suite concurrently, so on a loaded runner node
-// may still be booting the sidecar when a fast-failing stage exits and the
-// shell can end before the first sample is queued (observed: a lint-stage
-// failure whose monitored stderr was exactly `err:lint`). The wrapper runs
-// the verbatim production CLI (argv[1] rewritten so its entry check passes)
-// and only then touches DIAGNOSTIC_READY_FILE, after the first sample is
-// queued; the fake npm waits for that file before its stage timer, which
-// makes the stderr marker below deterministic instead of a startup race.
 const readinessWrapper = `import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 process.argv[1] = fileURLToPath(new URL("./node22-progress.real.mjs", import.meta.url));
@@ -370,7 +360,6 @@ export async function createVitest({ shard }) {
 }`,
   );
   await writeFile(cli, 'console.log("merged"); process.exitCode = Number(process.env.MERGE_EXIT);');
-  // A Flatted Vitest tuple with one entry per file task and its filepath.
   const blob = (paths) =>
     JSON.stringify([
       ["1", "2", "3", null, 0, "4"],
@@ -518,8 +507,5 @@ setTimeout(() => {
     assert.equal(monitored.stderr.replace(/^\[node22-progress\].*\n/gm, ""), baseline.stderr);
     assert.doesNotMatch(monitored.stderr, new RegExp(sentinel));
     assert.match(monitored.stderr, /\[node22-progress\]/);
-    // The ready rendezvous above makes this marker deterministic: the fake
-    // npm cannot exit before the wrapper queues the first sample.
-    // `close` waits for inherited diagnostic pipes, so a leaked sidecar hangs this test.
   });
 }

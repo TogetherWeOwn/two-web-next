@@ -20,7 +20,6 @@ function property(object: Node | null | undefined, name: string): Node {
   return entry.value;
 }
 
-// Evaluate only the real SSR transform expression, not Kit/Vite plugins.
 function captureTransform(flag: string | undefined): { define?: Record<string, string> } {
   const text = readFileSync("web/vite.config.ts", "utf8");
   const source = parse(text, { sourceType: "module", plugins: ["typescript"] });
@@ -37,7 +36,6 @@ function captureTransform(flag: string | undefined): { define?: Record<string, s
 
 const guard = 'typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true';
 
-// Exercise the real hook with a stand-in for the Cloudflare dispatch call.
 function captureHookSource(): string {
   const text = readFileSync("web/src/hooks.server.ts", "utf8");
   const statements = parse(text, { sourceType: "module", plugins: ["typescript"] }).program.body;
@@ -140,7 +138,6 @@ export const respond = (request, bindings, resolve) => {
         } finally {
           rmSync(scratch, { recursive: true, force: true });
         }
-        // Model the generated Wrangler define AFTER Vite/Rolldown tree-shaking.
         const late = await transform(code, {
           format: "esm",
           define: { __TWO_LOCAL_CAPTURE__: "true" },

@@ -1,5 +1,3 @@
-// Hermetic feed requests exercise the real route/admission/response code; only
-// reads are synthetic. No database, session store or network is contacted.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -88,7 +86,6 @@ const req = (path: string, validator?: string, bindings = env) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  // Pin the current empty-RSS clock without assuming the pending stability fix.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-07-01T12:00:00Z"));
   vi.mocked(listFeed).mockResolvedValue([row]);
@@ -130,7 +127,6 @@ describe("successful public feeds accept the wildcard after reading the represen
           dbIdentity
         ],
       ).toBe(dbIdentity);
-      // Both collections read the same published-plus-cancelled scope.
       expect(vi.mocked(listFeed).mock.calls.at(-1)![1]).toEqual(["published", "cancelled"]);
       expect(readSession).not.toHaveBeenCalled();
       expect(readFragmentSession).not.toHaveBeenCalled();
@@ -187,8 +183,6 @@ describe("ordinary strong, weak and list validators retain their existing behavi
 });
 
 describe("an empty collection feed settles on its own strong validator", () => {
-  // EventEtagTest.php: with nothing in scope the envelope is still byte-stable,
-  // so its ETag 304s instead of re-sending it.
   it.each(["/events.ics", "/events.rss"])("%s", async (path) => {
     vi.mocked(listFeed).mockResolvedValue([]);
     const baseline = await req(path);

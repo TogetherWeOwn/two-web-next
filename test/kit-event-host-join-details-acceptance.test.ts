@@ -1,17 +1,4 @@
 // route-inventory: GET /e/:key
-// Host/join carry-over: real Hono route fixtures, the framework-free Kit
-// resolver, and the actual EventDetail.svelte SSR presentation. No database,
-// network, staging, or production data is used.
-//
-// Independent optional fields: organizer metadata survives past events;
-// joining details appear for published/draft events only. Published valid
-// public HTTP(S) URLs link out; drafts and legacy malformed URLs remain
-// escaped text. Both renderers apply the same stored-URL policy and copy.
-//
-// The resolver and Kit sections were observed failing before implementation;
-// the Hono route pins preserve existing behavior except that malformed legacy
-// URLs now fail closed as non-link text. Renderer escaping can differ
-// cosmetically, so hostile-text assertions check semantics, not byte identity.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -64,8 +51,6 @@ const JOIN_INSTRUCTIONS = "Use the public lobby; doors open at seven.";
 const HOSTILE_ORGANIZER = 'Riley <img src=x onerror="alert(1)"> & friends';
 const HOSTILE_INSTRUCTIONS = "Lobby <b>rules</b> & rota";
 
-// Hono legs: the real detail route on a pg-proxy fixture (same shape as the
-// shipped host/join acceptance suite); no database, no network.
 function honoFixture(over: Record<string, unknown> = {}) {
   const values: Record<string, unknown> = {
     id: 1,
@@ -293,8 +278,6 @@ function joiningHref(html: string): string | null {
   return href ? decodeHtml(href[1]!) : null;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -303,8 +286,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (#lib/* resolves through the web alias).
 async function buildKitEventDetailBundle(): Promise<{
   renderDetail: (model: Record<string, unknown>) => string;
 }> {

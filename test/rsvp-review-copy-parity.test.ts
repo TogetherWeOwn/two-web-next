@@ -1,9 +1,3 @@
-// The Kit pause review arrives as pre-rendered server HTML via load data —
-// the shared renderRsvpPauseReviewHtml renderer Hono mirrors — injected via
-// {@html}: inlined literals or a shared component would breach the client
-// gzip and file-count ceilings. This pins that: no literal or disclosure
-// markup in either page, every page injects its load-provided HTML, and both
-// builders provide it from the shared renderer.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";

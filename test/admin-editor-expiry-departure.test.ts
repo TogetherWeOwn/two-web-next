@@ -140,10 +140,6 @@ describe.each(MOUNTS)("expired-session departure guard ($name)", ({ options, pat
   });
 });
 
-// Opt in with ADMIN_EDITOR_EXPIRY_BROWSER_TESTS=true after installing
-// Playwright Chromium. Every document and asset is a synthetic intercepted
-// fixture; no server, network or database.
-// ADMIN_EDITOR_EXPIRY_BROWSER_TESTS=true npx vitest run test/admin-editor-expiry-departure.test.ts
 describe.skipIf(process.env.ADMIN_EDITOR_EXPIRY_BROWSER_TESTS !== "true")(
   "admin editor expiry departure in Chromium",
   () => {

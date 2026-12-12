@@ -13,18 +13,6 @@ import { sortHeaderAriaLabel } from "../../../../../src/admin/table-list";
 import { goingCountText } from "../../../../../src/islands/contracts-going-count";
 import type { KitEventListRow } from "../../../../../src/admin/kit-events";
 
-// Markup contract of EventsPage (src/admin/pages/events-list.tsx): the
-// search form, sort headers, fill badges, row actions, paging nav, empty
-// states and testids are shared, so the existing admin E2E selectors still
-// apply when this route owns traffic. Timestamps arrive as ISO strings from
-// the load and the start cell displays the date, clock time and UTC. No island and
-// no event handlers: every control is a plain GET form, sort/paging link or
-// POST form to the Hono-owned mutation endpoints, so the page works with
-// JavaScript disabled, exactly like the Hono panel. The pause review below
-// arrives as pre-rendered server HTML via load data (the same
-// src/admin/rsvp-review.ts renderer Hono mirrors), injected via {@html}:
-// inlined literals or a shared component would breach the client gzip and
-// file-count ceilings. The parity test fails on drift.
 let { data }: PageProps = $props();
 const { query, rows, hasNext, emptyText, pauseReviews } = $derived(data);
 const duplicates = $derived(pageTitleDuplicates(rows));

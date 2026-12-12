@@ -4,17 +4,6 @@ import { eventTextHasLineBreak, textareaInitialText } from "../../../../../../sr
 import { eventValidationSummary } from "../../../../../../src/admin/form-errors";
 import type { PageProps } from "./$types";
 
-// Markup contract of EventFormPage mode="new"
-// (src/admin/pages/event-form-page.tsx + event-form-fields.tsx): the
-// validation notice, field ids/names, recurrence fieldset, save/cancel
-// actions, dirty-draft marker and the two progressive islands are shared, so
-// the existing admin create E2E selectors still apply when this route owns
-// traffic. Values and field errors arrive from the load exactly as the Hono
-// 422 page echoes them (retained input, per-field messages). No island and
-// no event handlers of its own: the form posts to /admin/events,
-// so the page works with JavaScript disabled, exactly
-// like the Hono panel. The text-limit and editor islands enhance it when
-// JavaScript runs.
 let { data }: PageProps = $props();
 const values = $derived(data.values ?? {});
 const errors = $derived(data.errors ?? {});

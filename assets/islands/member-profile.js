@@ -1,27 +1,3 @@
-// MemberProfile island binder (board-9842, W10 slice 5; save deadline board-11625).
-//
-// Progressive enhancement over the SSR edit form (the no-JS path posts
-// `_method=PATCH` and gets a 303). Budget: exactly one PATCH per save, none
-// on cancel or on client-side validation failure. No polling. One owned
-// client deadline (SAVE_DEADLINE_MS, mirroring PROFILE_SAVE_DEADLINE_MS)
-// covers fetch plus response-body completion: on expiry the binder aborts the
-// owned fetch where AbortController exists, shows uncertain-result feedback
-// with the draft intact, and releases the controls. A late completion after
-// expiry changes nothing; there is no automatic resend.
-// Outcomes: saved → "Profile saved." + re-edit control (or keep a newer draft),
-// focus on the confirmation unless the member moved on during the save;
-// Cancel resets to the last accepted values and ignores pending completions,
-// but a newer save waits until the cancelled
-// write settles or its deadline expires. 422 → errors in the alert, input kept; 401/302-to-login/419 → session
-// expired notice with login link, input kept; 429 → throttled notice naming the
-// bounded Retry-After wait, input kept, never resent; 503 with the
-// profile_save_uncertain code → uncertain notice, input kept; anything else →
-// save-failed alert, input kept. Refusal alerts focus only when the member has not moved
-// on since the save started, like the saved confirmation. Copy and testids
-// mirror src/islands/contracts.ts.
-// While a write is unsettled the form is aria-busy and a polite progress line
-// sits just after it; a Save press then says the earlier save is still finishing.
-
 (function () {
   var root = document.querySelector('[data-island="member-profile"]');
   if (!root) return;
@@ -182,10 +158,6 @@
     acceptedDraft = { bio: body.bio, games_text: body.games_text, timezone: zone };
     var optOut = optOutField();
     if (optOut && typeof body.leaderboard_opt_out === "boolean") {
-      // A newer choice made while the save was pending survives its
-      // acknowledgement even after focus moves away: advance only the
-      // saved/reset baseline. A checkbox still holding the submitted value
-      // settles cleanly.
       var newerSwitch = optOut.checked !== body.leaderboard_opt_out;
       optOut.defaultChecked = body.leaderboard_opt_out;
       if (!newerSwitch) optOut.checked = body.leaderboard_opt_out;
@@ -197,7 +169,6 @@
       var kept = editing && field === document.activeElement;
       if (!kept && field.value === body[key]) field.value = values[key];
     });
-    // Empty-state copy mirrors PROFILE_EMPTY_COPY; the binder only runs for the owner.
     var isNew = !values.bio && !games.length && !zone;
     var bio = document.querySelector('[data-testid="profile-bio"]');
     if (bio)
@@ -302,8 +273,6 @@
     var gamesCount = root.querySelector('[id="profile-games-text-count"]');
     if (games && gamesCount) gamesCount.textContent = gamesCountText(parseGamesText(games.value));
   }
-  // Reset-refresh timing lives at the reset listener: it must be a task, not
-  // a microtask (see below).
 
   function clientErrors(bio, games, tz) {
     var e = [];
@@ -431,8 +400,6 @@
   }
 
   var SAVE_FAILED_COPY = "Could not save your profile. Your changes are still here — try again.";
-  // Mirrors PROFILE_COPY.saveUncertain: a settled save the store cancelled
-  // mid-write may still have committed, so this never claims it failed.
   var SAVE_UNCERTAIN_COPY =
     "Your save may still have gone through. Check your profile before trying again.";
   var THROTTLED_PREFIX = "Too many requests. Your changes are still here — try again in ";
@@ -440,12 +407,6 @@
   var ERROR_BOUND = 500;
   var RETRY_AFTER_CAP_SECONDS = 86400;
 
-  // Bounded Retry-After for a throttled save, mirroring the server's
-  // parseRetryAfterSeconds (src/jobs/retry-delay.ts): numeric-only
-  // delta-seconds, fractions round up so the member never retries sooner than
-  // asked, values under a second are unusable, absurd caps, and anything else
-  // (dates, signs, words, overflow) falls back. The header wins; the JSON
-  // retry_after falls back.
   function parseRetryAfterSeconds(value) {
     var raw = value === null || value === undefined ? "" : String(value).trim();
     if (!/^\d+(?:\.\d+)?$/.test(raw)) return undefined;
@@ -473,8 +434,6 @@
   function validationMessages(j) {
     var out = [];
     if (j && typeof j === "object" && !Array.isArray(j)) {
-      // Unified refusal envelope ({ error: "invalid", fields }); `errors` is the
-      // pre-unification key, read so a cached island survives the rollout.
       var bag = j.fields || j.errors;
       if (bag && typeof bag === "object" && !Array.isArray(bag)) {
         Object.keys(bag).forEach(function (k) {
@@ -495,10 +454,6 @@
     notice("profile-save-failed", "alert", SAVE_FAILED_COPY + reference, false, noFocus);
   }
 
-  // A throttled save keeps the draft and names the bounded wait; nothing is
-  // resent, and the member retries with the ordinary Save. Decided at settle
-  // time with the generation guard, like the 422 payload, so a body that
-  // arrives after Cancel stays inert.
   function saveThrottled(res, request, reference) {
     var headerSeconds;
     try {
@@ -546,9 +501,6 @@
     }
   }
 
-  // A settled 503 is either definitely failed (safe to retry) or a cancelled
-  // write that may still have committed: only the profile_save_uncertain code
-  // owns the uncertain notice, everything else keeps the failed-safe alert.
   function settledUnavailable(res, request, body, reference) {
     var settle = function (j) {
       if (request !== generation) return;
@@ -594,15 +546,6 @@
       } catch {}
     }
     if (request !== generation) return;
-    // Bounded uncertain-result feedback: the save did not settle within the
-    // owned deadline. The result may still have gone through, so this is a
-    // role=status notice — never the save-failed alert, never a rollback.
-    // The draft stays intact, nothing is resent, and ownership of feedback
-    // has moved on from this request: focus stays where the member left it.
-    // Invalidate the timed-out request so a late completion can never replace
-    // newer feedback or mutate the accepted baseline.
-    // The notice takes the place of the progress line the member was watching;
-    // unlike a repeat press it does not scroll, because the member may be typing.
     generation++;
     progress(
       "profile-uncertain",
@@ -682,10 +625,6 @@
     });
 
   form.addEventListener("reset", function () {
-    // Cancel discards the draft, not an already accepted server write. A late
-    // completion must not change this UI. Cancel does not abort the pending
-    // write (abort is not server rollback): it keeps its owned deadline, and
-    // the guard holds until it settles or expires.
     var cancelled = ++generation;
     sessionExpired = false;
     leavingForRecovery = false;
@@ -705,11 +644,6 @@
     }, 0);
   });
 
-  // Refusal pages render Cancel as a link to the saved profile so the no-JS
-  // path discards the rejected draft (there the draft is the controls' HTML
-  // default, which a native reset would restore). A plain click with the
-  // island live keeps the in-place reset above; modified clicks still open
-  // the fresh profile as the member asked.
   var cancelLink = root.querySelector('[data-testid="profile-cancel"]');
   if (cancelLink && cancelLink.tagName === "A")
     cancelLink.addEventListener("click", function (ev) {
@@ -718,8 +652,6 @@
       form.reset();
     });
 
-  // Detection only offers a shortcut; it never changes a saved or live draft.
-  // Keep the browser's alias verbatim and leave final validation to the server.
   (function deviceTimezoneHelper() {
     var helper = root.querySelector("[data-device-timezone]");
     var button = root.querySelector("[data-device-timezone-use]");
@@ -778,11 +710,6 @@
     var request = ++generation;
     pendingRequest = request;
     setPending(true);
-    // The owned deadline covers the whole write: fetch plus response-body
-    // completion. On expiry the request no longer owns feedback — late
-    // completions are dropped by the generation guard, and the uncertain
-    // notice is the only visible change. No automatic resend, no second
-    // PATCH: the member retries explicitly after the controls release.
     if (canTimeout) {
       deadlineTimer = setTimeout(function () {
         expire(request);

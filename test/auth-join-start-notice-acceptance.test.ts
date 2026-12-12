@@ -1,25 +1,5 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /join
-// Acceptance: Kit /join renders the start-failed notice banner.
-//
-// Failing-first contract for the sibling build: Hono /join already renders
-// `?notice=start-failed` as a visible `join-start-notice` banner (exact-match
-// allowlist, hostile values leave no trace); Kit /join must allowlist the same
-// value and render the same banner bytes. Hono bytes are the reference and
-// must not change.
-//
-// OWNERSHIP: this file is acceptance-owned. The builder builds on this branch
-// and must never edit this file; implement in the Kit load and page until it
-// is green.
-//
-// Pinned testids (the builder implements exactly these):
-// - `join-start-notice`: the banner for ?notice=start-failed, copy
-//   "The Discord approval failed to start — try again below.", role=status.
-// - `join-oneclick`: the one-click retry link, which never carries ?notice=.
-//
-// Hermetic: mounted Hono app with no database, real Kit load bundled with a
-// stubbed Worker env, real Kit page compiled and SSR-rendered with fake load
-// data. No database, no network.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -37,9 +17,6 @@ const INVITE_URL = "https://discord.gg/invite";
 const GUILD = "326474832151838730";
 const WIDGET_URL = `https://discord.com/widget?id=${GUILD}&theme=dark`;
 
-// Hono reference bytes (src/screens/join.tsx:48-52, verified via app.request
-// on the unmodified tree): the exact outer HTML the Kit banner must match
-// after whitespace normalization.
 const HONO_BANNER_BYTES =
   '<p class="notice" role="status" data-testid="join-start-notice">The Discord approval failed to start — try again below.</p>';
 const HONO_BANNER_COPY = "The Discord approval failed to start — try again below.";
@@ -290,8 +267,6 @@ describe("acceptance: Kit /join load allowlists ?notice= (RED for exact)", () =>
   });
 });
 
-// Kit SSR: the real join +page.svelte, compiled and rendered with fake load
-// data (the same harness as test/kit-home-render.test.ts).
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };

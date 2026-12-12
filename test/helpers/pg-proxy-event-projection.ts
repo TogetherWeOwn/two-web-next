@@ -1,13 +1,3 @@
-// Positional pg-proxy projection for explicit `events` selects.
-//
-// Drizzle's pg-proxy maps each returned row array to the selected fields by
-// position, so a fixture that answers with full stored rows misaligns as
-// soon as a read selects an explicit subset. This models the three item shapes
-// the egress reads emit: a plain column, a byte-admitted column
-// (`case when octet_length(col) <= $n then col end`, NULL over budget), and
-// the feed's whole-row fit marker.
-// Anything else throws, so a new computed projection fails loudly instead of
-// feeding the read shifted values.
 import { getTableColumns } from "drizzle-orm";
 import { events } from "../../src/db/admin-schema";
 

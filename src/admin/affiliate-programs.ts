@@ -124,7 +124,6 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
       )[0];
       if (!before) throw new Error("Affiliate program create lost its row");
     }
-    // Names are create-only; the runtime role cannot update them.
     if (patch.name !== undefined && patch.name !== before.name) return "invalid";
     if (!validLink({ ...before, ...patch })) return "invalid";
     const { name: _name, ...fields } = patch;

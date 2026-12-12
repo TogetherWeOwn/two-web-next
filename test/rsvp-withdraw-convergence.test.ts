@@ -1,29 +1,6 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
 // route-inventory: POST /e/:key/rsvp
-// An honest DELETE 404 must never surface as a failure.
-//
-// Since the honest-404 change, a DELETE that deletes no caller row answers
-// 404 not_found. Two convergence branches keep that truthful answer from
-// looking like a failure on a double-withdraw (two tabs, a retry after a
-// lost 204, a withdraw that races another tab's withdrawal):
-//
-// (a) the no-JS HTML adapter: POST /e/:key/rsvp with status=withdraw whose
-// DELETE answers 404 now 303s back to the event page — the event page's own
-// 404 still covers unknown or forged keys — instead of rendering the
-// refusal page. Every other failure keeps the refusal page.
-// (b) the RSVP island: a withdraw whose DELETE answers 404 paints the same
-// withdrawn end state as a 204 (join control back, no failure alert) and
-// broadcasts viewerState "none", instead of the failure alert.
-//
-// Removing either branch regresses the double-withdraw to a failure message
-// or refusal page, so both branches are pinned here. The adapter pin lives
-// against the disposable Postgres fixture (skipped without DATABASE_URL,
-// like test/rsvp.test.ts); the island pin executes the shipped binder
-// without a browser, network or database.
-// Live against the disposable Postgres fixture (skipped without
-// DATABASE_URL, like test/rsvp.test.ts). Never point this at anything
-// but a test container.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";

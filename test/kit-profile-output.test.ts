@@ -1,6 +1,3 @@
-// Authenticated Kit profile output stays inside the Hono member-visible contract.
-// SSR-compiles the real Svelte view and compares its visible fields with Hono's
-// ProfilePage while checking leaderboard opt-out and viewer data stay private.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

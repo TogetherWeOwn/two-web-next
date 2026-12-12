@@ -1,5 +1,3 @@
-// Existing profilesApp handlers with real member rows and the real recorder.
-// Result fixtures/workerd tests do not substitute for this database proof.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFor } from "../src/admin/db";

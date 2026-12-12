@@ -57,8 +57,6 @@ export function createImportClient(url) {
   });
 }
 
-// Explicit projections are the import boundary: no password, remember token,
-// session, OAuth credential or moderator field is ever read from legacy.
 export async function importUsersProfiles(legacy, next, { dryRun = true } = {}) {
   return legacy.begin("isolation level repeatable read read only", async (source) => {
     // The driver always decodes UTF8; a LATIN1 session corrupts non-ASCII

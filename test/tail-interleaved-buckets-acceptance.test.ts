@@ -1,24 +1,3 @@
-// Acceptance contract: aggregate Tail counts survive interleaved time
-// buckets.
-//
-// Trace batches do not necessarily arrive in timestamp order: the same
-// 30-second bucket can recur after a different bucket has been observed.
-// Repeated observations of one bucket must coalesce regardless of arrival
-// order, so the retained in-window buckets are keyed by bucket time (one
-// entry per distinct bucket), never duplicated per arrival. Duplicates
-// are not harmless: the tracker's bucket cap then evicts still-live
-// in-window counts — four crashes inside the five-minute window can be
-// discarded by 42 successful batches alternating between two later
-// buckets, and the fifth in-window crash never pages.
-//
-// These tests drive the real AggregateTracker directly with explicit
-// batch timestamps (a hermetic fake clock): no webhook, Durable Object,
-// database, or network. Crash batches contribute no requests/errors and
-// successful batches contribute no crashes/errors, so only the crash
-// gate can fire in the interleaved sequences and no other threshold
-// fires first. The guards at the end pin the existing window, cooldown,
-// settlement, alert-shape, and allowlist behavior that a fix must not
-// change.
 import { describe, expect, it } from "vitest";
 import {
   AggregateTracker,

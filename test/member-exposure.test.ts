@@ -3,8 +3,6 @@
 // route-inventory: ALL /profile
 // route-inventory: ALL /members/*
 // route-inventory: GET /admin/affiliate-programs
-// W15 Pest port: assert exposure on the mounted worker, not only isolated routers.
-// Legacy assertion mapping and intentional port differences: docs/w15-member-data-parity.md.
 import { Hono } from "hono";
 import {
   afterAll,
@@ -36,8 +34,6 @@ import {
 } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Nonempty, exhaustive inventories: a newly registered read needs an exposure
-// case. This cannot quietly become [] == [] when a namespace is renamed.
 const PROFILE_READS = ["/profile", "/members/:user", "/leaderboards/members"];
 const ADMIN_REDIRECTS = [
   "/events/create",
@@ -61,7 +57,7 @@ const ADMIN_READS = [
   ...ADMIN_REDIRECTS,
 ];
 const OPERATIONAL_READS = [
-  "/ops-overrides", // Session-free control bearer, dark when unconfigured; never member data.
+  "/ops-overrides",
   "/queue/failed/:id/preview",
   "/queue/source-evidence/:id",
 ];
@@ -78,24 +74,24 @@ const OTHER_READS = [
   "/tools/timezone-planner",
   "/join/discord",
   "/join/callback",
-  "/sitemap.xml", // Constant redirect, no member access.
+  "/sitemap.xml",
   "/sitemap_index.xml",
   "/robots.txt",
   "/.well-known/security.txt",
   "/up",
-  "/version", // Deploy commit and upload time from version metadata; no DB, no member data.
+  "/version",
   "/auth/discord",
   "/auth/discord/callback",
   "/auth/discord/redirect",
-  "/login", // Vanity sign-in entry: DB-free 302 to /auth/discord, no member access.
-  "/community", // Vanity lobby front: DB-free 302 to /, no member access.
+  "/login",
+  "/community",
   "/auth/status",
-  "/auth/recover", // Public bool-only liveness and recovery HTML; neither grants member access.
-  "/members", // Retired bare path: frozen 404, answered before the member gate.
-  "/members/", // Trailing-slash form is retired before the same gate.
+  "/auth/recover",
+  "/members",
+  "/members/",
   "/events",
   "/events/past",
-  "/hotzones", // Aggregate heatmaps: counts only, no member rows.
+  "/hotzones",
   "/hotzones/:signal",
   "/events.json",
   "/events/:key",
@@ -103,7 +99,6 @@ const OTHER_READS = [
   "/events.ics",
   "/events.rss",
   "/events/:file{.+\\.ics}",
-  // A2 machine formats: viewer-independent, no session read, no member access.
   "/llms.txt",
   "/about.md",
   "/faq.md",
@@ -115,11 +110,11 @@ const OTHER_READS = [
   "/tools/timezone-planner.md",
   "/events.md",
   "/e/:file{.+\\.md}",
-  "/api/public/events", // Bounded session-free JSON: published-only, no member access.
+  "/api/public/events",
   "/api/public/events/:key",
   "/api/public/community",
   "/api/public/join",
-  "/openapi.json", // Static OpenAPI document, no member access.
+  "/openapi.json",
 ];
 const readInventory = (router: { routes: { method: string; path: string }[] }) =>
   router.routes
@@ -181,8 +176,6 @@ it.each([
   ["ALL", "/directory"],
   ["ALL", "/*"],
 ])("detects a directly mounted %s %s outside the reviewed exposure inventory", (method, path) => {
-  // Copy the actual mounted app, not a fresh child router; don't mutate the
-  // singleton used by the role matrix or the other test files.
   const mounted = new Hono().route("/", rawApp);
   assertReadInventory(mounted);
   mounted.on(method, path, (c) => c.text("unlogged member export"));
@@ -253,7 +246,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
               headers: { accept, origin: env.APP_URL, "content-type": contentType },
               body,
             });
-            // Unsafe guest requests never redirect into OAuth or replay the body.
             expect(write.status).toBe(json ? 401 : 303);
             if (json) {
               expect(write.headers.get("location")).toBeNull();
@@ -373,7 +365,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(member.status).toBe(200);
       expect(moderator.status).toBe(200);
       const html = await member.text();
-      // A moderator's header adds only the /admin shortcut; no member data differs.
       const adminLink =
         '<a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>';
       const moderatorHtml = await moderator.text();

@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-// Kit performance budgets: ceilings for the adapter-generated
-// Worker bundle and the Kit client assets, mirroring ci/check-bundle-budget.mjs
-// measurement semantics. Exit 0 fits or warns, 2 cannot enforce.
-//
-// Worker bundle (`_worker.js`) is content-hashed by build, so it gets exact
-// raw/gzip ceilings like the island budgets. Kit client assets under
-// `_app/immutable` carry content hashes in every filename, so per-file
-// ceilings would churn each build: they are budgeted as totals (all JS, all
-// CSS) plus a file-count cap. Overages warn during the Ember/SvelteKit migration.
-// Raising a ceiling needs an explicit
-// decision explaining the growth; never relax a budget to make CI green.
-//
-// The canonical required measurement inventory lives in
-// ci/bundle-inventory.mjs and is validated before any artifact is read: an
-// empty, missing, misspelled, substituted or extended plan is an invalid
-// plan (exit 2), never a silent drop and never a fits verdict. The missing
-// canonical Worker file is missing evidence (exit 2), not a breach.
 import {
   appendFileSync,
   mkdtempSync,

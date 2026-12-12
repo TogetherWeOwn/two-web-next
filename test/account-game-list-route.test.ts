@@ -204,8 +204,6 @@ describe("POST /account/games", () => {
   });
 });
 
-// The Kit hook serves the family only when every flag is on; otherwise the
-// request falls through to the default (Hono) 404 and never reaches the route.
 describe("Kit hook dispatch of /account/games", () => {
   it.each([
     [on, "kit"],

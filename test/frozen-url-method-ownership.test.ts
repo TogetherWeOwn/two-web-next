@@ -16,30 +16,6 @@
 // route-inventory: GET /events.ics
 // route-inventory: GET /events/past
 
-// Frozen URLs, APIs, redirects and method ownership: the exhaustive fixture
-// matrix over the mixed Kit/Hono Worker.
-//
-// Part A pins the ownership decision for EVERY shipped manifest entry in BOTH
-// flag positions (enabled/disabled), every HTTP method, and the query,
-// trailing-slash and __data.json variants. Hono is the default; a path
-// renders in Kit only when its exact method/path entry is enabled.
-//
-// Part B pins that no API, feed, ops endpoint, redirect alias, retired URL or
-// write sibling is swallowed by a Kit dynamic page ([key]/[signal]/[user] or
-// the [...path] catch-all), even under a hostile manifest that enables every
-// shipped entry.
-//
-// Part C pins the frozen Hono behavior DB-free: OAuth/vanity redirect
-// aliases (the source-required 302s for /login and /community), the retired
-// /members 404s, the branded 404 for unrecognized paths, the removed
-// diagnostics, the RSVP 405 Allow header, the agent-ingress and queue-operator
-// refusal shapes, and the same-origin exemption negatives.
-//
-// DB-backed bodies (event JSON show, queue preview content, agent admitted
-// path, Kit-vs-Hono header parity per migrated page) stay with their owning
-// suites: events-key-canonical-siblings, queue-preview-route,
-// agent-events-route-refusal, kit-header-parity and the kit-*-dispatch
-// family. This file proves routing and refusal shapes, never bodies.
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -172,10 +148,6 @@ describe("frozen URL method ownership matrix", () => {
 });
 
 describe("no API, feed, ops, alias or retired path is Kit-swallowed", () => {
-  // Every shipped entry forced on: the all-flags-on position. The manifest
-  // carries GET page entries only, so POST/PUT/PATCH/DELETE/OPTIONS on a
-  // migrated page stay Hono-owned by construction, and the reserved machine
-  // prefix/exact guard (test/route-ownership.test.ts) holds regardless.
   const hostile: OwnedRoute[] = ROUTE_MANIFEST.map((entry) => ({ ...entry, enabled: true }));
 
   const alwaysHono: Array<{ method: string; path: string }> = [
@@ -243,10 +215,6 @@ describe("no API, feed, ops, alias or retired path is Kit-swallowed", () => {
   );
 
   it("documents the :param capture caveat for a future /e/:key enablement", () => {
-    // The manifest's /e/:key pattern matches same-segment-count siblings, so
-    // enabling it would also capture the per-event Markdown alternate
-    // (/e/:file{.+.md} on Hono). The enablement review must preserve that
-    // alternate (test/ai-friendly-md.test.ts); ownership alone cannot.
     const enabledDetail: OwnedRoute[] = [{ method: "GET", path: "/e/:key", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/e/spring-fete" }, enabledDetail)).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: "/e/spring-fete.md" }, enabledDetail)).toBe(
@@ -303,8 +271,6 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it("starts OAuth at /auth/discord with a Discord authorize redirect", async () => {
-    // Fresh OAuth state lives in the session store, so no binding-free pin:
-    // status, Discord host, scopes and callback are the contract.
     const { env } = fixture();
     const res = await request("/auth/discord", env);
     expect(res.status).toBe(302);
@@ -349,9 +315,6 @@ describe("frozen Hono behavior without a database", () => {
   );
 
   it("holds the legacy create alias behind the moderator guard for guests", async () => {
-    // Guests bounce to OAuth before the alias redirect; the 301 to
-    // /admin/events/new with a moderator session is owned by
-    // test/legacy-redirects.test.ts.
     const { env, dbRead } = fixture();
     const res = await request("/admin/events/create", env);
     expect(res.status).toBe(302);
@@ -360,11 +323,6 @@ describe("frozen Hono behavior without a database", () => {
   });
 
   it("holds the moderator JSON create behind the guard for guests", async () => {
-    // Same-origin headers pass the transport guard so the moderator guard
-    // below is what answers: every guest gets the JSON 401, machine or
-    // browser alike. (The browser-guest OAuth 302 divergence lives on JSON
-    // reads via jsonSession, not on writes.) The guard reads the binding
-    // config and refuses, so no binding-free pin here — never a write.
     const { env } = fixture();
     for (const accept of ["application/json", "text/html"]) {
       const res = await request("/events", env, {

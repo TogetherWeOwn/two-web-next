@@ -1,13 +1,3 @@
-// Static public leaves enablement acceptance: the shipped manifest owns
-// GET /events, GET /about, and GET /faq on Kit.
-//
-// The combined enablement keeps these entries' public-read declarations;
-// every other entry stays unchanged, and returning the three entries to
-// `enabled: false` restores Hono ownership as the rollback. These cases pin
-// the shipped manifest (no override) so they fail while the routes are held
-// on Hono and pass once the enablement lands.
-// Hermetic: manifest + gate derivation + dispatch with mocked resolve/hono,
-// no network, no staging/production. Test files only: no source changes here.
 import { describe, expect, it, vi } from "vitest";
 import {
   decideRoute,

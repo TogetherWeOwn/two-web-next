@@ -3,57 +3,9 @@ import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../ci/lighthouse-worker";
 
-// Acceptance: homepage mobile LCP regression (staging incident).
-//
-// Ground truth (staging e2e-staging on main, mobile budgets vs 2000 ms on `/`):
-//   run 39419198475 @ 4969d9d: median 2129.9795 ms (3/3 samples over)
-//   run 39518777183 @ cb97e54: median 2161.5525 ms (3/3 samples over)
-// 6/6 samples over budget across two SHAs: systematic headroom loss, not variance.
-// Full table: the staging QA evidence document. Paired build: the paired homepage-mobile-LCP build card.
-//
-// Local-fidelity finding (measured 2026-10-21, this branch base):
-// a single mobile Lighthouse run against the local fixture worker
-// (ci/wrangler.lighthouse.jsonc, simulate throttling, 412x823, 4x CPU)
-// reports `/` LCP 1059 ms with performance score 1.0: the fixture passes
-// with ~940 ms headroom, so the sandbox cannot reproduce the staging breach
-// (loopback TTFB ~12 ms vs staging ~200-570 ms, fixture content vs real
-// content, no CDN challenge script). No local Lighthouse red test is possible;
-// the staging `e2e-staging` mobile budget on `/` remains the final acceptance.
-// These tests pin the closest deterministic coverage instead: the staging
-// budget contract (never loosened) plus the demonstrable critical-path waste
-// on the served homepage (a second Display font weight fetched for one rule)
-// with tight weight ratchets sized so that fix alone satisfies them.
-//
-// Owned paths (Builder builds on this branch and never edits this file):
-//   test/homepage-mobile-lcp-acceptance.test.ts
-//
-// How to satisfy the red tests (smallest change): point the single font
-// preload at the variable Mona Sans file, carry its metric-matched fallback
-// numbers, then regen the leaf bundle (node ci/build-leaf-css.mjs). The
-// drift test, the CSP hash and the home-inline-css pins follow the
-// regenerated constant. A strap selector change also styles non-home hero
-// straps, so the fix needs the UI-loop visual evidence (desktop + mobile
-// screenshots) before merge.
-
 const require = createRequire(import.meta.url);
 const lighthouserc = require("../ci/lighthouserc.cjs").ci;
 
-// Homepage weight ratchets after the Ember Hours token migration. Section-3
-// (#2031) re-measured bytes plus 200 B slack were HTML 27376 / CSS 21343.
-// Ember re-measures (the two static Display faces and their fallback collapse
-// into one variable Mona Sans face plus its local-metric fallback; the token
-// sheet is rewritten to kit literals): HTML 27176 -> 26532 raw bytes (gzip
-// 7378 -> 7335, informational); inlined critical CSS 21143 -> 20497 raw
-// bytes (gzip 5330 -> 5280, informational). Attribution, all inside the
-// inlined leaf bundle: the two Display @font-face blocks plus the Display
-// Fallback face collapse into the variable Mona face and its local fallback
-// (-646 CSS, -644 HTML; the 2 B gap is the longer preload filename). The
-// budgets below are those re-measured bytes plus 200 B slack. They report
-// homepage weight until the Ember design and SvelteKit migration are complete.
-// Gzip stays informational: it compresses the repetitive face
-// bytes away, so a gzip ratchet would be noise. (The brand unfurl tags add
-// a constant 154 raw bytes to every canonical page, already included on
-// both sides of this derivation.)
 const MAX_HOMEPAGE_HTML_RAW_BYTES = 26732;
 const MAX_HOMEPAGE_INLINE_CSS_RAW_BYTES = 20697;
 
@@ -63,8 +15,6 @@ const context = {
 } as unknown as ExecutionContext;
 
 async function homepageHtml(): Promise<{ status: number; html: string }> {
-  // Same HTML the local Lighthouse job measures (ci/lighthouse-worker),
-  // with live bindings forbidden: local fixtures only, no staging/prod.
   const response = await worker.fetch(
     new Request("http://127.0.0.1:8787/"),
     {

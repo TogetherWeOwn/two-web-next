@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 export const MASK = "<masked>";
-/** Per-request values that never belong to the contract. */
 export const MASKED_HEADERS = new Set(["date", "x-request-id", "cf-ray"]);
 export const HARNESS_HEADERS = ["x-parity-route", "x-parity-alerts", "x-parity-outbound"];
 const CSP_HEADERS = new Set(["content-security-policy", "content-security-policy-report-only"]);

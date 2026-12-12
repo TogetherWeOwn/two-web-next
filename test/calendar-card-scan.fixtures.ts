@@ -3,8 +3,6 @@ import type { CalRow } from "../src/events/pages-calendar-row";
 import type { PublicEvent } from "../src/events/reads";
 import { gathering } from "./helpers/calendar-multiday-acceptance";
 
-// Independent acceptance choice: count Unicode code points, not UTF-16 units.
-// Persisted and Discord rows share the same disclosure boundary.
 export const DESCRIPTION_LIMIT = 240;
 export const FULL_DESCRIPTION =
   "SCAN-BEGIN " + "Bring a game and meet the community. ".repeat(23) + " SCAN-END";
@@ -39,8 +37,6 @@ export function cardHtml(e: CalRow, member = false, zone = "UTC"): string {
   );
 }
 
-// Endpoint dates, not the grid's exclusive-end day-membership rules.
-// Literal oracles deliberately do not call the production formatter.
 export const cardRanges = [
   {
     name: "same day",

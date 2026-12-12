@@ -1,24 +1,3 @@
-// Failed calendar read recovery: truthful last-good labeling plus explicit retry.
-//
-// A failed search/month/view read keeps the last good zones but must say so:
-// the attempted destination is named as not loaded, the kept zones keep their
-// committed meaning, and an explicit keyboard-reachable retry re-issues the
-// last failed GET intent (with a bounded 429 cooldown) while a safe clear
-// drops it. Only a successful current read commits history, canonical,
-// view/month state or auth destinations; stale completions change nothing.
-//
-// Specified recovery contract (the builder promotes these to the island
-// contract; the literals here keep this file compiling before that lands):
-//   events-read-retry  explicit retry of the last failed GET intent (button)
-//   events-read-clear  safe return: drops the failed intent, restores the box
-//   events-read-status polite status naming the attempted destination and the
-//                      kept last-good view (never the generic failure copy)
-// Cooldown bound: a 429 Retry-After is honored up to 60 seconds; a missing or
-// unusable value leaves retry immediately available; nothing refetches alone.
-//
-// Shipped-binder execution in an isolated VM with a fixture DOM, controllable
-// fetch/status/headers/body, header-link metadata and Vitest's fake clock. No
-// server, database, real network or copied binder logic.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -173,8 +152,6 @@ function browser(entry = "/events") {
       : "";
   const heading = new Node("h1");
   heading.setAttribute("id", "events-heading");
-  // Specified recovery controls (see header): modeled as the SSR screen will
-  // render them — present, inert and hidden until a read fails.
   const recoveryHost = new Node();
   const retry = new Node("button");
   retry.setAttribute("data-testid", RETRY_TESTID);

@@ -1,27 +1,3 @@
-// Acceptance contract: error.spike omits misleading mixed-build attribution.
-//
-// The aggregate spike alarm sums every counted trace in the rolling
-// window, regardless of which deploy produced it. Its optional build_sha
-// must therefore be honest about the whole counted window, not about the
-// newest batch: build_sha is emitted only when every counted observation
-// in the window (every retained bucket contributing requests, errors or
-// crashes to the alert totals) carries the same validated 40-hex SHA.
-// A window mixing two validated builds, or containing any counted
-// observation with unknown attribution (no valid version tag and no
-// valid release log pair, an invalid tag, or a restored legacy bucket
-// written before provenance existed), pages with no build_sha at all
-// rather than assigning every failure to the latest build.
-//
-// The alarm itself does not change: thresholds, counts, error rate,
-// timing, pending/retry and cooldown stay script-wide and are never
-// split by version, the alert shape gains no new field, SHA validation
-// and redaction are unchanged, per-trace fingerprint summaries keep
-// their own trace's build_sha, and provenance state stays bounded (no
-// unbounded list of SHAs) and expires with the buckets it describes.
-//
-// These tests are hermetic: the real AggregateTracker, AlertAggregator
-// over fake storage, and createTailWorker with a fake webhook fetch.
-// No Durable Object service, webhook, database, or network is touched.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {

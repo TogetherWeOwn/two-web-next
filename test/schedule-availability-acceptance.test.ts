@@ -19,7 +19,6 @@ import {
 const FINITE_SEATS = /\b-?\d+\s+(?:seats?|spots?|places?)\s+(?:left|remaining|available)\b/i;
 
 function entry(html: string, key: string, view: "list" | "calendar"): string {
-  // Inspect the rendered row, not source text or unrelated page chrome.
   const pattern =
     view === "list"
       ? new RegExp(`<article\\b[^>]*id="event-${key}"[^>]*>[\\s\\S]*?</article>`)

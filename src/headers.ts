@@ -50,7 +50,6 @@ export function leafInlineStyleCsp(c: Context): void {
   );
 }
 
-/** Hono parity with securityHeadersFor: credential URLs send only the origin. */
 export function callbackNoReferrer(c: Context): void {
   const policy = referrerPolicyFor(c.req.path, new URL(c.req.url).search);
   if (policy === SECURITY["Referrer-Policy"]) return;
@@ -61,18 +60,6 @@ export function callbackNoReferrer(c: Context): void {
     c.res.headers.set("Referrer-Policy", policy);
   }
 }
-
-// The catastrophic Kit fallback (web/src/error.html) inlines this single
-// <style> block: the page must render branded with no stylesheet fetch, so
-// the styles cannot move to an external file. When Kit serves the fallback
-// from inside resolve() (root-layout render throws, or the root error page
-// itself fails), the dispatch decorates it with the production CSP, whose
-// style-src 'self' would block the inline block and leave the page on UA
-// defaults. The block is allowlisted by hash so style-src keeps no
-// 'unsafe-inline' — the same shape as the leaf allowlist above, but scoped
-// to the fallback RESPONSE (any path can fail catastrophically) instead of
-// a path list. The token adapter generates the template, constants and hash
-// together; test/kit-fallback-style.test.ts independently proves byte equality.
 
 export function isKitFallbackDocument(body: string): boolean {
   return body.includes(`<style>${KIT_FALLBACK_INLINE_STYLE}</style>`);

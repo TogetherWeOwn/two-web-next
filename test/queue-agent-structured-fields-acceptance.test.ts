@@ -1,19 +1,3 @@
-// Failing-first acceptance: structured fields for queue/agent console lines.
-//
-// Five console lines carry positional or bare shapes today; the build gives
-// each a named-key object while keeping every message string byte-identical:
-// - "queue ledger compensation failed" gains { job_id, exception }
-// - "queue lock release timed out" gains { scope }
-// - "queue lock release failed" gains { scope, exception } (single object)
-// - "agent-events failed" (admission and operation failures) gains { exception } via a
-//   bounded class helper (non-Error throws log their type, never undefined)
-// - "sync terminal claim reopen timed out" gains { scope } (sanitized)
-//
-// Each test below asserts the structured shape and fails on the current
-// positional/bare code. Leak assertions pin that no SQL, binding, token or
-// Discord ID from a thrown message reaches any logged argument. Hermetic
-// stub ledger/lock/store/bot and an in-process postgres mock only; no
-// database, queue, network or live Discord.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";

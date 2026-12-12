@@ -66,9 +66,6 @@ type Click = {
   preventDefault: () => void;
 };
 
-// Execute the shipped binder with a fixture-local DOM, controllable fetch/body
-// responses (deliberately able to finish after abort), and Vitest's 300ms clock.
-// No server, DB, real network or copied search implementation is involved.
 function browser(entry = "/events") {
   const form = new Node();
   const input = Object.assign(new Node(), { closest: () => form });

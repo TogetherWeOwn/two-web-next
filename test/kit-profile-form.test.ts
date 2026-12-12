@@ -1,8 +1,3 @@
-// Kit profile view: the owner edit form renders 422 errors, preserved values
-// and the leaderboard switch exactly like the Hono ProfilePage
-// (src/profiles/pages.tsx), so a failed Svelte save never falls back to the
-// old UI. SSR-compiles the real ProfileView (same harness shape as
-// test/kit-profile-textarea.test.ts).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -160,8 +155,6 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
         },
       }),
     );
-    // The draft lands in the controls; the read-only section above still
-    // shows the stored record until the save succeeds (same as the Hono page).
     expect(html).toMatch(
       /<textarea id="profile-bio" name="bio" rows="4" aria-describedby="profile-bio-hint profile-bio-count"(?: class="svelte-[\w-]+")?>draft bio<\/textarea>/,
     );
@@ -228,8 +221,6 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
     const html = renderView(baseProps());
     expect(html).toContain('data-island="member-profile"');
     expect(html).toContain(`data-member-id="${MEMBER.id}"`);
-    // Unchanged write contract: no-JS posts the PATCH override to Hono, the
-    // binder PATCHes JSON to the same route when script runs.
     expect(html).toContain(`action="/members/${MEMBER.id}"`);
     expect(html).toContain('name="_method" value="PATCH"');
     for (const name of ["bio", "games_text", "timezone", "website", "formOpenedAt"]) {

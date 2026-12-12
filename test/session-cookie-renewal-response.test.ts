@@ -183,8 +183,6 @@ describe("renewed session cookies follow the live bearer", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/admin");
-    // The view already rotated: the browser's bearer is grace-only, so the
-    // replacement must ride along or the redirect strands the session.
     const refreshed = sessionCookies(response);
     expect(refreshed).toHaveLength(1);
     expect(refreshed[0]?.split(";")[0], "the redirect must carry a fresh bearer").not.toBe(cookie);

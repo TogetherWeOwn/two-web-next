@@ -1,8 +1,3 @@
-// Kit GET /join anonymous payload: the load projects the Discord presence
-// snapshot to aggregates before returning, so __data.json carries no member
-// usernames or statuses (privacy policy v2). Hono /join HTML parity ("never
-// member names") is pinned by test/discord-widget-snapshot.test.ts; this file
-// pins the Kit serialization boundary the Hono suite cannot see.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -113,16 +108,8 @@ function shared(): SharedStub {
 }
 
 beforeAll(async () => {
-  // The bundled singleton captures Date.now at import. Install the controlled
-  // clock first; leave timers real so Discord probe deadlines still settle.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
-  // Same bundle harness as the home featured-DTO suite: the real route load
-  // with only the Worker env stubbed. The bundled discord-widget singleton
-  // starts cold, so the first load schedules its probe through waitUntil.
-  // The waitUntil implementation lives here in plain TS, not in the
-  // generated stub: the stub only re-exports the shared members, so no
-  // function syntax is ever built out of template strings.
   const pending: Promise<unknown>[] = [];
   (globalThis as Record<string, unknown>)[ENV_KEY] = {
     env: {

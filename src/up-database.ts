@@ -5,11 +5,6 @@ import { QUEUE_READ_TIMEOUT_MS, withTimeout } from "./up-timeout";
 export type DatabaseReadiness = {
   db: "ok" | "error";
   pending_migrations: number | null;
-  // Informational like `revision`, never part of the readiness verdict: the
-  // sorted applied `created_at` set, or null when the database read fails
-  // (an empty ledger is `[]`, not null). The production deploy gate proves a
-  // manually migrated production contains the target's migrations by set
-  // inclusion against this array.
   migration_ledger: number[] | null;
 };
 
@@ -33,8 +28,6 @@ export async function withHealthReadTimeout<T>(
     const lock = Math.min(HEALTH_LOCK_TIMEOUT_MS, statement - 1);
     await tx`SELECT set_config('statement_timeout', ${`${statement}ms`}, true),
       set_config('lock_timeout', ${`${lock}ms`}, true)`;
-    // The successful setup reply can consume budget too. Refuse the read if
-    // its installed server limit no longer fits; do not start another SET loop.
     if (statement > deadline - Date.now() - HEALTH_RESPONSE_MARGIN_MS)
       throw new Error("Health read deadline elapsed");
     return read(tx);
@@ -93,7 +86,6 @@ export async function databaseReadiness(sql: Sql | null): Promise<DatabaseReadin
         // Drizzle 0.45 records journal.when as created_at, not the filename/tag:
         // https://orm.drizzle.team/docs/drizzle-kit-migrate#applied-migrations-log-in-the-database
         const rows = await readMigrationTimestamps(sql, deadline);
-        // One ledger read feeds both signals; a malformed row fails both together.
         return {
           pending_migrations: pendingWebMigrations(rows),
           migration_ledger: migrationLedger(rows),

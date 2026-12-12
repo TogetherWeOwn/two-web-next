@@ -1,19 +1,3 @@
-// Composition-limits acceptance: real routes and real Chromium.
-//
-// Route level (always runs): GET /profile and the native 422 re-render carry
-// the persistent hints and seeded counts from
-// test/profile-composition-hints.test.ts through the real routes.
-//
-// Browser level (opt-in where Chromium is installed):
-// A11Y_BROWSER_TESTS=true npx vitest run test/profile-composition-browser.test.ts
-// Ephemeral loopback fixtures serve the real SSR page, the shipped binder and
-// in-memory stores. No live database, staging identity or external service.
-// Typing updates counts with zero PATCH requests, reset and accepted-save
-// normalization refresh them, and error cleanup keeps the persistent hints.
-//
-// Failing-first Test Author handoff: the hint/count locators below do not
-// exist until the Builder lands the change. Builder must not edit this file;
-// defects return as a bounded follow-up.
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
@@ -145,7 +129,6 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
   });
 });
 
-// Real Chromium over the real SSR page and shipped binder.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "composition feedback in a real browser",
   () => {

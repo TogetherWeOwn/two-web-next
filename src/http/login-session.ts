@@ -42,8 +42,6 @@ export async function issueLoginSession(
   store: SessionStore,
   row: DbSessionRow,
 ): Promise<boolean> {
-  // Discord, Join and QA all refresh the roster before issuing a session.
-  // A roster outage leaves sign-in available, with roles scoped to the session.
   try {
     const roster = rosterSqlFor(env);
     try {

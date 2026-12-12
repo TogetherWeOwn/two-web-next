@@ -6,7 +6,6 @@ import {
   landedOffOrigin,
   mdCell,
   severityFor,
-  // @ts-expect-error Standalone tooling has no declaration file.
 } from "../e2e/explore/crawl-utils.mjs";
 
 const from = `${EXPLORE_ORIGIN}/events`;

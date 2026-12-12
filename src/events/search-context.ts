@@ -39,8 +39,6 @@ function locate(points: string[], query: string): Span[] {
   return spans;
 }
 
-/** Escaped-text segments for a full title or a bounded description passage.
- * The caller supplies the already-normalized literal query, never HTML. */
 export function searchContext(text: string, query: string, passage = false): SearchSegment[] {
   if (!query) return [{ text, match: false }];
   const points = Array.from(text);
@@ -52,8 +50,6 @@ export function searchContext(text: string, query: string, passage = false): Sea
     if (first) {
       const padding = Math.floor((PASSAGE_POINTS - (first.end - first.start)) / 2);
       start = Math.max(0, Math.min(first.start - padding, end - PASSAGE_POINTS));
-      // Prefer the matching sentence over unrelated preceding sentences, while
-      // keeping the entire match inside the same bounded Unicode window.
       for (let i = start; i < first.start; i++) {
         if ([".", "!", "?", "\n"].includes(points[i]!)) start = i + 1;
       }

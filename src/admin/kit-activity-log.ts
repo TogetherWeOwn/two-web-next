@@ -1,19 +1,3 @@
-// Kit activity-log viewer core (card 38/43). Framework-free so the root
-// Vitest suite pins every branch without a SvelteKit transform: the
-// +page.server.ts binding owns only the 503 mapping, like
-// src/kit-past-events.ts. Same reads and failure posture as the Hono viewer
-// (src/admin/routes.tsx GET /admin/activity-log): the bounded subject/causer
-// filters, newest-first paging with a one-row lookahead, and the explicit
-// projection that never selects `properties`. The hook's member-read boundary
-// owns the audit; this classifies load failures for the alert path (code bugs
-// alert, classified outages stay silent) and maps every failure to the branded
-// 503 the Hono route keeps.
-//
-// Imported rows keep legacy internal causer IDs (docs/data-import.md): they
-// render with an explicit legacy label and never become access-log subjects,
-// because the guard only accepts snowflakes and inventing a member subject
-// would be worse than logging none. Null causers (cron/system) render as an
-// em dash and likewise contribute no subject.
 import { ACTIVITY_LOG_PAGE_SIZE, parseActivityLogQuery } from "./table-list";
 import type { Db } from "../db/index";
 import { isDatabaseUnavailable } from "../db/errors";
@@ -51,13 +35,6 @@ export function activityLogUnavailable(): Error & { status: number } {
 
 const PRIVATE_NO_STORE = { "cache-control": "private, no-store" };
 
-/**
- * Classify a load failure before mapping it to the branded 503. A classified
- * database outage (transport or Postgres server-unavailable code) keeps the
- * silent 503; a code bug (no branded status, not database-unavailable) emits
- * the leak-free error.alert diagnostic first so it never looks like a
- * downstream outage, mirroring src/kit-hotzones.ts.
- */
 function reportLoadFailure(
   err: unknown,
   setHeaders: (headers: Record<string, string>) => void,

@@ -12,27 +12,6 @@
 // Postgres text equality, and Postgres text cannot represent NUL, so a
 // forged key that reaches the store turns into a database failure instead
 // of the panel's 404.
-//
-// Contract notes for the implementer:
-// - Admission is the existing eventKeyAllowed contract (src/events/keys.ts):
-//   ULID keys pass in any letter case; the exact seed-calendar-NN demo keys
-//   pass only on the staging/local APP_URLs that contract already names.
-//   No wider grammar: an out-of-range or unpadded seed key refuses even on
-//   staging, and every seed key refuses on a production APP_URL.
-// - The check sits after the moderator guard (guests still bounce to
-//   sign-in, non-moderators still 403) and before the first store call on
-//   each handler. Whether it runs before or after the handler's database
-//   handle is obtained is free — what is pinned is zero statements.
-// - Kit: resolveKitEventEdit takes the deployment APP_URL through its deps
-//   (`appUrl`); when provided, a refused key answers notFound with zero
-//   get/list calls. Callers that pass no appUrl keep today's behaviour (the
-//   existing resolver suites use non-ULID fixture keys), so the production
-//   load must always pass env.APP_URL — pinned by the source check below.
-// - Valid-but-unknown keys keep refusing through the lookup itself: the
-//   statement runs, finds nothing, and the same 404 answers.
-//
-// Hermetic: memory sessions plus a pg-proxy stub that counts every
-// statement and returns no rows. No DATABASE_URL, no Discord, no queue.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";

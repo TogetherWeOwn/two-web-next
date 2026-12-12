@@ -1,18 +1,3 @@
-// Admin write-back refusal (nightly mutation A2): pins
-// src/admin/writeback.ts's dispatch through the real enqueue seam.
-//
-// A forced dispatch (e.g. `wb.status` mutated to `"published"`) must be killed
-// here: mirrored statuses (published/cancelled) dispatch, while a refused
-// status (draft) stays suppressed. A dropped dispatch (no enqueue at all) is
-// killed by the same file: the published case would go silent.
-//
-// Hermetic and DB-free: unbound SYNC_EVENT_QUEUE only, no DATABASE_URL, no
-// Discord, no database. The unbound carrier warns and returns the built
-// message without touching the queue transport, so the warn spy is the
-// dispatch signal. Matches the sessions-join nightly contract exactly.
-//
-// Scope guard: must not mock `src/events/sync.ts`; the seam stays real so a
-// writeback mutant changes the observed warn/no-warn signal.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { dispatchWriteBack } from "../src/admin/writeback";

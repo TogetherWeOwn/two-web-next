@@ -4,29 +4,6 @@ import { reconcileEvents } from "../src/jobs/cron";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { EventStore, SyncAttempt, UniqueLock } from "../src/jobs/types";
 
-// Acceptance pins (acceptance-owned; the implementation change must not edit
-// this file): the counts the scheduled wrapper pages on come from a pass
-// that keeps isolating poison keys without aborting healthy ones, and the
-// page itself belongs to the scheduled wrapper — a direct reconcileEvents
-// call never emits a scheduled.failing line.
-//
-// Contract under test, against the real reconcileEvents with hermetic fakes
-// (no DB, no queue, no Discord):
-// - A single failed key and a mixed pass RESOLVE with failed > 0; every
-//   healthy key is still dispatched in the same pass, in order, and a
-//   failed send releases its own lease (poison-key isolation preserved).
-// - Direct calls emit no console.error line at all, partial or healthy:
-//   paging after a resolved scheduled pass is the wrapper's job (pinned in
-//   jobs-reconcile-partial-failure-paging-acceptance.test.ts), so the new
-//   signal cannot double-page or fire for non-scheduled callers.
-// - A fully failed multi-key pass keeps rejecting (the existing
-//   all-failed throw path the wrapper already pages once), with the
-//   original first error.
-// - Healthy and skipped (not-yet-due) passes resolve with failed 0 and
-//   stay silent on console.error.
-// - No raw exception message (which may carry bound values or an event
-//   key) reaches console.error.
-
 const NOW = new Date("2026-10-02T12:00:00Z");
 const SECRET_FRAGMENT = "synthetic-secret-value";
 

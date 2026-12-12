@@ -20,9 +20,6 @@ function errors(url: string): Record<string, string> | null {
   }
 }
 
-// Real Drizzle projection and mapping with a local SQL transport, mirroring
-// the acceptance seam: published-base reads select eight columns, visible
-// reads select six. The raw stored URL always crosses this seam.
 function readerDb(url: string | null): Db {
   const db = drizzle(async (sql) => {
     if (sql.includes("set_config")) return { rows: [] };

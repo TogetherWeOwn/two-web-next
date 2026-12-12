@@ -1,10 +1,4 @@
 /// <reference types="vite/client" />
-// Successful-flow token non-persistence. Both mounted callbacks run through the
-// real app with mocked Discord replies: ordinary sign-in (/auth/discord/callback)
-// and the join journey (/join/callback). The Discord access token is a fresh
-// synthetic marker per run. It may reach Discord's add-member request and
-// nothing persisted. Every test proves the positive session and roster writes
-// before it checks absence, and failures name only the operation or table.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import app from "./app";
@@ -49,8 +43,6 @@ const bearerOf = (res: Response) => {
   return decodeURIComponent(raw.split(";")[0]!.slice(SESSION_COOKIE.length + 1)).split(".")[0]!;
 };
 
-// Discord replies for both callbacks. The access token is the marker; only the
-// add-member PUT may carry it.
 function mockDiscord(access: string) {
   vi.stubGlobal(
     "fetch",

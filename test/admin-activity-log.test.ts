@@ -257,8 +257,6 @@ describe.skipIf(!process.env.DATABASE_URL)("activity-log viewer (isolated agent-
   });
 
   it("labels imported legacy causer IDs without inventing access-log subjects", async () => {
-    // Legacy imports keep internal causer IDs, not Discord snowflakes
-    // (docs/data-import.md). They render labeled, never as member subjects.
     await seedRow({ description: "migrated legacy change", causerId: "42" });
     const res = await read();
     expect(res.status).toBe(200);

@@ -53,8 +53,6 @@ describe("Kit home port: shared server models, no duplicated content", () => {
     const sentences = [...Object.values(HOME_NOTICES), ...Object.values(HOME_JOIN_RESULT_COPY)];
     for (const sentence of sentences) expect(page).not.toContain(sentence);
     for (const rank of FALLBACK_RANKS) expect(page).not.toContain(`<dt>${rank.label}</dt>`);
-    // The svelte references the shared constant by name, never the literal:
-    // no distinctive sentence may appear under the Kit route directory.
     const hits: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -114,20 +112,14 @@ describe("Kit home port: manifest", () => {
 describe("Kit home port: header, hero and metadata chrome", () => {
   it("renders the session-aware header states", () => {
     const page = read(pagePath);
-    // Guest chrome mirrors the Hono SiteHeader default: caption plus the
-    // ordinary-login round trip, never the join journey link.
     expect(page).toContain("Welcome, guest");
     expect(page).toContain('href="/auth/discord"');
     expect(page).toContain('data-testid="signin"');
-    // Member chrome mirrors the Hono logout form with the viewer name.
     expect(page).toContain('action="/logout"');
     expect(page).toContain("Signed in");
     expect(page).toContain('class="who"');
     expect(page).toContain("sessionUnavailable");
     expect(page).toContain("Join with an invite link");
-    // The hero gates Open Discord on membership: a bare `{:else if session}`
-    // would hand non-members the member button (the SSR render test pins the
-    // rendered output for both states).
     expect(page).toMatch(/\{\:else if session\?\.member\}/);
   });
 
@@ -301,8 +293,6 @@ describe("home page state: the load's session, notice and flash decisions", () =
   });
 
   it("still resolves the flash during a session outage", () => {
-    // Hono's sessionUnavailable and flash reads are independent: an outage
-    // keeps the guest header while the banner still renders.
     expect(
       resolveHomePageState({ status: "unknown", noticeRaw: "joined", flash: "added" }),
     ).toEqual({ sessionUnavailable: true, notice: "joined", joinResult: "added" });
@@ -337,8 +327,6 @@ describe("home flash consumption: Hono takeJoinResult parity", () => {
   });
 
   it("deletes even when a failure notice suppresses the banner", () => {
-    // Hono consumes before the precedence check, so a suppressed flash never
-    // repeats: consumption takes the raw flash, not the resolved banner.
     const { deleted, cookies } = harness();
     const state = resolveHomePageState({
       status: "guest",

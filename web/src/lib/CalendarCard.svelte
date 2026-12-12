@@ -22,7 +22,7 @@ import { effectiveZone } from "../../../src/events/date-format";
 import { ONGOING_COPY } from "../../../src/events/ongoing";
 import type { CalendarListCard, CalendarViewer } from "./calendar-list";
 
-const DESCRIPTION_LIMIT = 240; // code points, never UTF-16 units
+const DESCRIPTION_LIMIT = 240;
 
 let {
   e,
@@ -47,8 +47,6 @@ const endLabel = $derived.by(() => {
   const year = endDay.slice(0, -6) !== startDay.slice(0, -6) ? ` ${endDay.slice(0, -6)}` : "";
   return `${cardDayLabel(e.endsAt, tz)}${year}, ${wallTimeHm(e.endsAt, tz)}`;
 });
-// Hono never marks matches in the past drawer (isPast clears the query), so
-// spans a caller leaves on a past card are ignored rather than rendered.
 const titleSegments = $derived(isPast ? null : e.titleSegments);
 const passage = $derived(isPast ? null : e.passage);
 const descriptionPoints = $derived([...(e.description ?? "")]);

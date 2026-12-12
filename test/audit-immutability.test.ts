@@ -1,10 +1,3 @@
-// Audit evidence is append-only (TOG-10289, drizzle/1018_audit-immutability.sql).
-// Every statement below is real SQL against a disposable w15_* schema on
-// agent-testdb or the CI Postgres service, issued by a throwaway non-owner,
-// non-superuser role holding plain DML (UPDATE and DELETE included, so a
-// refusal comes from the guard, not a missing grant) and no TRUNCATE. The
-// role starts each connection via the `role` startup parameter: no new
-// credential, and privileges and ownership are checked as that role.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +45,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
   "audit tables are append-only for a non-owner app role",
   () => {
     const role = `w15_app_${randomUUID().replaceAll("-", "")}`;
-    const shadow = `w15_shadow_${randomUUID().replaceAll("-", "")}`; // The only schema the role may CREATE in.
+    const shadow = `w15_shadow_${randomUUID().replaceAll("-", "")}`;
     let fixture: JobsFixture | undefined;
     let admin: Sql | undefined;
     let app: Sql | undefined;
@@ -61,7 +54,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const rows = (table: AuditTable) => owner.unsafe(`select * from "${table}" order by id`);
 
     beforeAll(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any driver construction.
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
       const options = {
         port: 5432,
         connect_timeout: 5,
@@ -72,7 +65,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       fixture = await createJobsFixture(url.href, { max: 4 });
       owner = fixture.client;
       const { migrate } = await import("../src/sessions");
-      await migrate(owner as unknown as Parameters<typeof migrate>[0]); // web_sessions, swept by model:prune
+      await migrate(owner as unknown as Parameters<typeof migrate>[0]);
       const schema = `"${fixture.schemaName}"`;
       await admin.unsafe(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOINHERIT`);
       roleCreated = true;
@@ -92,7 +85,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     afterAll(async () => {
       try {
         await app?.end();
-        await fixture?.dispose(); // Drops the schema and every grant on it.
+        await fixture?.dispose();
         await admin?.unsafe(`DROP SCHEMA IF EXISTS "${shadow}" CASCADE`);
         if (roleCreated) await admin?.unsafe(`DROP ROLE "${role}"`);
       } finally {
@@ -119,11 +112,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(app!`set session_replication_role = replica`).rejects.toMatchObject({
         code: "42501",
       });
-      // No caller-controlled escape hatch: the guard reads no setting or identity.
       const [fn] = await owner`select prosrc, proconfig from pg_proc
       where proname = 'audit_rows_append_only' and pronamespace = ${fixture!.schemaName}::regnamespace`;
       expect(fn!.prosrc).not.toMatch(/current_setting|session_user|current_user|pg_has_role/);
-      // Nor does it resolve names through the caller's search_path.
       expect(fn!.proconfig).toEqual(["search_path=pg_catalog, pg_temp"]);
     });
 
@@ -174,7 +165,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             app!.unsafe(`delete from "${table}" where id = $1`, [id]),
           ).rejects.toMatchObject(refused("DELETE", table));
         }
-        // One protected row refuses the whole statement: the deletable old row stays too.
         await expect(app!.unsafe(`delete from "${table}"`)).rejects.toMatchObject(
           refused("DELETE", table),
         );
@@ -354,9 +344,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("model:prune skips, never raises on, rows a fast caller clock already counts as expired", async () => {
-      const inWindow = new Date(Date.now() - RETENTION + 60_000); // 89d 23h 59m old by the database clock
+      const inWindow = new Date(Date.now() - RETENTION + 60_000);
       await insert.member_data_access_logs(app!, inWindow);
-      const ahead = new Date(Date.now() + 120_000); // A worker clock two minutes fast.
+      const ahead = new Date(Date.now() + 120_000);
       expect((await pruneModelTables(pgPruneStores(app!), ahead)).accessLog).toBe(0);
       const left = await owner<
         { occurred_at: Date }[]

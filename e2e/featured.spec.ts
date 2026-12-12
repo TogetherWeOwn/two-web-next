@@ -1,13 +1,5 @@
 import { expect, localOrigin, qaLogin, test } from "./fixtures";
 
-// Moderator featured journey against local wrangler dev + disposable
-// Postgres: create a published slot, show it to a guest on the homepage,
-// rename it, delete it. Mirrors e2e/staging/featured.spec.ts without its
-// staging seam (no storageState files, no 20 s poll: the local read is
-// immediate). Frozen testids: featured-content/featured-item on the homepage
-// (src/pages.tsx), featured-preview/new-featured/save-featured/delete-featured
-// on the admin form (src/admin/pages.tsx).
-
 const LAST_POSITION = "2147483000";
 
 function utcWall(offsetMs: number): string {

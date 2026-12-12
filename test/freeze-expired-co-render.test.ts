@@ -1,9 +1,4 @@
 // route-inventory: GET /about
-// Cutover co-render: the flag-gated freeze banner (src/freeze-banner.ts) and the
-// one-shot expired-write banner (src/write-recovery.ts) on one document. The gate
-// matrix mounts both middlewares on a fixture-only Hono app in mounted order; one
-// mounted /about read proves the real document. No session, no database, no
-// network: local signed-cookie fixtures only, so no agent-testdb fixture is needed.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";

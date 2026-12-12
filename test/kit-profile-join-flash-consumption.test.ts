@@ -1,30 +1,3 @@
-// Acceptance contract: Kit profile reads consume the one-shot join
-// confirmation only after the audited member-read boundary releases a
-// successful HTML GET — Hono parity with src/profiles/routes-gate.ts
-// (`if (c.res.status === 200) await takeJoinResult(c)` after
-// memberReadBoundary) and src/return-journey.ts (GET-only read, delete with
-// the set attributes repeated).
-//
-// Today the Kit bridge only peeks (src/kit-session.ts readReturnJourney) and
-// both Kit profile loads pass the peeked value to the view without consuming
-// it, so a reload repeats the one-shot banner. These tests drive the real
-// boundaries a fix must sit behind — the signed-cookie peek
-// (readReturnJourney), the real profile model (resolveKitProfile, as both
-// +page.server.ts loads call it) and the real hook core
-// (dispatchHookRequest + memberReadResponse, as web/src/hooks.server.ts
-// delegates to it) — with the shipped profile entries enabled only inside
-// this test manifest. Shipped ownership stays disabled (pinned below).
-//
-// Builder note (the seam these tests pin): consumption belongs in the hook
-// core after the member-read release (the same post-response position as the
-// auth-status cookie append in dispatchHookRequest), driven by the bridged
-// locals + the released response. It must not happen in the +page.server.ts
-// loads (that would consume before the audit decision — pinned by source
-// below), must not make session resolution non-read-only, and must not hide
-// behind a new optional dispatch dependency: these tests call
-// dispatchHookRequest with only the dependencies that exist today.
-//
-// Hermetic: synthetic signed cookies, a memory profile store, no DB/OAuth.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,8 +28,6 @@ const OUTSIDER = "100000000000000004";
 const MISSING = "999999999999999999";
 const REFUSAL = "Member data is temporarily unavailable.";
 
-// Exact ProfileView copy (web/src/lib/ProfileView.svelte), pinned against the
-// real view below so this render stand-in cannot drift from the banner.
 const COPY: Record<JoinResult, string> = {
   added: "You are in. Finish Discord's rules screening before you can post.",
   already_member: "You are already in the server.",
@@ -180,8 +151,6 @@ const eventFor = (path: string, cookie: string | null, method = "GET"): HookEven
 const flashCookie = async (result: JoinResult) =>
   `${await pair(JOIN_RESULT_COOKIE, result)}; unrelated=keep-me`;
 
-// A minimal browser jar: apply a response's Set-Cookie headers so a
-// follow-up request carries exactly what a browser would resend.
 function applyToJar(jar: Map<string, string>, res: Response): Map<string, string> {
   for (const header of res.headers.getSetCookie()) {
     const [head, ...attrs] = header.split(";").map((part) => part.trim());

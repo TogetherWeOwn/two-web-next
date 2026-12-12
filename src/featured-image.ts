@@ -1,13 +1,5 @@
 import { hasUrlUserinfo, isFeaturedImageUrl } from "./image-policy";
 
-// Suppress blocked images on older/imported rows using the CSP host allowlist.
-// Preserve legacy same-site images as paths; new admin input is HTTPS-only.
-//
-// The same-site check compares against the configured APP_URL origin (the
-// only origin the server knows). The browser enforces img-src 'self' against
-// the *serving* origin, which can differ (workers.dev aliases, previews).
-// featuredImageSrc closes that gap: same-site absolute URLs render as
-// path-only src, so 'self' matches wherever the page is served.
 export function featuredImageAllowed(raw: string, appUrl: string, imageHosts?: string): boolean {
   if (hasUrlUserinfo(raw)) return false;
   try {

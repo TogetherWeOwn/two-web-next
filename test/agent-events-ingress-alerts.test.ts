@@ -1,12 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Agent-events ingress error alerts: `src/agent-events/route.ts`
-// pages through `alertRequestError` (method POST, route
-// `/api/agent-events`, the HTTP request id) before the DB-unavailable branch,
-// while shield-refusal 4xx shapes stay silent.
-//
-// DB-free: mounted app with the in-memory fake agent-event store, no
-// DATABASE_URL, no Discord, no network. Follows the route-refusal nightly
-// contract: drive only through the mounted app via `fetchApp`.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { requestApp } from "./helpers/fetch-app";

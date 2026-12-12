@@ -1,10 +1,3 @@
-// Ledger ReconcileEventsCommandTest pin (TOG-12619): the reconcile route
-// fails loudly on unknown cron and single-flights on `events:reconcile`
-// without running close/materialize/redispatch. Mirrors the prune
-// single-flight pin in test/prune.test.ts:138.
-//
-// Memory fakes always run; live round-trips use a guarded disposable schema
-// on agent-testdb or the explicitly allowed GitHub CI Postgres service.
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
@@ -100,8 +93,6 @@ describe("reconcile scheduling (memory, no DB)", () => {
   });
 });
 
-// The shared fixture validates testDatabaseUrl() before constructing a driver,
-// pins credentials/port, and migrates only its owned schema (no public writes).
 describe.skipIf(!process.env.DATABASE_URL)("reconcile scheduling (test Postgres)", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -114,13 +105,6 @@ describe.skipIf(!process.env.DATABASE_URL)("reconcile scheduling (test Postgres)
     await fixture?.dispose();
   });
 
-  // Observe the held advisory lock rather than guessing with a sleep.
-  // pg_try_advisory_xact_lock never blocks, so there is no waiter in
-  // pg_stat_activity: the holder sits idle-in-transaction on a Client wait.
-  // Poll pg_locks (joined to pg_stat_activity for the database scope) for
-  // the holder pid's granted advisory lock instead. performance's real
-  // clock bounds failure. House pattern: waitForEventLock() at
-  // test/event-mutation-invariants.test.ts:462-476.
   async function waitForReconcileLock(pid: number): Promise<void> {
     const deadline = performance.now() + 2000;
     while (performance.now() < deadline) {
@@ -145,9 +129,6 @@ describe.skipIf(!process.env.DATABASE_URL)("reconcile scheduling (test Postgres)
     let entered!: () => void;
     const enteredGate = new Promise<void>((r) => (entered = r));
     const first = flight("events:reconcile", async (tx) => {
-      // The flight body runs only after pg_try_advisory_xact_lock succeeds,
-      // so entry proves acquisition; the pid lets the observer confirm the
-      // server-side lock instead of racing a sleep.
       const [row] = await (tx as unknown as TxClient)`select pg_backend_pid() as pid`;
       holderPid = (row as { pid: number }).pid;
       entered();
@@ -155,8 +136,6 @@ describe.skipIf(!process.env.DATABASE_URL)("reconcile scheduling (test Postgres)
     });
     let skipped = false;
     try {
-      // Race entry against the flight so a non-entering flight fails fast
-      // with its real error instead of hanging until testTimeout.
       await Promise.race([
         enteredGate,
         first.then((ran) => {

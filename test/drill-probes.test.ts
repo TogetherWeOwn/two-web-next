@@ -1,15 +1,3 @@
-// Drill probes as Vitest tests (TOG-11732).
-//
-// Ports the two dropped legacy artisan drills from docs/parity.md §7 as hermetic
-// Vitest proofs — no commands, no staging/prod, no network, no DATABASE_URL:
-//   - `error-alert:probe` → `error.alert` emits one critical line per
-//     `class@route` fingerprint per 5 minutes against a fixture logger.
-//   - `queue:poison-probe` → a poison-queue fixture is isolated from ordinary
-//     queued work (malformed carrier + terminal poison in the same batch).
-//
-// Fixture-only: in-memory sink/ledger/lock/bot. The console spies prove no
-// payload leaks through the warn/error paths.
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
 import { HTTPException } from "hono/http-exception";

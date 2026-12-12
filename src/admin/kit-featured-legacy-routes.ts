@@ -8,7 +8,6 @@ export const KIT_ADMIN_FEATURED_LEGACY_ROUTES = [
     reads: "public",
     dynamic: {
       id: "/admin/featured-contents/[id]/edit",
-      // Encoded, empty and malformed segments keep their Hono interpretation.
       matches: (path: string) => matchKitFeaturedLegacyEdit(path) !== undefined,
     },
   },

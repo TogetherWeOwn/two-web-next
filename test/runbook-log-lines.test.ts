@@ -2,7 +2,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { RECONCILE_CRON } from "../src/jobs/constants";
 
@@ -29,9 +28,6 @@ function extractConsoleErrorLiterals(
 ): Array<{ literal: string; line: number; index: number }> {
   const content = readFileSync(filePath, "utf8");
   const results: Array<{ literal: string; line: number; index: number }> = [];
-  // Match against the whole file text so `\s*` spans the newline Biome emits
-  // when it formats a long message with a non-object second argument across
-  // multiple lines. The literal itself stays on one line.
   const re = /console\.error\(\s*(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g;
   for (const m of content.matchAll(re)) {
     const g2: string | undefined = m[2];
@@ -164,11 +160,6 @@ describe("missing sync-queue binding warning docs", () => {
     expect(section).toContain("env.production.queues.producers");
     expect(section).toContain("two-web-next-production-sync-event");
     expect(section).toContain("two-sync-event");
-    // Production reconcile runs on the jobs Worker after the transfer: a web-only
-    // missing binding is late, not lost. Pin the ownership claim itself, not
-    // just the Worker name (which is a substring of the production queue name
-    // asserted above), and tie it to the wrangler configs so a handoff that
-    // moves the cron fails here.
     expect(section).toContain("In production the same split applies after the jobs transfer:");
     expect(section).toContain("Worker `two-web-jobs-production` owns the");
     expect(section).toContain("`*/10 * * * *` reconcile");
@@ -331,7 +322,6 @@ describe("silent read-leg warnings docs", () => {
     expect(stats).toContain("exception: exceptionClass(err)");
     expect(stats).toContain("aborted");
     expect(stats).toContain("request_id");
-    // Hono callers pass their request ID; Kit callers have none to pass.
     expect(readFileSync("src/profiles/routes-stores.ts", "utf8")).toContain('c.get("requestId")');
 
     const counts = readFileSync("src/counts.ts", "utf8");
@@ -544,7 +534,6 @@ describe("refused-write and invite-config warning docs", () => {
 
   it("states the bucket, the silence rules, and the class-only boundary", () => {
     const section = warningSection();
-    // One per-isolate bucket per leg, CSP-sized.
     expect(section).toContain("burst of 20");
     expect(section).toContain("3 seconds");
     expect(section).toContain("per isolate");
@@ -599,7 +588,6 @@ describe("refused-write and invite-config warning docs", () => {
     const budget = readFileSync("src/log-budget.ts", "utf8");
     expect(budget).toContain("console.warn");
     expect(budget).toContain("{ dropped }");
-    // /discord pages a broken config once per window; serving is unchanged.
     const leaves = readFileSync("src/static-public.ts", "utf8");
     expect(leaves).toContain("InviteConfigError");
     expect(leaves).toContain("alertRequestError");
@@ -760,17 +748,17 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
           /keeps an authorized admin response when the probe rejects/,
       },
       [ROTATION]: {
-        "test/kit-event-detail-session-renewal.test.ts:502":
+        "test/kit-event-detail-session-renewal.test.ts:471":
           /a rotation store error delivers the released 200/,
-        "test/kit-event-detail-session-renewal.test.ts:536":
+        "test/kit-event-detail-session-renewal.test.ts:505":
           /re-verifies the cookie: forged locals/,
       },
       [ADMIN]: {
-        "test/kit-admin-session-renewal.test.ts:685":
+        "test/kit-admin-session-renewal.test.ts:576":
           /a rotation store error delivers the released 200/,
-        "test/kit-admin-renewal-404.test.ts:235":
+        "test/kit-admin-renewal-404.test.ts:214":
           /a rotation store failure on a 404 sets no cookie/,
-        "test/kit-admin-session-renewal.test.ts:852": /re-verifies the cookie: forged locals/,
+        "test/kit-admin-session-renewal.test.ts:732": /re-verifies the cookie: forged locals/,
       },
     };
     for (const [message, pins] of Object.entries(expected)) {

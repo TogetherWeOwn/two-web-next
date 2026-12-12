@@ -1,12 +1,3 @@
-// Sync failure log lines are class-only.
-//
-// `consume()` settles a definitive refusal via `failSync`. That settlement is
-// correctness-critical (never ack while it still blocks future revisions), but
-// its throw can carry SQL or connection secrets, so the diagnostic line must
-// carry the bounded exception class, never the raw message. The same holds for
-// the successor-dispatch line: its Postgres calls fail with the same secrets.
-// Mirrors `test/queue-error-redaction.test.ts` /
-// `test/bot-client-no-secret-log.test.ts`.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consume } from "../src/jobs/consumer";
 import { BotTerminalError } from "../src/jobs/types";

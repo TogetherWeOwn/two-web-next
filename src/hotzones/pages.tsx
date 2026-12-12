@@ -38,16 +38,9 @@ const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
   );
 };
 
-// Kit's server-only loaders reuse this escaped JSX, rather than shipping a
-// second table renderer in the client bundle. Never accept pre-rendered input.
 export const renderHotzoneGrid = (cells: HeatGrid, caption: string) =>
   (<Grid cells={cells} caption={caption} />).toString();
 
-// Native period picker shared by Hono and Kit: a GET form whose action stays
-// on the current index/signal route, plus server-derived UTC shortcuts. No
-// JavaScript dependency; the committed season renders back into the input so
-// applies and resets stay bookmarkable. The all/absent reset anchor carries
-// no query state, keeping the canonical URL bare.
 const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }) => {
   const { month, quarter } = utcPeriodShortcuts();
   return (
@@ -77,8 +70,6 @@ const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }
   );
 };
 
-// Kit's server-only loaders reuse this escaped JSX string for the identical
-// picker, rather than shipping a second renderer in the client bundle.
 export const renderPeriodPicker = (action: string, season: string) =>
   (<PeriodPicker action={action} season={season} />).toString();
 

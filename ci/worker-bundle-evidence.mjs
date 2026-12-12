@@ -1,4 +1,3 @@
-// Production Hono pilot plus the build-only inert Kit candidate; not a deployment receipt.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { builtinModules, createRequire } from "node:module";

@@ -9,9 +9,6 @@ import { handleScheduled } from "../src/jobs/worker";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
-// Partial mocks retain the real scheduling, dispatch and Postgres operations.
-// Only the currently unwired event adapter and local queue transport are fakes.
-// https://vitest.dev/api/vi.html#vi-mock
 const state = vi.hoisted(() => ({ keys: [] as string[] }));
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");

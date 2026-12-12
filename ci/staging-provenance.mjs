@@ -1,5 +1,3 @@
-// Bind qualification to the deploy title's candidate, never workflow_run.head_sha.
-// Live observations are single attempts: a mismatch is adverse evidence, not a retry.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,8 +37,6 @@ export function resolveStagingCandidate({ eventName, event, sha, ref, repository
   return candidate;
 }
 
-// One deploy-staging job has roughly 40 steps. Allow 64 KiB for step records,
-// job URLs and GitHub metadata, with headroom for workflow growth.
 const MAX_DEPLOY_JOBS_BYTES = 64 * 1024;
 
 async function readDeployJobs(body) {
@@ -237,7 +233,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       throw new Error("Invalid staging provenance command");
     }
   } catch {
-    // Never echo an origin response, event title, token or arbitrary exception body.
     console.error("::error::Staging provenance refused; qualification is not evidence");
     process.exitCode = 1;
   }

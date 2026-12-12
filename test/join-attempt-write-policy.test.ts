@@ -3,17 +3,6 @@
 // route-inventory: GET /join
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// TOG-11764: JoinAttemptPolicy — join_attempts writes stay controller-direct.
-//
-// Parity §9: writes are denied; the join funnel controller writes direct.
-// Parity §5: the admin viewer is read-only (done TOG-10826). This file pins
-// the write path the read tests cannot: the admin surface exposes zero write
-// routes for join_attempts, and every funnel row flows through the single
-// controller insert (recordAttempt in src/join/service.ts, called only from
-// src/join/route.ts). The deleters are the W13 retention prune (age-only,
-// src/jobs/postgres.ts) and the TOG-12548 member-erasure operator command
-// (subject-scoped `where discord_id`, src/member-erasure.ts). Test-only: the
-// policy holds, so no product change ships here.
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -155,8 +144,6 @@ describe.skipIf(!process.env.DATABASE_URL)("join-attempt write policy (agent-tes
     await fixture.reset();
     sessions = createMemorySessionStore();
     cookie = await cookieFor(sessions, MODERATOR);
-    // Keyed member reads fail closed on non-owner keys: seed the users row
-    // and use a valid Discord-shaped owner id, like the sibling suites.
     await fixture.db.insert(users).values({
       id: SUBJECT.userId,
       username: SUBJECT.username,

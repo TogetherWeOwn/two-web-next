@@ -1,14 +1,5 @@
 import { test, expect } from "./fixtures";
 
-// Browser pin for the click-to-load Discord preview facade on /join: page
-// load renders a no-referrer link and the island script with no iframe and no
-// Discord traffic, and a plain click swaps the link for the sandboxed widget
-// frame with focus moving in once the stubbed widget signals load. Unit
-// parity lives in test/join.test.ts (which
-// pins the data-join-widget markup-to-island hook against the real SSR HTML)
-// and test/islands-join-widget.test.ts; this spec proves the same path
-// through the browser against wrangler dev + CI Postgres only. It never
-// touches staging or production: the widget document is stubbed locally.
 const WIDGET_URL = "https://discord.com/widget?id=326474832151838730&theme=dark";
 
 // Discord's own widget headers, mirroring e2e/watch-guard.mjs, so the frame
@@ -42,8 +33,6 @@ test("join preview makes no Discord request until clicked, then frames the widge
     }
   });
 
-  // Answer the widget document locally: the frame must never reach Discord,
-  // and the isolation guard would fail the run on real external traffic.
   await context.route(
     (url) => url.origin === "https://discord.com" && url.pathname === "/widget",
     async (route) => {
@@ -59,9 +48,6 @@ test("join preview makes no Discord request until clicked, then frames the widge
   const response = await page.goto("/join");
   expect(response?.status()).toBe(200);
 
-  // The facade: a link to the widget page, the island, no iframe, and no
-  // Discord request on load. Without the data-join-widget hook the island
-  // stays inert and the click below navigates away instead of framing.
   const link = page.getByTestId("join-widget-load");
   await expect(link).toBeVisible();
   expect(await link.getAttribute("href")).toBe(WIDGET_URL);

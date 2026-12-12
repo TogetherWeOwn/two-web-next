@@ -1,7 +1,3 @@
-// Independent fixture for the RSVP-answer facet. No network or database connection.
-// Real Drizzle SQL, read classification, keyed attribution, guards, Hono handler,
-// Kit load and executed Svelte SSR stay in the path. Only the mapped DB adapter
-// and framework/environment bindings are replaced. This is not a PostgreSQL proof.
 import { build } from "esbuild";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { readFileSync } from "node:fs";
@@ -418,9 +414,6 @@ export async function readRoster(
 export function rosterHtml(html: string) {
   const section = html.match(/<section\b[^>]*\bid="rsvp-roster"[\s\S]*?<\/section>/)?.[0];
   if (!section) throw new Error("real route did not render the RSVP roster");
-  // Strip Svelte hydration comments by walking comment tokens: a comment
-  // ends at the first `-->`. No regex rewrite, so CodeQL
-  // incomplete-multi-character-sanitization does not apply.
   let out = "";
   let index = 0;
   while (index < section.length) {

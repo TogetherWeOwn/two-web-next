@@ -10,25 +10,6 @@ import { EventGonePage, EventPage, EventsCalendarPage, PastEventsPage } from "..
 import type { PublicEvent } from "../src/events/reads";
 import type { CalendarEmptyState, CalendarState } from "../src/islands/contracts";
 
-// TOG-12104: fail-closed cover-image layout tripwires (ports legacy TOG-7331,
-// tests/Feature/Events/EventCoverImagesTest.php).
-//
-// Next matches the audited legacy premise: events carry no image/cover column
-// (only featured_contents.image_url exists) and the calendar list, event
-// detail, gone and archive surfaces render no <img> at all — they are
-// text-only. These scans are tripwires in that style: if anyone adds a cover
-// image to an event surface, the page-level scan goes red until the tag
-// carries a reserved box (an aspect-ratio utility or explicit width+height).
-// A text-only surface passes vacuously today; the presence assertions beside
-// each scan prove the surface actually rendered, so the tripwire is never a
-// pass over an empty page.
-//
-// Divergence from legacy: Next reserves the featured box with explicit
-// width="640" height="360" (16:9) attributes, not an inline aspect-ratio:16/9
-// style. The scan accepts either; the preview test below pins the dimensions.
-//
-// DB-free: renders the real page shells directly, no database or network.
-
 function imgTags(html: string): string[] {
   return html.match(/<img\b[^>]*>/g) ?? [];
 }
@@ -224,9 +205,6 @@ describe("featured admin preview image box", () => {
   });
 });
 
-// TOG-12859: pin featured cover-image validation agreement with the deployed
-// CSP img-src (self + Discord CDN + exact allowlist, no `https:`/`data:`).
-// DB-free: the real app serves real headers on local fixtures, no network.
 const cspEnv: Env = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",
@@ -260,8 +238,6 @@ describe("featured cover-image CSP agreement", () => {
   it("every accepted cover URL renders under the deployed img-src", async () => {
     const res = await app.request("/about", {}, cspEnv);
     const sources = imgSrcOf(res.headers.get("content-security-policy")!);
-    // The img-src hosts are exactly imageHosts(config): validation and the
-    // deployed policy share one allowlist, so no accepted URL is ever blocked.
     const expected = imageHosts(cspEnv.FEATURED_IMAGE_HOSTS).map((host) => `https://${host}`);
     expect(sources.filter((s) => s !== "'self'")).toEqual(expected);
     for (const origin of expected) {
@@ -305,11 +281,6 @@ describe("featured cover-image CSP agreement", () => {
   });
 });
 
-// TOG-12859 review: pin the render-path userinfo pre-check in
-// featuredImageAllowed/featuredImageSrc. Same-site is the load-bearing case:
-// the same-origin branch never reaches isFeaturedImageUrl, so the pre-check is
-// the only thing refusing `https://@<site>/…` (new URL() drops the empty
-// username, leaving username === "" and origin === site.origin).
 describe("featured cover-image render-path userinfo guard", () => {
   const site = cspEnv.APP_URL;
   const hosts = cspEnv.FEATURED_IMAGE_HOSTS;

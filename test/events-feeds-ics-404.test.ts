@@ -11,7 +11,6 @@ const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MISSING = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
-// Real app, Drizzle reads on a pg-proxy double; no network or session store.
 function fixture(status: "draft" | "published" = "published") {
   const row: typeof events.$inferSelect = {
     id: 1,

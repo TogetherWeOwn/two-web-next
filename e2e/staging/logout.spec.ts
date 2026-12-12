@@ -8,12 +8,6 @@ test.beforeAll(async () => {
   await loginQaMember();
 });
 
-// Staging mirror of the local sign-out journey (e2e/logout.spec.ts) against
-// the QA member: the header Sign out form POSTs /logout, which answers 303 to
-// /. A form POST that 303-redirects never shows up as a Playwright
-// request/response, so this waits for the GET / navigation instead of the
-// POST — and never closes the context before that redirect lands, or the
-// Worker invocation is canceled and the revoke is lost.
 test("staging QA member signs out to guest and the old session cannot replay", async ({
   page,
   context,
@@ -29,7 +23,6 @@ test("staging QA member signs out to guest and the old session cannot replay", a
   const homeUrl = `${stagingOrigin}/`;
   const guestHome = await signOutToHome(page, homeUrl);
 
-  // The 303 lands on / as a guest: join CTA back, no member chrome.
   await expect(page).toHaveURL(homeUrl);
   await expect(await homeArrivalHeading(page, guestHome, "guest")).toBeVisible();
   await expect(page.getByTestId("join")).toBeVisible();
@@ -39,8 +32,6 @@ test("staging QA member signs out to guest and the old session cannot replay", a
     (await context.cookies()).find((item) => item.name === "__Host-two_session"),
   ).toBeUndefined();
 
-  // The pre-logout cookie cannot replay: the row is revoked, so / serves the
-  // guest home and /profile bounces to the OAuth flow instead of the member.
   await context.addCookies([
     {
       name: "__Host-two_session",

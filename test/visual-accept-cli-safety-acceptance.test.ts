@@ -234,8 +234,6 @@ function writeCollidingArtifact(
     writeBytes(join(artifact, suite.actualsRel, "a", "home-actual.png"), bytesA);
     writeBytes(join(artifact, suite.actualsRel, "b", "home-actual.png"), bytesB);
   } else {
-    // Hono admits actuals only from the exact test-results-visual suite
-    // segment; generic folders carry no replacement authority.
     writeBytes(join(artifact, suite.actualsRel, "a", "home-actual.png"), bytesA);
     writeBytes(join(artifact, suite.actualsRel, "b", "home-actual.png"), bytesB);
   }
@@ -474,8 +472,6 @@ for (const suite of SUITES) {
         writeBytes(join(artifact, suite.actualsRel, "a", "home-actual.png"), sameBytes);
         writeBytes(join(artifact, suite.actualsRel, "b", "home-actual.png"), sameBytes);
       } else {
-        // Hono admits actuals only from the exact test-results-visual suite
-        // segment; generic folders carry no replacement authority.
         writeBytes(join(artifact, suite.actualsRel, "a", "home-actual.png"), sameBytes);
         writeBytes(join(artifact, suite.actualsRel, "b", "home-actual.png"), sameBytes);
       }
@@ -514,7 +510,6 @@ for (const suite of SUITES) {
         );
       }
       if (suite.name === "Hono") {
-        // Hono must ignore both Kit actual dirs plus the Kit baseline dir.
         writeBytes(
           join(artifact, "test-results-kit-parity", "past", "parity-actual.png"),
           "KIT-PARITY-IGNORED-4B5C",

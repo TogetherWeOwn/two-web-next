@@ -1,13 +1,3 @@
-// Acceptance: the ordinary-login callback fails closed to the invite
-// fallback when the Discord bot token is missing, exactly as it already
-// does for a blank token. A Workers binding that was never set reads back
-// as `undefined`, not "", so "unset" here means the env double carries no
-// DISCORD_BOT_TOKEN key at all. Sign-in must still succeed (302, session
-// issued) with member false and moderator false, must land on the
-// join-failed recovery notice that carries the invite fallback, must never
-// answer 500, and must not call Discord's member endpoints (no
-// "Bot undefined" probe) or leak any token material into logs or the
-// response. Every Discord call is mocked; no database is touched.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
@@ -77,12 +67,6 @@ function captureIssuedSessions(store: SessionStore) {
 
 type RecordedCall = { url: string; method: string; authorization: string | null };
 
-/**
- * Discord stub that would fully succeed if the bot paths ran: exchange and
- * identity answer, the member PUT adds (201) and the member GET reports the
- * moderator role. If a missing-token callback still answers member false and
- * moderator false, it failed closed instead of using the absent token.
- */
 function mockDiscord() {
   const calls: RecordedCall[] = [];
   vi.stubGlobal(
@@ -191,9 +175,6 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
         expect(created).toEqual([{ userId: USER_ID, member: false, moderator: false }]);
         expect(jar["__Host-two_session"]).toBeTruthy();
 
-        // Fail closed before any bot call: only the OAuth exchange and the
-        // identity lookup ran — no member PUT/GET, so no credential of the
-        // form "Bot undefined" (or a blank one) ever left the callback.
         expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
           "POST /api/v10/oauth2/token",
           "GET /api/v10/users/@me",

@@ -9,17 +9,6 @@ import { isDatabaseUnavailable } from "../../../../../src/db/errors";
 import { alertRequestError } from "../../../../../src/alerts";
 import type { PageServerLoad } from "./$types";
 
-// Server-rendered only: the Hono events list ships no JavaScript (plain GET
-// search/sort forms, no island), so the Kit viewer carries no hydration bundle
-// that the CSP (script-src 'self') would block.
-//
-// Same reads and failure posture as the Hono events list
-// (src/admin/routes.tsx, admin.events.index): the shared bounded listEvents
-// helper (EVENT_PAGE_SIZE + 1 rows, no count query, Going-only seat counts),
-// raw query params in (the helper re-parses them, exactly like the Hono
-// handler passing c.req.query()), and the normalized query out for the
-// search form and paging links. Authorization stays in the layout guard; the
-// member-read boundary around resolve() owns classification and the audit.
 // The guard must settle first: SvelteKit starts layout and page loads
 // together, so the read below waits on parent() — a guest 302 or
 // non-moderator 403 propagates before any database work. Keep the await
@@ -31,7 +20,6 @@ import type { PageServerLoad } from "./$types";
 // like the Hono boundary's 500. Exactly one setHeaders call on the success
 // path: SvelteKit throws `header_already_set` on a double-set, so the error
 // paths set none.
-// The Admin hook supplies the shared create controller for POST /admin/events.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, url, setHeaders }) => {

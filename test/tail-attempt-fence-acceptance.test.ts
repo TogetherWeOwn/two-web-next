@@ -1,26 +1,3 @@
-// Acceptance contract: a retried aggregator result settles only the alert
-// attempt it belongs to.
-//
-// The Tail worker posts each spike/health delivery result to the
-// AlertAggregator Durable Object and retries a lost result exactly once.
-// "Lost" has two shapes: the call fails before the DO applies it (the
-// retry is then the first application), or the DO applies it but the
-// acknowledgement is lost on the way back (the retry is then a duplicate
-// of an already-settled attempt). Between the applied-but-unacknowledged
-// result and its retry, a newer attempt can legitimately be admitted.
-// The stale retry must never clear that newer attempt's pending marker
-// or arm a cooldown on its behalf: observation creates an internal
-// attempt identity, result handling settles only that attempt, and the
-// identity never reaches the external alert payload.
-//
-// These tests drive the real createTailWorker path against the real
-// AlertAggregator over fake storage. A scriptable stub sits between
-// them: it can apply a result and then lose the acknowledgement, hold
-// the bounded retry in flight while a newer attempt is admitted, hold
-// a webhook delivery in flight, and swap in a fresh Durable Object
-// instance over the same storage (snapshot/restore). No live webhook,
-// Worker, or network. Assertions are collected before held gates are
-// released, so a failing run reports instead of hanging.
 import { describe, expect, it, vi } from "vitest";
 import {
   AggregateTracker,

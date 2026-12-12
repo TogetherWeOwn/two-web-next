@@ -1,15 +1,3 @@
-// Implementation-owned pin: a chunk split inside a multibyte character must
-// decode to the exact original bytes, not replacement characters.
-//
-// The acceptance suite proves a mid-character split still succeeds, but it
-// asserts only ok/outcome — a transport that decoded each chunk with a fresh
-// TextDecoder would pass it while silently mojibake-ing the payload
-// (U+FFFD where the split fell). This pin asserts the exact decoded
-// `request_id` — a literal with 2-byte and 3-byte characters — for a split
-// at every byte offset, through the public role.assign client.
-//
-// Hermetic: a mocked fetch only. No live bot, no database, synthetic
-// canaries only.
 import { describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 
@@ -17,7 +5,6 @@ const SECRET = "wire-secret-never-surface-synthetic-canary";
 const URL = "https://bot-staging.internal.example";
 const KEY_ID = "web-staging";
 const USER_ID = "900000000000009999";
-// Hand-derived literal: é is 2 UTF-8 bytes, € and ✓ are 3 each.
 const REQUEST_ID = "r-é-€-✓";
 
 const enc = new TextEncoder();

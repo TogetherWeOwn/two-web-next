@@ -1,12 +1,5 @@
 const fs = require("node:fs");
 
-// One entry per file that carries the release version, with the one-line rewrite that fits its type:
-//   package-json  the top-level `"version"` line of a package.json
-//   cargo-toml    `version = "..."` inside [package] (or [workspace.package]) of a Cargo.toml
-//   pyproject     `version = "..."` inside [project] of a pyproject.toml
-//   version-file  a plain VERSION file holding only the version
-//   lock-package  `version = "..."` of the named package in Cargo.lock or uv.lock
-// A project with no committed version (Go: the tag is the version) lists nothing.
 const RELEASE_VERSION_FILES = [{"path": "package.json", "kind": "package-json"}];
 const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$/;
 

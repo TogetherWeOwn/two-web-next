@@ -6,54 +6,6 @@
 // route-inventory: GET /events/past
 // route-inventory: GET /login
 // route-inventory: GET /auth/discord/redirect
-//
-// Acceptance matrix: every Kit error outcome carries explicit no-store like
-// its Hono twin, and every public/Vary tuple matches — no heuristic-cached
-// 404s. Failing-first contract for the F8 cache-posture build.
-//
-// THIS FILE IS THE SPECIFICATION. Owned by the acceptance card; the Builder
-// builds on this branch and must never edit this file. Corrections return to
-// the acceptance card.
-//
-// RED legs (fail on current code) prove the gaps; GREEN legs pin the behavior
-// the build must not change (positive controls, TTL invariance, 301
-// exclusions, out-of-scope locks). The build is done when every leg passes.
-//
-// Equality semantics: Kit helpers emit `private, no-store` (private-first)
-// while most Hono twins emit `no-store, private` (order differs by layer).
-// Equality means the same directive SET, asserted by expectSameDirectives;
-// exact per-side strings are pinned alongside so neither layer drifts.
-//
-// Source cites re-verified at eabe55b4 (HEAD has moved since e0c94ff6):
-// - src/kit-event-states.ts:197-200 draft 403 -> setHeaders({}); :214-216
-//   missing 404 carries only x-robots-tag. HOLDS.
-// - src/kit-hotzones.ts:67-84 branded 400/404 throws bypass setHeaders;
-//   branded 503 passthrough rethrows without headers; unbranded 503 already
-//   sets private, no-store (:82). HOLDS.
-// - web/src/routes/leaderboards/members/+page.server.ts:88-94 branded
-//   403/400/503 -> error() bare; only the 302 arm (:85) sets no-store. HOLDS.
-// - src/route-ownership.ts:563-583 decorateKitResponse never sets
-//   cache-control. HOLDS (locked here; restructuring is out of scope).
-// - Kit hotzones success sets public, max-age=300 with no Vary (:137,172,191)
-//   while all three Hono twins set vary: Cookie
-//   (src/hotzones/routes.tsx:47,89,117). HOLDS.
-// - Past archive lacks Vary on both sides (Kit src/kit-past-events.ts:204-207;
-//   Hono src/events/routes-calendar.tsx:243). HOLDS.
-// - /login (src/static-leaves.tsx:36) and /auth/discord/redirect
-//   (src/auth/routes.ts:90) use bare `no-store` where siblings use
-//   `no-store, private`. HOLDS (line numbers drifted since e0c94ff6; the
-//   roadmap cited static-leaves 44-45 and auth/routes 92 — content unchanged).
-// - DRIFT (same bug, live resolver): src/events/kit-detail.ts — the resolver
-//   the /e/:key binding actually calls — duplicates the event-states gaps at
-//   :405-408 (draft 403 -> {}) and :552-553 (missing 404 robots-only). Pinned
-//   in this matrix alongside kit-event-states; leaving the served route
-//   heuristic-cacheable would defeat the card.
-// - PR #1475 (Kit error correlation, same files) is still OPEN: no rebase was
-//   due; the Builder re-verifies legs at implementation HEAD.
-//
-// Hermetic: synthetic Hono apps, framework-free helpers with injected fakes,
-// fixture secrets. No database, no network, no OAuth, no route-enablement
-// change. dbFor fakes that must never run throw, proving gate/grammar order.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,10 +47,6 @@ const NOINDEX = "noindex, nofollow";
 
 const env = { APP_URL } as unknown as Env;
 const gateEnv = { APP_URL, SESSION_SECRET: SECRET } as unknown as Env;
-
-// --- directive-set helpers -------------------------------------------------
-// Kit and Hono spell the same posture in different directive orders; compare
-// sets, and pin each side's exact string where the order is contractual.
 
 function directivesOf(value: string | null | undefined): string[] {
   return (value ?? "")
@@ -831,8 +779,6 @@ describe("Kit past-archive headers", () => {
   });
 });
 
-// --- 7. Hono hotzones twins --------------------------------------------------
-
 describe("Hono hotzones twins", () => {
   const hotzones = new Hono<{ Bindings: Env }>();
   registerHotzoneRoutes(hotzones);
@@ -848,8 +794,6 @@ describe("Hono hotzones twins", () => {
     },
   );
 });
-
-// --- 8. Hono event/error-envelope twins ---------------------------------------
 
 describe("Hono error-envelope twins", () => {
   it("GREEN: app 404 carries no-store, private", async () => {
@@ -963,8 +907,6 @@ describe("Hono error-envelope twins", () => {
   });
 });
 
-// --- 9. Hono past-archive twins ------------------------------------------------
-
 describe("Hono past-archive twins", () => {
   it("GREEN: overlong query 422 carries no-store, private", async () => {
     const app = new Hono<{ Bindings: Env }>();
@@ -1064,16 +1006,15 @@ describe("binding and dispatch locks", () => {
 
   it("GREEN: decorateKitResponse still sets no cache-control — helpers own the headers", () => {
     const ownership = read("src/route-ownership.ts");
-    const decoration = ownership.slice(
-      ownership.indexOf("function decorateKitResponse("),
-      ownership.indexOf("// Same-origin parity"),
-    );
+    const start = ownership.indexOf("function decorateKitResponse(");
+    const end = ownership.indexOf("function isSameOriginAllowed(", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const decoration = ownership.slice(start, end);
 
     expect(decoration).not.toContain("cache-control");
   });
 });
-
-// --- 12. Kit/Hono directive-set equality ----------------------------------------
 
 describe("Kit/Hono no-store equality", () => {
   async function honoHeader(

@@ -1,5 +1,3 @@
-// Native GET submissions through the real calendar route with synthetic read models.
-// No database, Discord, browser or staging dependencies.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";

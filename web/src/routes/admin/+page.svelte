@@ -2,11 +2,6 @@
 import AdminShell from "#lib/AdminShell.svelte";
 import type { PageProps } from "./$types";
 
-// Markup contract of AdminDashboard (src/admin/pages/dashboard.tsx): the
-// actor testid, the resource destinations, and the funnel/zero-search
-// sections and testids are shared, so the existing admin E2E selectors
-// still apply when this route owns traffic. Dates arrive pre-rendered as
-// ISO strings from the load, exactly as the Hono page emits them.
 let { data }: PageProps = $props();
 const { actor, funnel, zeroSearches, retentionDays } = $derived(data);
 const outcomes = $derived(funnel ? Object.entries(funnel) : []);

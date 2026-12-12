@@ -1,27 +1,3 @@
-// Acceptance: Kit outage headers point at Discord and the generic 404 keeps search.
-//
-// Without a header override, web/src/lib/ErrorShell.svelte falls back to the
-// guest header on every Kit error status: "Sign in with Discord" pointing at
-// the ordinary sign-in (/auth/discord, a 302 to Discord; explicit join/RSVP
-// entries use /join/discord instead). On 403/429/500/503 that start is dead
-// or a loop — Hono deliberately renders those headers with an invite "Open
-// Discord" CTA instead (src/error-pages.tsx, src/page-shell.tsx cta branch).
-// The 404 search form (GET /events?q=) shipped in #1483; this suite pins it
-// together with the header so the two recovery paths stay consistent.
-//
-// Locked contract (the paired build satisfies without editing this file):
-// - 403/429/500/503 headers render the invite "Open Discord" CTA with the
-//   same href/label/testid contract as Hono's cta branch; no OAuth start
-//   (/join/discord or /auth/discord) anywhere on those pages.
-// - 400/404/410/422 headers keep the sign-in CTA exactly as today (parity pin).
-// - Kit 400/404/410 keep the event search form, markup-matching the Hono
-//   NotFoundPage and EventMissing twins; other statuses gain no form.
-// - The boundary still reads no session/DB/network; noindex intact;
-//   data-testid="signin" stays on the header CTA for every status.
-//
-// Hermetic: SSR renders of the real ErrorShell.svelte (the kit-error-shell
-// esbuild harness shape, no browser) with a fixture invite, plus source pins
-// on the shell and the root boundary. Local fixtures only, no live services.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -41,8 +17,6 @@ const { compile } = webRequire("svelte/compiler") as {
 };
 
 const INVITE = "https://discord.gg/fixture-invite";
-// Hono sends these members to the invite because the OAuth start cannot help
-// them; Kit must match. Every other Kit status keeps the sign-in header.
 const OUTAGE: KitErrorStatus[] = [403, 429, 500, 503];
 const SIGNIN: KitErrorStatus[] = [400, 404, 410, 422];
 const ALL: KitErrorStatus[] = [400, 404, 403, 410, 422, 429, 500, 503];
@@ -164,8 +138,6 @@ describe("acceptance: outage headers point at Discord, never the OAuth start", (
     const header = headerAccount(body, `${code}`);
     expect(header).toContain("Welcome, guest");
     const cta = signinCta(header, `${code}`);
-    // Same href/label/testid contract as Hono's cta branch
-    // (src/page-shell.tsx): the invite that works during an outage.
     expect(cta.href).toBe(INVITE);
     expect(cta.text).toBe("Open Discord");
   });
@@ -173,9 +145,6 @@ describe("acceptance: outage headers point at Discord, never the OAuth start", (
   it.each(OUTAGE)("%d header never links the OAuth start", (code) => {
     const { body } = renderShell(code);
     const header = headerAccount(body, `${code}`);
-    // Ordinary sign-in is /auth/discord (a 302 to Discord); explicit
-    // join/RSVP entries use /join/discord instead. During an outage
-    // neither can help, so neither may appear in the header.
     expect(header).not.toContain("/join/discord");
     expect(header).not.toContain("/auth/discord");
   });
@@ -278,8 +247,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
   it.each(SIGNIN)("%d header keeps the sign-in CTA", (code) => {
     const { body } = renderShell(code);
     const header = headerAccount(body, `${code}`);
-    // OAuth is alive on these statuses, so the header is unchanged: the
-    // guest caption plus the ordinary sign-in link (/auth/discord).
     expect(header).toContain("Welcome, guest");
     const cta = signinCta(header, `${code}`);
     expect(cta.href).toBe("/auth/discord");

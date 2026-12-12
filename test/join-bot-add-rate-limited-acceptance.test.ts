@@ -2,53 +2,6 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Acceptance: a rate-limited bot add answers an honored throttle.
-//
-// The classified bot-add contract (test/guild-join-failure-classification.test.ts)
-// distinguishes Discord's 429 (`rate_limited`) from its 403 (`forbidden`),
-// and the join callback keeps the two distinct member-facing: a
-// `rate_limited` bot add answers 503 with the provider's bounded backoff as
-// `Retry-After` and copy that names the throttle, while `forbidden` and
-// every other classified failure keep the 200 blocked-copy recovery with no
-// header and the "degraded" row. A 200 would tell clients and caches
-// success, and `Retry-After` on 200 is ignored — status, header and copy
-// agree instead. The login auto-join still redirects to /?n=join_failed
-// (302): only the join callback renders the throttle page.
-//
-// Pinned contract (status, header, copy and funnel row agree):
-//   - GET /join/callback with a `rate_limited` bot add renders the 503
-//     throttle page — distinct title and message from the `forbidden`
-//     recovery — plus a `Retry-After` header carrying the provider's
-//     bounded backoff: the same admission as the exchange 429 branch
-//     (trimmed digits with an optional fraction, rounded UP, minimum 1,
-//     capped at 86400; absent, malformed or body-only values are unusable
-//     and keep the headerless 503 — never "0", never a raw provider string);
-//   - that callback records the DISTINCT attempt outcome "rate_limited"
-//     (a canonical JOIN_OUTCOMES value) instead of "degraded", whether or
-//     not the provider sent a usable backoff; the other three safe columns
-//     (source, request_id, discord_id) are unchanged;
-//   - `forbidden` and every other classified failure carry NEITHER: no
-//     `Retry-After` (even when the provider response sent one) and the
-//     attempt outcome stays "degraded";
-//   - the seam that carries the backoff is the existing BotAdd answer: a
-//     rate-limited answer may carry `retryAfter` (bounded integer seconds,
-//     the same field name as DiscordError.retryAfter / ThrottleVerdict),
-//     which finishJoin surfaces on its recoverable result only for
-//     `rate_limited` — a `retryAfter` riding on any other result is dropped;
-//   - login auto-join (GET /auth/discord/callback) gets the same header
-//     treatment: a rate-limited auto-join still signs in as a non-member to
-//     /?n=join_failed (302), now with `Retry-After`; a forbidden auto-join
-//     and every success stay headerless. Login records no attempt row, so
-//     no outcome changes there;
-//   - neither journey retries the bot add (exactly one PUT), signs the
-//     member in on a failed join-callback add, or lets a token or provider
-//     body byte reach a page, header, cookie, attempt row or log line.
-//
-// Mounted-app + seam suite with local fixtures only: the global fetch is
-// stubbed and the bot seam is stubbed where named, no live Discord, no
-// database, no credentials beyond inert fixtures. The synthetic secrets
-// are asterisk-padded on purpose so they stay grep-able without matching
-// any secret scanner.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -123,7 +76,6 @@ function fakeSql() {
 
 type PutAnswer = () => Response | Promise<Response>;
 
-/** Full Discord stub: token -> user -> PUT member (injected) -> GET roles. */
 function stubDiscord(putAnswer: PutAnswer) {
   const calls: { path: string; method: string }[] = [];
   vi.stubGlobal(
@@ -459,8 +411,6 @@ describe("BotAdd seam: retryAfter rides only on rate_limited, through finishJoin
   it("a stubbed JOIN_DEPS.bot rate_limited answer reaches the callback response and attempt row", async () => {
     const bot: (botToken: string) => BotAdd = () => botReturning("rate_limited", "req-rl", 37);
     const { fake, create, env: e } = isolatedJoin(bot);
-    // Token + user still come from Discord; the PUT must never happen
-    // because the injected bot replaces the live call.
     const { calls, res, html } = await joinRoundTrip(e, async () => {
       throw new Error("the live PUT must not run when JOIN_DEPS.bot is injected");
     });

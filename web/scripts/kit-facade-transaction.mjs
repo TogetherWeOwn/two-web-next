@@ -1,7 +1,3 @@
-// Inactive installer primitive. The caller must hold the Kit lock for the
-// entire call, including preparation and rollback. A lock-release failure after
-// this call succeeds is a post-commit error; do not roll back outside the lock.
-// Design credit: Rick7C2.
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
@@ -16,7 +12,6 @@ const fail = (message) => {
   throw new Error(`worker facade: ${message}`);
 };
 
-// The caller holds the real Kit lock across inspection, preparation and rollback.
 export async function installFacadeFiles({ root, prepare, io = {} }) {
   const entry = join(root, ENTRY_NAME);
   const companion = join(root, COMPANION_NAME);

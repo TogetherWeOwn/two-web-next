@@ -1,8 +1,5 @@
 "use strict";
 
-// Test-only provider boundary. Every gh request is answered from disk; unknown
-// commands fail rather than reaching GitHub. The real request builder and local
-// git history remain under test. Run/attempt hints select evidence, never authorize it.
 const { execFileSync, spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");

@@ -4,7 +4,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import postgres from "postgres";
 import { createMemberDataFixture, testDatabaseUrl, type MemberDataFixture } from "./helpers/member-data-db";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
-// @ts-expect-error standalone operator script has no type declarations
 import { assertSeparateTargets, assertSeparateUrls, connectDatabase, importEventsRsvps, main } from "../bin/import/events-rsvps.mjs";
 
 type Identity = { name: string; relation_id: string | null; relkind: string; inherited: boolean };

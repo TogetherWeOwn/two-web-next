@@ -24,20 +24,8 @@ import { rateLimit } from "./rate-limit";
 import { execute } from "./dispatch";
 import { isIngressBusy, setIngressDeadlines } from "./deadline";
 
-// The longest captured Bearer credential the ingress will hash, look up or
-// count. Anything longer dies here as unauthenticated before the shield hash,
-// the hit insert and the grant lookup — and it is never demoted to the
-// anonymous bucket, so a rotation flood mints no buckets and spends no
-// budget. The refusal carries the existing 401 envelope and nothing of the
-// credential, exactly as an unknown short credential is answered.
 export const MAX_BEARER_CREDENTIAL_LENGTH = 512;
 
-// Pre-auth refusals insert zero audit rows. A sampled, constant-shape warn
-// keeps flood signal without recording attacker-controlled data: no
-// credential, body, operation, key or anything else the caller chose (the
-// request id is generated server-side). Deliberately probabilistic, not a
-// token bucket: a flood of distinct unknown credentials must not be able to
-// spend a shared budget to blind the sink.
 const PRE_AUTH_REFUSAL_WARN_RATE = 0.01;
 function warnPreAuthRefusal(requestId: string): void {
   if (Math.random() >= PRE_AUTH_REFUSAL_WARN_RATE) return;
@@ -66,10 +54,6 @@ export async function admitAgentEvent(
 ): Promise<Answer | { handle: (body: unknown) => Promise<Answer> }> {
   const requestId = ulid();
 
-  // Overlong credentials never reach the hash: no shield bucket, no hit row,
-  // no verifier lookup, no payload digest and no audit write — the same
-  // envelope an unknown credential receives, so a granted overlong bearer is
-  // indistinguishable from an unknown short one.
   if (credential !== null && credential.length > MAX_BEARER_CREDENTIAL_LENGTH) {
     warnPreAuthRefusal(requestId);
     return {
@@ -78,18 +62,6 @@ export async function admitAgentEvent(
     };
   }
 
-  // The outer shield (two-web TOG-8402): every hit per credential per minute,
-  // counted before auth, the grant lookup and the audit write — ahead of the
-  // enabled check, as the route middleware fires before the controller runs,
-  // and ahead of payload canonicalization, so a spent bucket is refused
-  // without ever running the recursive digest over untrusted JSON. A presented
-  // credential buckets on its own hash (one guess never spends another's);
-  // anonymous hits bucket per normalized IP, like human throttles (IPv6 /64,
-  // mapped-IPv4, malformed verbatim). A refused hit writes no hit row and at
-  // most a sampled denied/rate_limited audit row with this admission's
-  // request_id, with every over-budget verdict counted in memory. Final 429s
-  // emit token-bucketed class/outcome telemetry or a bounded shed count; audit
-  // failures that return 503 emit neither refusal code (see shield.ts).
   const shieldKey = credential
     ? await sha256Hex(credential)
     : `ip:${normalizeClientIp(clientIp ?? "unknown")}`;
@@ -114,18 +86,6 @@ async function processAgentEvent(
 ): Promise<Answer> {
   const doc: Record<string, unknown> = isPlainObject(body) ? body : {};
 
-  // Grant before digest: the presented credential is resolved before the
-  // recursive payload digest runs. A missing or unknown
-  // grant is refused with the existing 401 envelope without traversing or
-  // hashing the body — only the top-level envelope fields above are read,
-  // so the nested payload stays untouched — and without an audit row. The
-  // control-byte refusal stays ahead of auth here too, so a grantless
-  // hostile envelope keeps its existing 422 before any store touch.
-  // Admitted-then-grantless 401s stay at zero rows deliberately: the
-  // grantless-deep pins demand exact zero, and depth is unknowable without
-  // traversing the payload (forbidden pre-auth), so any per-hit 401 sampling
-  // would flake those pins — zero satisfies the bounded pins' lower bound.
-  // Throttling repudiation is the sampled outer-shield rows plus counters.
   const busy = async (
     grant: Grant | null,
     op: string,
@@ -143,8 +103,6 @@ async function processAgentEvent(
       ),
     };
   };
-  // Denial audits have no surrounding operation transaction. Settle their
-  // bounded transaction before attempting the separate busy receipt.
   const auditedDenial = async (
     grant: Grant | null,
     op: string,
@@ -196,8 +154,6 @@ async function processAgentEvent(
     };
   }
 
-  // Granted only from here: the digest may traverse the payload, and an
-  // over-deep body keeps its 422 — now attributed to the resolved grant.
   let dig: string;
   try {
     dig = await digest(isPlainObject(body) ? body : {});
@@ -222,11 +178,6 @@ async function processAgentEvent(
 
   const rawOp = doc.op;
   const rawKey = doc.idempotency_key;
-  // Sanitised fallbacks: the two denials below run before the control guard,
-  // so a hostile value on the other half of an invalid envelope (a NUL key
-  // next to a non-string op, a NUL op next to an over-length key, or either
-  // under a disabled ingress) must never reach the audit INSERT raw, where
-  // PostgreSQL `text` would reject NUL (22021) and turn the denial into a 500.
   const auditOp =
     typeof rawOp === "string" && rawOp !== "" && !hasIngressControlBytes(rawOp)
       ? rawOp.slice(0, 32)
@@ -295,9 +246,6 @@ async function processAgentEvent(
     };
   }
 
-  // The grant is resolved above, before the digest: every caller reaching
-  // this point is authenticated, so the admission checks below keep their
-  // existing grant-attributed audits.
   if (!(OPS as readonly string[]).includes(op))
     return deny(
       grant,
@@ -329,7 +277,6 @@ async function processAgentEvent(
       "The grant has been disabled by its provisioning owner.",
     );
 
-  // Fail closed: no admitted caller configured means every grant is denied.
   if (cfg.callerAgentId === "" || grant.agent_id !== cfg.callerAgentId) {
     return deny(
       grant,
@@ -355,11 +302,6 @@ async function processAgentEvent(
         : "This grant is not bound to the admitted staging guild.",
     );
   }
-  // The guild comes from the grant, never the caller. A supplied guild_id is
-  // admitted only when it is a string exactly equal to the grant guild: no
-  // String() coercion, so arrays, objects (including JSON null-conversion
-  // properties), booleans, numbers and boxed Strings refuse as wrong_guild
-  // instead of creating or throwing their way to a 500.
   if (
     doc.guild_id !== undefined &&
     doc.guild_id !== null &&
@@ -376,7 +318,6 @@ async function processAgentEvent(
     );
   }
 
-  // Replays are answered from the store without spending rate budget.
   let replay: Awaited<ReturnType<typeof lookupReplay>>;
   try {
     replay = await sql.begin(async (tx) => {
@@ -391,11 +332,6 @@ async function processAgentEvent(
     const limited = await rateLimit(sql, cfg, grant, op as Op, requestId);
     if (limited) {
       if (limited.status === 503 && limited.body.reason === "operation_busy") {
-        // Inner-budget lock contention: retryable load refusal, never a rate
-        // denial. Audited once as error/operation_busy with the response
-        // request_id; the aborted verdict inserted no budget hits. The audit
-        // runs in its own short deadline-bound transaction after admission
-        // settled; an expected audit timeout keeps this same 503.
         await auditOperationBusy(sql, cfg.lockWaitMs, grant, op, null, idem, dig, requestId);
         return {
           status: limited.status,
@@ -416,31 +352,17 @@ async function processAgentEvent(
         : `agent-event:${eventKeyIn ?? `owned:${grant.id}`}`;
     const committed = await sql.begin(async (tx) => {
       await setIngressDeadlines(tx, cfg.lockWaitMs);
-      // Replay identity spans operations and explicit/implicit event addresses.
-      // Acquire its lock before the operation lock and transactional replay check.
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`agent-event-idempotency:${grant.id}:${idem}`}, 0))`;
-      // Fast receipts waited on the idempotency lock too: revalidate liveness
-      // after the wait and hold the grant lock through the receipt, like
-      // execution and raced replays — without an operation lock, inner budgets
-      // or dispatch effects. Admission wins over replay semantics: a grant disabled,
-      // removed or expired during the wait is refused even when the stored
-      // receipt would otherwise replay (combined precedence owned here).
       if (replay) {
         const refused = await checkGrant(tx, grant, op, idem, dig, requestId, eventKeyIn, true);
         if (refused) return refused;
         return replayAnswer(tx, grant, op, replay, dig, requestId, idem);
       }
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${lockName}, 0))`;
-      // Admission can change while the operation lock waits. Do not replay a success
-      // for a grant that has since expired or been disabled.
       const refused = await checkGrant(tx, grant, op, idem, dig, requestId, eventKeyIn);
       if (refused) return refused;
-      // Re-check under the locks: a concurrent call may have stored while we waited.
       const raced = await lookupReplay(tx, grant.id, idem);
       if (raced) {
-        // A raced replay waited on the operation lock: revalidate admission before
-        // answering (main #215), then attribute the bounded error receipt to the
-        // stored event key so it never waits on the same held grant FK again.
         const refused = await checkGrant(tx, grant, op, idem, dig, requestId, eventKeyIn, true);
         if (refused) return refused;
         replaying = true;
@@ -457,14 +379,8 @@ async function processAgentEvent(
       }
       return { status: out.status, body: out.body, writeBack: out.writeBack };
     });
-    // External queue work starts only after commit. Replays (including raced replays)
-    // have no dispatch intent, so a duplicate delivery never sends twice.
     if ("writeBack" in committed && committed.writeBack)
       await effects.writeBack?.(committed.writeBack);
-    // A committed agent create/update/publish/cancel changed guest-visible
-    // state, so it retires the anonymous card entries like the moderator
-    // store paths (N6). Reads, refusals and rollbacks never reach a 200/201
-    // here; a replayed success only drops entries that rebuild on next fetch.
     if (
       (op === "create" || op === "update" || op === "publish" || op === "cancel") &&
       (committed.status === 200 || committed.status === 201)
@@ -476,10 +392,6 @@ async function processAgentEvent(
     return { status: committed.status, body: committed.body };
   } catch (err) {
     if (isIngressBusy(err)) {
-      // A replay's grant may be held/deleted: do not wait on the same FK again.
-      // The error receipt uses the shared bounded busy audit: its own short
-      // transaction with the admission's lock/statement deadlines, holding no
-      // admission lock. An expected audit timeout keeps the same retryable 503.
       await auditOperationBusy(
         sql,
         cfg.lockWaitMs,

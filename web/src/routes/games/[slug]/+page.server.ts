@@ -64,7 +64,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   );
   if (!found) error(404, "Game not found");
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
-  // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";

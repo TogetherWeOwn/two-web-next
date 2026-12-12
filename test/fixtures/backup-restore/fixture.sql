@@ -1,4 +1,3 @@
--- Synthetic only: no application migrations or copied member data.
 CREATE TABLE public.members (
   id integer PRIMARY KEY,
   label text NOT NULL,
@@ -21,7 +20,6 @@ INSERT INTO public.members VALUES
   (2, 'Synthetic Beta', NULL, '2025-01-02T12:00:00Z');
 INSERT INTO public.events (member_id, title, price) VALUES
   (1, 'Fixture one', 0.00), (2, 'Fixture two', 12.50), (NULL, 'Fixture three', NULL);
--- Includes duplicates, NULL, Unicode and escaped newline/quotes, without a PK.
 INSERT INTO proof_extra.notes VALUES
   (E'line one\nline "two"', true), ('duplicate', false),
   ('duplicate', false), (NULL, NULL);

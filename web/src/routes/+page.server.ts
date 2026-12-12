@@ -13,16 +13,8 @@ import {
 import { inviteDestination } from "../../../src/invite";
 import { JOIN_RESULT_COOKIE } from "../../../src/return-journey";
 
-// Keep the home document SSR-only. Optional enhancements use same-origin
-// external islands under the site's script-src policy.
 export const csr = false;
 
-// Same reads and cache policy as the Hono handler (src/index.tsx GET /):
-// session-aware header from the bridge locals, join notice from ?n=,
-// one-shot join flash, bot-owned counts, merged upcoming events and visible
-// featured rows. Shared public panels degrade independently; a failed private
-// RSVP read propagates rather than pretending the member has no answer. The
-// response stays viewer-specific (private, no-store).
 export const load: PageServerLoad = async ({ url, request, locals, cookies, setHeaders }) => {
   const session = homeSessionFor(locals);
   if (!locals.homePanels) throw new Error("Home panels were not prepared");
@@ -37,7 +29,6 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     const answers = await getMemberHomeRsvps(db, session.userId, eventKeys);
     memberRsvps = Array.from(answers, ([eventKey, answer]) => ({ eventKey, ...answer }));
   }
-  // Do not consume the one-shot notice if the private read failed.
   const { sessionUnavailable, notice, joinResult } = applyHomeResponsePolicy({
     locals,
     noticeRaw: url.searchParams.get("n"),
@@ -59,8 +50,6 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     ...(!sessionUnavailable && env.DISCORD_LIVE_SOCKET_ENABLED === "true"
       ? { publicVoiceEnabled: true }
       : {}),
-    // The shared cache is viewer-invariant. Redact names only in the response
-    // projection, so a guest request cannot alter the later member view.
     upcomingEvents: session?.member
       ? homeUpcoming.items
       : homeUpcoming.items.map((event) =>

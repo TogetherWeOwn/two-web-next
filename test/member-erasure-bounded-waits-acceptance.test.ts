@@ -6,7 +6,6 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrate, type Sql } from "../src/sessions";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
 import { createEraseClient } from "../bin/erase-member.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";

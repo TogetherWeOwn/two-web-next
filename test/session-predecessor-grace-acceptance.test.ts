@@ -6,9 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/sessions";
 import { fixtureDiscord, MEMBER, mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
 
-// The spec leaves the exact short TTL open: accept a one-second-old predecessor,
-// refuse it by one minute. Neither token's normal 120-minute expiry has elapsed.
-// These are black-box bounds, not a prescribed grace duration or storage shape.
 const START = Date.parse("2030-01-01T12:00:00Z");
 const INSIDE = 1000;
 const OUTSIDE = 60_000;

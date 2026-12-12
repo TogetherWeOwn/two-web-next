@@ -8,7 +8,6 @@ import type { AuthHooks } from "./routes";
 export const storeFor: AuthHooks["storeFor"] = (c) => storeForEnv(c.env);
 export const authHooks: AuthHooks = { storeFor, issueSession };
 
-/** Hono adapter: the Fetch issuance writes its cookies onto this context. */
 export async function issueSession(
   c: Context<{ Bindings: Env }>,
   store: SessionStore,
@@ -24,7 +23,5 @@ export async function issueSession(
     store,
     row,
   );
-  // authStatusScript injects the probe only when this flag is set. The flag is
-  // untyped context state, as in prepareAuthStatus.
   if (statusCookie) (c as Context<any>).set("authStatusEnabled", true);
 }

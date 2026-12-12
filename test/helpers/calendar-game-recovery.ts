@@ -25,7 +25,6 @@ export function retainKitCalendarStyles(outputFiles: OutputFile[]) {
   }
 }
 
-// Like Vite's stylesheet URLs, emit one CSS asset with its imports resolved.
 export const kitCalendarCss: Plugin = {
   name: "kit-calendar-css",
   setup(plugin) {

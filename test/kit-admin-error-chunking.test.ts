@@ -4,8 +4,6 @@ import { parse } from "@babel/parser";
 import type { Node } from "@babel/types";
 import { describe, expect, it } from "vitest";
 
-// Parse the real configuration without loading Kit's build-time Vite plugin
-// into the root test runner. Actual emitted bytes remain the kit-perf gate.
 function property(object: Node | null | undefined, name: string): Node {
   assert.ok(object?.type === "ObjectExpression");
   const entry = object.properties.find(

@@ -1,19 +1,3 @@
-// Route-parity recording harness (docs/kit-parity-gates.md, "Pure-Hono route
-// parity goldens"). Wraps a built Worker so two recordings of the same build
-// are comparable byte for byte. Test entry only: ci/parity/record.mjs
-// generates a one-line entry that imports a target Worker and this wrapper,
-// and runs it under `wrangler dev --local` against a disposable database.
-//
-// Per request it pins every input the recorder does not send itself:
-// - the JS clock is frozen at PARITY_EPOCH_MS;
-// - crypto.getRandomValues/randomUUID are reseeded from the vector id;
-// - cf-ray (so the request id) and cf-connecting-ip (so the throttle client
-//   key) are derived from the vector id and the recorder's client address;
-// - outbound fetch answers only the shared Discord fixture and refuses the
-//   rest, so no request leaves the process.
-// It reports what the response alone cannot show: the request-log route the
-// app matched (the tail alert-line label source), any error.alert route, and
-// the outbound calls the request attempted.
 import { withEnv } from "cloudflare:workers";
 import { discordFixtureResponse } from "../../e2e/discord-stub";
 
@@ -74,8 +58,6 @@ function seededUuid(): `${string}-${string}-${string}-${string}-${string}` {
   const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
-// Reported on the readiness probe: a runtime that refuses the override still
-// records, and the recorder fails loudly instead of trusting random bodies.
 let randomSeeded = false;
 try {
   Object.defineProperty(crypto, "getRandomValues", { value: seededRandomValues, writable: true });

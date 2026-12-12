@@ -22,10 +22,6 @@ export type IngressConfig = {
   readsPerMinute: number;
   serviceMutatingPerMinute: number;
   serviceReadsPerMinute: number;
-  // The outer route shield (two-web TOG-8402, config `agent-events.route_per_minute`):
-  // every hit per credential per minute, counted before auth, the grant lookup
-  // and the audit write. A flood guard above the inner budgets' sum, not the
-  // allowance — the bot's normal burst never sees it.
   routePerMinute: number;
   lockWaitMs: number;
 };

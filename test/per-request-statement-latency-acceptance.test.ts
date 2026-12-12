@@ -1,34 +1,3 @@
-// Acceptance: bounded per-request statement latency (F7).
-//
-// The session store, throttle store, roster client and `dbFor` must cancel a
-// stuck Postgres statement server-side instead of wedging the request. A hung
-// session lookup hangs every authenticated page render; a hung throttle or
-// roster write withholds sign-in; a hung `dbFor` read wedges public pages.
-// The bound is per statement (Postgres `statement_timeout`), never a
-// whole-request deadline, and never global pool/role settings: fresh
-// per-request `max:1` clients carry the bound (or tx paths use `set_config`)
-// while pooled/shared session settings stay untouched.
-//
-// Behavioral, not a literal pin: every live contention case parks a real stall
-// — an `ACCESS EXCLUSIVE` table lock for SELECT paths, a `pg_sleep` trigger
-// for INSERT paths — proves the contender reached it in `pg_stat_activity`
-// (observable rendezvous, never sleeps), then requires the contender to settle
-// bounded while the stall is still parked. An unbounded wait loses the
-// test-side detection race and fails as the wrong outcome. `pg_sleep`
-// discriminates `statement_timeout` from `lock_timeout`: a lock timeout alone
-// cannot cancel an executing statement, so the trigger cases fail until the
-// statement bound lands. SELECT paths cannot carry INSERT triggers, so the
-// `dbFor` SELECT bound is proven with a table lock instead — `statement_timeout`
-// cancels lock waits too (57014), which is exactly the wedged-render outcome.
-//
-// Honest outcomes per store: session and `dbFor` failures render the existing
-// branded 503 outage envelope with no driver detail; throttle fails open to
-// allow and roster warns-and-continues sign-in (both established contracts),
-// each bounded and leaking nothing. Rollback/absent-write is confirmed while
-// still parked, and a later healthy call succeeds after release.
-//
-// Live against the guarded test database in a throwaway schema. Skipped when
-// DATABASE_URL is unset. Never point this at production or staging.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";

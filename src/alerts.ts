@@ -1,20 +1,3 @@
-// Log-line alerting (N4). Ports two-web's bootstrap/app.php report listener
-// (one critical line per distinct `class@route` fingerprint, muted by
-// ErrorAlertRateLimit for 5 minutes, dont-report list silent) and
-// AppServiceProvider::Queue::failing (one critical line per failed job).
-// The app emits logs only; tail/worker.ts delivers allowlisted summaries to
-// the optional ops Discord webhook (see docs/runbook-alerts.md). Every alert is
-// ONE single-line JSON object on
-// console.error with `event` set to "error.alert", "queue.failing" or
-// "scheduled.failing".
-//
-// Alert lines carry the exception CLASS, never its message: a database error
-// message can carry the failed statement's bound values. Correlate by request
-// ID rather than logging exception messages or unfiltered stacks.
-
-// Allowlisted scheduled-job discriminators for the direct scheduled.failing
-// paging signal. Sparse cron invocations can never trip the crash-loop gate
-// on their own, so one failed known reconcile/prune run pages directly.
 export const SCHEDULED_FAILING_JOBS = ["events:reconcile", "model:prune"] as const;
 export type ScheduledFailingJob = (typeof SCHEDULED_FAILING_JOBS)[number];
 
@@ -45,10 +28,6 @@ export function fingerprintOf(err: unknown, route: string): string {
   return `${exceptionClass(err)}@${route}`;
 }
 
-/**
- * Per-fingerprint mute, ports ErrorAlertRateLimit (1 alert / 5 min). Per isolate: see the runbook.
- * At 500 live fingerprints, new ones stay silent until a slot expires; never evict an active mute.
- */
 export class AlertRateLimit {
   private readonly last = new Map<string, number>();
   private readonly windowMs: number;
@@ -61,14 +40,12 @@ export class AlertRateLimit {
     this.now = now;
   }
 
-  /** True when this fingerprint may alert now; records the alert. */
   allow(fingerprint: string): boolean {
     const t = this.now();
     const prev = this.last.get(fingerprint);
     if (prev !== undefined && t - prev < this.windowMs) return false;
     if (this.last.size >= MAX_TRACKED) {
       for (const [k, at] of this.last) if (t - at >= this.windowMs) this.last.delete(k);
-      // Decline admission rather than forgetting a fingerprint still in its mute window.
       if (this.last.size >= MAX_TRACKED) return false;
     }
     this.last.set(fingerprint, t);
@@ -78,7 +55,6 @@ export class AlertRateLimit {
 
 const limiter = new AlertRateLimit();
 
-/** Test-only: clear the global per-fingerprint mute so alert assertions stay isolated. */
 export function __resetAlertRateLimitForTests(): void {
   (limiter as unknown as { last: Map<string, number> }).last.clear();
 }
@@ -151,7 +127,6 @@ export function alertScheduledFailing(
   );
 }
 
-/** Failing queue job (ports Queue::failing): connection, queue, job class, attempts, exception. */
 export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): void {
   const requestId = safeRequestId(job.requestId);
   let syncRetry: Partial<SyncRetryDiagnostic> = {};

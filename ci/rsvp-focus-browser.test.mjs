@@ -1,7 +1,3 @@
-// Real Chromium proof for RSVP outcome focus. The shipped island and the real
-// SSR markup run on a loopback server; the RSVP PUT is intercepted and held
-// until the test answers it. No database, Discord or staging traffic.
-// Run after the Chromium install: RSVP_FOCUS_BROWSER_TESTS=true node --test ci/rsvp-focus-browser.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";

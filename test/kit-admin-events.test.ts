@@ -1,7 +1,3 @@
-// Kit moderator events-list view model: the serializable slice the events
-// load renders. listEvents over-fetches by exactly one row (no count query),
-// so the view cuts to the page size and reports the next-page flag; the
-// query, empty copy and pre-rendered timestamps match the Hono EventsPage.
 import { describe, expect, it } from "vitest";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "../src/admin/event-list";
 import { buildEventListView, serializeEventListRow } from "../src/admin/kit-events";

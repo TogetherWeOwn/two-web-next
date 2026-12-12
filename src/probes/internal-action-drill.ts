@@ -1,24 +1,3 @@
-// Staging-only drill for the queued CallInternalAction job (docs/parity.md §6;
-// TOG-11706. CLI: bin/internal-action-drill.mjs, modeled on
-// bin/internal-action-smoke.mjs and the smoke probe in ./bot-smoke).
-//
-// Production web never dispatches CallInternalAction — it is drill-only — so
-// there is no web route to exercise. The drill invokes the queued handler
-// SHAPE directly: the real producers (dispatchAnnouncement/dispatchRoleAssign
-// in ../jobs/call-internal-action) mint the carriers into a capturing queue,
-// then the real consumer (handleCallInternalAction, at the attempts=1 the
-// queue would deliver first) runs each message against the staging bot through
-// the caller-supplied client. No web route dispatch, no queue infra, no
-// redirects. Only role.assign/announcement.post are drilled: those are the two
-// actions CallInternalAction handles (event.upsert belongs to SyncEventToDiscord).
-//
-// Safety: two independent refusals before anything runs. resolveDrillTarget
-// reuses the smoke's stagingEndpoint guard for BOT_ENDPOINT_URL (the entire
-// production bot hostname refused, a valid BOT_PRODUCTION_URL mandatory), and
-// resolveDrillWebOrigin refuses the production web apex for APP_URL. Secrets
-// stay in the caller's environment; nothing here logs bodies or secrets —
-// check details carry outcomes and a single-use carrier UUID only.
-
 import { validateAnnouncement, validateRoleAssign } from "../bot/client-validation";
 import {
   dispatchAnnouncement,
@@ -57,9 +36,6 @@ export type DrillEnv = {
   APP_URL?: string;
 };
 
-// Production web apex. Canonical definition: src/headers.ts PRODUCTION_APEX
-// (the staging-noindex half of the nginx map). Anything else admitted as the
-// drill's APP_URL is staging, a preview, or dev — never production.
 const PRODUCTION_APEX = "togetherweown.com";
 
 /**
@@ -118,14 +94,7 @@ type PreparedDrillRun = {
   announcement: { channelKey: string; body: string };
 };
 
-/**
- * Preflight both payloads before dispatching either carrier. Both the plan
- * and the run go through here, so a plan the CLI prints is a run the apply
- * would attempt. Throws BotTerminalError on an invalid input.
- */
 function prepareDrillRun(args: DrillArgs, now: () => Date): PreparedDrillRun {
-  // Like the smoke: a named run stamps the identity-derived instant, so a
-  // repeated apply replays a byte-identical body. Unnamed runs keep the wall.
   const runId = args.runId;
   const at = runId === undefined ? now() : derivePayloadAt(runId);
   const roleAssignment = { userId: args.discordId, roleKey: args.roleKey };
@@ -190,12 +159,6 @@ export async function runInternalActionDrill(
     try {
       outcome = await run();
     } catch (e) {
-      // A throw the consumer did not absorb (transport, bug) becomes a failed
-      // check, never a crash — the same contract as runBotSmoke. Terminal
-      // answers never reach here: handleCallInternalAction converts them to
-      // { failed }, and the CLI's assertConfigured owns the exit-2 path
-      // before the drill starts. Class-only: the exception message can carry
-      // tokens or personal data, so the report withholds the text.
       check(
         id,
         label,
@@ -221,8 +184,6 @@ export async function runInternalActionDrill(
   if (args.runId !== undefined) validateRunId(args.runId);
   const { roleAssignment, announcement } = prepareDrillRun(args, now);
 
-  // Dispatch through the real producers into a capturing queue: the carriers
-  // below are exactly what the queue would deliver to the consumer.
   const sent: QueueMessage[] = [];
   const queue = { send: async (b: unknown): Promise<unknown> => void sent.push(b as QueueMessage) };
   await dispatchRoleAssign(queue, roleAssignment);
@@ -235,15 +196,9 @@ export async function runInternalActionDrill(
     );
   }
   if (args.runId !== undefined) {
-    // Resume the same carrier: the drill replays the run-derived key instead
-    // of the freshly minted one. This overwrite is drill-local — the global
-    // producer still mints a fresh key on every direct dispatch.
     annMsg.idempotencyKey = deriveUuid(args.runId, "drill:announcement");
   }
 
-  // `unknown` on purpose: the member types idempotencyKey as literal null,
-  // so reading it in the `!== null` branch would narrow to `never`. The
-  // runtime value is what the guard is about.
   const roleCarrier: unknown = roleMsg.idempotencyKey;
   check(
     DRILL_CHECK_IDS.roleCarrier,

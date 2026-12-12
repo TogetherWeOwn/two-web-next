@@ -27,11 +27,6 @@ const copy = $derived(
     : kitErrorCopy(code),
 );
 
-// Outage headers point at the Discord invite, never the OAuth start:
-// during a store outage or throttle the sign-in round trip is dead, so the
-// header carries Hono's cta-branch contract instead (src/page-shell.tsx:
-// guest caption plus an invite "Open Discord" link on data-testid="signin").
-// 400/404/410/422 keep the default sign-in header — OAuth is alive there.
 const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
 const isOutage = $derived(OUTAGE_CODES.includes(code));
 </script>
@@ -92,8 +87,6 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
       <p><a href="/events" data-testid="error-all-events">Browse all events</a></p>
-      <!-- Static recovery: the EventMissing search form, copied verbatim. No
-        loader, session or database reads — suggestions stay Hono-only. -->
       {@render eventSearch()}
     {:else if code === 400 || code === 410}
       <p class="recovery-actions">
@@ -102,8 +95,6 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       </p>
       {@render eventSearch()}
     {:else if code === 422}
-      <!-- 422: an overlong search renders the Hono notice copy, never outage
-           copy, with the same way back to events the Hono notice offers. -->
       <p class="recovery-actions">
         <a class="btn" href="/events" data-testid="error-events">Back to events</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -138,9 +129,6 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       </p>
     {/if}
     {#if supportReference}
-      <!-- Hono SupportReference conventions (src/error-pages.tsx): the same
-        paragraph class, visible copy and code testid, so the moderator
-        guide's "use the response's support reference" holds on Kit pages. -->
       <p class="support-reference">
         Support reference: <code data-testid="error-support-reference">{supportReference}</code>
       </p>

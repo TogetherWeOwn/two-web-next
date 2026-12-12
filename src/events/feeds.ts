@@ -1,5 +1,3 @@
-// W9 calendar feeds: pure builders ported byte-for-byte from two-web's
-// EventIcs / EventRss / EventSubscribe / EventGoogleCalendar. No query, no auth, no HTTP.
 import { containsControlCharacters } from "../admin/validation-shared";
 import { exceedsCodePointLimit } from "../http/length-limit";
 import { stripTrailingSlash } from "../seo";
@@ -8,7 +6,6 @@ import { rssXml as xml } from "./rss-xml";
 
 export const SITE_NAME = "Together We Own";
 
-/** Feed `?game=` scope bound: 100 Unicode code points, like stored-game validation. */
 export const FEED_GAME_SCOPE_MAX_LENGTH = 100;
 
 /**
@@ -75,7 +72,6 @@ function text(v: string): string {
 const FEED_HOST_PLACEHOLDER = "noreply@example.invalid";
 const ICS_ORGANIZER_PLACEHOLDER = `mailto:${FEED_HOST_PLACEHOLDER}`;
 
-/** Trimmed public host, or undefined when blank/missing (emit no property). */
 function feedHost(e: EventRow): string | undefined {
   const name = e.organizer_name?.trim();
   return name ? name : undefined;
@@ -111,8 +107,6 @@ function fold(line: string): string {
   return out;
 }
 
-// APP_URL is an unconstrained binding (see seo.ts): a configured trailing
-// slash must never leak a doubled `//` into emitted URLs (TOG-11225).
 const feedBase = (appUrl: string) => stripTrailingSlash(appUrl);
 
 const pageUrl = (e: EventRow, appUrl: string) => `${feedBase(appUrl)}/e/${e.eventKey}`;
@@ -150,11 +144,8 @@ export class IcsTimestampRangeError extends RangeError {
  * (full-state replace), no in-repo consumer persists wire SEQUENCE, and the
  * ETag rotates with the new bytes so HTTP caches revalidate.
  */
-export const ICS_SEQUENCE_BASE = 1700000000n; // 2023-11-14T22:13:20Z
+export const ICS_SEQUENCE_BASE = 1700000000n;
 function icsSequence(sequence: bigint): string {
-  // Validate the stored/imported bigint; out-of-range values fail the export
-  // until an explicit identity migration (never wrap or reset ordering).
-  // Pre-base revisions saturate at 0 by design (see above).
   if (sequence < 0n || sequence > 2147483647n) throw new IcsSequenceRangeError();
   const shifted = sequence - ICS_SEQUENCE_BASE;
   return (shifted < 0n ? 0n : shifted).toString();
@@ -212,11 +203,6 @@ export const eventsIcsCollection = (
   appUrl: string,
   game: string | null = null,
 ): string => {
-  // One out-of-range stored revision must not fail the whole export: skip
-  // that row and log the count plus the skipped event keys, so the stranded
-  // subscriber-visible event can be found and the identity migration started.
-  // Only the sequence-range and timestamp-range failures are skippable; any
-  // other builder error still throws for the collection.
   let skipped = 0;
   const skippedEventKeys: string[] = [];
   let skippedTimestamps = 0;
@@ -241,8 +227,6 @@ export const eventsIcsCollection = (
     });
   }
   if (skippedTimestamps > 0) {
-    // Bounded by reason, not by row: one line carries the count however many
-    // rows were poisoned, and no event key, title or description may leak.
     console.warn("eventsIcsCollection skipped rows with non-wire timestamps.", {
       skipped: skippedTimestamps,
     });

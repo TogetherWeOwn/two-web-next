@@ -361,8 +361,6 @@ test("vanity aliases require the DB-free temporary redirect in both phases", asy
 });
 
 test("legacy admin aliases require the guarded guest redirect in both phases", async () => {
-  // Guests bounce to OAuth before the moderator 301s, so the rows pin the
-  // temporary guest posture: a canonical target leaking to guests fails.
   assert.deepEqual(
     URL_CASES.filter((row) => row.path === "/admin/events/{key}/edit"),
     [

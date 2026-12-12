@@ -14,9 +14,6 @@ import {
 } from "./helpers/calendar-discord-partial";
 import { renderKitEvents } from "./helpers/calendar-game-recovery";
 
-// Read seams remove external SQL only; the model, Hono route and Kit screen
-// stay real. These implementation-owned cases supplement the independent
-// acceptance suite with empty-month and failed-empty precedence coverage.
 vi.mock("../src/events/reads", async (original) => ({
   ...(await original<typeof import("../src/events/reads")>()),
   listUpcoming: vi.fn(),

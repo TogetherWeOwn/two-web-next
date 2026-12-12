@@ -1704,8 +1704,6 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
   assert.match(drill.concurrency.group, /&& 'deploy-staging'/);
   assert.ok(drill.jobs.plan.steps.some((step) => step.id === "versions"));
   assert.equal(drill.jobs.rollback.needs, "plan");
-  // Require the default success() gate for rollback. Restore can follow a
-  // failed rollback, but still requires successful admission in plan.
   assert.equal(drill.jobs.rollback.if, undefined);
   assert.deepEqual(drill.jobs.restore.needs, ["plan", "rollback"]);
   assert.equal(drill.jobs.restore.if, "${{ !cancelled() && needs.plan.result == 'success' }}");
@@ -1838,7 +1836,6 @@ test("staging reservation workflow admits qualifying E2E and gates queued mutati
       assert.deepEqual(live, candidate);
     }
 
-    // Work queued before the lease must read the active lease when admitted.
     pending.push(...mutations, { path: "e2e", sha: A });
     assert.deepEqual(reads, []);
     snapshot = active;

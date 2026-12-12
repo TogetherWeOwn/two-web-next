@@ -88,8 +88,6 @@ test("hydration markers: simple, nested, and splice-together agree", () => {
   );
   agreeStrip("spliced marker needs the fixed point", "<!--[" + "<!--]-->" + "-->", "");
   agreeStrip("dash-only marker", "<!--[--->", "");
-  // Only hydration markers strip: a bare Svelte empty comment survives both
-  // copies (callers remove it separately before normalizing).
   agreeStrip("bare empty comment survives", "<div><!----></div>", "<div><!----></div>");
 });
 
@@ -159,10 +157,6 @@ test("present section: contract and e2e pipelines agree byte-for-byte", () => {
       '<article data-event-key="kit-parity-1" hidden>Parity night &lt;&amp;> 1</article>' +
       "</div></section>",
   );
-  // Attribute-prefix + sibling proof: the real Hono archive section emits
-  // data-island before data-testid, and real pages are multi-section, so
-  // [^>]* must span leading attributes and [\s\S]*? must stop at the first
-  // closing tag — a lone testid-first section pins neither branch.
   const multiDoc =
     '<section data-island="past-events" data-testid="past-events">A</section>' +
     '<section data-testid="other">B</section>';
@@ -181,8 +175,6 @@ test("differently-testid sections: contract finds them, the fixed e2e copy throw
   assert.throws(() => e2eSectionOf(doc), /Archive section is missing/);
 });
 
-// Archive-only Ember delta: Kit raw markup is validated exactly, then the
-// glyph, label, and wrapper are removed; the residual must equal Hono's bytes.
 const hash = " svelte-q1w2e3";
 const glyphHtml = (attrs = "") =>
   `<svg class="state-glyph${hash}" viewBox="0 0 16 16" aria-hidden="true" focusable="false"${attrs}>` +

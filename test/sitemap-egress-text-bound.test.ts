@@ -1,12 +1,3 @@
-// Sitemap stored-text admission: the sitemap read fetches only the event key
-// and its guard dates, and admits the key in SQL up to
-// EGRESS_EVENT_KEY_MAX_BYTES UTF-8 bytes. An oversized key never leaves the
-// database; its row is refused whole, keeps its slot under the 1000-row cap
-// and is counted in one text-free warning.
-//
-// Hermetic pins run over a local pg-proxy transport. The real octet_length
-// admission proofs live in the live bounded-reads suite
-// (test/events-bounded-reads.test.ts). Synthetic rows only.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { Db } from "../src/db/index";

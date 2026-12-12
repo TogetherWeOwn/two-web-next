@@ -4,11 +4,6 @@ import { test } from "node:test";
 
 const e2eDir = new URL(".", import.meta.url);
 
-// playwright.config.ts runs testDir ./e2e with testMatch **/*.spec.ts and
-// testIgnore **/{staging,watch,explore,kit-parity}/**, while
-// playwright.kit-parity.config.ts runs testDir ./e2e/kit-parity with
-// testIgnore: []. Each census must walk the same tree as its own runner, or
-// specs the runner executes stay invisible to the budget.
 const PLAYWRIGHT_IGNORED_DIRS = new Set(["staging", "watch", "explore", "kit-parity"]);
 const KIT_PARITY_IGNORED_DIRS = new Set();
 
@@ -66,20 +61,11 @@ function countQaLoginPosts(relativePath) {
   return (source.match(/\.post\(\s*["'`][^"'`]*\/auth\/qa\//g) ?? []).length;
 }
 
-// Non-inline QA URLs (absolute `https://.../auth/qa/...` or template-origin
-// `${origin}/auth/qa/...`) spend the same throttle budget while hiding which
-// bucket they hit, so they are pinned to zero across this window: keep window
-// QA logins inline. (A variable-held QA path still evades static counting —
-// treat any new post(variable) in this window as a budget question in review.)
 function countNonInlineQaLoginPosts(relativePath) {
   const source = readFileSync(new URL(relativePath, e2eDir), "utf8");
   return (source.match(/\.post\(\s*["'`](?!\/auth\/qa\/)[^"'`]*\/auth\/qa\//g) ?? []).length;
 }
 
-// The qaLogin helper is counted per journey spec above, which excludes
-// kit-parity — so a helper call in a parity file would spend the shared
-// throttle invisibly to the budget census. Parity logs in through its one counted
-// POST call site instead (the renewal session is DB-minted).
 function countQaLoginCalls(relativePath) {
   const source = readFileSync(new URL(relativePath, e2eDir), "utf8");
   return (source.match(/qaLogin\s*\(/g) ?? []).length;

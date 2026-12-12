@@ -1,9 +1,3 @@
-// Discord transients: the live reader (structural split of
-// ./discord-transients; zero behavior change). One bot-token GET of the
-// guild's scheduled events per `upcoming()` call under a single
-// headers-and-body deadline; any failure flips `lastReadFailed` and returns
-// an empty list.
-
 import type { Env } from "../env";
 import { exceedsByteLimit } from "../http/length-limit";
 import type { DiscordTransient } from "../islands/contracts";
@@ -25,7 +19,6 @@ const API = "https://discord.com/api/v10";
 /** Discord guild scheduled-event statuses we show: 1 scheduled, 2 active. */
 const LIVE_STATUSES = new Set([1, 2]);
 
-/** Legacy: the source drops anything scheduled more than 90 days out. */
 const HORIZON_MS = 90 * 86_400_000;
 
 class DiscordReadError extends Error {
@@ -36,9 +29,6 @@ class DiscordReadError extends Error {
 }
 
 function toTransient(row: AdmittedScheduledEvent): DiscordTransient | null {
-  // Legacy drops rows it cannot honestly place on the calendar
-  // (DiscordEventsReaderTest "drops rows…"): a whitespace-only name is no
-  // name — it would render a blank card and pollute search.
   if (!row.name.trim()) return null;
   const startsAt = new Date(row.scheduled_start_time);
   if (Number.isNaN(startsAt.getTime())) return null;
@@ -55,7 +45,6 @@ function toTransient(row: AdmittedScheduledEvent): DiscordTransient | null {
     endsAt: ends,
   };
   try {
-    // Malformed live rows are dropped alone; stored corruption rejects the whole snapshot.
     encodeDiscordSnapshot([transient]);
     return transient;
   } catch {
@@ -73,7 +62,6 @@ function retryAfterSeconds(res: Response): number | undefined {
   return parseRetryAfterSeconds(res.headers.get("retry-after"));
 }
 
-/** One warn line per failed read: a silent error state cannot be told from an outage. */
 function warnReadFailed(failure: ReadFailure, startedAt: number): void {
   console.warn("Discord scheduled-events read failed.", {
     ...failure,
@@ -81,7 +69,6 @@ function warnReadFailed(failure: ReadFailure, startedAt: number): void {
   });
 }
 
-/** Named configuration error for a malformed env guild id. Never echoes the value. */
 export class DiscordGuildIdConfigError extends Error {
   constructor() {
     super("Invalid DISCORD_GUILD_ID configuration");
@@ -107,8 +94,6 @@ export function admitDiscordGuildId(value: unknown): string {
  * `lastReadFailed` and returns an empty list; the page decides what that means.
  */
 export function liveDiscordEventsSource(env: Env): DiscordEventsSource {
-  // Admit once at read time: a malformed guild id throws the named
-  // configuration error before any credentialed request is constructed.
   const guildId = admitDiscordGuildId(env.DISCORD_GUILD_ID);
   let failed = false;
   let failure: ReadFailure | null = null;

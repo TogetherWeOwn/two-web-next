@@ -1,44 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance (test files only) for hot-zone heatmap pages.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Routes (v1, Hono + SvelteKit strangler shells serving the same reads, per
-// the web/src/routes/events/past/ precedent):
-// - `/hotzones` — index with hour x weekday grids for joins, voice, games,
-//   each linking its signal view. Seasonal via `?season=`.
-// - `/hotzones/[signal]` — per-signal drill-down, signal in
-//   `joins | voice | games` exactly. Any other segment 404s, never a grid.
-// - Builder exposes these paths on the Hono app with the same aggregate
-//   reads the Kit `load` functions call, so this Vitest suite (which drives
-//   the Hono app) proves the contract; the Kit shells under
-//   web/src/routes/hotzones/ carry `csr = false` and the same grammar.
-// - The sibling game-leaderboards slice owns `/leaderboards` +
-//   `/leaderboards/[game]`; this card never duplicates them.
-//
-// `?season=` grammar (pure date-window function, no seasons table in v1,
-// shared with the sibling `?season=`):
-// - absent -> `all` (default, unbounded)
-// - `all` -> unbounded
-// - `YYYY` (e.g. 2026) -> 1 Jan..31 Dec UTC
-// - `YYYY-MM` (e.g. 2026-09) -> month window UTC
-// - `YYYY-QN`, N 1..4 (e.g. 2026-Q3) -> quarter window UTC
-// - anything else -> 400, never a silent fallback window.
-// Joins cells aggregate real web data (`join_attempts.createdAt` in the
-// window); voice/games cells are the WhatPulse-seeded prior with the rollup
-// semantics, rendered labeled as estimates until bot event-store
-// calibration. Season filtering is proven on joins (real data); the seeded
-// priors keep their own re-weight schedule.
-//
-// Visibility: hot-zone grids are aggregates only (7x24 cells, no per-user
-// rows, no timestamps shown) and public like /events. Member-gating applies
-// to the member leaderboard (sibling file), not here.
-//
-// How this fails before the Builder lands: unknown-signal guards pass (404
-// today), everything else fails — Hono answers 404 where 200/400 is pinned,
-// the Kit shells are absent, and the joins season windows cannot differ.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

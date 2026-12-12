@@ -1,30 +1,3 @@
-// Acceptance contract: a responsive-but-malformed aggregator falls back
-// to local counts.
-//
-// The aggregator Durable Object is additive: when it cannot answer, the
-// per-isolate local tracker / health tracker must observe instead, so a
-// malfunctioning aggregator can never suppress spike or uptime pages.
-// That fallback already exists for a missing binding, a thrown fetch, a
-// non-ok status, a stalled operation, and an unparseable body. This suite
-// pins the missing case: an HTTP 200 whose JSON payload parses but is the
-// wrong shape must take the same local fallback in both spike and health
-// observation. The fallback feeds the existing thresholds only — no new
-// paging behavior.
-//
-// The only well-formed payloads are exactly what the real aggregator
-// returns:
-//   - spike observe: `null` (no alert due), or a spike alert object
-//     (`event: "error.spike"` with a string `script`).
-//   - health observe: `null` (no page due), or an object with a numeric
-//     `downMs`.
-// Anything else on a 200 is malformed. Well-formed responses must keep
-// today's behavior byte-for-byte: the aggregator stays authoritative and
-// the local trackers are not incremented.
-//
-// Local fallback is asserted on the real local state (tracker buckets and
-// health downSince via the injected instances), not only on pages, so a
-// fallback that pages without counting — or counts without ever paging —
-// still fails. Hermetic stubs only: no live webhook, Worker, or network.
 import { describe, expect, it, vi } from "vitest";
 import {
   AggregateTracker,

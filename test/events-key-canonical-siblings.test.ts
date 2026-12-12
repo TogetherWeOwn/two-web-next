@@ -19,9 +19,8 @@ const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MISSING = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-const VIEWER = "100000000000000131"; // Discord snowflake: the read boundary refuses non-numeric viewers.
+const VIEWER = "100000000000000131";
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
 function fixture() {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

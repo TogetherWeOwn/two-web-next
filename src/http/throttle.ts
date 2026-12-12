@@ -1,29 +1,15 @@
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../db/connection";
 import type { Sql } from "../sessions";
 
-/**
- * Bound on the per-bucket admission-lock wait. A held `web-throttle:` advisory
- * lock raises 55P03 with no hit charged rather than hanging a request behind
- * another isolate's admission. Sized above the ~1s held-lock windows pinned by
- * the concurrency suite and well inside the 4s busy bound in
- * `test/web-throttle-lock-busy.test.ts`.
- */
 export const WEB_THROTTLE_LOCK_TIMEOUT_MS = 2000;
 
 export type ThrottleVerdict = { limited: false } | { limited: true; retryAfter: number };
 type ThrottlePruneFailure = "deadline" | { err: unknown };
 
-// The privacy policy promises this window for rate-limit counters; change it only with a policy version.
 export const THROTTLE_COUNTER_RETENTION_MINUTES = 5;
 
-/**
- * Named wait for the best-effort throttle prune: the already-decided verdict
- * returns after at most this long, whether or not the database cancels the
- * statement.
- */
 const THROTTLE_PRUNE_WAIT_MS = 2_000;
 
-/** The slice of a reserved postgres.js connection one pipelined transaction needs. */
 type PipelineConnection = Sql & {
   batch: (parts: unknown[]) => Promise<unknown[]>;
   release: () => void;
@@ -54,10 +40,7 @@ async function pipelinedTransaction(
       if ((error as { index?: number }).index !== parts.length) {
         try {
           await connection.unsafe("rollback");
-        } catch {
-          // The original error is the outcome; a rollback on a dead
-          // connection must not replace it.
-        }
+        } catch {}
       }
       throw error;
     }
@@ -78,16 +61,7 @@ export async function chargeWebThrottle(
   bucket: string,
   max: number,
 ): Promise<ThrottleVerdict> {
-  // Bound the admission-lock wait: without this, a bucket whose advisory
-  // lock is held by another isolate blocks here until the holder commits.
-  // Same `SET LOCAL lock_timeout` shape as the agent-events shield, inner
-  // limiter and ingress operation locks.
   const lockTimeout = `SET LOCAL lock_timeout = '${WEB_THROTTLE_LOCK_TIMEOUT_MS}ms'`;
-  // Per-request statement bound: a lock timeout alone cannot cancel an
-  // executing statement, so the charge below also carries the shared 5 s
-  // bound. It sits above the 2 s lock timeout, so lock waits still raise
-  // 55P03 while executing statements cancel with 57014 and propagate to the
-  // callers' fail-open/outage handling.
   const lockKey = `web-throttle:${bucket}`;
   const lock = (tx: Sql, key: unknown) =>
     tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
@@ -127,9 +101,6 @@ export async function chargeWebThrottle(
     ]);
     return verdictOf(results[3] as { n: number; wait: number }[]);
   }
-  // Injected doubles without reserve (tests only; production always passes a
-  // native postgres.js client) keep the sequential form: lock, count, then
-  // charge below the budget, one statement at a time.
   const store = sql as Sql & {
     begin: (run: (tx: Sql) => Promise<ThrottleVerdict>) => Promise<ThrottleVerdict>;
   };
@@ -149,7 +120,6 @@ export async function chargeWebThrottle(
   });
 }
 
-/** Run one age-only batch outside the admission transaction. */
 export async function pruneWebThrottle(sql: Sql): Promise<ThrottlePruneFailure | null> {
   const pruneTimeout = `SET LOCAL statement_timeout = '${THROTTLE_PRUNE_WAIT_MS}ms'`;
   const pruneDelete = (tx: Sql) =>
@@ -200,15 +170,10 @@ export async function checkWebThrottle(
     verdict = await chargeWebThrottle(sql, bucket, max);
   } catch (err) {
     if ((err as { code?: unknown } | null | undefined)?.code !== "55P03") throw err;
-    // The admission transaction aborted without inserting a hit.
     verdict = { limited: true, retryAfter: 1 };
   }
-  // Prune outside the admission lock, including on refusal. A failure or a
-  // delay never changes the verdict; late settlements are observed by the helper.
   const failure = await pruneWebThrottle(sql);
   if (failure !== null && onPruneFailure) {
-    // Reporting is best effort too. Observe throws and rejections without
-    // delaying or replacing the decided verdict or logging reporter errors.
     void Promise.resolve()
       .then(() => onPruneFailure(failure))
       .catch(() => undefined);

@@ -1,4 +1,3 @@
-// Optional direct-agent-testdb control. Never Hyperdrive or Neon evidence.
 import { expect, it, vi } from "vitest";
 import postgres from "postgres";
 import {

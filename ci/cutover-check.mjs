@@ -1,4 +1,3 @@
-// Manual W16 gate. CI runs only cutover-check-selftest.mjs, never these live probes.
 import { execFile } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -14,8 +13,6 @@ export const ORIGIN_HEADER = "x-two-origin";
 export const NEXT_IDENTITY = "two-web-next";
 const freezeFile = new URL("../docs/url-freeze.md", import.meta.url);
 
-// Patterns have representative GETs, not an assertion about every possible key.
-// No cookies, OAuth codes, POSTs or redirect-following: these are guest probes.
 export const URL_CASES = [
   { frozen: "/", path: "/", status: 200, html: true, indexable: true },
   { frozen: "/discord", path: "/discord", status: 302, redirect: "invite" },
@@ -57,9 +54,6 @@ export const URL_CASES = [
   { frozen: "/members/{user}", path: "/members/{user}", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin/events", status: 302, redirect: "/auth/discord" },
-  // Legacy Filament bookmarks run behind the moderator guard: guests 302 to
-  // OAuth (moderators 301 to the canonical target after the guard). The JSON
-  // show 401 above (TOG-11155) pins the session-gated contract.
   { frozen: "/admin/*", path: "/admin/events/{key}/edit", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin/featured-contents", status: 302, redirect: "/auth/discord" },
   ...["/health", "/healthz", "/db-ping"].map((path) => ({ frozen: path, path, status: 404 })),
@@ -82,8 +76,6 @@ export const URL_CASES = [
 export function uncoveredFrozenPaths(markdown) {
   const paths = [...markdown.matchAll(/^\|\s*([^|]+)\|/gm)]
     .flatMap((match) => [...match[1].matchAll(/`([^`]+)`/g)].map((token) => token[1]))
-    // Mounted method/middleware inventory is checked by route-inventory.test.ts,
-    // not a frozen guest-GET contract (and must never trigger write probes).
     .filter((path) => !/^(?:ALL|GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\s+\//.test(path));
   return [...new Set(paths)].filter((path) => !URL_CASES.some((row) => row.frozen === path));
 }

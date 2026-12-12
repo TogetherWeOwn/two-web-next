@@ -9,21 +9,6 @@ import type { Env } from "../src/env";
 import { registerJoinRoutes } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance oracle: denied/error join attempts must be joinable to request
-// logs. Every early-failure callback path that persists a join_attempts row
-// (denied or errored OAuth approval, an admitted journey that returns
-// without a code, and a failed token exchange / user fetch) must record the
-// validated request ID carried in the request context — the same ID the
-// response echoes as x-request-id — instead of null. Raw client headers are
-// never the source: a caller-supplied x-request-id is ignored, and when no
-// middleware has validated an ID into the context the row records null (no
-// fabricated IDs, no request failure).
-//
-// Pre-fix failure mode: the early-failure recordAttempt calls hardcode
-// requestId: null, so the funnel rows operators need most — the failures —
-// cannot be joined to request logs. Hermetic fixtures only: in-memory Sql
-// and session doubles, stubbed Discord fetch, no live OAuth or database.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -92,7 +77,6 @@ function isolated() {
 const urlOf = (input: string | URL | Request) =>
   typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
 
-/** Discord stub for paths that must never reach Discord. */
 function stubNoDiscord() {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -105,7 +89,6 @@ function stubNoDiscord() {
   return calls;
 }
 
-/** Discord stub answering only the token exchange (and optionally @me). */
 function stubExchange(answer: () => Response, userAnswer?: () => Response) {
   const calls: string[] = [];
   vi.stubGlobal(

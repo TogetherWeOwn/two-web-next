@@ -1,10 +1,3 @@
-// Hot-zone `?season=` grammar.
-//
-// Pure date-window function, no seasons table in v1, shared with the sibling
-// leaderboards slice: absent/all = unbounded; YYYY; YYYY-MM; YYYY-QN (N 1-4);
-// anything else is invalid and must answer 400 before any aggregation.
-//
-// All windows are UTC, start-inclusive / end-exclusive.
 export type SeasonWindow =
   | { kind: "all"; label: string }
   | { kind: "window"; start: Date; end: Date; label: string };
@@ -64,17 +57,11 @@ export function parseSeasonParam(raw: string | null | undefined): SeasonWindow |
   return null;
 }
 
-/** Season label for logging: absent maps to `all`, otherwise the raw value. */
 export function seasonLabel(raw: string | null | undefined): string {
   if (raw === null || raw === undefined) return "all";
   return raw;
 }
 
-/** Current UTC month/quarter season values for the period-picker shortcuts.
-///
-/// Pure UTC getters only, never viewer-local dates. `now` is the injectable
-/// request clock: callers use the default (the request-time clock) and tests
-/// inject a fixed instant for deterministic quarter/year boundaries. */
 export function utcPeriodShortcuts(now: Date = new Date()): {
   month: string;
   quarter: string;
@@ -104,7 +91,6 @@ export function pgSeasonBound(bound: Date): Date {
   return bound.getUTCFullYear() < 1 ? new Date("0001-01-01T00:00:00.000Z") : bound;
 }
 
-/** True when `d` lies inside the window (all = unbounded). */
 export function inSeasonWindow(d: Date, window: SeasonWindow): boolean {
   if (window.kind === "all") return true;
   const t = d.getTime();

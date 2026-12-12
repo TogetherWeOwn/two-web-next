@@ -1,8 +1,3 @@
-// Independent acceptance; reached by the existing browser-smoke *.spec.ts glob.
-// No new browser opt-in or CI/config change. All routes/assets are local fixtures.
-// Run in the normal browser harness: npm run e2e -- e2e/admin-roster-status.spec.ts
-// Native submission, keyboard access, no-JS, empty recovery and dirty-draft veto
-// exercise real rendered Hono/Kit documents, not handcrafted filter HTML.
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

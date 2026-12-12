@@ -16,22 +16,6 @@ import {
 } from "drizzle-orm/pg-core";
 import { agentEventGrants } from "./schema";
 
-// Admin slice (W11). Ports the legacy two-web DDL the Filament panel ran on:
-// events (+ corrections + recurrence + rsvp_open), featured_contents (+
-// image_alt), member_data_access_logs, activity_log (spatie). RSVP/join tables
-// belong to W8/W9 and W12 respectively and are NOT created here.
-//
-// Column-for-column notes where the port differs deliberately:
-// - events.status is text (legacy cast to the EventStatus enum in PHP; the
-//   transition guard lives in src/admin/validation.ts nextStatus()).
-// - activity_log retains the spatie event/batch/causer columns for cutover
-//   evidence even though the admin rebuild does not read them; subject/causer
-//   are type+id string pairs (nullableMorphs) rather than separate tables.
-// - created_by / viewer_user_id are plain text (Discord snowflakes), NOT
-//   foreign keys to users: main's login flow never maintains the users
-//   roster, so an FK would reject every admin write with 23503. The W-auth
-//   slice owns the roster question; this slice stores the snowflake.
-
 const eventsTable = pgTable(
   "events",
   {
@@ -46,8 +30,6 @@ const eventsTable = pgTable(
     accessibilityNotes: text("accessibility_notes"),
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
-    // IANA zone the host typed the wall time in. The instants above are the
-    // truth; this is how they render back.
     timezone: text("timezone").notNull().default("UTC"),
     location: text("location"),
     organizer_name: text("organizer_name"),
@@ -56,25 +38,17 @@ const eventsTable = pgTable(
     capacity: integer("capacity"),
     status: text("status").notNull().default("draft"),
     discordEventId: text("discord_event_id").unique(),
-    // Database triggers advance this outbox revision with event/RSVP writes.
     syncRevision: bigint("sync_revision", { mode: "number" }).notNull().default(1),
     syncedRevision: bigint("synced_revision", { mode: "number" }).notNull().default(0),
     discordSyncFailedAt: timestamp("discord_sync_failed_at", { withTimezone: true }),
     discordSyncFailureCode: text("discord_sync_failure_code"),
-    // Machine ownership shares the public/admin event row. Null for human events;
-    // a grant can own only one proof event. Deleting a grant preserves the event.
     agentGrantId: uuid("agent_grant_id")
       .unique()
       .references(() => agentEventGrants.id, { onDelete: "set null" }),
     proofMarker: text("proof_marker").unique(),
     agentVersion: integer("agent_version").notNull().default(1),
     createdBy: text("created_by"),
-    // Pause flag (TOG-8725): a published event stays visible while taking no
-    // new answers. Default true so every row written by a caller that does
-    // not know about the flag keeps today's behaviour: open.
     rsvpOpen: boolean("rsvp_open").notNull().default(true),
-    // Series rule lives on the parent; children carry the pointer + index.
-    // Parent is index 1, first materialised child is 2.
     recurrenceFrequency: text("recurrence_frequency"),
     recurrenceCount: integer("recurrence_count"),
     recurrenceEndsOn: timestamp("recurrence_ends_on"),
@@ -86,11 +60,9 @@ const eventsTable = pgTable(
     recurrenceIndex: integer("recurrence_index"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    // Read-only from the app: the events_ics_sequence trigger owns every revision.
     icsSequence: bigint("ics_sequence", { mode: "bigint" }).notNull().default(sql`0`),
   },
   (t) => [
-    // The calendar always asks the same question: published events, soonest first.
     index("events_status_starts_at_idx").on(t.status, t.startsAt),
     index("events_parent_event_id_idx").on(t.parentEventId),
     index("events_ends_at_index").on(t.endsAt),
@@ -102,7 +74,6 @@ type EventSelect = Omit<
   typeof eventsTable.$inferSelect,
   "accessibilityNotes" | "organizer_name" | "join_url" | "join_instructions"
 > & {
-  /** Optional for older in-memory row fixtures; live database rows include these nullable columns. */
   accessibilityNotes?: string | null;
   organizer_name?: string | null;
   join_url?: string | null;
@@ -113,9 +84,6 @@ export const events = eventsTable as Omit<typeof eventsTable, "$inferSelect"> & 
   readonly $inferSelect: EventSelect;
 };
 
-// An attempted request is immutable for the lifetime of its idempotency key.
-// One pending attempt per event also orders requests when retries outlive the
-// debounce lock. Keep settled snapshots so late redelivery cannot replay edits.
 export const eventSyncAttempts = pgTable(
   "event_sync_attempts",
   {
@@ -131,9 +99,6 @@ export const eventSyncAttempts = pgTable(
     requestAttempts: integer("request_attempts").notNull().default(0),
     claimStartedAt: timestamp("claim_started_at", { withTimezone: true }).notNull().defaultNow(),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).defaultNow(),
-    // Terminal-intent marker: a definitive refusal records its redacted reason
-    // here while state stays pending, so the pending-slot unique index keeps
-    // blocking successors until failSync commits the failed stamp.
     terminalReason: text("terminal_reason"),
   },
   (t) => [
@@ -145,75 +110,42 @@ export const featuredContents = pgTable(
   "featured_contents",
   {
     id: serial("id").primaryKey(),
-    // Source PK as a decimal string: import identity, independent of native IDs.
     legacyId: text("legacy_id").unique(),
     title: text("title").notNull(),
     body: text("body"),
     url: text("url"),
     imageUrl: text("image_url"),
-    // Required when image_url is set (TOG-8707): an image with no description
-    // is silent for screen-reader visitors.
     imageAlt: text("image_alt"),
-    // Off = staged: visible in admin, not on the landing page.
     isPublished: boolean("is_published").notNull().default(false),
-    // Lower numbers appear first.
     position: integer("position").notNull().default(0),
-    // Optional show-window in UTC (legacy labels the fields "(UTC)").
     startsAt: timestamp("starts_at", { withTimezone: true }),
     endsAt: timestamp("ends_at", { withTimezone: true }),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    // The landing page always asks the same question: published rows, in the
-    // order the moderators arranged them.
-    index("featured_contents_published_position_idx").on(t.isPublished, t.position),
-  ],
+  (t) => [index("featured_contents_published_position_idx").on(t.isPublished, t.position)],
 );
 
-// Who looked at member data through the admin panel, when, and at whose
-// records (CISO condition TOG-355). Append-only: no UPDATE/DELETE path is
-// offered by the store; retention pruning is a mass delete by age (W12 cron).
 export const memberDataAccessLogs = pgTable(
   "member_data_access_logs",
   {
     id: serial("id").primaryKey(),
-    // Discord snowflake as a string (never arithmetic); the literal
-    // 'unauthenticated' marks the defect shape of a read with no viewer.
     viewerDiscordId: text("viewer_discord_id").notNull(),
     viewerUserId: text("viewer_user_id"),
-    // Free-form strings on purpose: an enum would need a migration every
-    // time the panel grows a screen. Evidence, not control flow.
     resource: text("resource").notNull(),
     action: text("action").notNull(),
-    // Internal users.id values only — never usernames, never contents.
     subjectUserIds: jsonb("subject_user_ids").notNull().$type<string[]>(),
-    // Denormalised so "who read 400 records in one request" is a plain
-    // ORDER BY rather than a jsonb_array_length scan.
     subjectCount: integer("subject_count").notNull(),
-    // Route NAME, never the URL: a URL can carry a typed search term, and a
-    // search term about a member is member data.
     route: text("route"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // "What did this viewer look at, in this window?"
     index("member_access_viewer_occurred_idx").on(t.viewerDiscordId, t.occurredAt),
-    // "What can we still see?" — also the column retention prunes on.
     index("member_access_occurred_idx").on(t.occurredAt),
-    // "Who looked at *this member*?" — GIN over the jsonb id array.
-    // NOTE: drizzle-kit emits a btree index for jsonb; the GIN
-    // (jsonb_path_ops) index is created in the hand-written SQL below
-    // (MIGRATION_SQL) because the legacy query needs it. W1 owns the
-    // Hyperdrive→Neon GIN semantics proof; this keeps the DDL identical.
   ],
 );
 
-// Write audit trail (ports spatie LogsActivity dirty-only on Event +
-// FeaturedContent). One row per save that changed something; bot-owned
-// columns never land here. subjectType/subjectId + causerId mirror the
-// nullableMorphs/causer shape; properties is the dirty {before,after} map.
 export const activityLog = pgTable(
   "activity_log",
   {
@@ -233,10 +165,6 @@ export const activityLog = pgTable(
   (t) => [index("activity_log_log_name_idx").on(t.logName)],
 );
 
-// One answer per member per event (legacy `rsvps`, unique event_id+user_id).
-// W12 only READS this (the roster, M6); the write routes are W9's. user_id is
-// the Discord snowflake, plain text like created_by (no FK to users — the
-// roster upsert is best-effort). "Answered" in the roster is updated_at.
 export const rsvps = pgTable(
   "rsvps",
   {
@@ -245,13 +173,8 @@ export const rsvps = pgTable(
       .notNull()
       .references(() => events.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull(),
-    // Source tie-break survives orphan recovery; native answers leave it null.
-    // FIFO: created_at, coalesce(legacy_id, id), id. Do not JSON-serialize this bigint.
     legacyId: bigint("legacy_id", { mode: "bigint" }),
-    // going | maybe | not_going | waitlisted (src/islands/contracts.ts RSVP_STATUSES).
     status: text("status").notNull(),
-    // Null until the Discord mirror has caught up with this answer. Every write resets it
-    // (W9); the mirror job stamps it (RsvpResource contract: null = "saved, syncing").
     syncedToDiscordAt: timestamp("synced_to_discord_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -264,14 +187,10 @@ export const rsvps = pgTable(
   ],
 );
 
-// One rendered /events?q= search: normalized query + visible result count only.
-// No user id, session or IP by design (legacy EventSearchLog, TOG-8400); pruned
-// at 90 d by the W13 cron.
 export const eventSearchLogs = pgTable(
   "event_search_logs",
   {
     id: serial("id").primaryKey(),
-    // Repeated renders are distinct; the source PK is the only import key.
     legacyId: text("legacy_id").unique(),
     normalizedQuery: text("normalized_query").notNull(),
     resultCount: integer("result_count").notNull(),
@@ -283,11 +202,6 @@ export const eventSearchLogs = pgTable(
   ],
 );
 
-// Anonymous board-view log (shared with the sibling leaderboards slice —
-// whichever merges first owns the migration, the other reuses it). One row
-// per board render: normalized board key + scope +
-// season + result count only. No user id, session, discord id, IP, or username
-// columns by design; pruned at 90 d like event_search_logs.
 export const boardViewLogs = pgTable(
   "board_view_logs",
   {

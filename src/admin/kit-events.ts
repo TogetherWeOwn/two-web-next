@@ -1,16 +1,3 @@
-// Kit moderator events-list model. The events load
-// (web/src/routes/admin/events/+page.server.ts) is a thin SvelteKit binding
-// around this: cloudflare:workers + SvelteKit imports stay out of the root
-// test process, so the serializable view decision lives here where unit
-// tests can drive it.
-//
-// Framework-free by construction, like src/admin/kit-guard.ts and
-// src/admin/kit-dashboard.ts: it shapes already-fetched rows, performs zero
-// reads, and never touches cookies, the session, or the audit. The
-// member-read boundary around resolve() still owns classification and the
-// audit; this only tells the load which rows and page controls to render.
-// The fetch stays bounded: listEvents over-fetches by exactly one row
-// (EVENT_PAGE_SIZE + 1, no count query), and the view slices to the page.
 import {
   EVENT_PAGE_SIZE,
   eventEmptyText,
@@ -44,18 +31,9 @@ export type KitEventListView = {
   rows: KitEventListRow[];
   hasNext: boolean;
   emptyText: string;
-  /** Pre-rendered pause-review HTML keyed by event key, for published rows
-   * with open RSVPs; the page injects it via {@html} so the client bundle
-   * carries no review strings or disclosure markup (client gzip ceiling).
-   * The page still gates by end date; ended rows render no review. */
   pauseReviews: Record<string, string>;
 };
 
-/**
- * ISO text for a stored instant, or "" when it cannot be rendered. The
- * finite check mirrors the Hono edit twin (src/admin/routes.tsx eventValues):
- * never call toISOString() on a nonfinite instant.
- */
 export function renderableIso(instant: Date): string {
   return Number.isFinite(instant.getTime()) ? instant.toISOString() : "";
 }

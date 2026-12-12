@@ -1,21 +1,3 @@
-// Regression: the Kit moderator event edit (resolveKitEventEdit plus the Svelte
-// page under web/src/routes/admin/events/[key]/) must carry the four optional
-// controls the Hono edit form renders: accessibility_notes, organizer_name,
-// join_url and join_instructions. Kit posts to the shared Hono full-form update
-// endpoint, where an omitted field parses as null and writes through, so a Kit
-// save that drops the controls silently wipes values a moderator set in Hono.
-//
-// Executable chain, no DB, browser or build output: a fake stored row ->
-// resolveKitEventEdit -> the real Svelte page compiled in memory by
-// compileKitForms and server-rendered -> parse5 extraction of the first form's
-// native controls (what a no-JS browser submits) -> parseEventForm -> a fake
-// stored row again -> resolveKitEventEdit. The shared parser is unchanged:
-// omitted controls on a full-form parse are null, blanks clear, explicit values
-// retain. No PATCH semantics are invented here.
-//
-// Adapted from the acceptance test of closed PR #1739 (e0457c82), authored by
-// Together We Own / Rick7C2, keeping its limit, URL-policy and round-trip
-// intent but replacing its source-string assertions with executed ones.
 import {
   attr,
   controlNamed,
@@ -98,7 +80,6 @@ afterAll(() => compiler?.dispose());
 
 const render = (view: KitEventEditView) => compiler.renderForm(1, { view });
 
-/** The stored row after a Hono full-form update writes the parsed input. */
 function applyUpdate(row: KitEventEditRow, input: EventFormInput): KitEventEditRow {
   return {
     ...row,
@@ -388,11 +369,6 @@ describe("limits and public URL policy", () => {
 
 describe("rejected save re-renders the access/joining fields inline", () => {
   it("shows retained input, aria wiring and per-field alerts", async () => {
-    // The Kit route is GET-only: the resolver's fieldsHtml is rendered with
-    // errors: {} for a fresh read, and rejected saves re-render in Hono via
-    // EventFormFields (edit mode) with the submitted values and the field
-    // errors. Render that production path, not the Svelte view with
-    // overridden errors — the view's fieldsHtml is already a fixed string.
     const rejected = {
       accessibility_notes: "a".repeat(1001),
       organizer_name: "b".repeat(501),

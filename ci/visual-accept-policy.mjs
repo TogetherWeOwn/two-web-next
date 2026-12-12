@@ -1,36 +1,10 @@
 #!/usr/bin/env node
-// Shared filesystem trust primitives for visual baseline acceptors. Used by
-// ci/visual-accept.mjs (Hono) and ci/kit-visual-accept.mjs (Kit) during
-// planning. The CLI surface (flags, dry-run, versioned JSON, stable codes,
-// next actions) lives in ci/visual-accept-cli.mjs; plan composition
-// (resolve, preflight, apply) lives in ci/visual-accept.mjs.
-//
-// Trust boundary: the extracted artifact directory is untrusted input (it may
-// contain foreign suites, lookalike names, symlinks, cycles, hostile filenames,
-// deep trees, or many entries). The destination checkout is trusted but must not
-// be escaped via symlinked files, roots, or ancestors. All planning is
-// preflighted before any mkdir or write; any boundary failure leaves all
-// destination and outside bytes unchanged.
-//
-// Errors: symlink and traversal-budget violations throw BoundaryError with a
-// fixed code and a bounded safe relative path. Ordinary filesystem read
-// failures propagate raw so the CLI reports them as IO_ERROR with an errno and
-// never echoes a path or message.
-//
-// Concurrency limit (honest): cached source bytes are read once during
-// preflight and reused at apply, but this does not claim safety against a
-// concurrent hostile filesystem writer. Apply-time disk errors are not rolled
-// back. Callers must not run acceptors concurrently against the same roots
-// with an untrusted writer.
 import { lstatSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 export const MAX_DEPTH = 64;
 export const MAX_ENTRIES = 4096;
 
-// Bounded diagnostics. Reports never exceed this many bytes and never disclose
-// absolute roots, traversal segments, control characters, raw filesystem
-// errors, or source bytes.
 export const MAX_DIAGNOSTIC_BYTES = 16 * 1024;
 export const MAX_PATH_LEN = 256;
 
@@ -47,9 +21,6 @@ export class BoundaryError extends Error {
   }
 }
 
-// Replace ASCII control characters and DEL with "_" so JSON and human output
-// never carry raw control bytes. Hostile filenames stay identifiable without
-// injecting terminal escapes or newlines.
 export function sanitizeVisible(value) {
   return String(value).replace(/[\x00-\x1f\x7f]/g, "_");
 }
@@ -60,9 +31,6 @@ function safeSegment(segment) {
   return out;
 }
 
-// Convert an absolute path inside a root to a bounded safe relative diagnostic.
-// Returns "." for the root itself, for outside paths, and for root-level errors
-// so callers never leak absolute locations or ".." segments.
 export function safeRelativePath(rootAbs, targetAbs) {
   try {
     const rel = relative(rootAbs, targetAbs);

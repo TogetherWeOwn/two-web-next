@@ -15,7 +15,6 @@ export const KIT_CLIENT_DIR = "web/.svelte-kit/output/client/_app";
 export const KIT_WORKER_PATH = "web/.svelte-kit/cloudflare/_worker.js";
 export const HONO_WORKER_PATH = "dist/worker.js";
 
-// Canonical inventory the gates must enforce (behavioral contract).
 export const KIT_GROUP_IDS = ["kit.worker", "kit.server.js", "kit.client.js", "kit.client.css"];
 export const KIT_CHECK_IDS = [
   "kit.worker._worker.js",

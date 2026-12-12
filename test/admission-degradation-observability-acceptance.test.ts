@@ -1,11 +1,3 @@
-// Independent acceptance. Builder consumes unchanged; this branch is intentionally RED.
-// Offline JSON receipt:
-// npx vitest run test/admission-degradation-observability-acceptance.test.ts --reporter=json
-//
-// Removing a catch warning, leaking a bucket/error, inventing correlation, changing
-// a verdict, or dispatching these Hono-owned actions to Kit must fail these cases.
-// Codes/field vocabulary below are the public contract, not imported expectations.
-// Warnings may use one JSON string or the existing console.warn(code, fields) form.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { readFileSync } from "node:fs";
@@ -147,8 +139,6 @@ function correlated(response: Response) {
   expect(requests[0]).toMatchObject({ request_id: RAY, status: response.status });
 }
 
-// Execute the real Kit hook core. No Kit SSR/browser rendering applies: these
-// write/OAuth/foreign-host paths are Hono-owned, even with Kit routes enabled.
 async function throughKit(
   request: Request,
   fetch: (request: Request) => Response | Promise<Response>,
@@ -547,8 +537,6 @@ describe("operator contract", () => {
         expect(row).toContain("exception");
         expect(row).toContain("throttle");
       }
-      // The replayable offline receipt is native Vitest JSON, not a second logging
-      // implementation or a command that connects to production to manufacture proof.
       expect(text).toContain(
         "npx vitest run test/admission-degradation-observability-acceptance.test.ts --reporter=json",
       );

@@ -1,4 +1,3 @@
-// Local rows only: the mounted worker uses pg-proxy and memory sessions, never a DB or Discord.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -52,7 +51,7 @@ export const NON_HTML_READS = [
   "/auth/discord",
   "/auth/discord/callback",
   "/auth/discord/redirect",
-  "/login", // Vanity sign-in alias: 302 to /auth/discord, never an HTML page.
+  "/login",
   "/community",
   "/admin/affiliate-programs",
   "/admin/events/create",
@@ -65,7 +64,7 @@ export const NON_HTML_READS = [
   "/sitemap.xml",
   "/sitemap_index.xml",
   "/robots.txt",
-  "/.well-known/security.txt", // Plain-text RFC 9116 disclosure file, never an HTML document.
+  "/.well-known/security.txt",
   "/up",
   "/version",
   "/auth/status",
@@ -216,8 +215,6 @@ export function pageShellFixture(status = "published") {
     if (sql.includes('from "join_attempts"')) {
       if (sql.includes("count(*)")) return { rows: [[attempt.outcome, 1]] };
       if (sql.includes('"join_attempts"."id" =') && params[0] !== attempt.id) return { rows: [] };
-      // List and detail select the same explicit 6 columns (no legacy_id) so
-      // both stay readable on migrateJoin() bootstraps (drizzle/1000 shape).
       if (!sql.includes("legacy_id")) {
         const row = [
           attempt.id,

@@ -1,4 +1,3 @@
-// Shared Hono/Kit UTC labels; invalid instants never take down an admin table.
 const ISO_ZONED = /T.*(?:Z|[+-]\d{2}:?\d{2})$/;
 const WRITTEN_COMPONENTS =
   /^([+-]?\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;

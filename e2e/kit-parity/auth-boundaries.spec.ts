@@ -128,8 +128,6 @@ for (const target of targets) {
         false,
       );
 
-      // The worker's existing Discord stub reports an existing guild member.
-      // Use the real state and browser cookie jar, without contacting Discord.
       const callbackResponse = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/join/callback",
       );
@@ -163,8 +161,6 @@ for (const target of targets) {
   test(`${target.name}: recovery and failed callback preserve Hono status/cache without a session`, async ({
     browser,
   }) => {
-    // Both loopback workers share Postgres. Give each recovery journey its own
-    // client budget so earlier Join requests cannot rate-limit the outage case.
     const clientIp = target.name === "hono" ? "192.0.2.117" : "192.0.2.118";
     const context = await isolatedPage(browser, target, clientIp);
     try {
@@ -187,9 +183,6 @@ for (const target of targets) {
       );
       await captureJoin(page, `${target.name}-expired-session`);
 
-      // Obtain a valid one-use state cookie from the Hono-owned start route,
-      // then inject a provider denial. The callback is a failure outcome and
-      // must remain Hono-owned even when requested through the Kit worker.
       const start = await context.request.get(`${target.origin}/join/discord`, { maxRedirects: 0 });
       expect(start.status()).toBe(302);
       expect(start.headers()["x-two-renderer"] ?? null).toBeNull();
@@ -216,8 +209,6 @@ for (const target of targets) {
       );
       if (target.name === "kit") await captureJoin(page, "hono-denied");
 
-      // A callback with an unusable one-use state renders the expired outcome,
-      // still as a private Hono response with no session issuance.
       const expired = await page.goto(`${target.origin}/join/callback?code=fixture&state=stale`);
       expect(expired?.status()).toBe(200);
       expect(expired?.headers()["cache-control"]).toBe("no-store, private");
@@ -230,8 +221,6 @@ for (const target of targets) {
         "__Host-two_session=",
       );
 
-      // Both the Hono and Kit E2E workers install deterministic outbound
-      // Discord stubs, so callback outcomes never make upstream requests.
       const blockedStart = await context.request.get(`${target.origin}/join/discord`, {
         maxRedirects: 0,
       });
@@ -256,8 +245,6 @@ for (const target of targets) {
       );
       if (target.name === "kit") await captureJoin(page, "hono-bot-fallback");
 
-      // The OAuth token-exchange fixture injects a deterministic upstream
-      // outage; it preserves Hono's 503/private response and never signs in.
       const outageStart = await context.request.get(`${target.origin}/join/discord`, {
         maxRedirects: 0,
       });

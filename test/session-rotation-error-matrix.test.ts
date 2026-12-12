@@ -1,10 +1,3 @@
-// Acceptance matrix: a session-rotation *error* is an outage, never a
-// silent sign-out. When rotation throws for a reason that is not already
-// classified as a database outage, the home page must render its
-// session-unavailable treatment and a gated route must answer 503.
-// A legitimately absent session (revoked, expired, or a rotation that
-// cleanly reports "no live row to rotate") keeps the ordinary guest
-// treatment: the Discord join CTA at home and the gated route's refusal.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -119,7 +112,6 @@ describe("rotation errors map to the outage treatment", () => {
       expect(rotate).toHaveBeenCalledOnce();
       expect(res.status).toBe(200);
       const body = await res.text();
-      // The unavailable primary CTA replaces the guest Discord join CTA.
       expect(body).toContain('class="btn" href="/discord" data-testid="discord-join"');
       expect(body).not.toContain('data-testid="join"');
       expect(body).not.toContain(MEMBER.username);

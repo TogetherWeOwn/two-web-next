@@ -7,38 +7,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SMOKE_PROBE_KEY, SMOKE_SECURITY_TXT_EXPIRES, smoke } from "../bin/smoke.mjs";
 
-// Acceptance contract: verify the recorded version serves ordinary traffic.
-//
-// Post-rollback, a healthy unwanted Worker version can satisfy every health
-// assertion in bin/smoke.mjs without proving the recorded rollback target is
-// the version answering normal (unpinned) routing. The existing identity
-// check only runs when a version override pins the probe to a candidate, so
-// it proves canary routing, not ordinary routing.
-//
-// Locked builder contract (this file is acceptance-owned; do not edit it to
-// make an implementation pass):
-// - smoke(baseUrl, { expectedVersionId }) and the CLI flag
-//   --expected-version-id <lowercase-uuid> add a validated identity check
-//   that is independent of version routing: a missing, malformed or
-//   different /up revision.version_id fails even when readiness is healthy.
-// - The expected version is validated as a lowercase UUID before any probe
-//   request is sent; malformed values are a usage error (CLI exit 2).
-// - The check sends no Cloudflare-Workers-Version-Overrides header.
-// - Exact identity still requires every existing health/security assertion.
-// - Without expectedVersionId, behavior is unchanged (identity unenforced),
-//   so staging and ad-hoc probes keep working.
-// - .github/workflows/rollback-production.yml wires the recorded
-//   ROLLBACK_VERSION_ID into its existing bounded smoke retry loop via the
-//   step env (inputs -> env -> quoted shell variable), keeping queue-warning
-//   behavior, target-version secret preflight, admission and the shared
-//   concurrency group unchanged.
-// - docs/runbook.md (Production rollback section) documents the
-//   ordinary-traffic identity proof and its limit.
-// - Wire this file into the test:smoke script in package.json.
-//
-// Hermetic only: every probe below talks to a loopback stub. No live host,
-// no workflow dispatch.
-
 const EXPECTED = "22345678-1234-1234-1234-123456789abc";
 const WRONG = "11111111-2222-3333-4444-555555555555";
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));

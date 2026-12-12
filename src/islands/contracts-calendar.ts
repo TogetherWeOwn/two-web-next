@@ -1,9 +1,3 @@
-/**
- * events-calendar island contract: mount attributes, testids, search, month
- * grid and shareable-URL helpers. Part of the island contract family;
- * re-exported from `./contracts` so existing import paths keep working.
- */
-
 export const eventPageUrl = (eventKey: string): string => `/e/${encodeURIComponent(eventKey)}`;
 export {
   calendarDayLongLabel,
@@ -20,14 +14,6 @@ export {
 } from "../events/date-format";
 import { calendarDayLongLabel, cardDayLabel, isValidZone, wallTimeHm } from "../events/date-format";
 import { safeRequestId } from "../http/request-log";
-/* ---------------------------------------------------------- events-calendar
- * Legacy: app/Livewire/EventsCalendar.php + events-calendar.blade.php.
- * One rowset rendered twice — list + month grid — in a single SSR pass.
- * Member actions (view toggle, month step, settled search, past drawer,
- * retry, grid day jump) re-fetch the island's page URL and patch the stable
- * zones; `?q=` is URL-bound so a search is a shareable link. Every control is
- * a real anchor, so the whole surface works without JavaScript.
- */
 
 export const EVENTS_CALENDAR_ISLAND = "events-calendar";
 export const EVENTS_CALENDAR_TESTID = "events-calendar";
@@ -50,10 +36,6 @@ export const EVENTS_VIEW_STATUS_TESTID = "events-view-status";
 export const eventsViewStatusCopy = (view: CalendarView): string =>
   view === "list" ? "Showing events as a list." : "Showing events as a calendar.";
 
-/* Search. Server-side LIKE on title+description, term bound and wildcard-escaped;
- * a blank query is no search; any search forces the list view; matching past
- * rows render without opening the drawer. `?q=` carries the RAW input — the
- * same string the member typed — so the shared URL reproduces the view. */
 export const EVENTS_SEARCH_TESTID = "events-search";
 export const EVENTS_SEARCH_CLEAR_TESTID = "events-search-clear";
 export const EVENTS_SEARCH_CLEAR_EMPTY_TESTID = "events-search-clear-empty";
@@ -66,15 +48,10 @@ export const EVENTS_SEARCH_LABEL = "Search events";
 export const eventsSearchHitCopy = (query: string): string => `Results for “${query}”`;
 export const eventsSearchMissCopy = (query: string): string => `Nothing matches “${query}”.`;
 
-/* Game facet. A bounded select over the distinct published games, matching
- * trim + case-insensitive exact like the leaderboard `?activity=` facet. The
- * raw input rides in `state.game` (like `q`) so a filtered URL stays
- * shareable; blank or unknown degrades to unfiltered, never a 400. */
 export const EVENTS_GAME_FILTER_TESTID = "events-game-filter";
 export const EVENTS_GAME_FILTER_LABEL = "Filter by game";
 export const EVENTS_GAME_ALL_COPY = "All games";
 export const EVENTS_GAME_PARAM = "game";
-/** Distinct-games list cap: one LIMIT-bound read per schedule render. */
 export const EVENTS_DISTINCT_GAMES_LIMIT = 100;
 export const eventsGameFilterCopy = (game: string): string => `Showing events for “${game}”.`;
 export const eventsSearchGameHitCopy = (query: string, game: string): string =>
@@ -137,12 +114,6 @@ export function eventSearchLogEntry(
   };
 }
 
-/* Past drawer (legacy showPast): a manually opened preview closes again with
- * the matching Hide turn; searching reveals past matches regardless and
- * offers no Hide — closing the manual flag would not close a search. Both
- * turns share one testid so the binder's focus restoration treats them as
- * the same control across the swap. The drawer is an island addition — the
- * legacy blade dropped the visible trigger when the archive page shipped. */
 export const EVENTS_PAST_TOGGLE_TESTID = "events-past-toggle";
 export const EVENTS_PAST_TOGGLE_COPY = "Show past events";
 export const EVENTS_PAST_HIDE_COPY = "Hide past events";
@@ -156,13 +127,7 @@ export const EVENTS_SUBSCRIBE_URL = "/events.ics";
 export const EVENTS_PAST_DRAWER_LIMIT = 20;
 export const EVENTS_GAP_LIST_LIMIT = 5;
 
-/* Upcoming list paging: the list view renders one page of full cards, so the
- * read, the aggregate and the HTML stay bounded no matter how many future
- * events exist. Same size as the past archive's pages. */
 export const EVENTS_UPCOMING_PAGE_SIZE = 20;
-/* Month-grid guard: the grid reads one wall month, which bounds it in
- * practice; this caps a pathological month (hundreds of events in 31 days)
- * at the soonest rows so the render cannot blow up. */
 export const EVENTS_MONTH_GRID_LIMIT = 200;
 export const EVENTS_PAGER_TESTID = "events-pager";
 export const EVENTS_PAGER_FIRST_TESTID = "events-pager-first";
@@ -185,26 +150,16 @@ export const upcomingEventsPageUnreadableCopy = (page: number): string =>
 export const upcomingEventsPageStatusCopy = (page: number, totalPages: number): string =>
   `Page ${page} of ${totalPages}.`;
 
-/* Skeleton + content: member-started re-renders show the skeleton and hide the
- * content — except typing in the search box, which is deliberately untargeted. */
 export const EVENTS_LOADING_TESTID = "events-loading";
 export const EVENTS_LOADING_COPY = "Loading events…";
 export const EVENTS_LOADING_ROWS = 3;
 export const EVENTS_CONTENT_TESTID = "events-content";
 export const EVENTS_LIST_TESTID = "events-list";
 export const EVENTS_LIST_HEADING_SR = "Upcoming events";
-/** Stable status line for fragment-fetch failures; content is preserved. */
 export const EVENTS_CAL_FEEDBACK = "data-cal-feedback";
 export const EVENTS_CALENDAR_FETCH_FAILED = "Couldn't refresh the events — try again.";
-/** Owned overall read deadline for one island fragment fetch: headers plus
- * response-body completion, at most 10 seconds. On expiry the binder aborts
- * the owned fetch, restores the last good zones and releases loading. */
 export const EVENTS_CALENDAR_READ_DEADLINE_MS = 10_000;
 
-/* Failed-read recovery: a failed search/month/view read keeps the last good
- * zones and names the missed destination beside them, with an explicit retry
- * of the last failed GET intent and a safe return. The host renders hidden
- * and inert outside the swapped zones; the binder shows it only on failure. */
 export const EVENTS_READ_RETRY_TESTID = "events-read-retry";
 export const EVENTS_READ_CLEAR_TESTID = "events-read-clear";
 export const EVENTS_READ_STATUS_TESTID = "events-read-status";
@@ -213,9 +168,6 @@ export const EVENTS_READ_CLEAR_COPY = "Dismiss";
 /** A 429 Retry-After is honored up to 60 seconds; anything larger caps here. */
 export const EVENTS_READ_RETRY_AFTER_CAP_MS = 60_000;
 
-/* Empty states: never / gap (with past list) / error (role=alert + Retry) /
- * search-miss. The error state means a read failed — it must never read as
- * "no events". */
 export const EVENTS_EMPTY_NEVER_TESTID = "events-empty-never";
 export const EVENTS_EMPTY_GAP_TESTID = "events-empty-gap";
 export const EVENTS_EMPTY_GAP_LIST_TESTID = "events-empty-gap-list";
@@ -244,21 +196,11 @@ export const EVENTS_EMPTY_COPY = {
   signIn: "Sign in with Discord",
 } as const;
 
-/* Partial source: healthy local rows stay visible while the Discord source
- * reports failure, with an accessible notice that the schedule may be
- * incomplete. Renders inside the swapped content zone beside the list/grid,
- * never with an empty state (a failed read with nothing anywhere keeps the
- * full error instead). The copy claims no rows: it also covers an empty
- * month of a non-empty schedule and an out-of-range page. Retry re-issues
- * the same URL; the join link is the human fallback. No source URLs, tokens
- * or error details in the copy. */
 export const EVENTS_PARTIAL_TESTID = "events-partial-source";
 export const EVENTS_PARTIAL_COPY = {
   notice: "Some Discord events may be missing from this schedule right now.",
 } as const;
 
-/* Month grid: whole weeks, Monday-first, leading/trailing neighbours flagged;
- * "today" is evaluated in the hosts' zone, not the server's or the viewer's. */
 export const EVENTS_CALENDAR_SCROLL_TESTID = "events-calendar-scroll";
 export const EVENTS_CALENDAR_SCROLL_LABEL = "Events calendar";
 export const EVENTS_CALENDAR_GRID_TESTID = "events-calendar-grid";
@@ -270,10 +212,6 @@ export const CALENDAR_PREV_LABEL = "Previous month";
 export const CALENDAR_NEXT_LABEL = "Next month";
 export const GRID_TITLE_MAX = 18;
 
-/* Month jump: a server-derived This month anchor plus a native GET form, so a
- * chosen month is one step away with or without JavaScript. The form carries
- * only the island's month vocabulary (month/view/past) — never the search
- * query — and its bounds mirror the addCalendarMonth saturation below. */
 export const CALENDAR_THIS_MONTH_TESTID = "calendar-this-month";
 export const CALENDAR_THIS_MONTH_COPY = "This month";
 export const CALENDAR_MONTH_JUMP_TESTID = "calendar-month-jump";
@@ -284,17 +222,10 @@ export const CALENDAR_MONTH_JUMP_SUBMIT_COPY = "Go";
 export const CALENDAR_MONTH_MIN = "0001-01";
 export const CALENDAR_MONTH_MAX = "9999-12";
 
-/* Month-local empty guidance: a successfully read selected month with no
- * in-month events keeps its grid and names the month, with a recovery link
- * back to the upcoming list. Spillover-day rows never count as in-month, and
- * the block never claims the whole schedule is empty. */
 export const CALENDAR_MONTH_EMPTY_TESTID = "calendar-month-empty";
 export const CALENDAR_MONTH_EMPTY_RECOVERY_COPY = "Upcoming events";
 
 export const EVENT_CARD_TESTID = "event-card";
-/** Compact host line inside a card's `.schedule-info`: `Hosted by {name}` for
- * a non-blank organizer, no node at all when blank/missing. Plain text, never
- * a link — the same public name the detail page shows as `event-organizer`. */
 export const EVENT_CARD_HOST_TESTID = "event-card-host";
 export const EVENT_DRAFT_TESTID = "event-draft";
 export const EVENT_CANCELLED_TESTID = "event-cancelled";
@@ -337,14 +268,12 @@ export function calendarMonthLabel(month: string): string {
   }).format(calendarDate(y!, m! - 1, 1));
 }
 
-/** Month-local empty guidance names the selected month, never the schedule. */
 export const calendarMonthEmptyCopy = (month: string, game?: string | null): string =>
   `No ${game ? `“${game}” ` : ""}events in ${calendarMonthLabel(month)}.`;
 
 export interface CalendarDay<E = unknown> {
   /** ISO date; trailing neighbours after 9999-12 use the expanded year +010000. */
   iso: string;
-  /** Day of month (1–31). */
   day: number;
   inMonth: boolean;
   isToday: boolean;
@@ -362,7 +291,7 @@ export function monthGrid<E>(
   const mo = Number(m![2]);
   const first = calendarDate(y, mo - 1, 1).getTime();
   const last = calendarDate(y, mo, 0).getTime();
-  const leadDays = (new Date(first).getUTCDay() + 6) % 7; // Monday index of the 1st
+  const leadDays = (new Date(first).getUTCDay() + 6) % 7;
   const trailDays = 6 - ((new Date(last).getUTCDay() + 6) % 7);
   const weeks: CalendarDay<E>[][] = [];
   let week: CalendarDay<E>[] = [];
@@ -390,18 +319,15 @@ export function monthGrid<E>(
 export function calendarGridRange(month: string): { first: string; last: string } | null {
   const parsed = parseCalendarMonth(month);
   if (!parsed) return null;
-  // Day 15 exists in every supported month; only the geometry is read here.
   const days = monthGrid(parsed, `${parsed}-15`, new Map()).flat();
   return { first: days[0]!.iso, last: days.at(-1)!.iso };
 }
 
-/** Grid cell link text: host-zone "HH:mm" + title capped at GRID_TITLE_MAX chars. */
 export function gridTitle(title: string): string {
   const chars = [...title];
   return chars.length > GRID_TITLE_MAX ? `${chars.slice(0, GRID_TITLE_MAX).join("")}…` : title;
 }
 
-/** Badge word shared by cancelled list cards and month-grid entries. */
 export const GRID_CANCELLED_COPY = "Cancelled";
 
 /** Month-grid link name starts with the visible "HH:mm zone title" (WCAG 2.5.3),
@@ -425,8 +351,6 @@ export function gridAccessibleName(
   const time = `${wallTimeHm(startsAt, effectiveZone)} ${effectiveZone}`;
   const day = cardDayLabel(startsAt, effectiveZone);
   if (cancelled) {
-    // The badge follows the truncated title, so keep that exact visible prefix
-    // before restoring the full title for same-prefix event disambiguation.
     const fullTitle = truncated === title ? "" : `, ${title}`;
     return `${time} ${truncated} ${GRID_CANCELLED_COPY}${fullTitle}, ${day}`;
   }
@@ -451,9 +375,6 @@ export function gridContinuationAccessibleName(
   const truncated = gridTitle(title);
   const day = calendarDayLongLabel(dayIso);
   if (cancelled) {
-    // Same visible-prefix rule as gridAccessibleName: the badge follows the
-    // truncated title, so keep that exact prefix before restoring the full
-    // title for same-prefix event disambiguation.
     const fullTitle = truncated === title ? "" : `, ${title}`;
     return `Continues ${truncated} ${GRID_CANCELLED_COPY}${fullTitle}, ${day}`;
   }
@@ -463,10 +384,6 @@ export function gridContinuationAccessibleName(
     : `Continues ${truncated}${suffix} ${title}, ${day}`;
 }
 
-/* Discord-native rows (TOG-5168): display-only transients merged into the
- * upcoming list in start order — expiring cache bytes, never canonical events, published, or
- * handed to the write-back. A transient card shows the Discord RSVP link and
- * no going count. */
 export interface DiscordTransient {
   /** Discord scheduled-event id; also the dedupe key against discord_event_id. */
   discordId: string;
@@ -482,7 +399,6 @@ export interface DiscordTransient {
 /** Transient card anchor key: "discord-<id>" so grid jumps land on its card. */
 export const transientEventKey = (discordId: string): string => `discord-${discordId}`;
 
-/** Anything the calendar renders in a list/grid has at least a start instant. */
 export interface CalendarEntry {
   startsAt: Date;
 }
@@ -503,12 +419,6 @@ export function dedupeTransients(
   return transients.filter((t) => !persistedDiscordIds.has(t.discordId));
 }
 
-/* Resolved island state. `q` is the raw input; searching = trimmed non-blank.
- * `game` is the raw facet input (the effective game resolves against the
- * distinct list at read time); blank/unknown degrades to unfiltered.
- * `month` is always resolved (the grid is one render away via the toggle).
- * `page` is the upcoming-list page; the month grid is month-scoped, so it
- * always reads as page 1. */
 export interface CalendarState {
   view: CalendarView;
   month: string;
@@ -518,10 +428,8 @@ export interface CalendarState {
   page: number;
 }
 
-/** Whether this state is a search (blank input is no search). */
 export const calendarSearching = (s: { q: string }): boolean => s.q.trim() !== "";
 
-/** Whether the past drawer renders (opened, or forced open by a search). */
 export const calendarShowingPast = (s: CalendarState): boolean => s.past || calendarSearching(s);
 
 /**

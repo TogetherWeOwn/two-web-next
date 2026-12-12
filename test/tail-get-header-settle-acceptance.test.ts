@@ -1,51 +1,3 @@
-// Acceptance contract: GET header waits in the Tail prober settle
-// independently within the existing attempt budget.
-//
-// The /up probe and each synthetic main-flow probe await the injected
-// fetch's headers with only AbortSignal.timeout as a bound. That signal
-// is cooperative: a transport that never settles and ignores its signal
-// leaves the await pending forever, so the second uptime attempt, the
-// health observation, and every synthetic check queued behind the
-// stalled one in the serial loop never run. Attribution body reads
-// (after headers) already race an independent deadline; the header wait
-// itself does not.
-//
-// Post-fix contract, under the existing prober policy — no new target,
-// timeout value, retry count, cadence, threshold or channel:
-// - Each /up and synthetic GET attempt settles within its existing
-//   ten-second attempt budget even when the transport never resolves
-//   and ignores abort. A header wait that expires is the existing
-//   transport treatment: status 0, eligible for the existing second
-//   attempt after the existing ten-second delay.
-// - A stalled synthetic header wait cannot starve later routes: every
-//   remaining check is still probed in the same run, the five-minute
-//   synthetic cadence is unchanged, and a healthy run makes exactly
-//   the same requests as today.
-// - Late responses and late rejections from an expired attempt cannot
-//   change the settled verdict, page twice, or surface as an
-//   unhandled rejection. A late response gets best-effort inert body
-//   cleanup (cancel attempted, never awaited, outcome swallowed), and
-//   nothing from a late error reaches a receipt or a page.
-// - The cooperative AbortSignal stays on every GET as cleanup; it is
-//   just no longer the only bound.
-//
-// Positive controls (immediate answers and immediate transport
-// rejections) pass before and after. The stall cases fail today
-// because the scheduled run never settles: the settle assertions below
-// fail fast on a tracked promise instead of hanging on the test
-// timeout, so a red run reports "did not settle" rather than timing
-// out.
-//
-// Why a plain send function: a `vi.fn(async ...)` records its own
-// settled result, which handles rejections and would make the
-// unhandled-rejection assertions vacuous. The injected fetch here is
-// a plain function returning raw promises, so only production's own
-// handling keeps a late rejection handled. Stalled attempts ignore
-// `init.signal` entirely — that is the uncooperative transport this
-// contract is about.
-//
-// Everything is hermetic: injected fetch/sleep/clock, fake deadline
-// timers, no live webhook, database or network contact.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeliveryMute, createTailWorker } from "../tail/worker";
 
@@ -257,8 +209,6 @@ function watchUnhandled() {
 }
 
 beforeEach(() => {
-  // Fake only the deadline clocks; leave setImmediate/queueMicrotask
-  // real so promise and stream work can still make progress.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 });
 

@@ -1,29 +1,3 @@
-// CI-inventory check (HARD): every *.test.ts / *.test.mjs must be reachable
-// from a CI job. A test file nobody runs is worse than no test: it claims
-// coverage the suite never verifies.
-//
-// Reachability rules (vitest.config.ts + package.json + workflows):
-// - test/** matches the vitest `include` globs, except the files the config
-//   `exclude`s (parsed live from vitest.config.ts, never mirrored by hand:
-//   literals plus `*`/`**` globs expanded against the files on disk; any
-//   other glob magic or non-canonical paths fail loudly instead of reading
-//   as reachable; matches on ancestor directories prune their descendants).
-//   An excluded file runs via `npm run test:smoke` instead, and counts as
-//   reachable only while that command still names it (a mention anywhere
-//   else is not a run).
-// - tier0/** matches the Tier-0 config (`tier0/vitest.config.ts`, run via
-//   `npm run test:tier0`); reachable only while that wiring names it.
-// - ci/** and e2e/** have no glob runner: each file must be named in a
-//   package.json script or a .github/workflows/*.yml step.
-// - Non-*.test.* files are fixtures, not tests.
-//
-// Modes: default prints ::warning:: per orphan and exits 0 (triage runs).
-// --strict exits 1 on any orphan; CI runs --strict (HARD).
-// --root <dir> checks that tree instead of the repo (triage, selftest).
-// --json prints the Playwright summary as one JSON object (checkId, code,
-// orphans, next_action) instead of human lines; the exit code still reflects
-// every gate under --strict.
-// --selftest runs the fixture suite below and exits 0/1 on pass/fail.
 import {
   readdirSync,
   readFileSync,
@@ -100,10 +74,6 @@ function excludeArrayBody(text, configPath) {
   assert.fail(`${configPath} exclude block never closes`);
 }
 
-// Consume complete comma-separated entries, not just quoted substrings:
-// concatenation, variables, calls and unknown spreads can exclude files too.
-// Only plain strings (no escapes/interpolation) and the known defaults spread
-// are supported; everything else fails closed instead of hiding an orphan.
 function rawVitestExcludes(root) {
   const configPath = join(root, "vitest.config.ts");
   if (!existsSync(configPath)) return [];
@@ -219,50 +189,11 @@ function referencedInCi(file, haystack) {
   return tokens.some((t) => globToRegExp(t).test(file));
 }
 
-// The exact command CI runs for vitest-excluded suites. A smokeExcluded file
-// is reachable only when THIS command names it: a mention in any other
-// script, or in a workflow comment, is not a run.
 function smokeCommand(root) {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   return pkg.scripts?.["test:smoke"] ?? "";
 }
 
-// Playwright spec reachability (HARD): every e2e/**/*.spec.ts and
-// e2e/**/*.visual.ts must run somewhere in CI. A spec nobody runs claims
-// coverage the suite never verifies — the same failure mode as an orphaned
-// *.test.* file, but through Playwright's testDir/testMatch/testIgnore
-// selection instead of vitest's.
-//
-// Reachability rules (workflows + invoked scripts + configs, all parsed live):
-// - A Playwright config is CI-referenced when a workflow step or a
-//   transitively workflow-invoked package.json script runs `playwright test`
-//   with `--config <path>` naming it, or runs bare `playwright test` (the
-//   default playwright.config.ts). Unused scripts do not count: an
-//   `e2e:kit-parity` script naming the kit-parity config without filters
-//   must not mark it unfiltered when CI only ever runs that config with
-//   explicit file filters — counting unused scripts would hide orphans.
-// - A spec is directly reachable when it sits under a CI-referenced
-//   config's testDir, matches that config's testMatch, matches no
-//   testIgnore, and survives the config's CLI file filters (when every CI
-//   invocation of the config names files, only those files run; a single
-//   unfiltered invocation runs every match). Project-level
-//   testDir/testMatch/testIgnore override the top level for that project; a
-//   file matching any project runs.
-// - A spec is indirectly reachable when a reachable spec imports it,
-//   transitively through relative ESM/CJS static imports (the Kit visual
-//   entrypoint imports its member-board-viewer suite this way). Edges are
-//   side-effect imports, re-exports and require calls: named import
-//   bindings of a spec fail closed, because Playwright's Babel elides
-//   bindings never used as values and the gate cannot verify usage.
-//
-// Config parsing is static and fail-closed, like the vitest exclude parser
-// above: plain string literals (or arrays of them) for
-// testDir/testMatch/testIgnore, single-level `{a,b}` brace expansion,
-// `...base` spreads that resolve to a default-imported relative config, and
-// per-project overrides. RegExp testMatch, unknown `playwright test` flags
-// and non-canonical paths crash loudly instead of reading as reachable;
-// dynamic import specifiers are ignored as edges (a spec reachable only
-// through one is reported as an orphan).
 const PLAYWRIGHT_CHECK_ID = "playwright-spec-reachability";
 const PLAYWRIGHT_CODE_OK = "OK";
 const PLAYWRIGHT_CODE_ORPHAN = "PLAYWRIGHT_SPEC_ORPHAN";
@@ -359,10 +290,6 @@ function workflowShellView(text, name) {
         edits.push({ start: node.range[0], end: node.range[1], replacement: `""${newline}` });
         return;
       }
-      // Quoted keys newly expose their bodies to the substring-based scanners.
-      // Only a single literal command with a proven head may supply credit:
-      // reject data, shell syntax and additional candidate text before either
-      // direct Playwright or npm discovery sees the normalized key.
       const key = text.slice(pair.key.range[0], pair.key.range[1]);
       const body = node.value.trim();
       const candidate = /\b(?:playwright\s+test|npm\s+run(?:-script)?)\b/;
@@ -404,34 +331,6 @@ function collectWorkflowFiles(root) {
   return out;
 }
 
-// Script names CI actually runs, transitively: a workflow `npm run a` marks
-// `a` invoked, and `a`'s own `npm run b` marks `b`. Anything else in
-// package.json is a local helper, not a CI run. Workflow text is scanned
-// comment-stripped (a commented-out step is not a run). Occurrences are
-// tokenized, not regex-matched, because npm config flags sit around the
-// script name: `npm run b --silent -- x` and `npm run --silent b` both run
-// `b`, and a bare `--` after any flags still forwards file filters. An
-// `npm run` with forwarded arguments fails closed when the target runs
-// `playwright test` (the gate cannot expand forwarded file filters) —
-// whether the forwarding sits in the workflow or in an invoked script body
-// (`"a": "npm run b -- e2e/x.spec.ts"` is the same filter). Forwarding is
-// any post-name positional, not just `--`: oracle shows npm forwards bare
-// positionals (`npm run b e2e/x.spec.ts`) while the shell strips output
-// redirection first (`2>/dev/null` never reaches npm), so redirect operators
-// and their targets are skipped. Past the first bare `--` npm forwards
-// everything literally, so later `--prefix` forms are filters, not
-// redirects. `--prefix` and `--workspace`/`-w` before any `--` redirect the
-// run into another package directory, which the gate cannot model, so they
-// fail closed on Playwright targets too (the live `npm run check --prefix
-// web` idiom targets non-Playwright scripts and stays green); `--prefix=.`
-// is the same directory and is allowed. Bundled short flags (`-sw`) and
-// other unmodelable tokens fail closed when the target could run Playwright.
-// A workflow step that runs Playwright (directly, or via `npm run`) must run
-// at the repo root: `working-directory:` (step level or an inherited job or
-// workflow `defaults:`) and the step's own `cd` resolve configs, filters and
-// (for npm) the script itself against another directory, so anything but a
-// provable root fails closed.
-
 // npm config flags that consume the following token as their value when
 // written without `=` (oracle: npm 11.19.1; `--prefix web b` reads package
 // json from web/, `--omit dev b` and `--include dev b` run b). Names
@@ -471,10 +370,6 @@ function npmFlagKind(token) {
   return "other";
 }
 
-// Split shell text into tokens: whitespace-separated, cut at the first
-// unquoted `&`/`|`/`;` (a chained command is a separate occurrence), quotes
-// stripped. An unterminated quote runs to the cut, which can only add a
-// spurious token, never hide a `--` (loud, never a silent miss).
 function splitShellTokens(segment) {
   const tokens = [];
   let cur = "";
@@ -512,10 +407,6 @@ function splitShellTokens(segment) {
 // `npm run -- b` still runs b.
 function parseNpmRunOccurrences(text) {
   const out = [];
-  // Discovery precedes argument validation. Reject non-bare selector names
-  // here, before quoted or composed tokens can create phantom npm calls.
-  // The argument tokenizer accepts whole quoted tokens as well as bare ones;
-  // this lexical cut also rejects shell-composed and escaped option names.
   const lexical = text;
   let normalized = "";
   const offsets = [];
@@ -545,10 +436,6 @@ function parseNpmRunOccurrences(text) {
   }
   const joined = text.replace(/\\\r?\n/g, " ");
   for (const m of joined.matchAll(/\bnpm\s+run(?:-script)?\b/g)) {
-    // A grep operand can contain command-like text. Fail closed before npm
-    // discovery, even across newlines: shell quoting is not modeled here.
-    // This also rejects an unrelated grep followed by npm in one run block;
-    // put those commands in separate steps when their state permits it.
     assert.ok(
       !/--grep(?:=|\s+)["']?[A-Za-z0-9_@. \t\r\n-]*$/.test(joined.slice(0, m.index)),
       "CI has npm run text in a playwright --grep operand; this gate cannot model it",
@@ -643,8 +530,6 @@ function parseNpmRunOccurrences(text) {
       );
     }
   }
-  // Raw discovery cannot distinguish an npm command from text inside a quoted
-  // path or config operand. Reject that ambiguity before granting any credit.
   let quote = null;
   let escaped = false;
   for (let i = 0; i < joined.length; i++) {
@@ -660,10 +545,6 @@ function parseNpmRunOccurrences(text) {
   return out;
 }
 
-// Whether a script reaches `playwright test`, directly or through nested
-// `npm run` occurrences. `unknown` is set when a nested occurrence has an
-// unmodelable token, so its target is uncertain: callers fail closed on
-// unknown instead of reading it as clean.
 function scriptRunsPlaywright(scripts, name, seen = new Set()) {
   if (seen.has(name)) return { runs: false, unknown: false };
   seen.add(name);
@@ -1045,11 +926,6 @@ function assertRootStepCwd(ctx, idx, at, what) {
   assertRootShellCwd(prefix, where);
 }
 
-// Workflow `npm run` occurrences that reach a Playwright script must run at
-// the repo root: anywhere else npm resolves another package.json. The
-// invocation scan is whole-text, so this re-scans per line for attribution
-// (the script name sits on the occurrence's first line; continuations only
-// add arguments, which the forwarding check already covers).
 function auditWorkflowNpmRunCwd(workflowFiles, scripts) {
   for (const { name, text } of workflowFiles) {
     const lines = text.split("\n").map(stripYamlComment);
@@ -1085,9 +961,6 @@ function auditScriptCwd(scripts, invoked) {
   }
 }
 
-// Split an argument string on whitespace, respecting single/double quotes.
-// Anything fancier (escapes, nested quotes) fails closed: the invocation is
-// rewritten as plain tokens or the gate learns the new form.
 function tokenizeArgs(text, source) {
   const tokens = text.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
   return tokens.map((t) => {
@@ -1129,10 +1002,6 @@ function normalizeFilterRef(ref, source) {
   return p;
 }
 
-// Every `playwright test` CI runs, with its config and file filters. Returns
-// Map configRel -> { unfiltered: boolean, files: Set<string> (exact files),
-// dirs: Set<string> (dir prefixes with trailing slash) }. A config with any
-// unfiltered invocation runs every match; otherwise only the union runs.
 function parsePlaywrightInvocations(root, workflowFiles, scripts, invoked) {
   const found = new Map();
   const record = (config, files, source, grepFiltered) => {
@@ -1181,14 +1050,8 @@ function parsePlaywrightInvocations(root, workflowFiles, scripts, invoked) {
       existsSync(join(root, config)),
       `${source} references a missing playwright config (${config})`,
     );
-    // A title filter can select only part of a file, including imported suites.
-    // Validate it, but never use that invocation as whole-spec evidence.
     record(config, positionals.length ? positionals : null, source, grepFiltered);
   };
-  // Workflow steps: `playwright test` plus YAML `>-` continuation lines (the
-  // kit-parity file filters live on the next line). Continuation stops at the
-  // next step, key, or blank line so a following `run:` never bleeds in.
-  // Each occurrence must run at the repo root (see assertRootStepCwd).
   for (const { name, text } of workflowFiles) {
     const lines = text.split("\n");
     const stripped = lines.map(stripYamlComment);
@@ -1208,8 +1071,6 @@ function parsePlaywrightInvocations(root, workflowFiles, scripts, invoked) {
       parseTokens(tokenizeArgs(rest, name), name);
     }
   }
-  // Invoked scripts only (see invokedScriptNames): each `playwright test`
-  // runs to the next shell chain separator, never into a following command.
   for (const name of invoked) {
     const body = scripts[name] ?? "";
     const occurrences = /\bplaywright\s+test\b/g;
@@ -1412,10 +1273,6 @@ function parseProjectObject(objClean, objCode, configPath) {
   return out;
 }
 
-// Static Playwright config parse with `...base` inheritance. Returns
-// { testDir: string|null, testMatch: string[]|null,
-//   testIgnore: string[]|null, projects: Array<...> } where null means
-// absent (inherited from spreads, else the Playwright default).
 function parsePlaywrightConfig(root, configRel, seen = new Set()) {
   const configPath = configRel;
   assert.ok(!seen.has(configRel), `${configPath} has a cyclic config spread`);
@@ -1423,9 +1280,6 @@ function parsePlaywrightConfig(root, configRel, seen = new Set()) {
   const text = readFileSync(join(root, configRel), "utf8");
   const imports = parseConfigImports(text, configPath);
   const { clean, code } = findDefineConfigBody(text, configPath);
-  // Source-ordered ops: spreads and explicit keys apply in the order they
-  // appear, like the object literal Playwright evaluates (`{...base, k: v}`
-  // differs from `{k: v, ...base}` when base sets k).
   const ops = [];
   for (const { start, end } of splitTopLevel(code)) {
     const entryCode = code.slice(start, end);
@@ -1568,9 +1422,6 @@ function expandBraces(pattern, configPath) {
   return out;
 }
 
-// Same fail-closed grammar as vitest excludes: after brace expansion every
-// pattern must be exactly what globToRegExp expands (word characters, dash,
-// dot, slash, star), spelled canonically.
 function assertSupportedPlaywrightPatterns(patterns, configPath) {
   for (const p of patterns) {
     assert.ok(
@@ -1691,19 +1542,6 @@ function resolveRelativeImport(spec, importer, root) {
   return null;
 }
 
-// Static import edges out of one file: ESM `from`/`import`/`export from`,
-// plus CJS/ESM `require(`/`import(` with plain string literals. A dynamic
-// (non-literal) specifier is not an edge: generated-asset loads such as
-// `await import(pathToFileURL(...).href)` are legitimate spec code, and the
-// gate stays fail-closed because a spec reachable only through a dynamic
-// import is reported as an orphan, not as reachable.
-//
-// Deliberately line-based with naive comment stripping, not the
-// string-aware scanner above: spec bodies hold regex literals containing
-// quotes (`/class="([^"]+)"/`), which a quote-tracking scanner misreads as
-// string delimiters. Import specifiers never contain `//` (relative
-// `./...` or package paths), so cutting a line at `//` can only truncate
-// non-import code — and a truncated non-import line is simply ignored.
 function collectSpecImports(root, file) {
   const text = readFileSync(join(root, file), "utf8");
   const noBlock = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
@@ -1860,16 +1698,12 @@ export function inventory(root = repoRoot) {
     let via = null;
     if (file.startsWith("test/")) {
       via = smokeExcluded.has(file) ? "npm run test:smoke" : "vitest include (test/**/*.test.*)";
-      // A vitest-excluded file is reachable only when the test:smoke
-      // command itself still names it.
       if (smokeExcluded.has(file) && !referencedInCi(file, smokeCmd)) via = null;
     } else if (file.startsWith("tier0/")) {
       via = "npm run test:tier0";
       if (!haystack.includes("tier0/vitest.config.ts") && !haystack.includes("test:tier0"))
         via = null;
     } else if (referencedInCi(file, haystack)) {
-      // ci/** and e2e/** test files need an explicit CI reference.
-      // Playwright *.spec.ts / *.visual.ts are outside this gate's scope.
       via = "named (or globbed) in package.json or workflow";
     }
     if (via) reachable.push({ file, via });
@@ -1913,9 +1747,6 @@ export function playwrightInventory(root = repoRoot) {
       break;
     }
   }
-  // Transitive import closure: a matched spec's relative imports run with
-  // it, and their imports with them. Helpers are traversed but only
-  // spec/visual files join the reachable set.
   const fileSet = new Set(files);
   const reachable = [];
   const via = new Map(direct);
@@ -1963,11 +1794,6 @@ function selftest() {
     console.log(`ok: ${name}`);
   };
 
-  // Hermetic by design: --selftest must pass on any tree, including one with
-  // a genuinely orphaned file. The repoRoot cases below assert only that the
-  // derived exclude set parses and stays wired (never that the tree has zero
-  // orphans); the plain `npm run test:inventory -- --strict` run in the same
-  // CI step is the check that fails the job on orphans (HARD).
   check("clean fixture tree reports no orphans", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-inventory-"));
     try {
@@ -2479,8 +2305,6 @@ function selftest() {
     }
   });
 
-  // The kit-parity filtered run: every invocation names files, so only the
-  // union runs. A spec matching testMatch but named nowhere is an orphan.
   check("playwright CLI file filter restricts reachability", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
@@ -2888,7 +2712,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         "name: ci\njobs:\n  t:\n    steps:\n      - run: npx playwright test --grep smoke\n      - run: npm run browser\n",
       );
       assert.deepEqual(playwrightInventory(dir).orphans, []);
-      // Intentionally unsupported: an unrelated grep and npm in one block.
       writeFileSync(
         workflow,
         "name: ci\njobs:\n  t:\n    steps:\n      - run: |\n          git log --grep smoke\n          npm run browser\n",
@@ -3175,9 +2998,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
     }
   });
 
-  // A dynamic specifier is not an edge: the matched entry stays reachable
-  // (generated-asset loads are legitimate spec code), while a suite named
-  // only through a dynamic import is reported as an orphan, not reachable.
   check("playwright dynamic import fails closed", () => {
     const dir = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
@@ -3508,7 +3328,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
     } finally {
       rmSync(nested, { recursive: true, force: true });
     }
-    // Control: forwarded args to a non-Playwright script stay out of scope.
     const control = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
       writeFileSync(
@@ -3534,7 +3353,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
       rmSync(dir, { recursive: true, force: true });
       rmSync(control, { recursive: true, force: true });
     }
-    // Control: nested forwarding to a non-Playwright script stays in scope.
     const nestedControl = mkdtempSync(join(tmpdir(), "test-inventory-pw-"));
     try {
       writeFileSync(
@@ -3814,9 +3632,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         run: "npm run b --workspace web",
         throws: /cannot model/,
       },
-      // Controls: flags before the name still invoke it, a redirect of a
-      // non-Playwright script stays out of scope, and bundled short flags
-      // fail closed instead of misreading the script name.
       {
         name: "flag before name invokes",
         scripts: { b: pw },
@@ -3943,8 +3758,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
     const pwScript = "playwright test --config playwright.rt.config.ts";
     const stdJob = (steps) => `name: ci\njobs:\n  t:\n    steps:\n${steps}`;
     const entries = [
-      // Step-level working-directory, before or after the run key, on direct
-      // and npm-run executions.
       {
         name: "step working-directory before run",
         workflow: stdJob(
@@ -4038,10 +3851,6 @@ docker run "\${common[@]}" --network none "$image" npm run build --prefix web`);
         ),
         throws: /cannot resolve/,
       },
-      // A `- ` line inside a non-run literal is not a step item: the walk
-      // skips it by shape and still finds the step's working-directory.
-      // (`uses:` + `run:` together is GitHub-invalid, but the gate reads
-      // text, not Actions semantics.)
       {
         name: "dash line in with-block does not stop the walk",
         workflow: stdJob(
@@ -4648,8 +4457,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (flags.includes("--selftest")) {
     process.exitCode = selftest();
   } else if (flags.includes("--json")) {
-    // Agent-consumable Playwright summary only; the exit code still reflects
-    // every gate under --strict, like the human output below.
     console.log(JSON.stringify(playwrightJsonSummary(root)));
     const { orphans } = inventory(root);
     const pw = playwrightInventory(root);

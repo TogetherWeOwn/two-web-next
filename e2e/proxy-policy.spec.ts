@@ -3,16 +3,6 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-// Negative controls for the exact-origin Chromium proxy policy configured in
-// playwright.config.ts. This spec uses Playwright's own `test` (not ./fixtures),
-// so it inherits the real launch args, baseURL and https://localhost:8787
-// origin, installs no context.route, and leaves the ordinary-test route guard
-// untouched. The page, worker script and redirect come from the real local
-// Worker (/__e2e/neg/* in e2e/worker.ts, permissive CSP), so a CSP block or
-// route fixture cannot make a probe pass vacuously. Look-alike origins must die
-// at the dead proxy, and disposable loopback TCP sinks must see zero browser
-// connections. Subresource targets avoid mixed-content by never relying on it:
-// the proxy error is asserted from requestfailed, not inferred from a block.
 const origin = "https://localhost:8787";
 const PROXY_ERROR = "net::ERR_PROXY_CONNECTION_FAILED";
 const SEC = 5_000;
@@ -145,8 +135,6 @@ test("Kit config rejects a default-port origin but accepts a scoped port", () =>
 });
 
 test("controls: sinks live, proxy dead, exact origin loads", async ({ page }) => {
-  // Independent of the browser: plain TCP reaches each sink and nothing
-  // listens at the proxy address, so a browser refusal can only be the proxy.
   expect(await probe(v4.port, "127.0.0.1")).toBe("connected");
   await expect.poll(() => v4.connections(), { timeout: SEC }).toBe(1);
   if (v6) {

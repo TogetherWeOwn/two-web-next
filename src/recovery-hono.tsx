@@ -1,11 +1,7 @@
-// Hono JSX adapter over the shared HTML outcome renderer.
-//
-// /join/callback still uses these JSX bytes on both workers.
 import { renderErrorDocument } from "./error-pages";
 import { Recovery } from "./pages";
 import type { RecoveryModel } from "./recovery-outcome";
 
-/** Render one recovery model to Hono JSX bytes (buffered by the caller). */
 export const honoRecoveryRenderer = (model: RecoveryModel) => (
   <Recovery
     title={model.title}

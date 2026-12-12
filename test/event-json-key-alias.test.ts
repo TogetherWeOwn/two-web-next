@@ -1,10 +1,4 @@
 // route-inventory: GET /events.json
-// Events JSON key alias: an admitted ULID event_key in another letter case
-// resolves to the canonical stored key before lookup, so upper, lower,
-// mixed-case and percent-encoded aliases read identical data, totals and
-// ETags. Hermetic: mounted app with a memory session and a case-sensitive
-// drizzle double (strict `===` on the bound key, emulating Postgres
-// `text = text`). Removing the route normalization empties every alias case.
 import { serializeSigned } from "hono/utils/cookie";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -37,9 +31,6 @@ type FakeRow = {
   discordEventId: string | null;
 };
 
-// Bound query values: walk drizzle SQL nesting to the Param leaves. listJson
-// only ever binds the "published" status and at most one event key, so the
-// first non-status value is the key filter.
 function boundStrings(node: unknown, out: string[] = []): string[] {
   if (typeof node !== "object" || node === null) return out;
   const chunks = (node as { queryChunks?: unknown }).queryChunks;

@@ -102,8 +102,6 @@ describe("legacy admin redirects (local fixtures, no DB)", () => {
       expect(res.status).toBe(301);
       expect(res.headers.get("location")).toBe(target);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
-      // The moderator guard re-stamps on GET: the redirect carries the fresh
-      // bearer so the browser never strands on a grace-only predecessor.
       const rotated = res.headers.getSetCookie().find((c) => c.startsWith("__Host-two_session="));
       expect(
         rotated,
@@ -193,8 +191,6 @@ describe("legacy featured edit identity (local SQL fixtures)", () => {
       expect(res.headers.get("location")).toBe("/admin/featured/2");
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       if (method === "GET") {
-        // The moderator guard re-stamps on GET: the redirect carries the fresh
-        // bearer so the browser never strands on a grace-only predecessor.
         const rotated = res.headers.getSetCookie().find((c) => c.startsWith("__Host-two_session="));
         expect(
           rotated,
@@ -305,9 +301,6 @@ describe("legacy featured edit identity (local SQL fixtures)", () => {
         expect(res.status).toBe(503);
         expect(res.headers.get("location")).toBeNull();
         if (method === "GET") {
-          // The moderator guard already rotated before the lookup failed: the
-          // 503 carries the fresh bearer so the browser never strands on a
-          // grace-only predecessor.
           const rotated = res.headers
             .getSetCookie()
             .find((c) => c.startsWith("__Host-two_session="));

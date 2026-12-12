@@ -327,9 +327,6 @@ describe("throttle bucket inventory", () => {
   });
 
   it("fails loudly on non-literal throttle registrations", () => {
-    // Hono admission and the shared Kit write core use the same per-viewer
-    // bucket. Pin every dynamic call here and verify the bucket below so a
-    // new registration cannot escape the literal inventory.
     expect(Object.fromEntries(nonLiteralThrottleSites())).toEqual({
       "src/profiles/kit-write.tsx": 1,
       "src/profiles/patch-core.ts": 1,

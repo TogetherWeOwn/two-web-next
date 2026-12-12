@@ -1,5 +1,3 @@
-// Shared plumbing for the finite W1 local control runner (TOG-9680).
-//
 // A Promise.race alone cannot terminate a hung unstable_dev/workerd startup:
 // the underlying dev process keeps running after the race settles. So startup
 // has two bounds: this module fails fast under a wall-clock budget with a

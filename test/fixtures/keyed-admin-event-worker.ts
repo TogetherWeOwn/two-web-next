@@ -1,5 +1,3 @@
-// Actual admin/event handlers and Drizzle observation in workerd. Execution
-// rows and audit storage are memory-only; this fixture proves no SQL persistence.
 import { Column, getTableName, is } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";
@@ -69,8 +67,6 @@ app.get("/fixture/:surface/:mode", async (c) => {
       created_at: new Date(),
     },
   };
-  // Keep the real dialect, selection metadata and query builders. Only the
-  // execution adapter is deterministic memory; observeMemberReads wraps it.
   const session = (
     db as unknown as {
       session: {
@@ -112,7 +108,7 @@ app.get("/fixture/:surface/:mode", async (c) => {
         };
         return mode === "partial" ? [{ ...rankedRow, user_id: owner }, rankedRow] : [rankedRow];
       }
-      if (!fields?.length) return []; // fixed timeouts / empty self waitlist
+      if (!fields?.length) return [];
       if (
         statement.includes('from "event_search_logs"') ||
         statement.includes('from "featured_contents"')
@@ -126,8 +122,6 @@ app.get("/fixture/:surface/:mode", async (c) => {
       ) {
         return mode === "empty" ? [] : [{ eventId: 1, n: 1 }];
       }
-      // Keyed viewer-answer selects fall through to the owner-attributable field
-      // mapping below; empty mode answers nothing so no receipt is created.
       if (mode === "empty" && statement.includes('from "rsvps"')) return [];
       if (
         mode === "empty" &&

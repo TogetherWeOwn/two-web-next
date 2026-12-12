@@ -1,26 +1,3 @@
-// Budget fragments: the Kit and served-asset ceilings live one unit per
-// file under ci/budgets/kit/ and ci/budgets/bundle/, and this loader
-// aggregates them into the exact plan objects the checkers always consumed.
-//
-// Why: the old monoliths (ci/kit-perf-budget.json, ci/bundle-budget.json)
-// carried their whole decision history in one single-line $comment, so
-// every feature PR that moved a ceiling rewrote the same line and
-// conflicted with every merge. Now a ceiling change edits only its own
-// fragment and adds one new decision file under ci/budgets/decisions/;
-// see ci/budgets/README.md.
-//
-// Semantics are fail-closed, matching the checkers' exit-2 contract:
-// a missing/empty fragment dir with no legacy file, malformed JSON, a
-// fragment of the wrong shape, or the same unit defined by two fragments
-// all throw, and every caller already turns a throw into "cannot
-// enforce" (exit 2). A legacy monolith next to a fragment dir is
-// ambiguous authority and also throws.
-//
-// Legacy fallback: scratch fixtures in the checker selftests still write
-// a single legacy file (ci/kit-perf-budget.json / ci/bundle-budget.json)
-// into a scratch root with no ci/budgets/ dir; those keep loading exactly
-// as before, which is what keeps the checker selftests a proof that
-// failure behaviour is unchanged. The real tree has only fragments.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { KIT_BUDGET_SECTIONS } from "./bundle-inventory.mjs";

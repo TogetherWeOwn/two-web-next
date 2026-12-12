@@ -99,8 +99,6 @@ function pagerNav(html: string): string {
 const zoneCount = (html: string, zone: string): number =>
   [...html.matchAll(new RegExp(`${zone}(?=[\\s>=])`, "g"))].length;
 
-// Attribute-order tolerant: Hono and Kit shells emit the same tags in their
-// own order, and the binder requires canonical and og:url to agree exactly.
 function canonicalsIn(html: string): string[] {
   return [...html.matchAll(/<link\b[^>]*>/g)]
     .map((m) => m[0])
@@ -164,7 +162,6 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
     const source = archiveReadFixture();
     const landing = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
     const form = expectSearchForm(landing, "");
-    // What the browser navigates to on submit: the action plus the named fields.
     const submit = new URL(form.action.href);
     submit.searchParams.set("q", ARCHIVE_QUERY);
     expect(submit.pathname).toBe("/events/past");

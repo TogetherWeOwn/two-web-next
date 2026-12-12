@@ -1,15 +1,3 @@
-// Opt-in screenshot evidence, not a gate and not part of the parity ledger. It runs
-// against the real Hono and Kit workers that playwright.kit-parity.config.ts starts,
-// on the disposable seeded Postgres, with deterministic fixture rows it inserts and
-// deletes by exact event key (seeded and other rows are never touched).
-//
-//   AUTHORED_BREAKS_PHASE=before|after AUTHORED_BREAKS_DIR=<dir> \
-//   DATABASE_URL=<disposable test database> \
-//     npx playwright test --config=playwright.authored-breaks-capture.config.ts
-//
-// "before" captures without asserting the shared line-break class or its computed
-// style, so it can run against a build that predates the change. "after" also asserts
-// white-space: pre-line on every authored-text node.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";

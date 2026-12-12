@@ -10,11 +10,6 @@ import type { Env } from "../src/env";
 import type { EventAttendee, ViewerRsvp } from "../src/events/reads";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// Detail share matrix for the event page (fixture-only): canonical, title,
-// time, venue and description render for every viewer; a guest sees the join
-// pitch and never attendee names while a member sees their own RSVP answer;
-// capacity copy pins spots-left and waitlist wording at full and
-// over-capacity. Real Drizzle queries and Hono/session rendering; no DB.
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
@@ -71,24 +66,18 @@ function fixture(
   const queries: string[] = [];
   const db = drizzle(async (sql, params) => {
     queries.push(sql);
-    // Waitlist line rank is empty in this fixture (position fallback).
     if (sql.includes("row_number()")) return { rows: [] };
     if (
       sql.includes('from "rsvps"') &&
       sql.includes('inner join "users"') &&
       !sql.includes("group by")
     ) {
-      // Member-only attendee projection: positional for the pg-proxy mapper,
-      // named for the keyed-read owner projection. The attributable
-      // going-count aggregate joins too, so it falls through to the count arm.
       return {
         rows: attendees.map((a) => Object.assign([a.id, a.name], { id: a.id, name: a.name })),
       };
     }
     if (sql.includes('from "rsvps"')) {
       if (sql.includes("count(*)") || sql.includes("group by")) {
-        // The named going count joins users; seat occupancy does not. They
-        // diverge when a nameless going row holds a seat.
         const n = sql.includes('inner join "users"') ? going : (occupancy ?? going);
         return { rows: [[row.id, n]] };
       }
@@ -193,16 +182,12 @@ describe("Event detail share matrix (fixture-only)", () => {
     expect(html).toContain(`href="/join?next=${encodeURIComponent(PATH)}"`);
     expect(html).toContain("Log in with Discord");
     expect(html).not.toContain('data-testid="event-attendees"');
-    // The roster is named, not hidden: the guest nudge carries the count and
-    // the sign-in return, never identities.
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
     expect(html).toContain("Who&#39;s going");
     expect(html).toContain("sign in to see who&#39;s in");
     expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(PATH)}"`);
     expect(html).not.toContain("/members/");
     expect(html).not.toContain(">member</a>");
-    // No roster-shaped read runs for guests; the public attributable count
-    // still joins users (non-sensitive aggregate, never identities).
     expect(
       source.queries.filter((q) => q.includes('inner join "users"') && !q.includes("group by")),
     ).toHaveLength(0);
@@ -212,13 +197,10 @@ describe("Event detail share matrix (fixture-only)", () => {
     const source = fixture({}, { going: 0 });
     const html = await (await source.request()).text();
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
-    // The roster lists named going rows only: an empty list never claims
-    // there are no RSVP responses, and never promises a first going seat.
     expect(html).toContain("No one is listed as going yet.");
     expect(html).not.toMatch(/No RSVPs(\.| yet)/);
     expect(html).not.toContain("sign in to be the first");
     expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(PATH)}"`);
-    // The old nudge line is gone; the lineup's "0 of 10 going" stays.
     expect(html).not.toContain("0 going —");
   });
 
@@ -278,8 +260,6 @@ describe("Event detail share matrix (fixture-only)", () => {
   ])(
     "keeps the page 200 with the other share links for %s-year boundaries",
     async (_label, startsAt, endsAt) => {
-      // Read-eligible (finite) but not ICS-wire-formattable: the page must
-      // survive by omitting only the Google Calendar deep link.
       const source = fixture({ startsAt: new Date(startsAt), endsAt: new Date(endsAt) });
       const response = await source.request();
       expect(response.status).toBe(200);
@@ -300,11 +280,6 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
     vi.setSystemTime(new Date("2030-01-10T21:00:00Z"));
   }
 
-  // Past, paused and draft events keep a plain honest empty line with no
-  // RSVP invitation: the RSVP block on the same page already says no seat
-  // can be taken. A guest who could still act (a populated roster to see)
-  // keeps the sign-in nudge. Drafts 403 for non-moderators, so the draft
-  // guest has no roster surface to pin.
   const PAST_START = new Date("2020-01-10T20:00:00Z");
   const PAST_END = new Date("2020-01-10T22:00:00Z");
 
@@ -361,9 +336,6 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
     "member with a current %s answer and no listed going sees no listed going, never 'no RSVPs'",
     async (_label, status, answerCopy) => {
       freezeRosterClock();
-      // Correction: the roster lists named going rows only, so an existing
-      // maybe/waitlisted answer beside an empty roster must not be
-      // contradicted by a "no RSVP responses" claim.
       const source = fixture(
         {},
         {
@@ -385,10 +357,6 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
 
   it("full by a nameless seat: waitlist action beside a neutral empty roster, never a first-going invite", async () => {
     freezeRosterClock();
-    // Correction: capacity 1, goingOccupancy 1, named goingCount 0 and an
-    // empty named roster — the divergent fixture shape from the
-    // going-count/roster agreement contract. The adjacent action offers
-    // only the waitlist, so roster copy must not invite a going RSVP.
     const source = fixture({ capacity: 1 }, { going: 0, occupancy: 1, attendees: [] });
     const response = await source.request(await source.cookie());
     expect(response.status).toBe(200);

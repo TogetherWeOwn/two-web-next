@@ -1,19 +1,3 @@
-// Hot-zone 7x24 aggregates.
-//
-// - Joins cells aggregate real web data: `join_attempts.createdAt` in the
-//   season window plus published or past `events.startsAt` in the window (aggregate
-//   counts only, never per-user rows, timestamps, or identities). Attempts
-//   whose `discord_id` links to an opted-out profile
-//   (`profiles.leaderboard_opt_out`) never count, mirroring the member
-//   ranking filter; erased members need no extra filter because erasure
-//   deletes their join_attempts rows.
-// - Voice/games cells are the WhatPulse-seeded prior with rollup semantics by
-//   contract (same 7x24 shape/seed/weekly re-weight), not a crate import:
-//   deterministic seeded base, weekly re-weighted so each weekday
-//   carries equal weight. Always rendered labeled as estimates until bot
-//   event-store calibration.
-//
-// All grids are aggregates only: 7 weekdays x 24 hours of counts.
 import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { events } from "../db/admin-schema";
 import { joinAttempts, profiles } from "../db/schema";
@@ -34,9 +18,6 @@ export function isHotzoneSignal(raw: string): raw is HotzoneSignal {
   return (HOTZONE_SIGNALS as readonly string[]).includes(raw);
 }
 
-// Re-exported from the client-safe ./weekday-names module so server readers
-// keep importing from here; Kit pages must import from ./weekday-names
-// directly to avoid bundling drizzle-orm into the client.
 export const WEEKDAY_NAMES = WEEKDAY_NAMES_SOURCE;
 
 export type HeatGrid = number[][];
@@ -67,13 +48,6 @@ export async function loadJoinsGrid(
     window.kind === "all"
       ? null
       : { start: pgSeasonBound(window.start), end: pgSeasonBound(window.end) };
-  // Bound both aggregate statements server-side inside one transaction, like
-  // recordBoardView's write deadline: SET LOCAL is transaction-local, so the
-  // timeout cannot leak to the pooled session. The grouped joins count emits
-  // at most 168 bucket rows plus one event count, never per-attempt rows.
-  // Built from the joinAttempts/events table objects (not raw table names) so
-  // the join-attempt write-policy pin keeps matching and the query-builder
-  // serializes Date bounds (raw sql`` interpolation does not).
   const dow = sql`extract(dow from ${joinAttempts.createdAt} at time zone 'UTC')::int`;
   const hr = sql`extract(hour from ${joinAttempts.createdAt} at time zone 'UTC')::int`;
   const { buckets, eventCount } = await db.transaction(async (tx) => {
@@ -119,8 +93,6 @@ export async function loadJoinsGrid(
 
 const policyDate = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
-// Describe the policy cutoff. Daily pruning may leave eligible rows visible
-// until a pass completes, so the note never promises a zero count.
 export function joinsRetentionNote(window: SeasonWindow, now: Date = new Date()): string | null {
   const cutoff = joinAttemptPruneCutoff(now, V12_EFFECTIVE_AT);
   if (window.kind === "window" && window.start >= cutoff) return null;

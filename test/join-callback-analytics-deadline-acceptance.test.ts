@@ -8,44 +8,6 @@ import { checkJoinThrottle, recordAttempt } from "../src/join/service";
 import type { JoinRouteDeps } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance: waiting for best-effort attempt analytics is bounded.
-//
-// A rejecting `join_attempts` INSERT already resolves (see the sibling
-// analytics-failure suite). This suite pins the remaining gap: an INSERT
-// that never settles. The contract for the paired build:
-//
-//   1. `recordAttempt` waits at most a named bound of at most
-//      MAX_ANALYTICS_WAIT_MS (5s: the member-access audit precedent for a
-//      best-effort write on a member-facing path), driven by a setTimeout
-//      race the fake clock governs — so the caller wait ends whether or
-//      not SQL cancellation cooperates. This fixture's deferred INSERT
-//      deliberately ignores `statement_timeout`, modelling a driver or
-//      transport stall where the server-side bound never fires.
-//   2. The actual statement is bounded too, where the driver supports it:
-//      observably a `statement_timeout` guard applied to the attempt
-//      statement (SET LOCAL / set_config) and/or `.cancel()` invoked on
-//      the pending postgres.js query (which this fixture models as a
-//      cancellable thenable). A caller-only race does not pass.
-//   3. When the bound fires, the already-determined answer is preserved
-//      exactly: recovery status/copy/invite, `Retry-After` on the
-//      rate-limited recovery paths, and the success redirect/session.
-//      Exactly one INSERT is initiated; nothing replays the write, the
-//      Discord calls, or the session issuance.
-//   4. A late settlement is inert and observed: rejecting the original
-//      INSERT after the response produces no unhandled rejection, no new
-//      side effects, and no log line quoting the error message or the
-//      live user token. Timeout diagnostics match the existing failure
-//      line: exception class only, plus the request_id only when it
-//      passes validation.
-//   5. Healthy and immediately-rejecting inserts keep today's behavior,
-//      and a write that settles inside the bound still lands its row
-//      before `recordAttempt` resolves (the bound is a wait, not an
-//      abandonment).
-//
-// Hermetic: in-memory Sql double (throttle statements healthy, only the
-// `join_attempts` INSERT deferred/throwing), memory session store, stubbed
-// Discord fetch, fake clock. No database, no network, no live Discord.
-
 const MOD_ROLE = "1546777856984481792";
 const INSERT_PROBE = "attempt-deadline-probe-must-never-surface";
 const USER_TOKEN = "user-token-probe-must-never-surface";
@@ -53,11 +15,6 @@ const MAX_ANALYTICS_WAIT_MS = 5_000;
 const MAX_PRUNE_WAIT_MS = 2_000;
 const VALID_REQUEST_ID = "0123456789abcdef";
 
-// Real event-loop yields captured before any fake timers: crypto.subtle,
-// Response body streams and other wall-clock work complete on the real
-// threadpool/event loop, not on the fake clock. Interleaving a real yield
-// per fake advance gives that work wall-clock time without consuming fake
-// time (so the <=5 s caller bound is unchanged).
 const realSetImmediateImpl: (cb: () => void) => unknown =
   globalThis.setImmediate?.bind(globalThis) ??
   (globalThis.setTimeout.bind(globalThis) as unknown as (cb: () => void) => unknown);
@@ -199,11 +156,6 @@ function fakeSql(attemptMode: AttemptMode) {
   const attemptStarted = new Promise<void>((resolve) => {
     markAttemptStarted = resolve;
   });
-  // Statements are recorded per channel: the outer `sql` handle and each
-  // distinct `tx` handle handed to a `begin` callback log separately.
-  // Aliasing `tx` to `sql` would let a regression that runs the analytics
-  // guard + INSERT on the outer connection (losing the transaction-local
-  // statement bound on real postgres.js) pass unnoticed.
   const outerStatements: string[] = [];
   const txTransactions: string[][] = [];
 
@@ -406,12 +358,6 @@ function expectNoLeak(lines: string[], body: string) {
 }
 
 function expectStatementBounded(fake: Fake) {
-  // The guard and the INSERT must arrive on the same distinct `tx` handle,
-  // guard first: on real postgres.js `SET LOCAL` only bounds statements in
-  // its own transaction, so either statement landing on the outer `sql`
-  // silently loses the server-side bound. A query cancel is the other
-  // accepted bound (contract point 2), but it cannot substitute for the
-  // INSERT itself running via `tx` when a transaction was opened for it.
   const analyticsTx = fake.txTransactions.find((log) =>
     log.some((head) => head.includes("INSERT INTO join_attempts")),
   );
@@ -513,8 +459,6 @@ async function driveBounded<T>(pendingInput: Promise<T> | T, fake: Fake): Promis
   }
 }
 
-// Settle the original INSERT late, after the answer: it must be observed
-// (no unhandled rejection — vitest also fails the run on one) and inert.
 async function rejectLate(fake: Fake) {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => {

@@ -1,11 +1,3 @@
-// Fails unless a Vitest JSON report shows the named suite really ran: the
-// suite appears with distinct passed cases, every matched case passed, at
-// least `min` ran, and the report holds no pending, todo, failed or
-// contradictory entries. An opt-in `skipIf`, a failing `beforeAll` (vitest
-// then reports every case skipped) or a dropped case would otherwise leave a
-// green run that executed nothing. Counters alone never admit a receipt.
-//
-// Usage: node ci/a11y-require-executed.mjs <report.json> <suite title> <min> [--format json]
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {

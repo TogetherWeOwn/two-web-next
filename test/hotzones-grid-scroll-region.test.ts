@@ -1,8 +1,3 @@
-// The 7x24 hot-zone grids keep a 42rem floor (public/schedule-theme.css), so a
-// 390px viewport only avoids page-level horizontal overflow when each grid
-// sits in a contained, keyboard-focusable scroll region. These pins fail if
-// either half (the markup or the CSS rule) is reverted; the browser journey in
-// e2e/kit-parity/parity.spec.ts measures the same contract on both renderers.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";

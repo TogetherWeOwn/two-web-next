@@ -1,17 +1,3 @@
-// Acceptance contract: a delayed profile-save refusal must respect work the
-// member deliberately did while the save was in flight, exactly as a delayed
-// success already does. After deliberate interaction in (or away from) the
-// editor, a 422 (including a late-arriving or unreadable response body), a
-// server failure, a transport failure, or an unproven 2xx body must still
-// announce and associate its errors, but must not steal the active control,
-// its caret, or the newer draft. An uninterrupted refusal still focuses the
-// useful summary, client-side validation still focuses its summary, and a
-// refusal that settles after Cancel stays inert.
-//
-// Everything runs over the shipped public/islands/member-profile.js binder
-// with deferred fetch/header/body fixtures. No browser, clock, database or
-// live service is used; the real-Chromium caret proof lives with the gated
-// browser cases in test/member-profile-native-422-baseline.test.ts.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";

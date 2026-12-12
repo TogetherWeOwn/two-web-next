@@ -1,11 +1,5 @@
 // route-inventory: POST /mcp
 // route-inventory: OPTIONS /mcp
-// Acceptance pins: the shared public-read budget is checked BEFORE batch
-// parsing on POST /mcp. An over-budget caller therefore gets the JSON-RPC
-// 429 error, even when the body is a JSON-RPC batch that would otherwise be
-// refused with -32600. Under budget, the batch refusal is unchanged, and
-// OPTIONS preflight is never throttled.
-// Real app + agent-testdb/CI Postgres only.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
@@ -18,12 +12,8 @@ const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const INVITE_URL = "https://discord.gg/test-invite-handoff";
 
-// The shared 60/min public-read budget, spent: the same pre-seeded hit count
-// the neighbouring MCP rate-limit pin uses to force a 429.
 const BUDGET = 60;
 
-// One batch body shared by the over- and under-budget cases, so the caller's
-// budget state is the only variable between them.
 const BATCH = [
   {
     jsonrpc: "2.0",
@@ -39,10 +29,6 @@ const BATCH = [
   },
 ];
 
-// The 429 the MCP transport answers with: the shared public-read budget (see
-// the shared-budget pin in test/api-public-events.test.ts) in the JSON-RPC
-// error shape, never the REST envelope. The throttle double reports a
-// 60-second wait for hits seeded at `now`.
 const RATE_LIMITED = {
   jsonrpc: "2.0",
   id: null,
@@ -92,8 +78,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
         {
           begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-          // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-          // the advisory lock; the double passes it through.
           unsafe: async () => [],
         },
       );
@@ -172,7 +156,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(res.status).toBe(429);
       expect(res.headers.get("retry-after")).toBe("60");
       expect(res.messages).toEqual([RATE_LIMITED]);
-      // The refused request records no further hit.
       expect(hits).toHaveLength(BUDGET);
     });
 
@@ -195,10 +178,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         error: { code: -32600 },
       });
       expect(res.messages[0]).not.toHaveProperty("result");
-      // Admission runs first, so an admitted batch burns exactly one hit —
-      // the same as every other admitted POST /mcp. Batch-only callers
-      // therefore spend budget and eventually meet the 429 back-pressure
-      // instead of receiving unlimited -32600 refusals for free.
       expect(hits).toHaveLength(1);
     });
 

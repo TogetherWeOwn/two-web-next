@@ -1,37 +1,3 @@
-// Acceptance: honest roster and venue states on event detail (V2).
-//
-// Fail-first for the V2 build: guests, signed-in non-members and members on
-// an empty roster see named states instead of hidden sections, and a
-// venue-less detail renders an honest Where fallback. Both twins (Hono
-// `EventPage` and Kit `EventDetail.svelte`) share this contract.
-//
-// Owned by the Test Author. The Builder builds on this branch and never edits
-// this file. Behavior-pinned: assertions target visible copy, links and leak
-// absence, not implementation structure.
-//
-// New-state contract (failing at the pinned base):
-// - Guest on an event with RSVPs: `event-roster-guest-nudge` with a sign-in
-//   link carrying the event path as `?next=`.
-// - Signed-in non-member: `event-roster-members-only` explainer with a join
-//   link carrying the event path as `?next=`.
-// - Member on an empty page-1 roster: `event-roster-empty` with the neutral
-//   "No one is listed as going yet." state. Page>1 "no more attendees" copy
-//   is unchanged.
-// - Correction (review blockers on the rebuilt feature head): an empty
-//   named-going roster never claims there are no RSVP responses and never
-//   invites a first going RSVP the adjacent control cannot grant (a
-//   nameless seat can fill the event while the named count is 0; maybe /
-//   waitlisted answers can exist with zero named going rows; paused and
-//   closed states included). Guest sign-in and non-member join roster links
-//   keep only bounded, validated archive/attendee context in `next`.
-// - Venue-less detail: a Where row with `event-venue-tbd` fallback plus a
-//   Discord pointer. Venue-less list cards stay clean (no TBD there).
-// - No attendee names/ids leak to any non-member HTML or Kit `__data.json`
-//   (the serialized load model).
-//
-// Hermetic: pg-proxy fakes for Hono, in-memory store fakes for Kit, plus the
-// compiled Svelte SSR bundle for the Kit presentation. No DATABASE_URL, no
-// live Discord, local fixtures only.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -71,8 +37,6 @@ const ANN_ID = "100000000000000003";
 const BOB_ID = "100000000000000004";
 const NOW = new Date("2030-01-10T19:00:00Z");
 
-// Keep open RSVP controls and session expiry deterministic without faking
-// the async timers used by the real route and compiled Svelte fixtures.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -87,10 +51,6 @@ const ATTENDEES: EventAttendee[] = [
 const NEIGHBORS: EventNeighbors = { previous: null, next: null };
 const RELATED: EventLink[] = [];
 const SUGGESTIONS: SuggestedEvent[] = [];
-
-// ---------------------------------------------------------------------------
-// Hono fixture (pg-proxy, no database connection)
-// ---------------------------------------------------------------------------
 
 type HonoFixtureOptions = {
   location?: string | null;
@@ -221,10 +181,6 @@ function honoFixture(options: HonoFixtureOptions = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Kit fixture (in-memory store + compiled Svelte SSR)
-// ---------------------------------------------------------------------------
-
 const GUEST: KitRequestSession = { status: "guest", session: null };
 const memberKitSession = (): KitRequestSession => ({
   status: "authenticated",
@@ -331,9 +287,6 @@ async function kitResolve(store: KitEventDetailStore, session: KitRequestSession
   return outcome.model;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally (same shape as the Kit detail
-// parity bundle).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -742,9 +695,6 @@ describe.each([
     session: outsiderKitSession(),
   },
 ])("boundary: $audience roster next survives auth", ({ audience, testid, joinPath, session }) => {
-  // Both are valid archive searches, but forwarding the whole request URL
-  // crosses auth's byte limit. Dropping everything loses useful context;
-  // truncating the Unicode search changes its meaning. Neither is a fix.
   const returnCases = [
     {
       label: "omits Unicode archive; keeps attendee 2",
@@ -875,8 +825,6 @@ describe("honest venue: Where TBD fallback + Discord pointer per twin", () => {
 });
 
 describe("leak assertions: no attendee names/ids in non-member renders", () => {
-  // Bare "ann" collides with data-announcement/canonical; pin the identity
-  // shapes instead: rendered names, profile links and Discord IDs.
   const htmlSecrets = [
     ">ann<",
     ">bob<",

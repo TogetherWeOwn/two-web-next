@@ -1,10 +1,3 @@
-// Kit events-list page contract: the Svelte port of EventsPage
-// (src/admin/pages/events-list.tsx) keeps the Hono panel's no-JS behaviour
-// and keyboard/mobile table-scroll affordances, so flipping the manifest
-// entry cannot silently drop a control, a testid or the scroll region.
-//
-// Source-text by design: the root Vitest suite cannot compile .svelte, and
-// these pins are the exact selectors the admin E2E suite drives.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -44,9 +37,6 @@ describe("Kit events-list page contract", () => {
   it("submits row actions to the Hono-owned mutation endpoints", () => {
     expect(source).toContain("/publish");
     expect(source).toContain("/cancel");
-    // Pause renders through pre-rendered server HTML ({@html}): the action
-    // and copy live in the load data, never as literals here (client gzip
-    // ceiling). Reopen stays an inlined one-click form.
     expect(source).toContain("{@html pauseReviews[r.eventKey]");
     expect(source).not.toMatch(/action=\{[^}]*rsvp-pause/);
     expect(source).not.toMatch(/action="[^"]*rsvp-pause/);
@@ -62,9 +52,6 @@ describe("Kit events-list page contract", () => {
   });
 
   it("renders inside the admin chrome with its own title and ships no hydration bundle", () => {
-    // Group outlet carries no chrome of its own: children own their titles,
-    // the Kit twin of the Hono Shell titles. csr=false disables hydration on
-    // first load, like the Hono panel that ships no JavaScript.
     expect(source).toContain('<AdminShell restoredWrite={data.restoredWrite} title="Events">');
     const load = readFileSync(
       fileURLToPath(

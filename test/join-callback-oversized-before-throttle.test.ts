@@ -1,13 +1,4 @@
-// Join callback refuses oversized OAuth params before throttle.
 // route-inventory: GET /join/callback
-//
-// Oversized code/state on GET /join/callback is refused before the shared
-// join throttle spend (zero budget consumed) with the existing expired-link
-// recovery and its bounded OversizedOAuthParams log line. Unadmitted refusals
-// leave the current journey cookies untouched; only admitted terminal callbacks
-// clear them. Admitted `error` callbacks keep the denied path (throttle spent). Hermetic:
-// memory session store, in-memory join Sql double, stubbed fetch — no live
-// Discord, database, or secrets.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

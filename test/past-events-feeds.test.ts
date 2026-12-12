@@ -58,8 +58,6 @@ function eventRow(n: number): typeof events.$inferSelect {
   };
 }
 
-// Same pg-proxy archive as islands-past-events.test.ts: real Drizzle selects and
-// Hono route, never a database connection.
 function archive(total: number, appUrl = APP_URL) {
   const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
   const db = drizzle(async (sql, params) => {

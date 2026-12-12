@@ -5,8 +5,6 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: keep the directive adjacent to TS7016 (wrapping detaches it)
 import { createRevokeClient } from "../bin/revoke-sessions.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";

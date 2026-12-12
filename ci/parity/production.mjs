@@ -1,5 +1,3 @@
-// Hosted, source-only replay at the production origin. The replay transport and
-// DB stay on loopback. Only the credential-free upload dry run uses raw config.
 import { CATALOG_LEDGER_STATE } from "../kit-cutover-evidence.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -56,7 +54,6 @@ export function productionTargets(root, kit) {
   assert.equal(kit.assets?.directory, build);
   for (const assets of [hono.assets, kit.assets]) assert.equal(assets?.binding, "ASSETS");
   assert.equal(hono.assets.run_worker_first, true);
-  // Worker-first (inherited from Hono) or edge-served (ci/kit-asset-routing.mjs).
   assert.ok(
     [true, KIT_RUN_WORKER_FIRST].includes(kit.assets.run_worker_first),
     "unreviewed Kit run_worker_first",
@@ -112,8 +109,6 @@ async function preHookAssets(assets) {
   return { paths: [version, ...immutable], csp };
 }
 
-// Kit-only assets lack a Hono body counterpart. Check the static CSP against
-// the reviewed rule; Hono's dynamic policy can include approved image hosts.
 export function comparePreHookAssets(hono, kit, paths, headerNames, csp) {
   assert.ok(paths.length && csp && headerNames.includes("content-security-policy"));
   const required = { GET: 200, HEAD: 200, "GET if-none-match:exact": 304 };
@@ -162,15 +157,10 @@ const EDGE_READS = new Set([
 ]);
 const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
 const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
-// Unhashed public/ files, mirrored by web/_headers. Hono still answers them
-// with the asset layer default, so the Kit edge differs from it in this header
-// alone, and only on these paths.
 const SHORT_ASSET_CACHE = "public, max-age=300";
 const HONO_ASSET_CACHE = "public, max-age=0, must-revalidate";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
-// The Kit facade adds exactly these sources to apex HTML. Derive the expected
-// policy from the Hono recording and compare every header against the candidate.
 export function expectedApexDocumentResponse(response) {
   if (!/^text\/html\s*(?:;|$)/i.test(response.headers["content-type"] ?? "")) return response;
   const name = "content-security-policy";
@@ -184,9 +174,6 @@ export function expectedApexDocumentResponse(response) {
   };
 }
 
-// Edge-served public/ reads must match Hono's bytes and headers with no Worker
-// evidence (request id, route, Tail label); other methods get the edge's 405.
-// Non-file paths (trailing slash) still reach the Worker: full parity.
 export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
   assert.ok(paths.length && csp && headerNames.includes("content-security-policy"));
   const rows = [];
@@ -201,8 +188,6 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
         failures.push({ key, field, baseline, candidate });
       const recorded = a[id]?.response;
       const after = b[id]?.response;
-      // Hono's default revalidation header becomes the five-minute TTL on the
-      // listed paths; any other recorded value stays and fails the compare.
       const before =
         recorded && SHORT_ASSET.test(path) && recorded.headers["cache-control"] === HONO_ASSET_CACHE
           ? { ...recorded, headers: { ...recorded.headers, "cache-control": SHORT_ASSET_CACHE } }
@@ -234,7 +219,6 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
           if (typeof before.headers[name] !== "string" || expected !== after.headers[name])
             fail(`headers.${name}`, expected, after.headers[name]);
         }
-        // Only the file's own _headers policy: the pinned-font cache, no robots.
         const cache = PINNED_FONT.test(path)
           ? PINNED_FONT_CACHE
           : SHORT_ASSET.test(path)
@@ -253,10 +237,6 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
   return { rows, failures };
 }
 
-// Kit's own /_app files have no Hono counterpart, so pin their reads to the
-// built bytes and to the generated header policy production serves today
-// (adapter rules merged with web/_headers). The same check holds whether the
-// Worker or the edge answers, so it proves the switch keeps them identical.
 export const GENERATED_ASSET_HEADERS = {
   immutable: {
     "cache-control": "public, immutable, max-age=31536000",
@@ -302,7 +282,6 @@ export function compareGeneratedAssetReads(kit, paths, digests) {
 
 export function assertFixtureAdmission(recording, target) {
   const status = (file, id) => recording.get(`routes/${file}`)?.[id]?.response.status;
-  // Same authenticated reads as the Hono golden check.
   for (const file of ["profile", "members_user", "admin"]) {
     const id = `GET identity:${file === "profile" ? "member" : "moderator"}`;
     assert.equal(status(file, id), 200, `${target}: routes/${file}#${id}`);

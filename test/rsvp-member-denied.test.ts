@@ -1,20 +1,5 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
-// TOG-20410: pin the member-denied matrix for RSVP write admission.
-//
-// The `member()` guard in src/events/routes-rsvp.tsx rejects non-member
-// sessions with 403 before any throttle, event lookup, or writeRsvp call.
-// A weakened check (e.g. `if (!session.member)` mutated to always pass) must
-// be killed by this test asserting the 403.
-//
-// Hermetic and DB-free: memory session store only, no DATABASE_URL, stubbed
-// fetch, no Discord, no real throttle hits. Matches the sessions-join nightly
-// contract exactly.
-//
-// Scope guard: must not import or edit `src/events/routes-rsvp.tsx`,
-// `src/events/rsvp.ts`, `src/events/routes.tsx` or `test/rsvp*.test.ts`
-// (mutation hot files). Drives only through the mounted app (`test/app.ts`)
-// with memory store and minimal env.
 
 import { describe, expect, it, afterEach, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";

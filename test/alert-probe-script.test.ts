@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { ALERT_PROBE_HEADER, PROBE_FINGERPRINT, STAGING_URL, main, probeReceipts, runProbe, tailObjects } from "../bin/alert-probe.mjs";
+import {
+  ALERT_PROBE_HEADER,
+  PROBE_FINGERPRINT,
+  STAGING_URL,
+  main,
+  probeReceipts,
+  runProbe,
+  tailObjects,
+} from "../bin/alert-probe.mjs";
 
 const at = Date.parse("2026-10-01T00:00:00Z");
 const probeId = "11111111-1111-4111-8111-111111111111";

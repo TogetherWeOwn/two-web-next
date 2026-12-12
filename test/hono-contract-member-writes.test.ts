@@ -1,7 +1,3 @@
-// Characterize the registered pure-Hono member gate, not Worker/Kit parity.
-// Existing profile suites own successful writes, 405/Allow, validation and caps.
-// These cases cover missing method/path edges; observed quirks are not approval
-// to carry them into a migration or change the runtime contract.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";

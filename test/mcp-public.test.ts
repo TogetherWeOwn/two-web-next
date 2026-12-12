@@ -1,8 +1,5 @@
 // route-inventory: POST /mcp
 // route-inventory: OPTIONS /mcp
-// Stateless public read-only MCP at /mcp (B2): exact tool allowlist over the
-// published-only reads, no session, no mutations. Real app +
-// agent-testdb/CI Postgres only.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -445,8 +442,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
       const spy = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         class McpBoomError extends Error {}
-        // Plain fake, not a Proxy around the real Db: memberReadDb passes
-        // non-Postgres adapters through unwrapped, so select reliably throws.
         const boomDb = {
           select() {
             throw new McpBoomError(

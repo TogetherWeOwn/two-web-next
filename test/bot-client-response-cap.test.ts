@@ -1,23 +1,8 @@
-// Signed mutation responses are capped before JSON parsing (acceptance).
-//
-// One signed attempt buffers the provider's answer only to read a small
-// envelope. The buffer must stop at the established 256 KiB provider-buffer
-// convention (262144 bytes): bytes are counted as they stream in — a small,
-// missing, or at-cap Content-Length never excuses a larger actual body — and
-// an over-limit or malformed body surfaces as one fixed, redacted
-// BotTransportError. Cancellation of an over-limit body is attempted but
-// never awaited: stalled or throwing cleanup cannot hold the error hostage.
-// Everything else about the attempt is unchanged: one fetch, the exact
-// canonical signed bytes, manual redirects, the caller's idempotency key,
-// replay/refusal interpretation, and 429 Retry-After handling.
-//
-// Hermetic: a mocked fetch only. No live bot, no database, synthetic
-// canaries only.
 import { describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { BotTransportError } from "../src/jobs/types";
 
-const CAP = 262_144; // 256 KiB, the provider-buffer convention.
+const CAP = 262_144;
 const SECRET = "wire-secret-never-surface-synthetic-canary";
 const URL = "https://bot-staging.internal.example";
 const KEY_ID = "web-staging";
@@ -57,7 +42,6 @@ function signatureOf(seen: Seen[]): string {
   return signature;
 }
 
-/** A valid role.assign success envelope padded to exactly `totalBytes`. */
 function paddedSuccess(totalBytes: number, padChar = "x", canary = ""): string {
   const skeleton = JSON.stringify({
     ok: true,
@@ -81,7 +65,6 @@ function paddedSuccess(totalBytes: number, padChar = "x", canary = ""): string {
   return body;
 }
 
-/** A valid rate-limited refusal envelope padded to exactly `totalBytes`. */
 function paddedRateLimited(totalBytes: number): string {
   const skeleton = JSON.stringify({
     ok: false,
@@ -105,7 +88,6 @@ type StreamHooks = {
   onPull?: (pulls: number) => void;
 };
 
-/** Pull-fed stream over `bytes`; never closes early on its own. */
 function pullStream(bytes: Uint8Array, chunkSize: number, hooks: StreamHooks = {}) {
   let offset = 0;
   let pulls = 0;
@@ -174,7 +156,6 @@ async function settleWithin(promise: Promise<unknown>, ms = 2_000): Promise<Outc
   return settled as Outcome;
 }
 
-/** Runs one role.assign against `impl`; returns the thrown value and `seen`. */
 async function thrownAssign(impl: (seen: Seen[]) => Promise<Response>) {
   const { client, seen } = clientWith(impl);
   const outcome = await settleWithin(
@@ -236,8 +217,6 @@ describe("signed responses over the 256 KiB ceiling are refused before parsing",
   });
 
   it("bytes, not characters: multibyte padding under the character count still trips", async () => {
-    // "é" is 2 UTF-8 bytes: this body's character length is far below the
-    // ceiling while its byte length is one byte over it.
     const body = paddedSuccess(CAP + 1, "é", TOKEN);
     expect(body.length).toBeLessThan(CAP);
     const { error, seen } = await thrownAssign(async () => jsonResponse(200, body));
@@ -264,8 +243,6 @@ describe("signed responses over the 256 KiB ceiling are refused before parsing",
   });
 
   it("reading stops at the ceiling: a long stream is not consumed to its end", async () => {
-    // 40 chunks of 32 KiB (1.25 MiB) of non-JSON filler. A capping reader
-    // trips after the 9th chunk; slack covers one read-ahead, not the tail.
     const filler = new Uint8Array(32_768 * 40).fill(0x78);
     const stream = pullStream(filler, 32_768);
     const { client, seen } = clientResponding(() => streamResponse(stream.body));
@@ -370,7 +347,6 @@ describe("positive controls: at and under the ceiling, behaviour is unchanged", 
     const bytes = enc.encode(paddedSuccess(CAP, "é"));
     const firstMultibyte = bytes.findIndex((b) => b >= 0x80);
     expect(firstMultibyte).toBeGreaterThan(0);
-    // First chunk ends between the two UTF-8 bytes of a single character.
     const split = new ReadableStream<Uint8Array>(
       {
         start(controller) {

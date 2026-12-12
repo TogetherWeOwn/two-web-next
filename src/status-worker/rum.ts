@@ -27,8 +27,6 @@ export function withStatusRum(
   const { hostname, pathname, search } = new URL(request.url);
   if (hostname !== env.STATUS_RUM_HOSTNAME || pathname !== "/" || search) return response;
 
-  // Neither variant may be reused by an intermediary or the browser. The
-  // renderer can still share its original HTML before this boundary.
   const outgoing = new Response(response.body, response);
   outgoing.headers.set("Cache-Control", "private, no-store, no-transform");
   outgoing.headers.set("CDN-Cache-Control", "no-store");

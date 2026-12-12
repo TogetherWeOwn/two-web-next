@@ -1,15 +1,3 @@
-// Kit read model for GET /profile and GET /members/:user.
-// Framework-free so the root suite pins it without a SvelteKit transform:
-// the +page.server.ts loads map these outcomes onto redirect()/error() and
-// run inside the hook's memberReadResponse boundary, which audits the
-// declared retrieved subject before any bytes leave.
-//
-// Gate order mirrors src/profiles/routes-gate.ts: the member bit is decided
-// before any store read, so guests bounce, non-members 403 and outages 503
-// with no declaration and no audit row. Read order mirrors
-// src/profiles/routes-reads.tsx: the store declares the retrieved owner (never
-// the requested id); a missing member declares the empty read and 404s.
-// POST/PATCH admission is handled by the separate profile write family.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { generateCookie, generateSignedCookie } from "hono/cookie";
 import postgres from "postgres";
@@ -64,7 +52,6 @@ export type KitProfileOutcome =
       sharedGames: string[];
     };
 
-/** Production store/stats wiring for the Kit loads: the Hono resolvers' twin. */
 export function kitProfileDeps(env: Env) {
   const storeFor = async (): Promise<ProfileStore | null> => {
     const db = await dbFor({ env });
@@ -72,12 +59,8 @@ export function kitProfileDeps(env: Env) {
   };
   const statsFor = (memberId: string): Promise<MemberStats | null> =>
     memberStatsWithBudget(async (id, signal) => {
-      // Injected fixtures/clients are borrowed, never shut down by this request.
       const injected = (env as EnvWithAdminDb).ADMIN_DB;
       if (injected) return readMemberStats(injected, id, signal, undefined, readKitVoiceSeeding);
-      // Bot-owned `web_v1` views live in the bot database, never the
-      // web DB (same source rule as homepage counts): explicit
-      // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
       const url = botDatabaseUrl(env);
       if (!url) return null;
       signal.throwIfAborted();
@@ -97,8 +80,6 @@ export async function resolveKitProfile(
 ): Promise<KitProfileOutcome> {
   const { session } = req;
   if (session.status === "unknown") return { kind: "unavailable" };
-  // Guest (missing/tampered cookie, unknown row): the Hono intended-page
-  // bounce. No store read, no declaration, no audit row.
   if (session.status !== "authenticated" || !session.session) {
     if (!req.url || !deps.sessionSecret)
       return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION };
@@ -114,20 +95,14 @@ export async function resolveKitProfile(
     return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION, intendedCookie };
   }
   const viewer = session.session;
-  // Signed in but outside the guild: the Hono 403. Nothing rendered, nothing logged.
   if (!viewer.member) return { kind: "forbidden" };
-  // Malformed ids never reach the store: the Hono 404 logs nothing.
   if (!req.requestedId || !SNOWFLAKE.test(req.requestedId)) return { kind: "notFound" };
-  // No database: fail closed like the Hono gate's 503, with no contents.
   if (!deps.store) return { kind: "unavailable" };
   const { requestedId } = req;
   const store = deps.store;
   const startStats = (id: string) => settle(async () => (deps.stats ? deps.stats(id) : null));
   const overlap = deps.overlapSelfStats === true && viewer.userId === requestedId;
   let stats = overlap ? startStats(requestedId) : undefined;
-  // The store declares the retrieved owner (or the empty read for a miss);
-  // a refusal propagates to the boundary, which replaces the contents, after
-  // every started read settles.
   const joined = viewer.userId !== requestedId ? store.findWithViewerGames : undefined;
   const record = await afterSettling(
     async () =>

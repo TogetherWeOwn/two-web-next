@@ -5,7 +5,6 @@ import { CONTENT_EDGE_STATUS } from "../src/content-edge";
 const APP_URL = "https://togetherweown.com";
 const version = "00000000-0000-0000-0000-000000000001";
 
-// Hono serves both pages in production today; Kit adds its renderer headers.
 function document(extra: Record<string, string> = {}) {
   return new Response(`<link rel="canonical" href="${APP_URL}/faq"><main>Fixture</main>`, {
     headers: {

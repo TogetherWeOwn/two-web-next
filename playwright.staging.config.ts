@@ -10,7 +10,6 @@ export default defineConfig({
   testDir: "./e2e/staging",
   testMatch: "**/*.spec.ts",
   globalSetup: "./e2e/staging/global-setup.ts",
-  // Cancels any "Staging E2E" fixture a journey's own cleanup left live.
   globalTeardown: "./e2e/staging/global-teardown.ts",
   fullyParallel: false,
   workers: 1,
@@ -28,8 +27,6 @@ export default defineConfig({
   use: {
     baseURL: stagingOrigin,
     serviceWorkers: "block",
-    // Written by each spec file's beforeAll from real QA logins (global-setup
-    // no longer signs in); never a checked-in session.
     storageState: "e2e/staging/.auth/member.json",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

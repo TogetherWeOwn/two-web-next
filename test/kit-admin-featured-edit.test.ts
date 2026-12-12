@@ -1,16 +1,3 @@
-// Kit featured-edit page contract: the Svelte port of FeaturedFormPage
-// mode="edit" (src/admin/pages/featured-form.tsx) keeps the Hono panel's
-// no-JS behaviour so flipping the manifest entry cannot silently drop a
-// control, a field name, a POST destination or the delete action. The Hono
-// POST /admin/featured/:id and POST /admin/featured/:id/delete controllers
-// stay the single write authorities until a later write slice lands: both
-// ported forms keep submitting to the unchanged Hono handlers
-// (parseFeaturedForm + updateFeatured/deleteFeatured, 422 re-render / 303
-// redirect) during mixed mode. The guarded
-// /admin/featured-contents/:id/edit legacy redirect stays Hono-owned too.
-//
-// Existing selector pins remain; saved-preview assertions now execute compiled
-// Svelte SSR so the shared presentation can move without requiring inline markup.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";

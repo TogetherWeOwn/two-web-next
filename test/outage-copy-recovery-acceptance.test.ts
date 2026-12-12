@@ -1,6 +1,3 @@
-// Test Author owned: no implementation writes. Real Hono handlers and compiled
-// Svelte SSR, not source-text pins. Reintroducing a maintenance ETA, a misleading
-// homepage label, query reflection, or an unsafe fallback must fail here.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -125,9 +122,6 @@ async function hono503() {
   );
 }
 
-// Skip Svelte hydration comment tokens by walking: a comment ends at the first
-// `-->`, so skipping its token ignores the markers without regex stripping.
-// An unterminated comment swallows the rest of the input.
 function stripComments(input: string) {
   let out = "";
   let index = 0;

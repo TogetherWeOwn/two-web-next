@@ -1,8 +1,6 @@
 import { build } from "esbuild";
 import { resolve } from "node:path";
 
-// Replace only this production reader in the temporary audit bundle, not pages
-// or routes. Wrangler and route discovery consume the exact same bundle.
 export async function buildAuditWorker(outfile) {
   const counts = resolve("src/counts.ts");
   return build({

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Foreground dev server for the adapter-built Kit Worker, for the kit-parity
-// Playwright project's webServer slot. Like ci/kit-worker-e2e.mjs, it uses a
-// disposable loopback Postgres, fake Discord secrets, and never the preview
-// Hyperdrive binding. This dev fixture also stubs Discord fetches for callback
-// coverage, then serves until killed. Runs only in CI; refuses non-loopback databases.
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -125,7 +120,6 @@ writeFileSync(
     compatibility_date: "2026-09-29",
     compatibility_flags: ["nodejs_compat"],
     assets: { directory: assets, binding: "ASSETS", run_worker_first: true },
-    // Never present in a deployed configuration. The build gate alone is inert.
     ...(process.env.SSR_CAPTURE_FIXTURE === "true"
       ? { define: { __TWO_LOCAL_CAPTURE__: "true" } }
       : {}),
@@ -142,14 +136,6 @@ writeFileSync(
       DISCORD_MODERATOR_ROLE_IDS: "",
       DISCORD_INVITE_URL: "https://example.invalid/invite",
       AGENT_EVENTS_ENABLED: "false",
-      // Fixture-only parity ownership: this generated config serves
-      // only the loopback parity worker (APP_URL is http://127.0.0.1 above),
-      // and fixtureManifestFor honours the flags only on loopback, so the
-      // executed journeys run the Kit loads. The shipped
-      // manifest now owns the board on Kit everywhere deployed too, so
-      // that flag is redundant for the entry (rollback is enabled: false);
-      // the live detail entry stays disabled in the shipped manifest and the
-      // fixture alone enables it for the RSVP companion journey.
       KIT_PARITY_FIXTURE_MEMBER_BOARD: "true",
       KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
       KIT_ROUTE_EVENT_WRITES: "true",
@@ -159,9 +145,6 @@ writeFileSync(
       ...(process.env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true"
         ? { KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE: "true" }
         : {}),
-      // Same shared `events-read:anon` bucket as the Hono loopback worker
-      // (same disposable Postgres, no forwarded client headers), so the Kit
-      // legs need the same raised budget (docs/event-read-admission.md).
       E2E_PUBLIC_READ_BUDGET: "600",
     },
   }),

@@ -1,7 +1,4 @@
 // route-inventory: GET /events.json
-// Past-the-end collection pages clamp to the last page before any OFFSET is
-// issued, so ?page=huge returns the last page instead of scanning past every
-// row. Real app + agent-testdb/CI Postgres only.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";

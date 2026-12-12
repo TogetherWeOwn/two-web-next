@@ -1,6 +1,3 @@
-// Acceptance-owned: all five serial EventStore operations need server-side,
-// transaction-local budgets. A client-side race cannot release a max:1 pool.
-// Only the postgres boundary is fake; no database, queue service or network.
 import type postgres from "postgres";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consume } from "../src/jobs/consumer";

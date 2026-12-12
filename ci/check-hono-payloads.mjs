@@ -1,6 +1,3 @@
-// The acceptance table owns public routes and stable IDs; never copy that table.
-// Like the Kit gate, run hostile fixtures and fail closed on unmapped/vacuous
-// results. The calling-gate assertion is excluded in the child to avoid recursion.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +15,6 @@ const SUPPORT = [
   "Hono payload coverage",
 ];
 
-// Read TypeScript literals through the existing Babel parser, never eval.
 export function publicRows(source = readFileSync(join(ROOT, SUITE), "utf8")) {
   const file = parse(source, { sourceType: "module", plugins: ["typescript"] });
   const declarations = file.program.body

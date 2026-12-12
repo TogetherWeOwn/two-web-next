@@ -1,14 +1,3 @@
-// Tier-0 authz matrix (REPORT-ONLY): role x route x expected-status over the
-// admin panel, the session-gated event routes and the auth-status probe.
-// Table-driven so a new protected route adds one row, not one test.
-//
-// Memory seams only (no database, no network, no Discord): the matrix pins
-// the AUTHORIZATION decision. Moderators admitted past the guard reach
-// handlers that need Postgres, which is absent here, so those rows pin the
-// deterministic no-DB outcome per route (200 where the handler is DB-free,
-// 301 on a legacy alias, else the 503 the app answers when it cannot decide
-// otherwise). The point of each such row is what it is NOT: never a login
-// bounce (302/303) and never a forbidden (403/401).
 import { serializeSigned } from "hono/utils/cookie";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -90,12 +79,6 @@ function failingStore(): SessionStore {
 
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
-// GET routes behind adminGuard whose authorization the matrix pins: guest
-// bounces, member 403s, expired bounces. The queue preview route is absent
-// here on purpose: its operator admission runs before the guard and refuses
-// every role without staging settings (pinned separately below). POSTs are
-// covered by the guest-write rows below; the write envelope (throttle, body
-// limit, origin check) has its own suites.
 const ADMIN_GET_ROUTES = [
   "/",
   "/events",
@@ -146,9 +129,6 @@ describe("tier-0 admin guard matrix", () => {
     });
   }
 
-  // Moderator outcomes past the guard with no Postgres: DB-free renders
-  // answer 200, legacy aliases redirect, data reads answer the app's
-  // database-unavailable 503. None may bounce (302/303) or forbid (403).
   for (const [route, expected, location] of [
     ["/", 200, null],
     ["/events/new", 200, null],

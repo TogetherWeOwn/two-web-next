@@ -206,8 +206,6 @@ function browser(...badges: FakeNode[]) {
         querySelectorAll: (selector: string) => body.querySelectorAll(selector),
         createElement: (tag: string) => new FakeNode(tag),
         addEventListener(type: string, listener: (event: { detail: Detail }) => void) {
-          // The refresh broadcast is the only listener the tests drive; the
-          // binder may add lifecycle listeners (e.g. pagehide) freely.
           if (type === EVENT) listeners.push(listener);
         },
         dispatchEvent(event: DOMCustomEvent) {

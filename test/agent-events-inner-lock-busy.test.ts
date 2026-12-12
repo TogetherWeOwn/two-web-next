@@ -15,46 +15,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Acceptance: the INNER rate-budget admission (the per-grant and per-service
-// advisory locks taken before the operation runs) must bound its lock wait
-// with the configured busy timeout, exactly like the outer shield already
-// does. While another connection holds the exact inner service or grant
-// advisory lock and `lockWaitMs` is 50, an otherwise valid request must
-// settle — while the holder remains locked — as a retryable 503
-// `operation_busy`, audited `error`/`operation_busy` (never
-// `denied`/`rate_limited`), inserting no inner budget hits, no event
-// mutation and no idempotency receipt. After the lock is released, normal
-// admission succeeds. True 429 envelopes, free replays and grant checks are
-// unchanged.
-//
-// The configured lockWaitMs magnitude is pinned without reading the
-// JavaScript clock: every busy case holds its lock until the measured
-// verdict arrives, with a database-side self-release as backstop. The holder
-// acquires first (handshake); the measured call runs on a dedicated
-// connection while an observer polls pg_stat_activity for the measured
-// backend blocked by the holder. The 1s pg_sleep self-release starts only
-// after that block is observed, so pre-lock scheduling stalls (grant and
-// replay lookups under full-suite CI load) no longer consume the proof
-// window. A wait honoring the configured 50ms answers 503 long before the
-// 1s release; a wait ignoring it (the 1500ms test default or the 5s product
-// default) is still blocked at release time, sees the lock free, and is
-// admitted (200/201) instead of refused, failing the status assert.
-//
-// Lock acquisition is coordinated explicitly: the holder's advisory-lock
-// query resolving inside its open transaction is the handshake that the
-// lock is held, and the observer's blocked row (measured pid waiting on a
-// Lock with the holder in pg_blocking_pids) is the handshake that the
-// measured wait began. Arrival of the 503 verdict before the observer-timed
-// self-release IS the proof the configured lockWaitMs database lock_timeout
-// fired. An admitted verdict without any observed block, or neither verdict
-// nor block within 8s, fails with a stall-specific message, distinct from
-// the magnitude failure. An unbounded wait hangs past the vitest test
-// timeout instead. No wall-clock race, no fake timers, no timing-only sleep
-// proves anything here: the 8s JavaScript ceiling is liveness only.
-//
-// Live against the guarded test database in a throwaway schema. Skipped
-// when DATABASE_URL is unset. Never point this at production or staging.
-
 const CALLER = "inner-lock-busy-fixture";
 
 const cfg = (overrides: Partial<IngressConfig> = {}): IngressConfig => ({
@@ -192,10 +152,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { measured, measuredPid: self!.pid as number };
     }
 
-    // Poll until the measured backend is observed waiting on a Lock held by
-    // the holder (true), the verdict settles first (false), or the liveness
-    // ceiling passes (false). The ceiling is not proof: it only turns a hung
-    // pre-lock path into a stall-specific failure instead of a vitest timeout.
     async function waitForBlockedOn(
       measuredPid: number,
       holderPid: number,

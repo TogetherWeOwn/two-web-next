@@ -5,18 +5,6 @@ import Shell from "#lib/Shell.svelte";
 import { FALLBACK_INVITE } from "../../../../../src/invite";
 import { isKitErrorStatus } from "../../../../../src/kit-errors";
 
-// Route-level error page for GET /leaderboards/members: the load throws the
-// helper's parse message with status 400 for a refused board-filter
-// ("Unknown season", "Unknown scope", "The friends scope is deferred: there
-// is no friend graph yet.", "Unknown activity"), so the 400 renders here in
-// context — the board heading, the refused value in the parse message's own
-// words, and Show-the-board + homepage recovery — mirroring Hono's
-// MemberBoardFilterErrorPage (src/leaderboards/pages.tsx). Any other failure
-// (403, 503, unexpected) keeps the shared shell with static copy, exactly as
-// the root boundary. The failure itself is never echoed beyond the static
-// parse message — trace stays in the logs — and the page
-// reads no session and no database merely to offer recovery. The branded 400
-// owns its robots meta through Shell; only the shell fallback needs one here.
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
 const problem = $derived(
   page.status === 400

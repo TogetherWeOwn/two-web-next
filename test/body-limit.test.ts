@@ -27,8 +27,6 @@ for (const route of rawApp.routes.filter((r) => MUTATING.has(r.method))) {
   writeRoutes.set(key, bodyLimitClass(route.handler) ?? writeRoutes.get(key));
 }
 
-// One deliberate exemption: CSP already counts/cancels at 8 KiB and quietly
-// drops oversized reports (204) to avoid browser retry amplification.
 const CSP_ROUTE = "POST /csp-reports";
 
 describe("every registered write route is body-limited", () => {

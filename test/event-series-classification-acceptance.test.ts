@@ -1,6 +1,3 @@
-// The public-series exception must admit the bounded reader, not computed event
-// projections in general. All SQL construction, classification and Hono response
-// observation are real; only the final database transport returns local rows.
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";

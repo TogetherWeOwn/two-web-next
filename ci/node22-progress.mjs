@@ -79,9 +79,6 @@ export function sampleProcesses(
   return { processes, truncated };
 }
 
-// This observer owns only its timer: it never launches, signals, retries or
-// changes the status of the tests. Lower limits allow fast controlled fixtures;
-// the CLI always uses the fixed production caps, independent of environment.
 export function startProgress(
   rootPid,
   {

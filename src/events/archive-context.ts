@@ -1,4 +1,3 @@
-// Browse context is navigation only: no redirect, auth grant or persistent state.
 import { exceedsCodePointLimit } from "../http/length-limit";
 import type { ArchiveContext } from "./attendee-paths";
 import { normalizePastPage } from "./past-page";

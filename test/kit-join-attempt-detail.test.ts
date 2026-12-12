@@ -1,7 +1,3 @@
-// Kit join-attempt detail port: the Kit route reuses the Hono detail's
-// reads and keeps its privacy posture — moderator-only trace identifiers,
-// audited subjects, private/no-store/noindex, safe back navigation, no raw
-// provider/token payload. Kit-owned since the enablement review.
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +22,6 @@ describe("Kit join-attempt detail manifest: Kit-owned since the enablement revie
     expect(manifest).toMatch(
       /\/admin\/join-attempts\/:id"[^}]*route:\s*"admin\.join-attempts\.show"/,
     );
-    // Enabled: flipping enabled flips ownership, so returning this entry to
-    // enabled: false restores the Hono detail as the rollback.
     expect(manifest).toMatch(/\/admin\/join-attempts\/:id"[^}]*enabled:\s*true/);
   });
 
@@ -203,9 +197,6 @@ describe("Kit join-attempt detail page: the Hono markup contract, no JavaScript"
     const html = page();
     expect(html).toContain("AdminShell");
     expect(html).toContain("Join attempt {view.id}");
-    // The one <script lang="ts"> block is the component's types-only props
-    // derivation: it compiles away, and csr=false means no hydration bundle
-    // ships that the CSP would block.
     expect(html).not.toMatch(/<script src|islands\/|on:click|onClick|addEventListener/);
     expect(html).not.toContain("{@html");
     expect(html).not.toMatch(/<form|<input|<button/);

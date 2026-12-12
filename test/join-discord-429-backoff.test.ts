@@ -1,6 +1,4 @@
 // route-inventory: GET /join/callback
-// Acceptance: Discord's own 429 backoff reaches the join recovery response.
-//
 // When Discord rate-limits the OAuth token exchange (or the user fetch that
 // follows it), the join callback renders the 503 throttle recovery page:
 // status, header and copy agree that the member must wait. Discord sends
@@ -9,26 +7,6 @@
 // response, so browsers and intermediaries honour the provider's wait
 // instead of hammering a rate-limited endpoint. A true outage (5xx,
 // transport) keeps the "Discord is unreachable" copy below.
-//
-// Pinned contract (status, header and copy agree):
-//   - numeric provider values are emitted as integer delta-seconds, rounded
-//     UP (never tell the client to retry sooner than the provider asked;
-//     same admission posture as src/jobs/retry-delay.ts), minimum 1;
-//   - values are ceiling-bounded at 86400 s (24 h, the largest retry delay
-//     admitted anywhere in this codebase) — a representable but absurd
-//     provider value is capped, never echoed raw;
-//   - the provider value is parsed with the same numeric-only style as
-//     src/events/discord-transients-live.ts (trimmed digits with an optional
-//     fraction, finite and representable): HTTP-dates, signs, exponents,
-//     units, empty and unrepresentable values are not usable backoff;
-//   - absent or unusable provider backoff falls back to today's behaviour:
-//     the same 503 throttle page with NO `Retry-After` header (never "0",
-//     never a raw provider string, never a value mined from the error body);
-//   - non-429 failure paths and the success path are unchanged and never
-//     gain a `Retry-After` header, even if the provider sent one.
-//
-// Mounted-app suite with local fixtures only: the global fetch is stubbed,
-// no live Discord, no database, no credentials beyond inert fixtures.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -95,7 +73,6 @@ function isolated() {
 
 type Answer = () => Response | Promise<Response>;
 
-// Stub the token exchange; any later Discord call is a test failure.
 function stubTokenExchange(answer: Answer) {
   const calls: string[] = [];
   vi.stubGlobal(

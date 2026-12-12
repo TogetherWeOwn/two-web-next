@@ -1,5 +1,3 @@
-// Fixture-only staging receipt gate; never contacts a Worker or launches a retry.
-// Exit: 0 pass; 1 journey/runner failure; 2 input/output error, all-skipped or empty.
 import {
   appendFileSync,
   closeSync,

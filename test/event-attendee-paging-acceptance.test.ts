@@ -1,30 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: member attendee identity reads are bounded at SQL (100 named
-// rows + one sensitive lookahead per request) with native prev/next paging.
-// A removed SQL LIMIT must fail here even if the render is sliced: every
-// retrieved identity — lookahead included — is audited before release, so an
-// unbounded read shows up as extra audit subjects even when HTML hides it.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Query param: ?attendees=<page> (1-based). Missing/malformed/nonpositive/
-//   unsafe arithmetic falls back to page 1, mirroring normalizePastPage.
-// - Page size 100, order by rsvps.createdAt asc, rsvps.id asc; ties are stable
-//   across page boundaries (no duplicates, no gaps).
-// - Page 1 retrieves rows 1..100 + lookahead 101; page N retrieves its page
-//   plus the first row of page N+1 when present. Lookaheads are never rendered
-//   but their owners are audited (docs/w15-member-data-parity.md:214-219).
-// - Hono renders native links data-testid="event-attendees-next" / "-prev"
-//   with hrefs /e/<key>?attendees=<n> and accessible names mentioning
-//   attendees; first page has no prev, last page has no next. A past-end page
-//   keeps a working prev/return link. Kit model/render mirror this via
-//   `attendeesPaging` and the same testids.
-// - The section header no longer labels a partial page as the total; the
-//   aggregate Going count (getPublicEvent.goingCount) is named-only and
-//   excludes unnamed/nonmatching going users, so it equals the roster length.
-// - Malformed/missing lookahead attribution or audit failure refuses the
-//   whole response (503, no identities, no partial audit row), including when
-//   the malformed row is only the lookahead. Guest/nonmember exclusion,
-//   escaping, private/no-store and Vary: Cookie are preserved.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -357,11 +331,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
   },
 );
 
-// Kit parity: the framework-free resolver must page identically through the
-// same real store/read. Markup parity is pinned with the Svelte SSR bundle
-// (same recipe as test/kit-event-detail.test.ts). Kit route ownership stays
-// disabled; this proves model/render alignment only, not Postgres audit
-// storage (covered by the mounted Hono suite above).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (

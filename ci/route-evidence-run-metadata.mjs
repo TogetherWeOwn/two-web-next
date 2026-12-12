@@ -1,8 +1,5 @@
 import { bindRouteEvidencePullRequest } from "./route-evidence-event-binding.mjs";
 
-// Inputs must come from the trusted workflow and GitHub API, not an artifact.
-// This check alone does not authenticate producer outputs, report contents,
-// or the orchestration SHA; that binding must be established separately.
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 const positive = (value) => Number.isSafeInteger(value) && value > 0;
 

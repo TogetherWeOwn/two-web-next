@@ -1,6 +1,3 @@
-// Dependency-free profile presentation shared by Hono and Svelte. Importing
-// display values must not evaluate the server renderer or its database reads.
-
 export const PROFILE_FIELD_IDS = {
   bio: "profile-bio",
   games_text: "profile-games-text",
@@ -37,8 +34,6 @@ export const statsDate = (date: Date) =>
     timeZone: "UTC",
   });
 
-// The description stays generic: the only member data in share tags is the
-// name already in the title. Guests are bounced before any profile renders.
 export const PROFILE_SHARE_DESCRIPTION = "A member of Together We Own.";
 
 export type ProfileFormValues = {

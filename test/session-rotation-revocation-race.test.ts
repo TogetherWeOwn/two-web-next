@@ -61,13 +61,11 @@ function eligibilityContract(make: () => Harness) {
     await store.create(source);
     expect(await store.rotate(source.tokenHash, source)).toBe(true);
     expect(await store.rotate(source.tokenHash, session("active-replacement"))).toBe(true);
-    // Immediate predecessor keeps grace while its successor is live.
     expect(await store.get(source.tokenHash)).toMatchObject({ userId: source.userId });
     expect(await store.get("active-replacement")).toMatchObject({ userId: source.userId });
     expect(await store.rotate(source.tokenHash, session("replay-replacement"))).toBe(false);
     expect(await store.get("replay-replacement")).toBeNull();
     expect(await store.rotate("missing", session("missing"))).toBe(false);
-    // A revoked successor grants nothing through its predecessor.
     await store.revoke("active-replacement");
     expect(await store.get(source.tokenHash)).toBeNull();
     expect(await store.get("active-replacement")).toBeNull();
@@ -80,7 +78,6 @@ function eligibilityContract(make: () => Harness) {
     const replacements = [session("winner-a"), session("winner-b")];
     const results = await Promise.all(replacements.map((r) => store.rotate(source.tokenHash, r)));
     expect(results.filter(Boolean)).toHaveLength(1);
-    // The lone winner's predecessor keeps grace; the loser mints nothing.
     expect(await store.get(source.tokenHash)).toMatchObject({ userId: source.userId });
     for (const [i, replacement] of replacements.entries()) {
       expect(Boolean(await store.get(replacement.tokenHash))).toBe(results[i]);
@@ -106,8 +103,6 @@ describe("memory rotation eligibility", () => {
   }));
 });
 
-// Safe target validation precedes driver construction. Every write, constraint
-// and cleanup is confined to the fixture's disposable schema, not public.
 describe.skipIf(!url)("postgres rotation eligibility", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -176,7 +171,7 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
           rotation = store.rotate(source.tokenHash, replacement);
           await waitForBlocked(holder!.pid);
           await createPostgresSessionStore(tx as unknown as Sql).revoke(source.tokenHash);
-        }); // Revocation commits before the waiting rotation can acquire the lock.
+        });
         expect(await rotation).toBe(false);
         expect(await store.get(replacement.tokenHash)).toBeNull();
         const rows = await sql`select token_hash, revoked_at from web_sessions`;
@@ -198,9 +193,6 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
       const replacement = session(sameHash ? source.tokenHash : "locked-expiry-replacement");
       await store.create(source);
       expect(await store.get(source.tokenHash)).not.toBeNull();
-      // Set expiry before taking the lock: the holder must not update the tuple.
-      // Otherwise Postgres may re-evaluate a pre-lock WHERE clause after an update,
-      // hiding the bug in a plain DELETE ... expires_at > clock_timestamp().
       await sql`update web_sessions set expires_at = clock_timestamp() + interval '3 seconds'
       where token_hash = ${source.tokenHash}`;
       let rotation: Promise<boolean> | undefined;

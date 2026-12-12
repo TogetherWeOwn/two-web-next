@@ -1,22 +1,4 @@
 // route-inventory: GET /join/callback
-// TOG-12611: pin the join-blocked copy and the degraded-bot join path.
-//
-// Legacy `tests/Browser/JoinBlockedWidgetTest.php` pins the blocked-outcome
-// widget copy and CTA. Next `test/join.test.ts` proves invite fallback,
-// degradation, recovery pages and the Discord widget sandbox — but no suite
-// asserts the blocked-outcome copy stays user-visible when the bot refuses
-// the join with a still-valid session. This suite pins that path against the
-// mounted app with local fixtures only (no live Discord):
-//   - a refused bot join (403/500/throw) renders the blocked copy + fallback
-//     invite CTA with status 200 and no member session;
-//   - already-member and denied-consent keep their distinct copy;
-//   - the blocked page is distinct from outage and expired-grant copy;
-//   - no live token or secret is echoed in the rendered page.
-//
-// Scope guard: this file must not import or edit `src/join/route.ts`,
-// `src/join/service.ts`, `src/sessions.ts`, `src/index.tsx` or
-// `test/join.test.ts` (PR #141 hot). It drives them only through the mounted
-// app (`test/app.ts`) with stubbed fetch.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

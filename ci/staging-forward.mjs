@@ -48,9 +48,6 @@ export function orderedDeploymentTime(value) {
   return deploymentTime(value, "staging");
 }
 
-// The caller holds the shared staging lane through the last mutation. Check
-// Cloudflare's active version as well as /up so a lagging edge cannot admit a
-// stale deploy. Main's tip is irrelevant to whether the candidate is forward.
 export async function requireForwardStaging(env, fetchImpl = fetch) {
   const target = env.CANDIDATE_SHA;
   const { GITHUB_REPOSITORY: repository, CLOUDFLARE_ACCOUNT_ID: account } = env;

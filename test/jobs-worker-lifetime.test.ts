@@ -66,7 +66,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       realPostgres = (await vi.importActual<{ default: typeof postgres }>("postgres")).default;
       vi.mocked(postgres).mockImplementation(realPostgres);
       fixture = await createJobsFixture(url.href);
-      observer = fixture.client; // Native Date codecs, not Drizzle's mutated pool.
+      observer = fixture.client;
       control = realPostgres(url.href, {
         max: 1,
         port: 5432,
@@ -169,7 +169,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return messages;
     }
     function start(batch: ReturnType<typeof delivery>[]) {
-      // Exercise the production entry with an actual waitUntil-shaped context.
       const work = handleQueue({ messages: batch } as unknown as MessageBatch<unknown>, env, ctx);
       void work.catch(() => {});
       return work;
@@ -261,11 +260,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             expect(await observer`select job_id from queue_jobs`).toEqual([
               { job_id: successor!.jobId },
             ]);
-            // Pin the worker waitUntil wiring: after the dispatch deadline the
-            // background lifetime must still be pending while the held send is
-            // unresolved. A revert to successorLifetime(work) settles at the
-            // deadline and fails this pin (Node would still run the detached
-            // tail, masking it without this order assert).
             await vi.waitFor(
               () =>
                 expect(

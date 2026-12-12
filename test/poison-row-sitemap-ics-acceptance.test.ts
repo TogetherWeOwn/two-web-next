@@ -1,24 +1,8 @@
-// Acceptance: one poison row must never empty the sitemap or 503 the ICS.
-//
-// Contract pinned here (return types stay exactly as today):
-// - `sitemapEvents(db)` still resolves to the same
-//   `{ key, status: "published", updatedAt }[]` array for valid rows, but a
-//   row whose window or `updatedAt` is not a finite JS Date is skipped
-//   instead of throwing inside the map. A database failure still rejects.
 // - `eventsIcsCollection(rows, appUrl)` still returns the calendar string,
 //   but a row whose stored revision is outside the RFC 5545 SEQUENCE range
 //   is skipped per row instead of throwing for the whole collection. Only
 //   that sequence-range failure is skippable; any other builder error
 //   still throws.
-// - Every skip is counted in a log line: at least one console call (any
-//   level) must carry the exact skipped-row count, either as a numeric
-//   field whose name mentions "skip" (e.g. `{ skipped: 2 }`) or as a
-//   number adjacent to skip wording in the message. No skip log may fire
-//   when nothing was skipped.
-// - All-valid inputs stay byte-identical, boundary SEQUENCE values are
-//   not skipped, and the RSS builder is untouched (it never reads the
-//   stored revision, so a sequence-poison row renders there unchanged).
-//
 // Hermetic only: pure builders plus a chainable fake Db for the sitemap
 // read. The fake ignores query clauses, so the guard must live in JS
 // (SQL cannot see a PostgreSQL timestamp that is finite there but

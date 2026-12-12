@@ -1,8 +1,3 @@
-// The distinct-games facet read must not gate the page reads when no game was
-// requested: it runs beside them (one fewer sequential round trip on a plain
-// `/events` render). A requested game still resolves against the list first.
-// Synthetic read models; no database, Discord, browser or staging dependencies.
-//
 // The doubles are plain functions behind a hoisted holder (not vi.spyOn):
 // @vitest/spy attaches a settlement handler to every promise a spy returns,
 // which would mask an unhandled games-read rejection the rank-jump test pins.

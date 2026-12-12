@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
 import { breakSqlVerbs } from "../src/games/sql-verbs";
 
@@ -453,7 +452,6 @@ describe("checked-in budget: SQL-like prose in game summaries and Steam store li
     "Select what game modes you want to play from an ever growing list.",
     "Insert coins, update your rig set by set, drop table scraps and create index cards on the go (" +
       "then revoke trust on sight.",
-    // Steam macOS requirements (Rise of the Tomb Raider), shown in the store details.
     "Additional Notes: To check your Mac model, select About This Mac from the Apple menu on your menu bar.",
   ];
   const scan = (body: string) => {

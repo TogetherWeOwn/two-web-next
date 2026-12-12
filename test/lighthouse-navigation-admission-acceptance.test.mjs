@@ -22,8 +22,6 @@ import {
 } from "../ci/lighthouse-quality-run.mjs";
 import { navigationMetadata } from "./lighthouse-navigation-fixtures.mjs";
 
-// Fail closed even if a regression bypasses a runner's injected seams. Only the
-// explicit summary Node subprocess below is allowed; LHCI/Chrome never launch.
 let blockedSpawn;
 const blockedFetch = vi.fn(() => {
   throw new Error("Unexpected real fetch in offline acceptance");

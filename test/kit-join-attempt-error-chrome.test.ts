@@ -1,30 +1,3 @@
-// Builder-owned supplement: Kit join-attempt error chrome gaps.
-//
-// The acceptance suite (test/kit-join-attempt-detail-error-acceptance.test.ts)
-// is Test-Author-owned and must not be edited from this branch. Paperclip
-// Review proved two shipped behaviours unpinned there, each with a surviving
-// mutant, so this file pins them here instead:
-//
-// - Fallback branch: the list load rethrows non-database errors and the hook
-//   boundary releases them as a 500 through this same +error.svelte. The
-//   acceptance renders only 404 and 503, so deleting the {:else} branch (or
-//   mislabelling it with outage copy) stays green while a moderator gets an
-//   admin page with no heading and an aria-labelledby pointing nowhere.
-// - List coverage: the acceptance boundary lookup accepts an [id]-level file
-//   first, so moving the boundary down to [id]/+error.svelte stays green
-//   while list-load failures silently return to the public root shell. This
-//   file only recognises a boundary at the join-attempts level or higher —
-//   the placement that covers BOTH routes — so the move mutant fails here.
-// - Reference threading: the boundary renders the dispatch's served request
-//   id from page.data.requestId in the shared support-reference block. The
-//   correlation suite only pins the block's existence, so neutering the
-//   derivation stays green there while moderators lose the reference the
-//   guide promises. This file renders with the id set and unset, so the
-//   neuter mutant fails here.
-//
-// Hermetic: source pins plus an SSR render of the real list-covering boundary
-// with a stubbed $app/state (the acceptance harness shape). No live database,
-// no network.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

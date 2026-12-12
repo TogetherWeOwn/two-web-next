@@ -1,5 +1,3 @@
-// Migrator owner-equivalence guard for the web migration runner.
-//
 // ALTER/DROP on an existing relation needs the executing role to own it in
 // PostgreSQL's sense: be the owner, hold an INHERIT membership in the owning
 // role, or be a superuser. A reviewed object owned by any other role (the
@@ -14,37 +12,12 @@
 // A group-owned object therefore passes for a migrator that inherits the
 // group, while a non-inherited membership (which could only act after a
 // SET ROLE the runner never issues) still refuses.
-//
-// Scope is the reviewed runtime-rights census (TABLE_RIGHTS/SEQUENCE_RIGHTS
-// in ci/migration-runtime-rights.mjs): those are the public objects web
-// migrations create and alter, and a migration that adds an object must add
-// its reviewed entry there, so the census cannot silently go stale. Objects
-// outside the census are not web-migration-managed and are not this guard's
-// business. The one addition is the migration ledger itself (the drizzle
-// ledger table and its serial sequence): a foreign-owned ledger would
-// otherwise surface
-// only as a masked failure reading or inserting history, and owner rights
-// are implicit, so the ledger ACL guard's relacl read cannot see a
-// runtime-owned ledger at all. Unrelated relations in the drizzle schema
-// are not censused: the runner never reads or alters them.
 import { SEQUENCE_RIGHTS, TABLE_RIGHTS } from "./migration-runtime-rights.mjs";
 
 export const REVIEWED_OBJECTS = Object.freeze(
   [...Object.keys(TABLE_RIGHTS), ...Object.keys(SEQUENCE_RIGHTS)].sort(),
 );
 
-// Every public table/sequence (plus the migration ledger table and its
-// serial sequence from the drizzle schema — nothing else there) with its
-// owner and whether current_user can act as that owner without SET ROLE.
-// Filtering to the reviewed census happens in validateOwnershipRows so the
-// predicate stays unit-testable without a database. current_user reflects
-// any SET ROLE in force, which is the identity an ALTER would run under.
-// The serial sequence is resolved through pg_depend (a serial sequence
-// depends 'a' on its column; an identity sequence 'i'), not through
-// pg_get_serial_sequence/regclass: name resolution needs USAGE on the
-// drizzle schema, which a migrator may not hold when that schema itself is
-// foreign-owned, and that error would mask the very refusal this guard
-// exists to name. Catalog reads need no schema privileges.
 const OWNER_QUERY = `
   SELECT n.nspname || '.' || c.relname AS object_name,
          pg_get_userbyid(c.relowner) AS owner,
@@ -71,9 +44,6 @@ export function validateOwnershipRows(rows, { isSuperuser = false } = {}) {
   const reviewed = new Set(REVIEWED_OBJECTS);
   const errors = [];
   for (const row of rows) {
-    // The query returns only the ledger table and its serial sequence from
-    // the drizzle schema, so every drizzle.* row it produces is in scope
-    // without assuming the sequence's exact generated name here.
     const inScope = reviewed.has(row.object_name) || row.object_name.startsWith("drizzle.");
     if (inScope && row.owner_equivalent !== true) {
       errors.push(
@@ -84,10 +54,6 @@ export function validateOwnershipRows(rows, { isSuperuser = false } = {}) {
   return errors;
 }
 
-// Intentional preflight refusal. The runner surfaces only this class to the
-// operator; every other error from the guard queries is a driver failure
-// and must stay masked behind safeMigrationError. The message names objects
-// and owner roles only — infrastructure identifiers, never credentials.
 export class OwnershipRefusal extends Error {}
 
 export async function assertMigratorOwnership(client) {

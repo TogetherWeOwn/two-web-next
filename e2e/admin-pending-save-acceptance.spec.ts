@@ -1,10 +1,3 @@
-// Independent Test Author acceptance: protect this file after handoff.
-// Run shipped editor bytes on all eight real renderer fixtures. Interrupt the
-// native POST navigation at transport, not the submit handler: a write really
-// leaves the document, but its result is unknown to the surviving editor.
-// The browser clock controls the existing 10-second bound.
-// Missing feedback, duplicate writes, focus theft, extended deadlines, lost
-// drafts, stale pageshow state and broken native fallback must fail here.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -210,7 +210,6 @@ describe("Admin event editor navigation guard", () => {
     const b = browser();
     b.values.set("title", "Unsaved draft");
     expect(b.navigate("save").preventDefault).not.toHaveBeenCalled();
-    // Loading stops after beforeunload; no replacement document or pageshow.
     expect(b.navigate("sort").preventDefault).toHaveBeenCalledOnce();
     expect(b.navigate("search").preventDefault).toHaveBeenCalledOnce();
     b.fireTimers();
@@ -222,7 +221,6 @@ describe("Admin event editor navigation guard", () => {
     const b = browser();
     b.values.set("title", "Unsaved draft");
     b.submit();
-    // No departure, input, or pageshow before the ten-second lock lapses.
     b.fireTimers();
     const departure = b.navigate("sort");
     expect(departure.preventDefault).toHaveBeenCalledOnce();

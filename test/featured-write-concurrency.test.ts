@@ -30,10 +30,6 @@ const form: FeaturedFormInput = {
   endsAtUtc: new Date("2026-10-02T12:00:00.456Z"),
 };
 
-// The fixture validates the target before connecting and runs canonical
-// migrations in a disposable schema. Two writers + a lock observer need three
-// connections; the observer releases the holder only after Postgres proves the
-// competing statement is waiting. No timing sleeps or mocked row locks.
 describe.skipIf(!url)("featured write serialization (owned Postgres schema)", () => {
   let fixture: MemberDataFixture;
   let id: number;

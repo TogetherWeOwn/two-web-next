@@ -1,5 +1,3 @@
-// Removing either page's accountChrome override must restore the wrong guest
-// action and fail its rendered-header cases. No loaders, DB or Discord calls.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

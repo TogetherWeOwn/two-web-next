@@ -7,21 +7,12 @@ import assert from "node:assert/strict";
 import { loadBundleBudgets } from "./budget-fragments.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// Nested island helpers are budgeted too: an island may import a shared
-// `./vendor/*.js`, and Workers serves dot files/directories under public/ too.
-// Theme stylesheets are served from the public/ top level (`/theme.css` on
-// every themed page plus per-theme files); they are authored in place, not
-// built from assets/, but they still need ceilings. Parent traversal can never
-// be a valid budget key; the regex alone accepts `..`.
 const assetPattern = /^public\/(?:islands\/(?:[^/]+\/)*[^/]+\.js|[^/]+\.css)$/;
 
 function isBudgetKey(entry) {
   return typeof entry === "string" && assetPattern.test(entry) && !entry.split("/").includes("..");
 }
 
-// Every .js file served from public/islands, at any depth, plus every
-// top-level public/*.css: a nested import or an unbudgeted stylesheet without
-// an explicit ceiling fails closed instead of escaping enforcement.
 function discoverServed(root) {
   const islands = [];
   const walk = (dir, prefix) => {
@@ -84,14 +75,11 @@ export function run(root, output = console) {
       continue;
     }
     const raw = bytes.length;
-    // Default zlib level, identical to the legacy checker, not best-case gzip.
     const gzip = gzipSync(bytes).length;
     const exceeded = [];
     if (raw > ceiling.maxRawBytes) exceeded.push(`raw ${raw}B over ${ceiling.maxRawBytes}B`);
     if (gzip > ceiling.maxGzipBytes) exceeded.push(`gzip ${gzip}B over ${ceiling.maxGzipBytes}B`);
     if (exceeded.length) {
-      // The Kit migration adds a report-only target for this new asset.
-      // Do not make existing limits or asset validation advisory.
       if (entry === "public/kit-events-controls.css") {
         output.error(`bundle budget: warning: ${entry}: ${exceeded.join(", ")} (advisory)`);
         warned = true;

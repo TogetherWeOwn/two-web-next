@@ -1,20 +1,3 @@
-// The runtime database role holds read/write only: no schema CREATE, so no
-// production code path may run DDL. The helpers below exist as fixture-only
-// bootstrap for disposable test schemas; the canonical DDL lives in
-// drizzle/ and is applied by the migrate workflow. This scan keeps it that
-// way: after removing comments, no src/ module outside the definition sites
-// may name a bootstrap helper or carry a DDL statement. Verbs are paired
-// with their object noun (create/alter/drop table, truncate to a target,
-// grant/revoke … on), so prose identifiers such as a `truncate()` helper or
-// `grant` records cannot trip it; a statement split across lines is caught
-// by the whitespace-folded check.
-//
-// Scope is src/ because that is what ships in the Worker bundle: every .ts
-// and .tsx module, the same set vitest coverage measures. Test, fixture,
-// e2e and ci code may call the helpers against disposable schemas.
-// Only full-line `//` comments and `/* */` blocks are removed: an inline
-// trailing comment that names a helper fails the scan on purpose, so the
-// author rewords it instead of the scan learning to skip code.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { URL } from "node:url";
@@ -42,10 +25,6 @@ const DDL_SITES = new Set([
 
 const HELPER_PATTERN =
   /\b(migrate|migrateJoin|migrateRoster|migrateOAuthJourneys|ensureAccessLogGin)\b/;
-// DDL verbs paired with the object nouns this repo writes (see drizzle/):
-// modifiers (or replace, temp/temporary, unlogged, unique, materialized)
-// may sit between verb and noun, and grant/revoke span a comma-separated
-// privilege list or ALL [PRIVILEGES] before ON.
 const DDL_PATTERN =
   /\b(create\s+(or\s+replace\s+)?(temp\s+|temporary\s+|unlogged\s+|unique\s+|materialized\s+)*(table|index|sequence|extension|type|schema|view|function|trigger|policy|database)\b|alter\s+(table|index|sequence|type|schema|view|function|trigger|policy|database)\b|drop\s+(table|index|sequence|type|schema|view|function|trigger|policy|database)\b|truncate\s+(table\s+)?\w|grant\s+(all(\s+privileges)?|[a-z]+(\s*,\s*[a-z]+)*)\s+on\b|revoke\s+(all(\s+privileges)?|[a-z]+(\s*,\s*[a-z]+)*)\s+on\b)/i;
 

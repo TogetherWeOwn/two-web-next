@@ -1,5 +1,3 @@
-// Independent regression pins: real Hono/Kit list rendering stays DB-free.
-// Persisted-row and cache proofs live under admin.test.ts's existing DB gate.
 // route-inventory: POST /admin/featured/:id/unpublish
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";

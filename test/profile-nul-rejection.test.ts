@@ -10,17 +10,6 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 // never reach persistence (Postgres text columns reject NUL, so a save call
 // carrying one is a production 500). Nothing may be silently stripped and
 // partially saved instead.
-//
-// The JSON PATCH transport and the validateProfile unit contract are already
-// pinned in profile-control-validation.test.ts; this suite pins the form
-// transports (form PATCH and the `_method=PATCH` form POST the no-JS form
-// uses), both-fields naming at the route, and the surrounding behavior that
-// must not move: valid/empty/edge-length saves, throttling, ownership.
-// Length-limit *rejection* is a separate slice and is not asserted here.
-//
-// Production change that makes these fail: dropping or weakening the
-// control-character guard on the write path (the store's save spy would be
-// called with the NUL-bearing value instead of the route answering 422).
 
 const id = "100000000000000001";
 const otherId = "100000000000000002";

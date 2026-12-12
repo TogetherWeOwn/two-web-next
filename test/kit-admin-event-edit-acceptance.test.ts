@@ -1,15 +1,3 @@
-// Acceptance pins for the Kit moderator event-edit read
-// (GET /admin/events/:key through resolveKitEventEdit plus the Svelte page
-// and load under web/src/routes/admin/events/[key]/). These rows cover the
-// moderator-visible behaviours the unit suites do not pin end to end:
-// roster page boundaries at exact page multiples and past the end, the
-// wall-clock fill across DST folds and gaps, the full status-transition
-// admission table, duplicate reads/rows/params, audit-failure refusal with
-// no roster leak, and the no-JS form semantics a browser without scripts
-// relies on. Hermetic by construction: resolver reads use fixtures. Duplicate
-// form assertions compile and execute the real Svelte SSR page for each status;
-// the older structural pins below still inspect source text. No database,
-// staging or production data is touched.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -91,7 +79,6 @@ describe("acceptance: roster paging boundaries", () => {
     expect(view.roster.hasNext).toBe(false);
     expect(view.roster.nextUrl).toBeNull();
     expect(view.roster.hasPrev).toBe(true);
-    // Page 1 stays bare: the previous link resets the roster like Hono.
     expect(view.roster.prevUrl).not.toContain("roster_page");
     expect(view.roster.prevUrl).toContain("#rsvp-roster");
   });
@@ -572,11 +559,6 @@ describe("acceptance: no-JS behaviour", () => {
   });
 
   it("every control works without scripts: real forms, submit buttons and anchor navigation", () => {
-    // Five source forms: edit update, publish, cancel, duplicate, reopen.
-    // Pause and the GET roster search arrive as pre-rendered server HTML via
-    // {@html} (client gzip ceiling), never as source forms; the rendered
-    // pause and reopen counts are pinned by the pause-review suites and the
-    // roster search by the rendered-roster tests below.
     expect(pageSource.match(/<form\b/g) ?? []).toHaveLength(5);
     expect(pageSource.match(/method="post"/g) ?? []).toHaveLength(5);
     expect(pageSource.match(/method="get"/g) ?? []).toHaveLength(0);

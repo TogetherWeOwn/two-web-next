@@ -2,28 +2,6 @@
 import AdminShell from "#lib/AdminShell.svelte";
 import type { PageProps } from "./$types";
 
-// Markup contract of FeaturedFormPage mode="edit"
-// (src/admin/pages/featured-form.tsx): the POST destinations, every Hono
-// field name, the control kinds, the hint copy, the save/delete testids and
-// the cancel destination are shared, so the existing admin E2E selectors still
-// apply when this route owns traffic and the Hono POST /admin/featured/:id
-// and POST /admin/featured/:id/delete validators keep accepting these forms
-// unchanged during mixed mode. Values arrive from the load in the exact
-// featuredValues() shape the Hono edit page renders (Svelte escapes every
-// value on render, like the Hono JSX shell). The preview panel mirrors the
-// Hono panel exactly: a Saved content preview with the saved headline, body,
-// judged link and image in the public card presentation for every saved
-// status (through the shared stored-link judge and the shared
-// featuredImageSrc() policy with the homepage alt fallback), then a Homepage
-// eligibility verdict with the shared status the load resolves — never a
-// UI-local copy — the shared eligibility reason and the saved UTC window
-// bounds. No JavaScript: plain POSTs
-// and links, like the Hono panel. The edit form mounts the deferred
-// dirty-draft/double-submit guard island as progressive markup (like
-// join/+page.svelte): with csr=false the no-JS contract still holds, and a
-// repeat submit cannot apply twice. The delete form stays a plain POST —
-// destructive actions are never links — so crawlers and prefetchers cannot
-// trigger them.
 let { data }: PageProps = $props();
 const island =
   '<script src="/islands/admin-save-baseline.js" defer></' +

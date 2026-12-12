@@ -4,12 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
-// Offline documentation contract for environment-correct queue containment.
-// Execute the documented Bash, not a mirror. Its only external commands resolve
-// to inert stubs on an isolated PATH, with no inherited credentials or network calls.
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
 const queueSection = runbook
   .split("## Queue containment, drain and failed-job replay")[1]!

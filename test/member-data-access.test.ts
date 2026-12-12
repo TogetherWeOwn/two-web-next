@@ -1,7 +1,3 @@
-// W15 ports AccessRecorder arm/flush and RecordMemberDataAccess. The old
-// declare-subjects Hono middleware was retired (production audits only
-// through the keyed read boundary since PR #145); this file keeps the
-// DB-backed recorder contract.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";

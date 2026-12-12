@@ -31,8 +31,6 @@ function readRegular(root, path) {
 }
 
 export function filesystemInventory(root) {
-  // lstat every ancestor before traversal: a linked db/ or drizzle/ must not
-  // become a zero-file Git baseline while the filesystem follows external SQL.
   for (const path of ancestors) {
     const info = stat(root, path);
     if (info && (!info.isDirectory() || !(info.mode & 0o444) || !(info.mode & 0o111))) {
@@ -70,8 +68,6 @@ function validateInventory(files) {
 }
 
 export function formatLock(files) {
-  // Separate path and checksum fields: a slug containing "keys" is not a
-  // credential assignment and must not trip the full-history secret scan.
   const migrations = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, hash]) => ({ path, sha256: hash }));
@@ -169,8 +165,6 @@ export function checkMigrations(root, base, target = base) {
     if (!(path in targetFiles) || targetFiles[path] !== hash)
       throw new Error(`target changed inherited migration: ${path}`);
   }
-  // Bootstrap is allowed only before guard adoption; even then, every SQL file
-  // already in the base is immutable. Updating the lock never blesses edits.
   for (const [path, hash] of Object.entries(previous)) {
     if (!(path in current)) throw new Error(`historical migration deleted/renamed: ${path}`);
     if (current[path] !== hash) throw new Error(`historical SQL is immutable: ${path}`);

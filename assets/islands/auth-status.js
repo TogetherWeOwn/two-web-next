@@ -1,6 +1,3 @@
-// Authenticated documents only. No interval, credentials or identity in tab messages.
-// https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel
-// https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event
 (function () {
   if (window.TwoAuth) return;
   var channel = null;
@@ -129,8 +126,6 @@
     }
   });
 
-  // Signal only after the same-origin logout response completed. The other tab
-  // rechecks the server; a message is never itself an authentication decision.
   var form = document.querySelector('form[action="/logout"]');
   if (form) {
     var signingOut = false;

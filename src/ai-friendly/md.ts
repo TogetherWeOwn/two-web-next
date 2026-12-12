@@ -1,9 +1,3 @@
-// AI-friendly machine formats (A2): curated Markdown alternates + /llms.txt.
-//
-// Pure builders: no I/O, no session, no database. About/FAQ/rules bodies share
-// the copy the HTML screens render, so it cannot drift; the
-// routes in ./routes.ts only add headers and reads. Public fields only —
-// never attendee identities, RSVP records, waitlist state, or raw Discord ids.
 import { aboutPageData } from "../about-content";
 import {
   CROSSPLAY_GAMES,

@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { A11Y_FREEZE_DATES } from "./a11y-cases.mjs";
 
-// Exact status guidance per audited review state. The cancelled line is the
-// whole paragraph: cancelled events still appear in moderator listings, so a
-// trailing listing claim must fail the text match.
 const REVIEW_GUIDANCE = {
   "review-corrections": "This is a draft. Only moderators can see this page.",
   "review-published": "This event is already published. This is what members see now.",

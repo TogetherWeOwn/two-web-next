@@ -2,48 +2,6 @@ import { serializeSigned } from "hono/utils/cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-// No-member-data contract on public Kit payloads (acceptance).
-//
-// Every Kit GET reachable without a member session must serve load data
-// (what SvelteKit serializes at `__data.json`, or the response body for the
-// endpoint route) free of Discord IDs/usernames, snowflakes, emails and
-// session artifacts. Detector shape follows the join-only precedent: plant
-// hostile needles in member-data fields, serialize the real load output, and
-// assert the needles (plus route-specific key shapes) are absent — with
-// aggregate-presence pins proving each test is not vacuous.
-//
-// Enumeration (public Kit GETs per docs/kit-parity-gates.md): `/`, `/events`,
-// `/events/past`, `/about`, `/faq`, `/rules`, `/privacy`, `/join`,
-// `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`.
-// Out of scope per the card: `/e/:key` (Hono-owned member-read boundary) and
-// `/auth/recover` (transient document with no Kit data response).
-//
-// Leak model notes:
-// - `events.created_by` / `featured_contents.created_by` hold the authoring
-//   moderator's Discord snowflake (Actor.id = session userId). Retention is
-//   documented policy (privacy-content authorship marks); anonymous
-//   PUBLICATION in `__data.json` is the leak this contract forbids. The
-//   column is never rendered by any public renderer (verified by grep).
-// - No email column exists anywhere by policy ("we never ask for one"), so
-//   the email needle rides the username vectors (widget members, users rows,
-//   ranking rows) to prove those vectors echo nothing email-shaped.
-// - Discord *event* ids (discordEventId, transient discordId) and the widget
-//   guild id are public by design (subscribe links, widget URL); they use
-//   fixed non-needle values and are never asserted absent.
-// - Session artifacts are pinned by bearer SHAPE (`two_` + 43 chars), not by
-//   the `two_` prefix: the privacy copy legitimately names `__Host-two_*`
-//   cookies, so a prefix scan would false-positive on `/privacy` by design.
-//
-// Base-head verdicts (2026-10-22, commit 2b18ade80; CONFIRMED by the red run
-// `npx vitest run test/kit-no-member-data-contract.test.ts`: 15 passed,
-// 2 failed, each failure on a leaked needle, never on a fixture typo):
-// - FAIL `/join`: widgetSnapshot carries member usernames/statuses (fixed by
-//   the open join-projection change; this suite pins the contract, not the fix).
-// - FAIL `/events/past`: rows carry the authorship snowflake (`createdBy`).
-// - PASS `/`, `/events`, `/about`, `/faq`, `/rules`, `/privacy`,
-//   `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`:
-//   no leak on the base head; the pins guard the boundary.
-// - PASS all negative controls (detector positive + audited reads preserved).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -98,8 +56,6 @@ const MEMBER_NEEDLES = [
 const SESSION_BEARER_RE = /two_[A-Za-z0-9_-]{43}/;
 const PROBE_SESSION = `two_${"z".repeat(43)}`;
 
-/** Bigint-safe serialization: event rows carry bigint revisions SvelteKit
- * serves via devalue; JSON.stringify would throw on them. */
 function serializePayload(data: unknown): string {
   return JSON.stringify(data, (_key, value: unknown) =>
     typeof value === "bigint" ? `bigint:${value.toString()}` : value,
@@ -125,7 +81,6 @@ function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] =
   }
 }
 
-/** Public-by-design Discord event/guild ids: fixed values, never needles. */
 const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
 const GUILD_ID = "326474832151838730";
 
@@ -213,7 +168,6 @@ function hostileProfiles(): { userId: string; leaderboardOptOut: boolean | null 
   ];
 }
 
-/** Display-only Discord transient: public event data, distinctive title. */
 function hostileTransient(): {
   discordId: string;
   status: "scheduled";
@@ -404,10 +358,6 @@ function baseEnv(extra: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 beforeAll(async () => {
-  // One bundle exporting every public page load: the real serialization
-  // boundary with only the Worker env stubbed. The waitUntil/Kit
-  // implementations live here in plain TS, never in generated template
-  // strings (the generated stubs are member-access re-exports only).
   const pending: Promise<unknown>[] = [];
   (globalThis as Record<string, unknown>)[ENV_KEY] = {
     env: {},
@@ -2570,7 +2520,6 @@ describe("Kit Deals Markdown anonymous payload", () => {
     product_url: `https://store.steampowered.com/app/${id}/`,
     productHosts: ["store.steampowered.com"],
   });
-  // A one-app batch body: the client asks for every distinct Steam app in a single call.
   const steamQuote = (productId: string, checkedAt: string, finalMinor: number) =>
     Response.json({
       store: "steam",

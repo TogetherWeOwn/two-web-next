@@ -1,35 +1,3 @@
-// Test Author owned: build on these fail-first tests without editing them.
-//
-// Discovery reads byte cap: the events-calendar and past-events islands fetch
-// a same-origin HTML page and hand it to DOMParser. Today both buffer the
-// complete body with response.text() before parsing, so nothing bounds how
-// much HTML one read can allocate or parse. The builder adds ONE finite,
-// documented HTML byte cap shared by both islands:
-//
-//   - actual consumed bytes are enforced while the body streams in, and the
-//     read is cancelled (reader cancel or fetch abort) the moment the cap is
-//     crossed — Content-Length is advisory only, never proof of size;
-//   - a body-less compatibility path (no readable body stream, as the older
-//     island suites feed) measures UTF-8 bytes and rejects before parsing —
-//     that is a parse bound, not a download-allocation bound;
-//   - a rejected body never reaches DOMParser and never mutates zones,
-//     history or canonical/og metadata: existing failure recovery shows, busy
-//     state releases, last-good content stays, nothing retries on its own,
-//     and a superseded or late oversize settlement cannot disturb the
-//     current view;
-//   - multibyte UTF-8 counts as bytes, not characters, and characters split
-//     across chunk boundaries still decode exactly under the cap.
-//
-// The cap value is the builder's measured choice, so this suite discovers it
-// behaviorally (binary search on padded valid pages) instead of importing a
-// constant name: CAP below is the largest byte length each island accepts.
-// Any single shared cap that fits the largest real fixture pages measured in
-// CAP-09 and stays at or under CAP_CEILING satisfies the numeric contract.
-// Tests execute the shipped minified binders from public/islands/, so the
-// builder regenerates assets (npm run build:assets) after editing sources.
-//
-// Case map: CTRL-* already pass and must keep passing; CAP-* fail today
-// because response.text() imposes no bound at all.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -139,11 +107,6 @@ async function settle(turns = 8) {
   for (let i = 0; i < turns; i++) await tick();
 }
 
-// ---------------------------------------------------------------------------
-// Response fakes: a real ReadableStream body so getReader, async iteration,
-// body.cancel() and a draining text()/arrayBuffer() all observe the same
-// pull/cancel accounting, exactly like a browser fetch body.
-// ---------------------------------------------------------------------------
 type StreamStats = { pulledBytes: number; cancelled: boolean };
 
 function streamOf(chunks: Uint8Array[], hangAtEnd: boolean) {
@@ -818,14 +781,6 @@ describe("shared cap and real fixture fit", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Largest representative real Hono pages: maximal-length event fields (title
-// 100, game 100, description 1000, location 255 chars, per the admin form
-// caps) in 2-byte UTF-8, rendered by the real routes on a pg-proxy fake.
-// The Kit /events surface renders this same Hono screen (renderEventsHtml)
-// and both Kit pages load these same island files, so the Hono byte counts
-// are the representative fit floor for both deployments.
-// ---------------------------------------------------------------------------
 const ACCENT = "é";
 function maximalRow(n: number, start: Date, status = "published"): typeof events.$inferSelect {
   return {

@@ -31,8 +31,6 @@ function errors(data: Record<string, unknown>): Record<string, string> {
   throw new Error("Expected featured validation to fail");
 }
 
-// Server limits count Unicode code points, not UTF-16 units or graphemes.
-// Native HTML maxlength and browser editor parity are outside this contract.
 describe("featured Unicode boundaries", () => {
   for (const { input, output, error } of fields) {
     describe(input, () => {

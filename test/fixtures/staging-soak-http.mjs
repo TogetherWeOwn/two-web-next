@@ -154,7 +154,6 @@ export function installSoakCliReads({ finalReadUnavailable }) {
         }
         if (url === `${STAGING_ORIGIN}/up`) {
           const payload = { revision: { commit: sha, version_id: workerVersion } };
-          // Record consumption when the revision reader pulls, even without .json().
           const body = new ReadableStream(
             {
               pull(controller) {
@@ -218,7 +217,6 @@ export function installSoakCliReads({ finalReadUnavailable }) {
       run: preRollback,
     },
   );
-  // Check outside the transport so the provider error handler cannot hide a fixture failure.
   process.once("exit", () => {
     const serving = [`${STAGING_ORIGIN}/version`, `${STAGING_ORIGIN}/up`];
     assert.deepEqual(reads, [

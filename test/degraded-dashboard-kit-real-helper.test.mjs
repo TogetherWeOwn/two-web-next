@@ -1,11 +1,3 @@
-// Builder-owned companion to
-// test/degraded-dashboard-kit-logging-acceptance.test.mjs (which the Test
-// Author owns and this card must not edit): the real widget helpers resolve
-// undefined — not rejection — on funnel cancellations and ordinary failures,
-// so the Kit load must log the omitted section for fulfilled-undefined
-// settlements too, and each request-id candidate must be validated before
-// fallback selection. Drives the real load (esbuild bundle, like the
-// acceptance file) with a fake Db.
 import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";

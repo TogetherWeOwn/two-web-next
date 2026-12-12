@@ -33,20 +33,6 @@ test("capture Worker recovery states for review", async ({ page, context }) => {
   }
 });
 
-// Public calendar-month journey: the CI seed (e2e/seed.mjs) publishes one
-// fixture in each of two far-future months, and a real browser drives
-// /events?view=calendar&month=<non-default month> as a guest, with no
-// session. Proves the chosen month's events render and the other month's do
-// not, with the month state asserted before the review screenshots.
-//
-// Zero QA logins by design: POST /auth/qa/:identity shares the `qa-login`
-// throttle (10/min per runner IP, src/throttle.ts) across the whole
-// sequential smoke, and e2e/qa-login-budget.test.mjs fails the suite when
-// per-test qaLogin call sites exceed it. Seeded rows live in the disposable
-// CI database, so there is nothing to cancel in `finally` (the past.spec.ts
-// seeded-row pattern); the local teardown sweep stays waitlist-only.
-// Isolation comes from ./fixtures (local-origin route blocking + Worker
-// outbound guard): only https://localhost:8787 is ever touched.
 test("calendar month view shows the chosen month and hides the other month", async ({ page }) => {
   await page.goto("/events?view=calendar&month=2099-05");
   await expect(page.getByTestId("calendar-month")).toHaveText("May 2099");

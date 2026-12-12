@@ -1,14 +1,4 @@
 // route-inventory: POST /api/agent-events
-// TOG-12102: agent-grant-owned capacity shrink floor (ledger W15 A2, EventCapacityFloorTest line 82).
-//
-// The occupied-seat floor was proved for JSON/admin moderator edits
-// (test/event-mutation-invariants.test.ts); this suite proves the grant-owned
-// path refuses the same shrink. Grant proof events live on the shared `events`
-// rows, so real Going rsvps attach to `events.id` and the grant `update` floor
-// (`goingCount` behind the row lock) applies.
-//
-// Contract note: the grant path returns the shared CAPACITY_BELOW_GOING text
-// exactly; unlike the admin store it does not append the occupied-seat count.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
@@ -295,8 +285,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         version: 1,
         fields: { ...FIELDS, capacity: 5 },
       });
-      // Observe the edit waiting on the held event row lock instead of guessing
-      // with a sleep; the holder pid pins the observation to this transaction.
       const deadline = performance.now() + 2000;
       try {
         for (;;) {
@@ -311,9 +299,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
       } finally {
-        // Always drain the holder and the pending update, including when the
-        // wait observation times out, so the row lock never leaks into the
-        // next test's fixture reset.
         release();
         await holder;
         await pending;

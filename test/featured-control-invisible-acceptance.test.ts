@@ -1,49 +1,7 @@
-// Acceptance oracle: featured title/body/image_alt reject control, bidi and
-// invisible characters exactly like the event form.
-//
-// The event form refuses these on raw submitted text via the shared
-// containsControlCharacters oracle (src/admin/validation-shared.ts), allowing
-// tab/LF/CR and genuine emoji ZWJ sequences, with the copy "Remove control or
-// invisible characters." The featured form today rejects only NUL per field
-// (src/admin/validation-featured-form.ts, "Only NUL is rejected in this
-// slice"), so a bidi-override or zero-width payload in a featured headline
-// reaches the homepage slot while the identical payload is 422 on events.
-//
-// Contract notes for the implementer (Builder):
-// - Title, body and image_alt must reject with the EXACT event-form copy
-//   "Remove control or invisible characters.", checked on the RAW submitted
-//   text (trim hides a leading BOM). The copy is pinned literally, on both
-//   the validator and the 422 HTML, so moderator-facing wording stays single.
-// - NUL is the one wording exception: it is already rejected with
-//   field-specific copy ("Headline/Body/Alt text cannot contain NUL
-//   characters."). These tests pin NUL as rejected-with-a-non-empty-message
-//   on the offending field only, so the Builder may keep the NUL-specific
-//   copy or unify it onto the event copy without breaking this suite.
-// - A single offending field must be the ONLY error: no collateral broadening.
 // - Lone surrogates are ADMITTED, matching the oracle (containsControlCharacters
 //   returns false for them): this suite pins parity, not a new surrogate rule.
 //   They are validator-only pins: URL-encoding replaces a lone surrogate with
 //   U+FFFD before the server sees it, so no route test can deliver one.
-// - Genuine emoji ZWJ sequences, tab/LF/CR and all server-valid Unicode still
-//   pass verbatim; length caps (255/255/1000), trimming, empty-null behavior,
-//   URL/host admission and NUL rejection are unchanged.
-// - Both Hono and Kit new/edit paths enforce identically through the single
-//   shared validator. Kit forms POST to the Hono controllers (the Kit
-//   +page.server.ts files carry loads only), so the Kit proofs derive the
-//   POST destinations from the .svelte sources and post there: if Kit ever
-//   stops posting to Hono, the suite follows it instead of silently passing.
-// - Machine ingress has no featured path; its behavior is unchanged by
-//   construction (no featured branch exists in src/agent-events).
-//
-// Intentional existing-suite contract change: the Builder must update the one
-// control in test/admin-featured-nul-rejection.test.ts that pins BEL as
-// accepted in the featured body ("only NUL is rejected"). Every other NUL,
-// length and parity assertion stays green.
-//
-// Hermetic: pure validator pins (no DB), Kit-markup pins (no DB), and the real
-// adminApp create/edit handlers over an owned disposable-test-database schema
-// (skipped without DATABASE_URL). Synthetic rows only; never production or
-// staging data.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
@@ -324,12 +282,6 @@ describe("featured form keeps accepting valid text (validator controls)", () => 
     );
   });
 });
-
-// --- Kit path derivation (no DB) -------------------------------------------
-// The Kit proofs post to the destinations the Kit pages themselves name, so a
-// future Kit-only submission path cannot bypass the shared validator
-// silently. Today both Kit forms POST to the Hono controllers, which is the
-// identical-enforcement claim under test.
 
 function kitSource(rel: string): string {
   return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");

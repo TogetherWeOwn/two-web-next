@@ -1,27 +1,6 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 // route-inventory: POST /logout
-//
-// ACCEPTANCE-OWNED (V6 auth store-failure logging): the Builder builds on this
-// branch and never edits this file. Fail-first contract for the three silent
-// session-store failures in src/auth/routes.ts:
-//
-//   - GET /auth/discord with an unacquirable store warns LOGIN_NULL_STORE once
-//     (exception class + request_id); the redirect stays signin_failed.
-//   - GET /auth/discord with a throwing journeys sweep/issue warns
-//     LOGIN_JOURNEY_FAILED once (exception class + request_id); signin_failed.
-//   - POST /logout with a throwing revoke/revokeLineage errors
-//     LOGOUT_REVOKE_FAILED once (exception class + request_id); the
-//     authoritative 503 ("Sign-out temporarily unavailable", zero Set-Cookie)
-//     is unchanged.
-//
-// Boundaries: issue() returning false (not a throw) stays silent; stray
-// callback hits and consent denials stay silent; the callback-consume and
-// exchange-failure lines are untouched. Every new field is class-only plus
-// request_id — never a message, token, cookie, Discord ID or secret.
-//
-// Hermetic only: memory session store, serializeSigned-minted cookies, stubbed
-// fetch. No DATABASE_URL, no live Discord.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

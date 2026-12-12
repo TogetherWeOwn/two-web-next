@@ -1,11 +1,3 @@
-// Kit admin list legs alert before they rethrow. The two list loads own
-// their store read directly in the server binding (the inventory suite
-// documents why: cloudflare:workers imports keep them out of the root
-// suite), so these are source pins on the alert-before-rethrow call shape,
-// not behavioral probes. The identical call shape's fire/silent behavior is
-// covered behaviorally by
-// test/kit-admin-read-code-bug-alerts-acceptance.test.ts (the five resolver
-// legs) and test/alerts.test.ts (mute dedupe, class-only, leak-free).
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

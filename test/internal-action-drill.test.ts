@@ -82,7 +82,6 @@ describe("drill web-origin guard (APP_URL)", () => {
     ]) {
       expect(() => resolveDrillWebOrigin(unsafe)).toThrow(BotTerminalError);
     }
-    // A bare subdomain of the apex is staging, not production — admitted.
     expect(resolveDrillWebOrigin("https://anything.togetherweown.com")).toBe(
       "https://anything.togetherweown.com",
     );
@@ -145,8 +144,6 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
       "role.assign handled",
       "announcement.post handled",
     ]);
-    // The announcement went out exactly once, keyed by a fresh UUID carrier;
-    // the body names this drill and the fixed clock.
     expect(bot.seenKeys).toHaveLength(1);
     expect(bot.seenKeys[0]).toMatch(UUID_RE);
     expect(bot.bodies).toHaveLength(1);
@@ -158,7 +155,7 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
     const spy = bot.upsertEvent;
     const r = await runInternalActionDrill(bot as unknown as BotClient, ARGS, FIXED_NOW);
     expect(r.ok).toBe(true);
-    expect(bot.upsertEvent).toBe(spy); // untouched: the drill cannot reach it
+    expect(bot.upsertEvent).toBe(spy);
   });
 
   it("fails loudly on a terminal bot refusal and keeps the other checks", async () => {
@@ -196,9 +193,6 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
   });
 
   it("a terminal throw inside the call becomes a class-only failed check", async () => {
-    // handleCallInternalAction converts BotTerminalError to terminalFailureReason()
-    // (class-only, TOG-11627): the class is kept, provider text never leaks. The
-    // CLI's assertConfigured owns the exit-2 path before the drill starts.
     const bot = {
       assignRole: async (): Promise<RoleAssignResult> => {
         throw new BotTerminalError("The bot refused role.assign with `malformed` [fixture-secret]");

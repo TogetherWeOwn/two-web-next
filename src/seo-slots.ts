@@ -22,9 +22,6 @@ export function isPublicRouteSlot(path: string): path is PublicRoutePath {
   return Object.prototype.hasOwnProperty.call(PUBLIC_ROUTE_SLOTS, path);
 }
 
-// A tool calls one public server route and never widens it. Read-only and
-// public-only today: a sessionful route or a mutation needs a card that widens
-// this type and declares its own auth, same-origin and confirmation contract.
 export type ToolSlot = {
   name: string;
   route: PublicRoutePath;

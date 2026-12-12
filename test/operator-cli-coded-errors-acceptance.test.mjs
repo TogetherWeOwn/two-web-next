@@ -1,5 +1,3 @@
-// Acceptance contract: exercise the real parsers, main functions and member
-// operations. Only the postgres.js boundary is replaced; no sockets or DBs.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main as erase, parseEraseArgs } from "../bin/erase-member.mjs";
 import { main as revoke, parseRevokeArgs } from "../bin/revoke-sessions.mjs";

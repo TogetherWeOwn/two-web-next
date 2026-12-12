@@ -123,9 +123,6 @@ export const RsvpAction: FC<{ row: EventRow; duplicates?: ReadonlySet<string> }>
       </form>
     );
   }
-  // Pause passes a native server-rendered review: opening or closing the
-  // disclosure makes no request, and only the final submit uses the existing
-  // POST endpoint. Reopen stays one-click.
   const copy = rsvpPauseReviewCopy;
   return (
     <details class="rsvp-review" data-testid="rsvp-pause-review">

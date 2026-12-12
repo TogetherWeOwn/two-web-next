@@ -1,24 +1,3 @@
-// Acceptance contract: featured-read fallback warns (X3 leg C).
-//
-// Acceptance-owned: the Builder builds on this branch and never edits this file.
-// Failing-first: the three fallback tests run RED on main (cachedFeatured
-// swallows read failures silently and takes no request id) and go green when
-// the build lands. The success + empty controls already pass and must keep
-// passing.
-//
-// Contract for the Builder (exact console.warn line, fired once per fallback):
-//   "Home featured unavailable; serving the fallback."
-//   { request_id: safeRequestId(requestId), exception: "ReadFailure" }
-// This mirrors warnHomeFallback in src/events/reads.ts: the bounded exception
-// class plus the validated request id, never driver text, SQL or identities.
-// The Builder threads the caller's request id through cachedFeatured as a
-// trailing optional param (mirroring cachedHomeUpcoming's requestId position,
-// after the execution context) and passes c.get("requestId") at the homepage
-// caller in src/index.tsx. Empty-list fallback behavior is unchanged: a
-// failed read still answers [] (and a genuinely empty table stays silent).
-//
-// Hermetic: drizzle pg-proxy fixtures + throwing openDb doubles; no database,
-// no network, no live Discord.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

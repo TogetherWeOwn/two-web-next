@@ -95,12 +95,17 @@ export function probeReceipts(text, probeId, after = 0) {
   return receipts;
 }
 
+/**
+ * @typedef {(path: string, encoding: "utf8") => Promise<string>} ReadReceipts
+ * @param {{ baseUrl?: string, token: string, receiptFile: string, timeoutMs?: number,
+ *   probeId?: string, fetch?: typeof fetch, read?: ReadReceipts,
+ *   now?: () => number, pause?: (ms: number) => Promise<void> }} options
+ */
 export async function runProbe({
   baseUrl = STAGING_URL,
   token,
   receiptFile,
   timeoutMs = 90_000,
-  // https://nodejs.org/api/crypto.html#cryptorandomuuidoptions
   probeId = randomUUID(),
   fetch: send = fetch,
   read = readFile,
@@ -122,10 +127,6 @@ export async function runProbe({
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
-  // Response disposal is inert to the verdict: attempt cleanup once without
-  // letting a sync throw, a rejection (including a late one), or a
-  // never-settling cancel alter the expected status or receipt outcome.
-  // Disposal diagnostics are never surfaced; they may carry request material.
   try {
     const disposal = response.body?.cancel();
     if (disposal && typeof disposal.then === "function") {
@@ -190,6 +191,10 @@ export function parseAlertArgs(args) {
   return { help: false, receiptFile, dryRun };
 }
 
+/**
+ * @param {{ args?: string[], env?: NodeJS.ProcessEnv, readImpl?: ReadReceipts,
+ *   probe?: (options: { token: string, receiptFile: string }) => Promise<unknown> }} [options]
+ */
 export async function main({
   args = process.argv.slice(2),
   env = process.env,

@@ -110,7 +110,6 @@ const HOSTILE_STRINGS = [
   "undefined",
   "NaN",
   "Infinity",
-  // Unicode and control smuggling.
   "malformed\u200b",
   "ｍalformed",
   "internal\u0000",

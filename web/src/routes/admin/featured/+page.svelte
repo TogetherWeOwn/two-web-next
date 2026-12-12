@@ -7,15 +7,6 @@ import {
 } from "../../../../../src/admin/featured-list-query";
 import type { PageProps } from "./$types";
 
-// Markup contract of FeaturedPage (src/admin/pages/featured-list.tsx): the
-// new/edit destinations, the GET search form, the sortable position and
-// last-changed headers, the row testids, the UTC window bounds, the
-// scroll-hint region and the prev/next pagination are shared, so the
-// existing admin E2E selectors still apply when this route owns traffic.
-// Rows arrive from the load with datetimes pre-rendered as ISO strings and
-// the publish/window status resolved through the shared featuredStatus(),
-// exactly as the Hono page emits them. No JavaScript: the search form is a
-// plain GET and every sort/page change is a link.
 let { data }: PageProps = $props();
 </script>
 

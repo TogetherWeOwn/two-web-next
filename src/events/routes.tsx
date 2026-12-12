@@ -1,11 +1,3 @@
-// W8 public events routes + moderator JSON writes. Ports two-web routes/web.php event
-// routes and EventPolicy: drafts 403 for non-moderators, cancelled 410 + noindex,
-// /events.json needs a session, writes are moderator-only and enqueue the Discord
-// write-back through the same seam as the admin panel (src/admin/writeback.ts).
-//
-// Barrel: one module per route group (calendar/collection, JSON, feeds/sitemap,
-// detail, moderator writes, RSVP); shared middleware lives in routes-shared.
-// Registration order below matches the original file exactly.
 import { registerCalendarRoutes } from "./routes-calendar";
 import { registerDetailRoutes } from "./routes-detail";
 import { registerFeedRoutes } from "./routes-feeds";

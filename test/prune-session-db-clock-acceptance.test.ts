@@ -1,28 +1,3 @@
-// Acceptance oracle: the scheduled web_sessions expiry sweep answers the
-// database clock, mirroring the audit-table guard in pgPruneStores. A row is
-// eligible only when it is expired by BOTH clocks: `expires_at <= caller now`
-// (the existing read-visibility predicate, expiry-exact rows go) AND expired
-// by the database's own clock at statement time. A caller clock running
-// ahead of the database therefore skips the rows in between — still live by
-// the database clock — instead of over-deleting them, and never raises.
-//
-// Mutations this file must kill:
-// - dropping the database-clock predicate (caller-ahead sweeps delete the
-//   skew-window rows: counts and survivors below change);
-// - replacing the caller predicate with the database clock alone (a
-//   caller-behind sweep would delete rows the caller still counts live);
-// - weakening the caller predicate to `<` (the expiry-exact row survives);
-// - applying the batch LIMIT before the database-clock predicate (skew rows
-//   sort first in the bound test, so the first statement comes back short);
-// - adding the database-clock guard or a batch bound to the general
-//   (non-scheduled) session store, whose full-drain caller-clock contract
-//   the control tests pin unchanged.
-//
-// Memory controls always run; live round-trips use a guarded disposable
-// schema on agent-testdb or the explicitly allowed GitHub CI Postgres
-// service. All live seeds are placed relative to a database-clock reading
-// taken inside the fixture, never the worker clock, so host skew between
-// this process and the database cannot move a row across a boundary.
 import { describe, expect, it, vi } from "vitest";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";

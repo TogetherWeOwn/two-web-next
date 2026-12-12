@@ -1,15 +1,3 @@
-// Builder-owned bound proof for the scheduled reconcile prepare transaction.
-// handleScheduled runs closeFinished + materializeSeries + staleEventKeys in
-// one writeTransaction on the dispatch pool (max: 1). Without a server-side
-// bound, a row lock held by another transaction wedges that connection for
-// the whole pass; with the bound the pass fails fast (55P03) and pages once
-// via scheduled.failing. NOT an acceptance file: the Test Author owns
-// *-acceptance.test.ts; this file is the builder's RED->GREEN gate and stays
-// out of that namespace on purpose.
-//
-// Hermetic pins cover the constant and the statement shape; live round-trips
-// use a guarded disposable schema on agent-testdb or the CI service only,
-// because row locks and session settings need real Postgres.
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";

@@ -1,9 +1,3 @@
-// EventsCalendar: member-driven fragment re-renders (view toggle, month steps,
-// month jump, settled search, past drawer, retry, grid day jumps). One fetch
-// in flight — a newer action aborts the older. Skeleton + content swap on
-// member-started actions only; typing in the search box is deliberately
-// untargeted so the input never loses focus. Every control is a real anchor
-// or a GET form, so the whole surface works without this file.
 (function () {
   "use strict";
   var root = document.querySelector('[data-island="events-calendar"]');
@@ -57,21 +51,8 @@
   var DEBOUNCE_MS = 300;
   var searchMaxLength = Number(root.dataset.searchMaxLength);
   var searchTooLong = root.dataset.searchTooLong;
-  // Owned overall read deadline: fetch headers plus response-body completion,
-  // at most 10 seconds (mirrors EVENTS_CALENDAR_READ_DEADLINE_MS in
-  // src/islands/contracts-calendar.ts). On expiry the owned request is
-  // abandoned: the last good zones stay intact, loading/aria-busy releases,
-  // and failure feedback shows without committing the timed-out URL,
-  // canonical state or response fragment. A superseded request's timer stays
-  // silent and cannot clear the newer owner's loading state.
   var READ_DEADLINE_MS = 10000;
 
-  // Finite HTML byte cap for one discovery read (mirrors
-  // DISCOVERY_HTML_MAX_BYTES in src/islands/contracts-shared.ts). It counts
-  // bytes consumed from the body stream, never Content-Length (advisory), and
-  // cancels the stream on overflow, before DOMParser sees anything. A
-  // body-less response falls back to text(): that only bounds the parse, not
-  // the download, which the runtime has already buffered.
   var HTML_MAX_BYTES = 1048576;
 
   async function readHtml(response, signal) {
@@ -177,9 +158,6 @@
     return base;
   }
 
-  // Strict delay-seconds only: a missing, dated, signed, zero, exponential
-  // or suffixed value leaves the retry immediate instead of parking it, and
-  // an absurd value caps instead of storming (nothing refetches alone).
   function parseRetryAfterMs(value) {
     if (typeof value !== "string") return null;
     if (!/^\d+(\.\d+)?$/.test(value.trim())) return null;
@@ -238,9 +216,6 @@
     debounceTimer = null;
   }
 
-  // Same-origin /events only: view, month, q, past params are the island's
-  // vocabulary. Anything else (archive link, sign-in, card links) is a real
-  // navigation and passes through.
   function calendarHref(href) {
     var url;
     try {
@@ -305,8 +280,6 @@
           }
         : null;
     if (trackFocus) document.addEventListener("focusin", trackFocus, { signal: controller.signal });
-    // Treat body focus as ours only when loading could have hidden the origin.
-    // Moving focus or typing again (even back to the old value) revokes ownership.
     function ownsFocus() {
       var current = document.activeElement;
       return (
@@ -324,8 +297,6 @@
     setLoading(!!opts.skeleton);
     var response;
     var deadlineTimer = null;
-    // 429 backoff belongs to this read only: a missing or hostile
-    // Retry-After leaves the explicit retry immediate.
     var retryAfterMs = null;
     function failRead(cooldownMs) {
       var id = response?.headers?.get?.("x-request-id");
@@ -348,11 +319,6 @@
           controller.abort();
         } catch (e) {}
         if (trackFocus) document.removeEventListener("focusin", trackFocus);
-        // Zones are untouched: the last good content is still in place, only
-        // hidden by loading. No history, canonical or fragment commit. Keep
-        // the Back/forward reconcile the catch path performs: popstate commits
-        // the address before the read, so a timed-out Back (or a push that
-        // superseded one) reloads for SSR to restore the matching page.
         failRead(null);
       }, READ_DEADLINE_MS);
     }
@@ -384,9 +350,6 @@
       ) {
         invalidPage();
       }
-      // Admit authentication destinations with the zones, never from a draft.
-      // Require rooted, endpoint-specific links whose sole next is this request;
-      // keep the complete href so attribution parameters survive unchanged.
       if (!calendarHref(canonical.href)) invalidPage();
       function authHref(source, endpoint) {
         var href = source.getAttribute("href");
@@ -628,10 +591,6 @@
     runSearch();
   });
 
-  // Explicit recovery: retry re-issues the last failed GET intent unchanged
-  // (a 429 cooldown holds it briefly); the safe return drops the intent and
-  // restores the committed box without fetching. Plain buttons, so without
-  // this file they stay hidden and inert.
   if (hasRecovery) {
     function parkFocus(control) {
       if (document.activeElement !== control) return;
@@ -658,11 +617,6 @@
     });
   }
 
-  // The month-jump form is a native GET form (view + game + past ride as hidden
-  // fields), so a jump works without this file. With it, submit reuses the
-  // fragment flow: the chosen month commits exactly like a month step, focus
-  // landing in the new form — or back on the origin submitter on failure.
-  // Typing in the month box schedules nothing: only submit navigates.
   var JUMP_FORM_SELECTOR = '[data-testid="calendar-month-jump"]';
   var JUMP_SUBMIT_SELECTOR = '[data-testid="calendar-month-jump-submit"]';
   var wiredJumpForm = null;

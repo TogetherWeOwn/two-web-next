@@ -1,14 +1,3 @@
-// Kit moderator guard decision. The one guard contract every
-// Kit admin route shares through web/src/routes/admin/+layout.server.ts:
-// guest OAuth bounce with a safe return, signed non-moderator 403, session
-// outage 503 — the same four outcomes as src/admin/guard.ts, minus Hono.
-//
-// Framework-free and read-only by construction: it decides from the session
-// the Kit hook already bridged into locals, so it performs zero store reads,
-// never rotates, never sets cookies, and never writes an audit row. The
-// member-read boundary around resolve() owns classification and the audit;
-// the layout load only throws SvelteKit's redirect()/error(), which resolve()
-// converts to responses before the boundary releases them.
 import { safeNext } from "../join/service";
 import type { KitLocals } from "../kit-session";
 
@@ -20,7 +9,6 @@ export type KitAdminGuardDecision =
   | { kind: "forbidden" }
   | { kind: "unavailable" };
 
-/** Only the bridged session fields the decision reads. */
 export type KitAdminGuardLocals = {
   status: KitLocals["status"] | undefined;
   session: KitLocals["session"] | null | undefined;

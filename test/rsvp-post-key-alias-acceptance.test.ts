@@ -1,27 +1,4 @@
 // route-inventory: POST /e/:key/rsvp
-// Acceptance: event-key aliases on the no-JS POST HTML adapter.
-//
-// PUT/DELETE /events/:key/rsvp already 308 a valid key in another letter
-// case to the canonical RSVP URL (see src/events/routes-rsvp.tsx), and the
-// read routes canonicalize before lookup. The POST /e/:key/rsvp adapter
-// deliberately kept its exact session, decoy and refusal paths instead of
-// the redirect — so it must normalize the key itself: a lowercase or
-// mixed-case ULID alias must reach the same stored event row as the
-// canonical (uppercase) key, and every return path the adapter emits
-// (success redirect, login `next`, refusal return link) must land on the
-// canonical event page, never back on the alias.
-//
-// Hermetic by design: the real app with a memory session store over a
-// case-sensitive store double. The double runs the real writeRsvp /
-// withdrawRsvp transactions but resolves the event row with strict `===`
-// on the bound key (emulating Postgres `text = text`), so an alias only
-// reaches the row if the key is normalized before the lookup. It records
-// every bound event key, the RSVP rows it holds and the throttle hits it
-// charged, so "reached the same row" is observed in store state, not
-// inferred from the redirect alone — the withdraw already-withdrawn
-// convergence answers 303 either way, and only the row (and the charged
-// hit, which an unknown event never spends) tells the two apart.
-// No live DB, Discord, deploys or credential use.
 import { serializeSigned } from "hono/utils/cookie";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
@@ -52,7 +29,6 @@ const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
-// Member-read boundaries require Discord-snowflake viewer ids.
 const MEMBER = "420000000000000042";
 const DB_NOW = new Date("2029-06-01T12:00:00Z");
 
@@ -108,7 +84,6 @@ function fakeEvent(over: Partial<FakeEvent>): FakeEvent {
   };
 }
 
-// Bound query values in order: walk drizzle SQL nesting to the Param leaves.
 function boundValues(node: unknown, out: unknown[] = []): unknown[] {
   if (typeof node !== "object" || node === null) return out;
   if (Array.isArray(node)) {
@@ -196,8 +171,6 @@ function makeCaseSensitiveStore(presetThrottleHits: number) {
     const execute = (): unknown[] => {
       if (table === "events") {
         if (keys.includes("now")) return [{ now: DB_NOW }];
-        // The write path's one event lookup: strictly case-sensitive, like
-        // Postgres `text = text` against the stored uppercase key.
         const wanted = boundValues(predicate).find((v): v is string => typeof v === "string");
         if (wanted !== undefined) boundEventKeys.push(wanted);
         const row = wanted === undefined ? undefined : eventsByKey.get(wanted);

@@ -12,16 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
-
-// Staging handoff invariants. The jobs Worker takes over the exact
-// staging queues and cron schedules: no renames, no payload changes, no
-// Effect, exactly one consumer per queue and one cron owner. Queue names are
-// unchanged so Cloudflare retains the backlog across the redeploys; the
-// Postgres ledger plus the single-flight advisory lock reconcile it, and the
-// tracked producer/unique-lock pair keeps bot side effects idempotent.
 
 const read = (path: string) => readFileSync(path, "utf8");
 const jobs = readWranglerConfig(read("wrangler.jobs.jsonc"));
@@ -85,9 +77,6 @@ describe("staging jobs handoff invariants", () => {
     expect(runbook).toContain("d.result?.schedules ?? []");
     expect(runbook).not.toContain("(d.result ?? []).map");
 
-    // Extract the exact node -e payload from the fenced rollback block and
-    // run it against a stubbed fetch shaped like the Cloudflare API, so the
-    // comparison cannot be neutered (if (false)) without this test failing.
     const block = runbook.split("Read back the live schedules")[1]!;
     const marker = "node -e '";
     const start = block.indexOf(marker);
@@ -270,9 +259,6 @@ describe("rollback fail-closed structure", () => {
     expect(rollbackSection).toContain("Re-confirm the");
     expect(rollbackSection).toContain("re-run the `gh run list`");
     expect(rollbackSection).toContain("Never purge");
-    // Pauses are state-aware: live delivery is read via the Queues API
-    // (wrangler info prints none), unmarked paused queues are refused, and
-    // stale markers on active queues are cleared before pausing fresh.
     expect(rollbackSection).toContain("delivery_paused");
     expect(rollbackSection).toContain("refusing to adopt");
     expect(rollbackSection).toContain("stale pause marker");

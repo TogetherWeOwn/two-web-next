@@ -1,9 +1,3 @@
-// Kit home SSR render contract: the real +page.svelte, compiled with the web
-// workspace's svelte/compiler and bundled by esbuild (the same harness as
-// ci/kit-preview-e2e.mjs), rendered with fake load data. String presence in
-// source cannot catch a wrong branch — these renders fail the three mutants
-// the source-grep suite missed: a hardcoded sessionUnavailable, a skipped
-// flash precedence, and `{:else if session}` in the hero.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import {
@@ -234,8 +228,6 @@ describe("Kit home SSR render: session-aware header and hero", () => {
   });
 
   it("renders the Discord join entry point for a signed-in non-member", () => {
-    // Kills the `{:else if session}` hero mutant, which hands non-members
-    // the member's Open Discord button.
     const html = renderPage(baseData({ session: nonMemberSession }));
     expect(html).toContain('data-testid="join"');
     expect(html).not.toContain(`href="${INVITE_URL}">Open Discord</a>`);
@@ -659,9 +651,6 @@ describe("Kit home SSR render: member standing", () => {
 
 describe("Kit home SSR render: teaser fullness verdict (owned pins)", () => {
   it("marks a teaser row full from occupancy even when the named count has room", () => {
-    // One nameless going row holds the last seat: the verdict reads
-    // occupancy, never the attributable count alone, so the Kit teaser
-    // matches the Hono teaser, the card and the detail lineup.
     const html = renderPage(
       baseData({
         upcomingEvents: [fullnessEvent({ goingCount: 1, goingOccupancy: 2, capacity: 2 })],

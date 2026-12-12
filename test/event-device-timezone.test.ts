@@ -1,6 +1,3 @@
-// Independent acceptance contract. No database, account, or external requests.
-// Browser command: A11Y_BROWSER_TESTS=true npx vitest run test/event-device-timezone.test.ts
-// Register this suite with the a11y job's executed-case verifier in the combined PR.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -19,7 +16,6 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { collectImportedCss } from "./helpers/kit-imported-css";
 
-// Browser callbacks run in Chromium; keep their DOM surface local to this module.
 interface BrowserElement {
   outerHTML: string;
   textContent: string | null;
@@ -328,8 +324,6 @@ for (const view of VIEWS) {
   });
 }
 
-// Same explicit Chromium opt-in used by the existing profile browser suites.
-// The Builder must wire the executed-case verifier; a skipped browser run is not proof.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "event device timezone browser acceptance",
   () => {

@@ -59,19 +59,6 @@ import {
 } from "./member-board-viewer-row.mjs";
 import { postParityQaLogin } from "./parity-qa-login.mjs";
 
-// Kit journey parity (docs/kit-parity-gates.md): the journeys run
-// against BOTH the Hono worker and the built Kit Worker in one run, and
-// every body comparison is origin-normalized first. Guest routes need no
-// session; the member-board journey spends exactly one QA login (counted
-// below and asserted in afterAll) whose bearer token is replayed to both
-// targets (re-signed for the Kit fixture's own secret) — the token and
-// cookie values never appear in assertions or artifacts, and every body
-// is scrubbed. The journey also makes its viewer the board's one ranked
-// member with a single going RSVP on the seeded event, deleted in
-// afterAll: no earlier journey leaves a going RSVP behind, so without it
-// both boards render their empty state and ranked content is unprovable.
-// The live rollout ledger still records Hono-owned login journeys separately.
-// The built loopback fixture also enables the dormant event-write endpoints.
 const targets = parityTargets();
 const contexts = new Map<string, APIRequestContext>();
 
@@ -89,9 +76,6 @@ test.beforeAll(async ({ playwright }) => {
   const hono = targets.find((target) => target.name === "hono")!;
   await memberCookie(hono);
   await memberGoingRsvp();
-  // The QA login above populates the Hono jar. Recreate that context so
-  // subsequent guest requests stay anonymous; member requests replay the
-  // memoized cookie explicitly without another login.
   await contexts.get(hono.name)!.dispose();
   contexts.set(
     hono.name,
@@ -128,17 +112,6 @@ function api(target: ParityTarget): APIRequestContext {
   return context;
 }
 
-// One QA login for the whole member-board journey, issued by the Hono worker:
-// the session row lives in the shared seeded Postgres, so the same bearer
-// token authenticates on both targets. The cookie signature does not replay
-// across targets — the isolated Kit fixture verifies with its own synthetic
-// secret (ci/kit-worker-dev.mjs, pinned by ci/kit-parity-ci-wiring.test.mjs),
-// so the Kit copy is re-signed with that fixture value below. In production
-// both renderers share one deployed secret and no re-signing exists.
-// POST /auth/qa/:identity shares the qa-login throttle, so exactly one login
-// is spent here however many board fetches follow. The spend is counted at
-// the one call site and asserted in afterAll, so losing the `??=` fails the
-// run instead of quietly burning a login per fetch.
 let qaLoginCount = 0;
 let memberCookiePromise: Promise<string> | null = null;
 function honoMemberCookie(): Promise<string> {
@@ -178,11 +151,6 @@ function signCookieForTarget(source: string, target: ParityTarget): string {
 
 async function memberCookie(target: ParityTarget): Promise<string> {
   const pair = await honoMemberCookie();
-  // Freshest wins: rotating page reads (GET /events, GET /e/:key) retire the
-  // presented bearer to bounded grace and deliver the replacement via Set-Cookie into
-  // Hono's jar. Kit has a separate cookie signature, but shares that same
-  // session row, so it must re-sign the jar's current pair when a rotation
-  // has already run.
   const hono = targets.find((candidate) => candidate.name === "hono")!;
   const state = await api(hono).storageState();
   const current = state.cookies.find((cookie) => cookie.name === "__Host-two_session");
@@ -195,20 +163,6 @@ const QA_MODERATOR_USERNAME = "QA Moderator";
 
 let renewalMintCount = 0;
 async function isolatedRenewalCookie(target: ParityTarget): Promise<string> {
-  // DB-minted renewal session (QA-LOGIN BUDGET FIX): the renewal test needs
-  // an isolated session — never the shared member bearer, which a Kit
-  // rotation would stale — but the login itself is not under test, so the
-  // row is minted directly in the shared CI Postgres instead of POSTing
-  // /auth/qa and spending the throttled qa-login budget. The row mirrors
-  // what the Hono worker's issueSession writes (src/index.tsx): a fresh
-  // `two_`-prefixed bearer (src/sessions.ts newSessionToken shape), a full
-  // 120-minute sliding expiry, and the fresh-login same-user sweep
-  // (src/sessions.ts revokeUserSessions), so a dirty-run teardown session is
-  // revoked exactly as a fresh issuance would. No roster write: the login's
-  // roster upsert feeds profile reads, while the detail page touches users
-  // rows only for RSVP holders — and the minted identity holds no RSVP.
-  // The cookie is signed with the Kit fixture secret
-  // and presented to the Kit target only — the Hono secret is never needed.
   renewalMintCount += 1;
   const bearer = `two_${randomBytes(32).toString("base64url")}`;
   const tokenHash = createHash("sha256").update(bearer).digest("hex");
@@ -437,9 +391,6 @@ for (const target of targets) {
       const response = await api(target).get("/events/past");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      // Renderer ownership is per target: Kit answers with the
-      // manifest-derived marker once enabled, Hono never carries one
-      // (ci/kit-preview-e2e.mjs previewParity asserts the same split).
       const expectedMarker = target.name === "kit" ? expectedKitMarker("/events/past") : null;
       expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
       const body = await response.text();
@@ -450,9 +401,6 @@ for (const target of targets) {
       expect(body).not.toContain("Sign out");
     });
 
-    // Both renderers ship the Logo/Icon 1 head links: SVG favicon first, then
-    // the PNG fallback and the touch icon, matched on tag attributes so the
-    // Hono JSX and Kit app.html spellings both qualify.
     test("head declares the SVG favicon with PNG fallbacks", async () => {
       const response = await api(target).get("/events/past");
       expect(response.status()).toBe(200);
@@ -478,17 +426,11 @@ for (const target of targets) {
     });
   });
 
-  // Events index (GET /events only; POST /events and /events.json stay
-  // Hono-owned, covered by e2e/events-create-validation.spec.ts on Hono).
-  // Bodies come from raw API fetches with no browser JS executed, so these
-  // assertions ARE the no-JS proof: the calendar content is in the first bytes.
   test.describe(`${target.name}: events index renders the seeded row`, () => {
     test("list renders the calendar island with the seeded row", async () => {
       const response = await api(target).get("/events");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      // Renderer ownership is per target: Kit answers with the
-      // manifest-derived marker once enabled, Hono never carries one.
       const expectedMarker = target.name === "kit" ? expectedKitMarker("/events") : null;
       expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
       expect(response.headers()["cache-control"]).toMatch(/^public, max-age=(?:[1-9]|[1-5]\d|60)$/);
@@ -537,17 +479,11 @@ for (const target of targets) {
     });
   });
 
-  // Join landing (GET /join only; /join/discord + /join/callback stay
-  // Hono-owned, covered by e2e/join-blocked.spec.ts on the Hono worker).
-  // Bodies come from raw API fetches with no browser JS executed, so these
-  // assertions ARE the no-JS proof: the funnel content is in the first bytes.
   test.describe(`${target.name}: join landing keeps its funnel contract`, () => {
     test("landing keeps its actions, one widget zone and guest chrome", async () => {
       const response = await api(target).get("/join");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      // The loopback fixture enables Kit for join even while the shipped
-      // manifest leaves it disabled; Hono must never carry the Kit marker.
       const expectedMarker = target.name === "kit" ? "kit" : null;
       expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
       const body = await response.text();
@@ -580,11 +516,6 @@ for (const target of targets) {
     });
   });
 
-  // Auth recovery (GET /auth/recover only; the one-use journey writes stay
-  // Hono-owned, and /join/callback stays Hono-owned with single OAuth
-  // authority). Bodies come from raw API fetches with no browser JS executed,
-  // so these assertions ARE the no-JS proof: the shell, retry and invite
-  // fallback are in the first bytes.
   test.describe(`${target.name}: auth recovery keeps its outcome contract`, () => {
     test("expired session renders the shared shell with retry, invite and guest chrome", async () => {
       const response = await api(target).get("/auth/recover?next=%2Fprofile%3Fedit%3D1");
@@ -604,10 +535,6 @@ for (const target of targets) {
       expect(body).not.toContain("<script");
       expect(body).not.toContain("<iframe");
       expect(response.headers()["cache-control"]).toBe("no-store, private");
-      // The Hono controller still owns the one-use journey write. A
-      // bare landing visit never arms the pending notice: only a genuine
-      // expired-write bounce does, so an attacker link cannot pre-arm a
-      // false restored banner.
       const setCookies = (await response.headersArray())
         .filter((h) => h.name.toLowerCase() === "set-cookie")
         .map((h) => h.value)
@@ -652,8 +579,6 @@ for (const target of targets) {
           const response = await guest.get(path);
           expect(response.status(), `${target.name} ${path}`).toBe(200);
           expect(response.headers()["content-type"]).toContain("text/html");
-          // Renderer ownership is per target: Kit answers with the
-          // manifest-derived marker once enabled, Hono never carries one.
           const derived = expectedKitMarker(path);
           expect(derived, `manifest owns ${path} on Kit`).toBe("kit");
           const expectedMarker = target.name === "kit" ? derived : null;
@@ -661,8 +586,6 @@ for (const target of targets) {
             response.headers()["x-two-renderer"] ?? null,
             `${target.name} ${path} marker`,
           ).toBe(expectedMarker);
-          // The Kit target must answer from the Kit load, not the Hono
-          // fallback: pin the literal kit marker so Hono-vs-Hono cannot pass.
           if (target.name === "kit")
             expect(
               response.headers()["x-two-renderer"] ?? null,
@@ -673,7 +596,6 @@ for (const target of targets) {
           expect(scrubSecrets(body), `${target.name} ${path} secret scrub`).toEqual([]);
           expect(body).toContain("<table>");
           expect(body).toContain('<meta name="robots" content="noindex, follow"');
-          // Both renderers replace guest sign-in with the direct Discord action.
           const header = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
           expect(header).toContain('href="/discord"');
           expect(header).toContain("Open Discord");
@@ -725,8 +647,6 @@ for (const target of targets) {
       });
       try {
         for (const path of hotzonePaths) {
-          // Even an unverified, non-session cookie makes Kit HTML private.
-          // Hono's aggregate route keeps its existing public-cache contract.
           const response = await guest.get(path, { headers: { cookie: "parity-cache=1" } });
           expect(response.status(), `${target.name} ${path}`).toBe(200);
           expect(response.headers()["cache-control"]).toBe(
@@ -756,9 +676,6 @@ for (const target of targets) {
         const body = await response.text();
         expect(scrubSecrets(body)).toEqual([]);
         expect(body).not.toContain("<table>");
-        // Body parity, not just status: both twins answer the branded 400
-        // shell — never the bare "Unknown season" text (Hono mutant) and
-        // never the 500 shell at HTTP 400 (Kit boundary mutant).
         expect(body.trim(), `${target.name} ${path}`).not.toBe("Unknown season");
         expect(body, `${target.name} ${path}`).not.toContain("Something broke on our side");
         expect(body, `${target.name} ${path}`).toMatch(
@@ -801,14 +718,6 @@ for (const target of targets) {
     });
   });
 
-  // Member leaderboard (GET /leaderboards/members only): the authenticated
-  // parity journey. Admission and grammar are asserted per target, the served
-  // board carries the member contract (private, no-store, noindex, member
-  // chrome, no profile links), and bodies are secret-scrubbed. A signed-in
-  // non-member 403 cannot be minted by the QA seam (both QA identities are
-  // members), so that arm stays pinned hermetically
-  // (test/member-leaderboard-seasonal-relative-acceptance.test.ts and
-  // test/kit-members.test.ts).
   test.describe(`${target.name}: member leaderboard keeps its member contract`, () => {
     test("guest is bounced to Discord sign-in, never the board", async () => {
       const response = await api(target).get("/leaderboards/members", { maxRedirects: 0 });
@@ -827,21 +736,9 @@ for (const target of targets) {
 
     test("member board serves overall, relative, season and activity views privately", async () => {
       const cookie = await memberCookie(target);
-      // The Kit target must answer from the Kit load, not the Hono fallback:
-      // the parity fixture owns the board (kitFixtureOwnsMemberBoard), so
-      // its marker is "kit". The shipped manifest now owns the board on Kit
-      // for deployed workers too, so the fixture flag is redundant for this
-      // entry (rollback is enabled: false). If the fixture ever stops
-      // owning it, this expectation fails instead of proving Hono-vs-Hono.
       if (target.name === "kit")
         expect(kitFixtureOwnsMemberBoard(), "Kit fixture owns the member board").toBe(true);
       const expectedMarker = target.name === "kit" ? "kit" : null;
-      // Read-after-write across workers: the session row is committed by the
-      // single shared QA login moments earlier on the Hono worker, and this
-      // suite runs with retries: 0, so one first-read miss (an unknown
-      // session reads as a guest bounce, which the client follows onto Hono)
-      // must not fail the run. Poll the first view briefly; the strict
-      // asserts below still prove the contract on the settled read.
       await expect
         .poll(
           async () => {
@@ -859,11 +756,6 @@ for (const target of targets) {
           },
         )
         .toBe(true);
-      // Ranked content, not just board chrome: the viewer's going RSVP on
-      // the seeded 2099 event ranks them on the overall and relative
-      // views, while the 2026 season window and the valheim game filter
-      // exclude that event and must render the empty state. A renderer
-      // serving no rows (or the wrong rows) fails here, not just on 200s.
       await memberGoingRsvp();
       for (const { path, ranked } of [
         { path: "/leaderboards/members", ranked: true },
@@ -957,13 +849,6 @@ for (const target of targets) {
     });
   });
 
-  // Live event detail (GET /e/:key only): the RSVP companion's executed
-  // journey. The shipped manifest keeps the entry disabled until the companion
-  // passes, so the Kit target answers from the Kit load only through the
-  // loopback fixture (kitFixtureOwnsEventDetail); Hono always answers without
-  // the marker. JSON/ICS stay Hono-owned with no manifest entries and every
-  // RSVP mutation keeps Hono as its single authority. Bodies are
-  // origin-normalized before comparison where hosts differ by design.
   test.describe(`${target.name}: live event detail keeps its RSVP companion contract`, () => {
     const EVENT_KEY = "01J00000000000000000000001";
     const EVENT_PATH = `/e/${EVENT_KEY}`;
@@ -1022,10 +907,6 @@ for (const target of targets) {
     test("member renders the no-JS RSVP form posting to the Hono controller", async ({
       playwright,
     }) => {
-      // Test timeout: the config's 30s also bounds this test; keep the
-      // one-login retry budget as headroom for the Kit path's DB mint plus
-      // the renewal renders. The Hono path replays the memoized login, so
-      // the budget is idle there.
       test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
       if (target.name === "kit")
         expect(kitFixtureOwnsEventDetail(), "Kit fixture owns the event detail").toBe(true);
@@ -1067,8 +948,6 @@ for (const target of targets) {
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain("E2E Community Night");
       expect(body).not.toContain('data-testid="event-join-pitch"');
-      // The mutation stays Hono-owned: a native form posts to the unchanged
-      // controller, the islands only enhance it.
       expect(body).toContain(`action="/e/${EVENT_KEY}/rsvp"`);
       expect(body).toContain("/islands/rsvp-button.js");
       if (target.name === "kit") {
@@ -1243,8 +1122,6 @@ for (const target of targets) {
     for (const state of states) {
       const hono = targets.find((candidate) => candidate.name === "hono")!;
       if (state.member) {
-        // beforeAll leaves Hono's jar guest-clean. Populate it even when this
-        // capture runs alone, then re-sign its freshest cookie for the target.
         const ready = await api(hono).get("/leaderboards/members", {
           headers: { cookie: await memberCookie(hono) },
         });
@@ -1330,8 +1207,6 @@ for (const target of targets) {
       } finally {
         try {
           if (state.member && target.name === "hono") {
-            // Page reads rotate the bearer. Keep the browser's latest jar for
-            // later parity tests and RSVP teardown before closing the browser.
             const storageState = await context.storageState();
             expect(
               storageState.cookies.some((cookie) => cookie.name === "__Host-two_session"),
@@ -1646,10 +1521,6 @@ for (const target of targets) {
             cellsSum += n;
           }
           expect(cellsSum, `${target.name} ${path} total matches grid sum`).toBe(total);
-          // Public/privacy: guest rendered (Open Discord replaces the
-          // default sign-in chrome on both renderers, so no Welcome caption
-          // and no sign-in/sign-out controls), no member identifiers, noindex
-          // plus canonical (cache/marker headers asserted above).
           const menu = await compactMenu(page);
           await menu?.click();
           const discord = page.getByRole("link", { name: "Open Discord" });
@@ -1830,7 +1701,6 @@ test("Kit member seat card captures open, saved and full states", async ({ brows
         await expect(guestPage.getByRole("region", { name: "Lifeline" })).toHaveCount(0);
         await expectFacts(guestPage, "guest", viewport.width);
         await expect(guestPage.locator('aside[aria-label="Your seat"]')).toHaveCount(0);
-        // Guest privacy: no roster, no member links, no sign-out chrome.
         await expect(guestPage.getByTestId("event-attendees")).toHaveCount(0);
         await expect(guestPage.locator('a[href^="/members/"]')).toHaveCount(0);
         await expect(guestPage.getByText("Sign out")).toHaveCount(0);
@@ -2213,7 +2083,6 @@ test("Kit Events groups schedule dates but plots the grid on host-local dates", 
 
 test("Kit calendar styles survive a swap into the old document", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  // Serve the old Hono shell without the new aliases; the island fetches from Kit.
   const old = await page.request.get(`${HONO_ORIGIN}/events`, { maxRedirects: 0 });
   expect(old.status()).toBe(200);
   await page.route(`${KIT_ORIGIN}/events`, (route) => route.fulfill({ response: old }), {
@@ -2407,7 +2276,6 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
           }
           const title = row.querySelector(".schedule-info :is(h3, h4)");
           if (!title) throw new Error(`Missing title for ${row.id}`);
-          // Hono renders location inline; Kit can put it anywhere in the row.
           const locations = nodes(row, ".schedule-location, p:has(> time) > span:nth-of-type(2)");
           return {
             attrs: attrs(row),
@@ -2483,9 +2351,6 @@ test("cross-target: normalized member-board tables match", async () => {
 });
 
 test("cross-target: join one-click hrefs agree on the safe next", async () => {
-  // No byte equality: the invite URL and widget zone differ per worker env
-  // (e2e Hono guild vs Kit fixture guild). The next-forwarding guard is
-  // env-independent, so the one-click href must agree exactly.
   const hrefs = new Map<string, string | null>();
   for (const target of targets) {
     const response = await api(target).get("/join?next=%2Fevents");
@@ -2502,14 +2367,6 @@ test("cross-target: join one-click hrefs agree on the safe next", async () => {
   );
 });
 
-// Kit archive visuals: populated + out-of-range states x 2 widths into
-// e2e/visual/__screenshots-kit__/ (snapshotPathTemplate in
-// playwright.kit-parity.config.ts). Guest only, no login: the archive is
-// public, so the qa-login throttle is untouched, and the run stays read-only
-// on the deterministic seeded past row (e2e/seed.mjs "E2E Past Night",
-// totalPages 1 — no new fixture route). Mask <time> like the Hono visual
-// spec, fullPage, soft per width so one diff never hides the other image for
-// ci/kit-visual-accept.mjs.
 const ARCHIVE_VIEWS: Array<{ name: string; path: string; testid: string }> = [
   { name: "populated", path: "/events/past", testid: "past-events" },
   {
@@ -3107,31 +2964,6 @@ test("Kit guest discovery links use the live detail zone at both widths", async 
   }
 });
 
-// Successful archive page turns with browser history restoration.
-//
-// Isolated deterministic fixture: 24 dated rows plus the seeded past night
-// make 25 archived rows at page size 20, so totalPages is 2. Page one holds
-// the 20 newest turns (24 down to 05); page two holds turns 04 down to 01
-// plus the seeded past night as the oldest row. The shared one-row seed is
-// untouched and the existing refusal assertions keep running; this journey
-// only adds rows while it runs and deletes them afterwards.
-//
-// Every read carries a bypass cookie so the shared one-row anonymous entry
-// stays untouched and this journey never settles fixture HTML into it. The
-// cookie is not a session: the journey asserts guest chrome throughout and
-// performs no logins and no RSVP writes. External traffic is aborted like
-// the overflow journeys. Only shipped attributes are used (no new testids).
-//
-// A broken Older/Newer href lands on the wrong URL or the out-of-range
-// refusal, so row identities and the page URL fail. A stale fragment swap
-// keeps the old rows, so identities and the canonical fail.
-//
-// The island validates the fetched page's canonical against the browser
-// origin. On the Hono target that origin is localhost while APP_URL is the
-// virtual staging URL, so the e2e test worker translates the archive HTML
-// back to localhost (e2e/worker.ts) — the deployed invariant, where
-// APP_URL is the serving origin. The Kit fixture already serves its own
-// origin as APP_URL, so its turns need no translation.
 const ARCHIVE_TURN_COUNT = 24;
 const ARCHIVE_TURN_KEY_PREFIX = "01K000000000000000000000";
 const ARCHIVE_PAST_NIGHT_KEY = "01J00000000000000000000002";
@@ -3602,11 +3434,6 @@ test.describe("archive page turns prove successful paging and history", () => {
           return keys;
         }
 
-        // The island turns pages with pushState (no document navigation); a
-        // missing, 404ing or CSP-blocked island falls back to full loads
-        // with the same end state. String form: the e2e tsconfig has no DOM
-        // lib, so no window names here. A full navigation replaces the
-        // document and drops this marker; island turns keep it.
         async function expectSameDoc(): Promise<void> {
           expect(
             await page.evaluate("window.__archiveSameDoc ?? null"),
@@ -3731,13 +3558,6 @@ test("Kit worker answers traffic within the liveness bound", async ({ playwright
   );
 });
 
-// Kit member-board visuals: 4 views x 2 widths into
-// e2e/visual/__screenshots-kit__/ (snapshotPathTemplate in
-// playwright.kit-parity.config.ts). Reuses the single shared QA login above
-// (memberCookie, re-signed for Kit): no extra qa-login throttle cost, and the
-// board-view log rows are the journey's own writes like the API views.
-// Mask <time> defensively (the board carries none today), fullPage, soft per
-// width so one diff never hides the other image for ci/kit-visual-accept.mjs.
 const MEMBER_BOARD_VIEWS: Array<[name: string, path: string]> = [
   ["default", "/leaderboards/members"],
   ["relative", "/leaderboards/members?scope=relative"],

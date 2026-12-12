@@ -12,7 +12,6 @@ import { MAX_OCCURRENCES, occurrences, parseRecurrenceForm } from "../src/admin/
 import { ValidationError, utcToWall, wallToUtc } from "../src/admin/validation";
 import { eq, sql } from "drizzle-orm";
 
-// Fixtures mirror legacy tests/Unit/Events/RecurrenceScheduleTest.php (two-web main).
 const starts = wallToUtc("2026-10-04 20:00", "Europe/London");
 const ends = wallToUtc("2026-10-04 21:00", "Europe/London");
 const walls = (m: Map<number, { startsAt: Date }>) =>
@@ -147,8 +146,6 @@ describe.skipIf(!process.env.DATABASE_URL)("series materialisation (agent-testdb
     capacity: null,
   };
   beforeEach(async () => {
-    // Validates the test host/principal before constructing a driver. All reads,
-    // writes and failure DDL use this owned schema, with no public fallback.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     db = fixture.db;
   });
@@ -248,8 +245,6 @@ describe.skipIf(!process.env.DATABASE_URL)("series materialisation (agent-testdb
   });
 
   it("rolls back series creation and reconcile inserts when a child audit fails", async () => {
-    // Reject the last audit after earlier children were inserted to prove that
-    // neither path can commit an occurrence without its creation audit.
     await db.execute(sql`alter table activity_log add constraint recurrence_test_audit_failure
       check ((properties->'recurrenceIndex'->>'after')::integer is distinct from 4)`);
     try {
@@ -279,7 +274,6 @@ describe.skipIf(!process.env.DATABASE_URL)("series materialisation (agent-testdb
     try {
       await db.execute(sql`alter table activity_log add constraint recurrence_test_audit_failure
         check ((properties->'recurrenceIndex'->>'after')::integer is distinct from 4)`);
-      // This would fail if the constraint were installed on the sentinel table.
       await createEvent(sentinel.db, actor, input, { frequency: "weekly", count: 4, endsOn: null });
       const sentinelEvents = await sentinel.db.select().from(events).orderBy(events.id);
       const sentinelAudits = await sentinel.db.select().from(activityLog).orderBy(activityLog.id);

@@ -19,7 +19,6 @@ const communityTierSql = sql`CASE ${sql.raw(
 
 export const GAMES_RANK_SORTS = {
   "most-played": { label: "Most played", scope: "global", metric: "rank_steam_peak_players" },
-  // Steam's own daily chart position, read from the jobs Worker's snapshot.
   "top-sellers": { label: "Top sellers", scope: "global", metric: "rank_steam_top_sellers" },
   "most-wanted": { label: "Most wanted", scope: "community", metric: "rank_community_most_wanted" },
 } as const;

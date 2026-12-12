@@ -1,38 +1,3 @@
-// Test-author owned acceptance: executing statements in agent-event ingress
-// must be time-bounded like lock waits already are. Today only
-// `lock_timeout` is installed in the shield, inner rate-limit and operation
-// transactions, so a statement that stalls while *executing* (not waiting on
-// a lock) can hang the ingress; and the grant lookup, pre-transaction replay
-// lookup and deny-helper audit run as bare unbounded statements. The
-// in-subsystem precedent for both bounds is the busy audit: a short
-// transaction whose first statements are
-// `SET LOCAL lock_timeout` + `SET LOCAL statement_timeout`, each derived from
-// the admission's configured deadline as
-// `Math.max(1, Math.floor(cfg.lockWaitMs))` milliseconds.
-//
-// Contract pinned here, driven only through the public `handleAgentEvent`
-// against the in-memory fake (no DATABASE_URL, no Discord, no network):
-// - ST-bounds: every admission transaction (shield, inner limiter,
-//   operation) installs the derived `statement_timeout` before its first
-//   work statement, and the grant lookup, the pre-transaction replay lookup
-//   and the deny audit each run in their own short transaction with both
-//   derived bounds installed before the statement they wrap.
-// - ST-busy: an executing statement cancelled with 57014 at any of those
-//   sites answers the existing audited retryable 503 `operation_busy`
-//   envelope (same stable `request_id` on the response and the audit row,
-//   same `next` action, no exception text, no `Retry-After`). The aborted
-//   verdict inserts no hit rows of its own: a shield abort leaves zero hits
-//   in total, and later aborts leave exactly the already-committed hits of
-//   the layers before them. 55P03 at the previously mapped sites keeps its
-//   exact current behaviour, and at the newly wrapped sites it maps the
-//   same way (the new short transactions install a lock bound too).
-// - ST-read: `statement_timeout` is per statement. It must not be turned
-//   into a transaction-duration or JS deadline around dispatch: a read whose
-//   bot observation await outlasts `lockWaitMs` still succeeds, and no
-//   `idle_in_transaction_session_timeout` / `transaction_timeout` is set.
-// - Unexpected (non-timeout) errors still propagate unwrapped.
-//
-// Exact command: npx vitest run test/agent-events-statement-timeout-acceptance.test.ts
 import type postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import {

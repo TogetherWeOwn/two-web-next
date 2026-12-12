@@ -47,8 +47,6 @@ const attempt = (request: Promise<Answer>): Promise<Attempt> =>
 const summary = (result: Attempt) =>
   "answer" in result ? { status: result.answer.status, reason: result.answer.body.reason } : result;
 
-// The existing URL guard refuses non-test targets and query overrides before
-// postgres() or DDL. Every write below resolves within this disposable schema.
 describe.skipIf(!process.env.DATABASE_URL)(
   "cross-operation idempotency (owned Postgres schema)",
   () => {

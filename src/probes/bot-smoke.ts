@@ -1,19 +1,3 @@
-// Live-against-staging QA for the bot's internal actions. Port of two-web
-// app/Console/Commands/BotInternalActionSmoke.php (docs/parity.md §7), driven
-// through the ported client in ../bot/client (which signs with ../bot/signer).
-//
-// Deliberate narrowing vs legacy: legacy also ran each action through the
-// shipped queue job inline. Here the queue path (key minting, retry/backoff,
-// replay-safety) is pinned by test/jobs.test.ts against fixtures, so the smoke
-// exercises what fixtures cannot — the signer, the client and a real staging
-// endpoint. The one retry that matters (same idempotency key, fresh nonce,
-// asserting Idempotent-Replay and the same message id) is kept.
-//
-// Safety: this posts a REAL announcement to a throwaway channel and creates a
-// REAL staging event. Both an explicit staging target and a valid production
-// exclusion (BOT_PRODUCTION_URL) are mandatory. The entire production hostname
-// is refused regardless of port. Nothing here reads production creds.
-
 import {
   validateAnnouncement,
   validateEventUpsert,
@@ -38,8 +22,6 @@ export type SmokeArgs =
       eventKey: string;
       runId?: string;
     }
-  // Receivers that expose announcement.post only (the two-bot-next staging
-  // receiver, TOG-12973): skip role.assign and event.upsert, which they refuse.
   | { announcementOnly: true; channelKey: string; runId?: string };
 
 export const SMOKE_CHECK_IDS = {
@@ -174,25 +156,9 @@ export function planBotSmoke(
 
 type Attempt<T> = { ok: true; value: T } | { ok: false; errorClass: string };
 
-// A transport throw is reported class-only: the exception message can carry
-// tokens or personal data, so the report keeps the class (which names the
-// failure shape) and withholds the text.
 const threwDetail = (what: string, errorClass: string): string =>
   `${what} threw ${errorClass}: the call did not complete (transport error; see the bot logs for detail)`;
 
-/**
- * Drive role.assign, announcement.post (+ same-key retry), event.upsert
- * against the staging bot (announcement.post and its retry only when
- * `args.announcementOnly`). BotTerminalError propagates (misconfigured: exit
- * 2); anything else a call throws becomes failed checks (exit 1). Never logs
- * request bodies — the announcement text in particular stays out of logs —
- * and never carries raw exception text — throws are class-only.
- *
- * With `args.runId`, both idempotency carriers and the payload stamp derive
- * from the identity, so a repeated apply of the same plan replays the same
- * announcement and event carriers with byte-identical payloads. Without one,
- * each run mints fresh carriers and stamps the wall clock.
- */
 export async function runBotSmoke(
   client: SmokeClient,
   args: SmokeArgs,
@@ -230,7 +196,6 @@ export async function runBotSmoke(
     }
   }
 
-  // announcement.post — needs key. The same key retried must replay, not post twice.
   const key =
     args.runId === undefined ? crypto.randomUUID() : deriveUuid(args.runId, "smoke:announcement");
   const first = await attempt(() => client.postAnnouncement(announcement, key));

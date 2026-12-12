@@ -1,14 +1,5 @@
 // route-inventory: GET /privacy
 // route-inventory: GET /privacy.md
-// Independent RED acceptance: navigation only; do not edit to fit an implementation.
-// Run: npx vitest run test/privacy-published-history.acceptance.test.ts
-// Browser companion: e2e/privacy-published-history.spec.ts (existing browser-smoke glob).
-// Minimal public metadata seam (new src/privacy-history.ts):
-// PREVIOUS_PUBLISHED_POLICIES: readonly { id: "vN", version: number, sourcePath,
-// sourceCommit: full Git SHA, href: immutable public GitHub blob URL }[].
-// checkPublishedPolicyTarget(id): {ok:true,target} or
-// {ok:false,code:"unknown_policy_version",retryable:false,next_action:string}.
-// This is a local check, not a new HTTP endpoint or a network link checker.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

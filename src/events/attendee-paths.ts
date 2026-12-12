@@ -1,14 +1,3 @@
-// Native attendee-page URL builders, shared across renderers.
-//
-// Page 1 stays bare so first-page links reset the section; later pages carry
-// ?attendees=<n>. attendeePageHref preserves the existing contract for canonical
-// stored event keys and caller-normalized pages. The RSVP action and return
-// builders instead accept route-input keys: they encode the key and fall back
-// to page 1 for malformed or unsafe page numbers.
-//
-// Framework-free so the refusal core and Svelte/Kit renderers can share URL
-// builders without pulling in the reads layer or server-side input parsing.
-
 export function attendeePageHref(eventKey: string, page: number): string {
   return page <= 1 ? `/e/${eventKey}` : `/e/${eventKey}?attendees=${page}`;
 }

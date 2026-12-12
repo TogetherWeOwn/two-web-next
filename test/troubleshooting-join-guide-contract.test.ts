@@ -1,10 +1,3 @@
-// Guide contract: docs/troubleshooting-join.md documents exactly JOIN_OUTCOMES
-// and distinguishes local admission 429 from Discord automatic-add backoff.
-//
-// The behavior (provider-backoff header + distinct rate_limited row) shipped
-// elsewhere; this file pins only the member-support wording so the guide
-// cannot drift from the code. DB-free: reads the markdown and imports the
-// outcome constant. No database, no network, no live Discord.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";

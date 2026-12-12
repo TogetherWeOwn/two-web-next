@@ -50,9 +50,6 @@ const canonical = $derived(canonicalUrl(appUrl, "/"));
 const noticeText = $derived(notice ? HOME_NOTICES[notice as HomeNotice] : null);
 const ranks = $derived(counts.ranks.length ? counts.ranks : FALLBACK_RANKS);
 const siteGraph = $derived(siteJsonLd(appUrl));
-// Same shared buckets as the Hono screen: group the capped rows at render.
-// The explicit row type recovers what $derived destructuring widens (see
-// noticeText above): without it the groups widen to the helper's input.
 const renderTime = $derived(new Date(data.nowMs));
 const groupedEvents = $derived(groupTeaserEvents<HomeUpcomingRow>(upcomingEvents, renderTime));
 const weekEvents = $derived(

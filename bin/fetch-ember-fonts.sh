@@ -26,7 +26,6 @@ trap 'rm -rf "$TMP"' EXIT
 MONA_URL='https://fonts.gstatic.com/s/monasans/v4/o-0bIpQmx24alC5A4PNB6Ryti20_6n1iPHjc5a7duw.woff2'
 SERIF_URL='https://fonts.gstatic.com/s/instrumentserif/v5/jizHRFtNs2ka5fXjeivQ4LroWlx-6zAjjH7M.woff2'
 MONO_URL='https://fonts.gstatic.com/s/fragmentmono/v6/4iCr6K5wfMRRjxp0DA6-2CLnB4NHhg.woff2'
-# ASCII printable + nbsp + en/em dash + smart quotes + ellipsis + euro + tm.
 SMALL_SUBSET='U+0020-007E,U+00A0,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC,U+2122'
 
 curl -fsSL -o "$TMP/mona.woff2" "$MONA_URL"
@@ -86,7 +85,6 @@ mono = TTFont(f'{tmp}/mono-small.woff2')
 assert mono['name'].getDebugName(1) == 'Fragment Mono', 'mono family'
 EOF
 
-# /fonts is served immutable: refuse to write bytes that differ from the pins.
 sha256sum -c --quiet - <<SUMS
 a59061e38c5e7e6a00aaa6b6645a220c7d9c530991167f058cc0f8575f5d5844  $TMP/mona.woff2
 0cf78eae67fe4dc569f428a70f64320cb8453343a51faf4f36ca2b7fc125a60c  $TMP/ember-home-sans.woff2
@@ -103,8 +101,6 @@ mona_bytes=$(wc -c <"$OUT/mona-sans-latin-wght.woff2")
 home_bytes=$(wc -c <"$OUT/ember-home-sans-v1.woff2")
 serif_bytes=$(wc -c <"$OUT/instrument-serif-latin-400-italic.woff2")
 mono_bytes=$(wc -c <"$OUT/fragment-mono-latin-400.woff2")
-# Budgets: Mona Sans <= 40 KiB preloaded (the wdth-axis file was 98 KB);
-# serif and mono subsets < 12 KB.
 [ "$mona_bytes" -le 40960 ] || { echo "mona $mona_bytes B over budget" >&2; exit 1; }
 [ "$home_bytes" -le 17500 ] || { echo "home subset $home_bytes B over budget" >&2; exit 1; }
 [ "$serif_bytes" -lt 12288 ] || { echo "serif $serif_bytes B over budget" >&2; exit 1; }

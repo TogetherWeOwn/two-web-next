@@ -1,9 +1,5 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-// JSON-route schedule validation + real-SQL null ends_at rejection (TOG-11667).
-// Ports EventScheduleTest.php:16-26 (NOT NULL proof) and :29-55 (JSON-route
-// missing/end-not-after-start field validation). The admin-form halves are
-// proved in test/admin-event-form-errors.test.ts:103-131 and are not re-asserted here.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

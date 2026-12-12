@@ -22,12 +22,6 @@ for (const [profile, config, flags] of [
 }
 let navigation = 0;
 
-// Truthful synthetic navigation metadata, not a recorded crawl or attestation.
-// Each call models a separate sequential navigation. To model a copy, clone the
-// returned report; calling this helper intentionally creates a NEW navigation.
-// Lighthouse emits fetchTime, gatherMode, timing.total/entries and resolved
-// configSettings. A desktop preset is resolved through desktopConfig, not by
-// treating the CLI-only `preset` flag as a configSettings field.
 export function navigationMetadata(profile = "mobile", { deployed = false } = {}) {
   navigation += 1;
   const configSettings = structuredClone(settings[profile]);

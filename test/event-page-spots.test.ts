@@ -15,9 +15,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// TOG-12677: pin the event-page attendance line (count + spots-left + RSVP
-// control) without touching the hot render files. Mounted app with local
-// fixtures only: real Drizzle queries and Hono/session rendering, no DB.
 function fixture(over: Partial<typeof events.$inferSelect> = {}, going = 3) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

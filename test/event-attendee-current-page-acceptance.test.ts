@@ -1,35 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: when native attendee paging is present, both renderers show
-// the viewer which attendee page they are on. Today the models already carry
-// attendeesPaging.page but neither renderer prints it, so a middle or
-// past-end page offers only Previous/Next links with no position.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Inside the existing <nav aria-label="Attendee pages">, exactly one
-//   element carries data-testid="event-attendees-current-page",
-//   aria-current="page", no hidden/aria-hidden treatment, and its own
-//   visible text is exactly "Page <n>" where <n> is the model's existing
-//   attendeesPaging.page (the normalized page, never the raw query value).
-// - The label sits between the Previous and Next links when both exist,
-//   after Previous on a last/past-end page, and before Next on page 1.
-// - No total is ever shown: never "Page <n> of <m>", and no page count is
-//   derived from the aggregate Going count (named-only: it excludes unnamed
-//   and nonmatching going users, so it equals the roster length).
-// - No extra identity or count read is added: the audit subjects per request
-//   stay exactly the rendered page plus its one lookahead, and the aggregate
-//   Going count keeps that named-only rule.
-// - Preserved behavior: single-page lists render no pager and no label,
-//   guests/nonmembers get no attendee section at all, previous/next hrefs
-//   are unchanged, and a past-end page keeps its bare-URL return link with
-//   its own (past-end) page number shown and no audit row.
-//
-// Saved-event review handback (nested in the Hono suite so it shares that
-// suite's existing DB boundary and fixture): the real Hono route and the real
-// Kit production store (not injected models) select the unfiltered moderator
-// review read only after admission, so an unreadable saved window renders its
-// corrections while every ordinary read keeps refusing it; review paging keeps
-// its validated marker beside archive state on both renderers. Hermetic twins
-// live in test/event-saved-review-handback.test.ts.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -576,9 +545,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
   },
 );
 
-// Kit parity: same recipe as test/event-attendee-paging-acceptance.test.ts —
-// the framework-free resolver over the real store, rendered through the
-// Svelte SSR bundle. Hono a11y/visual gates do not exercise this renderer.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (

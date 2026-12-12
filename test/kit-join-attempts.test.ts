@@ -1,7 +1,3 @@
-// Kit join-attempts audit-list port: the Kit route reuses the Hono viewer's
-// reads and keeps its privacy posture — moderator-only trace identifiers,
-// audited subjects, private/no-store/noindex, accessible scroll and paging,
-// no wildcard search expansion. Kit-owned since the enablement review.
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,8 +16,6 @@ describe("Kit join-attempts manifest: Kit-owned since the enablement review", ()
     expect(manifest).toMatch(/\/admin\/join-attempts"[^}]*resource:\s*"join_attempts"/);
     expect(manifest).toMatch(/\/admin\/join-attempts"[^}]*action:\s*"list"/);
     expect(manifest).toMatch(/\/admin\/join-attempts"[^}]*route:\s*"admin\.join-attempts\.index"/);
-    // Enabled: flipping enabled flips ownership, so returning this entry to
-    // enabled: false restores the Hono viewer as the rollback.
     expect(manifest).toMatch(/\/admin\/join-attempts"[^}]*enabled:\s*true/);
   });
 
@@ -118,17 +112,12 @@ describe("Kit join-attempts page: the Hono markup contract, no JavaScript", () =
     expect(html).toContain('rel="next"');
     expect(html).toContain("prevUrl");
     expect(html).toContain("nextUrl");
-    // The hrefs are built by the shared URL helper in the load, so paging
-    // keeps every filter exactly like the Hono viewer.
     expect(load()).toContain("joinAttemptsUrl(query, query.page - 1)");
     expect(load()).toContain("joinAttemptsUrl(query, query.page + 1)");
   });
 
   it("ships no JavaScript: no island, no script src, no event handler, no CSR", () => {
     const html = page();
-    // The one <script lang="ts"> block is the component's types-only props
-    // derivation: it compiles away, and the group layout sets csr=false so
-    // no hydration bundle ships that the CSP would block.
     expect(html).not.toMatch(/<script src|islands\/|on:click|onClick|addEventListener/);
     expect(html).not.toContain("{@html");
     expect(read("web/src/routes/admin/+layout.server.ts")).toContain("csr = false");

@@ -1,6 +1,3 @@
-// Framework-neutral derived display state for the events calendar screen.
-// Pure: no JSX, no I/O. The Hono screen consumes it today; a SvelteKit list
-// can call the same function so both render from one set of rules.
 import {
   EVENTS_PAST_DRAWER_LIMIT,
   calendarGridRange,

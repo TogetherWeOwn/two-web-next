@@ -43,7 +43,7 @@ function trackWorker(name, child, origin, port, workers) {
         worker.bound = true;
       }
     } catch {
-      return; // Ignore non-Wrangler IPC messages.
+      return;
     }
   });
   return worker;

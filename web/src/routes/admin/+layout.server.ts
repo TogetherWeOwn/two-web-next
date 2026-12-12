@@ -2,8 +2,6 @@ import { error, redirect } from "@sveltejs/kit";
 import { decideKitAdminGuard } from "../../../../src/admin/kit-guard";
 import type { LayoutServerLoad } from "./$types";
 
-// Server-rendered only: the Hono panel ships no JavaScript, so the Kit admin
-// carries no hydration bundle that the CSP (script-src 'self') would block.
 export const csr = false;
 
 // The one moderator guard every Kit admin route shares. It decides from the

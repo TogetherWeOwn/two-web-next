@@ -1,8 +1,3 @@
-// Member-denied 403 matrix for JSON event mutation writes (TOG-12224).
-// publish/cancel/rsvp-pause/rsvp-reopen all sit behind moderatorGate
-// (src/events/routes.tsx), so a signed-in non-moderator must get JSON 403 with
-// zero mutations and no write-back queued, while a moderator control passes.
-// Lives here instead of test/events.test.ts, which open PRs #245/#68 touch.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,9 +16,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// TOG-10815: the W8 SyncMessage carrier is deleted; routes produce the tracked
-// W13 sync-event message. The queue double below only observes absence (member
-// 403 enqueues nothing); the moderator controls pin the tracked shape.
 type TrackedSync = Extract<QueueMessage, { kind: "sync-event" }>;
 
 vi.mock("postgres", async () => {
@@ -83,8 +75,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       get ADMIN_DB() {
         return fixture.db;
       },
-      // The tracked producer's ledger and lock run on this fixture-owned
-      // schema (same postgres-mock pattern as event-mutation-invariants).
       get DATABASE_URL() {
         return process.env.DATABASE_URL;
       },
@@ -132,8 +122,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       return row!;
     };
-    // Each action needs a state where the moderator control would succeed, so a
-    // member 403 proves the gate fired rather than a state guard.
     const seedFor = (action: Action) =>
       action === "publish"
         ? seed({ status: "draft" })
@@ -354,7 +342,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("forwards declared action posts without a local helper", async () => {
-      // Keeps the `post` helper above honest: every matrix path goes through it.
       const row = await seed({ status: "draft" });
       const res = await post("publish", false, row.eventKey);
       expect(res.status).toBe(403);

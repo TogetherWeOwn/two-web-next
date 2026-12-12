@@ -337,8 +337,6 @@ describe("CSP sink abuse resistance (TOG-12864)", () => {
     for (const body of burst) {
       await expectFunnel(await post(body, env));
     }
-    // Valid, oversize, malformed string, silent empty, and a non-CSP typed
-    // envelope (malformed: never logged as a violation).
     expect(warn.mock.calls.map((call) => call[0]).sort()).toEqual(
       [
         "csp.report.dropped_oversize",

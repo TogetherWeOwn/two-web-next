@@ -31,12 +31,6 @@ export function configuredOperator(env: Env): string | null {
     : null;
 }
 
-/**
- * Test-only seam (production resolves through the same seams as the preview).
- * Route tests inject a candidate loader and a dispatch double so no source
- * database is needed; the Postgres suite leaves it unset and exercises the
- * real producer path against a migrated database.
- */
 export type RedispatchDeps = {
   loadCandidate?: (env: Env, failureId: number) => Promise<FailedJobReplayCandidate | null>;
   dispatch?: (eventKey: string, idempotencyKey: string) => Promise<boolean>;
@@ -91,16 +85,6 @@ export async function recordQueueRedispatchAccess(
     connection: { statement_timeout: 5000 },
   });
   try {
-    // This is the only write besides the new live queue row and its lock
-    // lease: one audit receipt, no job/source mutations. Do not persist
-    // payloads, failure diagnostics, ledger keys or idempotency keys.
-    // Receipts count attempts, not dispatches. A 'refused' receipt means the
-    // advice was refused and nothing was queued; an 'attempted' receipt means
-    // a dispatch was tried, and only the response tells whether it queued
-    // (200), reported an in-flight duplicate (200 with deduped: true), or
-    // failed to send (503, ledger-compensated, retry writes its own receipt).
-    // The trail is append-only, so the outcome cannot be stamped afterwards;
-    // to count real dispatches, read the live queue rows, not this trail.
     await sql`insert into activity_log
       (log_name, description, subject_type, subject_id, causer_type, causer_id, event, properties)
       values ('operations', 'queue.failed.redispatch', 'queue_failed_jobs', ${String(preview.failure.id)},
@@ -132,9 +116,6 @@ export async function queueRedispatchAdmission(c: Context<QueuePreviewVars>, nex
   ) {
     return c.json({ error: "redispatch_disabled" }, 404);
   }
-  // POSTs carry the outer same-origin guard, but the preview asserts its own
-  // explicit origin for the same reason: never infer it from a cookie, token
-  // or forwarded host header.
   if (c.req.header("origin") !== c.env.APP_URL) return c.json({ error: "cross_origin" }, 403);
   if (c.req.method !== "POST") {
     c.header("allow", "POST");
@@ -183,8 +164,6 @@ export async function queueRedispatchHandler(c: Context<QueuePreviewVars>) {
 }
 
 export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: number) {
-  // The body is never parsed: dispatch always starts from the original
-  // authorized source the candidate loader reconciles.
   const deps = depsFor(c.env);
   let candidate: FailedJobReplayCandidate | null;
   try {
@@ -198,11 +177,6 @@ export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: n
   }
   if (!candidate) return bufferedMemberJson(c, { error: "failure_not_found" }, 404);
   if (candidate.preview.disposition.action !== "replay" || !candidate.eventKey) {
-    // Refusal: the row stays untouched and the preview advice is unchanged.
-    // Stale rows are never deleted here either — only replay dispatches. The
-    // refusal carries the preview advice, so it carries a receipt too: audit
-    // first with outcome 'refused', and refuse the refusal when the trail
-    // cannot be written.
     const refused = await recordAttemptOrRefuse(c, candidate.preview, "refused");
     if (refused) return refused;
     return bufferedMemberJson(
@@ -215,8 +189,6 @@ export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: n
       409,
     );
   }
-  // The real producer path prerequisites fail closed before any write, the
-  // same rule dispatchRedispatch enforces; the injected seam owns its path.
   if (deps.dispatch === undefined && (!c.env.SYNC_EVENT_QUEUE || !databaseUrl(c.env))) {
     console.error("queue redispatch prerequisites missing; refusing redispatch.", {
       exception: "MissingConfiguration",
@@ -224,11 +196,6 @@ export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: n
     });
     return bufferedMemberJson(c, { error: "redispatch_unavailable" }, 503);
   }
-  // The receipt is written before the message is queued: a write that fails
-  // refuses the dispatch, so no dispatch ever answers without a trail. When
-  // the queue send itself fails afterwards, the 503 keeps the attempt
-  // receipt and the ledger compensation removes the un-sent row; a retry
-  // writes its own receipt for its own report.
   const audited = await recordAttemptOrRefuse(c, candidate.preview, "attempted");
   if (audited) return audited;
   let dispatched: boolean;

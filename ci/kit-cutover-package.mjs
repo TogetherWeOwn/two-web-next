@@ -5,8 +5,6 @@ import { join } from "node:path";
 import { inventory, sourceInputs, verifyPackage, writeManifest } from "./kit-cutover-evidence.mjs";
 import { sha256 } from "./worker-bundle-evidence.mjs";
 
-// Publish only after the parity verifier has approved the exact installed
-// bytes. Wrangler receives an explicit Hono compile-time readiness profile.
 export async function packageCutover(dir, repo, installed, identity, context, catalog = false) {
   const inputs = await sourceInputs(repo, { catalog });
   const tool = JSON.parse(await readFile(join(repo, "node_modules/wrangler/package.json"), "utf8"));

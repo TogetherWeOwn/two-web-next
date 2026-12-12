@@ -4,9 +4,6 @@ type LogBudgetOptions = {
   refillMs?: number;
 };
 
-/** Independent isolate budget: default burst 20, refill one token per 3 seconds.
- * Consume synchronously just before logging. A refused token counts a drop and
- * emits at most one shed warn per refill window; no request data, keys or timers. */
 function createBudget({ shedLine, burst = 20, refillMs = 3_000 }: LogBudgetOptions): () => boolean {
   let tokens = burst;
   let lastRefill = 0;

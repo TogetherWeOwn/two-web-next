@@ -1,9 +1,6 @@
 <script module lang="ts">
 export const adminRouteIdContext = Symbol("admin route ID");
 
-// Both admin error boundaries render this shell. Keep their retry-link
-// helper here so they ship in the same chunk. Only GET pages owned by these
-// boundaries are valid destinations. Unusable state falls back to fixed links.
 export function adminReadRetryHref(
   url: unknown,
   boundary: "admin" | "join-attempts",
@@ -33,14 +30,6 @@ export function adminReadRetryHref(
 <script lang="ts">
 import { getContext, type Snippet } from "svelte";
 
-// Moderator chrome: the Kit twin of the Hono admin Shell
-// (src/admin/pages/shell.tsx). Same brand, same labelled nav, same skip
-// link and footer, same /styles.css author sheet — every admin screen under
-// web/src/routes/admin/ renders inside this, so the guard and the chrome
-// each exist exactly once. Destinations stay on the existing /admin/*
-// paths, which Hono serves until each child slice migrates, so every link
-// works during mixed mode. Admin is never indexed.
-//
 let {
   title,
   restoredWrite = false,
@@ -83,8 +72,6 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
 </div>
 
 <style>
-  /* The moderator shell loads the old document stylesheet for layout. Map
-   * its chrome, form surfaces and status colors onto the same Kit roles. */
   .kit-admin {
     --ink: var(--color-lobby-ink);
     --paper: var(--color-g0);

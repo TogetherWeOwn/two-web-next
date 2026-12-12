@@ -1,5 +1,3 @@
-// WaitlistTest.php service/HTTP pins, plus real Postgres promotion races.
-// Every driver is guarded and scoped to its own disposable schema.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
@@ -24,7 +22,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Keep the tracked producer real; only its native pools are pinned to our test schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -110,17 +107,12 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
   });
 
   async function completeQueuedDeliveries() {
-    // Model completion of prior deliveries before a separate logical dispatch.
-    // Clearing only `sent` would leave W13's uniqueness lock absorbing that write.
     await client`delete from queue_jobs`;
     await client`delete from job_unique_locks`;
     sent.length = 0;
   }
 
   async function assertTracked(eventKeys: string[], requestId?: string) {
-    // The carrier contains identity only; action/payload are chosen at consumption.
-    // requestId is optional route correlation (#89): HTTP routes stamp it,
-    // while adminApp and direct dispatches omit it (pass undefined).
     expect(sent).toEqual(
       eventKeys.map((eventKey) => ({
         body: {
@@ -192,8 +184,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     moderator = false,
     extra: Record<string, string> = {},
   ) {
-    // Every HTTP write carries a cf-ray so the tracked carrier pins the
-    // request correlation (#89); direct dispatches omit it.
     return app.request(
       path,
       {
@@ -242,9 +232,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
   }
   async function fullWithLine(count = 2, memberKeys: string[] = []) {
     const ev = await seed();
-    // Attributable seeds: JSON responses count only named rows, so every
-    // default line member carries a stored name like a signed-in member
-    // would. Callers passing explicit keys manage their own display names.
     const lineIds = Array.from(
       { length: count + 1 },
       (_, i) => memberKeys[i] ?? (i === 0 ? "holder" : `waiter-${i}`),
@@ -257,16 +244,11 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
         .onConflictDoNothing();
     await put(ev.eventKey, lineIds[0]!);
     for (let i = 1; i <= count; i++) await put(ev.eventKey, lineIds[i]!);
-    // Pin same-instant FIFO so ID, not wall time, breaks the tie.
     await client`update rsvps set created_at = '2020-01-01T00:00:00Z', synced_to_discord_at = now() where event_id = ${ev.id}`;
     await completeQueuedDeliveries();
     return ev;
   }
   async function adminEdit(ev: typeof events.$inferSelect, capacity: number | null) {
-    // Standalone adminApp mounts no requestLog, so c.get("requestId") is
-    // undefined and the dispatch omits correlation (safeRequestId(undefined)
-    // is undefined). Live-mounted /admin inherits the outer requestLog.
-    // The token of the row as stored now (earlier saves in a test move it).
     const [current] = await db.select().from(events).where(eq(events.id, ev.id));
     return adminApp({ sessionStore: store, db }).request(
       `/events/${ev.eventKey}`,
@@ -305,7 +287,7 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     const [hit] =
       await client`select count(*)::int as n from web_throttle_hits where bucket = 'rsvp-write:waiter'`;
     expect(hit!.n).toBe(2);
-    await assertTracked([ev.eventKey], "0123456789abcdef-LHR"); // Re-answers in one burst share a tracked carrier.
+    await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
   });
 
   it("preserves the same waitlisted RSVP when event writes roll back from Kit to Hono", async () => {
@@ -347,7 +329,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       expect.objectContaining({ status: "waitlisted", syncedToDiscordAt: null }),
     ]);
 
-    // Pause the synthetic event so an otherwise valid replacement is refused.
     await db.update(events).set({ rsvpOpen: false }).where(eq(events.id, ev.id));
     const refused = await send(rsvpPath, "/events/[key]/rsvp", "false", "maybe");
     expect(refused.headers.get("x-two-renderer")).toBeNull();
@@ -358,8 +339,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await assertTracked([ev.eventKey], joined.headers.get("x-request-id")!);
   });
 
-  // Legacy WaitlistTest.php:322-351 at 2eaefb8d: the first five rows are its
-  // non-seat answer matrix; the rest cover the complementary Maybe/NotGoing cases.
   it.each([
     { before: "going", after: "going" },
     { before: "maybe", after: "not_going" },
@@ -384,8 +363,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       updated_at::text, synced_to_discord_at::text from rsvps
       where event_id = ${ev.id} and user_id = 'waiter-1'`;
       const stamped = await snapshot();
-      // Bypass the capacity-edit service deliberately: normal increases settle the
-      // line. One holder and one waiter beside a gap expose unconditional promotion.
       await db.update(events).set({ capacity: 2 }).where(eq(events.id, ev.id));
       await completeQueuedDeliveries();
 
@@ -486,8 +463,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       const ev = await seed();
       await put(ev.eventKey, "holder");
       if (kind === "older-maybe") await put(ev.eventKey, "later", "maybe");
-      // Keep the database's microseconds, then make the injected Worker clock earlier
-      // within that millisecond. A Date-based fresh FIFO key would jump this head.
       const [time] = await client`insert into rsvps (event_id, user_id, status, created_at)
       values (${ev.id}, 'head', 'waitlisted', date_trunc('milliseconds', clock_timestamp()) + interval '456 microseconds')
       returning created_at`;
@@ -516,7 +491,7 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
     const [hit] =
       await client`select count(*)::int as n from web_throttle_hits where bucket = 'rsvp-write:waiter-1'`;
-    expect(hit!.n).toBe(1); // Automatic promotion spends no member attempt.
+    expect(hit!.n).toBe(1);
   });
 
   it("leaving the line compacts positions without disturbing the holder", async () => {
@@ -672,7 +647,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       expect(stored!.capacity).toBe(2);
       expect(await rows(ev.id)).toHaveLength(5);
       expect(sent).toHaveLength(0);
-      // Exactly the going count is legal; non-seat statuses do not inflate the floor.
       expect(
         (surface === "json" ? await patch(ev.eventKey, 2) : await adminEdit(ev, 2)).status,
       ).toBe(surface === "json" ? 200 : 303);
@@ -730,7 +704,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
         )
         .where(eq(events.id, ev.id));
       expect((await put(ev.eventKey, "newcomer")).status).toBe(403);
-      // WaitlistTest.php: joining the line is no more open than the door.
       expect((await put(ev.eventKey, "newcomer", "waitlisted")).status).toBe(403);
       expect((await withdraw(ev.eventKey, "holder")).status).toBe(204);
       expect((await patch(ev.eventKey, 3)).status).toBe(200);
@@ -743,7 +716,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await client`insert into users (id, username) values (${PAGE_MEMBER_KEYS[0]!}, 'Current holder'), (${PAGE_MEMBER_KEYS[1]!}, 'First waiter'), (${PAGE_MEMBER_KEYS[2]!}, 'Second waiter') on conflict (id) do nothing`;
     const first = await request("/events.json", PAGE_MEMBER_KEYS[1]!);
     const data = await collection(first);
-    // A0 public contract: identical fields for every session, no personal state.
     expect(data.find((e) => e.event_key === ev.eventKey)).not.toHaveProperty("waitlist_position");
     const etag = first.headers.get("etag")!;
     const second = await request("/events.json", PAGE_MEMBER_KEYS[2]!, "GET", undefined, false, {
@@ -774,8 +746,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     const refresh = await request("/events.json", PAGE_MEMBER_KEYS[2]!, "GET", undefined, false, {
       "if-none-match": second.headers.get("etag")!,
     });
-    // Going count is unchanged by the promotion (1 going before and after),
-    // so the depersonalized collection validator settles to 304.
     expect(refresh.status).toBe(304);
     expect(
       (await collection(await request("/events.json", PAGE_MEMBER_KEYS[2]!)))[0],
@@ -882,10 +852,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
   );
 
   it("PUT judges expiry after the promotion-row wait without charging or mutating", async () => {
-    // The event ends in real time while the writer waits on the promotion
-    // row: the post-lock database read must see the crossed end and refuse,
-    // spending no budget and mutating nothing. The injected worker clock is
-    // the default (no skew); only the database clock moves during the wait.
     const endsAt = new Date(Date.now() + 2000);
     const ev = await seed({ startsAt: new Date(Date.now() - 3_600_000), endsAt });
     await put(ev.eventKey, "holder");
@@ -912,7 +878,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       const pid = await acquired;
       pending = writeRsvp(db, ev.eventKey, "holder", "maybe");
       await waiterBlockedBy(pid);
-      // Park the writer on the row past the real end, then let it judge.
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, endsAt.getTime() - Date.now() + 500)),
       );
@@ -928,13 +893,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
   });
 
   it("withdraw leaves the line waitlisted when the event ends during the promotion-row wait", async () => {
-    // Delete-path mirror of the PUT expiry test above: the holder's
-    // withdraw waits on waiter-1's row past the real end. The database
-    // clock must be read after that wait, so the frozen promotion pass
-    // sees the crossed end and promotes nobody. A read taken above the
-    // waits would freeze a pre-end instant and promote waiter-1 after
-    // the event ended. The injected worker clock is the default (no
-    // skew); only the database clock moves during the wait.
     const endsAt = new Date(Date.now() + 2000);
     const ev = await seed({ startsAt: new Date(Date.now() - 3_600_000), endsAt });
     await put(ev.eventKey, "holder");
@@ -966,7 +924,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       const pid = await acquired;
       pending = withdrawRsvp(db, ev.eventKey, "holder");
       await waiterBlockedBy(pid);
-      // Park the withdraw on the row past the real end, then let it judge.
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, endsAt.getTime() - Date.now() + 500)),
       );
@@ -1030,7 +987,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    // The status hash is liveness-only; select the actual rotating login cookie.
     const replacements = res.headers
       .getSetCookie()
       .filter((value) => value.startsWith("__Host-two_session="));
@@ -1039,8 +995,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     expect(replacement).not.toBe(cookie);
     expect(await sessions.get(tokenHash)).toMatchObject({ moderator: true });
     expect(await sessions.statusHash(tokenHash)).toBeNull();
-    // Grace cannot extend the original one-second expiry, even though the
-    // successor has received the ordinary 120-minute sliding renewal.
     now += 1000;
     expect(await sessions.get(tokenHash)).toBeNull();
     now += 100;
@@ -1073,7 +1027,6 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     try {
       const holderPid = await acquired;
       leaving = withdraw(ev.eventKey, "holder");
-      // Withdraw owns the event lock while blocked on the holder's RSVP row.
       const withdrawingPid = await waiterBlockedBy(holderPid);
       joining = put(ev.eventKey, "newcomer");
       await waiterBlockedBy(withdrawingPid);

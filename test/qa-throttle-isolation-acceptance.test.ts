@@ -10,10 +10,6 @@ const NOW = Date.UTC(2026, 9, 18);
 const RAY = "0123456789abcdef-LHR";
 const SESSION_COOKIE = "__Host-two_session";
 
-// In-memory stand-in for the shared Postgres fixed-window counter
-// (web_throttle_hits via checkJoinThrottle). Records every debited bucket so
-// tests can assert exactly which bucket a request consumed. Mirrors the
-// statement shapes in test/throttle.test.ts.
 function fakeThrottleStore() {
   const hits: { bucket: string; at: number }[] = [];
   const sql = (async (strings: TemplateStringsArray, ...v: unknown[]) => {

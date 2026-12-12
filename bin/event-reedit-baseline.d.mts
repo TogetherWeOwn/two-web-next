@@ -1,5 +1,3 @@
-// Types for the read-only baseline runner, so TypeScript tests import it
-// without a suppression comment.
 export type ActivityRow = {
   subjectType: string;
   subjectId: string;

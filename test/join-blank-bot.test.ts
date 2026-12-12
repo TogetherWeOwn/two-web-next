@@ -2,24 +2,6 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// TOG-12680: pin the blank-bot zero-call guarantee.
-//
-// Auth ledger (docs/w15-auth-tests.md, JoinDenialMatrix row) gap: an
-// unconfigured/missing bot token must make zero bot-credentialed outbound
-// Discord calls on both one-click join and ordinary login. Fail-closed: join
-// renders recovery (no member session); login still signs in as non-member
-// with recomputed (non-moderator) flags. No token/secret echo anywhere.
-//
-// Reading of "zero calls" pinned here: the OAuth exchange + user lookup still
-// run (login needs the identity to sign in as non-member); the guarantee is
-// zero `Bot <token>`-authenticated calls (PUT member add + GET role lookup).
-// The member stubs below answer success WITH the moderator role so any emitted
-// bot call would flip the outcome — the assertions prove none was emitted.
-//
-// Scope guard: test-only. Must not import or edit `src/join/route.ts`,
-// `src/join/service.ts`, `src/sessions.ts`, `src/index.tsx`,
-// `test/join.test.ts` or `test/auth-acceptance.test.ts` (PR #141/#314 hot).
-// Drives the mounted app (`test/app.ts`) with stubbed fetch, no live Discord.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

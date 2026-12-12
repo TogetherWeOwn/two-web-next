@@ -10,7 +10,6 @@ function decodeQueryPart(raw: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    // Legacy query decoding preserves any run of escapes that cannot decode.
     return value.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
       try {
         return decodeURIComponent(run);

@@ -48,7 +48,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const readEvent = vi.fn(async () => ({ ok: false as const, reason: "fixture" }));
 
     beforeAll(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any connection/DDL.
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
       fixture = await createMemberDataFixture(url.href);
       const options = {
         max: 1,
@@ -81,7 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await control`INSERT INTO agent_event_grants (agent_id, company_id, guild_id, verifier_hash)
       VALUES (${CALLER}, 'fixture-company', ${cfg.stagingGuildId}, ${verifier}) RETURNING id`;
       const grantId = g!.id as string;
-      // Main has no effects argument. PR #124 uses these hermetic seams; no live bot/queue binding.
       const call = (body: unknown): Promise<Answer> =>
         Reflect.apply(handleAgentEvent, undefined, [
           sql,
@@ -95,7 +94,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         control.unsafe(`SELECT * FROM ${eventTable} WHERE agent_grant_id = $1`, [grantId]);
       const disable = () =>
         control`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${grantId}`;
-      // Move expiry into the past only after observing the request blocked in PostgreSQL.
       const expire = () =>
         control`UPDATE agent_event_grants SET expires_at = clock_timestamp() WHERE id = ${grantId}`;
       const receipts = (key: string) => control`SELECT * FROM agent_event_audits
@@ -133,11 +131,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         locked.resolve();
         await release.promise;
       });
-      // A failed lock acquisition must surface rather than hanging the test's ready barrier.
       await Promise.race([locked.promise, holding]);
       const pending = c.call(body);
       try {
-        // Assert the actual SQL wait, not an arbitrary sleep or a mocked service result.
         await expect
           .poll(
             async () => {
@@ -153,7 +149,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       } finally {
         release.resolve();
         await holding;
-        // Always drain the request, including when the wait assertion fails.
         await pending;
       }
       return pending;
@@ -204,7 +199,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 (await c.call({ op: "create", fields, idempotency_key: randomUUID() })).status,
               ).toBe(201);
               if (eventTable === "events") {
-                // Enable the PR #124 observation seam so a misplaced admission check is visible.
                 await control`UPDATE events SET discord_event_id = ${c.grantId} WHERE agent_grant_id = ${c.grantId}`;
                 if (op === "update")
                   expect(
@@ -294,7 +288,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           try {
             const answer = await waiting(c, body, boundary, async () => {
               await control`UPDATE agent_event_grants SET expires_at = ${new Date(expiry).toISOString()} WHERE id = ${c.grantId}`;
-              // Initial admission already ran while live; only the post-wait clock is pinned.
               clock = vi.spyOn(Date, "now").mockReturnValue(expiry + offset);
             });
             if (offset >= 0) await refused(c, body, answer, "grant_expired", before);
@@ -324,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(answer.body.reason).toBe("grant_disabled");
       expect(answer.body.replayed).toBeUndefined();
       expect(await c.events()).toHaveLength(0);
-      expect(await c.stored(body.idempotency_key)).toHaveLength(1); // Existing evidence is not rewritten.
+      expect(await c.stored(body.idempotency_key)).toHaveLength(1);
       expect(await c.receipts(body.idempotency_key)).toMatchObject([
         { result: "denied", reason_code: "grant_disabled" },
       ]);

@@ -54,8 +54,6 @@ export const eventEchoes = pgTable(
     attendedCount: integer("attended_count").notNull(),
     rooms: jsonb("rooms").notNull().$type<{ channel_id: string; name_at_close: string }[]>(),
     headline: text("headline"),
-    // Discord thread-post outcome: set when the announcement.post retry
-    // succeeds. The Echo stands on the site even when the post is pending.
     announcementPostedAt: timestamp("announcement_posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -131,8 +129,6 @@ export const botReconciliationIntents = pgTable(
   ],
 );
 
-// Dormant per-member attendance storage. Feature activation must provide
-// access controls and member erasure before any personal data is written.
 export const eventEchoMembers = pgTable(
   "event_echo_members",
   {
@@ -140,8 +136,6 @@ export const eventEchoMembers = pgTable(
     echoId: integer("echo_id")
       .notNull()
       .references(() => eventEchoes.id, { onDelete: "cascade" }),
-    // Discord snowflake, plain text like rsvps.user_id (no FK to users: the
-    // roster upsert is best-effort, same reasoning as rsvps).
     userId: text("user_id").notNull(),
     minutes: integer("minutes").notNull(),
     sessions: integer("sessions").notNull(),

@@ -1,11 +1,8 @@
-// Pure helpers for the staging explorer (e2e/explore/explore.spec.ts).
 import { createHash } from "node:crypto";
 import { STAGING_ORIGIN } from "../../ci/operator-constants.mjs";
 
 export const EXPLORE_ORIGIN = STAGING_ORIGIN;
 
-// Paths the explorer never follows: they start sign-in or Discord flows, or are
-// non-HTML feeds the explorer cannot judge visually.
 const SKIP_PREFIXES = ["/auth/", "/join/", "/discord", "/login", "/profile", "/admin", "/cdn-cgi/"];
 const SKIP_SUFFIXES = [".ics", ".rss", ".json", ".xml", ".txt"];
 
@@ -28,13 +25,6 @@ export function crawlablePath(href, fromUrl, origin = EXPLORE_ORIGIN) {
   return url.pathname + (keepPage ? `?page=${page}` : "");
 }
 
-/**
- * True when a crawled page landed off staging after a redirect (for example
- * /discord 302s to a Discord invite). Only http(s) landings count: a failed
- * navigation leaves page.url() at chrome-error://chromewebdata/ or
- * about:blank, which must fall through to the status branch (status 0) so the
- * QA routine still files a card.
- */
 export function landedOffOrigin(pageUrl, origin = EXPLORE_ORIGIN) {
   let url;
   try {

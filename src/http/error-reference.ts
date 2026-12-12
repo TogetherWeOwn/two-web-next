@@ -40,7 +40,6 @@ export async function withErrorReference(
   if (status < 400 || !safeRequestId(id)) return response;
   const headers = new Headers(response.headers);
   headers.set("x-request-id", id);
-  // The reference is unique to this response and must never be replayed by a cache.
   if (!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(headers.get("cache-control") ?? ""))
     headers.set("cache-control", "private, no-store");
   headers.delete("etag");

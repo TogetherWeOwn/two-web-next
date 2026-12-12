@@ -100,7 +100,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
     });
 
-    // Fully mirrored: Discord id known and every revision acknowledged.
     const markMirrored = (eventKey: string, discordEventId: string) =>
       db
         .update(events)

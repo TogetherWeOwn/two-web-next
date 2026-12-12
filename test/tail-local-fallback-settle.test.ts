@@ -8,12 +8,6 @@ import {
   createTailWorker,
 } from "../tail/worker";
 
-// A Durable Object reply lost after it applied: /observe (or /health) sets
-// the DO pending attempt, then the answer never reaches the worker, so the
-// worker falls back to a local page. The local result must still settle the
-// orphaned DO attempt, or the failed delivery cannot retry until it ages
-// out. Spike and health shapes mirror each other.
-
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";

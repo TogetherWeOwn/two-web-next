@@ -2,15 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-// @ts-expect-error Standalone tooling has no declaration file.
 import * as rumModule from "../ci/rum-check.mjs";
-
-// Test Author-owned: the Builder consumes this file unchanged. Tests use only
-// injected Response fixtures and controlled clocks, never Analytics or credentials.
-// Contract: one completed HTTP 429 may earn ONE retry, after a bounded cooldown,
-// without moving the sampled window or weakening transport/metric admission.
-// Existing rum-check and transport-bounds suites remain the detailed admission,
-// cancellation, UTF-8 byte-counting and late-completion regression contracts.
 
 type Result = { code: number; kind: string; summary: string };
 type Options = {

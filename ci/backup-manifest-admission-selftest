@@ -87,7 +87,6 @@ class ManifestAdmission(unittest.TestCase):
             script = fakebin / name
             script.write_text(text)
             script.chmod(0o755)
-        # Pass only synthetic configuration; no inherited store/DB credentials.
         self.env = {
             "PATH": str(fakebin) + ":/usr/bin:/bin",
             "TMPDIR": str(self.base),
@@ -106,8 +105,6 @@ class ManifestAdmission(unittest.TestCase):
                 dest = self.store / key
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(b"SYNTHETIC-ARCHIVE\n")
-        # Receipts are real digest sidecars (docs/backup-integrity.md), written
-        # by the repo's own helper over the synthetic archive bytes.
         for key in receipts:
             receipt = self.store / (key + RECEIPT_SUFFIX)
             subprocess.run([str(ROOT / "bin/backup/integrity-helper"), "write",
@@ -144,7 +141,6 @@ class ManifestAdmission(unittest.TestCase):
                         "✘ [ERROR] The specified key does not exist.\n✘ [ERROR] Authentication error"):
             for command in ("backup", "promote-weekly", "rotate", "check"):
                 with self.subTest(failure=failure, command=command):
-                    # Whitespace is still a failing, unclassified transport result.
                     self.env["FAKE_FAILURE"] = failure or " "
                     self.refuse_without_mutation(command)
 
@@ -184,14 +180,12 @@ class ManifestAdmission(unittest.TestCase):
                     PREFIX + "-20260930T000000Z-weekly-invalid.dump",
                     PREFIX + "-20260930T000000Z.dump ", DAILY + "\r", DAILY + "\v" + NEW,
                     "", "../main.dump",
-                    # Receipt sidecars are admitted only for a valid branch archive.
                     FOREIGN + RECEIPT_SUFFIX, PREFIX + "-20260930T000000Z" + RECEIPT_SUFFIX,
                     DAILY + RECEIPT_SUFFIX + ".bak", DAILY + RECEIPT_SUFFIX + RECEIPT_SUFFIX,
                     DAILY + RECEIPT_SUFFIX + "\r"]
         for key in bad_keys:
             for command in ("backup", "promote-weekly", "rotate", "check"):
                 with self.subTest(key=key, command=command):
-                    # Write untrusted manifest lines, not objects for unsafe names.
                     self.seed([DAILY])
                     (self.store / MANIFEST).write_text(DAILY + "\n" + key + "\n")
                     self.refuse_without_mutation(command)
@@ -210,9 +204,6 @@ class ManifestAdmission(unittest.TestCase):
         self.refuse_without_mutation("backup")
 
     def test_duplicate_refusal_reports_admission_without_unbound_variable(self):
-        # TOG-13095: a same-second key collision fails admission; the EXIT
-        # trap must not then trip `set -u` on the out-of-scope temp dir and
-        # mask the refusal with `dir: unbound variable`.
         self.seed([NEW])
         result = self.run_backup("backup")
         self.assertNotEqual(result.returncode, 0)

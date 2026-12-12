@@ -3,9 +3,6 @@ import { env } from "cloudflare:workers";
 import { loadActivityLogPage } from "../../../../../src/admin/kit-activity-log";
 import type { PageServerLoad } from "./$types";
 
-// Server-rendered only: the Hono viewer ships no JavaScript (plain GET form,
-// no island), so the Kit viewer carries no hydration bundle that the CSP
-// (script-src 'self') would block.
 export const csr = false;
 
 // Thin binding over the tested helper (src/admin/kit-activity-log.ts): the
@@ -20,9 +17,6 @@ export const csr = false;
 // on parent() — a guest 302 or non-moderator 403 propagates before any
 // database work, and no access-log subject is ever declared for a refused
 // request. Keep the await outside the try: only helper failures map to 503.
-// No new queries: the helper
-// calls the shared listActivityLog projection, which never selects
-// `properties`, so raw before/after maps cannot render.
 export const load: PageServerLoad = async ({ parent, url, locals, setHeaders }) => {
   await parent();
   try {

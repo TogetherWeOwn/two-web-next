@@ -1,7 +1,5 @@
 // route-inventory: GET /events.ics
 // route-inventory: GET /events/:file{.+\.ics}
-// Acceptance-owned: real app/read admission/builders, injected pg-proxy and
-// memory sessions only. No timestamp writes, database, Discord or network.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

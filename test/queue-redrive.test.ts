@@ -4,10 +4,6 @@ import { pgQueueDepth, pgQueueLedger } from "../src/jobs/postgres";
 import { discardFailedJob, listFailedJobs } from "../src/jobs/redrive";
 import { createLedgerFixture } from "./helpers/queue-ledger-fixture";
 
-// TOG-11707: proves the inspect-list-redrive loop over `queue_failed_jobs`
-// against real SQL — list/retry-once/discard transitions an operator runs
-// through docs/queue-redrive-runbook.md. Real Postgres in an isolated schema,
-// never the caller's tables; skipped when DATABASE_URL is unset.
 describe.skipIf(!process.env.DATABASE_URL)("queue redrive: list / retry-once / discard", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;
   let sql: Awaited<ReturnType<typeof createLedgerFixture>>["sql"];

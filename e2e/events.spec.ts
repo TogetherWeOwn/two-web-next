@@ -14,8 +14,6 @@ test("member opens an event from the list, RSVPs going, then withdraws", async (
   await expect(
     page.getByRole("heading", { name: "E2E Community Night", exact: true }),
   ).toBeVisible();
-  // Strict browser acceptance: API calls are not a substitute for this control.
-  // These testids are frozen in src/islands/contracts.ts (W10 slice 2).
   await expect(page.getByTestId("rsvp-going")).toBeVisible();
   const going = page.waitForResponse(
     (response) =>

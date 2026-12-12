@@ -1,8 +1,3 @@
-// Stateless public read-only MCP server (B2: T1–T4). Four tools over the
-// published-only reads, no session, no cookies, no mutations. Tool results
-// reuse the REST serializers (src/public-data/routes) so the MCP and REST
-// representations cannot drift; test/mcp-public.test.ts pins the tool list,
-// the DTO field sets and byte-equality with the REST collection.
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { alertRequestError } from "../alerts";
@@ -77,8 +72,6 @@ function eventToolJson(body: string, notice: string | undefined) {
 }
 
 const UNAVAILABLE = "Event data is temporarily unavailable.";
-// Programming faults reuse the REST 500 message (same static bytes, same
-// privacy boundary); the real error goes to error.alert only.
 const INTERNAL = PUBLIC_DATA_INTERNAL_MESSAGE;
 
 export function createPublicMcpServer(deps: PublicMcpDeps): McpServer {

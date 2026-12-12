@@ -274,8 +274,6 @@ describe("dispatch: release boundary and caching", () => {
     expect(fragment.headers.get("cache-control")).toBe("private, no-store");
     pending(fragment);
 
-    // No deletion was returned by pagination, so the browser sends the same
-    // signed cookie on the next full navigation (also without Fetch Metadata).
     const document = await dispatch(req({ accept: "text/html", cookie }, "/events/past"), render);
     expect(document.status).toBe(200);
     expect(await document.text()).toBe(FULL_HTML);

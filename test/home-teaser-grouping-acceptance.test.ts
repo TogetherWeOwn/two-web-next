@@ -1,30 +1,3 @@
-// Homepage teaser grouping acceptance (Tonight / This week / Later).
-//
-// Owned by the teaser-grouping acceptance handoff: the paired build works
-// from this branch and never edits this file; corrections return to the
-// acceptance author. Local fixtures only: pg-proxy records real Drizzle SQL,
-// Discord arrives through the in-memory seam, and the clock is frozen per
-// case — no live fetch, no timer leak.
-//
-// Contract pinned here (the builder implements to these tests):
-// - One shared helper, `src/events/teaser-groups.ts`, exporting
-//   `groupTeaserEvents(rows, now)`. The Hono screen and the Kit home page
-//   both import it; neither hand-rolls its own buckets.
-// - Buckets are event-timezone calendar-day differences from `now`: tonight
-//   is the same wall day (a past-start row clamps here, never drops),
-//   this-week is 1-7 wall days ahead, later is 8+. Invalid zones read as
-//   UTC. "This week" is a 7-day window, not a locale calendar week.
-// - Groups render in tonight/this-week/later order with real h3 headings and
-//   stable testids; empty groups are omitted; every input row renders exactly
-//   once and "See all events" still links /events.
-// - Empty/unavailable states, the 3-row cap, going counts, the Full marker
-//   and Discord rows render exactly as today; grouping adds no reads.
-//
-// Direct helper units live in the companion helper-acceptance file (loaded
-// through the repo's esbuild bundle harness, since the static gates forbid
-// importing a not-yet-existing module). Most tests below are RED until the
-// builder lands (missing group blocks); the "unchanged behavior" controls
-// stay green throughout.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

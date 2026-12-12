@@ -1,26 +1,3 @@
-// Acceptance: one shared Retry-After parser across transports.
-//
-// Three call sites read a provider 429's `retry-after` header today, each
-// with its own spelling:
-//   - the Discord OAuth error path (`src/discord.ts`, surfaced as
-//     `DiscordError.retryAfter`),
-//   - the live Discord scheduled-events reader
-//     (`src/events/discord-transients-live.ts`, surfaced as
-//     `ReadFailure.retryAfter` via `lastReadFailure()`),
-//   - the signed bot transport (`src/bot/client-transport.ts`, surfaced as
-//     `BotFailure.retryAfterSeconds`, `null` where the others use
-//     `undefined`).
-//
-// The contract under test: all three return ONE shared mapping —
-// numeric-only delta-seconds (no HTTP dates, signs, units or markup),
-// fractions rounded UP so no caller retries sooner than the provider
-// asked, values that ceil below 1 second are unusable, and
-// representable-but-absurd values cap at MAX_RETRY_DELAY_SECONDS instead
-// of echoing raw. Anything unusable is undefined (bot seam: null) so the
-// caller keeps its existing headerless/fallback behavior. Only a 429
-// carries backoff; every non-429 and headerless behavior is unchanged.
-//
-// Hermetic: stubbed fetch only, no live Discord or bot calls, no DB.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { DiscordError, exchangeCode } from "../src/discord";
@@ -65,7 +42,6 @@ const botOpts = {
 };
 const uuid = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 
-/** Discord OAuth seam: a 429 token exchange throws DiscordError. */
 async function discordRetryAfter(
   header: HeaderValue,
   status = 429,

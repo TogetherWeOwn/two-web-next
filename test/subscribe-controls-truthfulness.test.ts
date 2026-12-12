@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import {
   FEED_URL,
@@ -13,8 +12,6 @@ import {
   type Surface,
 } from "./helpers/calendar-subscription-fixture";
 
-// The three distinct subscribe-control renderings: kit-calendar serves the
-// shared Hono calendar HTML, so hono-calendar covers it.
 const TRUTH_SURFACES = ["hono-calendar", "hono-archive", "kit-archive"] as const;
 type TruthSurface = (typeof TRUTH_SURFACES)[number];
 

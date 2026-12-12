@@ -1,5 +1,3 @@
-// Registered inside the existing Kit Chromium gate: no new skip or CI change.
-// Route interception serves real boundary SSR, not fabricated recovery markup.
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";

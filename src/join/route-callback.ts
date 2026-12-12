@@ -1,22 +1,3 @@
-// GET /join/callback.
-// Journey cookies are cleared only after one-use admission. A stale, stray,
-// or unadmitted callback leaves the current journey cookies in place.
-//
-// Throttle, exchange, synchronous bot add, sign-in. The synchronous bot call
-// (service.finishJoin) owns the live token for exactly one attempt — it is
-// never stored, logged or queued.
-//
-// Failure posture mirrors legacy: anything recoverable (denied consent,
-// expired code, bot unreachable, bot refusal) renders the recovery page with
-// the retry URL and the invite fallback, never a bare redirect — after a round
-// trip to Discord and back a banner is easy to miss. An expired approval
-// (400 + invalid_grant, or a lost/replayed state) gets the immediate-retry
-// sentence with status 200; a provider outage gets the discord-down sentence
-// with 503 (legacy JoinCallbackFailureTest: status governs — a 5xx body can
-// never reclassify as expired). A throttled exchange, user fetch or bot add
-// (429, status governs the body) gets its own 503 throttle page with the
-// bounded provider backoff as Retry-After. Logs carry the exception class,
-// the failure kind and the outcome — never a message, never a body.
 import { firstQueryValue } from "../auth/discord-redirect";
 import { DiscordError, exchangeCode, failureMeta, fetchUser } from "../discord";
 import { isDatabaseUnavailable } from "../db/errors";
@@ -50,15 +31,6 @@ export function createDiscordJoinCallback(
 ) {
   return async (io: LoginSessionIo): Promise<Response> => {
     const { request, env, requestId, appendCookie } = io;
-    // Inbound length bound, decided before the shared join throttle spend:
-    // the query is synchronously readable (no async body read), so the gate
-    // costs no throttle INSERT of its own. A non-error oversized hit still
-    // renders the expired-link recovery in the existing branch below —
-    // recovery copy and the log line are unchanged — but
-    // it spends zero budget, so a non-error oversized probe cannot burn the
-    // funnel's budget and the refusal survives an exhausted budget. `error`
-    // callbacks keep today's path (they spend throttle), and the
-    // normal-exhausted 429 is unchanged.
     const { search } = new URL(request.url);
     const code = firstQueryValue(search, "code");
     const state = firstQueryValue(search, "state");
@@ -84,20 +56,11 @@ export function createDiscordJoinCallback(
         if (isDatabaseUnavailable(err)) throw err;
       });
     }
-    // Signed but unsafe values still leave no trace in the retry URL or attempt row.
     const source = sanitizeSource(
       await readSignedCookie(request, JOIN_SOURCE_COOKIE, env.SESSION_SECRET),
     );
     const next = safeNext(await readSignedCookie(request, JOIN_NEXT_COOKIE, env.SESSION_SECRET));
-    // Sanitized like /discord: a bad DISCORD_INVITE_URL renders the
-    // hardcoded fallback, never a hostile or relative href (legacy
-    // JoinCallbackFailureTest "recovery uses static invite when none is configured").
     const invite = inviteDestination(env.DISCORD_INVITE_URL);
-    // An admitted callback clears the journey cookies, so its retry href is
-    // where the return target and attribution survive: safe next/source values
-    // re-mint the start URL (mirroring GET /join/discord?next=&source=), while
-    // hostile or absent values keep the bare URL. Both already passed their
-    // sanitizers above, so hostile stays dropped.
     const retryUrl =
       next && source
         ? `/join/discord?next=${encodeURIComponent(next)}&source=${encodeURIComponent(source)}`
@@ -120,11 +83,6 @@ export function createDiscordJoinCallback(
       );
 
     const expected = await readSignedCookie(request, JOIN_STATE_COOKIE, env.SESSION_SECRET);
-    // Same inbound bound as the auth callback: refuse oversized code/state
-    // before any journey consume, exchange, or session work. `oversizedParams`
-    // was already decided above the throttle spend from these same values, so
-    // this branch keeps the existing expired-link recovery with its bounded
-    // log line under its own class (replay keeps InvalidState).
     if (oversizedParams) {
       console.warn("discord token exchange failed on the join journey", {
         exception: "OversizedOAuthParams",
@@ -142,24 +100,16 @@ export function createDiscordJoinCallback(
     const admitted =
       store &&
       (await store.journeys.consume(await hashToken(state!), "join").catch((err: unknown) => {
-        // A classified store outage is not an expired link. Let the shared
-        // handler render its branded 503 without logging driver details here.
         if (isDatabaseUnavailable(err)) throw err;
         return false;
       }));
 
-    // Only an admitted callback owns the jar's journey. A stale tab or stray
-    // hit must leave the newer tab's state and return intent intact.
     if (admitted) {
       appendCookie(clearedCookieHeader(JOIN_STATE_COOKIE));
       appendCookie(clearedCookieHeader(JOIN_SOURCE_COOKIE));
       appendCookie(clearedCookieHeader(JOIN_NEXT_COOKIE));
     }
 
-    // They pressed Cancel on the consent screen, or Discord answered the
-    // admitted approval with an error: nothing to exchange. Unadmitted
-    // denials reuse this cancelled copy below; other unadmitted errors keep
-    // the generic expired recovery, never provider details.
     if (admitted && oauthError) {
       const denied = oauthError === "access_denied";
       await recordAttempt(sql, {
@@ -177,9 +127,6 @@ export function createDiscordJoinCallback(
     }
 
     if (!admitted || !store || !code) {
-      // Lost/replayed state is legacy InvalidStateException: expired, retryable
-      // now. The warning is the bounded correlation line (class only, never a
-      // message) and doubles as the replay signal for this route.
       console.warn("discord token exchange failed on the join journey", {
         exception: "InvalidState",
         source,
@@ -193,11 +140,6 @@ export function createDiscordJoinCallback(
           requestId: requestId ?? null,
           discordId: null,
         });
-      // A Cancel without an admitted journey is still a Cancel: the expiry
-      // sentence would blame the ten-minute clock for their action (E1). Same
-      // cancelled-consent copy as the admitted denial above, still with no
-      // provider details; admission side effects stay untouched (no attempt
-      // row, no cookie clearing), so a newer tab's journey survives intact.
       if (oauthError === "access_denied") {
         return recover(
           "Join cancelled",
@@ -210,8 +152,6 @@ export function createDiscordJoinCallback(
       );
     }
 
-    // The exchange is the one place the live token exists. It is exchanged,
-    // used once below, and dropped: never stored, never logged, never queued.
     let accessToken: string;
     let user;
     try {
@@ -223,9 +163,6 @@ export function createDiscordJoinCallback(
       );
       user = await fetchUser(accessToken);
     } catch (err) {
-      // Legacy log contract: exception class + sanitized source + outcome, one
-      // line, never the exception message (which can quote the secret). An
-      // expired grant recovers immediately; anything else is an outage (503).
       const meta = failureMeta(err);
       const outcome = meta.kind === "expired_grant" ? "expired" : "error";
       console.warn("discord token exchange failed on the join journey", {
@@ -248,10 +185,6 @@ export function createDiscordJoinCallback(
           "That Discord approval expired. Try again or use the invite below.",
         );
       }
-      // A throttled exchange or user fetch is not an outage: status governs
-      // (even a body saying invalid_grant), so the copy names the throttle
-      // and the wait instead of "unreachable" (E1). A true outage (5xx,
-      // transport throw) keeps the unreachable copy below.
       const discordErr = err instanceof DiscordError ? err : null;
       const throttled = discordErr?.kind === "rate_limited";
       const recovery = await recover(
@@ -261,9 +194,6 @@ export function createDiscordJoinCallback(
           : "We couldn't reach Discord to complete the join. Try again in a moment, or use the invite link below.",
         503,
       );
-      // Header only on the 429 path: a usable backoff flows into
-      // `Retry-After`; absent/unusable values and every non-429 path keep
-      // the headerless response.
       const retryAfter = throttled ? discordErr?.retryAfter : undefined;
       if (retryAfter !== undefined) recovery.headers.set("Retry-After", String(retryAfter));
       return recovery;
@@ -272,8 +202,6 @@ export function createDiscordJoinCallback(
     const deps = (env as EnvWithJoin).JOIN_DEPS;
     const bot = deps?.bot ? deps.bot(env.DISCORD_BOT_TOKEN) : liveBotAdd(env.DISCORD_BOT_TOKEN);
     const done = await finishJoin(bot, env.DISCORD_GUILD_ID, user.id, accessToken, next);
-    // The live token's last use was inside finishJoin. From here on only the
-    // four safe columns travel: outcome, source, request_id, discord_id.
     if (done.kind === "recoverable") {
       await recordAttempt(sql, {
         outcome: done.outcome,
@@ -281,10 +209,6 @@ export function createDiscordJoinCallback(
         requestId: done.requestId,
         discordId: user.id,
       });
-      // A rate-limited add is an honored throttle, not a refusal (E1): 503 so
-      // clients and caches wait instead of reading success, the bounded
-      // provider backoff as `Retry-After`, and copy that names the throttle.
-      // Every other classified refusal keeps the 200 blocked copy, headerless.
       if (done.outcome === "rate_limited") {
         const recovery = await recover(
           "Discord throttled the automatic add",
@@ -308,10 +232,6 @@ export function createDiscordJoinCallback(
       discordId: done.discordId,
     });
 
-    // Join never writes `is_moderator`: only login recomputes it from Discord
-    // roles, and join's scopes cannot read roles. Here the bot-token recompute
-    // already runs (same call as /auth/discord), so the flag is fresh —
-    // recompute, fail closed, sign in.
     const moderator = await recomputeModerator({
       guildId: env.DISCORD_GUILD_ID,
       userId: user.id,
@@ -325,8 +245,6 @@ export function createDiscordJoinCallback(
       member: true,
       moderator,
     });
-    // One-shot confirmation (legacy join_result flash): the first of /, /join
-    // or /profile renders the added/already-member banner and consumes it.
     if (done.outcome === "added" || done.outcome === "already_member") {
       appendCookie(await joinResultCookie(done.outcome, env.SESSION_SECRET));
     }

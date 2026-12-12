@@ -716,7 +716,6 @@ test("security.txt passes in both indexing modes", async (t) => {
 });
 
 test("rules accepts rendered Rules but rejects rendered Home with the shared footer", async (t) => {
-  // In-memory rendering uses local components only: https://esbuild.github.io/api/#write
   const bundle = await build({
     entryPoints: ["src/pages.tsx"],
     bundle: true,
@@ -760,7 +759,6 @@ test("rules accepts rendered Rules but rejects rendered Home with the shared foo
 });
 
 test("join accepts rendered Join but rejects rendered Home with the shared footer", async (t) => {
-  // In-memory rendering uses local components only: https://esbuild.github.io/api/#write
   const bundle = await build({
     entryPoints: ["src/pages.tsx"],
     bundle: true,
@@ -790,7 +788,6 @@ test("join accepts rendered Join but rejects rendered Home with the shared foote
   }).toString();
   assert.match(join, /id="join-heading"/);
   assert.doesNotMatch(home, /id="join-heading"/);
-  // The Kit /join renderer keeps the heading id but not the Hono copy.
   const kitJoin = '<h1 id="join-heading">Join Together We Own</h1><p>Join with one sign-in</p>';
   for (const [body, expected] of [
     [home, false],
@@ -1627,11 +1624,6 @@ test("CLI --fail-on-ready-wait-critical fails an absent-severity envelope while 
 });
 
 test("smoke queue thresholds track src/up.ts QUEUE_WARN_AT / QUEUE_CRITICAL_AT", async () => {
-  // Drift guard: bin/smoke.mjs runs on plain node with no TS loader, so its
-  // expected warn_at/critical_at are duplicated from src/up-queue.ts
-  // (re-exported by src/up.ts) and pinned here. A threshold change in src
-  // fails this test at PR time (npm run test:smoke is in the required check
-  // job); update SMOKE_QUEUE_* in bin/smoke.mjs to match.
   const bundle = await build({
     entryPoints: ["src/up.ts"],
     bundle: true,
@@ -1655,11 +1647,6 @@ test("smoke queue thresholds track src/up.ts QUEUE_WARN_AT / QUEUE_CRITICAL_AT",
 });
 
 test("smoke security.txt expiry tracks src/security-txt.ts SECURITY_TXT_EXPIRES", async () => {
-  // Drift guard: bin/smoke.mjs runs on plain node with no TS loader, so its
-  // expected Expires is duplicated from src/security-txt.ts and pinned here.
-  // An expiry change in src fails this test at PR time (npm run test:smoke is
-  // in the required check job); update SMOKE_SECURITY_TXT_EXPIRES in
-  // bin/smoke.mjs to match.
   const bundle = await build({
     entryPoints: ["src/security-txt.ts"],
     bundle: true,

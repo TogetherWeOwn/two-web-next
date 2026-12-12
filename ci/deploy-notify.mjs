@@ -1,17 +1,3 @@
-// Deploy notify: the last step of every production deploy and rollback POSTs
-// what happened to the Paperclip deploy-verification routine, where the
-// Release Manager verifies it and writes the release log.
-//
-// The routine URL is the repo variable PAPERCLIP_DEPLOY_WEBHOOK_URL and the
-// HMAC key the main-ci Environment secret PAPERCLIP_DEPLOY_WEBHOOK_SECRET. The body is
-// signed as HMAC-SHA256(secret, "<unix seconds>.<exact body>") and sent with
-// X-Paperclip-Timestamp and X-Paperclip-Signature: sha256=<hex>. The secret
-// and the signature are never printed.
-//
-// Notification never decides a deploy: the workflow step is
-// continue-on-error, and an unconfigured webhook only warns. The Release
-// Manager's daily audit cross-checks GitHub runs, so a missed notification is
-// still caught.
 import { createHmac } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -20,11 +6,6 @@ const VERSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 const optionalVersion = (value) => (VERSION_PATTERN.test(value ?? "") ? value : null);
 
-// The rollback mutation (wrangler rollback) is recorded separately from the
-// post-rollback smoke: a failed rollback job does not imply traffic never
-// moved. When the mutation succeeded (or the guard skipped it because the
-// target already served) but the smoke failed, production already serves the
-// restored version and the record must say so.
 export function rollbackRestored(env) {
   return env.ROLLBACK_MUTATION === "success" || env.ROLLBACK_ACTION === "skip";
 }
@@ -75,9 +56,6 @@ export function deployOutcome(env) {
     };
   }
   if (env.DEPLOY_RESULT === "success" && env.WATCH_RESULT === "success") {
-    // A superseded watch stood down successfully without judging the
-    // candidate (a newer deploy displaced it), so the promotion is clean but
-    // the record must say it went out unwatched.
     if (env.WATCH_VERDICT === "superseded") {
       return { outcome: "success", reason: "post-deploy watch superseded by a newer deploy" };
     }
@@ -122,13 +100,6 @@ export function buildPayload(env, { now = () => new Date() } = {}) {
     event === "deploy"
       ? deployOutcome(env)
       : {
-          // A rollback that completed (traffic moved, or the target already
-          // served) is a success; anything else failed. A non-success must
-          // name the rollback result, not the trigger: ROLLBACK_REASON says
-          // how the run started, not why it failed. A failed job whose
-          // mutation moved traffic (or skipped because the target already
-          // served) completed the restoration and failed verification, so
-          // the record must not claim traffic never moved.
           outcome: env.ROLLBACK_RESULT === "success" ? "success" : "failed",
           reason:
             env.ROLLBACK_RESULT === "success"

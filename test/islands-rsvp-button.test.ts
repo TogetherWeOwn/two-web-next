@@ -57,10 +57,6 @@ import {
   waitlistPositionCopy,
 } from "../src/islands/contracts";
 
-/** Contract and real route SSR drift; no database or network.
- * Shipped-script click/state coverage lives in islands-rsvp-binder.test.ts.
- */
-
 describe("rsvp-button requests fired: one request per click", () => {
   it("PUTs the answer to the singular resource with the full status enum", () => {
     for (const status of RSVP_STATUSES) {
@@ -252,8 +248,6 @@ describe("rsvp-button clock-ended + pause + focus + return path", () => {
 });
 
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-// Member-read boundary (#145) declarations require Discord-snowflake viewer
-// ids; non-digit ids are refused with a 503 before any assertion runs.
 const VIEWER_ONE = "420000000000000042";
 const VIEWER_TWO = "420000000000000043";
 const viewer: Session = {
@@ -311,16 +305,9 @@ function page(
         rows: [cols.map((k) => (event[k] instanceof Date ? event[k].toISOString() : event[k]))],
       };
     if (sql.includes("group by")) return { rows: [[event.id, 4]] };
-    // The member-only attendees projection joins users and is empty in this
-    // fixture; without this arm it would fall through to the answer lookup.
     if (sql.includes('inner join "users"')) return { rows: [] };
     const answer = answers[String(params[1])];
     if (params[0] !== event.id || !answer) return { rows: [] };
-    // The keyed viewer-answer projection selects (user_id, status,
-    // synced_to_discord_at). Drizzle's pg-proxy mapper reads positional
-    // columns while the boundary's owner projection reads the named owner
-    // key, so the row carries both shapes; the key must be the session
-    // snowflake or the boundary refuses the response with a 503.
     const userId = String(params[1]);
     const synced = answer.syncedToDiscordAt?.toISOString() ?? null;
     return {
@@ -492,7 +479,6 @@ describe("rsvp-button SSR/server drift", () => {
     p.as(viewer);
     const html = mount(await (await p.request()).text());
     expect(html).toContain(`data-testid="${WAITLIST_POSITION_TESTID}">You&#39;re on the waitlist`);
-    // WaitlistTest.php: the line is announced politely and can take focus.
     expect(html).toContain(`role="status" tabindex="-1" data-testid="${WAITLIST_POSITION_TESTID}"`);
     expect(html).not.toContain('role="alert"');
     expect(html).toContain(`data-testid="${WAITLIST_CLAIM_TESTID}"`);
@@ -526,21 +512,14 @@ describe("rsvp-button SSR/server drift", () => {
     const second = await p.request();
     expect(mount(await second.text())).not.toContain(`data-testid="${RSVP_CONFIRMED_TESTID}"`);
     expect(second.headers.get("cache-control")).toBe("private, no-store");
-    // Viewer-answer reads stay keyed on the session user (they select the
-    // sync stamp); the member-only attendees projection (merged from main)
-    // joins users and reads by event + status, never another member's answer.
     const viewerReads = p.queries.filter((q) => q.sql.includes('"synced_to_discord_at"'));
     expect(viewerReads.map((q) => q.params)).toEqual([
       [42, VIEWER_ONE],
       [42, VIEWER_TWO],
     ]);
-    // Roster-shaped reads join users without a group-by; the attributable
-    // going-count aggregate joins too and is not an attendee read.
     const attendeeReads = p.queries.filter(
       (q) => q.sql.includes('inner join "users"') && !q.sql.includes("group by"),
     );
-    // The member-only attendees projection excludes nameless rows in SQL and
-    // retrieves at most one page per request (zero-offset reads elide OFFSET).
     expect(attendeeReads.map((q) => q.params)).toEqual([
       [42, "going", "", 100],
       [42, "going", "", 100],
@@ -582,8 +561,6 @@ describe("rsvp-button SSR/server drift", () => {
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(`/e/${KEY}`);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
-      // The route passes the boundary-observed db (memberReadDb proxy over the
-      // same pool), so pin the write routing (key, user, status), not db identity.
       if (status === "withdraw") {
         expect(remove.mock.calls[0]?.slice(1)).toEqual([KEY, viewer.id]);
         expect(write).not.toHaveBeenCalled();
@@ -637,8 +614,6 @@ describe("rsvp-button SSR/server drift", () => {
       // JSX escapes the apostrophe in the frozen failure title.
       expect(html).toContain("<h1>That RSVP didn&#39;t save.</h1>");
       expect(html).toContain(`<a href="/e/${KEY}">Return to the event</a>`);
-      // Only signed-in members reach this page (a missing session redirects
-      // to login), so the shell must not render guest chrome for them.
       expect(html).not.toContain("Welcome, guest");
       expect(html).not.toContain('data-testid="signin"');
     };

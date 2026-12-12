@@ -1,15 +1,3 @@
-// Acceptance pin: admin free-text filters (roster/join-attempts/activity-log
-// `q`, activity-log `subject`/`causer`, event `q`, featured `q`) are
-// length-bounded at the parser, the single boundary every Hono route and Kit
-// loader crosses before the ILIKE/eq sinks and the pagination/sort links.
-//
-// Contract pinned here:
-// - The bound is 128 characters, measured on the normalized value (NULs
-//   stripped, then trimmed) — the exact string that would reach SQL/links.
-// - A value over the bound is an invalid value and falls back to "" (absent),
-//   like an unknown enum filter falls back to "" or an unsafe page to 1.
-//   It is never truncated to a different search term.
-// - Other fields in the same query are unaffected by one overlong field.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eventEmptyText, eventListUrl, parseEventListQuery } from "../src/admin/event-list";

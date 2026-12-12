@@ -12,10 +12,6 @@ import { serveEventWrite } from "#lib/server/event-write.ts";
 export const trailingSlash = "ignore";
 export const POST = serveEventWrite;
 
-// Server-rendered Svelte inside the shared document shell: this endpoint has
-// no client entry while the hook dispatch keeps the Hono guard/cache/422/503
-// contract. HEAD follows the GET manifest entry. The write family separately
-// admits POST, which stays Hono-owned when that family is off.
 export const GET: RequestHandler = async ({ request, cookies, url, locals, setHeaders }) => {
   const collected: Record<string, string> = {};
   const island = request.headers.has("x-two-island");

@@ -884,8 +884,6 @@ describe("/up bounded reads", () => {
 describe.skipIf(!process.env.DATABASE_URL)("/up queue.failed redrive linkage", () => {
   let fixture: Awaited<ReturnType<typeof createLedgerFixture>>;
   let sql: Awaited<ReturnType<typeof createLedgerFixture>>["sql"];
-  // The route reads `drizzle.__drizzle_migrations` schema-qualified, so point
-  // it at this fixture's seeded ledger table (same redirect as up-db.test.ts).
   const redirectMigrations = (reader: Sql): Sql => {
     const wrap = (target: Pick<Sql, "unsafe">): Sql =>
       (async (strings: TemplateStringsArray, ...values: unknown[]) => {

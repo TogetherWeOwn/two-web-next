@@ -10,11 +10,6 @@ import {
 import { Shell } from "./shell";
 import { formatAdminTime } from "../chronology";
 
-// Imported rows keep legacy internal causer IDs (docs/data-import.md), which the
-// access-log guard cannot take as subjects (snowflakes only). The shared
-// formatActivityCauser labels them so a legacy ID never reads as a Discord
-// identity — one copy for the Hono page and the Kit viewer.
-
 export const ActivityLogPage: FC<{
   rows: ActivityLogViewerRow[];
   query: ActivityLogQuery;

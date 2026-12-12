@@ -1,8 +1,3 @@
-// Admin event fill column + UTC labels (TOG-11708).
-// Ledger gaps docs/w15-events-acceptance-ledger.md:136,138: the fill filter
-// (test/admin-event-list.test.ts) proves Going-only selection, but nothing
-// proves the rendered Fill column or the explicit UTC column label. Roster
-// counts and form-conversion tests are not proof of this table column.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +24,7 @@ const env: Env = {
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
-const viewer = "100000000000000117"; // Discord snowflake: the read boundary refuses non-numeric viewers.
+const viewer = "100000000000000117";
 
 async function cookieFor(store: SessionStore) {
   const token = newSessionToken();
@@ -90,7 +85,6 @@ function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
   };
 }
 
-/** Raw inner HTML of one row's Fill cell (order-independent). */
 function fillCell(html: string, key: string): string {
   const m = html.match(new RegExp(`<td data-testid="event-fill-${key}">([\\s\\S]*?)</td>`));
   if (!m) throw new Error(`no fill cell for ${key}`);
@@ -122,7 +116,7 @@ describe("admin event fill column and UTC labels (no DB)", () => {
   });
 
   it("renders the same UTC bytes for one instant in two zones (London/New York rollover)", () => {
-    const instant = new Date("2026-06-15T00:30:00Z"); // 01:30 BST, June 14 20:30 EDT
+    const instant = new Date("2026-06-15T00:30:00Z");
     const pair = String(
       jsx(EventsPage, {
         rows: [
@@ -152,7 +146,6 @@ describe("admin event fill column and UTC labels (no DB)", () => {
   });
 
   it("renders a New York evening wall time as the UTC date, not the wall date", () => {
-    // 2026-01-15T02:00Z is still Jan 14 in New York; the table shows Jan 15 UTC.
     const ny = String(
       jsx(EventsPage, {
         rows: [
@@ -209,12 +202,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture.reset();
       cookie = await cookieFor(store);
       const defs = [
-        // [key, title, capacity, startsAt, timezone]
         ["fill-partial", "Fill Partial", 4, "2026-11-01T20:00:00Z", "Europe/London"],
         ["fill-full", "Fill Full", 2, "2026-11-02T20:00:00Z", "Europe/London"],
         ["fill-over", "Fill Over", 1, "2026-11-03T20:00:00Z", "Europe/London"],
         ["fill-open", "Fill Open", null, "2026-11-04T20:00:00Z", "Europe/London"],
-        // Same instant, two zones: 01:30 BST in London, June 14 20:30 EDT in New York.
         ["fill-london", "Fill London", 4, "2026-06-15T00:30:00Z", "Europe/London"],
         ["fill-new-york", "Fill New York", 4, "2026-06-15T00:30:00Z", "America/New_York"],
       ] as const;
@@ -242,7 +233,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             status,
           })),
         );
-      // Going-only proof: Maybe/Waitlist/Not going never occupy a seat.
       await rsvp("fill-partial", "going", 1, "partial-going");
       await rsvp("fill-partial", "maybe", 2, "partial-maybe");
       await rsvp("fill-partial", "waitlisted", 1, "partial-waitlisted");
@@ -264,14 +254,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
       expect(res.status).toBe(200);
       const html = await res.text();
-      // UTC column label, header and sort toggle (starts_at asc is active, so the toggle offers descending).
       expect(html).toContain("Starts (UTC)");
       expect(html).toContain('aria-label="Sort by starts (UTC) descending"');
       expect(html).toContain('<th scope="col">Fill</th>');
-      // Going-only: distractors never occupy a seat.
       expect(fillCell(html, "fill-partial")).toBe("1 of 4 going");
       expect(fillCell(html, "fill-open")).toBe("3 going");
-      // Full and over-capacity badges.
       const full = fillCell(html, "fill-full");
       expect(full).toContain("2 of 2 going");
       expect(full).toContain("Full");
@@ -280,7 +267,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(over).toContain("2 of 1 going");
       expect(over).toContain("Full");
       expect(over).toContain("Over capacity");
-      // Same instant, two zones: identical UTC bytes.
       const london = html
         .match(/<time datetime="([^"]+)">[^<]*<\/time>/g)
         ?.filter((t) => t.includes("2026-06-15T00:30:00.000Z"));

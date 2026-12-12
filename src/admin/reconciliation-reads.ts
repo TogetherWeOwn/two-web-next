@@ -1,4 +1,3 @@
-// Dormant read model only; callers must provide authorization and audit before exposure.
 import type postgres from "postgres";
 import { diagnosticCode } from "../bot/diagnostic-code";
 import { LEDGER_DB_TIMEOUT_MS } from "../jobs/constants";

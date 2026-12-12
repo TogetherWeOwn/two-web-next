@@ -1,4 +1,3 @@
-// Literal endpoint expectations, independent of the production date formatter.
 export const scheduleCases = [
   {
     name: "same day",

@@ -33,8 +33,6 @@ export function registerWaitlistAcceptance() {
           schemaName = owned.schemaName;
           dispose.mockImplementation(owned.dispose);
           const client = new Proxy(owned.client, {
-            // Fail the first tagged-template RSVP seed after events/users exist;
-            // leave Drizzle's unsafe(...).values() API untouched.
             apply: () => {
               throw failure;
             },

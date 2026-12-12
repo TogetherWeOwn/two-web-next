@@ -1,4 +1,3 @@
-// Execute the checked-in Svelte SSR leaf, never a test-built imitation of its markup.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";

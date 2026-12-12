@@ -1,8 +1,3 @@
-// Acceptance-owned: run the unchanged route loaders and SSR-compile both real
-// pages inside the real root layout. Only the external profile-store/stats
-// factory and Cloudflare env are replaced with local fixtures. No sheets are
-// injected by this harness. A missing, duplicate, reordered or body-only link
-// must fail independently of the passing metadata/read/ownership controls.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

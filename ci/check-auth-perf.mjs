@@ -1,30 +1,4 @@
 #!/usr/bin/env node
-// Authenticated perf gate: server-response budgets for the session-cookie
-// journeys the guest Lighthouse gate never covers (docs/performance-budgets.md:
-// the fixture worker refuses authenticated requests, so member/admin latency
-// has no lighthouse/bundle coverage).
-//
-// Journeys (ci/auth-perf-budget.json): member-rsvp (GET /e/:key with a member
-// session cookie) and moderator-admin (GET /admin/events with a moderator
-// session cookie). Each sample asserts status 200 AND authenticated content
-// (member chrome / admin chrome, never the guest banner), then records the
-// elapsed time; the median and the slowest sample must fit the ceilings.
-//
-// Two modes, like ci/kit-parity-gates.mjs:
-// - --selftest (default in `npm run check`): hermetic. Validates the shipped
-//   budget file shape, proves every assertion passes on good fixtures AND
-//   fails on planted mutants (slow sample, cookie-stripped guest body,
-//   bounce/refusal status), and proves malformed budgets fail closed.
-//   No database, no browser, no network, no secrets.
-// - Live (AUTH_PERF_URL set): mints one QA session per journey identity via
-//   POST /auth/qa/:identity (exactly two logins against the shared qa-login
-//   throttle), replays the __Host-two_session cookie over local HTTPS, times
-//   `samples` reads per journey (following Set-Cookie rotation like the
-//   browser journeys do), and writes a secret-free ledger to test-results/.
-//   --mutant no-cookie strips the cookie to prove the gate goes red without it.
-//
-// Exit codes: 0 pass, 1 journeys failed, 2 misconfigured (missing env, bad
-// budget, QA login refused) or empty ledger.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,11 +61,6 @@ export function loadBudget(root = repoRoot) {
   return { budget };
 }
 
-// Member detail content: the personalized read proves the session cookie was
-// honored. A published event answers 200 to guests too, so status alone is
-// not session proof: the member render carries the account chrome (username +
-// Sign out) while the guest render carries the anonymous banner and the join
-// pitch. A cookie-stripped fetch must fail here, never read green.
 export function assertMemberHtml(html) {
   const failures = [];
   if (!html.includes("Sign out"))
@@ -103,9 +72,6 @@ export function assertMemberHtml(html) {
   return failures;
 }
 
-// Admin list content: behind adminGuard, so a guest bounce (302) or a member
-// refusal (403) never reaches this helper with a 200. The body pin is the
-// second net: admin chrome with no guest banner and no canonical URL.
 export function assertAdminHtml(html) {
   const failures = [];
   if (!html.includes('aria-label="Administration"'))
@@ -222,8 +188,6 @@ function dispose(res, reader) {
 
 async function readBody(res, setReader) {
   if (!res.body?.getReader) {
-    // Compatibility with injected text-only adapters. They cannot offer an
-    // incremental allocation bound, but still get a deadline and UTF-8 cap.
     const html = await res.text();
     return new TextEncoder().encode(html).byteLength > MAX_BODY_BYTES
       ? { error: failure("body_too_large") }
@@ -281,8 +245,6 @@ async function probeRequest({ url, options, login = false, fetchImpl, now, secre
       if (login) {
         return cookie ? { cookie } : { error: failure("missing_cookie") };
       }
-      // Response metadata is untrusted too: only a classification reaches
-      // assertJourney/receipts, never the original header or response URL.
       const contentType = /text\/html/.test(res.headers.get("content-type") ?? "")
         ? "text/html"
         : "non_html";
@@ -394,7 +356,7 @@ export async function runLive({
       if (login.error) {
         failJourney(journey, login.error);
         for (const slot of journey.measurements) slot.error = login.error;
-        return finish(2); // No retries or later login after credential refusal.
+        return finish(2);
       }
       jar = login.cookie;
     }
@@ -588,9 +550,6 @@ function selftest() {
       budget: adminBudget,
     }).length === 0,
   );
-  // Forced-failure proof: a slow sample, a cookie-stripped guest body and a
-  // bounce/refusal status must each FAIL. A gate that cannot fail on a
-  // planted break proves nothing.
   const slow = assertJourney({
     id: "member-rsvp",
     samples: [memberGood, memberGood, sample({ elapsedMs: memberBudget.maxSingleMs + 1 })],

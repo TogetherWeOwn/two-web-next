@@ -33,15 +33,12 @@ function supportReference(c: Context): string | undefined {
   return safeRequestId(c.get("requestId"));
 }
 
-// Host refusals use only this shell, never the optional DB lookup.
 export function notFoundResponse(
   c: Context,
   suggestions: SuggestedEvent[] = [],
 ): Response | Promise<Response> {
   const { status, headers } = BRANDED_NOT_FOUND;
   if (memberReadActive()) {
-    // Only this known shell classifies a missing route; arbitrary 404 responses
-    // and prior queries still must satisfy the ordinary read boundary.
     if (c.get("adminActor"))
       c.set("access", { resource: "not-found", action: "view", route: "admin.not-found" });
     return bufferedMemberHtml(c, <NotFoundPage suggestions={suggestions} />, status);
@@ -60,7 +57,6 @@ export async function notFoundHandler(c: Context): Promise<Response> {
 export function internalErrorHandler(
   err: unknown,
   c: Context,
-  // Detached handlers supply their registered label without consulting the request URL.
   routeLabel = requestRoute(c),
 ): Response | Promise<Response> {
   alertRequestError(err, {
@@ -69,7 +65,6 @@ export function internalErrorHandler(
     requestId: c.get("requestId"),
   });
   if (memberReadActive()) {
-    // Keep the log class-only; the alert above has the same privacy boundary.
     console.error("Member request failed; refusing contents.", {
       exception: err instanceof Error ? err.constructor.name : "unknown",
       request_id: safeRequestId(c.get("requestId")),
@@ -87,7 +82,6 @@ export function internalErrorHandler(
   );
 }
 
-// Generic error fallback for endpoint failures outside a route's own error envelope.
 export async function unhandledEndpointError(
   err: unknown,
   request: Request,
@@ -124,7 +118,6 @@ export async function endpointFailure(
   return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
 }
 
-/** Fetch twin of the same-origin refusal (crossOriginRefusal in ./same-origin). */
 export async function opsCrossOriginResponse(
   request: Request,
   inviteUrl: string,
@@ -147,8 +140,6 @@ export async function opsCrossOriginResponse(
   });
 }
 
-// Merge Accept into Vary (preserving any existing dimensions such as Origin
-// or Cookie) rather than overwriting the header.
 export function varyAccept(c: {
   res: { headers: Headers };
   header(name: string, value: string): void;
@@ -164,16 +155,6 @@ export function varyAccept(c: {
   }
 }
 
-// One 429 shape for every throttle (ports ThrottleEnvelope::render): JSON
-// callers get the {code, reason, message, retry_after, next} envelope,
-// browsers get the branded page — both with the Retry-After header. Default
-// 60 s, min 1 s.
-// Wired by the RSVP writes (src/events/routes.tsx, W9). Uses the same
-// quality/specificity/q=0 selector as outageRepresentation so that explicit
-// JSON q=0, mixed-case, wildcard, and machine-only contracts behave
-// consistently; always emits private no-store + Vary: Accept. Feed paths
-// keep their non-HTML contract (same branch as 403/410): a throttled feed
-// reader's parser gets plain text, never the branded page or the envelope.
 export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promise<Response> {
   const n = clampOutageRetryAfter(retryAfter);
   c.header("Retry-After", String(n));
@@ -206,7 +187,6 @@ function rateLimitJsonBody(retryAfter: number, requestId: string | undefined) {
   };
 }
 
-/** Negotiated refusal for public endpoints that use the branded 429 contract. */
 export async function publicRateLimitResponse(
   request: Request,
   inviteUrl: string,
@@ -239,8 +219,6 @@ export async function publicRateLimitResponse(
   return new Response(await renderErrorDocument(page), { status: 429, headers });
 }
 
-// Match the JSON-only event contracts before a handler can run (e.g. session
-// lookup failure). GET /events and admin/profile browser forms still negotiate.
 function jsonOnlyEventRequest(c: Context): boolean {
   return jsonOnlyEventPath(c.req.method, c.req.path);
 }
@@ -263,10 +241,6 @@ export function outageRepresentation(c: Context): string {
   return negotiateErrorAccept(c.req.header("Accept")).type;
 }
 
-// Existing machine refusals keep their exact bytes unless a browser explicitly
-// prefers HTML with q>0. Fetch's absent/wildcard Accept is not a browser
-// opt-in, and an explicit text/html;q=0 exclusion keeps the legacy bytes.
-// Callers merge Vary: Accept even when retaining the legacy representation.
 export function prefersHtmlError(c: Context): boolean {
   return prefersHtmlRefusal(c.req.method, c.req.path, c.req.header("Accept"));
 }
@@ -278,8 +252,6 @@ function prefersHtmlRefusal(method: string, path: string, accept: string | undef
   return negotiateErrorAccept(accept).prefersHtml;
 }
 
-// Static upload-refusal messages, shared by the generic envelopes and the
-// /mcp transport errors so the surfaces cannot drift.
 const BAD_REQUEST_MESSAGE = "Check your request and try again.";
 const PAYLOAD_TOO_LARGE_MESSAGE = "Reduce the size of your request and try again.";
 
@@ -300,7 +272,6 @@ export function apiUploadRefusal(status: 400 | 413, requestId?: string): Respons
   );
 }
 
-/** Negotiated upload errors for the public staging probes. */
 export async function probeUploadRefusal(
   request: Request,
   status: 400 | 413,
@@ -364,9 +335,6 @@ export function mcpUploadErrorBody(status: 400 | 413, requestId: string | undefi
     : mcpTransportErrorBody(BAD_REQUEST_MESSAGE, "Fix the request and retry.", requestId);
 }
 
-// Malformed input shares the established 403/413 negotiation, while feed
-// readers retain the original plaintext upload refusal. /mcp uploads answer
-// the documented JSON-RPC error whatever Accept says.
 export function badRequest(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -388,19 +356,13 @@ export function badRequest(c: Context): Response | Promise<Response> {
   return memberReadActive() ? bufferedMemberHtml(c, page, 400) : c.html(page);
 }
 
-// The single default every Hono outage 503 emits as its Retry-After header,
-// so machine clients back off uniformly. Matches the 429 default.
 export const OUTAGE_RETRY_AFTER_SECONDS = 60;
 
-// 429-identical clamp (see rateLimitExceeded): floor, non-finite falls back
-// to the constant, minimum 1.
 export function clampOutageRetryAfter(retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS): number {
   const parsed = Math.floor(retryAfter);
   return Number.isFinite(parsed) ? Math.max(1, parsed) : OUTAGE_RETRY_AFTER_SECONDS;
 }
 
-// Shared outage envelope: no session/data reads, no driver details. Explicit
-// JSON endpoints may opt in even without an Accept header.
 export function databaseUnavailable(
   c: Context,
   jsonOnly = false,
@@ -429,11 +391,6 @@ function outageJsonBody(requestId: string | undefined) {
   };
 }
 
-// Buffered twin of databaseUnavailable for responses built INSIDE a
-// memberReadBoundary (profile reads, event detail): the same negotiated
-// outage envelope, released through the capture instead of beside it. A
-// direct databaseUnavailable call here would fail the capture.response
-// identity check and refuse the page it just built.
 export function databaseUnavailableBuffered(
   c: Context,
   retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS,
@@ -455,11 +412,6 @@ export function databaseUnavailableBuffered(
   );
 }
 
-// Over-cap 413 recovery: member-write surfaces return to their form so an
-// oversized save lands back at the editor instead of a homepage dead end.
-// Unknown and admin paths keep the homepage return. The href is derived from
-// c.req.path only (never the query string), is anchored to a single leading
-// slash so it cannot turn protocol-relative, and is JSX-escaped at render.
 function payloadTooLargeReturn(path: string): { href: string; label: string } {
   if (/^\/members\/[^/]+$/.test(path)) {
     return { href: path, label: "Back to your profile" };
@@ -468,19 +420,9 @@ function payloadTooLargeReturn(path: string): { href: string; label: string } {
   if (rsvp) {
     return { href: `/e/${rsvp[1]}`, label: "Back to the event" };
   }
-  // Distinct from the home escape hatch below it: when the return IS the
-  // homepage, two identical "Back to the homepage" links read as a bug.
   return { href: "/", label: "Continue to the homepage" };
 }
 
-// Like the shared 429 response: one static envelope for API/JSON callers,
-// a branded page for browsers, and no request body, field names or stack traces.
-// The /api/ prefix and the JSON-only event write methods are the fixed
-// machine-only contracts (return JSON even if Accept prefers HTML or is
-// absent); otherwise delegates to the quality selector so that q=0,
-// specificity, case and wildcards match the outage contract. Always sets
-// private no-store + Vary: Accept (merged). /mcp uploads answer the
-// documented JSON-RPC error whatever Accept says.
 export function payloadTooLarge(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -503,17 +445,10 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   );
 }
 
-// Feed contracts stay non-HTML: a calendar/RSS/Markdown caller never receives
-// the branded shell. Mirrors the per-event ICS draft refusal ("Forbidden") and
-// the ai-friendly Markdown envelope, so error helpers cannot swallow them.
 function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 
-// Branded 403: one static envelope for API/JSON callers, plain
-// text for feed paths (the existing draft-ICS contract), and the branded page
-// for browsers. Machine-only event writes and /api/ return JSON even when
-// Accept prefers HTML or is absent. Always private no-store + Vary: Accept.
 export function forbidden(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -543,13 +478,6 @@ export function forbidden(c: Context): Response | Promise<Response> {
   return memberReadActive() ? bufferedMemberHtml(c, page, 403) : c.html(page);
 }
 
-// 403 for a signed-in member writing another member's profile (profile write
-// admission; UserPolicy::updateProfile is owner-only). Only the member's own
-// profile can be edited, so the recovery links back to the viewer's profile —
-// never the join-to-unlock path and never the refused target. JSON callers get
-// the machine envelope (the write-path 422 pattern: any exact JSON range
-// selects JSON); browsers get the branded page. Always private no-store +
-// Vary: Accept. No session, store or target reads.
 export function nonOwnerProfileWrite(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -560,11 +488,6 @@ export function nonOwnerProfileWrite(c: Context): Response | Promise<Response> {
   return c.html(<OwnProfileOnlyPage />);
 }
 
-// Branded 410 for explicitly retired documents. Unknown and
-// URL-freeze-retired paths stay 404; cancelled events keep their dedicated
-// EventGonePage. Same negotiation as 403: JSON envelope for machine callers,
-// plain text for feeds, branded shell for browsers. Gone is
-// viewer-independent, so the cache header is private, no-store.
 export function gone(c: Context): Response | Promise<Response> {
   c.header("cache-control", "private, no-store");
   varyAccept(c);

@@ -18,7 +18,6 @@ const CANONICAL = `${APP_URL}${PATH}`;
 const COPIED_TEXT = "Event link copied.";
 const FAILED_TEXT = "That link didn't copy — copy it from the address bar.";
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
 function fixture() {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {

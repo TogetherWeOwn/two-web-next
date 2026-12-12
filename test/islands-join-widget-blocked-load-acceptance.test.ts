@@ -3,8 +3,6 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
-// Acceptance suite for blocked widget navigations that still fire `load`.
-//
 // Why this contract shape: an ad/tracker blocker, corporate filter, DNS
 // failure, refused connection, X-Frame-Options or CSP frame-ancestors block
 // commits a browser error page in the frame, and the frame element fires
@@ -15,36 +13,6 @@ import { describe, expect, it, type Mock, vi } from "vitest";
 // resource timing is zeroed without Timing-Allow-Origin. There is no
 // readiness signal to wait for, so this contract never asks the island to
 // tell a blocked `load` from a rendered one at load time.
-//
-// Contract under test (extends, never replaces, the focus/error suite):
-//  1. Success path unchanged at load time: `load` moves focus into the
-//     frame and shows no guidance yet.
-//  2. The bounded load timer survives `load`: when it later fires, visible
-//     guidance pointing at the invite fallback appears in the preview slot
-//     even though `load` happened. This is what covers a blocked embed.
-//  3. That guidance is beside the frame, not a replacement: the frame is
-//     still in the preview slot afterwards, so a widget that really did
-//     render keeps working.
-//  4. Post-load timer guidance is announcement-only: it never moves focus
-//     out of a loaded frame. A blocked `load` and a rendered `load` are
-//     indistinguishable, so rescuing focus from a possibly dead frame
-//     would steal it from every working preview still in use when the
-//     timer fires. Guidance is announced (live region) beside the frame;
-//     a stranded keyboard visitor Tabs once from frame to invite. Revised
-//     2026-10-18: the original rescue-focus pin demanded the opposite end
-//     state for identical inputs; never move focus on a timer that cannot
-//     prove the frame is dead.
-//  5. Anti-steal: if the visitor has moved focus elsewhere after load, the
-//     timer guidance appears without moving focus at all. This includes
-//     focus resting on the page body (the visitor clicked plain page text),
-//     which is the only focus state that reaches the post-load focus branch.
-//  6. A signaled `error` still guides immediately, without the timer.
-//
-// The harness is deliberately shape-tolerant like the focus/error suite:
-// listeners via addEventListener or onload/onerror, timers via the global
-// or window, guidance as any element/text/link inserted into the preview
-// slot. `document.activeElement` tracks focus/blur calls so end-state
-// focus outcomes are pinned, not the Builder's mechanism.
 
 const binder = readFileSync(
   new NodeURL("../public/islands/join-widget.js", import.meta.url),

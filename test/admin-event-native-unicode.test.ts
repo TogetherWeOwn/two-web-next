@@ -282,8 +282,6 @@ describe("admin event text limit binder", () => {
   });
 });
 
-// Opt in with ADMIN_EVENT_BROWSER_TESTS=true after installing Playwright Chromium.
-// Every document and asset is a synthetic intercepted fixture; no server or DB.
 describe.skipIf(process.env.ADMIN_EVENT_BROWSER_TESTS !== "true")(
   "native admin event text limits",
   () => {
@@ -319,9 +317,6 @@ describe.skipIf(process.env.ADMIN_EVENT_BROWSER_TESTS !== "true")(
       await browser?.close();
     });
 
-    // Unlike the submit-event fixtures below, this captures the browser's
-    // actual urlencoded request. Disable JS to exercise the unenhanced form and avoid client-side
-    // validation changing which fixture POSTs reach the parser.
     async function nativeSubmission(values: Record<string, unknown>) {
       const context = await browser.newContext({ javaScriptEnabled: false });
       try {

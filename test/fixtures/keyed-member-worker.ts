@@ -1,4 +1,3 @@
-// Local workerd contract fixture. No external network, role store or DB seam.
 import { Hono } from "hono";
 import { bufferedMemberText, memberReadBoundary } from "../../src/member-reads";
 import type { AccessDecl, AccessEntry } from "../../src/access-log";

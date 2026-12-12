@@ -1107,7 +1107,6 @@ test("cutover packaging cleans only its own incomplete packet", async (t) => {
 
   await t.test("removes the incomplete packet and preserves the original failure", async () => {
     const packet = join(scratch, "incomplete");
-    // Hono asset inventory fails after the packet has received its Kit assets and modules.
     await assert.rejects(pack(packet), { code: "ENOENT", path: publicAssets, syscall: "lstat" });
     await assert.rejects(lstat(packet), { code: "ENOENT" });
   });

@@ -1,10 +1,3 @@
-// Root layout requestId forwarding: web/src/routes/+layout.server.ts turns the
-// dispatch's locals id into page.data.requestId for every page and error
-// boundary. The boundary suites pin that +error.svelte reads page.data and
-// the dispatch suite pins that locals carries the id; this file pins the
-// middle link, which no suite executed before (returning undefined kept 92
-// targeted tests green).
-//
 // Same bundling pattern as test/kit-activity-log-load.test.mjs: the root
 // Vitest config does not run SvelteKit's sync hook, so Vite/OXC cannot
 // resolve the route's generated `$app/tsconfig`. Bundle the real route with

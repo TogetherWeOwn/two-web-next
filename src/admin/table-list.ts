@@ -110,7 +110,6 @@ export function rosterUrl(
   return `/admin/events/${encodeURIComponent(eventKey)}?${params}#rsvp-roster`;
 }
 
-/** Shared Hono/Kit range copy: matching responses, never seats or attendance. */
 export function rosterRangeText(rangeStart: number, rangeEnd: number, total: number): string {
   return `Showing ${rangeStart}-${rangeEnd} of ${total} responses`;
 }

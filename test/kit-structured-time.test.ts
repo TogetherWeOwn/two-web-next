@@ -1,7 +1,3 @@
-// Structured-time `row` presentation: the pure model plus StructuredTime.svelte
-// compiled for SSR. Timestamps are test data. Mount/hydration needs a browser
-// and is not exercised here; the component has no effect, so hydration has
-// nothing to change after the server bytes.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

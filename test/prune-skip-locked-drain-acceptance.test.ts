@@ -1,26 +1,3 @@
-// Acceptance suite (Test Author owned): the daily prune drain must not treat
-// a short batch as proof that a table is drained.
-//
-// Contract under test, at the `PruneStores` seam (`src/jobs/cron.ts`
-// `drainPruneTable`, driven through `pruneModelTables`):
-// - A batched delete may return fewer than PRUNE_DELETE_BATCH_SIZE rows while
-//   eligible unlocked rows remain unvisited (a candidate window partially
-//   consumed by rows another transaction holds `FOR UPDATE`, skipped via
-//   `SKIP LOCKED`). When that happens the same pass must either keep draining
-//   until those rows are gone or report `capped: true` through `reportCap`;
-//   it must never finish with short totals and `capped: false`, which reads
-//   as "fully drained".
-// - An empty batch (0) is the drained proof. Uncontended totals, the batch
-//   size, the per-pass batch ceiling, cutoff semantics and lock mode are
-//   unchanged: a short batch that truly ends a table stays uncapped.
-// - Positive controls below pin the uncontended and real-Postgres behaviour
-//   that must not regress (on real Postgres the candidate select refills
-//   past lock-held rows, so the live round trip already drains unlocked
-//   rows; it must keep doing so).
-//
-// Hermetic tests script `AgePrunedTable`/session-sweep return sequences and
-// need no database. The live round trip uses a guarded disposable schema on
-// agent-testdb or the CI service only.
 import { describe, expect, it } from "vitest";
 import postgres from "postgres";
 import {

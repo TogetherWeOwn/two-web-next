@@ -1,5 +1,3 @@
-// CI-only data, production HTTP app and assets. Never spread runtime bindings:
-// even an inherited DATABASE_URL/Hyperdrive or Discord token must be ignored.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import app from "../src/index";
@@ -107,7 +105,7 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
         sql === timeoutsSql &&
         (sameParams(params, ["400ms", "400ms"]) || sameParams(params, ["250ms", "250ms"]))
       ) {
-        return { rows: [] }; // Only these transaction-local read timeouts are simulated.
+        return { rows: [] };
       }
       if (method === "all") {
         if (
@@ -315,7 +313,6 @@ export function fixtureEnvForRequest(nowMs: number): Env & Record<string, unknow
 export default {
   fetch(request: Request, _env: unknown, ctx: ExecutionContext): Response | Promise<Response> {
     const url = new URL(request.url);
-    // Fail closed: no OAuth, writes, search analytics or external fetch routes.
     if (
       request.method !== "GET" ||
       url.origin !== localOrigin ||

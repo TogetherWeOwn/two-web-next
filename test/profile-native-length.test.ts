@@ -354,10 +354,6 @@ describe("real island binder: oversized synthetic lists", () => {
   });
 });
 
-// Opt in where Chromium is installed; ordinary route regressions need no browser.
-// A11Y_BROWSER_TESTS=true npx vitest run test/profile-native-length.test.ts
-// Ephemeral loopback fixtures serve the real SSR/binder and memory stores.
-// No live database, staging identity or external service is used.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "native browser submission and real island binder",
   () => {

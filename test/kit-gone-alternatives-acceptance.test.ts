@@ -1,6 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance-owned: the paired builder consumes this file unchanged.
-// Kit-only alternatives must not change the served Hono 410 response.
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -2,41 +2,6 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
 // route-inventory: GET /discord
-// Acceptance: refused-write and invite-config telemetry.
-//
-// TEST AUTHOR CARD. The Builder builds on this branch and never edits this
-// file; corrections return to the Test Author. This file is the whole handoff:
-// it must RED on the current implementation (missing/broken telemetry) and go
-// green once the build lands, with no other test file touched on this branch.
-//
-// Contract (from the paired build card):
-//   FIRE (warn, rate-limited, class-only): malformed profile bodies (the 400
-//     body-parse catch), malformed event JSON (422 "Send a JSON object.") and
-//     form bodies (422 "Send a valid form body."), and broken invite config
-//     (warn plus one request-error alert per window).
-//   SILENT: valid writes, well-formed-but-invalid 422s (user errors, not
-//     malformed bodies), 415s (admission refusal before the body is read, not
-//     a malformed body), and the post-budget flood tail (exactly one shed line
-//     per window instead of per-refusal warns).
-//
-// The Builder chooses the warn line names; these tests pin the shape instead:
-//   - every fire line carries a fields object with a non-empty `exception`
-//     class string (house convention, see the profile save failure and the CSP
-//     sink_failed lines) and, on the write legs, the refused content-type as a
-//     string value containing the bare media type;
-//   - every field value is a scalar-or-null (fixed-key log lines; the raw body
-//     must never reach the log nested, per the CSP precedent);
-//   - the shed signal is the line whose fields carry a numeric `dropped >= 1`
-//     (the csp.report.shed precedent: at most one shed warn per refill window,
-//     counting log-budget drops so operators can tell shedding from quiet);
-//   - the invite alert is one console.error JSON line with event "error.alert"
-//     per window (alertRequestError shape: fingerprint, exception, method,
-//     route); values are the Builder's choice, leaks are not.
-// Leak rule: no marker, body byte, cookie/token, secret, configured invite
-// value, or member identifier in any captured line on any leg.
-// Hermetic: bare mounts plus in-memory stores, injected sessions, throwing
-// ADMIN_DB proxies; no DATABASE_URL, no sockets. Floods of 80 assume the log
-// bucket bursts below 80 (precedent: the CSP sink bursts 20).
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

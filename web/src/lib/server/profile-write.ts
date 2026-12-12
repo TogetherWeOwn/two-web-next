@@ -25,7 +25,6 @@ async function renderProfileWriteDraft(env: Env, draft: KitProfileWriteDraft) {
     errors: draft.errors,
     values: draft.values,
   })}`;
-  // Same buffered bytes and header set as Hono's c.html(page, status, headers).
   const body = await resolveCallback(page, HtmlEscapedCallbackPhase.Stringify, false, {});
   return new Response(body, {
     status: draft.status,

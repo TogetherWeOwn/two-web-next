@@ -1,15 +1,3 @@
-// Direct-write updatedAt stamps on the post-lock database clock.
-//
-// Companion to the paired acceptance suite
-// (test/rsvp-verdict-db-clock.test.ts, owned by that card and never edited
-// here): its "stamps a fresh row" case writes Going, which settles as
-// waitlisted and self-promotes, so the updatedAt it asserts is written by
-// promoteWaitlist — not by the insert/onConflictDoUpdate this card changed.
-// These cases write rows promotion never touches (a fresh non-seat answer,
-// then a re-answer on an existing row) with the worker clock skewed decades
-// from the database clock, so a stamp taken from the worker clock fails.
-// Direct service calls against the disposable Postgres fixture (skipped
-// without DATABASE_URL). Never point this at anything but a test container.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";

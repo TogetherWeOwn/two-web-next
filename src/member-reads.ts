@@ -1,5 +1,3 @@
-// A request owns its read receipts and its buffered response. A declaration
-// never authorizes subsequent queries, and a caught refusal remains a refusal.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context, Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -9,14 +7,6 @@ import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";
 import { requestRoute, safeRequestId } from "./request-log";
 
-/**
- * Kit/Hono shared-boundary alias for the audit-wait deadline owned by
- * src/access-log.ts. A member read is released only after its audit row is
- * written; this bounds that wait. Timeout renders the existing sanitized
- * 503/private-no-store outage response, never the buffered member success
- * body or its sensitive headers. See MEMBER_ACCESS_AUDIT_TIMEOUT_MS for the
- * CISO rationale; the value is shared so Hono and Kit cannot diverge.
- */
 export const MEMBER_READ_AUDIT_TIMEOUT_MS = MEMBER_ACCESS_AUDIT_TIMEOUT_MS;
 
 type Capture = {
@@ -181,10 +171,6 @@ export type MemberReadMeta = { method: string; route: string; requestId?: string
 
 export type UnavailableResponse = (c: Context) => Response | Promise<Response>;
 
-// Refused contents never leave the boundary. A classified outage or a failed
-// audit write renders the caller's outage envelope; any other refusal stays
-// the plain contract refusal, so a programming error is never relabelled as
-// a database outage. Either way the reason is never in the body.
 async function refuse(c: Context, unavailable?: UnavailableResponse): Promise<void> {
   c.res = unavailable ? await unavailable(c) : c.text(READ_REFUSAL, 503);
   c.header("cache-control", "private, no-store");
@@ -192,17 +178,12 @@ async function refuse(c: Context, unavailable?: UnavailableResponse): Promise<vo
 
 type Release = { released: true } | { released: false; outage: boolean };
 
-// The one audit decision both renderers share. A read is released only when
-// every query was permitted and classified, nothing is still pending, the
-// declaration names a valid viewer, and any required audit row was written.
 async function releaseAfterAudit(
   capture: Capture,
   declared: ReadDeclaration | undefined,
   write: AccessSink,
   meta: MemberReadMeta,
 ): Promise<Release> {
-  // Anonymous event pages may return explicitly classified public data only.
-  // null is deliberate; missing/invalid viewers never authorize member data.
   if (
     !declared ||
     (declared.viewer === null
@@ -214,13 +195,6 @@ async function releaseAfterAudit(
   const subjects = [...capture.subjects].filter((key) => key !== declared!.viewer).sort();
   if (subjects.length === 0 && !declared!.auditWithoutSubjects) return { released: true };
   try {
-    // Bounded wait: a never-settling audit refuses with the sanitized
-    // 503/private-no-store outage response. The sink runs exactly once; a late
-    // success/rejection after the deadline is consumed by
-    // withAccessAuditDeadline and cannot alter the response, replay the write,
-    // or escape unhandled. This bounds liveness only: it does not cancel
-    // database work (a late INSERT may still commit server-side, see
-    // src/admin/store-access.ts), and audit failure still fails closed.
     const recorded = await withAccessAuditDeadline(
       captures.exit(() =>
         write({
@@ -274,8 +248,6 @@ export async function memberReadBoundary(
     if (c.error) capture.failed = true;
     const outage = isDatabaseUnavailable(thrown ?? c.error);
     const declared = typeof declaration === "function" ? declaration() : declaration;
-    // Classification is tied to this exact response. A later stream (declared
-    // or not) cannot borrow an earlier buffered response's approval.
     if (capture.response !== c.res) capture.failed = true;
     // Hono header() clones a finalized Response; classify before changing it.
     c.header("cache-control", "private, no-store");
@@ -311,13 +283,6 @@ export function memberReadResponse(
   declaration: ReadDeclaration | (() => ReadDeclaration | undefined),
   write: AccessSink,
   render: () => Promise<Response>,
-  // Post-release side effect for work that is not a member read (the Hono
-  // handler's anonymous board-view log is the model: src/leaderboards/
-  // routes.tsx writes it only after memberReadBoundary releases a 200).
-  // Runs only when the boundary released the buffered response, and outside
-  // the capture (captures.exit, like the audit sink), so its writes can
-  // neither be refused by the capture nor refuse it. The hook owns its own
-  // fail-open policy; a throwing hook never replaces a released response.
   afterRelease?: (response: Response) => Promise<void>,
 ): Promise<Response> {
   const capture: Capture = { subjects: new Set(), failed: false, pending: 0 };

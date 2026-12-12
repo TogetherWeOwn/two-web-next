@@ -1,20 +1,8 @@
-// Admin 429 way-back mapping: a refused admin write resolves to the admin GET
-// form it came from. Shared by the Hono 429 shell (src/error-responses.tsx)
-// and the Kit error boundary (web/src/routes/+error.svelte) so both twins
-// offer the identical way back. Pure string matching only: no session, cookie
-// or DB reads, so the link stays offerable during the outage it reports.
-
 export interface AdminWayBack {
   href: string;
   label: string;
 }
 
-/**
- * Status-gated way back for the Kit error boundary: a throttled admin write
- * (429) resolves to its form; every other status resolves to nothing, so the
- * shared 429/500 shell never names a refused save it cannot mean. Pure string
- * matching only: no session, cookie or DB reads.
- */
 export function adminWayBackForStatus(status: number, path: string): AdminWayBack | null {
   if (status !== 429) return null;
   return adminWayBack(path);

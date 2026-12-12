@@ -1,25 +1,3 @@
-// Acceptance contract: webhook delivery attempts settle independently of
-// response-body cleanup, for both the ordinary Tail pager and the
-// scheduled (synthetic prober) pager.
-//
-// A webhook POST is uncooperative in three ways here: the fetch promise
-// never settles (ignoring its AbortSignal), the response body's cancel()
-// never settles, or cancel() rejects. The attempt must settle on an
-// independent deadline well within the harness bound below (the
-// long-standing per-attempt budget is 5 s), the delivery verdict must
-// come from the HTTP response alone — a known 2xx stays delivered (and
-// muted) no matter what cleanup does — and a timed-out attempt must free
-// the pending mute reservation so a later attempt can page. Response
-// cleanup is still attempted, but its outcome never reaches a receipt,
-// a mute decision, or the process as an unhandled rejection.
-//
-// Negative controls named in the titles: an abort-only wait (fetch that
-// ignores its signal) and cleanup-overrides-success (rejecting/never
-// settling cancel on a 2xx) must both be impossible. Non-2xx and
-// redirect responses stay failures and stay unmuted.
-//
-// All fetches are injected hermetic stubs, deadlines are fake timers,
-// and receipts/payloads are checked to carry no secret material.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeliveryMute, createTailWorker } from "../tail/worker";
 
@@ -140,7 +118,6 @@ function watchUnhandled() {
 }
 
 beforeEach(() => {
-  // Fake only the deadline clocks; leave setImmediate/queueMicrotask real.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 });
 

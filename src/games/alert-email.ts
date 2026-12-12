@@ -89,8 +89,6 @@ export function alertEmailStore(db: Db) {
             .values({ memberId, address, expiresAt })
             .onConflictDoUpdate({
               target: emails.memberId,
-              // A resend keeps the original deadline. A different address gets
-              // a new registration, invalidating the old links.
               setWhere: isNull(emails.confirmedAt),
               set: {
                 id: sql`CASE WHEN ${samePending} THEN ${emails.id} ELSE gen_random_uuid() END`,

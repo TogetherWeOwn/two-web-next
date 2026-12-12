@@ -1,18 +1,3 @@
-/* ------------------------------------------------------------ member-profile
- * Legacy: app/Livewire/MemberProfile.php + member-profile.blade.php +
- * MemberProfileTest.php (TOG-8137 session-first ordering, TOG-6957 focus
- * moves, TOG-8715/TOG-9361 oracle-free trap). Server: src/profiles/routes-writes.tsx
- * (W7, TOG-9686). Re-spec §5.
- *
- * Deviations from the legacy row list, recorded so nobody hunts for them:
- * - Rank has no profile-row source; the view renders it only from member
- *   stats (`stats.rankKey`), never a placeholder. Joined month comes from
- *   users.created_at.
- * - The save is one PATCH /members/{id} sent as JSON with `accept:
- *   application/json`; the no-JS form posts `_method=PATCH` and gets the same
- *   outcome as a 303.
- */
-
 export const MEMBER_PROFILE_ISLAND = "member-profile";
 
 export const PROFILE_VIEW_TESTID = "profile-view";
@@ -33,18 +18,6 @@ export const PROFILE_UNCERTAIN_TESTID = "profile-uncertain";
 export const PROFILE_SAVE_THROTTLED_TESTID = "profile-save-throttled";
 export const PROFILE_PENDING_TESTID = "profile-pending";
 
-/**
- * Owned client deadline for a profile save, covering fetch plus
- * response-body completion (TOG-11625). Finite and wall-clock: when it passes
- * before the single in-flight PATCH settles, the binder aborts the owned
- * fetch where AbortController exists, shows the uncertain notice with the
- * draft intact, and releases the controls. Timeout ownership ends there — a
- * late completion can never replace newer feedback or mutate the accepted
- * baseline, cancel disposes the timer/abort, and the timeout is never
- * represented as a server rollback (no automatic resend, no second PATCH
- * while the earlier write remains unsettled). The unsettled-write admission
- * gate itself is owned elsewhere; this deadline only bounds the feedback.
- */
 export const PROFILE_SAVE_DEADLINE_MS = 10_000;
 
 export const PROFILE_LIMITS = { bio: 1000, gamesMax: 20, gameChars: 80, gamesText: 1700 } as const;
@@ -71,12 +44,6 @@ export const PROFILE_COPY = {
   deviceTimezoneHelp: "Fills this field from your device setting. Save to apply the change.",
 } as const;
 
-/**
- * Empty-state copy, owner-aware: the owner is told what to add,
- * visitors are told what is missing, and a profile with nothing filled in
- * reads as new rather than neglected. The binder only ever runs for the
- * owner, so it mirrors the `*Owner`/`bioNew` strings verbatim.
- */
 export const PROFILE_EMPTY_COPY = {
   bioOwner: "You have not added a bio yet.",
   bioOther: (name: string) => `${name} has not added a bio yet.`,

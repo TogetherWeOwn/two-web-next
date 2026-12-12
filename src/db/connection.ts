@@ -2,17 +2,10 @@ import type postgres from "postgres";
 import type { Env } from "../env";
 import type { Sql } from "../sessions";
 
-// Explicit local/dev configuration wins. Hyperdrive is used only when that
-// configuration is absent, never as a retry after a connection failure.
 export function databaseUrl(env: Pick<Env, "DATABASE_URL" | "DB">): string | undefined {
   return env.DATABASE_URL || env.DB?.connectionString;
 }
 
-// Homepage counts and profile stats read the bot-owned `web_v1` views, which
-// live in the bot database — never in the web database above. Same selection
-// rule, own binding: an explicit local/dev URL wins, else the BOT_DB
-// Hyperdrive binding. Absent both, counts and stats degrade to hidden; the
-// web DB is never a fallback because it holds no `web_v1` views.
 export function botDatabaseUrl(env: Pick<Env, "BOT_DATABASE_URL" | "BOT_DB">): string | undefined {
   return env.BOT_DATABASE_URL || env.BOT_DB?.connectionString;
 }
@@ -50,7 +43,6 @@ export const PER_REQUEST_STATEMENT_TIMEOUT_MS = 5_000;
 
 export const PER_REQUEST_STATEMENT_TIMEOUT_LOCAL = `SET LOCAL statement_timeout = '${PER_REQUEST_STATEMENT_TIMEOUT_MS}ms'`;
 
-/** The slice of a reserved postgres.js connection one bound statement needs. */
 type BoundConnection = Pick<postgres.ReservedSql, "unsafe" | "batch" | "release">;
 
 // A plain SELECT is the only shape whose COMMIT reply may be pipelined: a
@@ -109,10 +101,7 @@ async function runReservedStatement<T>(
     if (open && !committing && (error as { index?: number }).index !== 2) {
       try {
         await connection.unsafe("rollback");
-      } catch {
-        // The original error is the outcome; a rollback on a dead connection
-        // must not replace it.
-      }
+      } catch {}
     }
     throw error;
   } finally {
@@ -127,7 +116,6 @@ type QueuedRead = {
   reject: (error: unknown) => void;
   fence: number;
   served: boolean;
-  /** Set once this read's own lease request was refused. */
   refused?: { error: unknown };
 };
 
@@ -143,16 +131,6 @@ const groupableRead = (text: string) =>
     text.replaceAll('"', ""),
   );
 
-/**
- * Reads waiting for a `max: 1` client's lease share one bound transaction
- * (BEGIN, then one batch: SET LOCAL, the SELECTs, COMMIT): two round trips,
- * the shape Hyperdrive already sees for one read. Each read still requests
- * its own lease when issued (joined reads hand theirs back), and joins only
- * reads with no write or `begin` between them (the fence). Statements keep
- * their own READ COMMITTED snapshot and bound; they share now(). On failure
- * the named read (else the first) rejects, the first re-runs on this lease
- * and the others re-run from their own queued lease requests.
- */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let waiting: QueuedRead[] = [];
   let fence = 0;
@@ -239,17 +217,6 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
 
 type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
 
-/**
- * Bound Sql-seam adapter: every statement runs in its own short transaction
- * starting with SET LOCAL statement_timeout, in two or three round trips
- * (see runBoundStatement). One statement per transaction keeps each statement's
- * snapshot exactly as autocommit would, so wrapping changes nothing but the
- * bound. Minimal injected doubles without `reserve` (the roster.ts
- * precedent) run unmodified: production builders always pass a native
- * postgres.js client, and store injection is tests-only. Wrapping twice is a
- * no-op: the adapter exposes no `reserve`, so an outer wrap passes it
- * through to the single inner bound.
- */
 export function withPerRequestStatementBound(sql: Sql): Sql {
   const store = sql as Partial<ReserveCapableSql>;
   if (typeof store.reserve !== "function") return sql;

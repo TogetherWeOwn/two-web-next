@@ -5,8 +5,6 @@ import "../hotzones.css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-// gridHtml and periodPickerHtml come only from the escaped server-side
-// renderHotzoneGrid/renderPeriodPicker output.
 const {
   signal,
   season,

@@ -70,7 +70,6 @@ describe("Kit past archive response parity", () => {
     const kitRequest = request("https://example.test/events/past?page=2");
     const resolve = vi.fn(async () => cachedResponse());
 
-    // Hono uses this key for the canonical path and aliases decoded to it.
     writeAnonCache(
       honoKey,
       source,
@@ -655,9 +654,6 @@ describe("archive load binding", () => {
   it("maps every helper throw to the branded 503 with the live page and DB args", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
     const source = readFileSync(join(root, "web/src/routes/events/past/+page.server.ts"), "utf8");
-    // Replacing the catch body with a rethrow stays green without these:
-    // only error(503) proves what Kit sends, since SvelteKit's get_status
-    // ignores the helper's status:503 Error property and renders a 500.
     expect(source).toContain('error(503, "Events temporarily unavailable")');
     expect(source).toMatch(/catch\s*\{[^}]*error\(503,\s*"Events temporarily unavailable"\)/s);
     expect(source).toContain('pageParam: url.searchParams.get("page")');

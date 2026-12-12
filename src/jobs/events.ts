@@ -33,10 +33,7 @@ function attemptFrom(row: AttemptRow, observeActiveClaims: true | undefined): Sy
     requestAttempts: row.request_attempts,
     nextAttemptAt: row.next_attempt_at,
     ...(observeActiveClaims ? { claimStartedAt: row.claim_started_at ?? null } : {}),
-    // Terminal-intent marker; absent on pre-migration rows (null then).
     terminalReason: row.terminal_reason ?? null,
-    // Absent on pre-mirror rows (hermetic doubles leave it undefined, which
-    // the consumer treats as mirrored to preserve the bot path).
     ...("discord_event_id" in row ? { discordEventId: row.discord_event_id ?? null } : {}),
   };
   if (row.action === "event.cancel")
@@ -71,15 +68,6 @@ export type SourceReadReport = {
 function markerOf(row: { preview_read_at?: unknown } | undefined): unknown {
   return row?.preview_read_at ?? null;
 }
-/**
- * DB-side cap for the terminal settlement UPDATE. The consumer also races
- * `failSync` against its 2s ledger bound, but `Promise.race` only stops the
- * wait — the UPDATE keeps the handler pool's single connection (`max: 1`), so
- * the next sync-event in the batch still queues behind it in `prepareSync`.
- * Cancelling the statement server-side frees that connection, so the batch
- * still settles later messages. Kept equal to the consumer's
- * `LEDGER_TIMEOUT_MS`; change both together.
- */
 export const FAIL_SYNC_DB_TIMEOUT_MS = LEDGER_DB_TIMEOUT_MS;
 export function pgEventStore(
   sql: ReturnType<typeof postgres> | TxClient,
@@ -97,10 +85,6 @@ export function pgEventStore(
   // https://developers.cloudflare.com/hyperdrive/concepts/query-caching/
   const readMarker = (client: ReturnType<typeof postgres> | TxClient = sql) =>
     bypassReadCache ? client`, clock_timestamp() as preview_read_at` : client``;
-  // Bound every handler statement on its owning connection, including the
-  // prepare fallback read. SET LOCAL expires on commit/rollback; callers that
-  // already own a transaction must not issue a nested BEGIN or inherit this
-  // operation's timeout for the rest of their transaction.
   const setSyncTimeouts = (
     tx: TxClient,
     lockTimeout = `${FAIL_SYNC_DB_TIMEOUT_MS}ms`,
@@ -142,39 +126,16 @@ export function pgEventStore(
         ? boundedExisting(sql)
         : client.begin(bounded));
     } catch (error) {
-      // SQL diagnostics can contain credentials or member data. Preserve the
-      // rejection for the caller's per-message disposition, not its message.
       console.warn("sync store operation failed", { exception: queueExceptionClass(error) });
       throw error;
     }
   };
-  // Revision dirtiness survives a rejected send and deletion of the last RSVP.
-  // The missing-mapping/RSVP predicate remains a migration backstop.
-  // Attempted requests recover independently of first-request eligibility:
-  // closure or later refusal cannot resolve an ambiguous immutable request.
-  // Reconciliation owns the due-time check using its scheduler clock.
-  // The stale predicate is identical in every branch below: initiating-
-  // eligible dirty revisions plus attempted pending recovery candidates.
-  // A dirty revision parked behind a permanently undispatchable pending
-  // request (retry budget spent, or an unsettled null deadline that will
-  // never become due on its own) is excluded from the dirty branch: the
-  // reconcile loop always skips such rows, so counting them toward the page
-  // would pin the same full page of skips ahead of every dispatchable key.
-  // Not-yet-due retries (future next_attempt_at) stay stale when no cutoff
-  // is supplied: that selection is clock-free and the loop owns the exact
-  // due boundary. A supplied `dueBefore` applies the same boundary inside
-  // selection, before ORDER BY / LIMIT, and binds only that instant.
-  // The single-key branch keeps its current semantics; the page branch adds
-  // a deterministic `ORDER BY event_key` + `LIMIT` with a same-statement
-  // window count (windows see pre-LIMIT rows) for the deferred remainder.
   const staleKeys = async (
     eventKey: string | null,
     limit?: number,
     dueBefore?: Date,
     client: ReturnType<typeof postgres> | TxClient = sql,
   ): Promise<string[] | StaleEventKeysPage> => {
-    // Build fragments only for reads that use them; single-key reads stay
-    // unchanged. Never `now()` / `clock_timestamp()`: the caller owns the clock.
     const recoveryDue = () =>
       dueBefore === undefined ? sql`` : sql` and pending.next_attempt_at <= ${dueBefore}`;
     const futureBlock = () =>
@@ -206,13 +167,9 @@ export function pgEventStore(
         readAt: markerOf(page[0] as { preview_read_at?: unknown } | undefined),
       });
       const keys = page.map((row: { event_key: string }) => row.event_key);
-      // An empty page means nothing matched (a positive LIMIT returns rows
-      // whenever matches exist), so the remainder is exactly zero.
       const total = page.length === 0 ? 0 : Number((page[0] as { total: string | number }).total);
       return { keys, deferred: Math.max(0, total - keys.length) };
     }
-    // A cutoff without a page limit still filters before the ordered read.
-    // Kept separate so the clock-free statement below stays the canonical text.
     if (dueBefore !== undefined) {
       const filtered = await client`select event_key${readMarker(client)} from events
         ${stalePredicate()}
@@ -256,10 +213,6 @@ export function pgEventStore(
           await sql`select a.*, e.discord_event_id from event_sync_attempts a join events e on e.id = a.event_id
         where a.idempotency_key = ${idempotencyKey}::uuid and e.event_key = ${eventKey}`;
         if (cached) return attemptFrom(cached, observeActiveClaims);
-        // One atomic snapshot of status/payload/revision. A partial unique index
-        // permits only one pending request per event, even beyond the lock TTL.
-        // DO NOTHING conflicts retry; they must not acknowledge an unseen row
-        // from another transaction's READ COMMITTED snapshot.
         const [created] = await sql`insert into event_sync_attempts
         (idempotency_key, event_id, revision, action, payload, mirrored_at, next_attempt_at)
         select ${idempotencyKey}::uuid, id, sync_revision,
@@ -277,9 +230,6 @@ export function pgEventStore(
           ))))
         on conflict do nothing returning *, (select discord_event_id from events where id = event_id) as discord_event_id`;
         if (created) return attemptFrom(created, observeActiveClaims);
-        // Clean rows need no further bot call even if redundant jobs were queued
-        // while an older attempt was finishing. Dirty conflicts wait, never ACK.
-        // A single-key eligibility check always answers an array, never a page.
         const eligibility = await staleKeys(eventKey, undefined, undefined, sql);
         const eligible = Array.isArray(eligibility) ? eligibility : eligibility.keys;
         return eligible.length ? { waiting: true as const } : null;
@@ -287,10 +237,6 @@ export function pgEventStore(
     },
     async completeSync(attempt, discordEventId) {
       return withSyncTimeout(async (sql) => {
-        // Settlement and revision acknowledgement commit together. Only the read
-        // revision is clean; later event edits/cancellations remain in the outbox.
-        // Null keeps the stored discord_event_id: a never-mirrored cancel resolves
-        // its revision and stamps RSVPs locally without a bot revision.
         await sql`with settled as (
         update event_sync_attempts set state = 'succeeded'
         where idempotency_key = ${attempt.idempotencyKey}::uuid and state = 'pending'
@@ -306,12 +252,6 @@ export function pgEventStore(
     },
     async claimSync(attempt, now) {
       return withSyncTimeout(async (sql) => {
-        // Lock the current event with the attempt so close/edit and a first claim
-        // serialize. Preparation can also cache a dirty READ COMMITTED snapshot
-        // while its INSERT waits behind another request's settlement. Recheck the
-        // full first-request predicate, not just status/revision, before any I/O.
-        // An ineligible unattempted snapshot retires without consuming a request
-        // or acknowledging the event. Attempted replay keeps its payload/key.
         const [row] = await sql`with candidate as (
         select a.idempotency_key, e.discord_event_id, a.request_attempts = 0 and not (
           e.status in ('published', 'cancelled') and e.sync_revision = a.revision
@@ -337,7 +277,6 @@ export function pgEventStore(
     },
     async deferSync(attempt, nextAttemptAt) {
       return withSyncTimeout(async (sql) => {
-        // The claim count fences a late result from an earlier claimed request.
         await sql`update event_sync_attempts set next_attempt_at = ${nextAttemptAt}
         where idempotency_key = ${attempt.idempotencyKey}::uuid and state = 'pending'
           and request_attempts = ${attempt.requestAttempts}
@@ -345,13 +284,6 @@ export function pgEventStore(
       });
     },
     async failSync(idempotencyKey) {
-      // Server-side bound (src/admin/store-access.ts pattern): a lock-blocked
-      // or slow UPDATE is cancelled by Postgres instead of holding the
-      // handler pool's single connection after the consumer's client-side race
-      // has already given up. Transaction-scoped so pooled session settings
-      // never leak; the TxClient path is already inside its caller's
-      // transaction, so scope the timeouts there without a nested BEGIN
-      // (postgres.js rejects `begin` on a transaction client).
       const pool = sql as unknown as {
         begin?: (fn: (tx: TxClient) => Promise<void>) => Promise<void>;
       };
@@ -370,11 +302,6 @@ export function pgEventStore(
                 and (terminal_reason is null or terminal_reason <> ${SYNC_RECONCILIATION_MARKER})`;
     },
     async noteTerminalIntent(idempotencyKey, reason) {
-      // Terminal-intent marker, not settlement: the live row stays pending so
-      // redelivery can still settle it. Same server-side bound as failSync so
-      // a wedged UPDATE never holds the batch or leaks session settings.
-      // First writer wins (`terminal_reason is null`): noting twice — first
-      // delivery and settlement-only redelivery — keeps the original reason.
       const pool = sql as unknown as {
         begin?: (fn: (tx: TxClient) => Promise<void>) => Promise<void>;
       };
@@ -391,14 +318,7 @@ export function pgEventStore(
         where idempotency_key = ${idempotencyKey}::uuid and state = 'pending' and terminal_reason is null`;
     },
     needsSync: async (eventKey) => {
-      // Same server-side bound as the sibling sync statements: this
-      // eligibility read rides the cleanup pool behind the consumer's
-      // client-side race, so a lock-blocked SELECT is cancelled by Postgres
-      // instead of outliving the abandoned wait on that pool's connection.
-      // The lock bound sits 50ms under the statement bound so the lock wait
-      // surfaces as 55P03, not the statement timer's 57014.
       return withSyncTimeout(async (sql) => {
-        // A single-key eligibility check always answers an array, never a page.
         const eligibility = await staleKeys(eventKey, undefined, undefined, sql);
         return (Array.isArray(eligibility) ? eligibility : eligibility.keys).length > 0;
       }, `${LEDGER_DB_LOCK_TIMEOUT_MS}ms`);
@@ -435,12 +355,7 @@ export function pgEventStore(
       return rows.length;
     },
     async materializeSeries() {
-      // Reconciliation owns the transaction/advisory lock. Do not begin a
-      // nested transaction on its reserved postgres.js client.
       const db = drizzleOver(sql as postgres.Sql);
-      // Single-flight excludes other schedulers, not moderator edits. Acquire
-      // the same parent row lock as updateEvent before reading occurrence times;
-      // a waiting READ COMMITTED select returns the newly committed parent.
       const parents = await db
         .select()
         .from(schema.events)

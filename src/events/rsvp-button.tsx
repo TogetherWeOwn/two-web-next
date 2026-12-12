@@ -27,7 +27,6 @@ import type { PublicEvent, ViewerRsvp } from "./reads";
 import { rsvpActionHref } from "./attendee-paths";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 
-/** Only the session viewer's answer is supplied; no member answer collection. */
 export const RsvpButton: FC<{
   e: PublicEvent;
   member: boolean;
@@ -36,8 +35,6 @@ export const RsvpButton: FC<{
   joinSource?: FacebookEventSource;
   waitlistPosition?: number | null;
   now?: Date;
-  /** Normalized native attendee page (1 stays bare); the form action carries
-   * only this validated page so malformed query values cannot leak through. */
   attendeePage?: number;
 }> = ({
   e,
@@ -71,7 +68,6 @@ export const RsvpButton: FC<{
   );
 };
 
-/** Escaped presentation of the server's one-clock verdict, shared with Kit. */
 export const RsvpControl: FC<{
   e: Pick<PublicEvent, "eventKey" | "goingOccupancy" | "capacity" | "rsvpOpen">;
   closed: RsvpClosedReason | null;
@@ -91,9 +87,6 @@ export const RsvpControl: FC<{
   waitlistPosition = null,
   attendeePage = 1,
 }) => {
-  // Seat-accurate verdict: occupancy counts every going row like the write
-  // path, so the CTA never offers a seat a nameless row already holds. The
-  // visible "N going" label stays on the attributable `goingCount`.
   const occupancy = e.goingOccupancy;
   const full = e.capacity !== null && occupancy >= e.capacity;
   const going = answer?.status === "going";

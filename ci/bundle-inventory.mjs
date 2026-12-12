@@ -1,22 +1,3 @@
-// Canonical artifact-inventory authority for the bundle gates.
-//
-// This module is the one repo authority for WHICH artifacts the bundle gates
-// must measure. Numeric ceilings stay configurable in the budget JSON files;
-// identity (which files and groups exist) is fixed here and validated before
-// any artifact is read. An inventory mismatch is an invalid plan (exit 2),
-// never a silent drop and never a fits verdict.
-//
-// Canonical inventory:
-//   Hono dry-run Worker: dist/worker.js            (ci/check-worker-bundle.mjs)
-//   Kit _worker.js:      web/.svelte-kit/cloudflare/_worker.js
-//   Kit server JS:       web/.svelte-kit/output/server (**/*.js, no sourcemaps)
-//   Kit client JS/CSS:   web/.svelte-kit/output/client/_app (**/*.js, **/*.css)
-//   (ci/check-kit-perf.mjs)
-//
-// Shared CLI surface for both gates: --root <dir>, --format json,
-// --selftest, --dry-run. --dry-run is the same read-only measurement, not
-// build/apply authority. Unknown or malformed flags exit 2 before any
-// subprocess or file write.
 export const JSON_VERSION = 1;
 
 export const KIT_WORKER_ENTRY = "_worker.js";

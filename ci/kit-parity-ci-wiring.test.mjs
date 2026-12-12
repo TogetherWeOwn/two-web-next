@@ -368,8 +368,6 @@ test("the Kit fixture owns the member board only on its loopback worker", () => 
   assert.match(hooks, /fixtureMemberBoard: env\.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true"/);
   assert.match(hooks, /afterMemberRead:/);
   const ownership = readFileSync(new URL("../src/route-ownership.ts", import.meta.url), "utf8");
-  // The override is loopback-gated in the tested core, and no deployed Kit
-  // config (web/wrangler.jsonc, the preview Worker) sets the flag.
   assert.match(ownership, /fixtureManifestFor/);
   const deployed = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_MEMBER_BOARD/);
@@ -418,15 +416,6 @@ test("Kit admin fixture flags are absent from deployed configuration", () => {
 });
 
 test("both loopback parity workers inject the same healthy-empty Discord seam", () => {
-  // The cross-target events-calendar comparison renders the partial-source
-  // notice only when a target reports a Discord failure, so both loopback
-  // workers must simulate the same healthy-empty state or the sections
-  // diverge. Both fixtures opt into failure via an explicit test header;
-  // the browser journey checks that concurrent Kit reads do not share it.
-  // The Kit wrapper MUST assign onto the incoming env object: Kit reads the
-  // ambient `cloudflare:workers` env (the entrypoint's original object), so a
-  // spread copy passed to worker.fetch is invisible to it and Kit falls back
-  // to a live read the fixture fetch stub refuses.
   const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
   assert.match(worker, /"  upcoming: async \(\) => \{",[\s\S]*?"    return \[\];",/);
   assert.match(worker, /lastReadFailed: \(\) => discordRead\.getStore\(\)\?\.failed \?\? false/);
@@ -488,9 +477,6 @@ for (const [arrival, timely] of [
 }
 
 test("both loopback parity workers share the raised read budget", () => {
-  // The Kit fixture enforces the same `events-read:anon` bucket as the Hono
-  // loopback worker (same disposable Postgres, no forwarded client headers),
-  // so its generated vars carry the same override (docs/event-read-admission.md).
   const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
   assert.match(worker, /E2E_PUBLIC_READ_BUDGET: "600"/);
   const hono = readFileSync(new URL("../e2e/wrangler.jsonc", import.meta.url), "utf8");

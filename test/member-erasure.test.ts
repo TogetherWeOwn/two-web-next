@@ -1,11 +1,3 @@
-// Member erasure (TOG-12548). Proves the operator command backs the
-// published deletion promise: dry-run writes nothing, apply removes exactly
-// one member's rows across all seven tables, re-apply is a no-op, and a
-// malformed id is refused before any connection is opened.
-//
-// Live round-trips use a guarded disposable schema on agent-testdb or the
-// explicitly allowed GitHub CI Postgres service; CLI safety tests run
-// without a database.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -16,9 +8,12 @@ import {
   InvalidMemberIdError,
   isValidDiscordId,
 } from "../src/member-erasure";
-// @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { createEraseClient, isProductionDatabaseUrl, parseEraseArgs, validateEraseEnvironment } from "../bin/erase-member.mjs";
+import {
+  createEraseClient,
+  isProductionDatabaseUrl,
+  parseEraseArgs,
+  validateEraseEnvironment,
+} from "../bin/erase-member.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const script = fileURLToPath(new URL("../bin/erase-member.mjs", import.meta.url).href);

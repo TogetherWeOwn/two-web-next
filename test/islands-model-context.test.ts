@@ -371,8 +371,6 @@ describe("model-context island stub contract", () => {
       },
     });
     expect(ctx.registerTool).toHaveBeenCalledTimes(4);
-    // The page enters the back-forward cache: tools are torn down, and the
-    // island does not run again on restore, so pageshow must re-register.
     listeners.get("pagehide")?.({ persisted: true });
     listeners.get("pageshow")?.({ persisted: true });
     expect(ctx.registerTool).toHaveBeenCalledTimes(8);
@@ -431,11 +429,6 @@ describe("model-context island stub contract", () => {
   });
 });
 
-// C3 review pins (builder-owned): settle aborts and releases, 404 maps to
-// not_found, the byte cap measures UTF-8 bytes, the Retry-After floor holds,
-// and oversize streaming bodies stop early. The acceptance suite owns the
-// broader bounds contract; these cases pin the review findings without
-// touching its files.
 type C3Timer = { fn: () => void; ms: number; cleared: boolean; fired: boolean };
 type C3FetchCall = { url: string; init?: RequestInit };
 
@@ -959,11 +952,6 @@ describe("model-context C3 review pins", () => {
       expect(signal).toBeInstanceOf(AbortSignal);
       expect(signal!.aborted).toBe(true);
     }
-    // A release no-op keeps 3 adds / 0 removes; pristine settles hold no
-    // listeners before pagehide. Pagehide then settles nothing new: no extra
-    // adds or removes, and aborts are exactly per-call (3) plus the four
-    // registrations plus the page controller (1). A leaked listener would
-    // forward the page abort into 3 extra per-call aborts (11 total).
     expect(b.counts.aborts).toBe(3);
     b.firePagehide();
     expect(b.counts.adds).toBe(3);

@@ -4,12 +4,6 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /events/:key/rsvp-pause
 // route-inventory: POST /events/:key/rsvp-reopen
-// Expired-session recovery for moderator event JSON writes (TOG-12621): a
-// presented bearer with no live row is an expired guest, not an unknown
-// guest — the gate bounces through expiredWriteBounce, so JSON callers keep
-// 401 with a recovery link (TOG-10357 profile / TOG-12399 admin precedent).
-// No-cookie guests keep the bare refusal, live non-moderators keep 403, and
-// the OAuth round trip restores a working session without a pre-armed banner.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

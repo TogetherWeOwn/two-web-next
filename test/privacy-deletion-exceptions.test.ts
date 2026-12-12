@@ -1,11 +1,3 @@
-// Deletion-exception inventory (DB-free). Pins the public Deletion wording
-// against the complete exception inventory: the five deleted row categories
-// stay unchanged from v3, while moderator-content authorship marks and
-// residual Discord-keyed throttle counters are named without promising
-// immediate erasure of either. Also pins the runbook classification
-// (creator IDs are identifying data with row-scoped retention; throttle
-// cleanup is lazy and admitted-only) and the numbered-version hand-off
-// (v15 selected, priors preserved, bundle byte-equal).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

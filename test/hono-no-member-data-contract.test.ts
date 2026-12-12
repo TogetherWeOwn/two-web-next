@@ -32,69 +32,6 @@
 // route-inventory: GET /discord
 // route-inventory: GET /login
 // route-inventory: GET /community
-// No-member-data contract on public Hono payloads (acceptance).
-//
-// Every anonymous Hono GET must serve HTML/JSON/RSS/ICS/Markdown free of
-// Discord IDs/usernames, snowflakes, emails and session artifacts. Detector
-// shape follows the Kit twin (`test/kit-no-member-data-contract.test.ts`):
-// plant hostile needles in member-data fields, drive the real route handler,
-// and assert the needles (plus route-specific key shapes) are absent — with
-// aggregate-presence pins proving each test is not vacuous.
-//
-// Enumeration (PUBLIC_HONO_GETS below is the one repo source of truth; the
-// S7 gate reports one stable check ID per row): `/`, `/events`,
-// `/events/past`, `/e/:key`, `/e/:key.md`, `/events.md`,
-// `/api/public/events`, `/api/public/events/:key`, `/api/public/community`,
-// `/api/public/join`, `/join`, `/about`, `/faq`, `/rules`, `/privacy`, the
-// static Markdown twins (`/about.md`, `/faq.md`, `/rules.md`, `/privacy.md`,
-// `/join.md`, `/llms.txt`), `/robots.txt`, `/sitemap_index.xml`,
-// `/openapi.json`, `/hotzones`, `/hotzones/joins|voice|games`, the feeds
-// (`/events.rss`, `/events.ics`, `/events/:key.ics`), and the vanity
-// redirects (`/discord`, `/login`, `/community`, `/sitemap.xml`).
-//
-// Notes on the enumeration:
-// - No `/e/:key.json` route exists (verified by grep): the public per-event
-//   JSON is `/api/public/events/:key`, which this suite pins as the `.json`
-//   alternate. `/events/:key` is member-gated JSON (401/302 anonymous) and
-//   serves as a negative control instead.
-// - The `webcal://` subscription URL is a scheme rewrite of `/events.ics`
-//   (`webcalUrl` in `src/events/feeds.ts`), not a separate route.
-// - Out of slice by design: `/up` (ops health, own DB client, no member
-//   bytes by construction) and the auth/session flow (`/auth/*`,
-//   `/join/discord`, `/join/callback`), which the auth suites own.
-// - Redirect rows pin the status and allowed Location.
-//
-// Leak model notes (mirroring the twin):
-// - `events.created_by` holds the authoring moderator's Discord snowflake.
-//   Retention is documented policy; anonymous PUBLICATION is the leak this
-//   contract forbids. `PublicEvent` carries the full row, so every renderer
-//   must project before serving — this suite verifies each projection.
-// - No email column exists anywhere by policy ("we never ask for one"), so
-//   the email needle rides the username vectors (users rows, widget members,
-//   ranking-shaped rows) to prove those vectors echo nothing email-shaped.
-// - Discord *event* ids (discordEventId, transient discordId) and the widget
-//   guild id are public by design (subscribe links, widget URL); they use
-//   fixed non-needle values and are never asserted absent.
-// - Session artifacts are pinned by bearer SHAPE (`two_` + 43 chars), not by
-//   the `two_` prefix: the privacy copy legitimately names `__Host-two_*`
-//   cookies, so a prefix scan would false-positive on `/privacy` by design.
-//
-// Base-head verdicts (2026-10-22, commit 551d60ae5; RED run
-// `npx vitest run test/hono-no-member-data-contract.test.ts`: 40 passed,
-// 1 failed — the failure is the missing S7 gate, never a fixture typo):
-// - FAIL the S7 gate test: no `check:hono-payloads` script or gate file
-//   exists yet. The paired build implements the gate; this suite pins its
-//   contract (invocation, JSON shape, all 34 stable check IDs).
-// - PASS every anonymous payload: no leak on the base head; the pins guard
-//   the boundary (home, calendar, past, detail + .md, events.md, public
-//   JSON API x4, join, leaves x4, static Markdown twins x6, robots,
-//   sitemap, openapi, hotzones x4, feeds x3, redirects x3).
-// - PASS all negative controls (member profile + own profile + gated event
-//   JSON keep their audited reads; the detector fires on member bytes).
-// - Sensitivity proven by mutation (both reverted): a `created_by` field
-//   added to the public DTO fails the api-events-item test on the
-//   authorship needle, and an X- header carrying `createdBy` added to the
-//   ICS builder fails the feed-ics test on the same needle.
 import { PLANNER_CANONICAL } from "../src/seo-json-ld";
 import {
   OPEN_LOBBY_EXAMPLE,
@@ -135,11 +72,6 @@ vi.mock("postgres", () => ({
     throw new Error("database unavailable");
   }),
 }));
-
-// ---------------------------------------------------------------------------
-// Source of truth: every anonymous Hono GET, one stable check ID per row.
-// The S7 gate (`npm run check:hono-payloads`) reports exactly these IDs.
-// ---------------------------------------------------------------------------
 
 type HonoPayloadRow = {
   id: string;
@@ -289,7 +221,6 @@ function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] =
   }
 }
 
-/** Public-by-design Discord event/guild ids: fixed values, never needles. */
 const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
 const GUILD_ID = "326474832151838730";
 
@@ -377,7 +308,6 @@ function hostileProfiles(): { userId: string; leaderboardOptOut: boolean | null 
   ];
 }
 
-/** Display-only Discord transient: public event data, distinctive title. */
 function hostileTransient(): {
   discordId: string;
   status: "scheduled";

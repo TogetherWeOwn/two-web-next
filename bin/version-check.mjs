@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// Prove `GET /version` (src/version.ts) reports a given commit:
-//
-//   node bin/version-check.mjs <origin> <40-hex-commit>
-//
-// Passes when `sha` equals the commit and `deployedAt` is a canonical ISO 8601 UTC time no
-// later than now (plus clock skew). Retries briefly, then fails closed. The
-// staging deploy runs it after bin/revision-check.mjs proved the new Version
-// serves; an operator can run it against the apex after a promotion.
-
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

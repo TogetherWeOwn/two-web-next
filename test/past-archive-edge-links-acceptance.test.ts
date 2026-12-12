@@ -1,9 +1,4 @@
 // route-inventory: GET /events/past
-// Fail-first acceptance for past-archive edge links and pager testids.
-// The header "upcoming schedule" must link to /events, the out-of-range
-// notice must link back into range, and the pager + back link must carry
-// testids — identically on the Hono and Kit twins. Search/prefill, 422 and
-// failed-search behavior is pinned unchanged. Local fixtures only.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import * as contracts from "../src/islands/contracts";

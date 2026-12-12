@@ -1,5 +1,3 @@
-// Drizzle metadata/execution observation in workerd; rows/audit are memory,
-// not a PostgreSQL persistence or failed-INSERT proof. No external networking.
 import { Column, eq, getTableName, is } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -60,7 +58,6 @@ app.get("/:mode", async (c) => {
     },
   });
   const db = memberReadDb(raw as unknown as Db);
-  // Both the lazy builder and its explicitly prepared statement precede capture.
   const query = db
     .select({ id: users.id, name: users.username })
     .from(users)

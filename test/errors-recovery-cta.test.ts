@@ -1,11 +1,3 @@
-// Recovery CTAs stay usable during a store outage.
-//
-// During a DB/session-store outage the 500 page renders, but its old
-// Join-with-Discord CTA needed the session store (OAuth start) and was dead.
-// The 503 page states this explicitly and uses the invite URL instead. This
-// pins the invariant: 500/429 carry the error-invite CTA (body and header)
-// and no /auth/discord href; 503 unchanged. Hermetic: local fixtures only,
-// no live services.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";

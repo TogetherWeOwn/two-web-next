@@ -45,8 +45,6 @@ async function releaseAndAdvance(
   const locked = await lockWaitlistRows(tx, eventId);
   if (!locked) return { transition: { ok: false as const, reason: "not_found" }, newOffers: [] };
   const transition = await release();
-  // Caller owns the transaction. Do not expose newOffers to members or use
-  // them for delivery until after a successful commit.
   const newOffers =
     transition.ok && !transition.replay ? await offerLockedSeats(tx, locked, "replace") : [];
   return { transition, newOffers };
@@ -146,8 +144,6 @@ async function offerLockedSeats(
       : event.capacity - line.filter((row) => row.status === "going").length - held.length;
   if (free !== null && free <= 0) return [];
 
-  // Decline/expiry consumes this place in line, not another chance at the
-  // head. Rejoining creates a new RSVP. Keep FIFO comparisons in Postgres.
   const fifo = tx
     .select({ id: rsvps.id })
     .from(rsvps)

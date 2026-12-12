@@ -1,6 +1,3 @@
-// Missing wire cases only: existing operator, body-cap and admin guard suites
-// own the happy paths, token validation, explicit method sets and cap ordering.
-// These are in-process pure-Hono characterizations, not Worker or Kit parity.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEvent, createFeatured } from "../src/admin/store";

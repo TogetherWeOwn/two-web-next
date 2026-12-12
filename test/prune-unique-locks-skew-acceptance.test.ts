@@ -1,24 +1,3 @@
-// Acceptance oracle: the scheduled job_unique_locks expiry sweep answers the
-// database clock, mirroring the web_sessions guard in pgPruneStores. A row is
-// eligible only when it is expired by BOTH clocks: `expires_at <= caller now`
-// AND `expires_at <= clock_timestamp()` in the candidate subquery and the
-// outer DELETE. A caller clock running ahead therefore skips a live lease the
-// caller alone calls expired, instead of deleting a lease acquire (which
-// answers the database clock) still honors. A caller clock running behind
-// stays caller-bounded: a database-expired row the caller still counts live
-// survives.
-//
-// Mutations this file must kill:
-// - dropping the database-clock predicate (caller-ahead sweep deletes the
-//   skew-window lease: counts, survivors and reacquire below change);
-// - replacing the caller predicate with the database clock alone (a
-//   caller-behind sweep deletes the row the caller still counts live).
-//
-// Memory fakes cannot pin this: expiry is a database-clock predicate. Live
-// round-trips use a guarded disposable schema on agent-testdb or the
-// explicitly allowed GitHub CI Postgres service. All seeds and caller clocks
-// are placed relative to a database-clock reading taken inside the fixture,
-// never the worker clock.
 import { describe, expect, it } from "vitest";
 import { pgPruneStores, pgUniqueLock } from "../src/jobs/postgres";
 import { createJobsFixture } from "./helpers/jobs-db";

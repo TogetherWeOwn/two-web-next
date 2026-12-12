@@ -1,22 +1,3 @@
-// TOG-12678: production web never dispatches CallInternalAction — drill/consumer only.
-//
-// Parity §6 records the contract: `bin/internal-action-drill.mjs` drives the
-// real producer + consumer against staging (TOG-11706), and
-// `test/internal-action-drill.test.ts:156` pins the handler only accepts
-// role.assign/announcement.post. This suite guards web entry points from that
-// dispatch path. The sole direct voice mutation admitted here is the signed
-// self-move from the dedicated staging probe. A route that silently wires
-// production dispatch fails here.
-//
-// Shape: a runtime inventory scan over the mounted Hono app (every
-// registration's path + handler source) plus a static scan of the web entry
-// files for dispatch tokens. The only admitted INTERNAL_ACTION_QUEUE sender
-// is the staging alert probe (`POST /__probe/alert`, kind alert-probe only —
-// a QA-gated synthetic job, never announcement/role-assign). The only
-// admitted drivers of the CallInternalAction producers/consumer are the queue
-// consumer and the drill probe + CLI.
-//
-// Fixture-only: no staging dispatch, no network, no database.
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import app from "../src/index";

@@ -29,12 +29,9 @@ function sortHeader(query: FeaturedListQuery, sort: FeaturedListQuery["sort"], l
 // src/admin/kit-featured.ts); an uncaught load rejection would render
 // SvelteKit's 500 error page instead. Authorization stays in the layout
 // guard; the hook's member-read boundary owns classification and the audit.
-// The new/edit links and default create action keep the same paths in
-// either ownership mode.
 export const load: PageServerLoad = async ({ parent, setHeaders, url }) => {
   await parent();
   const db = await dbFor({ env });
-  // Match Hono's first value for repeated query keys.
   const outcome = await resolveKitFeaturedList(
     Object.fromEntries([...url.searchParams].reverse()),
     {

@@ -1,4 +1,3 @@
-// Real profilesApp rendering/session gate in workerd, with memory stores only.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import type { AccessEntry } from "../../src/access-log";

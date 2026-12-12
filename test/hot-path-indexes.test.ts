@@ -1,4 +1,3 @@
-// Ports HotPathIndexTest.php; all DDL/data stays in the guarded disposable schema.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
@@ -68,10 +67,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path indexes (agent-testdb)", ()
   let eventId: number;
 
   beforeAll(async () => {
-    // Applies the full journal to a fresh schema, including this migration.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 4 });
     client = fixture.client;
-    // A long archive plus a small live tail makes the event range/order plans stable.
     await client`
       insert into events (event_key, title, starts_at, ends_at, status)
       select 'past' || g, 'Past ' || g,
@@ -94,8 +91,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path indexes (agent-testdb)", ()
              100000 + g, ${NOW}::timestamptz - g * interval '1 minute',
              case when g % 97 = 0 then null else ${NOW}::timestamptz end
       from events e cross join generate_series(1, 100) g where e.id <= 120 or e.id = ${eventId}`;
-    // Retained outcome batches keep the grouping path competitive with the date index.
-    // These forced plans prove usability, not the winning plan for interleaved production rows.
     await client`
       insert into join_attempts (outcome, created_at)
       select case g % 3 when 0 then 'joined' when 1 then 'failed' else 'already_member' end,
@@ -131,8 +126,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path indexes (agent-testdb)", ()
       "utf8",
     );
     await client.begin(async (tx) => {
-      // Recreate the independent legacy definitions before applying the new migration.
-      // These are only the fixture's indexes, not anything in public or another test schema.
       for (const { name, table, columns } of expectedIndexes) {
         await tx.unsafe(`drop index "${name}"`);
         const predicate =
@@ -196,11 +189,8 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path indexes (agent-testdb)", ()
   });
 
   describe("waitlist offer creation", () => {
-    // Targeted creation reads one post-lock clock, expires lapsed holds and
-    // replays a live hold or creates one only for the eligible FIFO head.
     let offerSeq = 0;
     afterEach(async () => {
-      // Scoped cleanup: never touch the suite's seeded rows.
       await client`delete from events where event_key like 'offer-event-%'`;
     });
 
@@ -432,8 +422,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path indexes (agent-testdb)", ()
             const invoke = async (id: number) => {
               const start = queries.length;
               const result = await createWaitlistOffer(tx, id);
-              // The FIFO query reads RSVPs with a correlated offer-history check.
-              // Compare the three top-level offer queries shared by creation and replay.
               const offerQueries = queries
                 .slice(start)
                 .filter(({ query }) =>

@@ -1,25 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
 import * as probe from "../bin/admin-authwall-probe.mjs";
 
 const { ADMIN_POST_PATHS, QA_HEADER, STAGING_URL, runProbe } = probe;
 
-// Acceptance contract for the admin auth-wall probe:
-// 1. Response disposal is inert. It is attempted exactly once per response,
-//    but a synchronous throw, an immediate or late rejection, or a
-//    never-settling cancel must not change any status/header verdict, stall
-//    later checks, leak exception text, or surface as an unhandled rejection.
-//    Cleanup never manufactures a passing verdict either.
-// 2. Diagnostics are bounded and redacted. Pass/fail comparisons stay exact
-//    internally, but an unexpected redirect target is rendered as a bounded
-//    diagnostic class/shape, never as the arbitrary provider-controlled
-//    string: synthetic secrets, control characters and oversized header
-//    values must not escape into the returned report (which the CLI prints
-//    verbatim as JSON).
-// 3. The existing wall contract is preserved: all nine admin POST paths,
-//    guest/member/moderator distinctions, manual redirects, empty write
-//    bodies, staging-only target, environment-only QA token transport,
-//    per-request abort budgets and genuine auth-wall failures.
 //
 // Every send is injected; no test here touches the network. Responses are
 // structural doubles exposing exactly the surface the probe reads
@@ -54,9 +37,6 @@ type Spec = { status: number; location?: string | null; cookies?: string[] };
 
 type DisposalMode = "resolves" | "sync-throw" | "rejects" | "never-settles";
 
-// The disposal error deliberately carries the token: no verdict, error,
-// result or diagnostic produced from it may ever surface that text.
-//
 // The cancel doubles are plain functions with a manual calls counter, never
 // vi.fn: @vitest/spy attaches its own .then(ok, err) to every Promise a mock
 // returns, which would itself handle a disposal rejection and so mask a

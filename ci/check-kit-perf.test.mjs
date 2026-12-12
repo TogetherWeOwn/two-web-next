@@ -63,7 +63,6 @@ function groupBudget(files) {
   if (files.length === 0) return { maxRawBytes: 4096, maxGzipBytes: 4096, maxFiles: 4 };
   return {
     maxRawBytes: files.reduce((sum, f) => sum + f.body.length, 0),
-    // run() sums gzip per file, so the exact-fit ceiling does the same.
     maxGzipBytes: files.reduce((sum, f) => sum + gzipSync(f.body).length, 0),
     maxFiles: files.length,
   };
@@ -420,52 +419,6 @@ test("shipping budget: client gzip warns independently of raw", (t) => {
 const SHIPPING_BUDGET_BYTES = Buffer.from(
   JSON.stringify({ ...JSON.parse(shippingBudgetText), client: INITIAL_CLIENT_BUDGET }),
 );
-// Explicit server-gzip allocations are supported: baseline 334080, the
-// independently justified 335104 ceiling (combined worst 334994, margin 110;
-// lower 334848 rejects by 146), the independently justified 335360 ceiling
-// (combined worst 335338, margin 22; lower 335104 rejects by 234), and the
-// independently justified 335616 ceiling (combined worst 335504, margin 112;
-// lower 335360 rejects by 144), and the
-// independently justified 335872 ceiling (combined worst 335624, margin 248;
-// lower 335616 rejects by 8), and the independently justified 336128 ceiling
-// (combined worst 335977, margin 151; lower 335872 rejects by 105), the
-// independently justified 336384 ceiling for the admin-orientation slice (two
-// merged builds 336190 and 336192; lower 336128 rejects by 64), and the
-// independently justified 336640 ceiling for the unrenderable-time guards
-// (two merged builds 336514 and 336514; lower 336384 rejects by 130), and the
-// independently justified 336896 ceiling for the bounded homepage reads (two
-// merged builds 336673 and 336672; margin 223; lower 336640 rejects by 33),
-// the host/join 337152 ceiling, the ongoing-night 337408 ceiling, and the
-// honest roster/venue 337664 ceiling on current main (two composed builds
-// 337545 and 337547; main's 337408 rejects by 137 and 139), and the
-// GET /version 337920 ceiling on current main (two composed builds 337717
-// and 337718; main's 337664 rejects by 53 and 54), which also admits the Kit
-// outage-header CTA composed with it (two builds 337793 and 337795), and the
-// activity-log recovery 338176 ceiling (two composed builds 338013 and
-// 338012; main's 337920 rejects by 93 and 92), and the MCP result-budget
-// 338432 ceiling (two builds composed with main 004ce006, both 338213;
-// main's 338176 rejects by 37), and the MCP truncation-notice 338688
-// ceiling on top of it (two composed builds, both 338619; 338432 rejects
-// by 187), and the admin-UTC-chronology 339200 ceiling composed with current
-// main (two builds 1212373/339026 and 1212371/339026; the lower 256-byte
-// step 338944 rejects the worst gzip build by 82), and its remeasure 339456
-// after the review-round adapter hardening (composed-stack builds 339319
-// local and 339318 on exact-head CI; 339200 rejects the worst by 119), and
-// the session role-recheck 339968 ceiling on top of that
-// (two builds, both 339958; 338688 rejects by 1270), and the recheck
-// review-hardening 340224 ceiling on top of that (two builds 340038 and
-// 340039; 339968 rejects by 70 and 71), and the moderator row-names
-// 340736 ceiling on top of that (two builds 340593 and 340594; 340224
-// rejects by 369 and 370), and the QA-token throttle 341248 ceiling on
-// top of that (two builds, both 341055; 340736 rejects by 319), and the
-// explicitly bounded Ember 342272 ceiling (frozen builds 341996/341995;
-// 341248 rejects by 748/747), and the HTML wire-streaming 344320 ceiling
-// (exact-head CI 344075, run 43343222288; the 256-step 344064 rejects by 11).
-// See the dated decision for build identities.
-// Fixture lengths below are fixed literals
-// selected by this mapping, never `cap` or `cap + 1`; any other loaded
-// ceiling fails the allocation control and the three server-gzip cases, so
-// an arbitrary widening cannot go green.
 let SHIPPING_SERVER_GZIP_CAP;
 try {
   SHIPPING_SERVER_GZIP_CAP = JSON.parse(SHIPPING_BUDGET_BYTES.toString("utf8"))?.server?.js
@@ -510,29 +463,6 @@ test("shipping budget: server gzip allocation is explicitly approved", () => {
   );
 });
 
-// Client js raw and gzip allocations follow the same rule: explicit ceilings
-// per axis — raw 257024 (baseline), 257536 (admin-orientation; merged build
-// 257039 on the earlier base, which the lower 257024 ceiling rejects by 15)
-// and 258048 (featured editorial-limits; merged build 257638, which the lower
-// 257536 ceiling rejects by 102); gzip 103168 (baseline), 103424 (merged-tree
-// worst 103302, margin 122; the lower 103168 ceiling rejects by 134) and
-// 103680 (merged build 103569, which the lower 103168 ceiling rejects by 401).
-// The host/join carry-over with render-time URL checks adds raw 258560
-// (measured 258282). The honest roster/venue states add raw 259584
-// (two merged builds 259224; the lower 258560 rejects by 664), with the
-// gzip ceiling unchanged. The Kit outage-header CTA adds raw 260096 and
-// gzip 103936 (two builds 259746/103695; the lower pair rejects by 162/15).
-// The activity-log recovery links add raw 260608 (two composed builds
-// 260403; the lower 260096 rejects by 307), with the gzip ceiling unchanged.
-// The admin UTC chronology admits raw 261632 and gzip 104704 (stack local
-// and CI builds 261380/104463; the lower 261120 raw step rejects by 260,
-// the lower 104448 gzip step by 15). Its remeasure admits raw 262144 with
-// gzip unchanged (composed-stack builds 261850/104682 after the adapter
-// hardening; the 261632 raw ceiling rejects by 218).
-// The moderator row accessible names add raw 261632 and gzip 104448 (two
-// builds 261250/104332; the lower 261120 raw step rejects by 130 and the
-// lower 104192 gzip step by 140).
-// Any other loaded ceiling fails its allocation control and its boundary cases.
 const SHIPPING_CLIENT_RAW_CAP = INITIAL_CLIENT_BUDGET.js.maxRawBytes;
 const SHIPPING_CLIENT_GZIP_CAP = INITIAL_CLIENT_BUDGET.js.maxGzipBytes;
 
@@ -614,9 +544,6 @@ const SHIPPING_BASES = {
   "kit.client.css": CSS_BODY,
 };
 
-// Fixed-seed high-entropy bytes let gzip size, rather than raw size, reach a
-// ceiling. Correct for the small deflate framing overhead with bounded real
-// compressions; no mocked length, compressor options or precompressed input.
 function bodyWithGzipBytes(target) {
   const bytes = Buffer.alloc(target);
   let state = 0x12345678;
@@ -640,8 +567,6 @@ function bodyWithGzipBytes(target) {
 function shippingBodies(group, axis, bytes, minimal = false) {
   const base = minimal ? Buffer.from("x") : SHIPPING_BASES[group];
   if (axis === "files") return Array.from({ length: bytes }, () => base);
-  // Group totals span two nested files, so gzip must be summed per file,
-  // not computed from their concatenation. The Worker is a single entry.
   const prefix = group === "kit.worker" ? [] : [base];
   const used = prefix.reduce(
     (sum, body) => sum + (axis === "raw" ? body.length : gzipSync(body).length),
@@ -687,11 +612,6 @@ function makeShippingFixture(
   return { root, bodies };
 }
 
-// Literal boundaries are independent of the plan loaded above. In particular,
-// neither a reverted cap nor an accidental increase can move the evidence.
-// The server-gzip and client raw/gzip rows select fixed literals for the
-// loaded allocation via the explicit mappings above; unsupported ceilings
-// produce failing controls, never skips or green.
 for (const kind of ["js", "css"]) {
   for (const [axis, key] of [
     ["raw", "maxRawBytes"],
@@ -711,8 +631,6 @@ for (const kind of ["js", "css"]) {
         );
         const result = runJson(fx.root);
         const check = result.report.groups.find((g) => g.id === `kit.client.${kind}`).checks[0];
-        // Independent ratchets can make another axis bind first (including
-        // raw before gzip). Prove every diagnostic, not an impossible joint fit.
         const bodies = fx.bodies[`kit.client.${kind}`];
         const metrics = {
           raw: bodies.reduce((sum, body) => sum + body.length, 0),
@@ -1687,7 +1605,6 @@ for (const { name, group, axis, bytes, ceiling, breach = false, unsupported } of
   });
 }
 
-// Server gzip advisory semantics (synthetic fixtures, budgets exact-fit).
 function serverCase(t, { files, serverJs }) {
   const fx = makeFixture({ server: files, budgetOverrides: { serverJs } });
   t.after(() => fx.cleanup());

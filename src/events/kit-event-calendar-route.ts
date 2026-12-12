@@ -11,7 +11,7 @@ export const KIT_EVENT_CALENDAR_ROUTE = {
   method: "GET",
   path: EVENT_CALENDAR_ROUTE,
   enabled: true,
-  reads: "public", // The shared handler resolves the session only for a draft.
+  reads: "public",
   dynamic: {
     id: "/events/[key].ics",
     matches: (raw: string, decoded: string) =>

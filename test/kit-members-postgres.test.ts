@@ -62,12 +62,6 @@ it("binds email links to the action and rejects expired, edited or foreign token
   expect(await openAlertEmailToken("j".repeat(32), "confirm", confirm)).toBeNull();
 });
 
-// Real-Postgres proof for the review finding on the first version of this
-// slice: the board-view INSERT must not run inside the member-read capture.
-// The load only queues the view; memberReadResponse records it after the
-// boundary releases a 200 (post-release hook, captures exited), exactly as
-// the Hono handler writes it after memberReadBoundary returns. With the
-// write inside the capture this drives to 503 with zero board_view_logs.
 describe.skipIf(!process.env.DATABASE_URL)(
   "Kit member board through the boundary (real Postgres)",
   () => {
@@ -458,7 +452,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alerts: {},
           unpriced: [],
         });
-        // Beta has no Steam app, so delivery never prices an alert on it.
         expect(await store.set(me, 2, "wishlist")).toBe(true);
         expect((await store.read(me)).unpriced).toEqual(["beta"]);
         expect(await store.set(me, 2, "ignored")).toBe(true);
@@ -503,7 +496,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, email: false })).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, belowCents: 100_001 })).toBe(false);
-        // Beta has no Steam app: delivery could never price it.
         await store.set(me, 2, "wishlist");
         expect(await store.setAlert(me, "beta", alert)).toBe(false);
         expect(await store.setAlert(me, "beta", null)).toBe(true);
@@ -560,7 +552,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await lists.setAlert(me, "alpha", discord);
         await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, email: true, discord: false });
         await lists.setAlert(OUTSIDER.userId, "alpha", discord);
-        // Only alpha has a Steam app, an active Discord alert and a current member.
         const alpha = { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" };
         expect(await delivery.dueGames(40)).toEqual([alpha]);
         const quote = (cents: number, igdbId = 1, steamAppId = "440") => ({
@@ -640,7 +631,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           await expect(failed).rejects.toThrow("Price alert store query failed");
           expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          // A Discord-only alert is cleared after its send and does not fire again.
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
@@ -664,8 +654,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           gamma: { ...discord, email: true, discord: false },
         });
         await lists.setAlert(me, "alpha", discord);
-        // A Steam app change, delisting or an older Worker's list move after
-        // discovery matches nothing.
         await fixture.db.update(games).set({ steamAppId: 731 }).where(eq(games.igdbId, 900_002));
         expect(await delivery.deliver(me, [quote(1, 900_002, "730")], async (f) => f)).toBe(0);
         const due = (await delivery.dueGames(40)).sort((a, b) => a.igdbId - b.igdbId);
@@ -805,7 +793,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           expect(late).toBe(0);
           expect((await lists.read(me)).alerts).toEqual({});
-          // Delivered first: Discord is used up, then the stop clears what is left.
           await setAll();
           expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(2);
           expect(await stopPriceAlerts(otherDb, me)).toBe(2);
@@ -990,7 +977,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       beforeAll(async () => {
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         pool = await createMemberDataFixture(url.href, { max: 2 });
-        // Match jobs: no Drizzle serializers on this raw fixture connection.
         pruneClient = postgres(url.href, {
           max: 1,
           password: () => url.password,

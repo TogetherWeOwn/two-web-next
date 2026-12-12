@@ -1,6 +1,5 @@
 @import "../ember-theme.css" reference;
 
-/* Shared by page consumers and the server-only calendar document. */
 .segments {
   display: inline-flex;
   box-sizing: border-box;

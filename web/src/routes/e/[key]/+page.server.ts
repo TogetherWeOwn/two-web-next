@@ -11,20 +11,8 @@ import {
 import { JOIN_RESULT_COOKIE } from "../../../../../src/return-journey";
 import { composeLifeline } from "#lib/lifeline.ts";
 
-// Server-rendered only: the Hono page ships no Svelte hydration bundle (its
-// interactivity is the existing /islands/*.js), so the Kit page carries none
-// that the CSP (script-src 'self') would block.
 export const csr = false;
 
-// Same reads and cache policy as the Hono GET /e/:key handler
-// (src/events/routes-detail.tsx): canonical redirect before any read,
-// member-gated attendee disclosure, audited by the hook's member-read
-// boundary before any bytes leave. The route stays disabled in the manifest
-// until the RSVP companion passes, so Hono answers meanwhile. Gone and
-// missing outcomes throw their branded #838 state models to the route-level
-// error page with the served statuses, never the generic shell; the one-shot
-// join flash is deleted on the 200 GET that renders the banner, exactly as
-// the served handler consumes it only after its boundary allows a response.
 export const load: PageServerLoad = async ({
   params,
   url,
@@ -65,8 +53,6 @@ export const load: PageServerLoad = async ({
     });
   }
   const { model } = outcome;
-  // The installed socket projects only the community count. A member event
-  // panel needs an independently authorized, event-linked room projection.
   if (
     env.DISCORD_LIVE_SOCKET_ENABLED === "true" &&
     (locals.status === "guest" || locals.status === "authenticated") &&

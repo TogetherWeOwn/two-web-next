@@ -1,31 +1,3 @@
-// The one-click web-to-Discord join journey (W6).
-//
-// Ports two-web JoinController's funnel contract onto the Workers stack:
-//   GET  /join            — the journey page (one-click button + invite fallback)
-//   GET  /join/discord    — throttle, then 302 to Discord with identify+guilds.join
-//   GET  /join/callback   — throttle, exchange, synchronous bot add, sign-in
-//
-// Three deliberate differences from legacy, each pinned by tests:
-//   1. The synchronous bot call goes to Discord's own
-//      PUT /guilds/{guild}/members/{user} with the bot token (the same call the
-//      /auth/discord flow already makes), not to a bot HMAC endpoint: the bot
-//      rewrite is Rust with its contract pending, and the token-hygiene property
-//      — the live member token is used once in this stack frame and never lands
-//      in a queue table, a row or a log — holds either way.
-//   2. The join page and the journey state carry a signed `join_source` /
-//      `join_next` cookie pair instead of the Laravel session (there is no
-//      server session yet at that point): `source` is attribution-only and
-//      validated against the legacy pattern; `next` must pass the same
-//      open-redirect guard as legacy SafeRedirect.
-//   3. The throttle is Postgres (`web_throttle_hits`), not the cache store: the
-//      funnel floor must not depend on a cache that is the database everywhere
-//      shipped, and Workers isolates share nothing in memory — Postgres is the
-//      only coordination point, so behaviour is identical across isolates.
-//
-// Token hygiene (the W6 acceptance test): the only values written anywhere are
-// outcome, source, request_id and discord_id. The OAuth/token-exchange response
-// bodies and exception messages can quote the live token, so none of them is
-// ever a recordAttempt parameter and none is ever logged.
 import { exceedsUtf8ByteLimit } from "../http/length-limit";
 import { addGuildMemberDetailed, type JoinResult } from "../discord";
 import { checkWebThrottle, type ThrottleVerdict } from "../http/throttle";
@@ -48,10 +20,6 @@ export const JOIN_OUTCOMES = [
 ] as const;
 export type JoinOutcome = (typeof JOIN_OUTCOMES)[number];
 
-/**
- * Legacy 10/min budget on /join/discord + /join/callback. One bucket per client
- * (legacy `throttle:10,1` keyed guests by IP), shared by the two routes.
- */
 export const JOIN_THROTTLE_PER_MINUTE = 10;
 export const JOIN_THROTTLE_BUCKET = "join";
 
@@ -95,7 +63,6 @@ export const MAX_RETURN_DESTINATION_BYTES = 512;
  * an otherwise successful login into a 500.
  */
 export function safeNext(raw: unknown): string | null {
-  // eslint-disable-next-line no-control-regex
   if (typeof raw !== "string" || raw === "" || /[\s\x00-\x1f\x7f]/.test(raw)) return null;
   if (exceedsUtf8ByteLimit(raw, MAX_RETURN_DESTINATION_BYTES)) return null;
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return null;
@@ -109,59 +76,22 @@ export function safeNext(raw: unknown): string | null {
   return raw;
 }
 
-/**
- * Fixed-window throttle: count rows in this bucket in the last 60 s; over
- * budget refuses before the token exchange runs. A missing store degrades to
- * allow — refusing the funnel top on a DB outage is worse than a missed count
- * (legacy funnel.php made the same call for the leaves: no throttle at all
- * rather than a cache-backed one that 500s when the database is down).
- *
- * Lock contention is a refusal: the admission lock waits at most
- * `WEB_THROTTLE_LOCK_TIMEOUT_MS`, and a timed-out wait (55P03) resolves to
- * `{ limited: true, retryAfter: 1 }` with no hit charged — contention on a
- * per-client bucket is that same client's burst, so the busy pass refuses
- * with the shared 429 rather than admitting free. The join funnel calls this
- * function with no catch of its own, so the mapping lives here: a
- * lock-timeout error never propagates to a caller and never becomes an
- * admission. Any other store error still propagates (the generic middleware
- * maps it to allow; the direct join path to its outage envelope).
- */
 export async function checkJoinThrottle(
   sql: Sql | null,
   bucket: string,
   max: number,
 ): Promise<ThrottleVerdict> {
   if (!sql) {
-    // Fail open with a throttle-naming line so the generic middleware and the
-    // join funnel report a missing store. (Profile writes never reach this
-    // branch: no URL admits without calling here, and a URL always builds a
-    // client.) Only the route/throttle name is logged: the client segment is
-    // a member IP (or Discord ID on profile/RSVP-shaped buckets) and must
-    // never be logged. Names never contain a colon while IPv6 clients do, so
-    // the name is the segment before the first colon.
     const throttle = bucket.split(":", 1)[0] ?? bucket;
     console.warn("Throttle store unavailable; allowing the request.", { throttle });
   }
   return checkWebThrottle(sql, bucket, max, (failure) => {
-    // Housekeeping failed or stalled; the verdict below was already decided.
-    // Log the exception class only: the message can quote statement bindings.
-    // An expired wait logs once as ThrottlePruneDeadline; a late settlement
-    // causes no second warning.
     console.warn("Join throttle prune failed; keeping the decided verdict.", {
       exception: failure === "deadline" ? "ThrottlePruneDeadline" : exceptionClass(failure.err),
     });
   });
 }
 
-// Fixture helper only (TOG-19721): the same shape as
-// drizzle/1000_join-attempts-throttle.sql, kept identical so disposable test
-// schemas match migrated databases. The request path must NOT call
-// migrateJoin(): the runtime role holds read/write only, no schema CREATE —
-// the funnel floor assumes the migrate workflow created these tables.
-// The import-only legacy_id key (drizzle/1012) is deliberately absent here:
-// the admin viewer selects explicit columns so both shapes stay readable, and
-// keeping the bootstrap identical to 1000 means 1012 still applies cleanly on
-// bootstrapped databases.
 const JOIN_MIGRATION = [
   `create table if not exists join_attempts (
     id bigserial primary key,
@@ -184,10 +114,6 @@ export async function migrateJoin(sql: Sql): Promise<void> {
   for (const stmt of JOIN_MIGRATION) await sql.unsafe(stmt);
 }
 
-/**
- * Named wait for the best-effort attempt write: the join answers after at most
- * this long, whether or not the database cancels the statement.
- */
 const ATTEMPT_ANALYTICS_WAIT_MS = 2_000;
 
 /**
@@ -233,7 +159,6 @@ export async function recordAttempt(
           await insert(tx);
         });
       } else {
-        // The minimal Sql seam does not require transactions; native stores do.
         await insert(sql);
       }
       return null;
@@ -264,7 +189,6 @@ export type BotAdd = (
   retryAfter?: number;
 }>;
 
-/** The production bot call: Discord's own add-member endpoint with the bot token. */
 export function liveBotAdd(botToken: string): BotAdd {
   return async (guildId, userId, accessToken) => {
     const add = await addGuildMemberDetailed(guildId, userId, accessToken, botToken);

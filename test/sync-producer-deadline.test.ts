@@ -182,8 +182,6 @@ describe("producer deadline", () => {
     await vi.advanceTimersByTimeAsync(PRODUCER_BUDGET_MS + 1000);
     expect(outcome().status).toBe("rejected");
     expect(sent).toHaveLength(0);
-    // The acquire-path hook is the worker waitUntil wiring's input: removing
-    // its exposure must fail this pin, not stay green.
     expect(late).toHaveLength(1);
     resolveAcquire("late-token");
     await vi.advanceTimersByTimeAsync(1000);

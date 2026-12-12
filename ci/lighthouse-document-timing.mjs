@@ -1,5 +1,3 @@
-// Diagnostic only: reads the same already-collected main resource as Lighthouse's
-// server-response-time audit. No browser commands, new requests or scoring inputs.
 import { Audit } from "lighthouse/core/audits/audit.js";
 import { MainResource } from "lighthouse/core/computed/main-resource.js";
 import { isServerTiming } from "./lighthouse-serving-values.cjs";

@@ -1,12 +1,3 @@
-// Past-end settle refusal: a waitlisted attendee's withdrawal deletes their
-// own row but must not settle the line once the event has ended on the
-// post-lock database clock, even when the caller's frozen worker clock still
-// sees it as live. Companion to test/rsvp-withdraw-clock.test.ts: its
-// stranger case deletes no row, so promotion never runs and the frozen clock
-// cannot matter there; this file pins the attendee case the guard must
-// refuse. Direct service calls against the disposable Postgres fixture
-// (skipped without DATABASE_URL). Never point this at anything but a test
-// container.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";

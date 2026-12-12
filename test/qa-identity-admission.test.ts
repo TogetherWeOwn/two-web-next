@@ -19,8 +19,6 @@ const env: Env = {
   QA_AUTH_TOKEN: TOKEN,
 };
 
-// Every other way a request reaches Postgres or a queue: connection strings,
-// throttle hits, join_attempts (JOIN_DEPS), agent ingress. Unset, but read.
 const PERSISTENCE = [
   "DB",
   "DATABASE_URL",

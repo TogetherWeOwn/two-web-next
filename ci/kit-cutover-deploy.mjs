@@ -99,8 +99,6 @@ export async function verifyProducer(pin, token, fetchImpl) {
     Number(run.runAttempt),
     "isolated-cutover",
   );
-  // A green generic XFS run can skip isolated cutover. Require the upload
-  // itself on the pinned attempt before exporting a usable production pin.
   const uploads = Array.isArray(job.steps)
     ? job.steps.filter((step) => step?.name === "Retain successful isolated cutover proof")
     : [];
@@ -228,8 +226,6 @@ export function expectedGameReviews(pin, reissueGameReviews) {
   return reissueGameReviews === "true";
 }
 
-// The reissued version must keep the serving version's exact Auth and, for a
-// catalog reissue, catalog profile, including its product map.
 export function verifyReissuePromotion(candidate, serving, pin) {
   const catalogMap =
     pin.mode === "catalog" ? versionBindings(serving).get("DEALS_PRODUCT_MAP")?.text : undefined;
@@ -281,8 +277,6 @@ function assertStillServing(expected) {
   assert.equal(current, expected, "Production allocation changed");
 }
 
-// The only secrets a reissue may set, new or rotated: credentials, plus the GDA
-// trio. A secret can never switch on another flag-gated feature this way.
 export const REISSUE_SECRETS = Object.freeze([
   "DISCORD_BOT_TOKEN",
   "DISCORD_CLIENT_SECRET",
@@ -294,10 +288,8 @@ export const REISSUE_SECRETS = Object.freeze([
   "GDA_API_KEY",
   "GDA_ENABLED",
 ]);
-// The GDA key is sent as a bearer token to GDA_API_URL, so only this origin may receive it.
 export const PRODUCTION_GDA_ORIGIN = "https://game-data-api-production.5150.workers.dev";
 
-// Errors name the secret, never its value.
 export function verifySecretUpdates(secrets, currentBindings) {
   for (const name of Object.keys(secrets)) {
     assert.ok(REISSUE_SECRETS.includes(name), `Secret ${name} is not approved for a reissue`);
@@ -308,7 +300,6 @@ export function verifySecretUpdates(secrets, currentBindings) {
   if (enabled !== undefined) {
     assert.ok(["true", "false"].includes(enabled), "GDA_ENABLED must be true or false");
   }
-  // Re-pin the origin whenever the key could be sent: never trust an inherited URL.
   if (url !== undefined || key !== undefined || enabled === "true") {
     assert.ok(url === PRODUCTION_GDA_ORIGIN, "GDA_API_URL must be the production GDA origin");
   }

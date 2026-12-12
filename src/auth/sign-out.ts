@@ -69,8 +69,6 @@ export async function signOutEverywhere(
     try {
       const store = await storeFor();
       const session = await store.get(await hashToken(token));
-      // Only a live bearer resolves the acting member. A dead bearer
-      // revokes nothing, even when its status cookie names a live lineage.
       if (session) {
         await store.revokeUserSessions(session.userId, REVOKE_ALL_EXCEPT);
       }

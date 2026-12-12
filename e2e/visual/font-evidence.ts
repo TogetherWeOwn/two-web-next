@@ -19,7 +19,6 @@ export async function loadVisualFont(page: Page, options: { url: string; weight?
   );
 }
 
-/** Chromium's actual glyph usage, not a computed family or fonts.check result. */
 export async function renderedPlatformFonts(page: Page, selector: string) {
   const session = await page.context().newCDPSession(page);
   try {
@@ -65,7 +64,6 @@ export async function readCaptureGeometry(page: Page, selectors: Record<string, 
   }, selectors);
 }
 
-/** Viewport-only Chromium capture: no Playwright font-readiness wait. */
 export async function captureWithoutFontWait(page: Page) {
   const session = await page.context().newCDPSession(page);
   try {

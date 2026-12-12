@@ -1,7 +1,3 @@
-// Fixture-only pins for the stale-save guard in the guarded admin stores. A
-// mocked Drizzle transaction records every call so the tests prove the
-// baseline comparison runs after the row lock (.for("update")) and before any
-// mutation, audit, cache retirement, recurrence work or write-back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];

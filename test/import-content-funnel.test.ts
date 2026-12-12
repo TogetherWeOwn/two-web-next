@@ -103,8 +103,6 @@ describe("content-funnel CLI safety (no database needed)", () => {
   });
 
   it("uses database-local lock domains, not names or privileged cluster metadata", async () => {
-    // Model independent servers both named postgres/public with restricted
-    // roles: catalog identity is unavailable, but advisory lock domains differ.
     const stub = (locks: Set<string>, roleDenied = false) => {
       let pinned = false;
       const sql = ((parts: TemplateStringsArray | string, ...values: unknown[]) => {
@@ -477,10 +475,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("reads a fresh migrateJoin bootstrap with the viewer, before and after 1012", async () => {
-      // Databases at the drizzle/1000 shape (no legacy_id) — the shape the
-      // migrate workflow leaves before 1012, also produced by the migrateJoin()
-      // fixture helper. The viewer selects explicit columns so it stays
-      // readable there, and 1012 still applies cleanly afterwards.
       const base = testDatabaseUrl(process.env.DATABASE_URL!);
       const bootstrapSchema = `bootstrap_${fixture!.schemaName}`.slice(0, 62);
       await fixture!.client.unsafe(`CREATE SCHEMA "${bootstrapSchema}"`);

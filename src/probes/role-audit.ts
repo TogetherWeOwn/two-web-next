@@ -1,16 +1,3 @@
-// Deploy-time moderator role-audit (W16 pre-flip verification).
-//
-// Compares the Discord-moderator set against the app-moderator set and exits
-// non-zero on drift. Read-only: it compares ID lists the operator supplies —
-// it never touches the network, never opens a database, never mutates roles,
-// and never reads or prints tokens or secrets.
-//
-// Inputs are Discord user snowflakes (decimal strings). The operator builds
-// the two lists with the documented read-only queries (see
-// docs/cutover-check.md) and hands them to the CLI as files. This module is
-// the pure comparison + bounded rendering; the CLI owns file parsing and
-// exit codes.
-
 export const ROLE_AUDIT_MAX_SHOWN = 20;
 
 const SNOWFLAKE_RE = /^\d{10,25}$/;
@@ -54,9 +41,7 @@ export function assertSnowflakeIds(ids: string[], side: string): void {
 export type RoleAuditResult = {
   discordIds: string[];
   appIds: string[];
-  /** In Discord without a live app session: gains the panel at next login. */
   discordOnly: string[];
-  /** In a live app session without the Discord role: excess privilege until expiry or revocation. */
   appOnly: string[];
   discordCount: number;
   appCount: number;

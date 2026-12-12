@@ -5,14 +5,6 @@ import Shell from "#lib/Shell.svelte";
 import { FALLBACK_INVITE } from "../../../../src/invite";
 import { isKitErrorStatus, kitErrorCopy } from "../../../../src/kit-errors";
 
-// Route-level error page for GET /hotzones and /hotzones/:signal: a bad
-// season answers its 400 with the season grammar plus the hotzone index and
-// signal links, and an unknown signal answers its 404 with the signal list —
-// the same in-context recovery the Hono twin renders. Within these routes a
-// 400 is always the season grammar and a 404 is always the signal vocabulary,
-// so the branches key on status alone; the thrown models stay plain strings,
-// keeping data payloads machine-shaped. Any other failure (503, unexpected)
-// keeps the shared shell with static copy, exactly as the root boundary.
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
 const copy = $derived(kitErrorCopy(status));
 const badSeason = $derived(page.status === 400);

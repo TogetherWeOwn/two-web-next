@@ -276,7 +276,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
         [
           ["100000000000001001", "100000000000001002", "1000000000000010020"].sort(),
           ["100000000000001002", "1000000000000010020"].sort(),
-          ["100000000000001002"], // Exact Discord id.
+          ["100000000000001002"],
           ["1000000000000010020"],
         ].map((subjectUserIds) => expect.objectContaining({ subjectUserIds })),
       ),

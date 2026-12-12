@@ -1,4 +1,3 @@
-// Public event reads (W8).
 import {
   and,
   asc,
@@ -44,14 +43,8 @@ import { normalizePastPage } from "./past-page";
 export { normalizePastPage } from "./past-page";
 
 export type PublicEvent = Omit<typeof events.$inferSelect, "accessibilityNotes"> & {
-  /** Optional for older in-memory row fixtures; live database rows include this nullable column. */
   accessibilityNotes?: string | null;
   goingCount: number;
-  /** Seat occupancy: every going row, like `waitlist.goingCount`. Drives the
-   * `full` verdict, spots-left text and Going/waitlist CTA so the page never
-   * offers a seat the write path cannot grant. Required (not optional) so a
-   * new code path that forgets to wire it fails typecheck instead of
-   * silently regressing to the named count; `withGoing` always sets it. */
   goingOccupancy: number;
 };
 
@@ -59,14 +52,7 @@ export type HomeEvent = Pick<
   PublicEvent,
   "eventKey" | "title" | "startsAt" | "timezone" | "location" | "goingCount" | "capacity"
 > & {
-  /** Seat occupancy for the teaser full verdict, like `waitlist.goingCount`.
-   * `listHomeUpcoming` always projects it (no extra query: `withGoing`
-   * already batches both aggregates), so the live teaser never offers a seat
-   * the write path cannot grant. Optional only for older hand-built
-   * fixtures: renderers fall back to the named `goingCount` when absent
-   * (the `GoingCountState.occupancy` precedent). Aggregate only. */
   goingOccupancy?: number;
-  /** Optional for older fixtures; live rows project only public event fields. */
   game?: string | null;
   organizer_name?: string | null;
   endsAt?: Date;
@@ -77,25 +63,12 @@ export const PAGE_SIZE = PAST_EVENTS_PAGE_SIZE;
 export const JSON_DEFAULT_LIMIT = PUBLIC_DATA_BOUNDS.defaultPageSize;
 export const JSON_MAX_LIMIT = PUBLIC_DATA_BOUNDS.maxPageSize;
 
-/** Two going counts per event, so the badge and the seats agree with the
- * roster and the write path at once.
- * `listGoingAttendees` excludes nameless rows (empty stored name, or no user
- * row at all) so no nameless identity is ever rendered. `goingCount` joins
- * users and counts only named rows, so it always equals the roster length
- * (within one roster page) and drives the visible "N going" label.
- * `goingOccupancy` counts every going row — the same shape as
- * `waitlist.goingCount`, the write-path seat enforcement — and drives the
- * `full` verdict, the spots-left text and the Going/waitlist CTA in
- * `rsvp-button.tsx` (plus the Kit mirror), so the page never offers a seat
- * the write cannot grant. Both are aggregates only; neither renders a name. */
 async function withGoing(
   db: Pick<Db, "select">,
   rows: (typeof events.$inferSelect)[],
 ): Promise<PublicEvent[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  // Both reads settle before a failure is thrown, so no count is still in
-  // flight when the caller answers.
   const [namedRead, occupiedRead] = await Promise.allSettled([
     nonSensitiveRead("going-counts", () =>
       db
@@ -157,8 +130,6 @@ export interface CalendarReadOpts {
 
 function calendarVisible(opts: CalendarReadOpts): SQL | undefined {
   const clauses: SQL[] = [];
-  // First: pg-proxy fixtures route reads by bound params, so the game
-  // binding precedes the month grid's bound 'cancelled' and every timestamp.
   const game = gameCondition(opts.game);
   if (game) clauses.push(game);
   if (!opts.includeDrafts) clauses.push(sql`${events.status} != 'draft'`);
@@ -167,10 +138,6 @@ function calendarVisible(opts: CalendarReadOpts): SQL | undefined {
   return clauses.length === 0 ? undefined : clauses.length === 1 ? clauses[0] : and(...clauses);
 }
 
-/** Distinct published games for the schedule facet: one LIMIT-bound read per
- * render, nulls and blanks excluded, sorted for a stable select. The status
- * gate is an inlined literal like the draft gate above, so fixtures route on
- * statement shape instead of bound params. */
 export async function listPublishedGames(db: Db): Promise<string[]> {
   const rows = await db
     .selectDistinct({ game: sql<string>`trim(${events.game})` })
@@ -187,8 +154,6 @@ export async function listPublishedGames(db: Db): Promise<string[]> {
   return rows.map((row) => row.game).sort((a, b) => a.localeCompare(b));
 }
 
-/** Invalid list-page numbers retain the page-one fallback, like the archive —
- * including overflow, where the offset would stop being a safe integer. */
 export function normalizeUpcomingPage(page: number): number {
   return Number.isSafeInteger(page) &&
     page > 0 &&
@@ -221,20 +186,13 @@ export async function listUpcoming(
       .limit(EVENTS_UPCOMING_PAGE_SIZE + 1)
       .offset((page - 1) * EVENTS_UPCOMING_PAGE_SIZE);
   const totalRead = (async () => await db.select({ n: count() }).from(events).where(visible))();
-  // Page one skips nothing, so its rows are issued right behind the count and
-  // share its read group: one fewer sequential round trip on the plain
-  // `/events` render. Issuing the count first keeps the rows' snapshot no
-  // older than the count's. Observed so a failed count leaves nothing unhandled.
   const firstPage = page === 1 ? pageRows() : null;
   firstPage?.catch(() => undefined);
   const [total] = await totalRead;
   const n = Number(total?.n ?? 0);
   const totalPages = Math.ceil(n / EVENTS_UPCOMING_PAGE_SIZE);
-  // Like `listPast`: a later page past the end costs only the count, never a skipped scan.
   if (page > totalPages) return { rows: [], hasMore: false, totalPages, total: n };
   const rows = await (firstPage ?? pageRows());
-  // Like `listPast`, the total still counts unrenderable windows so page
-  // boundaries stay stable while poison rows drop out of the render.
   return {
     rows: await withGoing(
       db,
@@ -305,8 +263,6 @@ export async function listUpcomingForMonth(
   now = new Date(),
   opts: CalendarReadOpts = {},
 ): Promise<PublicEvent[] & { mayBeTruncated?: boolean; discardedMayOverlapMonth?: boolean }> {
-  // A bad month is an empty grid, never a 500: the route only passes
-  // validated months, this keeps the read total.
   const range = calendarGridRange(month);
   if (!range) return [];
   const from = new Date(wallDayStart(range.first) - 86400000);
@@ -333,8 +289,6 @@ export async function listUpcomingForMonth(
     db,
     rows.filter((r) => {
       if (!isRenderableEventWindow(r)) {
-        // A discarded window may reach the month unless it has a known
-        // start in a later host month (e.g. in the trailing grid week).
         const startMonth = Number.isFinite(r.startsAt.getTime())
           ? wallDayStart(`${wallMonth(r.startsAt, r.timezone)}-01`)
           : NaN;
@@ -369,26 +323,12 @@ const homeRenderableWindow = and(
   sql`${events.endsAt} < '275760-09-13 00:00:00.001+00'::timestamptz`,
 );
 
-// A row explicitly marked past is never upcoming, even with a future end:
-// without this the overlap read would grow a past archive. Cancelled rows
-// stay listed (legacy visibility); the month grid excludes them separately.
-// Inlined like the draft literal in `calendarVisible`, never a bound param:
-// pg-proxy fixtures route reads by bound params, and a bound "past" would
-// misroute every upcoming read into the past bucket.
 const notPastEventStatus = sql`${events.status} != 'past'`;
 
 export const HOME_EVENTS_DEADLINE_MS = 1000;
-// Each of the two reads is cancelled server-side before the response deadline.
 export const HOME_EVENTS_DB_TIMEOUT_MS = 400;
-// The Discord snapshot read gets its own bound below the homepage deadline.
-// A stale-snapshot refresh claimant runs a claim transaction plus a live
-// Discord GET, so it can outlast the homepage race on its own; without this
-// bound that one request would hide the canonical rows behind the
-// unavailable state. On timeout the Discord rows degrade to none with
-// discordFailed set, never to a whole-read failure.
 export const HOME_DISCORD_TIMEOUT_MS = 700;
 
-/** Home teaser: published and not ended, capped in SQL; calendar visibility is broader. */
 export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEvent[]> {
   return db.transaction(async (tx) => {
     await tx.execute(
@@ -407,9 +347,6 @@ export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEv
       )
       .orderBy(asc(events.startsAt), asc(events.id))
       .limit(3);
-    // The home cache carries event signposts, organizer display names and aggregates,
-    // never RSVP identities. The current Hono teaser does not render organizer names.
-    // Retain the renderability guard for finite dates outside JavaScript's range.
     return (await withGoing(tx, rows.filter(isRenderableEventWindow))).map(
       ({
         eventKey,
@@ -446,12 +383,6 @@ export const GAME_UPCOMING_LIMIT = 3;
 
 export type GameUpcomingEvent = Pick<PublicEvent, "eventKey" | "title" | "startsAt" | "endsAt">;
 
-/** Next published events whose stored game is exactly the catalog name of the
- * published game with this slug, soonest first. The name resolves inside the
- * statement, so a caller can issue it beside the catalog read instead of after
- * it. One bounded read of public columns: no RSVP aggregate, no organizer, so a
- * cached game page carries no member data. Drafts, cancelled and past rows
- * never match `published`; an unknown slug matches nothing. */
 export async function listGameUpcoming(
   db: Pick<Db, "select">,
   slug: string,
@@ -484,36 +415,19 @@ export async function listGameUpcoming(
   return rows.filter(isRenderableEventWindow);
 }
 
-/**
- * Homepage teaser row: canonical published events plus display-only Discord
- * snapshot rows, labelled by source. Discord rows carry no RSVP aggregate and
- * no detail page — they keep their Discord invite link at render time.
- * Canonical rows may include an organizer display name. A guest payload built
- * from these rows must omit it before Kit home is enabled. Neither source
- * carries RSVP identities or per-viewer answers.
- */
 export type HomeCanonicalRow = HomeEvent & { source: "canonical" };
 export type HomeDiscordRow = {
   source: "discord";
   discordId: string;
   title: string;
   startsAt: Date;
-  /** Effective display zone (modal zone over canonical upcoming plus recent past rows, like /events; UTC only when both are empty). */
   timezone: string;
   location: string | null;
 };
 export type HomeUpcomingRow = HomeCanonicalRow | HomeDiscordRow;
 
-/** Homepage teaser cap: the soonest rows across both sources, like the SQL cap. */
 export const HOME_UPCOMING_LIMIT = 3;
 
-/**
- * Pure merge for the homepage teaser (shared with the SvelteKit card): the
- * same source-aware rules as /events — deduplicated Discord transients,
- * hidden-event suppression via persisted ids, re-checked against the local
- * clock — merged in start order and capped. The shared result is viewer-invariant,
- * not a guest payload.
- */
 export function mergeHomeUpcoming(
   canonical: HomeEvent[],
   transients: DiscordTransient[],
@@ -556,21 +470,11 @@ export function mergeHomeUpcoming(
       }),
     ),
   ];
-  // Same start-order rule as /events' mergeCalendarRows; stable so canonical
-  // keeps its SQL order on equal starts.
   return rows
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
     .slice(0, HOME_UPCOMING_LIMIT);
 }
 
-/**
- * Recent past timezones for the homepage display zone, mirroring /events'
- * past drawer (`loadCalendarPageModel` derives its zone from upcoming page
- * rows plus `listCalendarPast`). Lightweight: one timezone-only select, no
- * RSVP aggregate — the zone is public data and the teaser never renders
- * these rows. The caller treats a failure as no past zones, falling back to
- * the canonical-only zone (UTC when that is empty too).
- */
 export async function listHomePastTimezones(db: Db, now = new Date()): Promise<string[]> {
   const rows = await db
     .select({ timezone: events.timezone })
@@ -583,12 +487,10 @@ export async function listHomePastTimezones(db: Db, now = new Date()): Promise<s
 
 export interface HomeUpcomingMerged {
   items: HomeUpcomingRow[];
-  /** True when neither source could produce a trustworthy list (DB down, or empty + Discord failed). */
   unavailable: boolean;
   discordFailed: boolean;
 }
 
-/** Bounded exception class plus the validated request_id, so a fallback line joins to its request log; never driver text, SQL or identities. */
 function warnHomeFallback(err: unknown, requestId?: string): void {
   console.warn("Home events unavailable; serving the fallback.", {
     request_id: safeRequestId(requestId),
@@ -599,13 +501,6 @@ function warnHomeFallback(err: unknown, requestId?: string): void {
   });
 }
 
-/**
- * Source-aware homepage read: canonical teaser rows plus eligible Discord
- * snapshot transients, deduplicated with hidden-event suppression. Reuses the
- * existing cache/freshness/outage contracts — never throws, never a 500.
- * An empty canonical list with a failed Discord read is the unavailable state
- * (like /events' error state), never "nothing scheduled".
- */
 export async function loadHomeUpcomingMerged(
   openDb: () => Promise<Db | null>,
   getDiscordSource: () => DiscordEventsSource,
@@ -617,11 +512,7 @@ export async function loadHomeUpcomingMerged(
     const db = await openDb();
     if (!db) return { items: [], unavailable: true, discordFailed: false };
     const discord = getDiscordSource();
-    // Canonical, past-zone and Discord reads start together: a slow Discord
-    // refresh must never hold the canonical rows past the deadline.
     const canonicalPromise = listHomeUpcoming(db, now);
-    // The canonical transaction reserves its single connection. Give the
-    // optional past-zone read its own client so it can run alongside it.
     const pastZonesPromise = Promise.resolve()
       .then(openDb)
       .then((pastDb) => (pastDb ? listHomePastTimezones(pastDb, now) : []))
@@ -641,15 +532,11 @@ export async function loadHomeUpcomingMerged(
     ]);
     const discordTimedOut = discordRowsOrNull === null;
     const discordRows = discordTimedOut ? [] : (discordRowsOrNull as DiscordTransient[]);
-    // A timed-out Discord read counts as failed (its rows are unknown), so
-    // an empty canonical list still reports unavailable rather than "empty".
     const discordFailed = discordTimedOut || discord.lastReadFailed();
     const persisted = await persistedDiscordIds(
       db,
       discordRows.map((t) => t.discordId),
     );
-    // Same zone rule as /events: modal zone over upcoming rows plus recent
-    // past rows, so a Discord-only teaser matches the /events wall time.
     const zone = calendarZone([...canonical.map((e) => e.timezone), ...pastZones]);
     const items = mergeHomeUpcoming(canonical, discordRows, persisted, now, zone);
     if (items.length === 0 && discordFailed) return { items, unavailable: true, discordFailed };
@@ -668,7 +555,6 @@ export async function loadHomeUpcomingMerged(
   }
 }
 
-/** Bound connection setup as well as both optional reads; never log driver messages/SQL/identities. */
 export async function loadHomeUpcoming(
   openDb: () => Promise<Db | null>,
   requestId?: string,
@@ -700,10 +586,6 @@ export async function persistedDiscordIds(db: Db, candidates: string[]): Promise
   return new Set(rows.map((r) => r.discordEventId).filter((id): id is string => id !== null));
 }
 
-/**
- * The past drawer (legacy `past()`): visible rows that have ended, most recent
- * first, capped at twenty — the same cap the search-log count reads as "20".
- */
 export async function listCalendarPast(
   db: Db,
   now = new Date(),
@@ -732,8 +614,6 @@ export async function listCalendarPast(
   const discardedStartMonths = new Set<string>();
   const renderable = rows.filter((row) => {
     if (isRenderableEventWindow(row)) return true;
-    // A valid start with an unreadable end can still belong to a displayed
-    // host month. Only UTC years 0–10000 can touch the supported year range.
     const year = row.startsAt.getUTCFullYear();
     if (year >= 0 && year <= 10000) {
       discardedStartMonths.add(wallMonth(row.startsAt, row.timezone));
@@ -769,9 +649,6 @@ export async function listPast(
     .orderBy(desc(events.startsAt), desc(events.id))
     .limit(PAGE_SIZE + 1)
     .offset((page - 1) * PAGE_SIZE);
-  // Same refusal as the other served reads: the archive `Card` renders
-  // `startsAt` unguarded, and imports can carry an unrenderable starts_at on
-  // an otherwise-ended (hence archived) row.
   return {
     rows: await withGoing(db, rows.slice(0, PAGE_SIZE).filter(isRenderableEventWindow)),
     hasMore: rows.length > PAGE_SIZE,
@@ -798,14 +675,10 @@ export async function getEventForModeratorReview(db: Db, key: string): Promise<P
 
 export type PublicEventRow = typeof events.$inferSelect;
 
-/** `getPublicEvent` without its going counts, so a caller can start the counts
- * beside its other reads (`withGoingCount`) instead of in a group before them. */
 export async function getPublicEventRow(db: Db, key: string): Promise<PublicEventRow | null> {
   const [row] = await nonSensitiveRead("events", () =>
     db.select().from(events).where(eq(events.eventKey, key)),
   );
-  // A stored window no Date can represent cannot render (same RangeError as
-  // the upcoming path), so the page 404s with suggestions instead of 500ing.
   if (!row || !isRenderableEventWindow(row)) return null;
   return row;
 }
@@ -926,7 +799,6 @@ export async function getEventNeighbors(
   return { previous: previous[0] ?? null, next: next[0] ?? null };
 }
 
-/** Same game first, then nearest upcoming siblings; one query, no RSVP aggregates. */
 export async function listRelatedEvents(
   db: Db,
   event: Pick<PublicEvent, "id" | "game">,
@@ -953,48 +825,28 @@ export async function listRelatedEvents(
   return rows.filter((event) => Number.isFinite(event.startsAt.getTime()));
 }
 
-/** Series context for one detail render: the hosts behind the run plus the
- * adjacent published/past nights by series index. Null for standalone events,
- * so both renderers keep today's markup byte-identical there. */
 export interface EventSeriesContext {
-  /** Distinct non-blank organizers across the visible run, current host
-   * first, the rest in ascending series-index order. Empty when nobody in
-   * the run names a host; the view then omits the line but keeps prev/next. */
   hosts: string[];
   previous: EventLink | null;
   next: EventLink | null;
-  /** Earliest future published sibling at the requested render instant. */
   upcoming?: EventLink | null;
-  /** Public siblings from the same bounded read, used to disambiguate ended navigation. */
   memberIds?: readonly number[];
 }
 
-/** The series-membership slice of the loaded row the context read keys on. */
 export type SeriesEventRef = Pick<
   PublicEvent,
   "id" | "parentEventId" | "recurrenceFrequency" | "recurrenceIndex" | "organizer_name"
 >;
 
-// Native recurrence creates at most 52 occurrences, but legacy imports have
-// no such invariant. One extra row detects overflow; never show partial history.
 export const SERIES_CONTEXT_MAX_EVENTS = 52;
 export const SERIES_CONTEXT_MAX_TEXT_BYTES = 4096;
 
-/**
- * One bounded projection for the parent and its children, in series-index
- * order. Published and past rows form the readable history; draft/cancelled
- * siblings never leave the database. Oversized imported runs or public text
- * omit the entire decorative block rather than suggest it is complete.
- * Organizer names are already public, so this is anonymous-safe and audit-silent.
- */
 export async function getEventSeriesContext(
   db: Db,
   event: SeriesEventRef,
   now?: Date,
   acceptUpcomingKey?: (key: string) => boolean,
 ): Promise<EventSeriesContext | null> {
-  // Standalone fast path: no series pointer, rule, or index means no run to
-  // read, so the detail skips the query entirely (zero reads, not one empty).
   if (
     event.parentEventId == null &&
     event.recurrenceFrequency == null &&
@@ -1003,9 +855,6 @@ export async function getEventSeriesContext(
     return null;
   }
   const rootId = event.parentEventId ?? event.id;
-  // Bound transport bytes as well as row count: imported text columns have no
-  // schema length limit. CASE omits all text on overflow, including a huge host
-  // name; the marker below then refuses the whole context, not just that host.
   const textFits = sql<boolean>`(
     octet_length(${events.eventKey}) + octet_length(${events.title}) +
     octet_length(${events.timezone}) + coalesce(octet_length(${events.location}), 0) +
@@ -1058,8 +907,6 @@ export async function getEventSeriesContext(
     game: row.game,
     rsvpOpen: row.rsvpOpen,
   });
-  // A run of one is a standalone render: the current row with no visible
-  // siblings keeps today's markup with no series block at all.
   if (run.filter((row) => row.id !== event.id).length === 0) return null;
   const at = run.findIndex((row) => row.id === event.id);
   let previous: EventLink | null = null;
@@ -1068,8 +915,6 @@ export async function getEventSeriesContext(
     previous = at > 0 ? toLink(run[at - 1]!) : null;
     next = at + 1 < run.length ? toLink(run[at + 1]!) : null;
   } else {
-    // The current row is not public (a moderator reading a draft child):
-    // bracket its index among the visible run instead of a list position.
     const idx = event.recurrenceIndex ?? Number.MAX_SAFE_INTEGER;
     for (const row of run) {
       const rowIdx = row.recurrenceIndex ?? Number.MAX_SAFE_INTEGER;
@@ -1077,8 +922,6 @@ export async function getEventSeriesContext(
       else if (rowIdx > idx && !next) next = toLink(row);
     }
   }
-  // Current host first (already visible in this page's Hosted-by line), then
-  // distinct others in index order; null/blank organizers omitted.
   const seen = new Set<string>();
   const hosts: string[] = [];
   const current = (event.organizer_name ?? "").trim();
@@ -1117,12 +960,6 @@ export async function getViewerRsvp(
   eventId: number,
   userId: string,
 ): Promise<ViewerRsvp | null> {
-  // Keyed like every other member projection: inside main's keyed-read
-  // boundary (#145) the observer consumes the single permitted query and
-  // attributes the caller's own user_id before the response is released.
-  // The where-clause pins the row to the session user, so a populated
-  // viewers' list contains exactly the caller and the boundary's subject
-  // accounting matches the caller's own key.
   const [row] = await keyedMemberRead(() =>
     db
       .select({
@@ -1144,9 +981,6 @@ export type EventAttendee = { id: string; name: string };
  * convention (ROSTER_PAGE_SIZE). */
 export const ATTENDEE_PAGE_SIZE = 100;
 
-/** Defensive page form, mirroring normalizePastPage: invalid numbers retain
- * the page-one fallback, including overflow where the offset would stop being
- * a safe integer. */
 export function normalizeAttendeePage(page: number): number {
   return Number.isSafeInteger(page) &&
     page > 0 &&
@@ -1164,12 +998,6 @@ export function parseAttendeePageParam(raw: string | null | undefined): number {
   return normalizeAttendeePage(Number(raw));
 }
 
-/** Native attendee page URLs (canonical builders in ./attendee-paths, shared
- * with the renderers and the framework-free refusal core): page 1 stays bare
- * so first-page links reset the section, like the roster's page-one
- * convention. The return-path variant encodes the routed key while the page
- * stays a validated integer, so malformed/unsafe page values can never escape
- * the local destination. */
 export { attendeePageHref, rsvpPageReturnPath } from "./attendee-paths";
 
 /** Strict native-RSVP page resolution across the submitted carriers (action
@@ -1204,9 +1032,6 @@ export function resolveNativeRsvpPage(
   return queryPage ?? bodyPage ?? 1;
 }
 
-/** Next-page probe for the one-row lookahead: the probe's own OFFSET must stay
- * exact too, so at the safe-integer ceiling it re-probes the current page
- * (empty up there, hence no false Next) instead of falling back to page 1. */
 export function nextAttendeePage(page: number): number {
   return Number.isSafeInteger(page * ATTENDEE_PAGE_SIZE) ? page + 1 : page;
 }
@@ -1228,9 +1053,6 @@ export async function listGoingAttendees(
       : Number.isSafeInteger(limit) && limit > 0
         ? Math.min(limit, ATTENDEE_PAGE_SIZE)
         : ATTENDEE_PAGE_SIZE;
-  // Legacy answer-time order, not the admin roster's most-recent-update order.
-  // Partial select/join/orderBy: https://orm.drizzle.team/docs/select
-  // Exclude nameless rows in SQL: every retrieved identity is attributable.
   return keyedMemberRead(() =>
     db
       .select({ id: users.id, name: users.username })
@@ -1252,11 +1074,6 @@ export async function listJson(
   const predicate = and(eq(events.status, PUBLIC_EVENT_STATUS), match);
   const [total] = await db.select({ n: count() }).from(events).where(predicate);
   const n = Number(total?.n ?? 0);
-  // Bound the scan before issuing it: a page past the end clamps to the last
-  // page, so OFFSET stays inside the collection instead of skipping past every
-  // row (a ~1e10 OFFSET is a full-table scan that slows/times out). The
-  // division also absorbs an unaligned or non-finite requested offset back to
-  // a page whose recomputed offset is always issued.
   const lastPage = Math.max(1, Math.ceil(n / opts.limit));
   const page = Math.min(Math.max(1, Math.floor(opts.offset / opts.limit) + 1), lastPage);
   const rows = await db
@@ -1266,9 +1083,6 @@ export async function listJson(
     .orderBy(asc(events.startsAt), asc(events.id))
     .limit(opts.limit)
     .offset((page - 1) * opts.limit);
-  // `eventJson` serializes both boundaries unguarded (`toISOString()`), so a
-  // poison row would 500 the whole member collection instead of dropping out.
-  // Like `listPast`, the total still counts it so page boundaries stay stable.
   return {
     rows: await withGoing(db, rows.filter(isRenderableEventWindow)),
     total: n,
@@ -1283,7 +1097,6 @@ export async function listJson(
 export const FEED_EGRESS_LIMIT = 1000;
 
 function warnEgressCapacity(surface: "sitemap" | "feed", returned: number): void {
-  // A full bounded result is not proof that any further rows exist.
   if (returned === FEED_EGRESS_LIMIT) {
     console.warn("Event egress read reached capacity.", {
       surface,
@@ -1316,8 +1129,6 @@ function warnEgressTextRefusal(surface: "sitemap" | "feed", skipped: number): vo
 export async function sitemapEvents(
   db: Db,
 ): Promise<{ key: string; status: "published"; updatedAt: string | null }[]> {
-  // Only the key and the guard dates are fetched. `event_key` is NOT NULL,
-  // so a NULL here means the stored key exceeded its byte budget.
   const rows = await db
     .select({
       eventKey: sql<
@@ -1334,12 +1145,6 @@ export async function sitemapEvents(
   warnEgressCapacity("sitemap", rows.length);
   const admitted = rows.filter((r): r is typeof r & { eventKey: string } => r.eventKey !== null);
   warnEgressTextRefusal("sitemap", rows.length - admitted.length);
-  // One poison row (unrenderable window, or an updatedAt outside the JS Date
-  // range) must not empty the sitemap via the route's static fallback:
-  // skip it in JS and log the count. The guard lives in JS (not SQL) because
-  // SQL cannot see a timestamp that is finite in PostgreSQL but out of range
-  // in JS. A DB failure still rejects here; the route degrades to the static
-  // entries instead.
   const renderable = admitted.filter(
     (r) =>
       isRenderableEventWindow(r) &&
@@ -1387,8 +1192,6 @@ const admittedFeedText = <K extends keyof typeof feedText>(key: K) =>
     (typeof events.$inferSelect)[K]
   >`case when octet_length(${feedText[key]}) <= ${FEED_EGRESS_TEXT_MAX_BYTES[key]} then ${feedText[key]} end`;
 
-// Nullable columns read NULL both when empty and when refused, so one marker
-// decides refusal: true unless some stored value is over its budget.
 const feedTextFits = sql<boolean>`(${sql.join(
   (Object.keys(feedText) as (keyof typeof feedText)[]).map(
     (key) => sql`octet_length(${feedText[key]}) > ${FEED_EGRESS_TEXT_MAX_BYTES[key]}`,
@@ -1396,7 +1199,6 @@ const feedTextFits = sql<boolean>`(${sql.join(
   sql` or `,
 )}) is not true`;
 
-/** The columns the RSS, ICS and Markdown collection builders render. */
 export type FeedEventRow = Pick<
   typeof events.$inferSelect,
   | keyof typeof feedText
@@ -1449,8 +1251,6 @@ export async function listFeed(
   warnEgressCapacity("feed", rows.length);
   const admitted = rows.filter((r) => r.textFits === true);
   warnEgressTextRefusal("feed", rows.length - admitted.length);
-  // Feed builders stringify date parts without throwing, so without this the
-  // export would serve corrupt `NaN` instants instead of failing loudly.
   const renderable = admitted.filter(isRenderableEventWindow);
   const skipped = admitted.length - renderable.length;
   if (skipped > 0) {
@@ -1461,8 +1261,6 @@ export async function listFeed(
 
 export async function getEventRow(db: Db, key: string): Promise<typeof events.$inferSelect | null> {
   const [row] = await db.select().from(events).where(eq(events.eventKey, key));
-  // Same refusal as the collection/single reads: a per-event export of an
-  // unrenderable window would serve corrupt `NaN` instants, so it 404s.
   if (!row || !isRenderableEventWindow(row)) return null;
   return row;
 }
@@ -1486,9 +1284,6 @@ export async function listPublicApiEvents(
   db: Db,
   opts: { limit: number; offset: number; game?: string },
 ): Promise<{ rows: PublicApiEvent[]; total: number; page: number }> {
-  // Defense-in-depth: direct callers must not read unfiltered for a blank
-  // game or send a NUL to PostgreSQL. Invalid games answer empty without a
-  // database read, matching the route and the save-side character rule.
   if (opts.game !== undefined) {
     const trimmed = opts.game.trim();
     if (

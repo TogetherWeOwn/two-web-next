@@ -10,13 +10,6 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 
-// OAuth and OpenID callbacks and the price alert stop link carry credentials
-// in the query. Every response to those paths (any trailing-slash,
-// case or percent-encoded variant) or to any URL carrying those parameters or
-// a signed Steam notice sends only the origin as Referer: neither onward
-// navigation nor the edge Web Analytics beacon may carry the URL
-// (docs/rum-web-vitals.md). `strict-origin`, not `no-referrer`: forms on these
-// pages still send an exact Origin, which the same-origin POST guards require.
 export const CREDENTIAL_URL_PATHS: ReadonlySet<string> = new Set([
   STEAM_CALLBACK_PATH,
   "/auth/discord/callback",
@@ -24,7 +17,6 @@ export const CREDENTIAL_URL_PATHS: ReadonlySet<string> = new Set([
   "/alerts/stop",
 ]);
 
-// Signed values that ride a URL onto an HTML page (the Steam link notice).
 const CREDENTIAL_QUERY_KEYS: ReadonlySet<string> = new Set(["code", "state", "steam_notice"]);
 
 function carriesCredentialUrl(path: string, search: string): boolean {
@@ -43,7 +35,6 @@ function carriesCredentialUrl(path: string, search: string): boolean {
 }
 
 export function referrerPolicyFor(path: string, search = ""): string {
-  // The Steam callback only redirects and has always sent no Referer.
   if (path === STEAM_CALLBACK_PATH) return "no-referrer";
   return carriesCredentialUrl(path, search)
     ? "strict-origin"
@@ -65,7 +56,6 @@ export function isInlineCriticalCssPath(path: string): boolean {
 const CSP_REPORT_ENDPOINT = "/csp-reports";
 const CSP_REPORT_GROUP = "csp-endpoint";
 
-// Kit mirrors Hono's wire policy here. HSTS stays at the Cloudflare edge.
 export function securityHeadersFor(
   request: { path: string; method: string; search?: string },
   featuredImageHosts?: string,

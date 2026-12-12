@@ -80,8 +80,8 @@ describe("w15 acceptance-ledger lifecycle row", () => {
     expect(row!, "no lifecycle citation may dangle past the store barrel").not.toMatch(
       /src\/admin\/store\.ts:\d+/,
     );
-    expect(row!).toContain("src/admin/store-event-writes.ts:561-619");
-    expect(row!).toContain("src/admin/store-event-writes.ts:622-673");
+    expect(row!).toContain("src/admin/store-event-writes.ts:541-609");
+    expect(row!).toContain("src/admin/store-event-writes.ts:612-663");
     const writes = read("src/admin/store-event-writes.ts").split("\n");
     const transitionStart = writes.findIndex((line) =>
       line.includes("export async function transitionEvent"),
@@ -105,21 +105,21 @@ describe("w15 acceptance-ledger EventGoneTest row", () => {
     const doc = read(LEDGER);
     const row = doc.split("\n").find((line) => line.includes("EventGoneTest.php"));
     expect(row, "ledger keeps the EventGoneTest row").toBeDefined();
-    expect(row!).toContain("test/event-gone-surfaces.test.ts:145-244");
+    expect(row!).toContain("test/event-gone-surfaces.test.ts:134-229");
     for (const sub of [
-      ":145-171",
-      ":173-178",
-      ":180-193",
-      ":195-204",
-      ":206-216",
-      ":218-224",
-      ":226-233",
-      ":235-244",
+      ":134-160",
+      ":162-167",
+      ":169-180",
+      ":182-191",
+      ":193-203",
+      ":205-211",
+      ":213-220",
+      ":222-229",
     ]) {
       expect(row!, `gone row must cite ${sub}`).toContain(sub);
     }
     const lines = read("test/event-gone-surfaces.test.ts").split("\n");
-    for (const start of [145, 173, 180, 195, 206, 218, 226, 235]) {
+    for (const start of [134, 162, 169, 182, 193, 205, 213, 222]) {
       expect(
         lines[start - 1],
         `gone row range starting :${start}- must open an it() block`,

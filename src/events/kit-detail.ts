@@ -1,22 +1,3 @@
-// Kit read model for the live GET /e/:key detail: published, past and
-// moderator draft rows with member-only attendee disclosure.
-//
-// SvelteKit-free so the root suite pins it without a SvelteKit transform: the
-// future +page.server.ts load maps these outcomes onto redirect()/error() and
-// runs inside the hook's memberReadResponse boundary, which audits the
-// declared attendee subjects before any bytes leave. The manifest entry stays
-// disabled until the RSVP companion (card 26/43) passes, so Hono keeps
-// serving; GET /events/:key JSON and the ICS feed stay Hono-owned with no
-// manifest entries and no JSON here. The gone/missing outcomes carry the
-// #838 state models (src/kit-event-states.ts) so the route-level error page
-// renders the branded presentations with the served statuses, never the
-// generic shell.
-//
-// Gate order mirrors src/events/routes-detail.tsx: canonical redirect before
-// any read, key admission before lookup, cancelled before any session-gated
-// read, draft stays forbidden without the moderator bit, an indeterminate
-// session is unavailable (never a false logout, never a guest render of
-// member state), and every database failure is a 503 before bytes.
 import { timeStaleAt } from "../../lib/time-freshness-clock";
 import { dbFor } from "../admin/db";
 import { savedEventReview } from "../admin/event-saved-review";
@@ -88,19 +69,12 @@ import { waitlistPosition } from "./waitlist";
 export interface KitEventDetailStore {
   dbForFn: (ctx: { env: Env }) => Promise<Db | null>;
   getEventFn: (db: Db, key: string) => Promise<PublicEvent | null>;
-  /** Selected only after moderator review admission; legacy fakes can reuse their read. */
   getReviewEventFn?: (db: Db, key: string) => Promise<PublicEvent | null>;
-  /** `getEventFn` split in two, so the counts join the page's later reads. */
   getEventRowFn?: (db: Db, key: string) => Promise<PublicEventRow | null>;
   goingFn?: (db: Db, row: PublicEventRow) => Promise<PublicEvent>;
   neighborsFn: (db: Db, event: Pick<PublicEvent, "id">, now?: Date) => Promise<EventNeighbors>;
   relatedFn: (db: Db, event: Pick<PublicEvent, "id" | "game">, now?: Date) => Promise<EventLink[]>;
-  /** Series run read. Optional so existing fakes keep compiling: the resolver
-   * falls back to the shared read, which skips standalone events with zero
-   * queries and fails open everywhere else. */
   seriesFn?: typeof getEventSeriesContext;
-  /** Bounded attendee window for one native page: the page plus the first row
-   * of the next page (lookahead, never rendered) that powers Next. */
   attendeesFn: (db: Db, eventId: number, page: number) => Promise<EventAttendee[]>;
   viewerRsvpFn: (db: Db, eventId: number, userId: string) => Promise<ViewerRsvp | null>;
   waitlistFn: (db: Db, eventId: number, userId: string | null) => Promise<number | null>;
@@ -108,24 +82,16 @@ export interface KitEventDetailStore {
 }
 
 export interface KitEventDetailRequest {
-  /** Raw :key param, exactly as routed. */
   key: string;
-  /** Raw query string with its leading "?", or "". */
   search: string;
-  /** Request path, for suggestion scoping. */
   path: string;
   env: Env;
-  /** Bridged session from locals: unknown is an outage, never a logout. */
   session: KitRequestSession;
-  /** Bridged flash peek: the load deletes the cookie on the 200 GET that
-   * renders the banner (eventDetailConsumesFlash), so a Kit read never replays it. */
   joinResult: JoinResult | null;
   /** Called exactly once per resolution: SvelteKit throws on a double-set. */
   setHeaders: (headers: Record<string, string>) => void;
   store: KitEventDetailStore;
-  /** Display snapshot only; never used by the session or write paths. */
   now?: Date;
-  /** Optional correlation ID from the caller (validated before logging, omitted otherwise). */
   requestId?: string;
 }
 
@@ -135,16 +101,10 @@ export interface KitEventDetailLink {
   whenText: string;
   datetime: string;
   location: string | null;
-  /** Destination's game; null renders no game line on the preview. */
   game: string | null;
-  /** Destination's availability verdict at the render instant
-   * (`eventLinkAvailability`); null renders no state line. */
   availability: string | null;
 }
 
-/** Series run context for the detail view: the hosts behind the run plus the
- * adjacent published/past nights. Null for standalone or oversized imported
- * runs, which render with no series markup on either renderer. */
 export interface KitEventDetailSeries {
   hosts: string[];
   previous: KitEventDetailLink | null;
@@ -157,7 +117,6 @@ export interface KitSeatCard {
   note: string | null;
 }
 
-/** Only event-level gates belong here; the RSVP island owns viewer state. */
 export function kitSeatCard(
   closed: RsvpClosedReason | null,
   member: boolean,
@@ -179,93 +138,54 @@ export { kitEventFacts } from "./kit-event-facts";
 
 export interface KitEventDetailModel {
   seatCard: KitSeatCard;
-  /** Escaped server-only member presentation; created after disclosure declaration. */
   detailHtml: EventDetailHtml;
-  /** Moderator-only escaped leaves; the member rendering is shared unchanged. */
   review?: { banner: string; actions: string; rsvp: string };
   publishedNotice?: string;
   eventKey: string;
   title: string;
   game: string | null;
-  /** Raw organizer copy: the About section renders only when set. */
   description: string | null;
-  /** Meta/share copy: the served fallback when the event has no description. */
   shareDescription: string;
-  /** Trimmed accessibility notes; null when the event has none. The section
-   * renders only when set, mirroring the served detail page. */
   accessibilityNotes: string | null;
   location: string | null;
-  /** Maps search URL for the venue; null when no venue is set. The view
-   * renders this verbatim and never builds URLs from location itself. */
   directionsUrl: string | null;
-  /** Verified host display name; null when unset. */
   organizerName: string | null;
-  /** Public joining link; null when unset. */
   joinUrl: string | null;
-  /** Joining instructions; null when unset. */
   joinInstructions: string | null;
   status: string;
   isDraft: boolean;
   isPast: boolean;
-  /** Server snapshot at the render instant (`isOngoing`): the "Happening now"
-   * interval. Never a client clock; RSVP verdicts are unaffected. Optional
-   * so a pre-existing fixture without the flag reads as not ongoing. */
   isOngoing?: boolean;
-  /** Elapsed at the server render instant, even if a review cannot format its dates. */
   isEnded: boolean;
   lifecycle: { date: string; endTime: string } | null;
   endedNext: { key: string; date: string } | null;
   liveTime?: { asOf: string; staleAt: string };
   goingCount: number;
-  /** Seat occupancy for full/spots/CTA; required so a missed wiring fails typecheck. */
   goingOccupancy: number;
   capacity: number | null;
   rsvpOpen: boolean;
-  /** Server-decided RSVP closure at render: the RsvpButton twin's verdict
-   * (draft, or past for non-published rows and endsAt at or before the
-   * server instant), or null when the control stays open. The view renders
-   * this verbatim and never compares endsAt to the viewer clock. Cancelled
-   * rows return the gone outcome, so "cancelled" never appears here. */
   rsvpClosed: RsvpClosedReason | null;
-  /** Absolute canonical URL: the share/copy target and the JSON-LD @id. */
   canonical: string;
-  /** Rooted page path, e.g. `/e/<key>`: the join return destination. */
   path: string;
-  /** Validated roster-refresh href: the bare page path on page 1,
-   * `?attendees=N` on a valid N > 1, never raw query text. */
   attendeesRefreshHref: string;
-  /** Navigation-only archive return, absent on direct visits. */
   archiveReturn?: { href: string; label: string } | null;
-  /** Meta robots + x-robots-tag value for draft/past rows; null when indexable. */
   robots: string | null;
-  /** Rooted .md alternate path; drafts have no Markdown view. */
   markdownAlternate?: string;
   icsUrl: string;
-  /** Google Calendar deep link; null when the window is not ICS-wire-formattable. */
   googleCalendarUrl: string | null;
-  /** Copy-link target: identical to the canonical URL by construction. */
   copyLink: string;
-  /** Server-formatted wall time in the event zone, ISO fallback. */
   whenText: string;
-  /** Server-formatted scheduled end in the event zone, ISO fallback. */
   endsWhenText: string;
-  /** Server-formatted elapsed commitment; absent for an unusable interval. */
   durationText?: string | null;
-  /** Effective display zone (UTC when the stored zone is unknown). */
   zoneLabel: string;
-  /** Machine instant for the <time> element, as served. */
   timeDatetime: string;
-  /** Member-only projection: always [] for anonymous viewers. */
   attendees: EventAttendee[];
-  /** Native attendee page window for the rendered page, mirroring Hono. */
   attendeesPaging: { page: number; prevHref: string | null; nextHref: string | null };
-  /** The caller's own RSVP row only; null for guests and non-members. */
   answer: ViewerRsvp | null;
   waitlistPosition: number | null;
   neighbors: { previous: KitEventDetailLink | null; next: KitEventDetailLink | null };
   related: KitEventDetailLink[];
   series: KitEventDetailSeries | null;
-  /** Guests-only join pitch; signed-in viewers never see it. */
   showJoinPitch: boolean;
   joinReturnTo: string;
   joinSource?: FacebookEventSource;
@@ -273,10 +193,7 @@ export interface KitEventDetailModel {
   viewerAuthenticated: boolean;
   viewerMember: boolean;
   viewerModerator: boolean;
-  /** Signed-in display name for the header sign-out form; null for guests. */
   viewerUsername: string | null;
-  /** Machine end instant, as served. Closure no longer derives from this in
-   * the view — see rsvpClosed. */
   endsAt: string;
   jsonLd: string;
   siteJsonLd: string;
@@ -294,20 +211,12 @@ export type KitEventDetailOutcome =
   | { kind: "unavailable"; status: 503; headers: Record<string, string> }
   | { kind: "ok"; model: KitEventDetailModel; status: 200; headers: Record<string, string> };
 
-/** Branded-error body the Kit load throws for non-ok detail outcomes. The
- * route-level error page renders the carried state model, so the status stays
- * served (410/404) with the #838 presentation instead of the generic shell. */
 export interface EventDetailErrorBody {
   message: string;
   gone?: EventGoneModel;
   missing?: EventMissingModel;
 }
 
-/** Map a gone/missing outcome onto the status and error body the Kit load
- * throws. Pure so the root suite pins the outcome-to-error mapping without
- * importing SvelteKit code (the load file itself needs the SvelteKit
- * transform): every gone/missing outcome must carry its branded model, and
- * nothing else maps here. */
 export function eventDetailErrorPayload(
   outcome: Extract<KitEventDetailOutcome, { kind: "gone" | "missing" }>,
 ): { status: 410 | 404; body: EventDetailErrorBody } {
@@ -317,21 +226,10 @@ export function eventDetailErrorPayload(
   return { status: 404, body: { message: "Not found", missing: outcome.model } };
 }
 
-/** One-shot flash rule for the Kit load: delete the join_result cookie only
- * on the GET that renders the banner. Any other method or outcome leaves the
- * pending flash for the next full load, exactly as the served handler consumes
- * only after its boundary allows a 200 response. */
 export function eventDetailConsumesFlash(outcome: KitEventDetailOutcome, method: string): boolean {
   return method === "GET" && outcome.kind === "ok" && outcome.model.joinResult !== null;
 }
 
-/** Throttle-first dispatch around the Kit detail render, mirroring the served
- * GET /e/:key handler (src/events/routes-detail.tsx): the shared public-read
- * budget runs before any read, and a limited client gets the Hono 429 with its
- * no-store, private headers instead of the page. The hook binds env into this
- * (request, render, requestId) => dispatchEventDetailRequest(...); the core
- * decides WHEN it runs, so the route-id branch is pinned in
- * src/route-ownership.ts instead of in web/src/hooks.server.ts. */
 export async function dispatchEventDetailRequest(
   request: Request,
   env: Env,
@@ -351,7 +249,6 @@ export async function dispatchEventDetailRequest(
 const NOINDEX = "noindex, nofollow";
 const NO_STORE = "private, no-store";
 
-/** Production store wiring for the Kit load: the Hono handler's twin. */
 export function kitEventDetailStore(env: Env): KitEventDetailStore {
   return {
     dbForFn: ({ env: bound }) => dbFor({ env: bound }),
@@ -365,14 +262,11 @@ export function kitEventDetailStore(env: Env): KitEventDetailStore {
     attendeesFn: (db, eventId, page) => listGoingAttendees(db, eventId, page, "with-lookahead"),
     viewerRsvpFn: (db, eventId, userId) => getViewerRsvp(db, eventId, userId),
     waitlistFn: (db, eventId, userId) =>
-      // The waitlist read keys on the session user; without one there is no
-      // position, exactly as the served handler passes null for guests.
       userId ? waitlistPosition(db, eventId, userId) : Promise.resolve(null),
     suggestionsFn: (bound, path) => cachedNotFoundSuggestions(bound, path),
   };
 }
 
-// Preserve the read-model export used by existing Kit callers.
 export { formatEventWhen } from "./date-format";
 
 function toLink(link: EventLink, now: Date, zone: string): KitEventDetailLink {
@@ -425,14 +319,6 @@ function liveDetailTime(event: PublicEvent, now: Date): KitEventDetailModel["liv
   return { asOf: now.toISOString(), staleAt: new Date(staleAt).toISOString() };
 }
 
-// A code bug (no branded status) must never look like a downstream outage:
-// emit the leak-free error.alert diagnostic before answering the unavailable
-// outcome, mirroring the Kit hot-zone boundary (src/kit-hotzones.ts) and the
-// event-states twin (src/kit-event-states.ts). Branded throws stay silent.
-// The unavailable outcome and headers are unchanged either way. One shared
-// helper covers both read legs, so a single branded test pins the
-// classification.
-/** Calls a read so a synchronous throw rejects like a failed promise. */
 async function settleCall<T>(read: () => PromiseLike<T>): Promise<T> {
   return read();
 }
@@ -450,16 +336,12 @@ export async function resolveKitEventDetail(
   const appUrl = env.APP_URL;
   const now = req.now ?? new Date();
 
-  // One canonical key form per event: a valid key in another letter case 301s
-  // to the canonical URL before any read, query preserved.
   const canonical = canonicalEventKey(key);
   if (canonical && canonical !== key) {
     setHeaders({});
     return { kind: "redirect", location: `/e/${encodeURIComponent(canonical)}${search}` };
   }
 
-  // Key admission precedes lookup; forged keys skip the database. Unknown rows
-  // share the same missing model with cached guest suggestions.
   if (eventKeyAllowed(key, appUrl)) {
     let db: Db | null;
     try {
@@ -485,7 +367,6 @@ export async function resolveKitEventDetail(
         ? { kind: "unavailable", status, headers }
         : { kind: "forbidden", status, headers };
     }
-    // A split store reads the row alone; its counts join the reads below.
     const readRow = wantsReview ? undefined : store.getEventRowFn;
     const readGoing = store.goingFn;
     let found: {
@@ -513,16 +394,7 @@ export async function resolveKitEventDetail(
     }
     if (found) {
       const { row } = found;
-      // Cancelled before any session-gated read: the 410 stays
-      // viewer-independent, so a store outage or a rotated cookie can never
-      // turn the static cancellation into a 500. The outcome carries the #838
-      // gone model (same alternatives/ICS/JSON-LD contract as
-      // resolveEventState), so the route-level error page renders the branded
-      // cancellation instead of the generic shell. A failing alternatives
-      // lookup degrades to an empty list, never an outage.
       if (row.status === "cancelled" && !wantsReview) {
-        // One database group, led by a fail-open read: a group failure no
-        // statement owns rejects the leader (src/db/connection.ts).
         const acceptKey = (key: string) =>
           eventKeyAllowed(key, appUrl) && (canonicalEventKey(key) ?? key) === key;
         const readSeries = store.seriesFn ?? getEventSeriesContext;
@@ -536,9 +408,6 @@ export async function resolveKitEventDetail(
         let related: EventLink[] = [];
         if (relatedRead.status === "fulfilled") related = relatedRead.value;
         else {
-          // The cancelled page still serves with an empty alternatives list;
-          // warn once with the exception class so the degrade is visible.
-          // Class only, never the message: it can carry SQL or wire detail.
           console.warn("Event alternatives unavailable; serving the empty list.", {
             request_id: safeRequestId(requestId),
             exception: exceptionClass(relatedRead.reason),
@@ -561,9 +430,6 @@ export async function resolveKitEventDetail(
           model: eventGoneModel(event, related, appUrl, upcoming),
         };
       }
-      // An indeterminate session is a store outage, never a logout and never
-      // a guest render of member state: the served handler throws inside its
-      // boundary here, which answers the outage envelope.
       if (session.status === "unknown") {
         const headers = { "cache-control": NO_STORE };
         setHeaders(headers);
@@ -576,20 +442,8 @@ export async function resolveKitEventDetail(
         return { kind: "forbidden", status: 403, headers };
       }
       const member = viewer?.member === true;
-      // Native attendee page from the query (?attendees=<n>), same strict
-      // fallback as the served handler: malformed values stay on page 1.
       const attendeePage = parseAttendeePageParam(new URLSearchParams(search).get("attendees"));
       const archive = archiveContext(search);
-      // Member-only projections, mirroring the served Promise.all: attendees
-      // and the viewer's own answer never run for anonymous viewers, so an
-      // anonymous capture holds no subjects and releases with no audit row.
-      // Decorative reads fail open like the served twin: a throwing
-      // neighbors/related store settles to its empty shape instead of
-      // rejecting the whole model. Both reads stay nonSensitive
-      // published-only, so no audit row is skipped; viewer reads below stay
-      // closed and their throws still reject.
-      // One database group, led by the fail-open neighbors read as above. The
-      // counts still go before the roster.
       const neighborsSettled = store.neighborsFn(db, row, now).then(
         (neighbors) => neighbors,
         (): EventNeighbors => ({ previous: null, next: null }),
@@ -629,7 +483,6 @@ export async function resolveKitEventDetail(
       ]);
       const [counted] = await Promise.allSettled([countsRead]);
       if (counted.status === "rejected") {
-        // The member-read boundary refuses a response with reads in flight.
         await drained;
         return unavailable(counted.reason);
       }
@@ -642,18 +495,8 @@ export async function resolveKitEventDetail(
         positionRead,
         answerRead,
       ]);
-      // Declare the retrieved attendee owners so the hook boundary audits
-      // exactly the disclosed subjects. Non-SQL fakes declare nothing on
-      // their own; the SQL reads declare through the observed adapter and
-      // this set-merge is idempotent. Guests declare nothing. The lookahead
-      // (first row of the next page) is declared but never rendered.
       if (member) declareMemberResult(attendeeRows.map((attendee) => attendee.id));
-      // Like listPast, the render keeps one page while the lookahead powers
-      // Next; a partial page is never labeled as the total.
       const attendees = attendeeRows.slice(0, ATTENDEE_PAGE_SIZE);
-      // An empty past-end page links back to page one (the bare URL):
-      // page N-1 may itself be empty, stranding the viewer on empty pages.
-      // Guests never render this section, so the value is inert for them.
       const attendeesPaging = {
         page: attendeePage,
         prevHref:
@@ -670,11 +513,6 @@ export async function resolveKitEventDetail(
             ? archiveEventHref(event.eventKey, archive, attendeePage + 1, wantsReview)
             : null,
       };
-      // RSVP closure is decided once here, on the server render instant, with
-      // the RsvpButton twin's verdict (src/events/rsvp-button.tsx): draft,
-      // past for non-published rows, or past when endsAt is at or before now.
-      // Cancelled returns the gone outcome above, so it never reaches this
-      // model. The view renders this verdict verbatim.
       const rsvpClosed: RsvpClosedReason | null =
         event.status === "draft"
           ? "draft"
@@ -684,8 +522,6 @@ export async function resolveKitEventDetail(
       const pagePath = `/e/${event.eventKey}`;
       const pageCanonical = canonicalUrl(appUrl, pagePath);
       const review = wantsReview ? savedEventReview(event, now, search) : null;
-      // Share the server C4 block's effective zone across discovery links.
-      // This is the current event's configured zone, not a viewer preference.
       const zoneLabel = effectiveZone(event.timezone);
       const liveTime = liveDetailTime(event, now);
       const nextInRecord = ended ? endedNext(series?.upcoming) : null;
@@ -725,8 +561,6 @@ export async function resolveKitEventDetail(
           game: event.game,
           description: event.description,
           shareDescription: event.description || "An event at Together We Own.",
-          // Trimmed notes, null when absent or blank: the served detail
-          // page's section rule (src/events/pages-detail.tsx).
           accessibilityNotes: event.accessibilityNotes?.trim() || null,
           location: event.location,
           directionsUrl: event.location ? directionsUrl(event.location) : null,
@@ -749,7 +583,6 @@ export async function resolveKitEventDetail(
           seatCard: kitSeatCard(rsvpClosed, member, event.rsvpOpen, Boolean(review)),
           canonical: pageCanonical,
           path: pagePath,
-          // Keep validated roster/archive state only, never raw query text.
           attendeesRefreshHref: archiveEventHref(
             event.eventKey,
             archive,
@@ -758,12 +591,8 @@ export async function resolveKitEventDetail(
           ),
           archiveReturn: archiveReturnLink(archive),
           robots,
-          // Drafts have no Markdown view: the session-free .md route 403s for
-          // every viewer, so only link it where it answers 200.
           ...(event.status === "draft" ? {} : { markdownAlternate: `/e/${event.eventKey}.md` }),
           icsUrl: `/events/${event.eventKey}.ics`,
-          // Finite but non-wire years stay a readable page: only the Google
-          // Calendar deep link (an ICS instant pair) is omitted, mirroring Hono.
           googleCalendarUrl:
             isWireInstant(event.startsAt) && isWireInstant(event.endsAt)
               ? googleCalendarUrl(event)
@@ -795,9 +624,6 @@ export async function resolveKitEventDetail(
             : null,
           showJoinPitch: !viewer,
           joinSource: facebookEventSource(query),
-          // The sign-in return keeps normalized archive/attendee context
-          // bounded to auth's byte cap, never the raw query string; the
-          // join pitch and related-join links use the bare page path.
           joinReturnTo: authReturnHref(
             event.eventKey,
             archive,
@@ -829,9 +655,6 @@ export async function resolveKitEventDetail(
     status: 404,
     headers,
     model: {
-      // Same suggestion shape as the #838 missing model (location included),
-      // so the route-level error page renders the recovery section with the
-      // served per-suggestion detail.
       suggestions: suggestions.map((suggestion) => ({
         key: suggestion.key,
         title: suggestion.title,

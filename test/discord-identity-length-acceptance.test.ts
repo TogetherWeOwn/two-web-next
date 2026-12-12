@@ -1,28 +1,5 @@
-// Acceptance: oversized provider identity fields from Discord
-// `/users/@me` fail both OAuth callbacks into their existing generic
-// failure outcome BEFORE any session or roster write, and fields at
-// exactly the cap still sign in.
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-//
-// The documented bounds are display-name/username <= 128 characters and
-// avatar <= 512 characters. This suite pins one-over as refused and
-// at-cap as accepted for each field (ASCII keeps character-vs-byte
-// counting out of scope), plus a 100 KiB username — the size a hostile
-// or broken provider payload could actually carry under the transport
-// body cap. Refusal must be a rejection, never a silent truncation: the
-// oversized cases assert no session cookie, no session-store
-// create/replace, and no roster (`users`) statement at all, and that
-// Discord traffic stops after `/users/@me` (no guild-member read or join
-// mutation follows a rejected identity). No provider response bytes,
-// tokens or PII may reach the logs or the failure surface: every
-// oversized value carries a distinctive marker, and the captured console
-// output, response body and redirect target must contain neither the
-// marker nor any fixture credential. The generic failure surface is
-// each flow's existing provider-reject outcome: login redirects to
-// `/?n=signin_failed`; join serves the 503 "Discord is unreachable"
-// page. Hermetic: memory session store, in-memory roster double,
-// stubbed fetch — no live Discord, database, or secrets.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

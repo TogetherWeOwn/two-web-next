@@ -1,14 +1,5 @@
 // route-inventory: GET /profile
 // route-inventory: GET /admin
-//
-// Mid-session role recheck: a privileged session whose member/moderator
-// bits are at least SESSION_ROLE_RECHECK_SECONDS old re-derives them from
-// Discord before they authorize another request (src/session-role-refresh.ts,
-// src/roles.ts, src/sessions.ts). Only a definitive Discord answer replaces
-// the bits; an inconclusive lookup keeps them and only restamps the
-// cadence. Hermetic: memory stores, manual clocks, stubbed Discord fetch.
-// The Postgres store's due/apply/rotate behavior is pinned beside the other
-// session-clock cases in test/session-absolute-age-operations.test.ts.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -547,9 +538,6 @@ describe("refreshSessionRoles", () => {
   it("a verdict read before a parallel demotion cannot overwrite it", async () => {
     const tokenHash = await seed();
     now = LOGIN_AT + CADENCE_MS;
-    // This request's Discord read still sees the moderator role, but a
-    // parallel recheck lands its demotion first; the stale verdict is
-    // discarded and the landed bits authorize.
     stubDiscord(async () => {
       await store.applyRoleRecheck!(tokenHash, { member: true, moderator: false });
       return memberBody([MOD_ROLE]);

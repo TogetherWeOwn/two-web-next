@@ -1,11 +1,3 @@
-// Acceptance contract for the Kit event-detail RSVP companion
-// (GET /e/:key under Kit ownership): gate order through the shared seams,
-// member-only attendee disclosure with audited subjects, subject-free
-// anonymous releases, and Hono-owned JSON/ICS + RSVP mutations. The Builder
-// (paired H2 card) implements the companion on this branch and never edits
-// this file: every section pins the shipped Hono contract the port must keep.
-// Hermetic throughout — instrumented store fakes and the framework-free
-// member-read boundary, never a real database, never the network.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -454,8 +446,6 @@ describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-
     expect(rsvp).toContain('app.put("/events/:key/rsvp"');
     expect(rsvp).toContain('app.delete("/events/:key/rsvp"');
     expect(rsvp).toContain('app.post("/e/:key/rsvp"');
-    // The Kit view injects the server RsvpControl: a native form posting to
-    // the Hono controller: no client-side mutation, no fetch, same endpoint.
     const detail = read("web/src/lib/EventDetail.svelte");
     const control = read("src/events/rsvp-button.tsx");
     expect(detail).toContain("{@html model.detailHtml.rsvp}");

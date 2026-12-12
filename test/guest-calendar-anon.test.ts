@@ -1,11 +1,3 @@
-// TOG-12676: guest calendar anonymity contract (legacy
-// AnonymousEventCardCacheTest.php, TOG-9277). Mounted app through the real
-// /events route on a pg-proxy fake: no database, no browser, no live Discord
-// reads. Guests get the card sign-in link carrying the page as ?next= and
-// never a live RSVP write control; members see no sign-in link. Amended per
-// TOG-12685 (guest-only): no member RSVP assertion — the member calendar RSVP
-// control was never built (src/events/pages.tsx renders `member ? null`).
-// No token/secret echo.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";

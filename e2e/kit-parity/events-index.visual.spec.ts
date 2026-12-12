@@ -87,8 +87,6 @@ for (const viewport of [...PARITY_VIEWPORTS.map(({ size }) => size), { width: 32
     const failed = await context.newPage();
     await failed.setViewportSize(viewport);
 
-    // Search bypasses the anonymous HTML cache. Both requests must reach the
-    // fixture's Discord read before either is allowed to render its result.
     const pair = { "x-e2e-discord-read-pair": randomUUID() };
     await page.setExtraHTTPHeaders(pair);
     await failed.setExtraHTTPHeaders({ ...pair, "x-e2e-discord-read": "failed" });

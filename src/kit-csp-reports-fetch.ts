@@ -18,7 +18,6 @@ export function fetchKitCspReports(
   )
     return null;
 
-  // Reuse the bounded reader, sampling and isolate log budget with Hono.
   return processCspReport(request, env).then(
     () => new Response(null, { status: 204, headers: { "cache-control": "no-store" } }),
   );

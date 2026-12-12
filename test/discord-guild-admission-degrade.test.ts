@@ -1,7 +1,3 @@
-// Guild-id refusal degrades at the request-level source, never a thrown page.
-// Blank is the documented local value (wrangler.local.jsonc); a malformed id
-// is a typo. Both must give /events 200 with canonical rows and a home teaser
-// that still lists canonical events, with zero credentialed fetches.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -146,8 +142,6 @@ describe("refused guild id degrades at the request-level source", () => {
       vi.fn(async () => Response.json([])),
     );
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Same proxy shape as calendar-model-concurrency: count as int8 text,
-    // positional upcoming row, empty past drawer and suppression probes.
     const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
     const row = canonicalRow(1);
     const positional = columns.map((key) => {

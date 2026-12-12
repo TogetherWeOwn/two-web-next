@@ -1,27 +1,3 @@
-// Attendees-live island binder.
-//
-// Progressive enhancement over the SSR who's-going roster in
-// `src/events/pages-detail.tsx`: listens for the `going-count-updated`
-// CustomEvent broadcast by the rsvp-button island after every successful
-// write, then re-reads the event page HTML (GET /e/<key>, text/html, with
-// the x-two-island fragment header so the server answers without rotating
-// the single-use session bearer) and swaps the roster section in place
-// (no full reload) across both member-visible identities: the populated
-// `[data-testid="event-attendees"]` list and the empty-roster
-// `[data-testid="event-roster-empty"]` placeholder. A first RSVP swaps
-// the placeholder for the list; a last withdrawal swaps back. The SSR
-// section and its full-page Refresh link stay as the no-JS fallback;
-// this binder only patches nodes in place, never invents markup beyond
-// the bounded stale/retry signal.
-//
-// Budget: one GET per answered event for this page's own key; non-matching
-// keys fire nothing. No polling. One automatic retry, then a visible
-// stale/retry signal (outside the RSVP island) instead of a silent
-// contradiction with the count badge. A newer broadcast for the same page
-// aborts the older read; its late completion patches nothing. The refresh
-// preserves the displayed attendee page (?attendees=N) so a later page never
-// snaps back to page one.
-
 (function () {
   var STALE_TESTID = "event-attendees-stale";
   var staleSelector = '[data-testid="' + STALE_TESTID + '"]';
@@ -54,10 +30,6 @@
     return null;
   }
 
-  // Attendee parsing mirrors parseAttendeePageParam: only full positive
-  // integers with exact offset arithmetic; malformed values stay on page one.
-  // Forward bounded scalar archive state on this read only (255 code points,
-  // like MAX_QUERY_LENGTH). The server remains the archive admission authority.
   var ATTENDEE_PAGE_SIZE = 100;
   function rosterQuery() {
     var result = new URLSearchParams();
@@ -73,7 +45,6 @@
         page > 1
       )
         result.set("attendees", raw);
-      // Never repair malformed Unicode or collapse duplicate archive fields.
       decodeURIComponent(search);
       var pages = params.getAll("archivePage");
       var queries = params.getAll("archiveQuery");
@@ -139,8 +110,6 @@
     try {
       retry = document.createElement("button");
     } catch (_retryCreateIgnored) {
-      // Fall through with retry null: the stale note still renders, only the
-      // manual retry control is missing, and the next broadcast retries.
       retry = null;
     }
     if (retry) {
@@ -228,12 +197,6 @@
     return node;
   }
 
-  // Swap the roster section from a re-rendered event page. Returns true when
-  // the DOM now matches the server truth (including both-missing as no-op).
-  // Admits only the authoritative document for the requested event: the
-  // parsed page must carry this event's mount key. Anything else (an
-  // unrelated/error document, or another event's page) returns false so the
-  // caller runs the bounded retry/stale path and the last-good roster stays.
   function swapFromHtml(html, key) {
     var parsed = null;
     try {
@@ -338,14 +301,6 @@
   }
 
   function attempt(state) {
-    // Per-attempt ownership: capture the sequence number this read belongs
-    // to. onFailure increments state.seq before retrying or clears current
-    // on the final failure, so every late header/body/rejection from an older attempt
-    // sees a mismatch and returns before touching roster state, timers,
-    // retries or stale feedback. No new state fields: the existing counter
-    // doubles as the generation.
-    // Budget: state fields use short names (seq/ctrl/tmr/retry) because the
-    // minifier cannot shorten property names; see ci/bundle-budget.json.
     var ownedAttempt = state.seq;
     var controller = null;
     if (canAbort) {
@@ -374,10 +329,6 @@
       method: "GET",
       headers: {
         accept: "text/html",
-        // Fragment read: the server answers without rotating the session, so
-        // this re-read racing a reload (or a superseded attempt racing its
-        // replacement) cannot burn the single-use bearer the page view holds.
-        // Same x-two-island contract as the events-calendar fragment.
         "x-two-island": "attendees-live",
       },
       credentials: "same-origin",
@@ -385,13 +336,7 @@
     if (controller) options.signal = controller.signal;
     fetch("/e/" + encodeURIComponent(state.key) + rosterQuery(), options).then(
       function (res) {
-        // Fence stale attempts: only the attempt that owns the current
-        // counter may settle. Late headers from a timed-out or superseded
-        // attempt return here before touching roster state or timers.
         if (current !== state || state.seq !== ownedAttempt) return;
-        // The deadline stays armed past the headers: it clears only once the
-        // body is read (below) or fails (onFailure), so a stalled body still
-        // retries instead of hanging silently.
         if (!res || !res.ok) {
           onFailure(state, res?.headers?.get?.("x-request-id"));
           return;
@@ -425,10 +370,6 @@
             current = null;
           },
           function () {
-            // A late rejection (including the abort rejection that follows
-            // a deadline abort) must not clear the newer deadline, add a
-            // retry or surface stale feedback: the winning settlement
-            // already advanced state.seq, so the stale number fences it.
             if (current !== state || state.seq !== ownedAttempt) return;
             onFailure(state);
           },

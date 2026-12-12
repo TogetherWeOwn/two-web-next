@@ -220,8 +220,6 @@ describe.skipIf(!process.env.DATABASE_URL)("series ended-draft publication (agen
     expect((await getEvent(fixture.db, parent.eventKey))?.status).toBe("cancelled");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "sync-event", eventKey: parent.eventKey });
-    // The consumer decides the action from the row at send time: cancelled → event.cancel.
-    // Never-mirrored (draft parent, no Discord object): local settlement, no bot call.
     const calls: string[] = [];
     const bot = {
       cancelEvent: async (p: { eventKey: string }) => (

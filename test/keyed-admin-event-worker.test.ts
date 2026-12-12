@@ -3,10 +3,6 @@ import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Actual mounted handlers, roles and Drizzle observation in workerd. Adapter
-// execution/storage is memory, NOT a Postgres INSERT/persistence proof. The
-// corresponding real-row/failed-INSERT proofs are admin-keyed-mounted and
-// event-attendees; unsupported producer pulls are keyed-member-worker.
 describe("keyed admin/event handlers in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {

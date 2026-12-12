@@ -1,6 +1,3 @@
-// Acceptance-owned native browser journey, discovered by e2e/*.spec.ts in CI.
-// Hermetic: real route/load/page, recorded SQL fixture, no server or remote data.
-// Local: NODE_OPTIONS=--import=tsx TZ=America/Los_Angeles npx playwright test --config=e2e member-board-period-shortcuts.spec.ts --workers=1
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -44,7 +41,6 @@ async function fixture(page: Page, twin: Twin) {
     if (request.isNavigationRequest() && url.pathname === PATH) {
       expect(request.method()).toBe("GET");
       const NativeDate = globalThis.Date;
-      // Freeze only application rendering, not Playwright's own wall-clock.
       globalThis.Date = new Proxy(NativeDate, {
         construct(target, args) {
           return Reflect.construct(target, args.length ? args : [NOW]);

@@ -677,13 +677,6 @@ test("fails rotation when the page view leaves the old cookie authenticating", a
 });
 
 test("pins the production predecessor grace default to the product window", () => {
-  // The deploy CLI is the only caller that uses this default (tests override
-  // it with a scaled window), so pin it to src/sessions.ts
-  // SESSION_PREDECESSOR_GRACE_SECONDS = 10: drift to 0 would reintroduce
-  // instant-death false-red deploys, and a large value would tolerate replay.
-  // This .mjs suite runs under plain `node --test` without the TypeScript
-  // resolve hook, so it cannot import the product constant; read it from
-  // source instead so changing either side alone turns this test red.
   assert.equal(PREDECESSOR_GRACE_MS, 10_000);
   const product = readFileSync("src/sessions.ts", "utf8").match(
     /SESSION_PREDECESSOR_GRACE_SECONDS\s*=\s*(\d+)/,

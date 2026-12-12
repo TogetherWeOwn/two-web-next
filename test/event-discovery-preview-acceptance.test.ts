@@ -1,5 +1,3 @@
-// Independent failing-first contract. Builder keeps this file unchanged.
-// Run: npx vitest run test/event-discovery-preview-acceptance.test.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";

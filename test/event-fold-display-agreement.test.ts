@@ -2,14 +2,6 @@
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: GET /events.ics
-// DST-paired cross-surface agreement for Europe/London 2026 (TOG-11669):
-// legacy Feature/Events/EventTimezoneDisplayTest.php, narrowed to the spring
-// gap shoulders and the autumn fold pair. A fresh JSON create resolves the
-// fold wall time to the SECOND (GMT) occurrence, as legacy/Carbon did
-// (EventTimezoneTest.php:295-300); whichever instant is stored, the event
-// page, member JSON, per-event ICS, collection ICS and Google link all carry
-// that same instant. Clock-only fake (Date): full fake timers hang the
-// postgres-js socket timers. Isolated test DB only.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

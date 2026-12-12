@@ -7,19 +7,6 @@ import {
   createTailWorker,
 } from "../tail/worker";
 
-// Acceptance: a healthy scheduled probe must clear stale local outage
-// state even when the durable aggregator handles that observation
-// successfully. Today a successful aggregator response bypasses the
-// local HealthTracker, so a fallback-red run, then an
-// aggregator-handled healthy run, then another fallback-red run can
-// page as if health had been continuously red since the first run.
-// These tests drive the real scheduled worker with the real
-// AlertAggregator Durable Object behind an availability toggle: when
-// the toggle is off the stub answers 503 without applying anything,
-// which is the unreachable-aggregator shape that takes the existing
-// local fallback. Assertions are on actual webhook POSTs (and, for
-// the stale-state contract, the injected local tracker's snapshot).
-
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
 const uptime = "https://example.test/up";

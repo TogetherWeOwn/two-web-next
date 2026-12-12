@@ -90,7 +90,6 @@ export interface CalendarPageModel {
   emptyState: ReturnType<typeof calendarEmptyState>;
   robots?: string;
   discordFailed: boolean;
-  /** Persisted Discord success epoch (ms), or 0 for a known cold failure. */
   discordSnapshotAt?: number | null;
   games: string[];
   gameFilter: string | null;
@@ -139,15 +138,6 @@ export async function loadCalendarPageModel(args: {
   const { q, game: rawGame, searching, view, past, page, jumpKey, jumpRequested } = input;
   const match = matchQuery(q);
 
-  // Only the web DB reads depend on the game list. Keep their whole pipeline
-  // parallel with Discord, so a pending snapshot never delays the list reads.
-  // The Discord dedupe must not read an older snapshot than the canonical rows
-  // it dedupes against: an id persisted between the reads would render twice.
-  // List page one issues its rows synchronously inside `listUpcoming`, so the
-  // lookup may queue right behind them in the same read group. Every other path
-  // (later pages, and the grid, whose month rows are read later) releases it
-  // only after the canonical reads succeed. A lookup not yet issued when the
-  // canonical reads fail is skipped, even after an early release.
   let releaseDedupe!: () => void;
   const dedupeReleased = new Promise<void>((resolve) => {
     releaseDedupe = resolve;
@@ -210,8 +200,6 @@ export async function loadCalendarPageModel(args: {
   ]);
   const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
   const term = (match ?? "").toLowerCase();
-  // Discord transients carry no game, so they cannot match the facet — while
-  // one is active they drop out instead of breaking its promise.
   const transients = (
     gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []
   ).filter(
@@ -270,8 +258,6 @@ export async function loadCalendarPageModel(args: {
   }
 
   const state = { view, month, q, game: rawGame, past, page: listPage };
-  // An overlong `?event=` never resolves, but it is still a jump URL — not an
-  // indexable copy of page one — so the robots decision sees the request flag.
   const robots = searching || state.page > 1 || jumpRequested ? "noindex, follow" : undefined;
   const emptyState = calendarEmptyState({
     searching: searching || gameFilter !== null,
@@ -280,10 +266,6 @@ export async function loadCalendarPageModel(args: {
     readFailed: discordFailed,
   });
 
-  // An incomplete read must never manufacture demand evidence: while the
-  // Discord source reports failure, the count is partial and a zero is not a
-  // definitive no-match, so neither the search-demand record nor the
-  // event_search result log is written. Recovery records normally.
   if (searching && listPage === 1 && !discordFailed) {
     const totalMatches = totalUpcoming + transients.length + localPast.length;
     await recordSearch(db, q, totalMatches, undefined, requestId);

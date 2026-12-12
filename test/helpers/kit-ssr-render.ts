@@ -7,7 +7,6 @@ import { build } from "esbuild";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const webRequire = createRequire(join(root, "web/package.json"));
-// Svelte lives in the web workspace, outside the root TypeScript configuration.
 const { compile } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
 };

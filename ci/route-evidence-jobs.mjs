@@ -1,7 +1,5 @@
 import { selectRouteEvidenceProducer } from "./route-evidence-run-metadata.mjs";
 
-// The caller supplies the authenticated GitHub API request function. Never use
-// an artifact-provided URL or a PR-controlled API endpoint for these requests.
 export async function fetchRouteEvidenceProducer(request, runId, attempt, producerName) {
   const refuse = () => {
     throw new Error("route evidence refused: incomplete attempt jobs");

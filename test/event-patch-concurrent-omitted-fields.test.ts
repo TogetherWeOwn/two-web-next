@@ -1,29 +1,6 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /admin/events/:key
-// Acceptance: omitted PATCH fields must resolve from the authoritative row
-// inside the same transaction/row lock that commits the update, not from a
-// pre-lock snapshot. Two overlapping disjoint partial edits must both
-// survive: an omitted title/location/capacity/game or UTC instant in the
-// later edit must never silently revert the earlier committed edit, and a
-// reschedule a concurrent title-only edit omitted must shift a series
-// exactly once. The merged current state is judged under the lock
-// (occupied seats, published-location), timezone/DST-fold semantics for
-// omitted instants are retained, and audit rows, agent-version bumps and
-// write-backs reflect only what each edit actually changed after commit.
-//
-// Determinism: a holder transaction takes the event row FOR UPDATE, the
-// first PATCH is started and observed blocked on that lock in
-// pg_stat_activity, then the second PATCH is started and observed blocked
-// too — so both route handlers snapshot the pre-edit row — and only then
-// is the holder released. Postgres grants the queued row lock in order,
-// so the commit order is known. No timing sleeps, no mocked locks.
-//
-// Live suite on the owned disposable-Postgres fixture, skipped without
-// DATABASE_URL like test/event-series-window-acceptance.test.ts. November
-// in Europe/London is GMT, so wall text and UTC coincide; the autumn fold
-// case uses 2099-10-25, a fold Sunday whose wall 01:30 names 00:30Z (BST)
-// and 01:30Z (GMT), and a fresh parse takes the GMT side.
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

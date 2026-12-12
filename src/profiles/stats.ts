@@ -53,11 +53,6 @@ const statsUnavailable = (): MemberStats => ({
 const STATS_UNAVAILABLE_MESSAGE = "Member stats unavailable; showing the unavailable state.";
 const MILESTONES_UNAVAILABLE_MESSAGE = "Member milestones unavailable; keeping membership facts.";
 
-// Class-only warn shared by the stats legs: the exception class tells slow
-// from down from broken, `aborted` tells a budget-trip settle from a live
-// failure, and the validated request_id joins Hono-served lines to
-// `http.request` (Kit callers have no request ID and omit it). Never a driver
-// message (it can carry a connection string) or a member id.
 export const warnStatsUnavailable = (
   message: string,
   err: unknown,
@@ -166,8 +161,6 @@ async function readMemberMilestones(
   }
 }
 
-// Bot-owned views are optional. Never include an exception message in logs:
-// database errors can carry connection strings or member data.
 export async function readMemberStats(
   db: Pick<Db, "execute"> | null,
   id: string,

@@ -2,8 +2,6 @@
 import ProfileView from "#lib/ProfileView.svelte";
 import type { PageProps } from "./$types";
 
-// One Svelte profile view for both reads: /profile passes the viewer's own
-// record, /members/:user passes the retrieved member. No markup lives here.
 let { data, form }: PageProps = $props();
 </script>
 

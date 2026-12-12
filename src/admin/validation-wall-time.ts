@@ -1,22 +1,3 @@
-// Wall-time validators (W11). Pure move out of `./validation`, ports the
-// legacy Filament form rules as pure functions so they are unit-testable
-// without a database. `./validation` re-exports every public name below, so
-// all existing importers keep working untouched; `parseWall`/`wallString`
-// stay leaf-internal (exported only for the event-form sibling leaf).
-//
-// Design notes carried over from legacy:
-// - The form speaks LOCAL WALL TIME + IANA zone; storage is a UTC instant.
-//   "20:00 Europe/London" is 19:00Z in July and 20:00Z in December —
-//   resolving without the zone gets one of the two wrong every year.
-// - A wall time inside a spring-forward gap never occurred: refused loudly
-//   (TOG-6803). A wall time carrying its own zone/offset would silently win
-//   over the explicit zone: refused by shape, the parser only accepts naive
-//   input (TOG-6804).
-// - An autumn-overlap (fold) wall time names two instants. A fresh parse
-//   takes the second occurrence (legacy/Carbon parity, TOG-11669); an
-//   unchanged edit keeps the exact stored instant via the hidden *_utc
-//   carrier (TOG-6805, see routes).
-
 import { ValidationError } from "./validation-shared";
 
 const WALL_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/;
@@ -34,7 +15,6 @@ function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.Da
   return value;
 }
 
-/** Whether the string names an IANA zone the runtime knows. */
 export function isKnownTimezone(tz: string): boolean {
   try {
     formatter("en", { timeZone: tz });

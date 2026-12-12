@@ -120,8 +120,6 @@ export async function importContentFunnel({
       await destination`set local datestyle to 'ISO, YMD'`;
       if (legacySchema === targetSchema) await assertSeparateDatabase(source, destination);
       if (!dryRun) {
-        // Serialize importers AND native writes while counts/upserts are computed.
-        // All three tables commit or roll back together; only the target is locked.
         const names = tables
           .map((t) => qualified(destination, targetSchema, t.name))
           .reduce((a, b) => destination`${a}, ${b}`);

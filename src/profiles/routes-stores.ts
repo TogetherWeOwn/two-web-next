@@ -24,12 +24,8 @@ export function profileStores(deps: ProfileDeps) {
     memberStatsWithBudget(
       deps.stats ??
         (async (memberId, signal) => {
-          // Injected fixtures/clients are borrowed, never shut down by this request.
           const injected = (c.env as EnvWithAdminDb).ADMIN_DB;
           if (injected) return readMemberStats(injected, memberId, signal, c.get("requestId"));
-          // Bot-owned `web_v1` views live in the bot database, never the
-          // web DB (same source rule as homepage counts): explicit
-          // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
           const url = botDatabaseUrl(c.env);
           if (!url) return null;
           signal.throwIfAborted();

@@ -113,10 +113,6 @@ describe("HTML wire shape through the app", () => {
   });
 });
 
-// Kit dispatch path (TWO-7591 review): withStreamedBody runs inside
-// decorateKitResponse, so a Kit-rendered HTML response must leave the
-// dispatch without a declared Content-Length and a Hono-owned response must
-// pass through untouched — deleting the seam must fail this file.
 const KIT_APP_URL = "https://next.example.test";
 
 const kitEventFor = (path: string, routeId: string): HookEventLike => {
@@ -159,8 +155,6 @@ describe("Kit dispatch HTML wire shape", () => {
   });
 
   it("leaves a Hono-owned response's declared Content-Length untouched", async () => {
-    // Disabling the shipped homepage entry rolls it back to Hono without
-    // applying Kit's stream wrap.
     const resolve = vi.fn(async () => new Response("kit"));
     const res = await dispatchHookRequest(kitEventFor("/", "/"), {
       appUrl: KIT_APP_URL,

@@ -3,8 +3,6 @@
 -- database/migrations/0001_01_01_000000_create_users_table.php:14-23
 -- database/migrations/2026_08_19_000400_add_discord_role_fields_to_users_table.php:11-21
 -- database/migrations/2026_08_19_000100_create_profiles_table.php:14-21
--- Loaded with search_path set to an isolated legacy fixture schema.
--- All rows and token sentinels below are synthetic; no member export is used.
 CREATE TABLE users (
   id bigserial PRIMARY KEY,
   discord_id varchar(255) NOT NULL UNIQUE,

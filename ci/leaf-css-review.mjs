@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Review the derived CSP delta without committing derived bytes or hash pins.
-// Usage (offline, no deps): node ci/leaf-css-review.mjs <base-sha> <head-sha>
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {

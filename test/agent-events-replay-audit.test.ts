@@ -74,8 +74,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     beforeAll(async () => {
       const url = testDatabaseUrl(process.env.DATABASE_URL!);
       fixture = await createMemberDataFixture(url.href, { max: 8 });
-      // Standalone postgres client, without Drizzle's JSON serializers. This also
-      // exercises the shared-event service when its migration replaces agent_events.
       sql = postgres(url.href, {
         max: 8,
         port: 5432,
@@ -99,8 +97,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       VALUES (${CALLER}, 'fixture-company', ${cfg.stagingGuildId}, ${verifier}) RETURNING id`;
       const grantId = grant!.id as string;
       const call = (body: unknown, config = cfg, client = sql): Promise<Answer> =>
-        // Main has no effects argument; the shared-event head uses these hermetic
-        // seams. Extra arguments are inert on main, never a live queue/bot binding.
         Reflect.apply(handleAgentEvent, undefined, [
           client,
           config,

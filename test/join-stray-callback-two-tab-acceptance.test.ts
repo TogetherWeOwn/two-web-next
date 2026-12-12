@@ -7,32 +7,6 @@ import type { Env } from "../src/env";
 import type { JoinRouteDeps } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance oracle: two tabs, one browser cookie jar.
-//
-// A member opens the join flow in tab A, then again in tab B. The jar now
-// carries B's signed state/next/source cookies, and both journeys are live
-// in the store. A callback hit that cannot be admitted to B — tab A's stale
-// state, a bare or malformed hit, an oversized input, or a provider error
-// carrying somebody else's state — must leave B's pending journey entirely
-// alone: no journey cookie cleared or replaced, no code exchange, no bot
-// call, no session, no join-attempt row. B's own callback afterwards still
-// completes with B's safe next/source and consumes only B's journey.
-//
-// The converse line is admission. A callback whose state matches the jar's
-// signed state cookie and consumes the stored journey is terminal for that
-// journey in every existing flavor — success, matching-state consent
-// denial, a failed code exchange, or a return without a code — and still
-// clears its own state/next/source cookies and keeps its existing outcome
-// and audit rules. Replay of a consumed callback records nothing new.
-//
-// Pre-fix failure mode: the callback clears the journey cookies before it
-// checks state equality or one-use admission, so completing stale tab A
-// against B's jar deletes B's cookies although B's stored journey is still
-// valid, and B's genuine completion then fails.
-//
-// Hermetic: memory session store, stubbed fetch, fake SQL. No live
-// Discord, database, or secrets.
-
 const env: Env = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",
@@ -51,7 +25,6 @@ const SESSION = "__Host-two_session";
 const JOURNEY_COOKIES = [STATE, SOURCE, NEXT] as const;
 const OVERSIZED = "x".repeat(8192);
 
-/** Browser-like cookie jar: merges Set-Cookie headers across responses. */
 class Jar {
   private cookies = new Map<string, string>();
 
@@ -106,7 +79,6 @@ function expectJourneyUntouched(res: Response, jar: Jar, before: Record<string, 
   expect(jar.has(SESSION)).toBe(false);
 }
 
-/** A deletion Set-Cookie mirrors the journey cookies' security attributes. */
 function expectDeletion(res: Response, name: string) {
   const header = setCookieFor(res, name);
   expect(header, `${name} deletion header`).toBeDefined();
@@ -316,7 +288,6 @@ describe("stale-state callbacks preserve the newer tab's journey (acceptance)", 
       expect(setCookieFor(stray, SESSION)).toBeUndefined();
       expect(fake.attempts).toHaveLength(0);
 
-      // B's pending journey is byte-for-byte intact in the browser jar.
       expectJourneyUntouched(stray, jar, before);
 
       await expectBCompletes(e, jar, b.state, fake, create);

@@ -1,9 +1,3 @@
-// Independent acceptance ownership: this file and helpers/admin-roster-status.ts.
-// Run: npx vitest run test/admin-roster-status-acceptance.test.ts
-// Intended RED on the pre-facet base: status is ignored, no native select or
-// scoped recovery exists. CONTROL cases remain executable without the feature.
-// Mutation targets: dropped/row-only/count-only status predicate; post-page
-// filtering; raw/expanded classified SQL; lost filter links; leaked audit subjects.
 import { beforeAll, describe, expect, it } from "vitest";
 import { validateNonSensitiveRead } from "../src/db/read-classification";
 import { MemberReadRefused } from "../src/member-reads";

@@ -8,8 +8,6 @@ import type { QueueMessage } from "../src/jobs/types";
 
 type TrackedSync = Extract<QueueMessage, { kind: "sync-event" }>;
 
-// Fixture ULID, assembled from parts so secret scanners do not read the
-// single literal as a credential; the runtime value is unchanged.
 const KEY = "01ARYZ6S" + "41TSV4RR" + "FFQ69G5FAV";
 
 vi.mock("../src/agent-events/service", async (importOriginal) => ({

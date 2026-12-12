@@ -1,20 +1,6 @@
 // route-inventory: GET /admin/events/:key
 // route-inventory: GET /admin/join-attempts
 // route-inventory: GET /admin/join-attempts/:id
-// Viewer read matrix (W12 M6 RsvpsRelationManager roster, W12 M8 JoinAttempt
-// viewer) through the production /admin mount. One table pins who may read,
-// which verbs exist, and that the moderator decision is the server-side
-// session row bit only (src/admin/guard.ts): nothing the client sends — a
-// re-signed cookie, a role cookie, a role header — can grant or keep it.
-//
-// Guests are denied by a redirect into sign-in, not a 403: the panel has no
-// login page (legacy parity, TOG-54). Reads bounce with a 302 to site Discord
-// OAuth; writes bounce with a 303 to the expiry-recovery page, never into a
-// re-submit. A bearer with no live session row (bad shape, revoked, expired)
-// is an expired guest, not a forbidden member: reads re-authenticate, writes
-// recover. A live row without the moderator bit is a 403. Every denial must
-// release no member data, write no access-log row and leave the read tables
-// untouched.
 
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

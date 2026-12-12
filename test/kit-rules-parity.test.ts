@@ -1,10 +1,4 @@
 // route-inventory: GET /rules
-// Kit parity slice.
-// The Kit house-rules page (web/src/routes/rules/) renders the same content
-// contract as the Hono leaf (src/screens/rules.tsx): the five rules from the
-// shared source (src/rules-content.ts), the valid stamp shown, an invalid or
-// missing date hidden, and the exact public URL/canonical/cache contract with
-// no session or database behavior.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,7 +6,6 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { RULES, rulesPageData } from "../src/rules-content";
@@ -48,8 +41,6 @@ const RULE_NAMES = [
   "Moderators have the last word",
 ];
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -58,9 +49,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit page, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as ci/kit-preview-e2e.mjs:
-// #lib/* resolves through the web alias, relative src/* through the worktree).
 async function buildKitRulesBundle(): Promise<{
   renderPage: (data: ReturnType<typeof rulesPageData>) => string;
   applicationModules: string[];
@@ -123,8 +111,6 @@ export function renderPage(data) {
   }
 }
 
-// Compare the content section at the stable aria-labelledby anchor. Svelte's
-// empty snippet markers have no Hono counterpart.
 function contentSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-labelledby="rules-heading"[\s\S]*?<\/section>/);
   if (!match) throw new Error("rules content section is missing");
@@ -243,8 +229,6 @@ describe("Kit /rules parity with Hono", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    // Header join action matches the Hono leaf's joinAction chrome byte for
-    // byte for every visitor, without a session read.
     expect(html).toContain(
       '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
     );
@@ -257,9 +241,6 @@ describe("Kit /rules parity with Hono", () => {
   });
 
   it("keeps the markdown-alternate discovery both renderers share", async () => {
-    // The Hono leaf always emits /rules.md via the Leaf chrome (page-shell);
-    // the Kit page must too, or enabling it regresses machine discovery.
-    // Attribute-wise: Svelte SSR owns void-element serialization, not us.
     const kit = renderPage(rulesPageData(APP_URL, "2026-09-01"));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/rules.md"']) {
       expect(kit).toContain(token);

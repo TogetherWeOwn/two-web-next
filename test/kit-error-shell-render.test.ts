@@ -1,25 +1,3 @@
-// Rendered accessibility evidence for the Kit error shell: the real
-// ErrorShell.svelte, compiled with the web workspace's svelte/compiler and
-// bundled by esbuild (same harness shape as test/kit-rsvp-refusal-render.test.ts),
-// SSR-rendered per Kit status (plus the 429 admin way-back) and loaded into
-// Chromium so heading structure, recovery-link accessible names, focus order
-// and axe results are asserted on the rendered DOM — not on source text. The source-text pins in
-// test/kit-errors-outcome.test.ts stay as the import/branch contract; this
-// suite proves what a member's browser and assistive tech actually receive.
-//
-// The document wrapper (`<html lang="en">`, charset, viewport) mirrors
-// web/src/app.html, which supplies those at runtime around %sveltekit.head% /
-// %sveltekit.body%. The head links /styles.css and /theme.css, and every Kit
-// page also loads web/src/app.css through +layout.svelte — that file defines
-// the Open Lobby tokens and dark canvas the shell colours resolve through.
-// setContent cannot load any of them from about:blank, so the identical
-// public/ bytes are inlined and app.css is compiled with the web workspace's
-// @tailwindcss/node (class candidates taken from the rendered markup) and
-// inlined with them — contrast and target-size then evaluate against the CSS
-// Kit actually serves, exactly as in ci/a11y.mjs. A computed-style pin on the
-// dark body background keeps the fixture from silently falling back to the
-// light Hono palette. The axe gate is the shared one: WCAG_AA_TAGS +
-// assertNoViolations from ci/a11y-policy.mjs, no rule exclusions.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -29,7 +7,6 @@ import AxeBuilder from "@axe-core/playwright";
 import { build } from "esbuild";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { assertNoViolations as gateAssert, WCAG_AA_TAGS as gateTags } from "../ci/a11y-policy.mjs";
 import { kitErrorCopy, type KitErrorStatus } from "../src/kit-errors";
 import { twoPage } from "../vendor/design-kit/tokens";
@@ -72,9 +49,6 @@ const INVITE_LINK: ExpectedLink = {
   href: INVITE,
 };
 
-// The executed admin way-back: the 429 shell names the refused save and links
-// the form first. The derivation itself (429-only, /admin-only) is unit-pinned
-// in test/admin-wayback.test.ts; this suite proves what the browser receives.
 const ADMIN_BACK = { href: "/admin/events/game-night", label: "Back to the event editor" };
 const ADMIN_BACK_NOTE = "Your submission was not saved. Reopen the form and try again.";
 
@@ -126,10 +100,6 @@ type RenderErrorShell = (
   adminBack?: { href: string; label: string } | null,
 ) => { head: string; body: string };
 
-// Opt in with KIT_ERROR_SHELL_BROWSER_TESTS=true after installing Playwright
-// Chromium and the Kit workspace dependencies. The a11y CI job sets the
-// opt-in and verifies every case executed (ci/a11y-require-executed.mjs);
-// the check job installs no browser, so an ungated launch fails there.
 describe.skipIf(process.env.KIT_ERROR_SHELL_BROWSER_TESTS !== "true")(
   "Kit error shell rendered accessibility",
   () => {
@@ -191,11 +161,6 @@ export function renderErrorShell(code, adminBack) {
       });
       rmSync(scratch, { recursive: true, force: true });
 
-      // Compile the Kit stylesheet +layout.svelte loads on every page. Class
-      // candidates come from the rendered markup of every status, so the
-      // utilities the shell uses (bg-lobby-*, text-lobby-*) are generated
-      // exactly as the Kit build generates them; the unlayered canvas and
-      // .base-theme token mapping in app.css ride along regardless.
       const candidates = new Set<string>();
       for (const { code } of CASES) {
         const { head, body } = renderErrorShell(code);
@@ -308,8 +273,6 @@ export function renderErrorShell(code, adminBack) {
         expect(dom.headings).toEqual([{ tag: "H1", id: "error-heading", text: copy.title }]);
         expect(dom.labelledBy).toBe("error-heading");
         expect(dom.labelTargetTag).toBe("H1");
-        // Check the pinned Kit page canvas (Ember palette), never the light legacy Hono canvas:
-        // otherwise axe would evaluate a palette members are not served.
         const surfaceChannels = [1, 3, 5].map((start) =>
           Number.parseInt(twoPage.slice(start, start + 2), 16),
         );

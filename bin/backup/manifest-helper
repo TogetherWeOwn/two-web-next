@@ -12,9 +12,6 @@ def admit(prefix, keys):
            for part in prefix.split("/")):
         raise ValueError("invalid branch prefix")
     timestamp = r"([0-9]{8}T[0-9]{6}Z)"
-    # Archives are `<prefix>-<UTC>.dump` (daily) or
-    # `<prefix>-<UTC>-weekly-<UTC>.dump`; each may carry a `.digest.json`
-    # receipt sidecar line (docs/backup-integrity.md).
     pattern = re.compile(re.escape(prefix) + "-" + timestamp
                          + r"(?:-weekly-" + timestamp + r")?\.dump(?:\.digest\.json)?")
     seen = set()
@@ -66,6 +63,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (ValueError, OSError, IndexError):
-        # Never echo untrusted inventory content or transport diagnostics.
         print("db-backup: manifest admission failed", file=sys.stderr)
         sys.exit(1)

@@ -126,7 +126,7 @@ it("rejects malformed envelopes, invalid JSON or UTF-8, and absent bodies", asyn
     await expect(observe(response)).resolves.toEqual(unavailable);
   await expect(observe(new Response("{"))).resolves.toEqual(unavailable);
   const bytes = new Uint8Array(await reply(attendance).arrayBuffer());
-  const truncated = Uint8Array.of(...bytes, 0xc3); // Incomplete UTF-8 after valid JSON.
+  const truncated = Uint8Array.of(...bytes, 0xc3);
   await expect(observe(new Response(truncated))).resolves.toEqual(unavailable);
   bytes[bytes.indexOf(0xc3)] = 0xff;
   await expect(observe(new Response(bytes))).resolves.toEqual(unavailable);

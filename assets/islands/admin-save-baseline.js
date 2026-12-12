@@ -1,8 +1,3 @@
-// Run before the departure controller. Provenance is guarded on two axes.
-// The history entry records { path, token, clean }, where clean tracks
-// whether this entry was unedited when last observed; no form contents are
-// ever stored and preexisting Kit state is preserved.
-//
 // Back/forward traversal restores old fields: always retain the entry's
 // original token so the save is refused stale with the draft preserved.
 // A reload re-fetches the editor, but a browser can also restore unsaved
@@ -20,17 +15,6 @@
 // token's provenance is void. Submit the entry's original token instead, so
 // the server refuses the restored draft rather than accepting it as current.
 //
-// Budget note: the bare attribute selector below is the compact form of the
-// previous '[data-event-editor] input[name="saved_baseline"]' document query
-// and is equivalent here because the hidden baseline lives inside the editor.
-// The bare performance access relies on `?.` so a missing navigation entry
-// falls through to the safe retained-token path. The saved entry check uses
-// a truthy token: the token is only ever a 64-char hex digest or an empty
-// failed-write marker, never another truthy value, and an empty marker is
-// re-written to the fresh token rather than retained. The uninitialized
-// superseded/dirty markers are always assigned by the initial save before
-// any listener can fire, so undefined behaves identically to false/null. The
-// clean check is likewise truthy-only: it is only ever true/false/undefined.
 // The second replaceState
 // argument is required by the Web IDL: omitting it throws in a browser, which
 // would fail closed to an empty token on every normal edit. The dirty marker

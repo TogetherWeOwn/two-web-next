@@ -171,8 +171,6 @@ describe("live client sends values exactly at the cap", () => {
   });
 
   it("counts characters, not bytes: 64 multi-byte characters send, 65 refuse", async () => {
-    // "é" is one character and two UTF-8 bytes: a byte count would refuse
-    // the at-cap key the sibling caps (body/name) would accept.
     const sending = clientWith([assigned()]);
     await expect(
       sending.client.assignRole({ userId: "1", roleKey: "é".repeat(KEY_CAP) }),

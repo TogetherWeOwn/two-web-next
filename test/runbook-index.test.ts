@@ -2,9 +2,6 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// DB-free documentation checks for the first-responder index.
-// GitHub slug rules: lowercase, strip everything except a-z0-9, space,
-// hyphen and underscore, then replace each space with a hyphen.
 function githubSlug(heading: string): string {
   return heading
     .toLowerCase()

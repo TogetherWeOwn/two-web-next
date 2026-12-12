@@ -1,11 +1,3 @@
-// Homepage guest-cache exact-expiry + warm featured-window boundary pins.
-//
-// Hermetic and test-only: offline pg-proxy DB/Discord fixtures and a controlled
-// wall clock prove, for both cache key modes (injected ADMIN_DB object and
-// URL-keyed production path), that entries hit at TTL-1ms (+59,999ms) and miss
-// exactly at TTL (+60,000ms) with no sliding extension from intervening hits,
-// and that a warm featured base re-filters at its inclusive start / exclusive
-// end without another DB read. No production behavior change here.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";

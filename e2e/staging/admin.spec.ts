@@ -19,10 +19,6 @@ test.afterEach(async ({ context }) => {
   await persistRotatedStorageState(context, moderatorStorageState);
 });
 
-// Moderator staging journey. This spec NEVER publishes: the fixture is
-// cancelled from draft, so no sync-event carrier is enqueued (only
-// published/cancelled statuses enqueue, per src/events/sync.ts). The guest
-// sees 403 on the draft, 410 after cancellation.
 test("staging moderator creates a draft then cancels it without publishing", async ({
   page,
   browser,

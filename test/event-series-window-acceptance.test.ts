@@ -1,19 +1,5 @@
 // route-inventory: POST /admin/events/:key
 // route-inventory: PATCH /events/:key
-// Acceptance: a parent series edit applies independent start/end deltas to
-// future occurrences. If a delta would leave any affected future occurrence
-// ending at or before it starts, the whole edit must be refused with the
-// ends_at validation response naming the blocking occurrence's public key —
-// atomically, with no shifted rows, audit rows, waitlist promotions or dispatched
-// write-backs. A parent or nonoffending sibling key is not that diagnostic.
-//
-// Concrete counterexample: parent 20:00-22:00, an individually shortened
-// future occurrence 20:00-20:30, then the parent end moves to 21:00. The
-// -1h end delta would move that occurrence to 20:00-19:30.
-//
-// Live suite on the owned disposable-Postgres fixture, skipped without
-// DATABASE_URL like test/admin-branch-floor.test.ts. November in
-// Europe/London is GMT, so wall text and UTC coincide exactly.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

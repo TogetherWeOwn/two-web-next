@@ -1,30 +1,6 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/status
-// TOG-12272: prove join signed-in re-entry on the one-click path.
-//
-// Ledger `docs/w15-auth-tests.md` JoinDenialMatrix row: duplicate-callback
-// idempotence and the blank-bot guarantee are already proven on the join path
-// by `test/auth-admission.test.ts` (original-cookie replay, one session / one
-// attempt row, memory + Postgres) and `test/join-blank-bot.test.ts` (zero
-// bot-credentialed calls, recovery, no member session). What neither proves
-// is the re-entry the card names: an already-signed-in member going through
-// the join journey again. This file pins that combination only:
-//
-//   1. hitting `/join/discord` with a live session still issues a fresh
-//      journey (302 to Discord) with no session side effects;
-//   2. completing the callback with the prior session presented replaces it
-//      atomically (create x0, replace x1), leaves exactly one live session,
-//      and honors the guarded `next`;
-//   3. chaining a second full re-join on the fresh session still leaves
-//      exactly one live session (no accumulation);
-//   4. replaying the consumed callback issues nothing further (no session,
-//      no fetch, no extra attempt row).
-//
-// Scope guard: test-only. Must not import or edit `src/join/route.ts`,
-// `src/join/service.ts`, `src/sessions.ts`, `src/return-journey.ts`,
-// `src/index.tsx`, `test/join.test.ts` or `test/auth-acceptance.test.ts`.
-// Drives the mounted app (`test/app.ts`) with stubbed fetch, no live Discord.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import app from "./app";
@@ -225,8 +201,6 @@ describe("join signed-in re-entry (TOG-12272)", () => {
       { outcome: "added", source: null, requestId: null, discordId: "42" },
     ]);
 
-    // Replaying the byte-identical consumed callback issues nothing further:
-    // no session, no extra Discord call, no extra attempt row.
     const fetchesBefore = calls.length;
     const replay = await app.request(path, { headers: { cookie } }, e);
     expect(sessionCookieOf(replay)).toBeUndefined();

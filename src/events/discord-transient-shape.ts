@@ -1,9 +1,3 @@
-// Runtime admission for Discord scheduled-event rows. The payload is remote
-// JSON, so nothing is trusted until it is a plain object with string IDs/titles
-// and string-or-null optional fields. Whole-payload non-arrays are the
-// caller's read failure; a malformed ROW is dropped alone so it can never
-// suppress a healthy sibling or reach the calendar search as a non-string.
-
 export type AdmittedScheduledEvent = {
   id: string;
   name: string;

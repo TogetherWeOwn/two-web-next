@@ -898,8 +898,6 @@ test("e2e-staging records the passive set for every promotable deploy", () => {
   assert.match(job, /SMOKE_ALLOW_MISSING_BASELINE: "1"/);
   assert.match(job, /name: staging-passive-ledger-\$\{\{ github\.run_id \}\}/);
   assert.ok(!/secrets\./.test(job), "the passive set needs no secrets");
-  // The job checks out the workflow_run head, so it must not write caches
-  // (CodeQL cache-poisoning): no setup-node npm cache, no actions/cache.
   assert.ok(!/cache: npm/.test(job), "the passive set must not use the npm cache");
   assert.ok(!/uses: actions\/cache@/.test(job), "the passive set must not write caches");
 });
@@ -951,9 +949,6 @@ test("deploy-production runs the regression check before the deploy job", () => 
   );
   assert.match(regression, /soak_attempt: \$\{\{ needs\.staging-soak\.outputs\.attempt \}\}/);
   assert.match(regression, /environment:\n {6}name: production\n/);
-  // Least privilege: analytics reads use the read-only analytics token, so
-  // the regression check never holds the production deployment token. The
-  // Environment binding stays as the reviewer checkpoint before the deploy.
   assert.match(regression, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_READ_TOKEN \}\}/);
   assert.match(
     regression,
@@ -1122,8 +1117,6 @@ test("reviewer mode refuses a SHA whose staging went red or was re-run, never on
       `attempt ${run_attempt}`,
     );
   }
-  // A failed run is red evidence the reviewer cannot approve past, and a newer
-  // first-attempt pass of the same SHA (a re-run deploy) does not outvote it.
   for (const conclusion of ["failure", "timed_out"]) {
     await assert.rejects(
       requireStagingSoakIfEvident(
@@ -1134,8 +1127,6 @@ test("reviewer mode refuses a SHA whose staging went red or was re-run, never on
       conclusion,
     );
   }
-  // The whole history of the SHA decides, not a window: a failed run behind
-  // 350 runs of other commits still refuses the reviewer's approval.
   const other = { display_title: `e2e-staging deploy ${"e".repeat(40)}` };
   const filler = Array.from({ length: 350 }, (_, i) => ({
     ...stagingPass(500 - i, old),

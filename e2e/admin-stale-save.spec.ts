@@ -1,5 +1,3 @@
-// Real renderer/shipped-island fixtures, no external requests or SQL. The real
-// guarded route and committing-lock behavior are tested separately in Vitest.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -240,8 +238,6 @@ for (const kind of ["event", "featured"] as const) {
       await winner.locator('[name="title"]').fill("New saved title");
       expect(await submit(winner, kind)).toBe(303);
       await page.goBack();
-      // Assert the unsafe restoration explicitly even if this Chromium chooses
-      // not to autofill after its no-cache intercepted navigation.
       await page.locator('[name="title"]').fill("Restored draft");
       expect(await submit(page, kind)).toBe(409);
       await expect(page.locator('[name="saved_baseline"]')).toHaveValue(original);

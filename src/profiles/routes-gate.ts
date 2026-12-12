@@ -1,7 +1,3 @@
-// Session gate, member-access-log boundary and failure handler for the profile
-// routes. Split out of src/profiles/routes.tsx; the posture they enforce is
-// recorded in that file's header. registerGate must run before any profile
-// route is registered: the middleware only covers routes added after it.
 import type { Next } from "hono";
 import { generateSignedCookie, getSignedCookie } from "hono/cookie";
 import { sessionStoreFor } from "../admin/guard";
@@ -55,10 +51,6 @@ export function memberGate(deps: ProfileDeps) {
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
     c.header("cache-control", "private, no-store");
     const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
-    // Guest: record where they were headed (legacy url.intended), then into
-    // the site OAuth flow — the callback returns them here after sign-in.
-    // Malformed bearers are guests too, with zero store reads (shape-checked
-    // before any hash/store call).
     if (!isValidSessionToken(token)) return bounceToLogin(c);
     let viewer: Viewer | null = null;
     let rotatedSession: {
@@ -90,11 +82,6 @@ export function memberGate(deps: ProfileDeps) {
               expiresAt,
             });
             if (!rotated) {
-              // Rotation lost a race (revoked/rotated/expired between the
-              // reads): re-read once, mirroring readSession's lost-race
-              // fallback. A grace-valid bearer serves without rotation or
-              // cookies (a thrown re-read fails closed below); revoked/expired
-              // still bounces.
               const graceRow = await sessions.get(tokenHash);
               if (!graceRow) return bounceToLogin(c);
               row = graceRow;
@@ -129,8 +116,6 @@ export function memberGate(deps: ProfileDeps) {
         };
       }
     } catch (err) {
-      // Bounded like every other session-failure log: class name only — driver
-      // messages can carry DSN fragments (TOG-10355).
       console.error("profiles could not resolve the session; refusing.", {
         exception: err instanceof Error ? err.constructor.name : "unknown",
       });
@@ -143,8 +128,6 @@ export function memberGate(deps: ProfileDeps) {
     c.set("viewerId", viewer.id);
     c.set("viewer", viewer);
     await next();
-    // Another tab may rotate the fresh bearer while the route is rendering.
-    // Never let a slower response restore a token that is no longer live.
     if (rotatedSession) {
       try {
         if (

@@ -28,12 +28,6 @@ import {
 } from "../src/sessions";
 import joinMigration from "../drizzle/1000_join-attempts-throttle.sql?raw";
 
-// W6 acceptance (TOG-9685): the one-click join journey. Ports two-web
-// JoinController's funnel contract: /join, /join/discord, /join/callback with
-// identify+guilds.join, a 10/min throttle, and the synchronous bot add — the
-// live member token is used once in the callback stack frame and never lands
-// in a queue table, a row or a log.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -517,7 +511,7 @@ describe("GET /join/discord (throttled OAuth start)", () => {
   });
 
   it("refuses the 11th start in one minute with 429 + Retry-After", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     for (let i = 0; i < 10; i++) {
       expect((await app.request("/join/discord", {}, e)).status).toBe(302);
     }
@@ -533,7 +527,7 @@ describe("GET /join/discord (throttled OAuth start)", () => {
   });
 
   it("keys the budget per client: one client cannot spend another's", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     const as = (ip: string) => ({ headers: { "cf-connecting-ip": ip } });
     for (let i = 0; i < 10; i++) {
       expect((await app.request("/join/discord", as("203.0.113.7"), e)).status).toBe(302);
@@ -552,7 +546,7 @@ describe("GET /join/discord (throttled OAuth start)", () => {
   });
 
   it("falls back to the first x-forwarded-for hop, then one anonymous bucket, like every other throttle", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     await app.request(
       "/join/discord",
       { headers: { "x-forwarded-for": "192.0.2.5, 10.0.0.1" } },
@@ -649,7 +643,7 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
   });
 
   it("throttles the callback on the same per-client budget", async () => {
-    const { env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { env: e } = isolated();
     const as = (ip: string) => ({ headers: { "cf-connecting-ip": ip } });
     for (let i = 0; i < 10; i++) {
       await app.request("/join/callback?error=access_denied", as("203.0.113.7"), e);
@@ -657,7 +651,6 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     const limited = await app.request("/join/callback?error=access_denied", as("203.0.113.7"), e);
     expect(limited.status).toBe(429);
     expect((await app.request("/join/discord", as("203.0.113.7"), e)).status).toBe(429);
-    // ...while a member returning from Discord on another address is untouched.
     const other = await app.request("/join/callback?error=access_denied", as("198.51.100.99"), e);
     expect(other.status).not.toBe(429);
   });
@@ -686,7 +679,6 @@ describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => 
     admin = postgres(process.env.DATABASE_URL!, { max: 1 });
     await admin.unsafe(`CREATE SCHEMA ${schemaName}`);
     sql = postgres(process.env.DATABASE_URL!, { max: 4, connection: { search_path: schemaName } });
-    // Canonical migration SQL is the source of truth, not the runtime DDL.
     for (const stmt of joinMigration.split("--> statement-breakpoint")) {
       if (stmt.trim()) await sql.unsafe(stmt);
     }

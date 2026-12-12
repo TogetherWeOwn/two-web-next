@@ -1,18 +1,3 @@
-// Acceptance: when an RSVP write ends in an unknown outcome, the
-// "Refresh the event" recovery link must keep the attendee page the member
-// was already on (?attendees=2) instead of dropping them back to page 1,
-// while a bare event URL still recovers to the bare event.
-//
-// The harness carries the page consistently on every channel a fix may
-// legitimately use: the browser location (pathname/search/href) and the
-// SSR returnTo handed to RsvpButton (which already carries the query for
-// the sign-in path). A fix may read either channel; it must not trust an
-// arbitrary href planted in mount data, must stay on the same event, and
-// must keep the unknown-outcome protections (locked controls, no replay,
-// no broadcast, late completions ignored, focus not stolen).
-//
-// Hermetic: runs the shipped binder in a VM fake DOM. No browser, network
-// or database, and no real RSVP writes.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";

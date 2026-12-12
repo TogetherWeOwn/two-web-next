@@ -175,8 +175,6 @@ class TargetSeparationError extends Error {
   }
 }
 
-// This is only an early refusal. DNS/proxy aliases and role/search_path defaults
-// are checked on the live transactions below, not inferred from hostnames.
 export function assertSeparateUrls(legacyUrl, targetUrl) {
   const endpoint = (raw) => {
     const url = new URL(raw);
@@ -286,8 +284,6 @@ function assertProvenDefault(row, requireAllocator = false) {
     /^(?:pg_catalog\.)?nextval\('(?:[^']|'')+'::regclass\)$/.test(row.default_expression ?? "");
   const identity =
     row.identity_kind !== "" && row.default_expression === null && row.owned_sequence !== null;
-  // Permit simple catalog literals and builtin transaction time, including shared
-  // users' timestamp defaults. Do not evaluate expressions to prove them.
   const constant =
     row.identity_kind === "" &&
     row.default_sequence_ids.length === 0 &&
@@ -420,9 +416,6 @@ export async function importEventsRsvps(legacy, target, { dryRun = true } = {}) 
           await source`select id::text, discord_id from users where id in (select created_by from events)`;
         const ordered = parentFirst(events);
         for (const event of ordered) validateEvent(event);
-        // Only the table-owner cutover principal may restore legacy revisions.
-        // The lock excludes other writers until COMMIT; DDL rolls back on failure.
-        // Never disable constraints, audit triggers, or the session's replication role.
         let revisionTriggerMode;
         if (!dryRun) {
           await sql`lock table events in access exclusive mode`;

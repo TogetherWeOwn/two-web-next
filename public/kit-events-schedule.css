@@ -1,4 +1,3 @@
-/* The +server document does not load Kit’s layout styles. */
 .kit-events-document {
   --schedule-column: 1160px;
   --schedule-gutter: clamp(20px, 4.7vw, 60px);
@@ -63,7 +62,6 @@
   display: inline-block;
 }
 
-/* These selectors also work when the island imports rows into a legacy shell. */
 .events-page .schedule-days,
 .events-page .schedule-days ul {
   margin: 0;

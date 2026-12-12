@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
 
 const origin = "https://scan.example.invalid";
@@ -247,7 +246,7 @@ describe("ZAP scoped exemption requires complete target-path evidence", () => {
   it.each(["1", "2"])("enforces the committed zero budget for non-edge risk %s", (risk) => {
     const result = summarize(report([finding([instance(worker)], "1", risk)]), budget);
     expectBlocked(result);
-    expect(result.counts[Number(risk)]).toBe(1);
+    expect(result.counts).toHaveProperty(String(risk), 1);
   });
 
   it("keeps High non-exemptible even with complete edge evidence and report-only budgets", () => {

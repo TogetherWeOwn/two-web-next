@@ -1,7 +1,3 @@
-// Admin chronology cells (roster Answered, activity-log When) keep one line
-// through the admin-only stylesheet, never the shared inlined bundle: the
-// homepage LCP ratchets forbid regrowing the shared inlined bytes, and both
-// admin shells (Hono and Kit) link the admin sheet externally.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";

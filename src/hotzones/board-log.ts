@@ -1,13 +1,3 @@
-// Anonymous hot-zone board-view logging.
-//
-// Mirrors src/events/search-log.ts into the shared board_view_logs table:
-// normalized_board_key (hotzones | hotzones/<signal>) + scope + season +
-// result_count + occurred_at. No user id, session, IP, or raw input by design.
-// Fail-open with write deadlines: a locked table degrades to an unrecorded
-// view, never a broken board.
-//
-// The daily model:prune pass prunes board_view_logs by occurred_at through
-// pgPruneStores().boardViews, using the same retention cutoffs as event searches.
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { boardViewLogs } from "../db/admin-schema";
@@ -16,7 +6,6 @@ import { safeRequestId } from "../request-log";
 
 export { BOARD_VIEW_LOG_RETENTION_DAYS } from "../jobs/constants";
 
-/** Write deadline: logging must never hold the response (a locked table would wait forever). */
 export const BOARD_LOG_WRITE_DEADLINE_MS = 500;
 export const BOARD_LOG_DB_TIMEOUT_MS = 400;
 
@@ -98,11 +87,6 @@ export type RecordBoardView = (
   requestId?: unknown,
 ) => Promise<void>;
 
-// Request-locals slot carrying a queued board view from a Kit member-board
-// load to the member-read boundary's post-release hook (src/kit-members.ts
-// header has the full story). The db handle travels with the entry (as the
-// Hono handler's c.set("boardView", ...) carries it): it never enters page
-// data, so nothing database-shaped is serialized to the client.
 const BOARD_VIEW_LOCAL = "membersBoardView";
 
 export function queueBoardView(
@@ -115,14 +99,6 @@ export function queueBoardView(
   (locals as Record<string, unknown>)[BOARD_VIEW_LOCAL] = { db, entry, requestId };
 }
 
-/**
- * Post-release record: writes the queued anonymous board view only for a
- * released 200, consumes the queue either way (a refused response must not
- * leak its view into a later request sharing the locals object), and never
- * throws — the board is already served, so a logging failure is dropped.
- * A queued request id rides along to the record call, where it validates
- * like any caller-supplied id; nothing queued means nothing carried.
- */
 export async function recordQueuedBoardView(
   locals: unknown,
   status: number,

@@ -78,13 +78,7 @@ async function cookie(store: SessionStore, userId = operator, moderator = true, 
     })
   ).split(";")[0]!;
 }
-// The write envelope's throttle consults this instead of a database: the
-// route suite proves guard ordering (untouched before the handler is
-// reachable), while the shared throttle suite owns the marker and the
-// Postgres suite owns the real bucket.
 const throttleStore = vi.fn(async () => null);
-// The mocked postgres tag passes interpolated values through, so the receipt
-// properties object is one of the recorded call arguments.
 function attemptProperties() {
   const found = mocks.audit.mock.calls
     .flat()

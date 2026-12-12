@@ -11,7 +11,7 @@ const honoDataSlots = (scope[honoDataKey] ??= new WeakMap<Request, HonoDataSlot>
 
 export function preserveHonoDataResponse(request: Request, original: Response): Response {
   const slot = honoDataSlots.get(request);
-  if (!slot) return original; // Stock adapter or Vite dev, without the facade.
+  if (!slot) return original;
 
   // Kit can replace hook-returned redirects on data requests. Carry the raw
   // Hono response out of band so Kit neither serializes it nor reads its body.
@@ -35,12 +35,6 @@ type Facade<T> = {
     : OmitThisParameter<T[K]>;
 };
 
-// Wraps a generated adapter default export. Own properties and the prototype are
-// copied as written. Every function handler, fetch included, runs with the real
-// adapter as receiver and unchanged arguments, so the adapter never sees the
-// facade. Only fetch's returned Response is protected. A completed Hono
-// handoff receives only the apex HTML beacon policy. Accessors use the adapter
-// as receiver. The adapter runs once per call, and a rejection propagates.
 export function createKitWorkerFacade<T extends object>(
   adapter: T,
   protect: KitWorkerProtector = protectKitWorkerResponse,

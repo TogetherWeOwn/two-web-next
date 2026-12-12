@@ -263,7 +263,6 @@ it("renders each Global rank snapshot in UTC with its attribution and preserves 
     const page = elements(parse(html));
     const global = page.find((el) => attr(el, "aria-labelledby") === "game-worldwide");
     if (!global) throw new Error("no Global ranks rendered");
-    // The Ranks list renders first; the Steam and IGDB lists below it carry metrics, not snapshots.
     const rankList = elements(global).find((el) => el.tagName === "dl");
     if (!rankList) throw new Error("no Global rank list rendered");
     const rankDates = elements(rankList)

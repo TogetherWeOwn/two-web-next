@@ -1,37 +1,4 @@
 // route-inventory: (none; service-level)
-// Agent replay with a corrupt stored body: acceptance suite, written from the
-// spec before the fix. One bad row in `agent_event_idempotency_keys` must not
-// wedge its idempotency key forever.
-//
-// The contract pinned here (each test names the production change that would
-// make it fail):
-// - A stored body that cannot be decoded back into the original response
-//   object — a string that is not JSON, truncated JSON, an empty string, or
-//   JSON that decodes to a non-object (string/number/boolean/array/null) —
-//   answers `409 { reason: "idempotency_conflict" }` with a fresh
-//   `request_id`, never a throw / unhandled 500, and never a fabricated
-//   "replayed" body spread out of a scalar. Re-executing is NOT an acceptable
-//   substitute: the original operation may already have committed its
-//   effects, so the key keeps exactly-once semantics and the client must use
-//   a new key. Removing the corrupt-body guard (or answering 500/429/201)
-//   fails these tests.
-// - The conflict is audited (result "conflict", reason
-//   "idempotency_conflict") and the audit commits: a retry after a corrupt
-//   answer gets the same stable 409, not another throw, and the stored row
-//   (the only evidence of the original response) is left byte-untouched.
-//   Answering the conflict inside a transaction that still rolls back, or
-//   rewriting/deleting the stored row, fails the DB-backed tests.
-// - Healthy keys are unchanged: valid object bodies and legacy
-//   double-encoded (JSON-string) bodies replay byte-identically apart from
-//   `replayed: true` and a fresh `request_id`; a mismatched payload keeps
-//   its 409 conflict (including against a corrupt row, where the digest
-//   check runs before any decode); an original + identical retry mutates
-//   exactly once. Weakening any of those fails the positive controls.
-//
-// Scope guard (same as the sibling replay suites): drive only the public
-// `handleAgentEvent`; never import the idempotency internals directly. The
-// hermetic block runs everywhere; the DB block runs only under the guarded
-// disposable test database and skips cleanly without it.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";

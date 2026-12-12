@@ -18,7 +18,6 @@ const assetTypes = new Map([
   [".ico", "image/x-icon"],
 ]);
 
-// Resolve both the requested file and its root, so symlinks cannot escape.
 export async function readFixtureAsset(directory, pathname, { allowJavaScript = false } = {}) {
   let decoded;
   try {
@@ -56,10 +55,6 @@ export function fixedDateBanner(now) {
 });`;
 }
 
-// Render trusted repository fixtures with in-memory assets and routed HTTP/WebSocket denial.
-// This is not a hostile-code sandbox: other transports, including WebRTC, are not
-// universally denied or observed by `unexpected`. Use disposable CI without
-// production credentials; an empty `unexpected` only covers routed requests.
 /**
  * `now` (epoch ms) fixes the server clock; `timezoneId` overrides only the browser timezone.
  * `searches` opts in extra exact query strings of the same path; `open(search)` navigates to one.

@@ -165,9 +165,6 @@ describe("featured native length (SSR fixtures)", () => {
   }
 });
 
-// Opt in with FEATURED_NATIVE_BROWSER_TESTS=true after installing Playwright
-// Chromium. Every document and asset is a synthetic intercepted fixture; no
-// server or DB.
 describe.skipIf(process.env.FEATURED_NATIVE_BROWSER_TESTS !== "true")(
   "native featured headline and image description",
   () => {

@@ -1,15 +1,3 @@
-// Bounded retry-until-miss for the staging events search journey.
-//
-// A search with zero local matches depends on the live Discord scheduled-events
-// read (1 s deadline, src/events/discord-transients-live.ts). When that read fails,
-// the page renders the error state instead of the miss block — "error beats
-// search-miss" is a pinned product contract (src/islands/contracts.ts), so the
-// harness tolerates it instead of weakening it. A single immediate retry was
-// not enough on staging, so the journey now retries a bounded number of times
-// with growing pauses, and fails with a message that names the cause when the
-// error state outlasts the whole schedule (a persistently dark collector).
-// Pure helpers only: no browser, safe to unit-test with node:test.
-
 export const SEARCH_RETRY_BACKOFF_MS = Object.freeze([2_000, 4_000, 8_000, 12_000]);
 
 export const SEARCH_ATTEMPT_SETTLE_MS = 10_000;

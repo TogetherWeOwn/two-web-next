@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Local V8 sampling diagnostic, NOT Cloudflare startup_time_ms or startup CPU.
-// Exit 0: local pass/warning; 1: local breach; 2: unavailable/invalid evidence.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

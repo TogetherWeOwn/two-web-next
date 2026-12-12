@@ -1,11 +1,3 @@
-// Shared TLS floor for the destructive operator CLIs (erase-member and
-// revoke-sessions). Both commands delete or invalidate member data under the
-// same threat model, so they share one parse/validate/client core: the erase
-// floor. The TLS-verification override is refused on every host, a remote
-// URL without verify-full TLS is refused (never silently defaulted), and
-// remote client construction throws unless the effective TLS is verify-full.
-// Each CLI keeps its own argv parser (usage text and refusal edges differ);
-// everything that touches DATABASE_URL, TLS, or the driver lives here.
 import { parseDatabaseUrl } from "./db-ping-core.mjs";
 import { OPERATOR_ERRORS, OperatorCliError } from "./operator-cli-errors.mjs";
 

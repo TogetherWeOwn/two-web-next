@@ -1,6 +1,4 @@
 // route-inventory: GET /e/:key
-// Local fixtures, real Hono and compiled Svelte SSR. Run with root+web deps:
-// env -u DATABASE_URL npx vitest run test/event-ongoing-detail-acceptance.test.ts
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FULL, PAUSED } from "./fixtures/schedule-availability";
 import {

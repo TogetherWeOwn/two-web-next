@@ -126,8 +126,6 @@ export function returnFixture() {
   };
 }
 
-// Bind only the Workers env and hook locals. URL parsing, production store,
-// real +page.server load, Svelte page and member-read boundary stay executable.
 async function compileDetailKit() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const requireWeb = createRequire(join(root, "web/package.json"));

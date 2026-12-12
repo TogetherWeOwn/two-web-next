@@ -2,25 +2,6 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 // route-inventory: POST /members/:user
-// Acceptance: only genuine expired-write bounces arm the pending notice.
-//
-// A bare visit to GET /auth/recover must never plant the `pending|<next>`
-// notice: today it does, so an attacker link pre-arms a visitor's jar and
-// their next ordinary login shows a false "changes were not saved" banner
-// (and the landing itself is unthrottled). After the fix the landing renders
-// recovery with only the intended destination, the HTML expired-write bounce
-// arms `pending|<next>` itself before the 303, and the landing spends the
-// shared auth throttle budget (oversized ?next= keeps the no-arm refusal
-// without spend). The retry link still carries the destination in its own
-// ?next= query; the journey never relies on the landing-minted cookie.
-//
-// Failing-first handoff: the RED tests below fail on current main and pass
-// after the fix; the controls already pass and must stay green. Owned by the
-// Test Author: the Builder builds on this branch/history and never edits
-// this file — suspect assertions go back to the Test Author.
-//
-// Hermetic only: real routes with in-memory session/throttle stores and a
-// stubbed Discord fetch. No database, no network, no live credentials.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -48,13 +29,11 @@ const payloadOf = (pair: string | undefined) =>
 
 const pairOf = (jar: string, name: string) => jar.split("; ").find((c) => c.startsWith(name + "="));
 
-/** Live (non-clearing) Set-Cookie lines for one name on a response. */
 const liveSetCookies = (res: Response, name: string) =>
   res.headers.getSetCookie().filter((c) => c.startsWith(name + "=") && !/Max-Age=0/i.test(c));
 
 type Fixture = ReturnType<typeof recoveryFixture>;
 
-/** One full Discord sign-in round from the given start path. */
 async function loginRound(f: Fixture, jar: string, startPath: string) {
   const start = await f.request(startPath, { headers: { cookie: jar } });
   expect(start.status).toBe(302);
@@ -85,8 +64,6 @@ async function genuineBounce(f: Fixture) {
   });
 }
 
-// In-memory stand-in for the shared Postgres fixed-window counter. Records
-// every debited bucket so tests assert exactly what a request spent.
 function fakeThrottleStore() {
   const hits: { bucket: string; at: number }[] = [];
   const sql = (async (strings: TemplateStringsArray, ...v: unknown[]) => {
@@ -289,8 +266,6 @@ describe("recovery landing never pre-arms the pending notice", () => {
     expect(html).not.toContain(big.slice(0, 32));
     expect(liveSetCookies(res, EXPIRED_WRITE_COOKIE)).toEqual([]);
     expect(pairOf(mergeCookies("", res), EXPIRED_WRITE_COOKIE)).toBeUndefined();
-    // Oversized ?next= skips the auth budget (OAuth-callback parity); the
-    // shared read budget still accounts the request.
     expect(authHits(fake.hits)).toHaveLength(0);
   });
 

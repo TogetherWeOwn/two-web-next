@@ -3,8 +3,6 @@ import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Actual execution-time observation in workerd. Storage is memory; PostgreSQL
-// attribution/mutation proofs live in keyed-member-reads.test.ts.
 describe("borrowed Drizzle execution in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {

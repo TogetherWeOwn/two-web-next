@@ -12,9 +12,6 @@ const APP_URL = "https://next.example.test";
 const INVITE_URL = "https://discord.gg/test-invite-handoff";
 const ASSET_CANARY = "ASSET-BYTES-SHOULD-NOT-LEAK";
 
-// Every entry must stay an unknown path inside /api/public after WHATWG URL
-// normalization: bare `%2e%2e` segments resolve away before the app sees
-// them, and known routes keep their own status (see the controls below).
 const HOSTILE_PATHS = [
   "/api/public/%2e%2e%2f%2e%2e%2fetc/passwd",
   "/api/public/..%2f..%2fetc/passwd",
@@ -58,7 +55,6 @@ async function expectUnknownJson(res: Response, path: string): Promise<PublicErr
   if (path.includes(QUERY_CANARY)) {
     expect(raw, `${path} no query canary`).not.toContain(QUERY_CANARY);
   }
-  // The raw path must never echo: hostile bytes stay inert.
   for (const fragment of ["<script", "etc/passwd", "%2e", "%00", "%3C"]) {
     if (path.toLowerCase().includes(fragment.toLowerCase())) {
       expect(raw.toLowerCase(), `${path} inert ${fragment}`).not.toContain(fragment.toLowerCase());

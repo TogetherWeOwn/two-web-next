@@ -7,7 +7,6 @@ export const CHOSEN_TIMEZONE_UNAVAILABLE = `Chosen timezone${UNAVAILABLE_TAIL}`;
 
 const OFFSET_PATTERN = /^GMT(?:[+-]\d{2}:\d{2}(?::\d{2})?)?$/;
 
-// Called only after activation in the browser. Never infer an offset from today's date.
 function readInstant(datetime: unknown): Date | null {
   if (typeof datetime !== "string" || !datetime.trim()) return null;
   const instant = new Date(datetime);

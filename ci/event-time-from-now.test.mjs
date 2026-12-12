@@ -1,6 +1,3 @@
-// Unconditional browser acceptance: node --import tsx --test ci/event-time-from-now.test.mjs
-// No opt-in/skip or simulated GREEN when Chromium is unavailable. The Builder
-// registers this in browser-capable CI, not the Chromium-free root unit job.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -1,9 +1,3 @@
-// Join route shared module (structural split; zero behavior change).
-//
-// Cookie names, TTLs, journey types and the throttle/store helpers live here so
-// the per-route leaves (`./route-page`, `./route-start`, `./route-callback`)
-// share one definition. The historic barrel (`./route`) re-exports the public
-// names, so existing importers keep working untouched.
 import type { Context } from "hono";
 import postgres from "postgres";
 import { warnAdmissionStoreFailureFor } from "../admission-diagnostics";
@@ -26,32 +20,16 @@ export const JOIN_NEXT_COOKIE = "__Host-two_join_next";
 export const STATE_TTL_SECONDS = 600;
 export const JOURNEY_TTL_SECONDS = 600;
 
-// The fixed ?notice= value the store-down start bounce carries so the
-// journey page renders a visible explanation instead of a silent bounce
-// (E1). Fixed server-side, never member input; the page allowlists this
-// exact value and renders the plain page for anything else.
 export const JOIN_START_FAILED_NOTICE = "start-failed";
 
-/** Injectable at the call site (`{...env, JOIN_STORE: …}`), like SESSION_STORE. */
 export type JoinRouteDeps = {
   store?: () => Promise<Sql | null>;
   bot?: (botToken: string) => BotAdd;
-  // Unused since the minute-boundary fix (S1): kept so older callers and
-  // fixtures that still pass `now` keep typechecking. The bucket no longer
-  // carries a minute segment; admission is the sliding 60 s window in
-  // checkJoinThrottle.
-  now?: () => number;
 };
 export type EnvWithJoin = Env & { JOIN_DEPS?: JoinRouteDeps };
 
 export type Ctx = Context<{ Bindings: Env }>;
 
-// Postgres access for the journey. Same posture as sessions (`storeFor` in the
-// app module): tests inject a client through JOIN_DEPS; runtime uses the
-// explicit DATABASE_URL or the Hyperdrive DB binding. With neither, throttle
-// and attempts degrade to no-ops so the DB-free funnel stays up. No DDL here
-// (TOG-19721): join_attempts/web_throttle_hits come from the migrate workflow
-// (drizzle/1000); the runtime role stays read/write-only.
 export async function joinStoreFor(env: Env): Promise<Sql | null> {
   const deps = (env as EnvWithJoin).JOIN_DEPS;
   if (deps?.store) return deps.store();
@@ -71,25 +49,12 @@ export function background(c: Ctx): ((work: Promise<void>) => void) | undefined 
 
 export const joinRedirectUri = (env: Env) => `${env.APP_URL}/join/callback`;
 
-// The budget is per client: `join:<client>`, the same client-key shape every
-// other human-route throttle uses. /join/discord and /join/callback draw on one
-// minute-free bucket per client (legacy `throttle:10,1` keyed guests by IP), so
-// a burst straddling a wall-clock minute still spends one sliding 60 s budget.
-// No client can spend another's budget.
-//
-// A throwing store degrades to allow — the same verdict as throttleGuard
-// ("a missed count beats a 500") — unless the throw is a classified database
-// outage, which stays fail-closed: the global handler renders the branded 503
-// the outage matrix pins for both join routes. Only this generic throw-to-allow
-// leg warns here; the null-store allow already warns inside checkJoinThrottle.
-// Neither warning changes the admission policy.
 export async function throttled(c: Ctx): Promise<Response | null> {
   const verdict = await joinThrottleVerdict(c.req.raw, c.env, c.get("requestId"));
   if (!verdict.limited) return null;
   return rateLimitExceeded(c, verdict.retryAfter);
 }
 
-/** Fetch form of the shared join budget; the caller renders any refusal. */
 export function joinThrottleVerdict(request: Request, env: Env, requestId: unknown) {
   const bucket = `${JOIN_THROTTLE_BUCKET}:${requestClientKey(request.headers)}`;
   return joinStoreFor(env)
@@ -101,7 +66,6 @@ export function joinThrottleVerdict(request: Request, env: Env, requestId: unkno
     });
 }
 
-// The router passes session storage and issuance in at mount time.
 export type JoinSessionHooks = {
   storeFor: (c: Ctx) => Promise<SessionStore>;
   issueSession: (
@@ -122,16 +86,10 @@ export type JoinPageProps = {
   widgetUrl: string | null;
   widgetSnapshot?: import("../discord-widget").DiscordWidgetSnapshot | null;
   next?: string | null;
-  // Already passed sanitizeSource. Absent means the one-click link carries no
-  // attribution, the same as a request that arrived without ?source=.
   source?: string | null;
   appUrl: string;
-  // The validated store-down notice (JOIN_START_FAILED_NOTICE) when the
-  // request carried exactly that ?notice= value; otherwise null and the
-  // page renders plain. Display-only: never echoed into the one-click href.
   notice?: typeof JOIN_START_FAILED_NOTICE | null;
 };
-// The app module owns rendering the join landing page.
 export type JoinRender = {
   joinPage: (c: Ctx, props: JoinPageProps) => Response | Promise<Response>;
 };

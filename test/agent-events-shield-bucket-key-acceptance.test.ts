@@ -1,28 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance contract: normalize the anonymous shield bucket key.
-//
-// The outer agent-events shield must bucket anonymous hits the same way the
-// human throttle buckets its clients (`src/throttle.ts` `clientKey`), instead
-// of spending one bucket per raw address:
-//
-// - IPv6 clients share their /64: the stored bucket is
-//   `shield:ip:<first-four-pieces>::/64`, whatever the spelling or interface
-//   identifier of the presented address.
-// - An IPv4-mapped IPv6 address shares the native IPv4 bucket
-//   (`shield:ip:<a.b.c.d>`); a native IPv4 address is unchanged.
-// - A malformed off-edge value is preserved verbatim, as the human throttle
-//   preserves it, so it still spends its own bucket instead of bypassing
-//   the store.
-// - At the HTTP edge the address is `cf-connecting-ip` when present, else
-//   the first (trimmed) `x-forwarded-for` hop, else nothing. `unknown`
-//   (`shield:ip:unknown`) appears only when both headers are absent.
-// - Credentialed hits keep bucketing on the credential hash
-//   (`shield:<sha256>`), untouched by the client address.
-// - Distinct /64 prefixes keep independent budgets.
-//
-// Hermetic and DB-free: the in-memory fake agent-event store records every
-// shield bucket write, so the exact stored keys and the 429 burst behaviour
-// are observed directly with no DATABASE_URL, network, or Discord access.
 import { describe, expect, it } from "vitest";
 import {
   admitAgentEvent,

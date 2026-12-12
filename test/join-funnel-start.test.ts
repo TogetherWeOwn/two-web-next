@@ -1,4 +1,3 @@
-// Funnel step 2 (OAuth start) telemetry for GET /join/discord.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { startDiscordJoin } from "../src/join/route-start";

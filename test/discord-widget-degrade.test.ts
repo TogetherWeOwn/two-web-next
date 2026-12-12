@@ -1,8 +1,3 @@
-// Parity matrix "Home support" row: the Discord widget iframe must never cost
-// the page. A Discord outage, a hung probe or a rate limit only swaps the
-// /join preview for the static fallback; the response never waits on Discord,
-// and the home shell never embeds or fetches the widget at all. Local
-// transports only: no request leaves the test process.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -74,7 +69,6 @@ function expectFallback(html: string) {
   expect(html).not.toContain("discord.com/widget");
   expect(html).toContain(FALLBACK);
   expect(html).toContain("Live server preview is unavailable");
-  // The conversion paths never depended on Discord answering the widget.
   expect(html).toContain('href="/join/discord" data-testid="join-oneclick"');
   expect(html).toContain('href="https://discord.gg/invite" data-testid="join-invite"');
 }
@@ -181,7 +175,6 @@ describe("/join Discord widget: timeout", () => {
   it("never holds the page on a hung probe, then falls back after the Discord budget", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Ignores the abort signal and never settles: the worst slow Discord.
     const h = harness(() => new Promise<Response>(() => {}));
 
     const first = await h.join();

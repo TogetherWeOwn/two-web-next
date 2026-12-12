@@ -44,7 +44,6 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
         return steamStore(db);
       },
       limitRequest: async (memberId) => {
-        // Same branded 429 as the Hono helper: no request ID was ever attached.
         const refuse = (retryAfter: number) =>
           publicRateLimitResponse(request, env.DISCORD_INVITE_URL, undefined, retryAfter);
         const name = action === "login" ? "steam-login" : "steam-sync";

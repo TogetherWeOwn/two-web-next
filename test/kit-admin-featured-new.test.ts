@@ -1,13 +1,3 @@
-// Kit featured-new page contract: the Svelte port of FeaturedFormPage
-// mode="new" (src/admin/pages/featured-form.tsx) keeps the Hono panel's
-// no-JS behaviour so flipping the manifest entry cannot silently drop a
-// control, a field name or the Hono POST destination. The Hono
-// POST /admin/featured controller stays the single write authority until
-// the edit slice lands: this form posts to it with the exact Hono field
-// names, and Hono's parseFeaturedForm owns validation.
-//
-// Source-text by design: the root Vitest suite cannot compile .svelte, and
-// these pins are the exact selectors the admin E2E suite drives.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";

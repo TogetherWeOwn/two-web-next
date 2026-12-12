@@ -1,6 +1,3 @@
-// Route-parity request matrix (docs/kit-parity-gates.md, "Pure-Hono route
-// parity goldens"). buildVectors is pure so ci/parity/parity.test.mjs can pin
-// the matrix without a Worker; loadVectorInputs reads the three route sources.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 

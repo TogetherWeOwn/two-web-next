@@ -8,11 +8,6 @@ import {
 import { test, expect, stagingOrigin, moderatorStorageState } from "./fixtures";
 import { loginQaIdentities } from "./qa-login";
 
-// The real token travels in a request header here, but only over Node fetch
-// (qa-request.mjs): Playwright records request headers into retained traces,
-// and the failure artifacts are public. This spec still records no
-// trace/video/screenshot artifacts as defense in depth, and the sweep in
-// ci/scrub-qa-token.py remains the backstop.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 test.beforeAll(async () => {

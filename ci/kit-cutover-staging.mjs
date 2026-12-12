@@ -638,7 +638,6 @@ export async function rehearseIsolatedCutover(
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };
   } catch (error) {
-    // Report only the operation and numeric provider code from Wrangler.
     const detail = error instanceof WranglerOperationError ? ` (${error.message})` : "";
     throw new Error(`Cutover staging failed during ${phase}${detail}`);
   } finally {

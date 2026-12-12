@@ -276,8 +276,6 @@ async function expectedForward(sql) {
   return { state: observed.state, digest: pin.digest };
 }
 
-// The real runner validates its normal plan/identity. Only the injected
-// connector redirects it to a fresh, authenticated session on the Unix socket.
 const planUrl = `postgresql://fixture.${PLANETSCALE_PRODUCTION_BRANCH_ID}:synthetic@${PLANETSCALE_PRODUCTION_HOST}/postgres?sslmode=verify-full`;
 const identity = (role) => hash(`postgres\0${role}`);
 const runAuthority = (connect, operation) => {
@@ -655,8 +653,6 @@ async function rehearseRepairedServing(restore, fresh, directory, t) {
       {
         name: "historical-web-journal",
         setup(bundle) {
-          // Use the same canonical prefix for the historical readiness build
-          // and the expansion. Later required migrations belong to newer builds.
           bundle.onResolve({ filter: /^\.\.\/drizzle\/meta\/_journal\.json$/ }, () => ({
             path: join(migrationsFolder, "meta/_journal.json"),
           }));

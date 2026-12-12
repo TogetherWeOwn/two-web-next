@@ -1,14 +1,7 @@
-// Shared Discord fixture for local test entrypoints (e2e/worker.ts and the
-// route-parity harness in ci/parity/harness.ts). Answers only the fixed
-// Discord calls the OAuth and join journeys make; returns undefined for every
-// other request so each caller decides how to refuse it.
 export async function discordFixtureResponse(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   if (url.origin !== "https://discord.com") return undefined;
   if (request.method === "POST" && url.pathname === "/api/v10/oauth2/token") {
-    // Blocked-join arm for the offline recovery spec: one fixed,
-    // non-secret code mints a marker token. Every other code keeps the
-    // success token, so the existing journeys are unaffected.
     let code = "";
     try {
       code = new URLSearchParams(await request.clone().text()).get("code") ?? "";

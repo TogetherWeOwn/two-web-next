@@ -12,10 +12,6 @@ export function ulid(now = Date.now()): string {
 export const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-// Keep explicit keys safe for PostgreSQL text/varchar(26), including denied
-// audits and lock names. Never truncate or repair a key into another identity.
-// Every Unicode Cc control (C0 U+0000-U+001F, DEL and C1 U+007F-U+009F)
-// resolves to null so control-bearing keys take the existing null-key paths.
 export const storedEventKey = (key: unknown): string | null =>
   typeof key === "string" &&
   key !== "" &&
@@ -46,10 +42,6 @@ export const PAYLOAD_TOO_DEEP_MESSAGE = "The request body nests deeper than 100 
 export class PayloadTooDeepError extends Error {}
 
 function sortRecursive(v: unknown, depth = 0): unknown {
-  // Untrusted nesting is bounded: without this, an admitted deeply nested
-  // body recurses until the worker throws RangeError (answered 500). Past the
-  // bound the digest refuses with a typed error the caller answers 422.
-  // The internal message stays distinct from PAYLOAD_TOO_DEEP_MESSAGE.
   if (depth > MAX_DIGEST_DEPTH)
     throw new PayloadTooDeepError("payload digest exceeded maximum depth");
   if (Array.isArray(v)) return v.map((e) => sortRecursive(e, depth + 1));
@@ -62,8 +54,6 @@ function sortRecursive(v: unknown, depth = 0): unknown {
   return v;
 }
 
-// The identity of a request payload: recursive key-sorted JSON, hashed. Key order never
-// distinguishes two payloads.
 export const digest = (body: unknown): Promise<string> =>
   sha256Hex(JSON.stringify(sortRecursive(body)));
 

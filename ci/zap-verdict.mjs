@@ -1,4 +1,3 @@
-// Shared validated ZAP verdict contract. Report text is never policy or presentation.
 import { closeSync, openSync, readSync } from "node:fs";
 
 export function readJsonFile(path) {
@@ -228,8 +227,6 @@ export function validRetryVerdict(value, budget) {
       return false;
     }
   }
-  // Recompute under the committed budgets, not policy or retry claims supplied
-  // by the file. Names and Markdown never participate in this decision.
   const expected = createVerdict(value.alerts, [], budget);
   if (
     !expected.retryable ||

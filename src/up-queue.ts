@@ -8,19 +8,12 @@ export const READY_WAIT_CRITICAL_AFTER_SECONDS = 1800;
 
 export type ReadyWaitSeverity = "healthy" | "warning" | "critical" | "unknown";
 
-// Ledger eligibility only: not domain-claim eligibility or consumer progress.
-// Retained terminal failures and creation age do not participate in this signal.
 function readyWaitSeverity(age: number | null): ReadyWaitSeverity {
   if (age !== null && age > READY_WAIT_CRITICAL_AFTER_SECONDS) return "critical";
   if (age !== null && age > READY_WAIT_WARN_AFTER_SECONDS) return "warning";
   return "healthy";
 }
 
-// `failed` is the backlog-independent dead-letter count the redrive runbook
-// inspects newest-first (`docs/queue-redrive-runbook.md`): the same rows
-// `listFailedJobs` returns, so one confirmed `discardFailedJob` drops it by
-// exactly one. Pinned against real SQL in test/up.test.ts; an unreadable
-// ledger reports `unknown`/`null` here, never a 500 (queue-only stays 200).
 export type QueuePayload = {
   status: "healthy" | "degraded" | "unknown";
   pending: number | null;
@@ -70,7 +63,6 @@ function unknownQueue(detail: string | null): QueuePayload {
  * class-only warn shape stay exactly as before.
  */
 export async function queueBody(measure: (() => Promise<QueueDepth>) | null): Promise<QueueHealth> {
-  // Legacy: `queue driver 'x' has no countable depth.` — here: no ledger to read.
   if (!measure)
     return { status: "degraded", queue: unknownQueue("queue ledger is not configured.") };
 
@@ -78,9 +70,6 @@ export async function queueBody(measure: (() => Promise<QueueDepth>) | null): Pr
   try {
     depth = await withTimeout(measure(), QUEUE_READ_TIMEOUT_MS);
   } catch (err) {
-    // Name only, never the message: the queue tables carry job payloads and
-    // the endpoint must not leak one into a log (ports Log::warning's
-    // exception-class-only clause).
     console.warn("Health check could not read the queue depth; reporting unknown.", {
       exception: err instanceof Error ? err.name : typeof err,
     });

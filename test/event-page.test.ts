@@ -18,7 +18,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// Real Drizzle queries and Hono/session rendering; all data is local, no DB connection.
 type AccessibilityNotesFixture = { accessibilityNotes?: string | null };
 
 function fixture(

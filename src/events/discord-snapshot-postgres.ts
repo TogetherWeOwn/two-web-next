@@ -113,25 +113,19 @@ export function pgDiscordSnapshotStore(connect: () => Sql): DiscordSnapshotStore
         let initial = await read(tx, key);
         check();
         if (refreshHeld(initial)) return { ...initial, token: null };
-        // Reserve write admission before any cleanup or lease mutation. Plain
-        // reads and the last usable snapshot remain available during the drain.
         contentionFallback = initial;
         await tx`lock table discord_event_snapshots in row exclusive mode nowait`;
         contentionFallback = null;
         check();
         if (!initial.exists) {
-          // Serialize only new-key capacity admission, without waiting on another request.
-          // Existing refreshes do not contend on this global lock.
           const [lock] =
             await tx`select pg_try_advisory_xact_lock(hashtextextended('discord-snapshot-capacity-v1', 0)) as got`;
           check();
           if (!lock?.got) return { ...(await read(tx, key)), token: null };
-          // A concurrent request may have installed this key after our first SELECT.
           initial = await read(tx, key);
           check();
           if (refreshHeld(initial)) return { ...initial, token: null };
           if (!initial.exists) {
-            // Expiring cache bytes only: never events/audit/history. At most 16 per claim.
             await tx`delete from discord_event_snapshots where key in (
           select key from discord_event_snapshots
           where coalesce(succeeded_at, '-infinity'::timestamptz) <= clock_timestamp() - make_interval(secs => ${DISCORD_CACHE_STALE_MS / 1000})
@@ -180,8 +174,6 @@ export function pgDiscordSnapshotStore(connect: () => Sql): DiscordSnapshotStore
       }).catch((err: unknown) => {
         const fallback = contentionFallback;
         contentionFallback = null;
-        // Contended admission only: without an armed fallback this is a lock
-        // wait elsewhere (initial read, capacity) and must keep throwing.
         if (fallback && (err as { code?: string }).code === "55P03")
           return { ...fallback, token: null };
         throw err;
@@ -215,7 +207,6 @@ export function pgDiscordSnapshotStore(connect: () => Sql): DiscordSnapshotStore
   };
 }
 
-/** Existing connection selection only. No schema bootstrap, grants, or credential fallback. */
 export function postgresDiscordSnapshotStore(env: Env): DiscordSnapshotStore {
   return pgDiscordSnapshotStore(() => {
     const url = databaseUrl(env);

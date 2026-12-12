@@ -1,21 +1,3 @@
-// Security-pin contracts gate: Host admission ignores forwarding headers, and
-// no Hono route outside the five inline-critical paths emits an inline
-// <style> block with its hash lifecycle intact. Executable contracts only:
-// this gate changes no admission, header or CSP behavior.
-//
-// Static half (offline, read-only, no dependencies): pins the source facts
-// the Worker suites assume — admission reads only the Host header, the
-// recorded leaf hash matches the regenerated bundle bytes, the allowlist is
-// exactly the five documented paths, and the threat-model rows point here.
-// Dynamic half: runs the two contract suites and maps each result onto its
-// stable check ID. Stdout is pure JSON (pipe it to jq); the human one-liner
-// goes to stderr. Exit 0 only when everything passes.
-//
-// The threat-model gaps rows stay the single source of truth; the IDs, codes
-// and next_action strings below are documented in
-// docs/security-pin-contracts.md.
-//
-// Usage: node ci/check-security-pins.mjs [--selftest] [--static-only]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -90,10 +72,6 @@ export function checkHostSourcePin(source = file(TRUST_HOSTS_PATH)) {
       detail: "admission uses non-literal .header() argument (pin is blind)",
     };
   }
-  // Residual backstop: after removing every canonical .header("host") call,
-  // no header-access token may remain. Shape enumeration cannot list every
-  // spelling (bracket reads, bind aliases, destructuring), so anything left
-  // fails. The file is tiny and contains no other header token today.
   const withoutAllowedReads = code.replace(/\.header\s*\(\s*["'`]host["'`]\s*\)/gi, " ");
   if (/headers?\b/i.test(withoutAllowedReads) || /\.raw\b/i.test(withoutAllowedReads)) {
     return {
@@ -159,14 +137,8 @@ export function checkLeafLifecycleStatic(
 export function parseAllowlist(source) {
   const block = /INLINE_CRITICAL_CSS_PATHS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(source);
   if (!block) return null;
-  // Literals and residual derive from ONE comment-stripped text: a
-  // commented-out path must not satisfy the runtime allowlist.
   const entries = stripComments(block[1]);
   const literals = [...entries.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
-  // Fail closed on non-literal Set entries: a spread, identifier,
-  // single-quoted or template-literal path would otherwise be invisible to
-  // the literal extractor while widening the runtime allowlist. Anything
-  // besides double-quoted literals, commas and whitespace rejects the pin.
   const rest = entries.replace(/"[^"]*"/g, "").replace(/[\s,]/g, "");
   if (rest.length > 0 || literals.length === 0) return null;
   return literals;
@@ -185,9 +157,6 @@ export function checkInlineAllowlist(source = file(HEADERS_PATH)) {
       detail: `allowlist is [${parsed.join(", ")}], expected [${expected.join(", ")}]`,
     };
   }
-  // Fail closed on post-definition widening: the identifier may only appear
-  // in its definition and direct .has() call sites. A cast .add(), aliasing
-  // or reassignment widens the runtime set while the literal stays exact.
   const withoutDefinition = stripComments(source)
     .replace(/INLINE_CRITICAL_CSS_PATHS[^=]*=\s*new Set\(\[[\s\S]*?\]\)/, " ")
     .replace(/INLINE_CRITICAL_CSS_PATHS\s*\.\s*has\s*\(/g, " ");
@@ -436,8 +405,6 @@ function selftest() {
     ).status === "fail",
     "bind-aliased header read fails",
   );
-  // Lifecycle: matching bytes pass; drifted bytes or hash fail; the input
-  // list must match the generated marker or the gate is checking the wrong files.
   assert(
     verifyBundleBytes(
       ["a", "b"],

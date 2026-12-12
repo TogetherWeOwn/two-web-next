@@ -7,18 +7,6 @@ import type { Env } from "../src/env";
 import type { JoinRouteDeps } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance oracle: a fresh /join/discord journey must isolate its optional
-// intent cookies. After a new journey is successfully admitted, its
-// next/source cookies reflect only that request's sanitized intent: absent or
-// rejected values expire stale cookies left by an abandoned earlier start,
-// and valid replacements are preserved. A browser-like jar that merges two
-// starts and completes the second flow must use the second request's return
-// target/default and source attribution, never the abandoned first journey's.
-//
-// Pre-fix failure mode: the start route sets the optional cookies only when
-// the new sanitized values are truthy, so a plain second start inherits the
-// first journey's cookies for the rest of their TTL.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -36,7 +24,6 @@ const STATE = "__Host-two_join_state";
 const SOURCE = "__Host-two_join_source";
 const NEXT = "__Host-two_join_next";
 
-/** Browser-like cookie jar: merges Set-Cookie headers across responses. */
 class Jar {
   private cookies = new Map<string, string>();
 
@@ -71,7 +58,6 @@ function setCookieFor(res: Response, name: string): string | undefined {
   return res.headers.getSetCookie().find((h) => h.startsWith(`${name}=`));
 }
 
-/** A deletion Set-Cookie mirrors the callback's clearing attributes. */
 function expectDeletion(res: Response, name: string) {
   const header = setCookieFor(res, name);
   expect(header, `${name} deletion header`).toBeDefined();
@@ -200,7 +186,6 @@ describe("fresh-journey intent-cookie isolation (acceptance)", () => {
     expect(jar.has(SOURCE)).toBe(true);
     expect(jar.has(NEXT)).toBe(true);
 
-    // Abandon OAuth, then start plainly within the cookie TTL.
     const second = await startWithJar(e, jar);
     expect(second.res.status).toBe(302);
     expect(second.state).not.toBe(first.state);

@@ -1,9 +1,4 @@
 // route-inventory: GET /faq
-// Kit parity slice.
-// The Kit FAQ page (web/src/routes/faq/) renders the same content contract
-// as the Hono leaf (src/screens/faq.tsx): every question group from the
-// shared source (src/faq-content.ts), the strap and lead, and the exact
-// public URL/canonical/cache contract with no session or database behavior.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -11,7 +6,6 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { mdFaq } from "../src/ai-friendly/md";
@@ -40,8 +34,6 @@ const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => questi
 const QUESTION_COUNT = QUESTIONS.length;
 const TOOL_HREFS = ["/tools/crossplay-checker", "/tools/timezone-planner"];
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -50,9 +42,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit page, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as ci/kit-preview-e2e.mjs:
-// #lib/* resolves through the web alias, relative src/* through the worktree).
 async function buildKitFaqBundle(): Promise<{
   renderPage: (data: ReturnType<typeof faqPageData>) => string;
   applicationModules: string[];
@@ -115,9 +104,6 @@ export function renderPage(data) {
   }
 }
 
-// The question list both renderers must agree on. The list is a div (not a
-// section), so the shared sectionOf helper cannot anchor it: extract by tag
-// depth instead, then apply the shared framework-tolerant treatment.
 // Svelte's empty `<!---->` snippet anchors have no Hono counterpart, so they
 // are excised first: zero-width hydration markers, serializer-owned like the
 // markers the shared treatment already strips — never content. Quote
@@ -193,9 +179,6 @@ describe("faq shared content source", () => {
   });
 
   it("links the two public tools from one crawlable FAQ item each", () => {
-    // One shared source feeds every renderer; the tools carry Discord-join
-    // sources, so they must be discoverable from /faq. Only the always-on
-    // public tool routes are linked, never a flag-gated one (/games, /deals).
     const linked = FAQS.flatMap((group) => group.items).filter(([, , link]) =>
       TOOL_HREFS.includes(link?.href ?? ""),
     );
@@ -293,8 +276,6 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    // Header join action matches the Hono leaf's joinAction chrome byte for
-    // byte for every visitor, without a session read.
     expect(html).toContain(
       '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
     );
@@ -302,9 +283,6 @@ describe("Kit /faq parity with Hono", () => {
   });
 
   it("keeps the markdown-alternate discovery both renderers share", async () => {
-    // The Hono leaf always emits /faq.md via the Leaf chrome (page-shell);
-    // the Kit page must too, or enabling it regresses machine discovery.
-    // Attribute-wise: Svelte SSR owns void-element serialization, not us.
     const kit = renderPage(faqPageData(APP_URL));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/faq.md"']) {
       expect(kit).toContain(token);
@@ -323,14 +301,6 @@ describe("Kit /faq parity with Hono", () => {
   });
 
   it("serves the leaf CSS with zero render-blocking stylesheet links", () => {
-    // Same served contract as the Hono leaf (test/leaf-css-drift.test.ts):
-    // the exact hash-allowlisted block, no stylesheet link, and the Hono
-    // body class so the leaf block owns the canvas. This harness renders the
-    // page without +layout.svelte, so the layout asset SvelteKit adds on the
-    // built worker is folded in through the production hook transform
-    // (transformContentLeafChunk, via dispatchHookRequest): the assertion
-    // runs on the transformed document, and ci/kit-worker-e2e.mjs pins the
-    // same contract against the real built worker.
     const html = transformContentLeafChunk(renderPage(faqPageData(APP_URL)));
     expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
     expect(html).not.toContain('rel="stylesheet"');

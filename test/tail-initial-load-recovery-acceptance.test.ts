@@ -1,20 +1,3 @@
-// Acceptance contract: a rejected initial storage load must not wedge the
-// AlertAggregator Durable Object for the life of the instance.
-//
-// The aggregator restores its script counts and health window from storage
-// on first use. If either read rejects (a transient storage fault), that
-// request fails and the caller keeps its per-isolate fallback — but a later
-// request on the SAME instance must retry the load once storage is healthy
-// again, restoring the persisted counts/cooldowns/health state coherently.
-// A successful load stays single-flight: it happens exactly once no matter
-// how many requests follow, sequentially or concurrently. A failed load
-// must never serve half-restored state or overwrite stored state with
-// defaults: when only the second read fails, the already-read half may not
-// be applied twice or leak into a snapshot write.
-//
-// These tests drive the real AlertAggregator (and, for the fallback pin,
-// the real createTailWorker path) over scriptable fake storage that stays
-// broken until the test heals it. No live webhook, Worker, or network.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -60,9 +43,6 @@ function deferred(): Deferred {
   return { promise, resolve };
 }
 
-// Fake Durable Object storage. Keys in `broken` reject on read until the
-// test heals them; `gate`, when armed, holds every read in flight until
-// released, so concurrent requests provably overlap one load attempt.
 function fakeStorage() {
   const store = new Map<string, unknown>([
     ["scripts", structuredClone(seedScripts())],

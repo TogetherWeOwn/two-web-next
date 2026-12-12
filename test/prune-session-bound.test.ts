@@ -1,14 +1,3 @@
-// Acceptance oracle: the scheduled web_sessions expiry sweep is bounded like
-// every other model:prune adapter. Each statement deletes at most
-// PRUNE_DELETE_BATCH_SIZE rows, one scheduled pass drains at most
-// PRUNE_DELETE_MAX_BATCHES batches and pages once via
-// scheduled.failing@model:prune when the ceiling stops it, and the next
-// pass drains the remainder. Removing the SQL bound (one statement deletes
-// the whole backlog) or restoring the unbounded single-call sweep in the
-// scheduled pass (no drain loop, no session cap page) must fail this file.
-//
-// Memory fakes always run; live round-trips use a guarded disposable schema
-// on agent-testdb or the explicitly allowed GitHub CI Postgres service.
 import { describe, expect, it, vi } from "vitest";
 import { PRUNE_DELETE_BATCH_SIZE, PRUNE_DELETE_MAX_BATCHES } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";

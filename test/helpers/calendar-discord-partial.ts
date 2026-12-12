@@ -2,8 +2,6 @@ import type { CalendarPageModel } from "../../src/events/page-models.server";
 import type { PublicEvent } from "../../src/events/reads";
 import { renderEventsHtml } from "../../src/kit-events-html";
 
-// Synthetic public data only. Both renderers and the shipped browser binder
-// consume these fixtures; no fixture needs a database or Discord request.
 export const PARTIAL_ORIGIN = "https://localhost:8787";
 export const PARTIAL_INVITE = "https://discord.gg/example";
 export const MISSING_DISCORD =

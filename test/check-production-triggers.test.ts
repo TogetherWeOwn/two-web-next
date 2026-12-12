@@ -1,16 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import * as triggersProbe from "../ci/check-production-triggers.mjs";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
-
-// Partial-success fixtures for the production trigger drift probe: a green
-// version promotion can still leave production partially deployed, because
-// versions upload/deploy never apply schedules or consumers. Every fixture
-// below is one such partial state, plus the clean state and the pre-transfer
-// transitional state. No live Cloudflare call: fetch is stubbed.
 
 const SYNC = "two-web-next-production-sync-event";
 const INTERNAL = "two-web-next-production-internal-action";

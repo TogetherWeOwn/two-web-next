@@ -1,9 +1,4 @@
 // route-inventory: GET /events/past
-// Acceptance-author owned. Builder: consume unchanged; return corrections to the author.
-// Breaks caught: missing/leading-only excerpts, wrong folded offsets, HTML/regex
-// interpretation, JS post-filtering SQL rows, and excerpt loss during fragment turns.
-// All requests are local fixtures. These are functional DOM proofs, not screenshots
-// or PostgreSQL-collation evidence. Registered in the existing Chromium CI gate.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,7 +63,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       return page.locator('[data-testid="event-card"]').evaluateAll((nodes) =>
         nodes.map((node) => {
           const card = node as unknown as ReadNode;
-          // Only the fixed past glyph in its chrome slot is trusted, not its subtree.
           const glyphs = Array.from(
             card.querySelectorAll(":scope > .schedule-info > .event-title > svg.state-glyph"),
           );

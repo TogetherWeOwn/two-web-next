@@ -4,11 +4,6 @@ import { consume } from "../src/jobs/consumer";
 import { pgQueueDepth, pgQueueLedger } from "../src/jobs/postgres";
 import type { BotClient, EventStore, QueueLedger, UniqueLock } from "../src/jobs/types";
 
-// Mirrors of the 3rd review's P1 proofs, against the fixed code. Live-DB parts
-// run on DATABASE_URL (CI's postgres:17 service, agent-testdb locally) and skip
-// when it is unset, so `npm run check:offline` covers this file without opening
-// SQL. The P1-3 refusal paths below are pure in-memory and always run offline.
-
 const leaseToken = "11111111-1111-4111-8111-111111111111";
 
 function memLock(held = new Set<string>()): UniqueLock & { held: Set<string> } {
@@ -62,11 +57,6 @@ function msg(body: unknown, attempts = 1) {
     },
   });
 }
-// CI sets DATABASE_URL to its postgres:17 service (localhost); local runs use
-// the shared agent-testdb host. Never hardcode the host: CI has no
-// `agent-testdb` DNS and fails with EAI_AGAIN (PR #30 `check` on d276d0b).
-// No fallback: an unset DATABASE_URL means the live-DB proofs below skip via
-// `skipIf`, so offline runs never open SQL.
 const URL = process.env.DATABASE_URL!;
 const hasDb = Boolean(process.env.DATABASE_URL);
 

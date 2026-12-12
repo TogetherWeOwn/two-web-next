@@ -1,6 +1,4 @@
 /// <reference types="vite/client" />
-// Actual SQL, disposable schema, real session/cookie/journey machinery; only
-// Discord transport is replaced. No production/staging access or role changes.
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import postgres from "postgres";
@@ -285,8 +283,6 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
         lease.release();
         await pending;
       }
-      // Drain work queued on this single connection. The expired operation must
-      // be inert even if reserve()/begin() succeeds only after its caller left.
       expect(await settings()).toEqual(before);
       expect(await row(expected.userId)).toMatchObject({ username: "Old name", member: false });
       const retry = await prepareSignin(

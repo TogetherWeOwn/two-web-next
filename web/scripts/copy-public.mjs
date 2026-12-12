@@ -1,9 +1,3 @@
-// Copies the repo's public/ into the Kit Worker's asset directory after
-// `vite build`. The files stay outside Kit's manifest on purpose. Deployed
-// staging and production configs set run_worker_first: false
-// (ci/kit-asset-routing.mjs), so the edge serves them with web/_headers. The
-// preview config (web/wrangler.jsonc) stays Worker-first: there each static
-// path falls through Kit's catch-all to Hono, which serves it from ASSETS.
 import assert from "node:assert/strict";
 import {
   cpSync,
@@ -48,8 +42,6 @@ const clashes = files.filter((name) => name === "_worker.js" || existsSync(join(
 if (clashes.length > 0)
   throw new Error(`public/ entries clash with Kit output: ${clashes.join(", ")}`);
 
-// Preserve the staging entry, budget inputs and cutover packet layout. Keep
-// Wrangler's generated preview entry and module graph outside assets.
 const runtime = join(build, "cloudflare-tmp");
 const scratch = mkdtempSync(join(build, "cloudflare-layout-"));
 try {
@@ -65,9 +57,6 @@ try {
       errorOnExist: true,
     });
   }
-  // Deployed configs serve every file here from the edge without the Worker.
-  // Only Kit's /_app output, public/ copies and control files may land here;
-  // anything else (static dir, prerendered HTML, _redirects) fails the build.
   const control = new Set(["_worker.js", "_headers", ".assetsignore"]);
   for (const entry of readdirSync(client, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;

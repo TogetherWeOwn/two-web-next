@@ -1,8 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance corrections: execute the real SELECT on disposable PostgreSQL.
-// No fake prefilters statuses/roots, clips rows, or truncates projected text.
-// The pg-proxy bridge preserves raw timestamp strings for Drizzle to decode,
-// and records PostgreSQL's actual projected rows/bytes before application code.
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
@@ -312,7 +308,7 @@ describe("bounded series projection from actual SQL results", () => {
     "SQL nulls over-budget %s text before transport and suppresses context",
     async (field) => {
       await smallRun();
-      const huge = "🦊".repeat(1100); // 4400 UTF-8 bytes, only 2200 JS code units.
+      const huge = "🦊".repeat(1100);
       expect(Buffer.byteLength(huge, "utf8")).toBe(4400);
       await fixture.client.unsafe(`update events set "${field}" = $1 where id = 13`, [huge]);
       const context = await getEventSeriesContext(db, CURRENT);

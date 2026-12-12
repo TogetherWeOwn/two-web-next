@@ -1,5 +1,3 @@
-// Generate exact RFC 5892 joining contexts from the pinned Unicode UCD.
-// Run: node ci/generate-joining-types.mjs [--check]
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 

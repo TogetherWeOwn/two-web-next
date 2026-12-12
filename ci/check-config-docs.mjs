@@ -387,9 +387,6 @@ export function checkConfigDocs() {
   const tailWorkerNames = readTailWorkerNames(
     readFileSync(resolve(root, "tail/wrangler.jsonc"), "utf8"),
   );
-  // Staging runs the Kit web front and jobs consumer; the root config retains
-  // the production environment and legacy Hono bindings. Include all three
-  // declarations so the Tail contract covers staging and production scripts.
   const appConfigs = ["wrangler.jsonc", "web/wrangler.staging.jsonc", "wrangler.jobs.jsonc"].map(
     (file) => readFileSync(resolve(root, file), "utf8"),
   );

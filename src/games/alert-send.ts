@@ -15,7 +15,6 @@ import { type GdaClient, gdaClient } from "./gda";
 
 export const ALERT_GAMES_PER_RUN = 40;
 export const ALERT_MEMBERS_PER_RUN = 50;
-/** Measured from the scheduled handler's start, after the Steam sync, inside the 15-minute cron limit. */
 export const ALERT_RUN_BUDGET_MS = 10 * 60_000;
 const DISCORD_API = "https://discord.com/api/v10";
 const snowflake = /^[0-9]{1,20}$/;
@@ -186,7 +185,7 @@ export async function deliverPriceAlerts(deps: Deps) {
         outcome = await send(
           async () => (message = alertMessage(await current(), stop))?.content ?? null,
         );
-        tally[outcome]++; // counted now, so a failed commit still shows what Discord did
+        tally[outcome]++;
         return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
       });
       if (!outcome) continue;

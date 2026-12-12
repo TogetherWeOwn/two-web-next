@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Derives release names from git tags, so no pull request or manifest holds "the next version".
-//   resolve-release.cjs version  --channel nightly|preview --date YYYYMMDD --run-number N --sha SHA
-//   resolve-release.cjs stable   --version X [--from-tag]
-//   resolve-release.cjs previous --channel stable|nightly|preview --current-tag TAG
-// Add --github-output to append the values to $GITHUB_OUTPUT instead of printing them.
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 

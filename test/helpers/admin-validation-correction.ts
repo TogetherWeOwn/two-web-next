@@ -1,5 +1,3 @@
-// Independent acceptance fixtures. Only current GET presentations are compiled;
-// every native rejected POST belongs to Hono, including posts from Kit forms.
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -284,8 +282,6 @@ export async function formFixtures(
       errors: fErrors,
       targets: featuredTargets,
     });
-    // Featured Kit pages accept no rejection map. A native POST goes to the
-    // Hono renderer; do not fabricate a Kit action or Kit-only error renderer.
     if (!rejected) {
       const featured = await resolveKitFeaturedEdit("7", {
         db: {} as never,

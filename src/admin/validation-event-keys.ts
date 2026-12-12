@@ -1,9 +1,3 @@
-// Event-key minting (W11). Pure move out of `./validation`: the route key is
-// minted server-side at create and immutable once written — parseEventForm
-// refuses forged event_key/eventKey input (legacy EventKeyTest).
-// `./validation` re-exports every name below, so all existing importers keep
-// working untouched.
-
 const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 function ulidRandom(): string {

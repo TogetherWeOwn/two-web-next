@@ -49,8 +49,6 @@ describe("Kit privacy port: single policy source", () => {
     const manifest = read(manifestPath);
     expect(manifest).toMatch(/path:\s*"\/privacy"/);
     expect(manifest).toMatch(/\/privacy"[^}]*reads:\s*"public"/);
-    // Stays on Hono until the enablement review: flipping enabled flips
-    // ownership, and the parity ledger fails any enabled route with no run.
     expect(manifest).toMatch(/\/privacy"[^}]*enabled:\s*false/);
   });
 });
@@ -72,8 +70,6 @@ describe("Kit privacy port: safe rendering and chrome", () => {
     expect(page).toContain('theme="content"');
     expect(page).toContain("<h1");
     expect(page).toContain("{@html");
-    // Header keeps the Hono Leaf joinAction chrome: guest caption plus the
-    // Join button, so the standard guest-chrome gate holds at enablement.
     expect(page).toContain("Welcome, guest");
     expect(page).toContain('class="account-caption"');
   });
@@ -87,8 +83,6 @@ describe("Kit privacy port: safe rendering and chrome", () => {
 
   it("ships no JavaScript on the page", () => {
     const page = read(pagePath);
-    // The Svelte component <script lang> block is server-only (csr=false
-    // below); the rendered HTML must carry no island or inline script.
     expect(page).not.toContain("<script src");
     expect(page).not.toContain("unsafe-inline");
     expect(page).not.toContain('src="/islands/');

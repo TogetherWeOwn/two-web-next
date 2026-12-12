@@ -1,7 +1,3 @@
-// Legacy public-page thresholds and mid-range phone profile.
-// Threshold changes need a separate owner-approved PR, never a green-build fix. The mobile performance
-// category floor comes from ci/quality-budget.json (owner-approved web quality gate, 2026-10-10).
-// Owner decision (2026-11-14): advisory until the Ember + SvelteKit migration is done; restore "error" after it.
 const budget = require("./quality-budget.json");
 const paths = [
   "/",

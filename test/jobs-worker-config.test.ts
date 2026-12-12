@@ -1,18 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
 import { STAGING_APP_URL, qaEnabled } from "../src/qa";
-
-// The SvelteKit Worker shares src/db and the domain modules with Hono. A queue
-// has exactly one consumer and a cron exactly one owner, so staging consumes in
-// two-web-jobs (wrangler.jobs.jsonc top level) and production consumes in
-// two-web-jobs-production (wrangler.jobs.jsonc env.production); the Hono
-// rollback config, the deployed Kit config and the web production env only
-// produce. Preview Workers stay off staging queues, routes and secrets. An
-// accidental deploy must not steal consumers, double-run crons, or page from
-// an alert probe.
 
 const PRODUCTION_APP_URL = "https://togetherweown.com";
 
@@ -65,8 +55,6 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
   });
 
   it("keeps staging placement, tail paging and consumer backstops on the jobs Worker", () => {
-    // Same region as the web Worker: staging database is PlanetScale us-east-1 and every
-    // statement is a round trip through Hyperdrive.
     expect(jobs.placement).toMatchObject({ region: "aws:us-east-1" });
     expect(jobs.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
     expect(jobs.queues?.consumers).toEqual([
@@ -164,9 +152,6 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
       expect(queueNames(jobs, "consumers")).not.toContain(queue);
       expect(queueNames(jobs.env?.preview ?? {}, "consumers")).not.toContain(queue);
     }
-    // The production database: the same production Hyperdrive the web
-    // production Worker reads, never the staging one. No BOT_DB: the jobs
-    // Worker never reads bot views.
     expect(production?.hyperdrive).toHaveLength(1);
     expect(hyperdriveId(production ?? {})).toBe(hyperdriveId(webProduction ?? {}));
     expect(hyperdriveId(production ?? {})).not.toBe(hyperdriveId(main));
@@ -193,10 +178,6 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
   });
 
   it("leaves every web-family config produce-only, including future Kit production", () => {
-    // The transfer moves ownership off the web Worker for good: any present
-    // or future web/wrangler.*.jsonc (a Kit production config lands with the
-    // Kit promotion) must produce without consuming or owning crons, or its
-    // first deploy steals production consumers.
     const files = readdirSync("web").filter((name) => /^wrangler.*\.jsonc$/.test(name));
     expect(files.length).toBeGreaterThan(0);
     for (const name of files) {
@@ -228,8 +209,6 @@ describe("Kit preview Worker config (web/wrangler.jsonc)", () => {
     expect(kit.tail_consumers).toBeUndefined();
     expect(queueNames(kit, "producers")).toEqual(queueNames(jobs.env?.preview ?? {}, "producers"));
     expect(bindings(kit)).toEqual(["SYNC_EVENT_QUEUE", "INTERNAL_ACTION_QUEUE"]);
-    // Every request reaches the Worker first, so public/ files pass the Hono
-    // host guard and headers; Kit's /_app/* output is still adapter-served.
     expect(kit.assets).toMatchObject({ binding: "ASSETS", run_worker_first: true });
   });
 

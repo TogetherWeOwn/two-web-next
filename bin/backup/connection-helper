@@ -34,7 +34,6 @@ def connection_env(url):
         ipaddress.IPv6Address(host)
     elif not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
         raise ValueError("host")
-    # An omitted port means 5432; an explicitly empty/zero/invalid port refuses.
     authority = parsed.netloc.rsplit("@", 1)[1]
     port_text = authority.partition("]")[2] if authority.startswith("[") else authority[len(host):]
     if port_text and not re.fullmatch(r":[0-9]+", port_text):

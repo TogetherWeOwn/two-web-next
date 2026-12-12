@@ -1,10 +1,3 @@
-// Hot-zone Hono routes.
-//
-// GET /hotzones (index, links all 3 signals) + GET /hotzones/:signal for
-// joins|voice|games exactly; unknown segments 404, never a grid. `?season=`
-// uses the shared pure date-window grammar; anything else answers 400 before
-// any aggregation (also on signal views). Same aggregate reads the Kit load
-// functions call, per web/src/routes/events/past/ precedent.
 import { dbFor } from "../admin/db";
 import { publicReadGuard, type App, type Ctx } from "../events/routes-shared";
 import { HotzoneSignalPage, HotzonesIndexPage } from "./pages";
@@ -26,7 +19,6 @@ async function renderIndex(c: Ctx) {
     const joins = await measure("joins_grid", () => loadJoinsGrid(db, window));
     const voice = priorGrid("voice");
     const games = priorGrid("games");
-    // Anonymous view log (fail-open, never blocks the board).
     if (db) {
       await measure("board_view", () =>
         recordBoardView(

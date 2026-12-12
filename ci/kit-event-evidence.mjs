@@ -63,8 +63,6 @@ export async function assertEventEvidence(page, state, viewport) {
   );
 }
 
-// Inject only data into the reviewed home fixture; use Date objects as the
-// actual Kit loader does rather than relying on JSON string coercion.
 export function eventEvidencePage(homePage, state) {
   if (!Object.hasOwn(cases, state)) throw new Error(`Unknown event evidence state: ${state}`);
   const event = state === "discord" ? cases[state] : { ...baseEvent, ...cases[state] };

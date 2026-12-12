@@ -1,12 +1,3 @@
-// Isolate-local response cache for the session-free public read API.
-//
-// Every representation here is published-only and identical for all viewers:
-// no session is ever read and no cookie ever enters the cache key, so a
-// cached anonymous entry is safe to serve to a moderator session and a
-// moderator-warmed entry is safe to serve anonymously. That is the cache
-// isolation: privileged state cannot enter the cache because it is never
-// read. Same shape as src/events/anon-cache.ts (entries retire on TTL;
-// callers reset the whole map on mutation in tests via the seam below).
 /** Public API entries retire after 60 s, the R12 anonymous-calendar bound. */
 export const API_PUBLIC_CACHE_TTL_MS = 60_000;
 
@@ -41,16 +32,6 @@ export function readApiPublicCache(key: string, now = Date.now()): ApiPublicCach
   return entry;
 }
 
-/**
- * Find a same-limit entry cached at its own `meta.last_page`, so past-the-end
- * aliases replay that final page without another count query. Entries can
- * disagree after a cross-isolate mutation within the TTL: never infer a
- * target from one page's metadata and replay another snapshot's non-final
- * page. Only the entry at the target itself can prove it is the last page.
- * Returns null when no unexpired final-page entry proves a clamp.
- * The optional `game` isolates filtered clamps: each game's past-the-end page
- * replays only its own last page, never another game's or the unfiltered one.
- */
 export function findCachedClampTarget(
   limit: number,
   rawPage: number,
@@ -85,12 +66,6 @@ export function writeApiPublicCache(
   now = Date.now(),
   expectedGeneration?: number,
 ): boolean {
-  // Generation fence: a read that captured the generation before a retire
-  // landed must not settle its pre-retire bytes afterwards. The compare runs
-  // synchronously inside the write, so it is atomic within the isolate.
-  // Callers without a read (community/join, probes) omit the fence. The
-  // return tells the route whether the entry settled, so an overtaken read
-  // can answer its own bytes without granting downstream reuse.
   if (expectedGeneration !== undefined && expectedGeneration !== generation) return false;
   if (!entries.has(key) && entries.size >= MAX_ENTRIES) {
     const oldest = entries.keys().next();

@@ -37,8 +37,6 @@ try {
         const token = parsed[SESSION_COOKIE];
         assert.equal(typeof token, "string");
         await verifyCaptureSession(fixture.client, token, persona, mintedAt);
-        // Exercise that same SQL query with a controlled one-minute clock skew.
-        // Only a private fixture row changes; restore it before leaving the proof.
         const tokenHash = await hashToken(token);
         await fixture.client.begin(async (sql) => {
           const [original] = await sql`select expires_at, now() as clock
