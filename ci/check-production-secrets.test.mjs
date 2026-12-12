@@ -1898,3 +1898,14 @@ test("fixture Env keeps optional secrets and public config out of the pin", () =
     assert.match(real, new RegExp(`${name}\\s*\\?:`), `${name} must stay optional in Env`);
   }
 });
+
+test("gate keeps the BOT_* same-change note", () => {
+  const gate = readFileSync(new URL("./check-production-secrets.mjs", import.meta.url), "utf8");
+  assert.ok(gate.includes("BOT_ENDPOINT_URL"), "gate must still name BOT_ENDPOINT_URL");
+  assert.ok(gate.includes("BOT_SHARED_SECRET"), "gate must still name BOT_SHARED_SECRET");
+  assert.ok(gate.includes("BOT_KEY_ID"), "gate must still name BOT_KEY_ID");
+  assert.ok(
+    gate.includes("If any of them is ever made required"),
+    "gate must keep the same-change note",
+  );
+});
