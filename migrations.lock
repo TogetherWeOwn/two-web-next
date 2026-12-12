@@ -232,6 +232,10 @@
     {
       "path": "drizzle/1057_game-steam-chart-state.sql",
       "sha256": "e302e9f1c6ccd494e21fd2e7eac1e87498dcc5be186a41e6a82a70b4c4664933"
+    },
+    {
+      "path": "drizzle/1058_game-sitemap-slug-index.sql",
+      "sha256": "d9be144c0fca7ebe41fb86af7672c8a661bb10832cd0982a7fda5222db4e0339"
     }
   ]
 }
