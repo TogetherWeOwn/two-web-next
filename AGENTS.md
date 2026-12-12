@@ -131,6 +131,7 @@ Prefer a check to a sentence. When an agent repeats a mistake, add the check her
 | Migrations are expand-only | `.github/scripts/check-migration-safety.cjs` (`Migration safety` job) |
 | Tests use the disposable test database | `test/global-test-db-guard.ts` |
 | Generated CSS is never committed | `.gitignore`, `test/leaf-css-drift.test.ts` |
+| Smoke tests, tier-0 tests and the end-to-end typecheck work without a prior build | `npm run generate:first-party` in each script, `test/first-party-preparation.test.ts` |
 | PR evidence is uploaded, not committed | `Lint` job rejects `.github/pr-assets` (that path only) |
 | Every tool path a script, Makefile or workflow runs exists | `ci/check-script-paths.mjs` (`make lint`), for paths under a root in its `ROOTS` pattern that end in an extension in its `EXT` pattern |
 | Config is documented in `docs/config.md` | `npm run config:check` (manual) |

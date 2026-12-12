@@ -4,7 +4,6 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -32,6 +31,7 @@ function withSourceTree(run: (dir: string) => void) {
       ".npmrc",
       "web/package.json",
       "web/.npmrc",
+      "src/css-dictionary.ts",
       "src/ember-fallback-style.ts",
     ]) {
       const target = join(dir, path);
@@ -46,6 +46,36 @@ function withSourceTree(run: (dir: string) => void) {
 }
 
 describe("first-party preparation in a fresh source tree", () => {
+  it.each(["test:smoke", "test:tier0", "e2e:typecheck"])(
+    "%s prepares critical CSS without a prior build",
+    (command) => {
+      withSourceTree((dir) => {
+        for (const folder of ["test", "tier0", "e2e"]) mkdirSync(join(dir, folder));
+        writeFileSync(
+          join(dir, "test/smoke.test.mjs"),
+          'import { accessSync } from "node:fs"; accessSync("src/leaf-critical-css.ts");',
+        );
+        writeFileSync(join(dir, "tier0/vitest.config.ts"), 'export default { root: "tier0" };');
+        writeFileSync(
+          join(dir, "tier0/css.test.ts"),
+          `import { it, expect } from "vitest";
+           import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
+           it("loads CSS", () => expect(LEAF_CRITICAL_CSS).toBeTruthy());`,
+        );
+        writeFileSync(
+          join(dir, "e2e/tsconfig.json"),
+          '{"files":["../src/leaf-critical-css.ts"],"compilerOptions":{"types":[]}}',
+        );
+        const result = spawnSync("npm", ["run", command], { cwd: dir, encoding: "utf8" });
+        expect(
+          existsSync(join(dir, "src/leaf-critical-css.ts")),
+          `Run npm run generate:first-party before ${command} in package.json`,
+        ).toBe(true);
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+      });
+    },
+  );
+
   for (const workspace of [".", "web"]) {
     it(`generates missing critical CSS from ${workspace} and refuses token drift`, () => {
       withSourceTree((dir) => {
