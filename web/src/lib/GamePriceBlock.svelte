@@ -115,6 +115,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     overflow-wrap: anywhere;
     margin-block-end: 1rem;
   }
+  #game-prices { scroll-margin-block-start: 2rem; }
   h2, p, dl, figure, table { margin: 0 0 0.75rem; }
   p:last-child, dl:last-child, figure:last-child { margin-block-end: 0; }
   .price-block table { width: 100%; min-width: 0; border-collapse: collapse; }

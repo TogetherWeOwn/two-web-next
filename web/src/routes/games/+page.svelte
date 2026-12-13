@@ -124,7 +124,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
               </p>
             {/if}
             {#if game.priceUsdCents !== null}
-              <p class="price"><a href={`/games/${game.slug}#game-deals`}>From {usd.format(game.priceUsdCents / 100)}<span class="sr-only"> · Compare store offers for {game.name}</span></a></p>
+              <p class="price"><a href={`/games/${game.slug}#game-prices`}>From {usd.format(game.priceUsdCents / 100)}<span class="sr-only"> · Compare store offers for {game.name}</span></a></p>
             {/if}
           </article>
         </li>
