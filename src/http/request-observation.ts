@@ -11,6 +11,11 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+const GAME_DETAIL_ROUTE = "/games/[slug]";
+const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
+const MAX_PHASE_MS = 60_000;
+type GameDetailPhase = (typeof GAME_DETAIL_PHASES)[number];
+
 export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
 
 export type IgdbImageObservation = {
@@ -40,6 +45,7 @@ type Observation = {
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  gameDetailPhases?: Partial<Record<GameDetailPhase, number>>;
   sponsoredDealOutcome?: SponsoredDealOutcome;
   igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
@@ -50,7 +56,6 @@ type Observation = {
 };
 
 export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
-const MAX_DEALS_PHASE_MS = 60_000;
 
 const observations = new AsyncLocalStorage<Observation>();
 const responseStatuses = new WeakMap<Response, number>();
@@ -148,6 +153,29 @@ export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
+export async function measureGameDetailPhase<T>(
+  request: Request,
+  phase: GameDetailPhase,
+  work: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (
+    active?.request !== request ||
+    active.route !== GAME_DETAIL_ROUTE ||
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    !GAME_DETAIL_PHASES.includes(phase)
+  )
+    return work();
+
+  const started = observationTime();
+  try {
+    return await work();
+  } finally {
+    const elapsed = boundedPhaseMs(started);
+    if (elapsed !== undefined) (active.gameDetailPhases ??= {})[phase] = elapsed;
+  }
+}
+
 function observationTime(): number | undefined {
   try {
     const now = performance.now();
@@ -157,13 +185,13 @@ function observationTime(): number | undefined {
   }
 }
 
-function dealsPhaseMs(started: number | undefined): number | undefined {
+function boundedPhaseMs(started: number | undefined): number | undefined {
   if (started === undefined) return undefined;
   const end = observationTime();
   if (end === undefined) return undefined;
   const elapsed = end - started;
   if (!Number.isFinite(elapsed) || elapsed < 0) return undefined;
-  return Math.round(Math.min(elapsed, MAX_DEALS_PHASE_MS) * 100) / 100;
+  return Math.round(Math.min(elapsed, MAX_PHASE_MS) * 100) / 100;
 }
 
 export async function observeDealsRead<T>(
@@ -176,7 +204,7 @@ export async function observeDealsRead<T>(
     active && active.request === request && active.route === "/deals" ? active : undefined;
   const localStart = dealsRequest && observationTime();
   const local = await readLocal();
-  const localMs = dealsPhaseMs(localStart);
+  const localMs = boundedPhaseMs(localStart);
   const upstreamStart = dealsRequest && observationTime();
   const upstream = readUpstream(local);
   const result = upstream && (await upstream);
@@ -188,7 +216,7 @@ export async function observeDealsRead<T>(
     dealsRequest.dealsRead = {
       outcome,
       local_ms: localMs,
-      upstream_ms: outcome === "local_only" ? undefined : dealsPhaseMs(upstreamStart),
+      upstream_ms: outcome === "local_only" ? undefined : boundedPhaseMs(upstreamStart),
     };
   }
   return result?.deals ?? local;
@@ -253,6 +281,9 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
+            ? { game_detail_phase_ms: active.gameDetailPhases }
+            : {}),
           ...(active.sponsoredDealOutcome
             ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
             : {}),
