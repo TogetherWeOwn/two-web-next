@@ -394,7 +394,9 @@ dispatch `operation=privacy-edge-detach` from protected `main`.
 Detach restores normal route ownership for all requests, including clean
 anonymous visits. Dispatch it before rolling the app back to a release that
 predates `PrivacyEdge`. Detach removes only the privacy edge Worker and
-confirms the published policy still renders on the apex.
+confirms the published policy still renders on the apex. If Cloudflare reports
+the Worker or route is already absent, detach logs that result and still runs
+the document check. Other deletion errors stop the step.
 
 ### Shared production window with TWO bot
 

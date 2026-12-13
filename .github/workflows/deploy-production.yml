@@ -119,6 +119,6 @@ jobs:
           ((failure() || cancelled()) && (steps.attach.outcome == 'failure' || steps.attach.outcome == 'cancelled'))
         run: |
           node ci/production-deploy-gate.mjs --credentials
-          npx --no-install wrangler delete two-web-privacy-edge-production --config edge/wrangler.privacy.jsonc
+          node ci/privacy-edge-detach.mjs
           node ci/privacy-edge-smoke.mjs detached
         env: *privacy_credentials
