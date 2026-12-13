@@ -47,6 +47,10 @@ PRs, logs or command arguments.
   ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520))
   also enforced `PRODUCTION_DEPLOY_ENABLED`, a staging soak, `PRODUCTION_HOLD_UNTIL`
   and forward-ancestry admission; the deploy no longer runs any of those checks.
+  The optional [privacy attach operation](runbook.md#privacy-document-edge-route)
+  reads `PRODUCTION_DEPLOY_ENABLED`, `PRODUCTION_HOLD_UNTIL` and
+  `PRODUCTION_AUTO_APPROVE` only for its own admission checks. Detach remains
+  available during a hold. Neither operation changes these variables.
   Production DNS and database/queue provisioning stay separately gated. There is no
   `env.staging` block. Do not infer isolation from a var's name or these labels.
 

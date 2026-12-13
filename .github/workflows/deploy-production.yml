@@ -7,6 +7,12 @@ on:
   # Redeploys main, for example after a Cloudflare secret or variable change, or
   # to put a fixed commit live after a failed run.
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy main or manage only the anonymous privacy document route
+        type: choice
+        default: deploy
+        options: [deploy, privacy-edge-attach, privacy-edge-detach]
 
 permissions:
   contents: read
@@ -20,12 +26,16 @@ jobs:
   deploy_production:
     name: Deploy production
     # A manual run from another branch would deploy that branch to production.
-    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main'
+    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || inputs.operation == 'deploy' ||
+       (github.event_name == 'workflow_dispatch' && github.ref_protected &&
+        (inputs.operation == 'privacy-edge-attach' || inputs.operation == 'privacy-edge-detach')))
     runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
       statuses: write
+      actions: read
     environment:
       name: production
     steps:
@@ -44,6 +54,7 @@ jobs:
         run: make deps
 
       - name: Deploy production
+        if: github.event_name == 'push' || inputs.operation == 'deploy'
         run: ./scripts/deploy.sh "$GITHUB_SHA"
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
@@ -52,10 +63,11 @@ jobs:
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
 
       - name: Smoke test production
+        if: github.event_name == 'push' || inputs.operation == 'deploy'
         run: curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://togetherweown.com/up"
 
       - name: Publish production deploy commit status
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && (github.event_name == 'push' || inputs.operation == 'deploy') }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
@@ -71,3 +83,42 @@ jobs:
             });
         env:
           JOB_STATUS: ${{ job.status }}
+
+      - name: Check privacy activation safeguards
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'privacy-edge-attach'
+        run: node ci/privacy-edge-smoke.mjs activation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
+          PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
+
+      - name: Verify the serving Kit release before attaching
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'privacy-edge-attach'
+        run: |
+          set -euo pipefail
+          node ci/production-deploy-gate.mjs --credentials
+          npx --no-install wrangler deployments list --env production --name two-web-next-production --json |
+            node ci/privacy-edge-smoke.mjs serving-sha
+        env: &privacy_credentials
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+
+      - name: Attach and verify the privacy route
+        id: attach
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'privacy-edge-attach'
+        timeout-minutes: 4
+        run: |
+          npx --no-install wrangler deploy --config edge/wrangler.privacy.jsonc
+          node ci/privacy-edge-smoke.mjs attached
+        env: *privacy_credentials
+
+      - name: Detach the privacy route for rollback
+        if: >-
+          (success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'privacy-edge-detach') ||
+          ((failure() || cancelled()) && (steps.attach.outcome == 'failure' || steps.attach.outcome == 'cancelled'))
+        run: |
+          node ci/production-deploy-gate.mjs --credentials
+          npx --no-install wrangler delete two-web-privacy-edge-production --config edge/wrangler.privacy.jsonc
+          node ci/privacy-edge-smoke.mjs detached
+        env: *privacy_credentials

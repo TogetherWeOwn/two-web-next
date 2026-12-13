@@ -362,6 +362,40 @@ older version keeps working against the newer schema.
 Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
 Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
 
+### Privacy document edge route
+
+The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
+the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
+the Kit document while the route is attached, even while the route manifest
+assigns ordinary privacy requests to Hono. Both render the same published
+policy source. The entrypoint caches anonymous HTML by active Worker version
+for five minutes and returns
+`x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
+Cookie, authorization, GPC, query and Markdown requests keep normal apex
+route ownership.
+
+Pushes to `main` and the default manual `deploy` operation leave the route alone.
+After the reviewed release reaches 100%, dispatch `deploy-production.yml` on
+protected `main` with `operation=privacy-edge-attach`. This shares the production
+lock and environment, skips migrations and app deployment, and publishes no
+app deploy status. Attach requires `PRODUCTION_DEPLOY_ENABLED=true`, no active
+or malformed hold, and a passing `Check` on the exact main push. It verifies
+the production environment's branch policy when `PRODUCTION_AUTO_APPROVE`
+is true and requires independent reviewers otherwise. Missing evidence stops
+attachment. Leave the existing settings in place.
+The latest deployment must have one version at 100%.
+Its ID and the dispatch commit must match the apex `/up` revision.
+
+The smoke compares the release policy version with Markdown, a warm Kit hit
+and the bypass documents. It also checks the canonical and security headers.
+A failed or cancelled attach triggers detach. If cleanup is interrupted,
+dispatch `operation=privacy-edge-detach` from protected `main`.
+
+Detach restores normal route ownership for all requests, including clean
+anonymous visits. Dispatch it before rolling the app back to a release that
+predates `PrivacyEdge`. Detach removes only the privacy edge Worker and
+confirms the published policy still renders on the apex.
+
 ### Shared production window with TWO bot
 
 TWO web and TWO bot share the `two-production` database, but not their

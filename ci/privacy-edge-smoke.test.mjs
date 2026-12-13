@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { parse } from "yaml";
+import { POLICY_VERSION } from "../src/privacy.ts";
+import { verifyActivation, verifyPrivacy, verifyServing } from "./privacy-edge-smoke.mjs";
+
+test("attach requires the sole serving version and the dispatched main commit", async () => {
+  const commit = "a".repeat(40);
+  const version_id = "12345678-1234-1234-1234-123456789abc";
+  const deployment = [{ versions: [{ version_id, percentage: 100 }] }];
+  const up = async () => Response.json({ revision: { commit, version_id } });
+  await verifyServing(deployment, commit, up);
+  await assert.rejects(verifyServing(deployment, "b".repeat(40), up));
+  await assert.rejects(
+    verifyServing(deployment, commit, async () =>
+      Response.json({ revision: { commit, version_id: "other" } }),
+    ),
+  );
+  const split = [{ versions: [{ version_id, percentage: 50 }, { percentage: 50 }] }];
+  await assert.rejects(verifyServing(split, commit, up), /single-version/);
+});
+
+function fixture({ attached = true, version = POLICY_VERSION, bypassVersion = version } = {}) {
+  return async (url, { headers }) => {
+    assert.equal(headers["sec-fetch-mode"], "navigate");
+    assert.equal(headers["sec-fetch-dest"], "document");
+    const { pathname, search, origin } = new URL(url);
+    if (pathname === "/privacy.md") {
+      return { statusCode: 200, body: new Response(`Version ${version}\n`) };
+    }
+    const bypass = search || headers.cookie || headers["sec-gpc"];
+    const policy = bypass ? bypassVersion : version;
+    return {
+      statusCode: 200,
+      headers: {
+        "content-security-policy": "script-src 'self'",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "strict-transport-security": "max-age=300",
+        ...(attached &&
+          !bypass && {
+            "x-two-privacy-cache": "hit",
+            "x-two-renderer": "kit",
+            "cache-control": "private, no-store",
+          }),
+      },
+      body: new Response(
+        `<link rel="canonical" href="${origin}/privacy"><p>Version ${policy}, current policy</p>`,
+      ),
+    };
+  };
+}
+
+test("attach compares Markdown and bypasses with the release policy, detach supports rollback", async () => {
+  const previous = POLICY_VERSION - 1;
+  await verifyPrivacy("attached", fixture());
+  await assert.rejects(verifyPrivacy("attached", fixture({ version: previous })));
+  await assert.rejects(
+    verifyPrivacy("attached", fixture({ bypassVersion: previous })),
+    /bypass policy/,
+  );
+  await verifyPrivacy("detached", fixture({ attached: false, version: previous }));
+});
+
+test("production deploy and privacy operations are mutually exclusive", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
+  );
+  const job = workflow.jobs.deploy_production;
+  assert.equal(workflow.concurrency.group, "two-web-next-production");
+  assert.equal(job.environment.name, "production");
+  assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, "deploy");
+  const select = (operation, protectedRef = true, outcome = "skipped", status = outcome) => {
+    const github = {
+      event_name: operation ? "workflow_dispatch" : "push",
+      ref: "refs/heads/main",
+      ref_protected: protectedRef,
+      repository: "TogetherWeOwn/two-web-next",
+    };
+    const allows = (expression) =>
+      new Function(
+        "github",
+        "inputs",
+        "steps",
+        "success",
+        "failure",
+        "cancelled",
+        "always",
+        `return (${expression.replace(/^\$\{\{|\}\}$/g, "")})`,
+      )(
+        github,
+        { operation },
+        { attach: { outcome } },
+        () => status === "skipped",
+        () => status === "failure",
+        () => status === "cancelled",
+        () => true,
+      );
+    if (!allows(job.if)) return [];
+    return job.steps.filter((step) => step.if && allows(step.if)).map((step) => step.name);
+  };
+  const deploy = [
+    "Deploy production",
+    "Smoke test production",
+    "Publish production deploy commit status",
+  ];
+  assert.deepEqual(select(), deploy);
+  assert.deepEqual(select("deploy"), deploy);
+  const detach = "Detach the privacy route for rollback";
+  assert.deepEqual(select("privacy-edge-detach"), [detach]);
+  assert.deepEqual(select("privacy-edge-attach"), [
+    "Check privacy activation safeguards",
+    "Verify the serving Kit release before attaching",
+    "Attach and verify the privacy route",
+  ]);
+  for (const operation of ["privacy-edge-attach", "privacy-edge-detach"]) {
+    assert.deepEqual(select(operation, false), []);
+  }
+  for (const outcome of ["failure", "cancelled"]) {
+    assert.ok(select("privacy-edge-attach", true, outcome).includes(detach));
+    assert.ok(!select("privacy-edge-attach", true, "skipped", outcome).includes(detach));
+  }
+});
+
+test("activation respects holds, environment protection and exact main CI", async () => {
+  const env = {
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF_PROTECTED: "true",
+    GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+    GITHUB_SHA: "c".repeat(40),
+    GITHUB_TOKEN: "fixture",
+    PRODUCTION_DEPLOY_ENABLED: "true",
+    PRODUCTION_AUTO_APPROVE: "true",
+  };
+  const environment = {
+    name: "production",
+    protection_rules: [{ type: "branch_policy" }],
+    deployment_branch_policy: { custom_branch_policies: true, protected_branches: false },
+  };
+  const run = {
+    id: 123,
+    run_attempt: 2,
+    status: "completed",
+    conclusion: "success",
+    head_sha: env.GITHUB_SHA,
+    head_branch: "main",
+    event: "push",
+    path: ".github/workflows/ci.yml",
+    head_repository: { full_name: env.GITHUB_REPOSITORY },
+  };
+  const check = {
+    name: "Check",
+    head_sha: env.GITHUB_SHA,
+    status: "completed",
+    conclusion: "success",
+  };
+  const github =
+    (job = check, protection = environment, candidate = run) =>
+    async (url) => {
+      if (url.endsWith("/environments/production")) return Response.json(protection);
+      if (url.includes("/actions/workflows/ci.yml/runs?")) {
+        assert.equal(new URL(url).searchParams.get("head_sha"), env.GITHUB_SHA);
+        return Response.json({ total_count: 1, workflow_runs: [candidate] });
+      }
+      assert.ok(url.endsWith("/actions/runs/123/attempts/2/jobs?per_page=100"));
+      return Response.json({ total_count: 1, jobs: [job] });
+    };
+  await verifyActivation(env, github());
+  for (const overrides of [
+    { PRODUCTION_HOLD_UNTIL: new Date(Date.now() + 600000).toISOString() },
+    { PRODUCTION_HOLD_UNTIL: "invalid" },
+    { PRODUCTION_DEPLOY_ENABLED: "false" },
+    { GITHUB_REF_PROTECTED: "false" },
+    { GITHUB_REF: "refs/heads/other" },
+    { GITHUB_EVENT_NAME: "push" },
+  ]) {
+    await assert.rejects(verifyActivation({ ...env, ...overrides }, github()));
+  }
+  await assert.rejects(verifyActivation(env, github(check, {})));
+  await assert.rejects(verifyActivation(env, async () => new Response(null, { status: 403 })));
+  await assert.rejects(verifyActivation({ ...env, PRODUCTION_AUTO_APPROVE: "false" }, github()));
+  await assert.rejects(
+    verifyActivation(env, github(check, environment, { ...run, head_sha: "other" })),
+  );
+  await assert.rejects(verifyActivation(env, github({ ...check, conclusion: "skipped" })));
+  await assert.rejects(verifyActivation(env, github({ ...check, head_sha: "other" })));
+});
