@@ -1,5 +1,3 @@
-// Fail-closed required check: consume GitHub needs.<job>.result values.
-// Failure, cancellation, skipping and missing results must all exit nonzero.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -29,7 +27,6 @@ function selftest() {
       1,
       "bundle-budget",
     ],
-    // A skipped Lighthouse run must not read green: the required gate fails.
     [
       "skipped lighthouse blocks",
       { lighthouse: "skipped", "bundle-budget": "success" },

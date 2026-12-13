@@ -5,7 +5,6 @@ import { parseRosterQuery } from "../src/admin/table-list";
 import type { Db } from "../src/db/index";
 import { normalizedStatement, rawMemberOwner } from "../src/db/read-classification";
 
-// Capture the real builder's statement, not a second implementation of its SQL.
 async function rosterStatement(raw: Record<string, string> = {}) {
   let statement: { sql: string; params: unknown[] } | undefined;
   const db = {

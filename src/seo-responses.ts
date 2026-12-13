@@ -116,7 +116,6 @@ async function catalogSitemapResponse(request: Request, env: Env, page: "index" 
   return urls.length ? sitemapXml(renderSitemap(urls), robots) : catalogNotFound(request);
 }
 
-// List `/games` and its collections only while the first page has a game.
 async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
   const collections = indexedGamesCollections(env);
   if (!collections.length) return [];
@@ -197,17 +196,13 @@ export async function sitemapResponse(
       catalogPart === "index" ? "index" : Number(catalogPart),
     );
   }
-  // The published-only events read degrades to static entries on database failure.
   const rows = await readSitemapEvents(env);
   const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
-  // HEAD has no sitemap body. Skip the store read and its optional Steam lookups.
   if (request.method === "GET" && catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
     urls.push(...(await dealsSitemapUrls(env)));
   }
   if (catalogEnabled) urls.push(...(await gamesCollectionSitemapUrls(env)));
   if (gamesEnabled) {
-    // Keep the existing flat sitemap and its first page of game links for
-    // existing crawlers. The catalog index in robots.txt covers every page.
     try {
       const db = await dbFor({ env });
       const games = db

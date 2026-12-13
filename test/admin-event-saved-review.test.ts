@@ -33,13 +33,10 @@ describe("saved-event review read model", () => {
 
   it("describes cancellation instead of offering publication advice", () => {
     const view = savedEventReview({ ...row, status: "cancelled" }, now);
-    // Cancelled events still appear in listings, so the guidance makes no
-    // listing claim; status guidance stays.
     expect(view.guidance).toBe("This event is cancelled.");
     expect(view.guidance).not.toContain("listings");
     expect(view.guidance).not.toContain("Members don't see it");
     expect(view.corrections).toEqual([]);
-    // Cancellation guidance is independent of the draft-only corrections.
     const broken = savedEventReview(
       { ...row, status: "cancelled", location: null, endsAt: new Date(0) },
       now,

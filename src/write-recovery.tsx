@@ -36,23 +36,13 @@ function writeReturn(c: Ctx): string {
     adminWriteReturn(c.req.path) ?? (c.req.path.startsWith("/members/") ? "/profile" : eventReturn);
   try {
     const ref = new URL(c.req.header("referer") ?? "");
-    // An origin-only Referer (credential-URL pages send strict-origin) is
-    // no page history: keep the route's own fallback.
     const originOnly = ref.pathname === "/" && !ref.search;
     if (ref.origin === new URL(c.env.APP_URL).origin && !originOnly)
       return safeNext(ref.pathname + ref.search) ?? fallback;
-  } catch {
-    /* No trusted page history: use a GET destination, never the write URL. */
-  }
+  } catch {}
   return fallback;
 }
 
-/**
- * Admin POSTs bounce to the GET form page, never the write URL. Action-only
- * endpoints (publish/cancel/RSVP pause/delete) have no GET form, so they fall back to
- * the page holding their buttons; anything unrecognized falls back to the
- * dashboard. Every candidate re-passes safeNext at the use site.
- */
 function adminWriteReturn(path: string): string | null {
   if (path !== "/admin" && !path.startsWith("/admin/")) return null;
   const rest = path.slice("/admin".length);
@@ -76,10 +66,6 @@ export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Resp
   const next = writeReturn(c);
   c.header("cache-control", "no-store, private");
   c.header("vary", "Cookie");
-  // JSON callers keep 401, with an explicit recovery link, never an OAuth redirect.
-  // JSON-only routes pass jsonOnly: a header-less fetch must not follow a 303 to a 200 page.
-  // Accept uses exact media-range matching (shared with profile saves); Content-Type
-  // is a single media type, so an exact case-insensitive comparison applies.
   if (
     jsonOnly ||
     acceptsJson(c.req.header("accept")) ||
@@ -87,25 +73,17 @@ export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Resp
   ) {
     return jsonRefusal(c, "unauthenticated", 401, { recovery: recoveryUrl(next) });
   }
-  // A genuine expired write arms its own pending notice before the 303, so
-  // the landing below never mints one on a mere visit (an attacker link
-  // cannot pre-arm a false restored banner). JSON callers keep the 401 with
-  // no cookie: they handle recovery themselves, never via the banner.
   await setSignedCookie(c, EXPIRED_WRITE_COOKIE, `pending|${next}`, c.env.SESSION_SECRET, OPTIONS);
   return c.redirect(recoveryUrl(next), 303);
 }
 
 export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
 
-/** Explicit recovery: carries only a safe GET destination, never a submitted body. */
 export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryModel | Response> {
   const publicRefusal = await publicReadGuard(c);
   if (publicRefusal) return publicRefusal;
   const raw = c.req.query("next");
   const next = safeNext(raw) ?? "/profile";
-  // Oversized destinations refuse before throttle spend (OAuth-callback
-  // parity): the fallback still renders, but no budget is charged and — like
-  // every landing visit — no pending notice is minted.
   const oversized =
     typeof raw === "string" && exceedsUtf8ByteLimit(raw, MAX_RETURN_DESTINATION_BYTES);
   if (!oversized) {
@@ -113,10 +91,6 @@ export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryMo
     if (limited) return limited;
   }
   await setSignedCookie(c, INTENDED_COOKIE, next, c.env.SESSION_SECRET, OPTIONS);
-  // No pending| here: only a genuine expired-write bounce arms the notice
-  // (expiredWriteBounce above), so a bare link visit can never pre-arm a
-  // false restored banner on the visitor's next login. The retry link below
-  // carries the destination in its own ?next= query.
   return {
     title: "Your session expired",
     message:
@@ -136,7 +110,6 @@ export async function recoveryLanding(c: Ctx): Promise<Response> {
   );
 }
 
-/** Every terminal callback clears the pending notice, including denial/failure. */
 export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {
   const { next, cookie } = await takeExpiredWrite(c.req.raw, c.env.SESSION_SECRET);
   c.header("set-cookie", cookie, { append: true });
@@ -171,7 +144,6 @@ export function expiredWriteCookie(
   );
 }
 
-/** Consume only an actual visible document, after all inner access/audit guards. */
 export async function withExpiredWriteBanner(
   request: Request,
   path: string,
@@ -198,20 +170,15 @@ export async function withExpiredWriteBanner(
   headers.append("set-cookie", clearedCookieHeader(EXPIRED_WRITE_COOKIE));
   headers.set("cache-control", "no-store, private");
   headers.set("vary", "Cookie");
-  // The member just signed in: the banner keeps its copy with no link, so it
-  // can never send them back to the expired-session landing (which would
-  // re-arm the intended cookie and a fresh pending notice).
   const banner =
     '<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>';
   return new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), { status, headers });
 }
 
-/** Hono middleware over withExpiredWriteBanner. */
 export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
   await next();
   const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env, c.res);
   if (res === c.res) return;
-  // Clear first: assigning over a set response re-merges the old headers.
   c.res = undefined;
   c.res = res;
 }

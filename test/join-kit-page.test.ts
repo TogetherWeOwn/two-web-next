@@ -1,11 +1,4 @@
 // route-inventory: GET /join
-// SvelteKit migration: the Kit GET /join load keeps the Hono landing page's
-// cache contract byte-for-byte (src/index.tsx joinPage render). A consumed
-// one-shot flash makes the view viewer-specific (private, no-store); a
-// rendered presence snapshot says "now" (no-store); the static page without
-// presence keeps 3600 s. Vary stays on
-// every variant: the representation depends on the flash cookie even when the
-// view has nothing to consume.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -65,13 +58,6 @@ describe("Kit GET /join notice allowlist (Hono route-page parity)", () => {
   });
 });
 
-// The Kit load is a thin binding around the root-testable response policy
-// (cloudflare:workers + SvelteKit imports stay out of the root test process);
-// these source pins guard its markup contract, the same way
-// test/discord-widget-snapshot.test.ts pins the shipped island by reading it
-// as text. Every actions/URLs/testids acceptance item is named here, so
-// deleting one fails this file first. Signed-flash behavior is exercised in
-// test/join-kit-load.test.ts.
 describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
   const page = readFileSync(
     new NodeURL("../web/src/routes/join/+page.svelte", import.meta.url),
@@ -95,7 +81,6 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
       'data-testid="join-result"',
       'data-testid="reinvite-link"',
       'data-testid="signin"',
-      "/join/discord",
       "/auth/discord",
       "/discord",
       "/join.md",
@@ -127,9 +112,6 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
   });
 
   it("renders the one-shot flash banner from the shared Hono copy", () => {
-    // Single-sourced: the sentences live in src/home-copy.ts (the same module
-    // the Hono banner renders) and ride to this page as load data, never as
-    // duplicated literals in the page source.
     expect(page).toContain("HOME_JOIN_RESULT_COPY.added");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.alreadyInServer");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.reinvite");
@@ -137,9 +119,6 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
   });
 
   it("passes the shared copy values through the load unswapped", () => {
-    // Exact-shape pin: both values are strings, so swapping them (banner
-    // sentence as the lead paragraph) would typecheck and stay green under
-    // identifier-presence pins. This needle fails that swap first.
     expect(load).toContain("joinCopy: { HOME_JOIN_RESULT_COPY, JOIN_INTRO }");
   });
 
@@ -151,6 +130,8 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
 
   it("the load stays server-rendered, DB-free and flash-consuming", () => {
     expect(load).toContain("csr = false");
+    expect(load).toContain('"/join/discord"');
+    expect(page).toContain('href={oneClickHref} data-testid="join-oneclick"');
     expect(load).toContain("safeNext");
     expect(load).toContain("applyJoinPageResponsePolicy");
     expect(load).toContain("snapshot: widgetSnapshot");

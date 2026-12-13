@@ -1,64 +1,5 @@
 // route-inventory: GET /profile
 // route-inventory: GET /members/:user
-// Acceptance: profiles highlight games shared with the viewing member.
-//
-// Locked contract (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// The gap: src/profiles/pages.tsx renders member.games as a plain list and
-// web/src/lib/ProfileView.svelte mirrors it; no shared/mutual computation
-// exists on either twin. Opening another profile never shows which games the
-// viewer could play with that member.
-//
-// The fix (build card): on another member's profile on both twins, every
-// listed game the viewer also plays carries a compact shared marker. Match is
-// trim + case-insensitive; each matching listed entry is marked (case and
-// whitespace variants each marked; duplicates collapse in the match, never by
-// dropping list entries). Own profile renders no markers and no
-// self-comparison copy. Zero shared renders no empty section, no placeholder
-// and no count line; both-empty games keep the existing empty copy verbatim.
-// The match reads the viewer's own stored games row (one extra keyed read,
-// bounded by the stored list); no new table or column.
-//
-// Marker HTML contract (identical hooks on both twins):
-// - Shared:  <li data-shared-game="true">NAME<span
-//   data-testid="profile-shared-marker">Shared</span></li>
-// - Plain:   <li>NAME</li> with no data-shared-game attribute and no marker.
-// Kit model: ok outcomes carry `sharedGames: string[]` (the member's
-// displayed game strings that are shared, in member-list order; [] when none,
-// including self reads). ProfileView accepts optional
-// `sharedGames?: string[]` and marks entries exactly equal to a value in it;
-// the +page.server loads pass outcome.sharedGames through and the +page
-// views forward data.sharedGames.
-//
-// Coverage:
-// - Hono (executed profilesApp + memory doubles): exact, case-insensitive
-//   and whitespace-tolerant marking; duplicates collapse; no-overlap, own
-//   profile, viewer-empty and member-empty render unmarked; HTML-shaped
-//   shared names marked AND escaped; the 20-game bound lists all 20 with the
-//   shared subset marked; the viewed read adds exactly one keyed viewer
-//   self-read; guests bounce with no game text; the access log keeps exactly
-//   one row for the viewed member; outage bodies leak no game text.
-// - Kit model (executed resolveKitProfile): sharedGames on the same matrix,
-//   the same viewer-read bound, guest/forbidden refusal, and the audit
-//   boundary still logging the viewed member only.
-// - Kit view (SSR-compiled real ProfileView): the sharedGames prop marks per
-//   the HTML contract, stays plain without it, escapes HTML-shaped shared
-//   names, and keeps the empty copy; one wiring test feeds a model outcome
-//   into the view props. Real +page.server loads and +page SSR execute the
-//   forwarding chain, with source-expression pins as secondary controls.
-//
-// Hermetic only: memory session/profile stores plus the real member-read
-// boundary (Hono) and memberReadResponse (Kit) — faithful classified reads,
-// no live database, no network. SSR HTML is the no-JS render by
-// construction; opened desktop/mobile fixtures belong to the build card's UI
-// loop. No production code in this file.
-//
-// RED vs GUARD: tests labelled RED fail on the pre-change head for the
-// reason they name (no marker hooks, no sharedGames field, no viewer
-// self-read, no wiring strings) and pass with a correct fix. Tests labelled
-// GUARD already hold on base and must keep holding: they forbid the fix from
-// over-marking, leaking, dropping admission/logging, or changing empty copy.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -145,8 +86,6 @@ function harness(viewerGames: string[], memberGames: string[], opts: { logDown?:
     store,
     accessLog: async (e) => {
       if (opts.logDown) throw new Error("log down");
-      // Same attribution rule as the real recorder: the viewer is never a
-      // subject, and an empty subject set writes nothing.
       const subjects = [...new Set(e.subjectUserIds.filter((s) => s !== e.viewerUserId))];
       if (subjects.length === 0) return false;
       log.push({ ...e, subjectUserIds: subjects });
@@ -155,8 +94,6 @@ function harness(viewerGames: string[], memberGames: string[], opts: { logDown?:
   });
   return { app, sessions, store, log };
 }
-
-// --- Rendered-games readers (shared by the Hono and Kit SSR assertions) ---
 
 const gamesBlock = (html: string): string => {
   const match = html.match(/<div data-testid="profile-games">([\s\S]*?)<\/div>/);
@@ -180,11 +117,7 @@ const decodeEntities = (s: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&");
 
-/** Displayed game text of one item: marker span, comments and tags skipped. */
 const itemGameName = (inner: string): string => {
-  // Token-walking scanner (no regex-rewritten copy): comments end at the
-  // first `-->`, a profile-shared-marker span is skipped through its
-  // `</span>`, and any other `<...>` tag is skipped; text is collected.
   let text = "";
   let index = 0;
   while (index < inner.length) {
@@ -228,7 +161,6 @@ const expectUnmarked = (item: GameItem, name: string) => {
   expect(item.inner, `${name} has no marker element`).not.toContain("profile-shared-marker");
 };
 
-/** Zero-marker page: no hooks, no section, no placeholder, no count line. */
 const expectNoMarkers = (html: string, why: string) => {
   expect(html, `${why}: no shared hooks`).not.toContain("data-shared-game");
   expect(html, `${why}: no marker elements`).not.toContain("profile-shared-marker");
@@ -288,7 +220,6 @@ describe("Hono shared-games highlight (RED)", () => {
     );
     expect(res.status).toBe(200);
     const items = gameItems(gamesBlock(await res.text()));
-    // The list keeps all three entries; the match collapses, not the list.
     expect(items).toHaveLength(3);
     expectMarked(items[0]!, "Chess");
     expectMarked(items[1]!, "CHESS");
@@ -379,7 +310,6 @@ describe("Hono shared-games highlight (GUARD: preserved behavior)", () => {
       expect(res.status, path).toBe(200);
       const html = await res.text();
       expectNoMarkers(html, `own profile ${path}`);
-      // The owner keeps the edit form with every stored game editable.
       expect(html, path).toContain('data-testid="profile-edit"');
       const textarea = /<textarea[^>]*name="games_text"[^>]*>([\s\S]*?)<\/textarea>/.exec(
         html,
@@ -647,8 +577,6 @@ describe("Kit shared-games model (RED + GUARD)", () => {
   });
 });
 
-// --- Kit view: SSR-compile the real ProfileView (kit-profile-output pattern) ---
-
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -728,8 +656,6 @@ export async function renderRoute(route, viewerId) {
           {
             name: "kit-shared-games-svelte-ssr",
             setup(plugin) {
-              // Only external env/store/stats wiring is replaced. The model,
-              // both route loads, both route pages and ProfileView stay real.
               plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
                 path: "env",
                 namespace: "fixture",

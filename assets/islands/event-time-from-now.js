@@ -1,14 +1,7 @@
-// Explicit, informational "time from now" for an event detail page. The answer
-// is computed once per activation from the device clock; there is no timer,
-// request, storage or notification, and the host schedule stays the authority.
-// A future boundary rounds up (never "in 0"), an elapsed one rounds down, and
-// the exact start is underway / the exact end is ended. Plain instant
-// arithmetic, so a DST shift cannot skew it.
 const UNAVAILABLE =
   "Time from now is unavailable. Use the host schedule above or the calendar links.";
 const span = (minutes) => {
   if (minutes < 1) return "less than a minute";
-  // Past a century a day count adds nothing; keep the sentence finite.
   if (minutes > 36500 * 1440) return "more than 100 years";
   const parts = [
     [Math.floor(minutes / 1440), "day"],

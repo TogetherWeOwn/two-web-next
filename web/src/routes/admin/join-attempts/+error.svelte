@@ -49,9 +49,6 @@ const title = $derived(
     <p class="hint">The request could not be completed. Try again shortly.</p>
   {/if}
   {#if reference}
-    <!-- Hono SupportReference conventions (src/error-pages.tsx), the same
-      block the public boundary renders: the moderator guide promises a
-      support reference on admin pages, and this boundary is one. -->
     <p class="support-reference">
       Support reference: <code data-testid="error-support-reference">{reference}</code>
     </p>

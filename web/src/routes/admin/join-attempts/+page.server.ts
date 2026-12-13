@@ -12,11 +12,6 @@ import { alertRequestError } from "../../../../../src/alerts";
 import { JOIN_OUTCOMES } from "../../../../../src/join/service";
 import type { PageServerLoad } from "./$types";
 
-// Server-rendered only (csr=false comes from the admin group layout): no
-// hydration bundle, so no inline bootstrap script that the CSP (script-src
-// 'self') would block. The filter form is a plain GET form and paging is
-// plain links, exactly like the Hono viewer.
-
 // Same reads and failure posture as the Hono GET /admin/join-attempts handler
 // (src/admin/routes.tsx): the bounded retention-window list with the exact
 // Discord/request-id search, newest first, plus a one-row next-page
@@ -25,13 +20,7 @@ import type { PageServerLoad } from "./$types";
 // emits the leak-free error.alert diagnostic first (mirroring the detail
 // resolver), then renders that branded 500 shell, which the hook's
 // member-read boundary releases only after its audit decision.
-// Authorization stays in the layout guard; the member-read boundary around
-// resolve() owns classification and the audit. No new queries: the list and
-// its lookahead are the one shared keyed read, outcomes only plus the
-// retrieved owners as audit subjects.
 export const load: PageServerLoad = async ({ url, setHeaders, parent }) => {
-  // Layout and page loads run concurrently; wait for moderator admission
-  // before opening the database or starting the audited member read.
   await parent();
   const query = parseJoinAttemptsQuery({
     outcome: url.searchParams.get("outcome") ?? undefined,

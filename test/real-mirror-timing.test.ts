@@ -1,8 +1,3 @@
-// RsvpWriteBackFailureTest chain on one real row (TOG-11705): member RSVP over HTTP ->
-// failed bot transport -> persisted RSVP with null stamp and pending member answer ->
-// retry of the same message -> real mirror stamps -> synced stamp on the same row.
-// Real Postgres (agent-testdb / CI service) through the real pg EventStore adapter; only
-// the bot transport, lock and ledger are fakes. Every driver is scoped to a disposable schema.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
@@ -78,7 +73,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         onnotice: () => {},
       };
       (env as unknown as { DB: { connectionString: string } }).DB.connectionString = url.href;
-      // Producer pools go to the same disposable schema as the fixture.
       vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}>) => {
         testDatabaseUrl(raw);
         return realPostgres(raw, { ...opts, ...options });
@@ -185,18 +179,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("outage keeps the RSVP saved and pending; the retry stamps event + RSVP on the same rows", async () => {
       const ev = await seed();
 
-      // Member write succeeds before any mirror attempt; the pending view is the null stamp.
       const res = await putRsvp(ev.eventKey, "member-1");
       expect(res.status).toBe(201);
       expect(await res.json()).toEqual({
         data: { status: "going", synced_to_discord_at: null, waitlist_position: null },
       });
-      // Write-back is enqueued once, with the key that every retry must reuse.
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ kind: "sync-event", eventKey: ev.eventKey });
       const before = await rsvpRow(ev.id);
 
-      // Attempt 1: bot down. Transport error is a wait (release), never a failure.
       const calls: string[] = [];
       const down: BotClient = {
         upsertEvent: async (_p: unknown, key: string) => {
@@ -209,17 +200,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(first.acked).toBe(false);
       expect(first.retried).toBe(10);
 
-      // Same rows, nothing mirrored: RSVP survives, null stamp, no false Discord id, still answered going.
       const mid = await rsvpRow(ev.id);
       expect(mid.id).toBe(before.id);
       expect(mid.status).toBe("going");
       expect(mid.syncedToDiscordAt).toBeNull();
       const [evMid] = await db.select().from(events).where(eq(events.id, ev.id));
       expect(evMid!.discordEventId).toBeNull();
-      // Pending-without-retry: the reconcile pass would still pick this event up.
       expect(await pgEventStore(jobsSql).staleEventKeys()).toEqual([ev.eventKey]);
 
-      // Attempt 2: bot back. The same idempotency key rides the retry.
       const up: BotClient = {
         upsertEvent: async (_p: unknown, key: string) => {
           calls.push(key);
@@ -232,7 +220,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const produced = sent[0] as Extract<QueueMessage, { kind: "sync-event" }>;
       expect(calls).toEqual([produced.idempotencyKey, produced.idempotencyKey]);
 
-      // Recovery: event carries the Discord id; the same RSVP row is stamped and the member view is synced.
       const after = await rsvpRow(ev.id);
       expect(after.id).toBe(before.id);
       expect(after.syncedToDiscordAt).toBeInstanceOf(Date);
@@ -240,7 +227,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const [evAfter] = await db.select().from(events).where(eq(events.id, ev.id));
       expect(evAfter!.discordEventId).toBe("discord-evt-1");
       expect(await pgEventStore(jobsSql).staleEventKeys()).toEqual([]);
-      // The RSVP write path's own view of that row now reports synced (non-null ISO stamp).
       expect(after.syncedToDiscordAt!.toISOString()).toMatch(/^\d{4}-\d\d-\d\dT/);
     });
 
@@ -253,7 +239,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await run(message(sent.at(-1)!, 1), up);
       expect((await rsvpRow(ev.id)).syncedToDiscordAt).not.toBeNull();
 
-      // Re-answer: any change makes the mirror stale again (null stamp on the same row).
       const res = await putRsvp(ev.eventKey, "member-1");
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({

@@ -1,37 +1,3 @@
-// Admin routes (W11 pt1). Ports the Filament panel screens the legacy admin ran
-// on, minus Filament: HTML tables + forms in this repo's JSX idiom.
-//
-// Routes behind adminGuard (non-moderator 403, guest OAuth redirect).
-// Queue preview additionally requires default-off staging/operator admission:
-// - GET  /admin/ops-overrides        control-bearer record/epoch, session-free, read-only
-// - GET  /admin                      dashboard (index of resources)
-// - GET  /admin/events               list (search, status/series/fill, sort, page)
-// - GET  /admin/events/new           create form
-// - POST /admin/events               create-as-draft (no delete anywhere)
-// - GET  /admin/events/:key          edit form
-// - POST /admin/events/:key          update
-// - POST /admin/events/:key/publish  draft → published (write-back due)
-// - POST /admin/events/:key/cancel   draft|published → cancelled
-// - POST /admin/events/:key/duplicate  draft|published|cancelled → new draft copy (never mirrored)
-// - GET  /admin/join-attempts        read-only join audit viewer (W12 M8)
-// - GET  /admin/join-attempts/:id    read-only attempt detail
-// - GET  /admin/activity-log         read-only activity-log viewer (R11)
-// - GET  /admin/queue/failed/:id/preview  one-row advice only
-// - GET  /admin/queue/source-evidence/:id  evidence-only source/cache proof (no session, no audit write)
-// - POST /admin/queue/failed/:id/redispatch  one-row guarded re-dispatch
-//   (replay advice only; refusals and stale rows are never deleted here)
-// - GET  /admin/featured             list, position order
-// - GET  /admin/featured/new         create form
-// - POST /admin/featured             create
-// - GET  /admin/featured/:id         edit form
-// - POST /admin/featured/:id         update
-// - POST /admin/featured/:id/unpublish  unpublish
-// - POST /admin/featured/:id/delete  delete (safe: nothing refers to it)
-//
-// Read routes declare stable metadata; keyed retrieval owns the subjects and
-// the guard flushes before releasing buffered HTML (M5). Writes leave the
-// audit trail in the store (M7) and dispatch write-back where due (M3).
-
 import { WRITE_THROTTLE_PER_MINUTE, throttle } from "../throttle";
 import { requestBodyLimit } from "../body-limit";
 import { Hono } from "hono";
@@ -126,7 +92,6 @@ function adminUnavailable(c: Context<Vars>) {
   return bufferedMemberText(c, "Admin temporarily unavailable", 503);
 }
 
-// The Hono fallback runs the cap and I/O-free refusals before the throttle.
 const queueRedispatchAction = [
   requestBodyLimit("action"),
   queueRedispatchPreThrottleRefusal,
@@ -134,19 +99,12 @@ const queueRedispatchAction = [
   queueRedispatchHandler,
 ] as const;
 
-/**
- * Optional overrides (tests only — production resolves through the seams).
- * A bare SessionStore overrides session resolution (guard pins); live route
- * tests pass `{ sessionStore, db }` so sessions resolve from memory while
- * admin tables read/write Postgres.
- */
 export function adminApp(overrides?: AdminOverrides | SessionStore) {
   return buildAdminApp(adminGuard(overrides));
 }
 
 export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   const admin = new Hono<Vars>();
-  // Control-token holders only: no session lookup, role admission or writes.
   admin.get("/ops-overrides", opsOverridesHandler);
   admin.on(
     ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -154,21 +112,12 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     requestBodyLimit("action"),
     opsOverridesMethodRefused,
   );
-  // Evidence-only source/cache verifier: session-free by construction.
-  // Registered before every admin middleware (Hono composes in registration
-  // order and these handlers answer without next()), so no session lookup,
-  // guard, or preview admission runs for this path. The bearer/incident/
-  // one-hour-window admission lives in the GET handler; write verbs are refused on the
-  // same path so the method contract never depends on sibling flags. The
-  // route is inert without the runtime-only settings.
   admin.get("/queue/source-evidence/:id", sourceEvidenceHandler);
   // HEAD keeps standard GET-without-body semantics; it is safe here because
   // the handler has no side effects (read-only snapshot, no audit write).
   admin.on(
     SOURCE_EVIDENCE_REFUSED_METHODS,
     "/queue/source-evidence/:id",
-    // Same wire cap as every other admin write: oversized attempts refuse
-    // before parsing, and the refusal itself never parses a payload.
     sourceEvidenceBodyLimit,
     sourceEvidenceMethodRefused,
   );
@@ -178,9 +127,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   admin.get("/queue/failed/:id/preview", queuePreviewHandler);
   admin.post(QUEUE_REDISPATCH_PATH, ...queueRedispatchAction);
 
-  // Legacy Filament bookmarks: guard first, no query forwarding.
-  // Only the featured edit alias needs a resource read to resolve the imported ID.
-  // Keep the literal create alias ahead of /events/:key.
   admin.get("/events/create", (c) =>
     legacyRedirect(c, "/admin/events/new", "events", "admin.events.legacy-create"),
   );
@@ -193,15 +139,8 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.get("/", async (c) => {
     declareAccess(c, { resource: "dashboard", action: "view", route: "admin.dashboard" });
-    // Funnel counts are outcomes only (no member data): no access-log subjects.
-    // No DB (bare-guard tests / unconfigured): the widget is omitted, not fatal.
     const db = await dbFor(c);
-    // Match dbFor's precedence: an injected ADMIN_DB overrides either URL.
     const identity = (c.env as EnvWithAdminDb).ADMIN_DB || databaseUrl(c.env) || db;
-    // Start both optional analytics reads together with the same budget, rather
-    // than stacking their deadlines; they still share one pooled connection, so
-    // the budget covers both transactions. Failed/blocked widgets are omitted;
-    // authorization and the guard's critical access-log write stay fail-closed.
     let funnel: Awaited<ReturnType<typeof dashboardJoinFunnel>>;
     let zeroSearches: Awaited<ReturnType<typeof topZeroResultSearches>>;
     if (db) {
@@ -214,12 +153,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
           throw result.reason;
         }
       }
-      // One correlated line per degraded widget: with a db present, a settled
-      // value of undefined is exactly the degraded signal for both helpers
-      // (they resolve undefined on cancellations, ordinary failures and
-      // deadline timeouts), so the log distinguishes degraded from healthy.
-      // Outages threw above; rejected cancellations fall through to the same
-      // line.
       const requestId = safeRequestId(c.get("requestId"));
       if (funnelResult.status !== "fulfilled" || funnelResult.value === undefined) {
         console.warn("dashboard widget degraded", { widget: "funnel", request_id: requestId });
@@ -325,8 +258,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/events",
-    // Cap before throttle: oversized moderator bodies 413 with zero
-    // admin-write spend and no store read; the guard above still runs first.
     requestBodyLimit("form"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     submitEventCreate,
@@ -359,8 +290,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/events/:key",
-    // Cap before throttle: oversized moderator bodies 413 with zero
-    // admin-write spend and no store read; the guard above still runs first.
     requestBodyLimit("form"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     (c) => submitEventUpdate(c, c.req.param("key")),
@@ -368,7 +297,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/events/:key/publish",
-    // Action cap before the shared throttle.
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     (c) => submitEventPublish(c, c.req.param("key")),
@@ -382,8 +310,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   );
 
   for (const action of ["rsvp-pause", "rsvp-reopen"] as const) {
-    // Action-class lifecycle write: wire cap before the shared throttle, so an
-    // oversized moderator body 413s without spending admin-write budget.
     admin.post(
       `/events/:key/${action}`,
       requestBodyLimit("action"),
@@ -439,10 +365,9 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/featured",
-    // Cap first: refuse an oversized editorial body before spending admin-write throttle.
     requestBodyLimit("featured"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    submitFeaturedCreate,
+    (c) => submitFeaturedCreate(c),
   );
 
   admin.get("/featured/:id", async (c) => {
@@ -472,7 +397,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/featured/:id",
-    // Cap first: refuse an oversized editorial body before spending admin-write throttle.
     requestBodyLimit("featured"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     (c) => submitFeaturedUpdate(c, c.req.param("id")),
@@ -480,7 +404,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/featured/:id/unpublish",
-    // Cap first: refuse an oversized body before spending admin-write throttle.
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     (c) => submitFeaturedAction(c, c.req.param("id"), "unpublish"),
@@ -488,7 +411,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
 
   admin.post(
     "/featured/:id/delete",
-    // Cap first: refuse an oversized body before spending admin-write throttle.
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
     (c) => submitFeaturedAction(c, c.req.param("id"), "delete"),

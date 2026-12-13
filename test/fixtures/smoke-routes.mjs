@@ -23,10 +23,6 @@ export const cutoverFixtures = {
   ],
 };
 
-// Independent local responses matching the route contracts, not a live Worker/DB.
-// The /up fixture carries the candidate revision the version-override tests
-// pin (22345678-...): non-overridden probes ignore it, while overridden
-// probes require revision.version_id to equal the override UUID.
 export const smokeFixtures = {
   "/up": [
     200,
@@ -58,24 +54,15 @@ export const smokeFixtures = {
     "text/plain",
     (origin) => `User-agent: *\nDisallow:\nSitemap: ${origin}/sitemap_index.xml\n`,
   ],
-  // The HTTP fixture renders security.txt from the producer for its origin.
-  // test/smoke.test.mjs checks the smoke expiry pin against that producer.
   "/.well-known/security.txt": [200, "text/plain", null],
   "/discord": [302, null, "", "https://discord.gg/fixture"],
   "/profile": [302, null, "", "/auth/discord"],
   "/admin": [302, null, "", "/auth/discord"],
-  // Session-free public read API: collection envelope, one missing event
-  // (404 not_found, mirroring the real handler), community snapshot, join
-  // handoff, and discovery document. Bodies mirror the acceptance healthy
-  // fixtures; the probe asserts each envelope shape and the OpenAPI marker,
-  // not fixture contents.
   "/api/public/events": [
     200,
     "application/json",
     '{"data":[],"page":1,"limit":20,"meta":{"current_page":1,"per_page":20,"total":0,"last_page":1}}',
   ],
-  // The fixed probe key exists in no database, so like the real handler
-  // (src/public-data/routes.ts) the stub answers 404 not_found.
   [`/api/public/events/${SMOKE_PROBE_KEY}`]: [
     404,
     "application/json",
@@ -96,9 +83,6 @@ export const smokeFixtures = {
     "application/json",
     '{"openapi":"3.1.0","info":{"title":"Together We Own public read API","version":"1.0.0"},"paths":{"/api/public/events":{"get":{"responses":{"200":{"description":"ok"}}}}}}',
   ],
-  // Single-event HTML detail (GET /e/:key, src/events/routes-detail.tsx):
-  // the fixed probe key exists in no database, so like the real handler's
-  // notFound() the stub answers the branded missing-event page.
   [`/e/${SMOKE_PROBE_KEY}`]: [
     404,
     "text/html",

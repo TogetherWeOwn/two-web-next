@@ -3,7 +3,6 @@ import { gameJsonLd } from "../src/games/catalog-seo";
 import { type GdaPrice, gamePriceBlock, priceBlockOffers } from "../src/games/price-block";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
-// One region of GET /v1/prices/{store}/{productId}, in the Game Data API's published shape.
 const price = (store: string, json: string, extra: Partial<GdaPrice> = {}): GdaPrice => ({
   ...JSON.parse(`{"region":"us","status":"priced","price":${json},
     "changedAt":"2026-12-02T09:00:00Z","checkedAt":"2026-12-03T10:00:00Z",
@@ -16,7 +15,6 @@ const price = (store: string, json: string, extra: Partial<GdaPrice> = {}): GdaP
 });
 const usd = (final: number, initial = final) =>
   `{"currency":"USD","exponent":2,"initialMinor":${initial},"finalMinor":${final},"discountPercent":${100 - Math.round((final / initial) * 100)}}`;
-// GET .../history `changes`, deliberately out of order, with a gap while unavailable.
 const history = JSON.parse(`[
   {"observedAt":"2026-03-01T00:00:00Z","status":"unavailable","price":null},
   {"observedAt":"2026-12-02T09:00:00Z","status":"priced","price":{"currency":"USD","exponent":2,"finalMinor":1999}},
@@ -29,7 +27,6 @@ const stale = { storeName: "Epic", price: price("epic", "null", { status: "stale
 const gone = { storeName: "Ubisoft", price: price("ubisoft", "null", { status: "unavailable" }) };
 const inputs = [gog, steam, stale, gone];
 const now = Date.parse("2026-12-03T12:00:00Z");
-// Intl separates the currency code with a no-break space.
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll("\u00a0", " "));
 
 it("builds offers, lows, change and sale signals from GDA price responses", () => {
@@ -67,7 +64,7 @@ it("adds priced offers to the VideoGame JSON-LD", () => {
   const deal = { store: "steam", amount: 9, currency: "USD", href: "https://deal.test" };
   const ld = gameJsonLd("https://two.test/games/game", game, [deal] as never, null, offers);
   const node = JSON.parse(ld)["@graph"][1];
-  const aggregate = node.offers; // The legacy Steam deal at 9 gives way to the API price.
+  const aggregate = node.offers;
   expect(node["@type"]).toEqual(["VideoGame", "Product"]);
   expect(`${aggregate["@type"]} ${aggregate.lowPrice}-${aggregate.highPrice}`).toBe(
     "AggregateOffer 19.99-29.99",

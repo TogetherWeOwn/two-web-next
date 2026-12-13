@@ -3,7 +3,6 @@ const RESOLUTIONS = ["confirmed", "not_applied", "superseded"] as const;
 
 export type ReconciliationResolution = (typeof RESOLUTIONS)[number];
 
-/** Validate without changing the original idempotency key or accepting free text. */
 export function reconciliationResolutionInput(
   key: unknown,
   resolution: unknown,
@@ -20,7 +19,6 @@ export function reconciliationResolutionInput(
   return { key, resolution: resolution as ReconciliationResolution };
 }
 
-/** Refuse duplicate or unexpected form fields before resolving an intent. */
 export function reconciliationResolutionForm(key: unknown, form: FormData) {
   const entries = [...form.entries()];
   if (entries.length !== 1 || entries[0]?.[0] !== "resolution") return null;

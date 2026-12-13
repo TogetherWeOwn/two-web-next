@@ -5,8 +5,6 @@ import "../hotzones.css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-// gridHtml and periodPickerHtml come only from the escaped server-side
-// renderHotzoneGrid/renderPeriodPicker output.
 const {
   signal,
   season,
@@ -21,7 +19,6 @@ const {
 const destination = $derived(
   season === "all" ? `/hotzones/${signal}` : `/hotzones/${signal}?season=${season}`,
 );
-// Back and cross-signal links keep the selected season; absent/all stays canonical.
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 

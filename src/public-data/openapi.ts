@@ -1,7 +1,3 @@
-// Served OpenAPI 3.1 document for the bounded public read API. The schemas
-// are built from the contracts.ts field lists, so `serializer output == spec
-// required == field list` is asserted in test/api-public-openapi.test.ts —
-// the spec cannot drift from the code it documents.
 import {
   API_PUBLIC_BOUNDS,
   COMMUNITY_RANK_FIELDS,
@@ -95,11 +91,6 @@ function error(status: number, description: string) {
   };
 }
 
-/**
- * These served descriptions are the single source for paging coercion rules.
- * Consistency and behavioral tests pin the alias, ceiling, integer-prefix
- * page parsing, defaults and clamp-to-last-page behavior (never a 422).
- */
 const PAGING_PARAMETERS = [
   {
     name: "page",
@@ -182,7 +173,6 @@ function jsonRef(name: string, description: string) {
   };
 }
 
-/** The document served at GET /openapi.json. Pure function of the public base URL. */
 export function getOpenApiDocument(appUrl: string) {
   return {
     openapi: "3.1.0",

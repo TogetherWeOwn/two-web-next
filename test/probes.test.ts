@@ -80,8 +80,6 @@ describe("discord:check-moderators (role-config probe)", () => {
     `${APPROVED},100000000000000001`,
     `${APPROVED},${APPROVED_MODERATOR_ROLE_IDS[0]}`,
     APPROVED_MODERATOR_ROLE_IDS[1],
-    // Two-entry lists with a wrong member: the membership clause (not just
-    // the length) must reject these. Kills the `every(...) => true` mutant.
     `${APPROVED_MODERATOR_ROLE_IDS[0]},100000000000000001`,
     `${APPROVED_MODERATOR_ROLE_IDS[0]},${APPROVED_MODERATOR_ROLE_IDS[0]}`,
   ])("refuses a list other than exactly the approved pair: %s", (raw) => {
@@ -292,7 +290,6 @@ describe("bot:internal-action-smoke orchestration (fixture client)", () => {
       "retry returns the original message_id",
       "event.upsert is ok",
     ]);
-    // Same idempotency key on both announcement attempts (fresh nonce is the client's job).
     expect(client.seen).toHaveLength(2);
     expect(client.seen[0]).toBe(client.seen[1]);
   });

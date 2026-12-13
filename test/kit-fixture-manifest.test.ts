@@ -8,12 +8,6 @@ import {
   ROUTE_MANIFEST,
 } from "../src/route-ownership";
 
-// Fixture-only ownership for the executed member-board parity journey: the
-// Playwright Kit fixture (ci/kit-worker-dev.mjs, loopback only, never
-// deployed) enables just that entry for its own worker, so the journey
-// executed the Kit load before the shipped manifest enabled the board. Any
-// non-loopback APP_URL or a missing flag keeps the shipped manifest, and
-// the fixture seam still supplies no override on a deployed APP_URL.
 describe("fixtureManifestFor (Kit parity fixture only)", () => {
   it("adds attendance only to the opted-in loopback fixture manifest", () => {
     const path = "/admin/attendance";
@@ -92,9 +86,6 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
   });
 
   it("requires both guards: https loopback and http non-loopback each stay rejected", () => {
-    // Each case satisfies exactly one guard, so deleting either the http-only
-    // protocol check or the loopback hostname allowlist alone turns one of
-    // these into an override and fails this test.
     for (const APP_URL of [
       "https://127.0.0.1:8788",
       "https://localhost:8788",
@@ -132,15 +123,11 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
       enabled: true,
       reads: { resource: "leaderboard", action: "list", route: "leaderboards.members" },
     });
-    // The shipped manifest now enables the board itself, so the fixture
-    // manifest's enabled set is identical — no extra entry appears.
     expect(manifest!.filter((e) => e.enabled)).toEqual(ROUTE_MANIFEST.filter((e) => e.enabled));
     const shipped = ROUTE_MANIFEST.find(
       (e) => e.method === "GET" && e.path === "/leaderboards/members",
     );
     expect(shipped?.enabled).toBe(true);
-    // No mutation: the fixture board is a clone, and every other entry is
-    // the shipped object untouched.
     expect(board).not.toBe(shipped);
     expect(manifest!.filter((e) => e.path !== "/leaderboards/members")).toEqual(
       ROUTE_MANIFEST.filter((e) => e.path !== "/leaderboards/members"),
@@ -188,9 +175,6 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
   });
 
   it("dispatches the member board to Kit from the fixture flag alone, no manifest passed", async () => {
-    // The hook is a pure env binding (test/hook-route-ownership.test.mjs pins
-    // it carries no manifest seam): it forwards only the boolean flag, and
-    // the core turns flag + loopback appUrl into the fixture route choice.
     const request = new Request("http://127.0.0.1:8788/leaderboards/members", {
       headers: { host: "127.0.0.1:8788" },
     });
@@ -225,8 +209,6 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
   });
 
   it("supplies no fixture override on a deployed appUrl; shipped ownership serves the board", async () => {
-    // The guard half: the flag still earns no override off loopback, even
-    // though the shipped manifest now owns the board.
     expect(
       fixtureManifestFor({
         APP_URL: "https://next.example.test",
@@ -261,8 +243,6 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
         accessSink: async () => async () => true,
       },
     );
-    // Served by the shipped manifest (fixtureManifestFor returned no
-    // override above), inside the member-read boundary.
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(honoFetch).not.toHaveBeenCalled();
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
@@ -285,8 +265,6 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
         appUrl: "http://127.0.0.1:8788",
         honoFetch: vi.fn(async () => new Response("hono")),
         resolve: vi.fn(async (event) => {
-          // The Kit binding queues the view into locals during the load;
-          // nothing is written while the render is inside the capture.
           queueBoardView(event.locals, db, {
             boardKey: "members",
             scope: "overall",
@@ -524,12 +502,10 @@ describe("fixtureManifestFor (event-detail RSVP companion)", () => {
       enabled: true,
       reads: { resource: "member", action: "list", route: "events.page" },
     });
-    // The shipped entry stays disabled: Hono keeps serving until the flip slice.
     expect(ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/e/:key")?.enabled).toBe(
       false,
     );
     expect(detail).not.toBe(ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/e/:key"));
-    // No JSON/ICS/mutation entries appear through the fixture.
     expect(manifest!.filter((e) => /ics|json|rss|rsvp|__data/i.test(e.path))).toEqual([]);
   });
 

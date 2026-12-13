@@ -1,27 +1,3 @@
-// Acceptance: admin unpublish from the featured list without revalidating
-// the whole row.
-//
-// A moderator-only POST action alongside /featured/:id/delete sets only
-// isPublished=false for one featured row. It is body-capped and throttled
-// like the sibling action routes, admits only a canonical record ID, answers
-// 404 for unknown/non-canonical IDs, and never revalidates any other stored
-// field: a published row whose stored image host would fail today's
-// full-form validation must still unpublish (that stale field is exactly why
-// the full edit POST cannot pull the slot today). The stored row is
-// otherwise byte-identical, a dirty-only audit + homepage-cache retirement
-// are observed, and a second POST on an already-unpublished row is the pinned
-// no-op: same success envelope, no new audit row. The list renderers (Hono
-// FeaturedPage and the Kit twin) expose the action only on published rows.
-//
-// FAIL-FIRST: the unpublish acceptance proofs began RED — the route did
-// not exist (404 where 303 is pinned), no list form targeted it, and the Kit
-// source carried no such form. The guard/cap/no-op/unknown-ID pins that only
-// name the outer shape (401/403 before the route table, 404 for unknown IDs)
-// pass both before and after and stop a build from widening those edges.
-//
-// Registration/rendering proofs run without a database. The unchanged DB
-// acceptance cases live under the existing integration gate in admin.test.ts.
-// Run both files with a run-owned disposable DB for the full acceptance proof.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +21,6 @@ describe("unpublish route registration", () => {
     );
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.some((r) => isThrottleMiddleware(r.handler))).toBe(true);
-    // Sibling sanity: the delete action this route sits alongside is
-    // registered the same way today, so the pin above names a real pattern.
     const sibling = app.routes.filter(
       (r) => r.method === "POST" && r.path === "/featured/:id/delete",
     );

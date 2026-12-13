@@ -1,9 +1,4 @@
 // route-inventory: GET /events/past
-// Fail-first acceptance for past-archive edge links and pager testids.
-// The header "upcoming schedule" must link to /events, the out-of-range
-// notice must link back into range, and the pager + back link must carry
-// testids — identically on the Hono and Kit twins. Search/prefill, 422 and
-// failed-search behavior is pinned unchanged. Local fixtures only.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import * as contracts from "../src/islands/contracts";
@@ -47,8 +42,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// New contract testids this suite prescribes. The Builder adds them to
-// contracts-past-events.ts; the namespace lookup fails (undefined) until then.
 const NEW_TESTIDS = {
   PAST_EVENTS_PAGER_TESTID: "past-events-pager",
   PAST_EVENTS_PAGER_NEWER_TESTID: "past-events-pager-newer",
@@ -56,8 +49,6 @@ const NEW_TESTIDS = {
   PAST_EVENTS_BACK_TESTID: "past-events-back",
 } as const;
 
-// Token walk, no rewritten copy of the markup: keep the text between
-// comment/tag tokens so no tag fragment can survive a partial strip.
 const textOf = (markup: string): string => {
   let text = "";
   let last = 0;

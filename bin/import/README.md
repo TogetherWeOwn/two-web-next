@@ -115,7 +115,7 @@ production or staging databases and never drop shared schemas.
 ```sh
 DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next \
   npm test -- test/import-content-funnel.test.ts
-npm run check
+make check
 npm run db:check
 bash ci/check-migration-numbers.sh
 ```

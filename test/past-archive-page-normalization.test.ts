@@ -1,12 +1,4 @@
 // route-inventory: GET /events/past
-// Pin the past-archive page-normalization contract: invalid HTML archive
-// pages fall back to page one with no OFFSET, and far-past-the-end pages
-// echo with a stable total from the count alone (no row or OFFSET query).
-// Real app + agent-testdb/CI Postgres for the route/read halves, with a
-// Drizzle statement logger on a second handle over the fixture pool (seeds
-// stay uncounted); the pure normalizer pins always run. The mock-DB suite
-// test/islands-past-events.test.ts pins the same statement shape against a
-// fake driver; this file proves it against real Postgres.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
@@ -81,8 +73,6 @@ describe.skipIf(!process.env.DATABASE_URL)("past-archive page normalization (age
   afterAll(() => fixture?.dispose());
   beforeEach(async () => {
     await fixture.reset();
-    // Page-one renders settle in the shared anon cache under the normalized
-    // page; clear it so every case reaches the read instead of a cache hit.
     __resetAnonEventCacheForTests();
     statements = [];
   });
@@ -102,15 +92,12 @@ describe.skipIf(!process.env.DATABASE_URL)("past-archive page normalization (age
   const keys = (html: string) => [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]);
   const pageOneKeys = Array.from({ length: 20 }, (_, i) => `archive-${25 - i}`);
 
-  // Only the archive count statement: a far-past page must stop before any
-  // row read, so no OFFSET is ever sent for it.
   function expectCountOnly() {
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatch(/^select count\(\*\)/);
     expect(statements[0]).not.toContain(" offset ");
   }
 
-  // `null` requests the archive with no query string; "" sends `?page=`.
   it.each(["0", "-1", "invalid", "", "NaN", "9".repeat(400), null])(
     "falls back to page one for %j with a 200, the clamped page echoed and no OFFSET",
     async (raw) => {
@@ -125,8 +112,6 @@ describe.skipIf(!process.env.DATABASE_URL)("past-archive page normalization (age
       expect(html).toContain('data-total-pages="2"');
       expect(html).toContain(`rel="canonical" href="${APP_URL}/events/past"`);
       expect(html).not.toContain(`data-testid="${PAST_EVENTS_OUT_OF_RANGE_TESTID}"`);
-      // Count, page-one rows and the two going aggregates (attributable +
-      // occupancy); Drizzle elides a zero offset, so a clamped page sends none.
       expect(statements).toHaveLength(4);
       for (const statement of statements) expect(statement).not.toContain(" offset ");
     },

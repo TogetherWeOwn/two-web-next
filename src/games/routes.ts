@@ -4,12 +4,10 @@ declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 export const DEALS_MARKDOWN_PATH = "/deals.md";
 
-// The 1033 compat packet forces the catalog off regardless of the flags.
 export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
 }
 
-// Site chrome links the deals hub only when /deals itself would render.
 export function dealsHubLinked(flag: string | undefined): boolean {
   return catalogBuildEnabled() && flag === "true";
 }
@@ -30,7 +28,6 @@ const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
   if (!path.includes("%")) return false;
-  // Encoded aliases are rejected too. Canonical matches always use the literal path.
   try {
     return catalogPrefix.test(decodeURIComponent(path));
   } catch {
@@ -53,6 +50,10 @@ export function gameShareSlugFromPath(path: string): string | undefined {
 
 export function gameDetailOrShareSlugFromPath(path: string): string | undefined {
   return gameSlugFromPath(path) ?? gameShareSlugFromPath(path);
+}
+
+export function gameMarkdownSlugFromPath(path: string): string | undefined {
+  if (path.endsWith(".md")) return gameSlugFromPath(path.slice(0, -".md".length));
 }
 
 export function catalogNotFound(request: Request): Response {

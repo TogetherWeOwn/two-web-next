@@ -3,9 +3,6 @@ import EmberShell from "#lib/EmberShell.svelte";
 import SiteMetadata from "#lib/SiteMetadata.svelte";
 import type { RecoveryModel } from "../../../src/recovery-outcome";
 
-// Keep the Hono recovery heading, lead, retry and invite markup contracts.
-// The server supplies display copy and validated destinations; never render
-// raw provider input. The type-only import adds no Hono code to the Kit worker.
 let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: RecoveryModel = $props();
 </script>
 
@@ -45,7 +42,6 @@ let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: Recov
 </EmberShell>
 
 <style>
-  /* The gradient and its hover come from the shared Ember palette rule. */
   .recovery-actions .recovery-retry { color: var(--two-color-text-on-accent); }
 
   .recovery-invite {

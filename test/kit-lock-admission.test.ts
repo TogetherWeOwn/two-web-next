@@ -128,17 +128,17 @@ describe("Kit lock admission with injected environment", () => {
 
   it("refuses non-XFS, malformed magic and statfs errors", () => {
     const rejected = [
-      0xef53n, // ext2/3/4
-      0x01021994n, // tmpfs
-      0x6969n, // NFS
-      0xff534d42n, // CIFS
-      0xfe534d42n, // SMB2
-      0x65735546n, // FUSE
-      0x794c7630n, // overlayfs
-      0x9123683en, // btrfs
+      0xef53n,
+      0x01021994n,
+      0x6969n,
+      0xff534d42n,
+      0xfe534d42n,
+      0x65735546n,
+      0x794c7630n,
+      0x9123683en,
       0n,
-      0x58465342, // number, not bigint
-      "0x58465342", // coercible strings
+      0x58465342,
+      "0x58465342",
       "1481003842",
       undefined,
       null,

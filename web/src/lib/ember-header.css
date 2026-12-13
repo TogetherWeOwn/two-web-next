@@ -1,7 +1,6 @@
 @import "../../../vendor/design-kit/tokens.css";
 @import "./site-ember.css";
 
-/* Keep the shared menu sheet above sticky toolbars in main. */
 .base-theme .ember-header.site-header {
   position: sticky;
   top: 0;
@@ -126,7 +125,6 @@
   }
 }
 @media (forced-colors: active) {
-  /* The SVG has a fixed light wordmark. Keep its backing without opting out the link. */
   .base-theme .ember-header .menu-brand img {
     forced-color-adjust: none;
     background-color: var(--two-color-bg-canvas);

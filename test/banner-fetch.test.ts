@@ -1,5 +1,3 @@
-// Fetch transformers behind both document banners: the Kit /join/callback route
-// applies them to a plain Response with no Hono Context.
 import { expect, it } from "vitest";
 import { FREEZE_BANNER_TESTID, withFreezeBanner } from "../src/freeze-banner";
 import { expiredWriteCookie, withExpiredWriteBanner } from "../src/write-recovery";

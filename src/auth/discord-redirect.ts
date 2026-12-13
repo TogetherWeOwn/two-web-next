@@ -10,7 +10,6 @@ function decodeQueryPart(raw: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    // Legacy query decoding preserves any run of escapes that cannot decode.
     return value.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
       try {
         return decodeURIComponent(run);
@@ -21,9 +20,7 @@ function decodeQueryPart(raw: string): string {
   }
 }
 
-/** First decoded value for `key`, read the way the legacy router reads a query. */
 export function firstQueryValue(search: string, key: string): string | undefined {
-  // Compare decoded keys in order so even an empty first value wins.
   for (const field of search.slice(1).split("&")) {
     const separator = field.indexOf("=");
     const name = separator === -1 ? field : field.slice(0, separator);

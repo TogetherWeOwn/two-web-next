@@ -3,21 +3,25 @@ import type { Env } from "../env";
 import { parseHttpDateMs } from "../http-date";
 import type { SubscriptionService } from "./subscription-services";
 
-// Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
-// is an ordinary keyed customer: no code imports and no shared database. Types
-// are hand-written from the fields TWO web reads in GDA's published OpenAPI 3.1
-// contract (`GET /v1/openapi.json`); re-check them when its `info.version` moves.
-// No edge cache: GDA marks every response `no-store`, and a cached hit would
-// skip its per-request key revocation check.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
-// `GET /v1/prices/{store}?ids=` takes at most this many distinct ids per call.
 export const GDA_BATCH_MAX = 100;
 export const GDA_HISTORY_LIMIT = 8;
 const MAX_BODY_BYTES = 256 * 1024;
 const DEFAULT_COOLDOWN_MS = 5_000;
 const MAX_COOLDOWN_MS = 60_000;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
+const GAME_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+// The published blend covers the current top 1,000, with a three-hour freshness window.
+const GLOBAL_RANK_MAX = 1_000;
+const GLOBAL_RANK_TTL_MS = 3 * 3_600_000;
+const rankTimestamp = z.iso.datetime({ offset: true });
+const GLOBAL_RANK_CREDIT = {
+  label:
+    "Global score and ranks: Game Data API, blended from our own Steam player sampling and IGDB popularity ranks",
+  notice: "Not affiliated with or endorsed by Valve or IGDB.",
+};
+
 const SUBSCRIPTION_PAGE_SIZE = 100;
 const MAX_SUBSCRIPTION_PAGES = 32;
 const SUBSCRIPTION_TTL_MS = 60_000;
@@ -47,15 +51,18 @@ type GdaAmount = {
   finalMinor: number;
   discountPercent?: number | null;
 };
+type GdaLows = {
+  currency: string;
+  allTime: { finalMinor: number; since: string; sinceExact: boolean } | null;
+};
 type GdaChecked = { region: GdaRegion; checkedAt?: string; changedAt?: string };
 export type GdaPrice = GdaChecked &
   (
-    | { status: "priced"; price: GdaAmount }
+    | { status: "priced"; price: GdaAmount; lows?: unknown }
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
 type GdaHistoryChange = z.infer<typeof historyChange>;
-// App id -> its prices, or null when GDA tracks no price for it in the region.
 export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
 type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
 
@@ -66,11 +73,14 @@ export type GdaResult<T> =
   | { ok: true; data: T }
   | { ok: false; reason: GdaFailure; status?: number };
 
+export type GdaGlobalRank = { rank: number; observedAt: string; source: string; notice: string };
+type GameRankResponse = { data: { global: { rank: number; as_of: string } | null } };
+
 export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
+  gameGlobalRank(gameId: string, remainingMs: number): Promise<GdaResult<GdaGlobalRank | null>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
-  /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
   subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult>;
 };
@@ -86,6 +96,7 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const isDate = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 const timestamp = z.iso.datetime({ offset: true });
 
 type SubscriptionResult = GdaResult<readonly number[]>;
@@ -119,8 +130,6 @@ const isSubscriptionPageFor =
         Number(row.igdb_id) <= 2_147_483_647,
     );
 
-// Checks every field the return type promises, and that the game is the one
-// requested, so a malformed or mismatched 200 is `invalid`.
 const isGameFor =
   (igdbId: number) =>
   (value: unknown): value is GdaGame => {
@@ -142,10 +151,39 @@ const isGameFor =
     ) {
       return false;
     }
-    // Unix seconds that a Date can represent, so callers can format them safely.
     const release = meta.first_release_date;
     return (
       release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
+    );
+  };
+
+const isGameRankFor =
+  (gameId: string) =>
+  (value: unknown): value is GameRankResponse => {
+    if (!isObject(value) || !isObject(value.data) || value.data.game_id !== gameId) return false;
+    const rank = value.data.global;
+    if (rank === null) return true;
+    if (
+      !isObject(rank) ||
+      rank.game_id !== gameId ||
+      typeof rank.rank !== "number" ||
+      !Number.isInteger(rank.rank) ||
+      rank.rank < 1 ||
+      rank.rank > GLOBAL_RANK_MAX
+    ) {
+      return false;
+    }
+    const timestamp = rankTimestamp.safeParse(rank.as_of);
+    if (!timestamp.success) return false;
+    const at = Date.parse(timestamp.data);
+    const now = Date.now();
+    if (at < now - GLOBAL_RANK_TTL_MS || at > now || !Number.isFinite(at)) return false;
+    // The fixed published credit makes the page independent of remote markup and links.
+    const credit = isObject(value.attribution) && value.attribution.global;
+    return (
+      isObject(credit) &&
+      credit.label === GLOBAL_RANK_CREDIT.label &&
+      credit.notice === GLOBAL_RANK_CREDIT.notice
     );
   };
 
@@ -164,10 +202,28 @@ const isAmount = (value: unknown) =>
     (percent) => percent === null || (isMinor(percent) && percent <= 100),
   );
 
+function isLows(value: unknown): value is GdaLows | null {
+  if (value === null) return true;
+  if (!isObject(value) || typeof value.currency !== "string") return false;
+  const { allTime } = value;
+  return (
+    allTime === null ||
+    (isObject(allTime) &&
+      isMinor(allTime.finalMinor) &&
+      isDate(allTime.since) &&
+      typeof allTime.sinceExact === "boolean")
+  );
+}
+
+export function gdaRecordedLow(entry: Extract<GdaPrice, { status: "priced" }>) {
+  const { lows } = entry;
+  return isLows(lows) && lows?.currency === entry.price.currency ? lows.allTime : null;
+}
+
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&
   value.region === region &&
-  optional(value.checkedAt, (at) => typeof at === "string" && !Number.isNaN(Date.parse(at))) &&
+  optional(value.checkedAt, isDate) &&
   optional(value.changedAt, (at) => timestamp.safeParse(at).success) &&
   STATUSES.includes(value.status as GdaPrice["status"]) &&
   (value.status === "priced" ? isAmount(value.price) : value.price === null);
@@ -208,7 +264,6 @@ const isUsHistoryFor =
   (value: unknown): value is { changes: GdaHistoryChange[] } => {
     const result = historyPage.safeParse(value);
     if (!result.success || result.data.productId !== appId) return false;
-    // The contract is newest-first, with an exclusive timestamp cursor.
     let before = Infinity;
     for (const { observedAt } of result.data.changes) {
       const at = Date.parse(observedAt);
@@ -218,9 +273,6 @@ const isUsHistoryFor =
     return true;
   };
 
-// Ids are already distinct and valid, so every item must be the requested id, in
-// order, and an unpriced one may only be `not_tracked`. A priced item carries no
-// `error`, and a listing body (`next`) is not a batch.
 const isSteamBatchFor =
   (appIds: string[], region: GdaRegion) =>
   (value: unknown): value is { items: BatchItem[] } => {
@@ -256,7 +308,6 @@ function cooldownDelayMs(header: string | null, now: number): number {
   return delay > 0 ? Math.min(delay, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
 }
 
-// Counts bytes as they arrive; cancellation is started, never awaited.
 async function readCapped(response: Response): Promise<string | null> {
   const reader = response.body?.getReader();
   if (!reader) return null;
@@ -311,7 +362,6 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         if (response.status === 429 && cooldown) {
           const now = Date.now();
           const until = now + cooldownDelayMs(response.headers.get("retry-after"), now);
-          // A shorter concurrent 429 must leave a longer hold in place.
           cooldown.until = Math.max(cooldown.until, until);
         }
         response.body?.cancel().catch(() => {});
@@ -319,7 +369,6 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       }
       text = await readCapped(response);
     } catch {
-      // Runtime errors can carry request details. Surface only a fixed label.
       return { ok: false, reason: "network" };
     }
     try {
@@ -331,7 +380,6 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     }
   }
 
-  // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
   async function withinDeadline<T>(
     run: (signal: AbortSignal) => Promise<GdaResult<T>>,
     requestTimeoutMs = timeoutMs,
@@ -375,7 +423,6 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     const hit = cache.get(service);
     if (hit?.scope === scope && start < hit.expiresAt) return hit.result;
 
-    // Return busy because Worker requests cannot await I/O owned by another request.
     const pending: SubscriptionCache = {
       scope,
       expiresAt: start + timeoutMs,
@@ -422,6 +469,27 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       Number.isSafeInteger(igdbId) && igdbId > 0
         ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGameFor(igdbId), "data")
         : { ok: false, reason: "invalid" },
+    gameGlobalRank: async (gameId, remainingMs) => {
+      if (!GAME_ID.test(gameId)) return { ok: false, reason: "invalid" };
+      if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };
+      const result = await get(
+        `/v1/games/${gameId}/rank`,
+        isGameRankFor(gameId),
+        undefined,
+        Math.min(timeoutMs, remainingMs),
+      );
+      if (!result.ok) return result;
+      const global = result.data.data.global;
+      return {
+        ok: true,
+        data: global && {
+          rank: global.rank,
+          observedAt: global.as_of,
+          source: "Game Data API",
+          notice: GLOBAL_RANK_CREDIT.notice,
+        },
+      };
+    },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))

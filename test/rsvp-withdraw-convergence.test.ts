@@ -1,29 +1,6 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
 // route-inventory: POST /e/:key/rsvp
-// An honest DELETE 404 must never surface as a failure.
-//
-// Since the honest-404 change, a DELETE that deletes no caller row answers
-// 404 not_found. Two convergence branches keep that truthful answer from
-// looking like a failure on a double-withdraw (two tabs, a retry after a
-// lost 204, a withdraw that races another tab's withdrawal):
-//
-// (a) the no-JS HTML adapter: POST /e/:key/rsvp with status=withdraw whose
-// DELETE answers 404 now 303s back to the event page — the event page's own
-// 404 still covers unknown or forged keys — instead of rendering the
-// refusal page. Every other failure keeps the refusal page.
-// (b) the RSVP island: a withdraw whose DELETE answers 404 paints the same
-// withdrawn end state as a 204 (join control back, no failure alert) and
-// broadcasts viewerState "none", instead of the failure alert.
-//
-// Removing either branch regresses the double-withdraw to a failure message
-// or refusal page, so both branches are pinned here. The adapter pin lives
-// against the disposable Postgres fixture (skipped without DATABASE_URL,
-// like test/rsvp.test.ts); the island pin executes the shipped binder
-// without a browser, network or database.
-// Live against the disposable Postgres fixture (skipped without
-// DATABASE_URL, like test/rsvp.test.ts). Never point this at anything
-// but a test container.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -35,7 +12,6 @@ import { events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import type { QueueMessage } from "../src/jobs/types";
 
-// RSVP route tests isolate dispatch; other suites prove the real producer.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -138,8 +114,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     const rows = (eventId: number) => db.select().from(rsvps).where(eq(rsvps.eventId, eventId));
 
-    // Sessions rotate on each authenticated view, so every request mints a
-    // fresh cookie, as in test/rsvp.test.ts. `as: null` sends no cookie.
     const submitWithdraw = async (key: string, as: string | null) =>
       app.request(
         `/e/${key}/rsvp`,
@@ -174,8 +148,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("a no-JS withdraw with no caller row 303s back to the event page, not the refusal page", async () => {
       const ev = await seed();
       const res = await submitWithdraw(ev.key, "never-answered");
-      // Without the already-withdrawn branch this renders the refusal page
-      // with a 404 status; the converged answer is a redirect home.
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(`/e/${ev.key}`);
       expect(await rows(ev.id)).toHaveLength(0);
@@ -291,12 +263,9 @@ class Node {
     return this.querySelectorAll(selector)[0] ?? null;
   }
 }
-// Small parser for trusted JSX fixture markup, not a second hand-written action set.
 function parse(html: string) {
   const page = new Node();
   const stack = [page];
-  // Single-pass entity decode: resolving "&amp;" in its own chained pass
-  // would double-unescape "&amp;lt;" to "<" instead of one level to "&lt;".
   const entities: Record<string, string> = {
     amp: "&",
     lt: "<",
@@ -452,12 +421,8 @@ describe("rsvp withdraw-404 island convergence", () => {
     b.get("rsvp-withdraw")!.click();
     expect(b.requests[0]!.init.method).toBe("DELETE");
     expect(b.requests[0]!.init.body).toBeUndefined();
-    // Second tab already withdrew (or a retry after a lost 204): the honest
-    // 404 converges to the withdrawn state, exactly like a 204.
     b.finish(0, 404, { error: "not_found" });
     await b.settle();
-    // Without the withdraw-404 branch this lands on the failure alert with no
-    // broadcast; the converged answer restores the join control instead.
     expect(b.get("rsvp-confirmed")).toBeNull();
     expect(b.get("rsvp-withdraw")).toBeNull();
     expect(b.get("rsvp-going")).not.toBeNull();

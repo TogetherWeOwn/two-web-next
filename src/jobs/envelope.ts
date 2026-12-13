@@ -12,13 +12,10 @@ export function isQueueMessage(value: unknown): value is QueueMessage {
     return false;
   switch (value.kind) {
     case "alert-probe":
-      // Synthetic jobs never own ledger rows; accept legacy probes without an ID.
       return (
         value.jobId === undefined && (value.probeId === undefined || validProbeId(value.probeId))
       );
     case "sync-event":
-      // Ownership is a Postgres UUID, unlike the opaque legacy identifiers.
-      // Missing tokens remain valid for carriers queued before lease fencing.
       return (
         typeof value.eventKey === "string" &&
         typeof value.idempotencyKey === "string" &&
@@ -72,7 +69,6 @@ export function toQueueMessage(value: unknown): QueueMessage | null {
     typeof value.idempotencyKey !== "string"
   )
     return null;
-  // Keep only a well-formed originating request ID for queue.failing correlation.
   const requestId = safeRequestId(value.requestId);
   return {
     kind: "sync-event",

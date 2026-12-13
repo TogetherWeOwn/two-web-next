@@ -8,7 +8,6 @@ export const KIT_CSP_REPORTS_ROUTE = {
   reads: "public",
 } as const;
 
-// The dispatcher owns ingress and global response headers.
 export function fetchKitCspReports(
   request: Request,
   env: Pick<Env, "CSP_REPORT_SAMPLE_RATE">,
@@ -19,7 +18,6 @@ export function fetchKitCspReports(
   )
     return null;
 
-  // Reuse the bounded reader, sampling and isolate log budget with Hono.
   return processCspReport(request, env).then(
     () => new Response(null, { status: 204, headers: { "cache-control": "no-store" } }),
   );

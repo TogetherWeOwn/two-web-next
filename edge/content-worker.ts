@@ -19,7 +19,6 @@ const renderHeaders = [
   "x-request-id",
 ];
 
-// Hits and misses leave through the same header normalisation.
 function present(response: Response, request: Request, status: "hit" | "miss"): Response {
   const output = new Response(response.body, response);
   for (const name of renderHeaders) output.headers.delete(name);
@@ -29,15 +28,12 @@ function present(response: Response, request: Request, status: "hit" | "miss"): 
   return output;
 }
 
-// Default placement keeps this Worker and its Cache API entries beside the
-// visitor. Only misses travel to the placed apex Worker.
 export default {
   async fetch(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">) {
     const version = env.CF_VERSION_METADATA?.id;
     if (!version || !versionId.test(version) || !isCleanContentDocument(request, env.APP_URL)) {
       return env.ORIGIN.fetch(request);
     }
-    // A new edge version retires every old key, including fills still in flight.
     const key = new Request(`${request.url}?__two_edge=${version}`);
     let cache: Cache | undefined;
     try {
@@ -48,16 +44,12 @@ export default {
     } catch {
       console.warn("FAQ and Rules edge cache read unavailable");
     }
-    // The fill drops viewer headers so no viewer-specific variant can be shared.
     const fill = new Request(request.url, {
       headers: { accept: "text/html", "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
-      // A redirect keeps its Location header and is never stored under this path.
       redirect: "manual",
     });
     const response = await env.ORIGIN.fetch(fill);
     if (!isContentDocument(response)) {
-      // Errors pass through. A page that is not shareable is the viewer's own
-      // variant, so render it again from their request rather than the fill.
       if (!response.ok) return response;
       if (response.body) ctx.waitUntil(response.body.cancel());
       return env.ORIGIN.fetch(request);

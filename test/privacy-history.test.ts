@@ -1,9 +1,3 @@
-// Builder-owned direct contract for src/privacy-history.ts. The RED acceptance
-// suite (test/privacy-published-history.acceptance.test.ts, author-owned)
-// exercises the same authority through the SSR fixture bundle, which V8
-// coverage cannot attribute back to this module — so this file pins the
-// module-level behavior directly: exact eligible set, stable ids, ordering,
-// href construction, local checker outcomes and offline source integrity.
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +10,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 describe("previous published policy metadata authority", () => {
   it("lists exactly the production-confirmed earlier set, newest-first, with stable ids", () => {
     expect(PREVIOUS_PUBLISHED_POLICIES.map(({ id }) => id)).toEqual([
+      "v14",
       "v13",
       "v12",
       "v11",
@@ -60,7 +55,7 @@ describe("previous published policy metadata authority", () => {
     expect(checkPublishedPolicyTarget(entry.id)).toEqual({ ok: true, target: entry });
   });
 
-  it.each(["v1", "v2", "v3", "v4", "v7", "v14", "v0", "v999", "latest", ""])(
+  it.each(["v1", "v2", "v3", "v4", "v7", "v15", "v0", "v999", "latest", ""])(
     "refuses current/future/unpublished/unknown target %j locally with bounded remediation",
     (id) => {
       const result = checkPublishedPolicyTarget(id);

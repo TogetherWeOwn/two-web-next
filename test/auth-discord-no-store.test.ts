@@ -1,9 +1,5 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Both OAuth legs mint, read or clear per-visitor cookies (the signed state, the
-// session), so no outcome of either may sit in a shared cache. The siblings
-// (/join/discord, /auth/recover) already send `no-store, private`; this pins the
-// same header on every response of /auth/discord and /auth/discord/callback.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -23,11 +19,9 @@ const baseEnv: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-/** Fresh memory store + env carrying it, per test. */
 const isolated = (extra: Record<string, unknown> = {}) =>
   ({ ...baseEnv, SESSION_STORE: createMemorySessionStore(), ...extra }) as unknown as Env;
 
-/** A throttle store whose bucket is already over budget: every call is limited. */
 function exhaustedThrottle(): Pick<EnvWithThrottle, "THROTTLE_STORE"> {
   const sql = withThrottleTx((async (strings: TemplateStringsArray) => {
     const head = strings.join("?");
@@ -98,8 +92,6 @@ describe("GET /auth/discord is never cacheable", () => {
   });
 
   it("the signin_failed redirect when issuing the OAuth journey throws", async () => {
-    // A transient DB failure in issue() must redirect, never throw to a 500:
-    // the issue() call sits inside the same guard as sweepExpired().
     const store = createMemorySessionStore();
     store.journeys.issue = async () => {
       throw new Error("db down");
@@ -147,9 +139,6 @@ describe("GET /auth/discord/callback is never cacheable", () => {
   });
 
   it("the consent-denied and generic OAuth error redirects", async () => {
-    // State admission gates the denied copy: neither row presents a state
-    // param, so both keep the generic banner (the admitted denial redirect is
-    // pinned in auth-admission.test.ts).
     for (const [query, location] of [
       ["?error=access_denied", "/?n=signin_failed"],
       ["?error=server_error&error_description=boom", "/?n=signin_failed"],

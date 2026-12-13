@@ -13,7 +13,7 @@ export type HttpResult = ReleaseFields & {
 
 const GAME_DETAIL_ROUTE = "/games/[slug]";
 const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
-const MAX_GAME_DETAIL_PHASE_MS = 60_000;
+const MAX_PHASE_MS = 60_000;
 type GameDetailPhase = (typeof GAME_DETAIL_PHASES)[number];
 
 export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
@@ -56,7 +56,6 @@ type Observation = {
 };
 
 export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
-const MAX_DEALS_PHASE_MS = 60_000;
 
 const observations = new AsyncLocalStorage<Observation>();
 const responseStatuses = new WeakMap<Response, number>();
@@ -117,8 +116,6 @@ export function observePastArchiveRead(request: Request, read: PastArchiveRead):
   if (active?.request === request) active.pastArchiveRead = read;
 }
 
-// Keep only known Worker bundle filenames and numeric source positions. Never
-// serialize exception messages, function names, causes, or arbitrary stack text.
 const WORKER_FRAME =
   /^\s+at (?:[^()]* \()?(?:[^\s()?#]*[/\\])?((?:_worker|worker|kit-adapter|index)\.js):([0-9]{1,8}):([0-9]{1,8})\)?$/gm;
 function workerStack(error: unknown): string[] {
@@ -156,7 +153,6 @@ export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
-/** Record wall time on the existing Kit request. Concurrent reads can overlap. */
 export async function measureGameDetailPhase<T>(
   request: Request,
   phase: GameDetailPhase,
@@ -171,14 +167,12 @@ export async function measureGameDetailPhase<T>(
   )
     return work();
 
-  const started = performance.now();
+  const started = observationTime();
   try {
     return await work();
   } finally {
-    const elapsed = durationSince(started);
-    if (Number.isFinite(elapsed)) {
-      (active.gameDetailPhases ??= {})[phase] = Math.min(elapsed, MAX_GAME_DETAIL_PHASE_MS);
-    }
+    const elapsed = boundedPhaseMs(started);
+    if (elapsed !== undefined) (active.gameDetailPhases ??= {})[phase] = elapsed;
   }
 }
 
@@ -191,16 +185,15 @@ function observationTime(): number | undefined {
   }
 }
 
-function dealsPhaseMs(started: number | undefined): number | undefined {
+function boundedPhaseMs(started: number | undefined): number | undefined {
   if (started === undefined) return undefined;
   const end = observationTime();
   if (end === undefined) return undefined;
   const elapsed = end - started;
   if (!Number.isFinite(elapsed) || elapsed < 0) return undefined;
-  return Math.round(Math.min(elapsed, MAX_DEALS_PHASE_MS) * 100) / 100;
+  return Math.round(Math.min(elapsed, MAX_PHASE_MS) * 100) / 100;
 }
 
-/** Project only timings and a fixed outcome into the current Deals request. */
 export async function observeDealsRead<T>(
   request: Request | undefined,
   readLocal: () => Promise<T>,
@@ -211,7 +204,7 @@ export async function observeDealsRead<T>(
     active && active.request === request && active.route === "/deals" ? active : undefined;
   const localStart = dealsRequest && observationTime();
   const local = await readLocal();
-  const localMs = dealsPhaseMs(localStart);
+  const localMs = boundedPhaseMs(localStart);
   const upstreamStart = dealsRequest && observationTime();
   const upstream = readUpstream(local);
   const result = upstream && (await upstream);
@@ -223,7 +216,7 @@ export async function observeDealsRead<T>(
     dealsRequest.dealsRead = {
       outcome,
       local_ms: localMs,
-      upstream_ms: outcome === "local_only" ? undefined : dealsPhaseMs(upstreamStart),
+      upstream_ms: outcome === "local_only" ? undefined : boundedPhaseMs(upstreamStart),
     };
   }
   return result?.deals ?? local;
@@ -288,7 +281,9 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
-          ...(active.gameDetailPhases ? { game_detail_phase_ms: active.gameDetailPhases } : {}),
+          ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
+            ? { game_detail_phase_ms: active.gameDetailPhases }
+            : {}),
           ...(active.sponsoredDealOutcome
             ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
             : {}),

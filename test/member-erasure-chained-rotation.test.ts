@@ -1,16 +1,3 @@
-// Member erasure must keep chasing session successors for as long as
-// rotations keep minting them. The sibling acceptance suite forces two
-// passes; this one forces a third, so a loop capped at two passes (or any
-// fixed number) cannot pass it.
-//
-// Chain, ordered with held row locks and pg_stat_activity observation, never
-// sleeps-as-proof:
-//   pass 1  erasure's session DELETE is parked on the plain row; rotation
-//           A -> B commits while it waits, so B is invisible to pass 1.
-//   pass 2  B is held, rotation B -> C is queued on it, and erasure's pass 2
-//           DELETE queues behind that rotation; C commits after pass 2's
-//           snapshot, so pass 2 cannot see it either.
-//   pass 3  only a further fresh-snapshot pass can delete C.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   countMemberRows,
@@ -89,8 +76,6 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
     return { locked, release, done };
   }
 
-  // Backends waiting on a lock held by one of the holders, directly or queued
-  // behind another waiter of theirs.
   async function lockWaiters(holderPids: number[]) {
     const rows = await fixture.client<{ pid: number; blockers: number[] }[]>`
       select pid, pg_blocking_pids(pid) as blockers from pg_stat_activity
@@ -137,8 +122,6 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
       const plainPid = await plainHold.locked;
       const sourcePid = await sourceHold.locked;
 
-      // Pass 1: the rotation is in flight on its source, erasure queues
-      // behind it and then parks on the plain row.
       first = store.rotate("chain-source", session("chain-b"));
       await waitForLockWaiters([sourcePid, plainPid], 1);
       erasure = eraseMember(sql(), VICTIM, { dryRun: false }).then(
@@ -159,37 +142,27 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
       expect(erasureSettled).toBe(false);
       expect(await store.get("chain-b")).not.toBeNull();
 
-      // Pass 2 setup: hold B and queue the next rotation on it while
-      // erasure is still parked in pass 1 on the plain row.
       secondHold = holdRow("chain-b");
       const bPid = await secondHold.locked;
       second = store.rotate("chain-b", session("chain-c"));
       await waitForLockWaiters([plainPid, bPid], 2);
       expect(erasureSettled).toBe(false);
 
-      // Pass 1 finishes (B was minted after its snapshot, so it survives the
-      // pass), pass 2 starts and queues behind the rotation on B.
       plainHold.release();
       await plainHold.done;
       await waitForLockWaiters([bPid], 2);
       expect(erasureSettled).toBe(false);
 
-      // The rotation commits C after pass 2's snapshot: only a third pass
-      // can delete it.
       secondHold.release();
       await secondHold.done;
       expect(await second).toBe(true);
 
-      // plain (pass 1) + C (pass 3); A and B were deleted by the rotations.
-      // Pass count depends on the race interleaving, so pin the counts plus
-      // the pass invariants rather than an exact pass array.
       const chained = await erasure!;
       expect(chained).toMatchObject({
         users: 1,
         profiles: 0,
         rsvps: 0,
         web_sessions: 2,
-        // A -> B was replaced by B -> C: only the immediate predecessor remains.
         web_session_grace: 1,
         join_attempts: 0,
         event_echo_members: 0,
@@ -202,7 +175,6 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
       for (const token of ["chain-source", "chain-plain", "chain-b", "chain-c"])
         expect(await store.get(token), token).toBeNull();
       expect(await store.isActive(stableStatus!)).toBe(false);
-      // The final successor cannot be rotated back to life afterwards.
       expect(await store.rotate("chain-c", session("chain-revival"))).toBe(false);
       expect(await store.get("chain-revival")).toBeNull();
       await expect(eraseMember(sql(), VICTIM, { dryRun: false })).resolves.toEqual({

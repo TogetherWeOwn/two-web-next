@@ -1,5 +1,3 @@
-// Independent regression pins: real Hono/Kit list rendering stays DB-free.
-// Persisted-row and cache proofs live under admin.test.ts's existing DB gate.
 // route-inventory: POST /admin/featured/:id/unpublish
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -20,8 +18,6 @@ function elements(node: HtmlNode, name: string): HtmlElement[] {
 const attribute = (node: HtmlElement, name: string) =>
   node.attrs.find((attr) => attr.name === name)?.value;
 
-// Removing scheduled/expired actions, adding a draft action, or retaining only
-// source markup with no actual SSR form must fail for BOTH list renderers.
 describe("featured list unpublish actions in real Hono and Kit SSR", () => {
   beforeAll(async () => {
     await compileInventoryKit();

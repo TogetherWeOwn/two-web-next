@@ -1,6 +1,3 @@
-// Render the real page and admin shell with distinct fixture values. Each
-// definition term must own its immediately following value, not merely exist
-// somewhere in the output. Uses the same SSR toolchain as kit-home-render.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

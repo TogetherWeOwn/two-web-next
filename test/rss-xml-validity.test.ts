@@ -1,4 +1,3 @@
-// Synthetic reads only: no database, session store or network is contacted.
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -135,7 +134,6 @@ describe("RSS XML character validity", () => {
     for (const tag of ["title", "description"]) {
       const content = item.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))![1]!;
       expect(content).toBe(encoded);
-      // Independent one-pass entity decoding, not the production encoder.
       const entities: Record<string, string> = {
         "&amp;": "&",
         "&lt;": "<",

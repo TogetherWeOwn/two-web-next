@@ -25,8 +25,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Only transport and pool construction are substituted. The real web routes,
-// dispatch, ledger, unique locks, event-store queries and consumer all execute.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -137,7 +135,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     form = false,
     moderator = true,
   ) {
-    // An admin edit form POST carries the token its guarded GET renders now.
     if (form && method === "POST" && body && /^\/admin\/events\/[^/]+$/.test(path)) {
       const page = await app.request(path, { headers: { cookie: await cookie(moderator) } }, env);
       const tag = (await page.text()).match(/<input\b[^>]*\bname="saved_baseline"[^>]*>/)?.[0];
@@ -168,9 +165,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
   async function assertTracked() {
     expect(sent).toHaveLength(1);
     const { body, options } = sent[0]!;
-    // Route-produced messages carry the request correlation beside build-time
-    // identity (#89); direct dispatches omit it. Assert the tracked shape and
-    // pin the correlation contract separately per caller below.
     expect(body).toMatchObject({
       kind: "sync-event",
       eventKey,
@@ -180,8 +174,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
       ),
     });
-    // requestId is optional correlation: a defined string on route-produced
-    // messages, undefined on direct dispatches — never a job or dedupe key.
     if (body.requestId !== undefined) expect(body.requestId).not.toBe(body.idempotencyKey);
     expect(body.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.jobId).toMatch(/^[0-9a-f-]{36}$/);
@@ -353,8 +345,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
         const m = delivery(body);
         await consume({ messages: [m] }, deps(bot));
         expect(m.ack).toHaveBeenCalledOnce();
-        // A cancel of a never-mirrored event settles locally with no bot call;
-        // mirrored publishes/edits still reach the bot.
         expect(bot.cancelEvent).toHaveBeenCalledTimes(0);
         expect(bot.upsertEvent).toHaveBeenCalledTimes(operation === "cancel" ? 0 : 1);
         if (operation === "cancel") {
@@ -444,7 +434,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     );
     expect(await sql`select job_id from queue_jobs`).toHaveLength(0);
     expect(await sql`select key from job_unique_locks`).toHaveLength(0);
-    // A later mutation can dispatch again after terminal consumption.
     await enqueueEventSync(env, eventKey, "published");
     expect(sent).toHaveLength(2);
   });
@@ -461,7 +450,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     expect(body.idempotencyKey).toBe(built.idempotencyKey);
     const bot = botDouble();
     await consume({ messages: [delivery(body)] }, deps(bot));
-    // Never-mirrored (no Discord object yet): local settlement, no bot call.
     expect(bot.cancelEvent).not.toHaveBeenCalled();
     expect(bot.upsertEvent).not.toHaveBeenCalled();
     expect(await pgEventStore(sql).needsSync(eventKey)).toBe(false);
@@ -480,7 +468,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       { messages: [m] } as unknown as MessageBatch<unknown>,
       env as import("../src/env").JobsEnv,
     );
-    // The unwired bot would throw/retry if this reached it.
     expect(m.ack).toHaveBeenCalledOnce();
     expect(m.retry).not.toHaveBeenCalled();
     expect(await sql`select job_id from queue_jobs`).toHaveLength(0);
@@ -507,7 +494,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     const bot = botDouble();
     bot.upsertEvent.mockImplementationOnce(async () => {
       expect((await request("POST", `/events/${eventKey}/cancel`)).status).toBe(200);
-      expect(sent).toHaveLength(1); // old unique lock absorbs the notification
+      expect(sent).toHaveLength(1);
       return { ok: true, requestId: null, discordEventId: "discord-1" };
     });
     const first = delivery(original);
@@ -522,7 +509,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     expect(bot.cancelEvent).toHaveBeenCalledExactlyOnceWith({ eventKey }, successor.idempotencyKey);
     expect(await pgEventStore(sql).staleEventKeys()).toEqual([]);
     await consume({ messages: [delivery(original, 2)] }, deps(bot));
-    expect(bot.upsertEvent).toHaveBeenCalledOnce(); // settled late redelivery is a no-op
+    expect(bot.upsertEvent).toHaveBeenCalledOnce();
   });
 
   for (const operation of ["edit", "cancel", "withdraw"] as const) {
@@ -592,7 +579,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       200,
     );
     expect(sent).toHaveLength(1);
-    await makeDue(); // the transport delivers only after the persisted delay
+    await makeDue();
     await consume({ messages: [delivery(original, 2)] }, deps(bot));
     expect(requests).toEqual([
       { name: "Game night", key: original.idempotencyKey },
@@ -706,7 +693,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     expect(sent[1]!.body.idempotencyKey).not.toBe(original.idempotencyKey);
     expect(await events.needsSync(eventKey)).toBe(true);
     await consume({ messages: [delivery(sent[1]!.body)] }, deps(bot));
-    // Never-mirrored successor cancel settles locally with no bot call.
     expect(bot.cancelEvent).not.toHaveBeenCalled();
     expect(await events.needsSync(eventKey)).toBe(false);
     expect(
@@ -811,7 +797,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       const seen = new Set<string>();
       const bot = botDouble();
       bot.upsertEvent.mockImplementation(async (_payload, key) => {
-        seen.add(key); // idempotent remote double: one application per key
+        seen.add(key);
         if (failure === "lost-response") throw new BotTransportError("applied, response lost");
         return { ok: true, requestId: null, discordEventId: "discord-1" };
       });
@@ -843,7 +829,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
           queue: trackingQueue(env.SYNC_EVENT_QUEUE!, pgQueueLedger(sql)),
           lock: pgUniqueLock(sql),
         });
-      expect(sent).toHaveLength(1); // neither rekeys the unresolved revision nor overtakes it
+      expect(sent).toHaveLength(1);
       const other = delivery(
         { ...original, jobId: crypto.randomUUID(), idempotencyKey: crypto.randomUUID() },
         6,
@@ -851,9 +837,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       await consume({ messages: [other] }, deps(bot));
       expect(other.ack).toHaveBeenCalledOnce();
       expect(bot.upsertEvent).toHaveBeenCalledTimes(6);
-      // Explicit operator recovery renews only the budget/eligibility, never
-      // action/payload/key or the fact that this request was already attempted.
-      // No automatic edit/reconcile performs this renewal.
       await sql`update event_sync_attempts set request_attempts = 1, next_attempt_at = now() - interval '1 second'
         where idempotency_key = ${original.idempotencyKey}::uuid`;
       bot.upsertEvent.mockResolvedValue({ ok: true, requestId: null, discordEventId: "discord-1" });
@@ -885,9 +868,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       requestAttempts: 1,
     });
     await makeDue();
-    // This case proves request identity/budget, not SQL wall-clock latency.
-    // Keep real SQL/locks/ledger, but advance no producer deadline while they
-    // settle. sync-producer-deadline.test.ts independently exercises expiry.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       expect(
@@ -932,7 +912,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
     expect(bot.upsertEvent).toHaveBeenCalledOnce();
     expect(sent).toHaveLength(1);
     expect(await pgEventStore(sql).staleEventKeys()).toEqual([]);
-    await enqueueEventSync(env, eventKey, "published"); // even an unchanged producer notification is a no-op
+    await enqueueEventSync(env, eventKey, "published");
     await consume({ messages: [delivery(sent[1]!.body)] }, deps(bot));
     expect(bot.upsertEvent).toHaveBeenCalledOnce();
     await request("PATCH", `/events/${eventKey}`, { title: "Allowed newer edit" });
@@ -1025,7 +1005,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       await consume({ messages: [delivery(recovered, 1)] }, dependencies);
       expect((await pgEventStore(sql).pendingSync(eventKey))!.requestAttempts).toBe(requestAttempt);
     }
-    expect(bot.upsertEvent).toHaveBeenCalledTimes(6); // carrier attempts=1 never resets request budget
+    expect(bot.upsertEvent).toHaveBeenCalledTimes(6);
     const lastClaim = (await events.pendingSync(eventKey))?.claimStartedAt;
     if (observe) {
       if (!lastClaim) throw new Error("Missing claim timestamp in the opted-in store");
@@ -1129,8 +1109,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       expect(pending.requestAttempts).toBe(1);
       clock = start + 3600_000;
       if (failedWrites) {
-        // Even after the old lease and known deadline, loss of the durable result
-        // must not resume I/O. A reviewed settlement can restore that exact result.
         await reconcileEvents({
           events,
           queue: trackingQueue(env.SYNC_EVENT_QUEUE!, pgQueueLedger(sql)),
@@ -1377,7 +1355,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
         { recurrence_index: 1 },
         { recurrence_index: 2 },
       ]);
-      // A normal date edit permits index 3, but only shifts existing children.
       const earlier = {
         ...input,
         startsAtUtc: new Date("2099-01-04T18:00:00Z"),
@@ -1428,8 +1405,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
           moderatorPid = (
             await tx.execute<{ pid: number }>(drizzleSql`select pg_backend_pid() as pid`)
           )[0]!.pid;
-          // The outer transaction holds updateEvent's real parent/child locks
-          // after its savepoint returns, without changing the store's queries.
           await updateEvent(tx as unknown as typeof db, actor, parent.eventKey, later);
           if (hold) {
             holdingPid = moderatorPid;
@@ -1458,9 +1433,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
           first = order === "cron holds lock" ? reconcile(true) : edit(true);
           await vi.waitFor(() => expect(holdingPid).toBeGreaterThan(0));
           second = order === "cron holds lock" ? edit() : reconcile();
-          // Observe the actual database lock wait, not a sleep or JS scheduling
-          // assumption. Without the parent lock, cron instead waits at the FK
-          // insert after caching old times; releasing the edit yields a stale child.
           await vi.waitFor(
             async () => {
               const waitingPid = order === "cron holds lock" ? moderatorPid : cronPid;
@@ -1502,8 +1474,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event write-back through W13 (test c
       ).toEqual([
         { causer_id: null, properties: expect.objectContaining({ startsAt: expect.any(Object) }) },
       ]);
-      // Native Date serialization/JSON parsing still works after the proxy;
-      // another pass is idempotent and cannot hide a permanently stale child.
       await flight("events:reconcile", async (tx) => {
         expect(
           await reconcileEvents({

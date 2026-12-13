@@ -1,8 +1,3 @@
-// Builder-owned hardening around the Host/Join Markdown lines: the cases the
-// Test Author acceptance file does not pin. Past-event Join parity with the
-// HTML detail, and hostile bytes inside the stored join URL staying inert.
-// Offline: pure builders plus a server-rendered HTML diff, no DATABASE_URL.
-// Run: npx vitest run test/ai-friendly-md-host-join-hardening.test.ts
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
@@ -113,10 +108,6 @@ describe("Hostile bytes inside the stored join URL stay inert", () => {
   it("escapes markup in both copies of the URL", () => {
     const evil = "https://meet.example.test/<script>alert(1)</script>";
     const body = mdEvent(APP_URL, mdRow({ join_url: evil, join_instructions: null }));
-    // Exact pin: every `<` in both the label and the destination copy carries
-    // its `\` escape, so no tag, closer, or autolink node can open. A bare
-    // `not.toContain("<script>")` cannot say this: the escaped `\<script>`
-    // contains that substring.
     const escaped = "https://meet.example.test/\\<script>alert(1)\\</script>";
     expect(body.split("\n").find((l) => l.startsWith("- Join:"))).toBe(
       `- Join: \\[${escaped}\\](${escaped})`,

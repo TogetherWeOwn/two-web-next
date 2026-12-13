@@ -1,12 +1,3 @@
-// Clearing Set-Cookies must carry the same flags as the cookies they clear.
-//
-// ZAP 10010 (cookie without HttpOnly) and 10054 (cookie without SameSite)
-// flag every Set-Cookie missing those attributes — including deletions. An
-// unauthenticated spider trips deletions on the OAuth round trip
-// (/auth/discord with no ?next=, every terminal /auth/discord/callback),
-// on every admitted /join/callback, and on POST /logout, so the clearing
-// responses must be flagged the same as the sets. Local fixtures only: no
-// database, no Discord.
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
@@ -49,9 +40,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
   });
 
   it("an admitted /auth/discord/callback denial clears flagged", async () => {
-    // Only admitted (terminal) callback hits clear: an unadmitted stray
-    // sets no cookies at all, so flag hygiene is exercised through a denial
-    // that presents the matching state.
     const storeEnv = { ...env, SESSION_STORE: createMemorySessionStore() } as unknown as Env;
     const start = await app.request("/auth/discord?next=%2Fevents", {}, storeEnv);
     expect(start.status).toBe(302);
@@ -72,10 +60,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
   });
 
   it("an admitted /join/callback denial clears the join journey cookies flagged", async () => {
-    // Only an admitted callback owns journey cleanup, so flag hygiene is
-    // exercised through a genuine denial that presents the matching signed
-    // state (mirroring the auth denial above), not a bare hit whose empty
-    // Set-Cookie list would make the flag checks vacuous.
     const storeEnv = { ...env, SESSION_STORE: createMemorySessionStore() } as unknown as Env;
     const start = await app.request(
       "/join/discord?next=%2Fevents&source=web-homepage",
@@ -90,9 +74,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
       .map((c) => c.split(";")[0])
       .join("; ");
 
-    // An unadmitted hit carrying the live jar must not emit any journey
-    // Set-Cookie at all: the pending journey survives byte-for-byte, which
-    // the admitted denial below then proves by still being admissible.
     const joinCookies = ["__Host-two_join_state", "__Host-two_join_source", "__Host-two_join_next"];
     const stray = await app.request(
       "/join/callback?error=access_denied",
@@ -115,8 +96,6 @@ describe("clearing cookies carry HttpOnly + SameSite=Lax (ZAP 10010/10054)", () 
     expect(await denied.text()).toContain("Join cancelled");
     expect(flaggedDeletions(denied)).toEqual([]);
     assertAllFlagged(denied, "GET /join/callback denial");
-    // Non-vacuous: an actual deletion header per journey cookie, each
-    // mirroring the set attributes the scanner requires.
     for (const name of joinCookies) {
       const header = denied.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
       expect(header, `${name} deletion header`).toBeDefined();

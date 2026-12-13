@@ -1,5 +1,3 @@
-// Owned regression pins: deleting the draft verdict guard must expose incorrect
-// availability through the actual Hono/Kit list and calendar renderers.
 import { describe, expect, it } from "vitest";
 import { KEY, event, model, render } from "./fixtures/schedule-availability";
 
@@ -29,8 +27,6 @@ for (const target of ["Hono", "Kit"] as const) {
           expect(row).not.toContain('data-testid="event-schedule-availability"');
           expect(row).not.toContain(forbidden);
 
-          // Same path and capacity on a published row must expose the verdict;
-          // an empty renderer or a hidden event cannot satisfy the negative pin.
           data.upcoming = [event(overrides)];
           expect(await render(data, target)).toContain(forbidden);
         },

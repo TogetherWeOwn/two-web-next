@@ -27,8 +27,6 @@ const docs = Object.fromEntries(
   ["docs/parity.md", "docs/url-freeze.md"].map((path) => [path, read(path)]),
 );
 
-// Keep this suite DB-free: importing the mounted app only registers handlers.
-// Endpoint suites, not this guard or the JSON fixture, own the references.
 describe("mounted route inventory", () => {
   it("matches the checked-in method, Hono path and reviewed auth class", () => {
     assertRouteInventory(routeInventory(app), inventory);

@@ -1,4 +1,3 @@
-// Destructive W15 fixtures own a disposable schema, never the caller's tables.
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -30,9 +29,6 @@ export function testDatabaseUrl(raw: string, runner = process.env): URL {
     !/^\/[a-z][a-z0-9_]*$/.test(url.pathname)
   )
     return refuse();
-  // Focused fixtures use these established test databases. Full local checks
-  // use a fresh numeric run-owned database; other names are refused even on
-  // the test host.
   const dbName = url.pathname.slice(1).toLowerCase();
   const allowedAgentTestDatabase =
     dbName === "postgres" ||
@@ -59,13 +55,10 @@ export async function createMemberDataFixture(
   raw: string,
   opts: { max?: number; onStatement?: (query: string) => void } = {},
 ) {
-  const url = testDatabaseUrl(raw); // Must run before postgres() or any DDL.
+  const url = testDatabaseUrl(raw);
   const schemaName = `w15_${randomUUID().replaceAll("-", "")}`;
   // postgres.js treats password: "" as absent and falls back to PGPASSWORD.
   // A callback pins the authorized empty test password without that fallback.
-  // max stays 1 unless the caller runs lock holders + racing requests on the
-  // same pool (W9 RSVP race tests hold a transaction open while the app pool
-  // serves concurrent writes through the same scoped client).
   const options = {
     max: opts.max ?? 1,
     port: 5432,
@@ -100,12 +93,9 @@ export async function createMemberDataFixture(
   try {
     await admin.unsafe(`CREATE SCHEMA "${schemaName}"`);
     created = true;
-    // Run canonical migrations, including FKs, inside our schema. No public
-    // fallback in search_path and no migration journal or writes in public.
     const migrations = readMigrationFiles({
       migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url).href),
     });
-    // One commit for the empty fixture, not one durable commit per statement.
     await client.begin(async (tx) => {
       for (const migration of migrations)
         for (const statement of migration.sql) {
@@ -126,7 +116,6 @@ export async function createMemberDataFixture(
   }
   const reset = async () => {
     if (disposal) throw new Error("W15 fixture is disposed");
-    // Deliberately no arbitrary Db argument: only this scoped pool can clean.
     await clearAuditRows(db, ["member_data_access_logs", "activity_log"]);
     await db.delete(rsvps);
     await db.delete(profiles);
@@ -134,9 +123,6 @@ export async function createMemberDataFixture(
     await db.delete(events);
     await db.delete(users);
   };
-  // client is the same schema-scoped pool behind db (search_path pinned to the
-  // owned schema): raw SQL and lock holders through it resolve unqualified
-  // names inside the fixture, never in the caller's tables.
   return { db, client, schemaName, reset, dispose };
 }
 

@@ -1,30 +1,3 @@
-// Composition-limits acceptance: persistent hints and live counts in SSR.
-//
-// Both profile editors (Hono ProfilePage and Kit ProfileView) explain the
-// composition limits before a member tries to save: a persistent hint per
-// field plus a live counter seeded with the rendered values. Contract:
-//
-// - Bio hint `profile-bio-hint`: "Up to 1000 characters."
-// - Bio count `profile-bio-count`: "{n} of 1000 characters", over-budget
-//   "{n} of 1000 characters ({o} over the limit)". n counts Unicode code
-//   points ([...value].length), never UTF-16 units.
-// - Games hint `profile-games-text-hint`:
-//   "Up to 20 games, one per line: 80 characters per game, 1700 characters total."
-// - Games count `profile-games-text-count`:
-//   "{d} of 20 games, {r} of 1700 characters", with " ({o} over the limit)"
-//   inside an over-budget segment and ", line {n} over 80 characters" /
-//   ", lines {a}, {b} over 80 characters" for overlong trimmed lines.
-//   d counts distinct trimmed nonblank names (case-sensitive); r counts raw
-//   code points; splitting is CRLF/CR/LF like the server validator.
-// - Hint and count sit above their own field in Hono and below it in Kit.
-//   In both, a field error sits directly after the label and neither hint
-//   nor count is part of the control's accessible name.
-// - aria-describedby is exactly "hint count", with the field-error id
-//   appended while its error renders. No native maxlength anywhere: UTF-16
-//   maxlengths cannot express code-point limits.
-// - Count nodes are plain text: no aria-live and no role, so typing never
-//   announces. Over-budget state is words ("over the limit"), never color
-//   alone. Timezone and the new-member CTA are unchanged.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -70,15 +43,9 @@ const renderHono = (
       isOwner: true,
       appUrl: APP_URL,
       ...(errors ? { errors } : {}),
-      // Omit `values` unless the case passes one: ProfilePage renders
-      // `values ?? member`, so the fresh-member case exercises the stored
-      // record (like the Kit twin) instead of contradicting the
-      // values-precedence rule.
       ...(values ? { values: { ...values, leaderboard_opt_out: false } } : {}),
     }),
   );
-
-// --- Small HTML readers (attribute-order tolerant, value strict) ---
 
 const openingTag = (html: string, id: string): string | null =>
   html.match(new RegExp(`<([a-z]+)\\b[^>]*\\bid="${id}"[^>]*>`))?.[0] ?? null;
@@ -134,13 +101,6 @@ const expectNoMaxlength = (html: string, id: string) => {
   expect(openingTag(html, id)).not.toMatch(/maxlength/i);
 };
 
-// Label/error adjacency tolerating Svelte 5 SSR hydration markers. Finds the
-// error node's <p> opening, takes the nearest </label> before it, and scans
-// the segment between with indexOf only: whitespace and <!-- ... --> tokens
-// pass, unterminated comments or any other content fail. No nested-quantifier
-// regex, so no backtracking (js/polynomial-redos); no global comment-strip
-// rewrite (js/incomplete-multi-character-sanitization). Precedent:
-// test/kit-join-attempt-detail-pairing-acceptance.test.mjs.
 const expectLabelErrorAdjacency = (html: string, errorId: string) => {
   let errorStart = -1;
   let search = 0;
@@ -263,8 +223,6 @@ describe("Hono profile editor: composition hints and counts", () => {
     );
     expect(nodeText(html, BIO_COUNT_ID)).toBe("4 of 1000 characters");
     expect(nodeText(html, GAMES_COUNT_ID)).toBe("2 of 20 games, 12 of 1700 characters");
-    // The established error contract still holds: errors sit directly after
-    // their label, outside the accessible name.
     expect(html).toMatch(/<\/label><p id="profile-bio-error"/);
     expect(html).toMatch(/<\/label><p id="profile-games-text-error"/);
     expect(html).toMatch(/<\/label><p id="profile-timezone-error"/);
@@ -333,9 +291,6 @@ describe("Hono profile editor: composition hints and counts", () => {
     expect(nodeText(fresh, GAMES_COUNT_ID)).toBe("0 of 20 games, 0 of 1700 characters");
   });
 });
-
-// --- Kit twin: SSR-compile the real ProfileView (same harness shape as
-// test/kit-profile-form.test.ts) and assert the identical contract. ---
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {

@@ -1,41 +1,3 @@
-// Test Author owned: Retry-After on Hono outage 503s (failing-first acceptance).
-// The paired build branches from this file's commit and must turn every
-// FAIL_TO_PASS test green WITHOUT editing this file.
-//
-// CONTRACT (the build implements exactly this):
-// - `OUTAGE_RETRY_AFTER_SECONDS = 60`, exported from the errors barrel
-//   (`src/errors`), is the single default every Hono outage 503 emits as its
-//   `Retry-After` header.
-// - The outage constructors clamp an optional retry-after input exactly like
-//   the 429 path (floor, non-finite falls back to the constant, minimum 1):
-//     databaseUnavailable(c, jsonOnly?, retryAfter?)
-//     databaseUnavailableBuffered(c, retryAfter?)
-//     eventsUnavailable(c, retryAfter?)
-//     maintenanceHandler(inviteUrl, retryAfter?)
-//   Appended optional parameters keep every existing caller working.
-// - Bodies, statuses, cache-control/no-store, Vary: Accept and request_id
-//   behavior are byte-identical apart from the added header. No `retry_after`
-//   body field is added anywhere: headers only.
-// - One stable contract row naming 503 + Retry-After + 60 lands in the runbook
-//   or a sibling contract doc (see CONTRACT_DOCS below).
-//
-// AUDIT SCOPE (Hono only; Kit outage headers are a separate surface):
-// In scope: databaseUnavailable (HTML + JSON twins, jsonOnly leg),
-//   databaseUnavailableBuffered (HTML + JSON twins), eventsUnavailable (plain
-//   text, island fragments + feeds), maintenanceHandler (same-file sibling),
-//   and the inline `{error: "db_unavailable"}` JSON 503 legs on the event
-//   routes (same error code, same missing-database cause).
-// Audited and deliberately OUT (no Retry-After assertion here; the build MAY
-// extend there without breaking this file because absence is never asserted):
-//   readiness (/up), member-read contract refusals (the shared refusal text
-//   also covers programming errors), save-recovery envelopes, auth, logout,
-//   admin and ops JSON/text 503s, the agent-event ingress (own retry
-//   vocabulary), Markdown/ai-friendly and feed range-error 503s (specialized
-//   envelopes or deterministic faults), and provider-throttle recoveries
-//   (already carry the provider backoff).
-// Review verifies the single-sourcing (every default flows from the one named
-// constant); these tests verify the exported value, the emitted headers, the
-// clamp edges and the otherwise-identical bytes.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,9 +17,6 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, EVENT_KEY, MODERATOR } from "./helpers/member-data";
 
-// Contract casts: the build appends the optional retryAfter parameter to each
-// constructor. The casts keep typecheck green on the RED baseline and stay
-// valid once the parameters exist.
 type NextDatabaseUnavailable = (
   c: Context,
   jsonOnly?: boolean,
@@ -83,7 +42,6 @@ const BINDINGS: Env = {
   DISCORD_INVITE_URL: INVITE,
 };
 
-// The 429 clamp precedent, asserted through each outage constructor.
 const CLAMP_CASES = [
   { retryAfter: 0, expected: "1" },
   { retryAfter: -5, expected: "1" },
@@ -94,7 +52,6 @@ const CLAMP_CASES = [
   { retryAfter: 30, expected: "30" },
 ];
 
-// Literal, never computed by the response helper under test.
 const OUTAGE_JSON_BODY = {
   error: "db_unavailable",
   message: "The service is temporarily unavailable. Try again shortly.",
@@ -103,7 +60,6 @@ const OUTAGE_JSON_BODY = {
 const INLINE_JSON_BODY = { error: "db_unavailable" };
 const EVENTS_TEXT_BODY = "Events temporarily unavailable";
 
-// Any one of these docs may carry the stable contract row.
 const CONTRACT_DOCS = [
   "docs/runbook.md",
   "docs/db-outage-matrix.md",

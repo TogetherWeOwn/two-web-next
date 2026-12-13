@@ -1,19 +1,5 @@
 // route-inventory: POST /admin/events/:key
 // route-inventory: PATCH /events/:key
-// Acceptance: a parent series edit applies independent start/end deltas to
-// future occurrences. If a delta would leave any affected future occurrence
-// ending at or before it starts, the whole edit must be refused with the
-// ends_at validation response naming the blocking occurrence's public key —
-// atomically, with no shifted rows, audit rows, waitlist promotions or dispatched
-// write-backs. A parent or nonoffending sibling key is not that diagnostic.
-//
-// Concrete counterexample: parent 20:00-22:00, an individually shortened
-// future occurrence 20:00-20:30, then the parent end moves to 21:00. The
-// -1h end delta would move that occurrence to 20:00-19:30.
-//
-// Live suite on the owned disposable-Postgres fixture, skipped without
-// DATABASE_URL like test/admin-branch-floor.test.ts. November in
-// Europe/London is GMT, so wall text and UTC coincide exactly.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -83,8 +69,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       vi.mocked(dispatchWriteBack).mockClear();
     });
 
-    // Edit saves carry the token of the stored row the form displayed. Read the
-    // row rather than the edit page so no GET side effect enters the assertions.
     const post = async (path: string, values: Record<string, string>) => {
       const editKey = path.match(/^\/events\/([^/]+)$/)?.[1];
       const body = { ...values };
@@ -173,14 +157,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
     };
 
     function endsAtDiagnostic(html: string) {
-      // The rest of the page legitimately contains the parent/form identities.
       const match = html.match(/<p\b[^>]*data-testid="error-ends_at"[^>]*>([\s\S]*?)<\/p>/);
       expect(match).not.toBeNull();
       return match![1]!;
     }
 
     function identifiesShortenedChild(diagnostic: string, parentKey: string) {
-      // Soft pins let rollback and no-dispatch assertions execute on a red run.
       expect.soft(diagnostic).toContain(SHORTENED.eventKey);
       expect.soft(diagnostic).not.toContain(parentKey);
       expect.soft(diagnostic).not.toContain(SIBLING.eventKey);
@@ -222,8 +204,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           wantEnd: "2099-10-25T02:50:00.000Z",
         },
         {
-          // The child was independently moved ten minutes later and shortened.
-          // Keep those deviations from its scheduled start/end, not a reset.
           name: "spring change with an individually edited child",
           oldStart: "2099-03-22T00:30:00Z",
           oldEnd: "2099-03-22T00:50:00Z",
@@ -258,9 +238,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     }
 
-    // A timezone change with an end-only PATCH leaves starts_at derived from
-    // the stored instant. Start and end must still follow the new zone's
-    // schedule together, not split between a flat 0 and a cross-zone shift.
     it.each([
       {
         name: "London to UTC keeps the child's length",
@@ -339,8 +316,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { eventId: parent!.id, userId: "100000000000000302", status: "waitlisted" },
       ]);
       const before = await snapshot();
-      // The same edit raises capacity 1 -> 2, which would promote the waiter
-      // if any part of it landed.
       const res = await post(`/events/${parent!.eventKey}`, {
         ...FORM,
         ends_at: "2099-11-04 21:00",

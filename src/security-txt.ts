@@ -1,6 +1,5 @@
 import { stripTrailingSlash } from "./seo";
 
-// The only reporting channel SECURITY.md names: GitHub private vulnerability reporting.
 const CONTACT = "https://github.com/TogetherWeOwn/two-web-next/security/advisories/new";
 const POLICY = "https://github.com/TogetherWeOwn/two-web-next/blob/main/SECURITY.md";
 // Pinned review date (CISO decision 2026-10-10, option B): RFC 9116 §5.3 warns

@@ -121,8 +121,6 @@ function holdChart(endpoint: string, fallback: typeof fetch = async () => unavai
   return { started, reply, fetcher };
 }
 
-// Real Postgres, guarded before driver construction: agent-testdb or the CI
-// service only. Each fixture migrates and drops only its disposable schema.
 describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -316,7 +314,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         source: "IGDB",
       });
 
-      // Unranked rows mark fresh charts. Only the failed chart retries.
       const before = await client`select metric, observed_at from game_member_stats order by 1, 2`;
       fetcher.mockClear();
       await refreshGlobalRanks(client, fetcher);
@@ -327,7 +324,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         before,
       );
 
-      // An expired chart is fetched again. The wishlist chart reads the US store.
       await client`update game_member_stats set observed_at = observed_at - interval '25 hours'
         where metric = 'rank_steam_most_wishlisted'`;
       topSellersUp = true;
@@ -344,8 +340,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       expect(await ranks(9100001)).toContainEqual(["rank_steam_top_sellers", 1]);
 
-      // The Most played sort orders by the Global rank, against name order, and keeps
-      // unranked games last.
       await client`update games set fetched_at = now(), stale_at = now() + interval '24 hours',
         name = case igdb_id when 9100001 then 'Zeta' when 9100002 then 'Beta' else 'Alpha' end
         where igdb_id between 9100001 and 9100004`;
@@ -358,7 +352,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-b", "Global #2"],
         ["rank-c", null],
       ]);
-      // Top sellers shows Steam's chart position. A charted row of NULL carries no badge.
       const sellers = async () =>
         (
           await listGamesIndex(isolated.db, { sort: "top-sellers", page: 1, community: false })
@@ -368,7 +361,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-c", null],
         ["rank-b", null],
       ]);
-      // An expired rank sorts as unranked.
       await client`update game_member_stats set valid_until = now() - interval '1 second'
         where igdb_id = 9100001 and metric = 'rank_steam_peak_players'`;
       expect(await played()).toEqual([
@@ -377,12 +369,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-a", null],
       ]);
 
-      // A remapped Steam app hides ranks that were computed for the previous app.
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
       expect((await played()).map(([, rank]) => rank)).toEqual([null, null, null]);
 
-      // A chart position taken for a previous Steam app, or an expired one, carries no badge.
       await client`update games set steam_app_id = 9100005 where igdb_id = 9100001`;
       expect((await sellers()).map(([, rank]) => rank)).toEqual([null, null, null]);
       await client`update games set steam_app_id = 9100001 where igdb_id = 9100001`;
@@ -405,7 +395,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ]);
     const olderChart = holdChart("GetMostPlayedGames");
     const newerChart = holdChart("GetMostPlayedGames");
-    // Let the test control response order even if the CI database is slow.
     const requestTimeout = vi
       .spyOn(AbortSignal, "timeout")
       .mockImplementation(() => new AbortController().signal);
@@ -427,7 +416,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
       older = refreshGlobalRanks(client, olderChart.fetcher);
       await Promise.race([olderChart.started, older]);
-      // The public reader uses a separate connection while the chart is pending.
       expect(
         (await readGlobalRanks(isolated.db, 9100010)).map(({ key, rank }) => [key, rank]),
       ).toEqual([
@@ -438,7 +426,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
       newer = refreshGlobalRanks(client, newerChart.fetcher);
       await Promise.race([newerChart.started, newer]);
-      // Both requests already started. The released chart contains both app IDs.
       await client`update games set steam_app_id = 9100012 where igdb_id = 9100011`;
       newerChart.reply(chart(2, 4));
       await newer;
@@ -545,7 +532,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       second = refreshGlobalRanks(client, secondRun.fetcher);
       await Promise.race([secondRun.started, second]);
 
-      // The first job reaches Top Sellers after the second job's request started.
       firstRun.reply(unavailableChart());
       await first;
       expect(await sales()).toEqual([{ value: 4 }]);
@@ -578,9 +564,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           case when n = 30 then now() - interval '3 days'
             when n = 1 then now() - interval '47 hours' else now() end
         from generate_series(1, 30) as n`;
-      // Game A: 30 owners (27 count after private, stale and opted-out), 12 played this week.
-      // Game B: 9 eligible owners plus one opted-out, one private and one stale account,
-      // so dropping any filter publishes it. Hidden games never rank.
       await client`insert into member_steam_games (member_id, app_id, playtime_minutes, last_played_at)
         select ${member} || n, app, 60, case
           when app = 9200001 and n between 2 and 13 then now() - interval '1 day'
@@ -588,18 +571,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           when app = 9200001 then now() - interval '20 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200002), (9200004)) apps(app)
         where app <> 9200002 or n <= 9 or n >= 28`;
-      // Games D (12 owners) and E (14) share the rounded bucket of 10, so they tie.
       await client`insert into member_steam_games (member_id, app_id, playtime_minutes)
         select ${member} || n, app, 60 from generate_series(1, 14) as n,
           (values (9200005), (9200006)) apps(app) where app = 9200006 or n <= 12`;
-      // Wishlists: 9 for A plus one opted-out account, 20 for C with 11 added this week.
       await client`insert into member_game_lists (member_id, igdb_id, list, added_at)
         select ${member} || n, game, 'wishlist', case when game = 9200003 and n <= 11
           then now() - interval '1 day' else now() - interval '30 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200003), (9200004)) games(game)
         where (game = 9200001 and (n <= 9 or n = 28)) or (game <> 9200001 and n <= 20)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}28`, true);
-      // The profile reads the opt-out with or without a Steam link.
       await client`insert into users (id, username, member) values (${`${member}x`}, 'No Steam', true)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}x`, true);
       expect(await steamStore(isolated.db).communitySnapshotsOptOut(`${member}x`)).toBe(true);
@@ -620,8 +600,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank_community_trending", 1],
       ]);
       expect(await ranks(9200004)).toEqual([]);
-      // A Steam rank expires with the oldest sync it counts. Member 1 (synced 47 hours
-      // ago) owns A but did not play it this week, so only Owned expires early.
       expect(
         await client`select metric, valid_until < now() + interval '90 minutes' as early
           from game_member_stats where igdb_id = 9200001 and value is not null order by metric`,
@@ -629,7 +607,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         { metric: "rank_community_owned", early: true },
         { metric: "rank_community_played_week", early: false },
       ]);
-      // Saving a game to the same list again keeps its date, so it never trends again.
       await client`update games set name = 'Rank C', fetched_at = now(),
         stale_at = now() + interval '24 hours' where igdb_id = 9200003`;
       const dated = () => client`select added_at from member_game_lists
@@ -643,14 +620,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         label: "Most wanted",
         source: "Together We Own wishlists",
       });
-      // The Most wanted sort reads Community ranks only where members manage their opt-out.
       const wanted = async (community: boolean) =>
         (await listGamesIndex(isolated.db, { sort: "most-wanted", page: 1, community })).games.map(
           ({ slug, rank }) => [slug, rank],
         );
       expect(await wanted(true)).toEqual([["crank-c", "Community Top 100"]]);
       expect(await wanted(false)).toEqual([["crank-c", null]]);
-      // Games in one tier sort by name, never by their exact positions.
       await client`update games set name = 'Rank A', fetched_at = now(),
         stale_at = now() + interval '24 hours' where igdb_id = 9200001`;
       await client`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
@@ -661,7 +636,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["crank-c", "Community Top 100"],
       ]);
 
-      // A run within the hour is a no-op.
       const before =
         await client`select metric, igdb_id, observed_at from game_member_stats order by 1, 2`;
       await client`delete from member_game_lists`;
@@ -670,7 +644,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         await client`select metric, igdb_id, observed_at from game_member_stats order by 1, 2`,
       ).toEqual(before);
 
-      // The next hourly run drops ranks that fell below the floor.
       await client`update game_member_stats set observed_at = observed_at - interval '2 hours'`;
       await refreshCommunityRanks(client);
       expect(await ranks(9200003)).toEqual([]);
@@ -682,11 +655,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("reads sparse Games index ranks in fewer blocks with identical pages", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
-    // The catalog migrations already seed real IGDB IDs.
     const igdbIdOffset = 9_300_000;
     try {
-      // Include a hidden game and an unfetched game with rank rows. Equal names
-      // at 2395/2396 make slug the final tie breaker.
       await client`insert into games
         (igdb_id, slug, name, steam_app_id, allowlisted, fetched_at, stale_at, genres)
         select ${igdbIdOffset} + n, 'sparse-' || lpad(n::text, 4, '0'),
@@ -695,8 +665,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           case when n < 2400 then now() end, case when n < 2400 then now() + interval '24 hours' end,
           case when n between 2395 and 2396 then array['Indie'] else array['RPG'] end
         from generate_series(1, 2400) as n`;
-      // Rank writers leave null placeholders for unranked games. Include other
-      // chart rows and published counts to represent the shared stats table.
       await client`insert into game_member_stats
         (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
         select game.igdb_id, chart.scope, chart.metric,
@@ -780,7 +748,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             ]);
           }
           if (page === 1 || page === 70) {
-            // Both plans also read the published counts. Measure only the rank scan.
             const previous = await explainStatsRead(isolated, baseline, "stat");
             const current = await explainStatsRead(isolated, statement, "stat");
             console.info(`${sort} page ${page} rank reads`, { previous, current });
@@ -872,7 +839,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       select igdb_id, 'steam', 'sitemap-fixture-' || n, 'USD', 1999,
         'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
       from steam_game cross join generate_series(1, 101) as offers(n)`;
-    // The seeded Impact deep link serves Humble offers without a feed link.
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
       expect.objectContaining({
         href: `${HUMBLE_IMPACT}?u=${encodeURIComponent("https://www.humblebundle.com/store/catalog-deal")}`,
@@ -899,7 +865,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(hubOffers).toContainEqual(
       expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
     );
-    // A store page is not crowded out by another store's offers.
     const humbleOffers = await loadCatalogDeals(fixture!.db, undefined, "humble");
     expect(humbleOffers).toEqual([
       expect.objectContaining({ slug: "catalog-deal", sponsored: true }),
@@ -920,6 +885,47 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ]);
     } finally {
       await sql`update store_affiliate_configs set enabled = true where store_key = 'humble-bundle'`;
+    }
+
+    // The later Steam game fits the budget but cannot reach the unfiltered cap.
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
+      values (9000090, 'later-budget-game', true, 'Z Budget Game', now(), now() + interval '1 day')`;
+    try {
+      await sql`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+        values
+        (9000090, 'steam', 'budget-boundary', 'USD', 29, 'https://store.steampowered.com/app/2', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-above', 'USD', 30, 'https://store.steampowered.com/app/3', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-regular', 'USD', 20, 'https://store.steampowered.com/app/4', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-foreign-paid', 'JPY', 1, 'https://store.steampowered.com/app/5', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-foreign-free', 'EUR', 0, 'https://store.steampowered.com/app/6', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-free', 'USD', 0, 'https://store.steampowered.com/app/7', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-expired', 'USD', 0, 'https://store.steampowered.com/app/8', now() - interval '2 hours', now() - interval '1 hour', false)`;
+      const unfiltered = await loadCatalogDeals(fixture!.db);
+      expect(unfiltered).toHaveLength(100);
+      expect(unfiltered.some((offer) => offer.slug === "later-budget-game")).toBe(false);
+      const filtered = await loadCatalogDeals(fixture!.db, undefined, undefined, false, 29);
+      const free = { currency: "USD", amount: 0, href: "https://store.steampowered.com/app/7" };
+      expect(filtered).toHaveLength(2);
+      expect(filtered).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining(free),
+          expect.objectContaining({
+            currency: "USD",
+            amount: 0.29,
+            href: "https://store.steampowered.com/app/2",
+          }),
+        ]),
+      );
+      expect(await loadCatalogDeals(fixture!.db, undefined, undefined, false, 0)).toEqual([
+        expect.objectContaining(free),
+      ]);
+      expect(await loadCatalogDeals(fixture!.db, undefined, undefined, true, 29)).toEqual([
+        expect.objectContaining(free),
+      ]);
+    } finally {
+      await sql`delete from game_deals where igdb_id = 9000090`;
+      await sql`delete from games where igdb_id = 9000090`;
     }
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
@@ -1051,7 +1057,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`analyze game_deals`;
       await client`analyze games`;
 
-      // The original, unbounded ranking is the reference for ordering and eligibility.
       const original = query`
         SELECT d.id, d.observed_at, d.valid_until
         FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
@@ -1101,7 +1106,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await explain(original)).toBe(1007);
       expect(await explain(bounded)).toBe(107);
 
-      // A refused URL is dropped after ranking, with no backfill past the hub limit.
       await client`update game_deals set product_url = 'https://example.com/refused'
         where id = ${deals[0]!.id}`;
       expect((await loadCatalogDeals(isolated.db)).map(({ id }) => id)).toEqual(
@@ -1322,7 +1326,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       },
     ]);
 
-    // Config alone adds a store and enables either link method.
     const template = "https://two.pxf.io/c/1/2/3?u={url_encoded}&subId1={sub_id}";
     for (const [body, store] of [
       [{ link_method: "param" }, "gog"],
@@ -1408,8 +1411,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {
-    // Migrations 1045 and 1051 queue the unfetched catalog seeds. Verify enrichment
-    // requeues a cached launch game, then isolate the pacing fixture.
     expect(
       await sql`select count(*)::int as games, count(q.igdb_id)::int as queued
       from games g left join igdb_sync_queue q using (igdb_id)
@@ -1681,7 +1682,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("reports each scheduled snapshot from the committed Postgres result", async () => {
     const url = testDatabaseUrl(process.env.DATABASE_URL!);
     const snapshot = await createJobsFixture(url.href);
-    // Both clients use this test's schema. The scheduled job owns its real pool.
     url.searchParams.set("search_path", snapshot.schemaName);
     const jobEnv = { DATABASE_URL: url.href, IGDB_GAMES_ENABLED: "true" } as JobsEnv;
     const controller = { cron: RECONCILE_CRON, scheduledTime: Date.now(), noRetry: vi.fn() };
@@ -1734,10 +1734,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`create constraint trigger snapshot_commit_failure after insert on game_member_stats
         deferrable initially deferred for each row execute function reject_snapshot_commit()`;
 
-      // The INSERT returns an affected-row count, but its deferred trigger fails at COMMIT.
       await expect(run()).rejects.toThrow("private fixture game 9000042");
       expectOutcome("failed", "transaction");
-      // The trigger's WARNING notice must not reach the default notice logger.
       expect(log).not.toHaveBeenCalled();
       expect(await readStats()).toEqual([]);
 
@@ -1750,7 +1748,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ];
       expect(await readStats()).toEqual(suppressed);
 
-      // A newer snapshot wins the conflict without this invocation rewriting it.
       await client`update game_member_stats set observed_at = now() + interval '1 minute'`;
       await run();
       expectOutcome("empty");
@@ -1798,7 +1795,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       return games.filter((game) => game.slug.startsWith("browse-"));
     };
     const popular = await browse("popular");
-    // Alpha (26) and Beta (29) share the published bucket of 25, so name breaks the tie.
     expect(popular.map(({ slug, community }) => [slug, community])).toEqual([
       ["browse-c", { owned: 30 }],
       ["browse-a", { owned: 25 }],
@@ -1828,8 +1824,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     try {
       await isolated.db.transaction(async (db) => {
-        // One transaction keeps now() fixed so the 24-hour boundary is exact.
-        // The isolated schema carries the migration seed catalog; clear it.
         await db.execute(query`truncate games, game_steam_apps cascade`);
         await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
           values (1, 2000000000, 1599999999, now()),
@@ -1991,7 +1985,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
   it("reads priced browse pages in one statement with the two-statement results", async () => {
     const statements: string[] = [];
-    // Migrations seed catalog rows with small igdb_ids, so the fixture games sit above them.
     const base = 9_400_000;
     const { client, db, dispose } = await createMemberDataFixture(process.env.DATABASE_URL!, {
       onStatement: (statement) => statements.push(statement),
@@ -2009,7 +2002,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           (${base + 1}, 'steam', 'bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
           (${base + 3}, 'steam', 'gbp-only', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day'),
           (${base + 25}, 'steam', 'free', 'USD', 0, 'https://store.steampowered.com/app/25', now(), now() + interval '1 day')`;
-      // UUID order puts the only USD candidate below the detail cap for card 2.
       await client`insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
         select ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${base + 2}, 'steam',
           'capped-' || n, case when n <= 100 then 'GBP' else 'USD' end, 99,
@@ -2025,7 +2017,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           const options = { sort: "popular", page, community, deals: true } as const;
           statements.length = 0;
           const baseline = await listGamesIndex(db, options);
-          // The two-statement shape: page, then card offers for the visible slugs.
           const prices = await db.execute<{ slug: string; card_offers: CardOffer[] | null }>(query`
             SELECT slug, ${gameCardOffers(query`game.igdb_id`)} AS card_offers FROM games game
             WHERE slug IN (${query.join(
@@ -2036,7 +2027,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           const pricesBySlug = new Map(
             prices.map(({ slug, card_offers }) => [slug, lowestVerifiedUsdPrice(card_offers)]),
           );
-          // Check against an independent path: the cheapest USD offer each detail page shows.
           for (const { slug } of baseline.games) {
             const usd = (await loadCatalogDeals(db, slug)).filter((d) => d.currency === "USD");
             const shown = usd.length
@@ -2048,7 +2038,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           statements.length = 0;
           const result = await listGamesIndex(db, { ...options, includeCardPrices: true });
           expect(statements).toHaveLength(1);
-          // Offers are read outside the paged derived table, so skipped rows never run them.
           const [statement = ""] = statements;
           const paged = statement.slice(
             statement.indexOf("SELECT slug, name"),
@@ -2138,7 +2127,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ).games
           .map(({ slug }) => slug)
           .filter((slug) => slug.startsWith("filter-"));
-      // C has no eligible USD offer, and A's $3.99 offer is above its recorded low.
       expect(await slugs({}, "price")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
       expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual([
         "filter-b",
@@ -2376,6 +2364,45 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("filters by the cached Verified rating for each published game's current Steam app", async () => {
+    try {
+      await sql`insert into games
+        (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id, platforms)
+        select 9100000 + n, 'deck-' || lpad(n::text, 2, '0'),
+          case when n <> 33 then 'Deck ' || lpad(n::text, 2, '0') end,
+          n <> 32, case when n <> 33 then now() end,
+          case when n <> 33 then now() + interval '1 day' end,
+          case when n <> 30 then 1900000000 + n end,
+          case when n = 1 then '{Mac}'::text[] else '{PC}'::text[] end
+        from generate_series(1, 33) as n`;
+      await sql`insert into game_steam_store_details (app_id, details, fetched_at, refresh_after)
+        select 1900000000 + n,
+          case when n = 29 then null else jsonb_build_object('deck', case n
+            when 26 then 'playable' when 27 then 'unsupported' when 28 then null else 'verified'
+          end) end,
+          now() - interval '2 days', now() - interval '1 day'
+        from generate_series(1, 33) as n where n <> 31`;
+      const browse = (page: number, filters: GamesFilters = { deck: "verified" }) =>
+        listGamesIndex(fixture!.db, { sort: "name", page, community: false, filters });
+      const first = await browse(1);
+      expect(first.games.map(({ slug }) => slug)).toEqual(
+        Array.from({ length: 24 }, (_, i) => `deck-${String(i + 1).padStart(2, "0")}`),
+      );
+      expect(first.hasNext).toBe(true);
+      const second = await browse(2);
+      expect(second.games.map(({ slug }) => slug)).toEqual(["deck-25"]);
+      expect(second.hasNext).toBe(false);
+      const macFilters: GamesFilters = { deck: "verified", platform: ["Mac"] };
+      expect((await browse(1, macFilters)).games.map(({ slug }) => slug)).toEqual(["deck-01"]);
+
+      await sql`update games set steam_app_id = 1900000026 where igdb_id = 9100001`;
+      expect((await browse(1, macFilters)).games).toEqual([]);
+    } finally {
+      await sql`delete from games where igdb_id between 9100001 and 9100033`;
+      await sql`delete from game_steam_store_details where app_id between 1900000001 and 1900000033`;
+    }
+  });
+
   it("links published games that share the most genres, never itself or unpublished games", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
       (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),
@@ -2388,8 +2415,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
     await sql`insert into games (igdb_id, slug, allowlisted, genres) values (9000015, 'related-unfetched', true, '{Puzzle,Indie}')`;
     const game = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
-    // Ties on shared genres follow md5("<page slug>/<other slug>"), so the
-    // seventh one-genre game is the one the hash order drops.
     const md5 = (slug: string) => createHash("md5").update(`related-source/${slug}`).digest("hex");
     const expected = tied.sort((a, b) => md5(a).localeCompare(md5(b))).slice(0, 5);
     expect(game!.related.map(({ slug }) => slug)).toEqual(["related-both", ...expected]);
@@ -2425,7 +2450,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
     const execute = vi.spyOn(isolated.db, "execute");
-    // Compare against the bounded ranking from #3357.
     const previousRanking = query`(
       SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name)
         ORDER BY r.shared_genres DESC, r.tie_breaker), '[]'::json)
@@ -2546,7 +2570,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       if (attempts < CALL_INTERNAL_ACTION.tries) {
         expect(await store.finishAnnouncement(key, attempts, retry)).toBe(true);
         await advanceRetry(key);
-        // A different alias cannot acquire even an otherwise eligible slot.
         expect(await store.claimAnnouncement(key, "other-channel", queuedAt)).toEqual(unavailable);
       }
     }
@@ -2702,7 +2725,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await store.pruneClosedAnnouncements()).toBe(0);
     expect(await store.resolve(key, "123", "not_applied", async () => {})).toBe(true);
     expect(await store.pruneClosedAnnouncements()).toBe(1);
-    expect(await claim()).toEqual(unavailable); // Resolved key remains suppressed.
+    expect(await claim()).toEqual(unavailable);
   });
 
   it("commits hard-stop diagnostics and never reacquires a pruned original carrier", async () => {
@@ -2733,7 +2756,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       if (!clock) throw new Error("Missing fixture transaction time");
       await tx`select pg_sleep_until(${clock.expiry}::timestamptz + interval '5 milliseconds')`;
       expect(await store.pruneClosedAnnouncements()).toBe(1);
-      // Run admission in a savepoint so it inherits the pre-expiry transaction timestamp.
       const { claimAnnouncement } = pgReconciliationStore(tx as unknown as postgres.Sql);
       expect(await claimAnnouncement(retired, "fixture-channel", clock.enqueued)).toEqual(
         unavailable,
@@ -2851,7 +2873,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("never admits a pruned original carrier after the fall clock change", async () => {
     await sql.begin(async (tx) => {
       const key = crypto.randomUUID();
-      // Freeze only the statement clock in this disposable schema and transaction.
       await tx`select set_config('search_path', quote_ident(current_schema()) || ', pg_catalog', true)`;
       await tx`set local time zone 'America/New_York'`;
       await tx`create function statement_timestamp() returns timestamptz stable language sql
@@ -2906,7 +2927,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("returns exact Dates from both reconciliation clients regardless of DateStyle", async ({
     onTestFinished,
   }) => {
-    // Both pools have one connection, so the setting reaches every read transaction.
     const dateFixture = await createJobsFixture(process.env.DATABASE_URL!);
     onTestFinished(() => dateFixture.dispose());
     const sql = dateFixture.client;
@@ -2978,7 +2998,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       { description: "bot-reconciliation.resolve", subject_id: key(1) },
     ]);
 
-    // Refuse new receipts in this disposable schema, leaving existing evidence intact.
     await sql`alter table activity_log add constraint test_refuse_reconciliation_receipt
       check (subject_type <> 'bot_reconciliation_intents') not valid`;
     try {
@@ -2998,9 +3017,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
-  // Observe the holder instead of guessing with a sleep: pg_try_advisory_xact_lock
-  // never blocks, so there is no waiter to watch — poll pg_locks until the exact
-  // advisory key for `name` is granted to another backend, with a deadline.
   async function waitForAdvisoryHeld(name: string): Promise<void> {
     const [keyRow] = await sql<{ k: string }[]>`
       select hashtextextended(${name}, 0)::text as k`;
@@ -3040,11 +3056,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const first = flight(name, job);
     let second = false;
     try {
-      await waitForAdvisoryHeld(name); // first now holds the lock
-      second = await flight(name, job); // overlaps: must skip
+      await waitForAdvisoryHeld(name);
+      second = await flight(name, job);
     } finally {
-      // Release the gate even when observation times out so the blocked
-      // first flight never leaks an open transaction into teardown.
       release();
       await Promise.allSettled([first]);
     }
@@ -3052,7 +3066,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(second).toBe(false);
     expect(runs).toBe(1);
     expect(maxRunning).toBe(1);
-    expect(await flight(name, async () => {})).toBe(true); // released after commit
+    expect(await flight(name, async () => {})).toBe(true);
   });
 
   it("different jobs do not block each other", async () => {
@@ -3065,8 +3079,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await waitForAdvisoryHeld(nameA);
       expect(await flight(own("b"), async () => {})).toBe(true);
     } finally {
-      // Release the gate even when observation times out so the blocked
-      // flight never leaks an open transaction into teardown.
       release();
       await Promise.allSettled([a]);
     }
@@ -3076,7 +3088,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   describe("reserved transaction", () => {
     let single: JobsFixture | undefined;
     beforeAll(async () => {
-      // Keep schema/session migration outside the test's deadlock budget.
       single = await createJobsFixture(process.env.DATABASE_URL!, { max: 1 });
       const { migrate } = await import("../src/sessions");
       await migrate(single.client as unknown as Parameters<typeof migrate>[0]);
@@ -3086,8 +3097,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     });
 
     it("flight body queries run on the reserved tx (no max:1 deadlock)", async () => {
-      // The outer pool has one connection held by the flight; prune queries
-      // must use its reserved client. Dispatch uses a separate autocommit pool.
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const ran = await Promise.race([
@@ -3127,7 +3136,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const wins = await Promise.all([1, 2, 3, 4].map(() => lock.acquire(key, 300)));
     expect(wins.filter(Boolean)).toHaveLength(1);
     await sql`update job_unique_locks set expires_at = now() - interval '1 second' where key = ${key}`;
-    const replacement = await lock.acquire(key, 300); // expired row is taken over
+    const replacement = await lock.acquire(key, 300);
     expect(replacement).toEqual(expect.any(String));
     await lock.release(key, replacement!);
     const next = await lock.acquire(key, 300);
@@ -3135,17 +3144,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await lock.release(key, next!);
   });
 
-  // Both lease proofs below compare database-clock readings taken inside one
-  // transaction, so no host scheduling delay can flip them. `pg_sleep` only
-  // guarantees the transaction is older than its start timestamp; the proofs
-  // never bound how long it ran.
   async function elapsedInTx(tx: postgres.TransactionSql) {
     const [row] = await tx<{ elapsed: string }[]>`
       select (clock_timestamp() - transaction_timestamp())::text as elapsed`;
     return row!.elapsed;
   }
 
-  /** True when the lease runs at least `elapsed + ttl` past the transaction start. */
   async function leaseCoversTtlFromAcquire(
     tx: postgres.TransactionSql,
     key: string,
@@ -3165,9 +3169,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       const elapsed = await elapsedInTx(tx);
       const key = own("fresh-ttl");
       expect(await pgUniqueLock(tx).acquire(key, 60)).toEqual(expect.any(String));
-      // Transaction-start expiry would sit exactly `ttl` past the start, short
-      // of `elapsed + ttl` by at least the 0.2 s the sleep guaranteed.
-      // Acquisition-time expiry always clears it, however slow the host.
       expect(await leaseCoversTtlFromAcquire(tx, key, 60, elapsed)).toBe(true);
     });
   });
@@ -3177,12 +3178,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql.begin(async (tx) => {
       await tx`select pg_sleep(0.2)`;
       const elapsed = await elapsedInTx(tx);
-      // Expiry at the midpoint of the transaction so far: strictly after the
-      // transaction start (elapsed >= 0.2 s) and strictly before the acquire
-      // below (the clock never runs backwards), at any host speed.
       await tx`insert into job_unique_locks (key, expires_at)
         values (${key}, transaction_timestamp() + ${elapsed}::interval / 2)`;
-      // A start-of-transaction comparison sees this row as still live.
       expect(await pgUniqueLock(tx).acquire(key, 60)).toEqual(expect.any(String));
       expect(await leaseCoversTtlFromAcquire(tx, key, 60, elapsed)).toBe(true);
     });

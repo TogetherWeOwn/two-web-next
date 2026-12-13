@@ -1,6 +1,4 @@
 // route-inventory: GET /api/public/events
-// Review regressions beside the protected acceptance suite. Real routes,
-// reader and cache; only database transport and read admission are fixtures.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
@@ -123,8 +121,6 @@ describe("public game filter review regressions (offline)", () => {
     "route refuses control-bearing game %j before any query",
     async (game) => {
       const h = fixture();
-      // The route refusal must not depend on a database being available;
-      // otherwise the reader's twin guard could mask a missing route guard.
       dbBox.db = null;
       const response = await h.get(`?game=${encodeURIComponent(game)}&per_page=1&page=99`);
       expect(response.status).toBe(200);
@@ -183,7 +179,6 @@ describe("public game filter review regressions (offline)", () => {
     "route returns the empty page for 101 code points without a database (%j)",
     async (game) => {
       const h = fixture();
-      // The reader also rejects this input, so require the route to answer without it.
       dbBox.db = null;
       const response = await h.get(`?game=${encodeURIComponent(game)}`);
       expect(response.status).toBe(200);

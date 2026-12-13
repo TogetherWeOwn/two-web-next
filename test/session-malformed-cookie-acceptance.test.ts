@@ -3,26 +3,6 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /profile
-//
-// Acceptance proof: oversized/malformed session cookies are rejected as
-// guest/no-op BEFORE hashing or any session-store call, across every reader
-// of the signed session bearer:
-//
-// - Hono session lookup and fresh-login prior-token revoke (src/http/session.ts)
-// - auth-status fallback probe (src/auth-status.ts)
-// - Kit request session + Kit auth-status cookie writer (src/kit-session.ts)
-// - profile member gate (src/profiles/routes-gate.ts)
-// - admin guard (src/admin/guard.ts)
-//
-// The minted token shape is fixed: `two_` + 32 random bytes, base64url with
-// padding stripped — 47 chars of [A-Za-z0-9_-] after the prefix. Every
-// malformed variant below is signed with the real secret, so the signature
-// verifies and the token *shape* is the only defect. A spy store proves the
-// rejection happens before the store: no get/statusHash/isActive/rotate/
-// replace call may occur for a malformed bearer.
-//
-// Hermetic only: memory stores, serializeSigned-minted cookies, stubbed
-// Discord fetch. No DB (no DATABASE_URL in the env passed to the app).
 import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -53,8 +33,6 @@ const baseEnv: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "",
 };
 
-// Signed correctly; only the bearer shape is wrong. Valid minted shape is
-// `two_` + 43 base64url chars (47 total).
 const MALFORMED: ReadonlyArray<readonly [string, string]> = [
   ["oversized, 204 chars", `two_${"A".repeat(200)}`],
   ["over a 64-char bound, 65 chars", `two_${"A".repeat(61)}`],
@@ -70,7 +48,6 @@ const READ_METHODS = ["get", "statusHash", "isActive", "rotate", "replace"] as c
 
 type SpyCall = { method: string; args: unknown[] };
 
-/** Memory store wrapped so every session decision call is recorded. */
 function spyStore() {
   const inner = createMemorySessionStore();
   const calls: SpyCall[] = [];
@@ -111,7 +88,6 @@ async function seedLive(
   const tokenHash = await hashToken(token);
   await inner.create({
     tokenHash,
-    // Snowflake-shaped: gated handlers validate the actor id format.
     userId: row.userId ?? "100000000000000042",
     username: row.username ?? "Rick",
     avatar: null,
@@ -126,7 +102,6 @@ function envWith(store: SessionStore): Env {
   return { ...baseEnv, SESSION_STORE: store } as Env;
 }
 
-/** Discord answers for the OAuth callback and the homepage events read. */
 function mockDiscord() {
   vi.stubGlobal(
     "fetch",
@@ -151,7 +126,6 @@ const jarOf = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-/** Fresh ordinary Discord login presenting `presented` as the prior cookie jar. */
 async function discordLogin(env: Env, presented: string) {
   const start = await app.request("/auth/discord", {}, env);
   const state = new URL(start.headers.get("location")!).searchParams.get("state")!;

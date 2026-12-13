@@ -1,30 +1,5 @@
-// Acceptance: a hostile provider identity id from Discord
-// `/users/@me` never reaches a primary key. Oversized (more than 20
-// digits) or non-snowflake (not decimal digits only) `id` values fail
-// both OAuth callbacks into their existing generic failure outcome
-// BEFORE any session, roster, or `discord_id` write can carry the
-// value, and an id of at most 20 decimal digits still signs in.
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-//
-// The hostile set discriminates the two halves of the contract: the
-// 21-digit and 130-digit ids are all-digit, so a charset-only check
-// would still write them; the remaining ids are at most 20 characters,
-// so a length-only check would still write them. Refusal must be a
-// rejection, never a truncation or a sanitized rewrite: the hostile
-// cases assert no session cookie, no session-store create/replace, no
-// roster (`users`) statement at all, and no captured SQL value or
-// session-call argument carrying the hostile id, and that Discord
-// traffic stops after `/users/@me` (no guild-member read or join
-// mutation follows a rejected identity). No provider bytes or tokens
-// may reach the logs or the failure surface: every hostile id is
-// distinctive, and the captured console output, response body and
-// redirect target must contain neither it nor any fixture credential.
-// The generic failure surface is each flow's existing provider-reject
-// outcome: login redirects to `/?n=signin_failed`; join serves the 503
-// "Discord is unreachable" page. Leading-zero ids are deliberately not
-// pinned either way. Hermetic: memory session store, in-memory roster
-// double, stubbed fetch — no live Discord, database, or secrets.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -42,8 +17,8 @@ const baseEnv: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "",
 };
 
-const AT_CAP_ID = "12345678901234567890"; // exactly 20 digits
-const TYPICAL_ID = "100000000000000042"; // 18 digits
+const AT_CAP_ID = "12345678901234567890";
+const TYPICAL_ID = "100000000000000042";
 const SHORT_ID = "42";
 const NORMAL = "fixturemember";
 
@@ -113,9 +88,6 @@ function mockDiscord(id: string) {
       if (url.endsWith("/oauth2/token"))
         return Response.json({ access_token: "fixture-access-token" });
       if (url.endsWith("/users/@me")) return Response.json(profile);
-      // Any guild-member call is served generically, so an implementation
-      // that lets a hostile id through completes the sign-in and fails the
-      // write assertions below instead of erroring in the fixture.
       if (url.includes("/members/") && init?.method === "PUT")
         return new Response(null, { status: 204 });
       if (url.includes("/members/"))
@@ -126,8 +98,6 @@ function mockDiscord(id: string) {
   return calls;
 }
 
-// In-memory Sql double for the roster upsert. Understands exactly the
-// statement the roster write emits; anything else is a test bug.
 function fakeRoster() {
   const rows = new Map<
     string,
@@ -179,7 +149,6 @@ function fixture() {
   return { env, store, roster, joinValues, create, replace };
 }
 
-/** Capture every console line the flows emit, serialized for marker scans. */
 function captureLogs() {
   const lines: string[] = [];
   const serialize = (args: unknown[]) =>
@@ -217,7 +186,6 @@ async function runCallback(flow: Flow, id: string) {
   return { f, calls, res, logs };
 }
 
-/** The existing provider-reject surface each flow already uses. */
 async function expectGenericFailure(flow: Flow, res: Response) {
   expect(sessionCookie(res)).toBeUndefined();
   const body = await res.text();
@@ -238,7 +206,6 @@ async function sessionRowFor(f: ReturnType<typeof fixture>, res: Response) {
   return f.store.get(await hashToken(signed.split(".")[0]!));
 }
 
-/** Every write-side value the fixture observed, serialized for one scan. */
 function capturedWrites(f: ReturnType<typeof fixture>) {
   return JSON.stringify({
     rosterValues: f.roster.values,
@@ -264,14 +231,10 @@ describe("Discord provider identity ids are snowflake-bound before any write", (
         expect(f.replace).not.toHaveBeenCalled();
         expect(f.roster.rows.size).toBe(0);
         expect(f.roster.statements).toEqual([]);
-        // No captured write of any kind may carry the hostile value.
         expect(capturedWrites(f)).not.toContain(marker);
-        // Identity is rejected at the profile read: no guild-member lookup
-        // or join mutation may follow it.
         expect(calls).toHaveLength(2);
         expect(calls[0]).toMatch(/\/oauth2\/token$/);
         expect(calls[1]).toMatch(/\/users\/@me$/);
-        // No provider bytes or tokens on any observable surface.
         const captured = logs();
         for (const forbidden of [marker, ...FORBIDDEN_CREDENTIALS]) {
           expect(captured).not.toContain(forbidden);

@@ -104,9 +104,6 @@ function storageStateFor(value: string): StorageState {
         path: "/",
         expires: -1,
         httpOnly: true,
-        // The real QA-login seam separately proves Secure __Host- cookies.
-        // This HTTP loopback proves only storage-state handoff, not browser
-        // enforcement of the Secure/__Host- cookie-prefix rules.
         secure: false,
         sameSite: "Lax",
       },
@@ -281,15 +278,12 @@ describe("rotating staging session storage", () => {
         expect(firstView.status()).toBe(200);
         expect(await firstView.text()).toContain(journey.heading);
 
-        // A separately-created context proves that the original on-disk bearer
-        // is dead after the first authenticated HTML navigation.
         const stale = await request.newContext({ baseURL: origin!, storageState: staleStatePath });
         try {
           const staleView = await stale.get(path);
           expect(staleView.status()).toBe(401);
           expect(await staleView.text()).toContain("Guest");
 
-          // A failed/guest context must not destroy the last known live state.
           await requirePersistenceHelper()(stale, preservedStatePath);
           expect(await readStorageState(preservedStatePath)).toEqual(
             storageStateFor(journey.successor),

@@ -7,32 +7,6 @@ import type { Env } from "../src/env";
 import type { JoinRouteDeps } from "../src/join/route";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
-// Acceptance oracle: two tabs, one browser cookie jar.
-//
-// A member opens the join flow in tab A, then again in tab B. The jar now
-// carries B's signed state/next/source cookies, and both journeys are live
-// in the store. A callback hit that cannot be admitted to B — tab A's stale
-// state, a bare or malformed hit, an oversized input, or a provider error
-// carrying somebody else's state — must leave B's pending journey entirely
-// alone: no journey cookie cleared or replaced, no code exchange, no bot
-// call, no session, no join-attempt row. B's own callback afterwards still
-// completes with B's safe next/source and consumes only B's journey.
-//
-// The converse line is admission. A callback whose state matches the jar's
-// signed state cookie and consumes the stored journey is terminal for that
-// journey in every existing flavor — success, matching-state consent
-// denial, a failed code exchange, or a return without a code — and still
-// clears its own state/next/source cookies and keeps its existing outcome
-// and audit rules. Replay of a consumed callback records nothing new.
-//
-// Pre-fix failure mode: the callback clears the journey cookies before it
-// checks state equality or one-use admission, so completing stale tab A
-// against B's jar deletes B's cookies although B's stored journey is still
-// valid, and B's genuine completion then fails.
-//
-// Hermetic: memory session store, stubbed fetch, fake SQL. No live
-// Discord, database, or secrets.
-
 const env: Env = {
   APP_URL: "https://next.example.test",
   DISCORD_CLIENT_ID: "client-id",
@@ -49,10 +23,8 @@ const SOURCE = "__Host-two_join_source";
 const NEXT = "__Host-two_join_next";
 const SESSION = "__Host-two_session";
 const JOURNEY_COOKIES = [STATE, SOURCE, NEXT] as const;
-// Comfortably above any legitimate code/state length, far below URL limits.
 const OVERSIZED = "x".repeat(8192);
 
-/** Browser-like cookie jar: merges Set-Cookie headers across responses. */
 class Jar {
   private cookies = new Map<string, string>();
 
@@ -95,7 +67,6 @@ function setCookieFor(res: Response, name: string): string | undefined {
   return res.headers.getSetCookie().find((h) => h.startsWith(`${name}=`));
 }
 
-/** A stray hit must not touch a journey cookie at all: no clear, no replace. */
 function expectJourneyUntouched(res: Response, jar: Jar, before: Record<string, string>) {
   for (const name of JOURNEY_COOKIES) {
     expect(setCookieFor(res, name), `${name} must be untouched`).toBeUndefined();
@@ -108,7 +79,6 @@ function expectJourneyUntouched(res: Response, jar: Jar, before: Record<string, 
   expect(jar.has(SESSION)).toBe(false);
 }
 
-/** A deletion Set-Cookie mirrors the journey cookies' security attributes. */
 function expectDeletion(res: Response, name: string) {
   const header = setCookieFor(res, name);
   expect(header, `${name} deletion header`).toBeDefined();
@@ -120,7 +90,6 @@ function expectDeletion(res: Response, name: string) {
   expect(header).toContain("SameSite=Lax");
 }
 
-/** A live journey cookie keeps its signed value, TTL and attributes. */
 function expectLiveCookie(res: Response, name: string) {
   const header = setCookieFor(res, name);
   expect(header, `${name} live header`).toBeDefined();
@@ -133,7 +102,6 @@ function expectLiveCookie(res: Response, name: string) {
   expect(header).toContain("SameSite=Lax");
 }
 
-// In-memory Sql double for the journey's statements (same shape as join.test.ts).
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -229,10 +197,6 @@ async function startWithJar(e: Env, jar: Jar, query = "") {
   return { res, state: location.searchParams.get("state")! };
 }
 
-/**
- * Start tab A, then tab B, in one jar. Afterwards the jar carries only B's
- * journey cookies; both stored journeys are live and unconsumed.
- */
 async function twoTabs(e: Env) {
   const jar = new Jar();
   const a = await startWithJar(e, jar, "?source=first-source&next=/events");
@@ -250,7 +214,6 @@ const callbackWithJar = (e: Env, jar: Jar, query: string) =>
     e,
   );
 
-/** Complete tab B and pin everything its admission is supposed to do. */
 async function expectBCompletes(
   e: Env,
   jar: Jar,
@@ -260,7 +223,6 @@ async function expectBCompletes(
 ) {
   const res = await callbackWithJar(e, jar, `code=abc&state=${stateB}`);
   expect(res.status).toBe(302);
-  // B's safe next and B's source — never tab A's.
   expect(res.headers.get("location")).toBe("/profile");
   expect(setCookieFor(res, SESSION), "session issued for B").toBeDefined();
   expect(create).toHaveBeenCalledTimes(1);
@@ -276,9 +238,6 @@ async function expectBCompletes(
 afterEach(() => vi.unstubAllGlobals());
 
 describe("stale-state callbacks preserve the newer tab's journey (acceptance)", () => {
-  // Each stray is a callback hit that must NOT be admitted to tab B's
-  // journey: it names the wrong journey, names none, is malformed or
-  // oversized, or is a provider error for somebody else's journey.
   const strays: [string, (a: string, b: string) => string, "expired" | "cancelled"][] = [
     ["stale tab A completing against B's cookies", (a) => `code=abc&state=${a}`, "expired"],
     ["a bare hit with no params at all", () => "", "expired"],
@@ -311,9 +270,6 @@ describe("stale-state callbacks preserve the newer tab's journey (acceptance)", 
 
       const stray = await callbackWithJar(e, jar, strayQuery(a.state, b.state));
 
-      // The stray's visible answer names the real outcome — the cancelled
-      // copy for a Cancel, the expiry copy for everything else — and never
-      // echoes provider details.
       expect(stray.status).toBe(200);
       const html = await stray.text();
       if (expected === "cancelled") {
@@ -326,14 +282,12 @@ describe("stale-state callbacks preserve the newer tab's journey (acceptance)", 
       }
       expect(html).not.toContain("never-echo-stray");
 
-      // Nothing downstream ran for the stray.
       expect(calls).toHaveLength(0);
       expect(create).not.toHaveBeenCalled();
       expect(replace).not.toHaveBeenCalled();
       expect(setCookieFor(stray, SESSION)).toBeUndefined();
       expect(fake.attempts).toHaveLength(0);
 
-      // B's pending journey is byte-for-byte intact in the browser jar.
       expectJourneyUntouched(stray, jar, before);
 
       await expectBCompletes(e, jar, b.state, fake, create);
@@ -375,8 +329,6 @@ describe("stale-state callbacks preserve the newer tab's journey (acceptance)", 
     expect(fake.attempts).toHaveLength(0);
     expectJourneyUntouched(stray, jar, before);
 
-    // Tab A presented with its own original cookies is still admissible:
-    // the crossed hit consumed neither journey.
     const resA = await app.request(
       `/join/callback?code=abc&state=${a.state}`,
       { headers: { cookie: aJarHeader } },
@@ -445,7 +397,6 @@ describe("admitted terminal callbacks still clear only their own journey (contro
     jar.apply(res);
     for (const name of JOURNEY_COOKIES) expect(jar.has(name)).toBe(false);
 
-    // The denied journey is consumed: completing it afterwards is a replay.
     const after = await app.request(
       `/join/callback?code=abc&state=${b.state}`,
       { headers: { cookie: preCallbackHeader } },
@@ -507,7 +458,6 @@ describe("admitted terminal callbacks still clear only their own journey (contro
     jar.apply(res);
     for (const name of JOURNEY_COOKIES) expect(jar.has(name)).toBe(false);
 
-    // That journey is consumed: a later completion attempt is a replay.
     const after = await app.request(
       `/join/callback?code=abc&state=${b.state}`,
       { headers: { cookie: preCallbackHeader } },

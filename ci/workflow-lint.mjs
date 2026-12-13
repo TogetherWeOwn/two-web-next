@@ -4,9 +4,6 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 
-// actionlint 1.7.12 does not yet parse concurrency.queue. Validate that
-// extension separately, then lint every other byte with the pinned validator.
-// Remove this projection once upstream actionlint supports queue natively.
 export function projectWorkflow(source) {
   const document = parseDocument(source, { uniqueKeys: true });
   if (document.errors.length) throw new Error(document.errors[0].message);
@@ -35,8 +32,6 @@ export function projectWorkflow(source) {
     ranges.push([queue.key.range[0], queue.value.range[2]]);
   }
   if (!ranges.length) return source;
-  // Reject ambiguity in queue ownership and concurrency only. Unrelated
-  // aliases (such as shared step environments) remain byte-identical for lint.
   const structures = [...owners, jobs].filter(isMap);
   for (const structure of structures) {
     if (structure.anchor) throw new Error("queue owners cannot use YAML anchors");

@@ -22,8 +22,6 @@ const fields = {
   capacity: 2,
 };
 
-// Force every initial lookup to observe a miss before any operation starts. All
-// SQL, transactions and advisory locks remain real; no sleep or mocked receipt.
 function racedClient(client: postgres.Sql, deliveries: number) {
   let arrivals = 0;
   let racedReplays = 0;
@@ -76,8 +74,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     beforeAll(async () => {
       const url = testDatabaseUrl(process.env.DATABASE_URL!);
       fixture = await createMemberDataFixture(url.href, { max: 8 });
-      // Standalone postgres client, without Drizzle's JSON serializers. This also
-      // exercises the shared-event service when its migration replaces agent_events.
       sql = postgres(url.href, {
         max: 8,
         port: 5432,
@@ -101,8 +97,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       VALUES (${CALLER}, 'fixture-company', ${cfg.stagingGuildId}, ${verifier}) RETURNING id`;
       const grantId = grant!.id as string;
       const call = (body: unknown, config = cfg, client = sql): Promise<Answer> =>
-        // Main has no effects argument; the shared-event head uses these hermetic
-        // seams. Extra arguments are inert on main, never a live queue/bot binding.
         Reflect.apply(handleAgentEvent, undefined, [
           client,
           config,
@@ -310,8 +304,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const rollback = new Error("fixture lock rollback");
         const holder = sql
           .begin(async (tx) => {
-            // The grant row lock a provisioning DELETE would take. The DELETE itself is
-            // refused once audits reference the grant (append-only audits, 1018).
             if (lockedResource === "grant")
               await tx`SELECT id FROM agent_event_grants WHERE id = ${c.grantId} FOR UPDATE`;
             else await tx`LOCK TABLE agent_event_audits IN ACCESS EXCLUSIVE MODE`;
@@ -347,7 +339,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
               );
             }),
           ]);
-          // Assert before releasing the lock: cleanup cannot mask a hung request.
           expect(busy.status).toBe(503);
           expect(busy.body.reason).toBe("operation_busy");
           expect(busy.body.request_id).not.toBe(first.body.request_id);
@@ -372,7 +363,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             reason_code: "operation_busy",
             payload_digest: await digest(body),
           });
-        } else expect(rows).toHaveLength(1); // No receipt is writable under a table lock; never claim success.
+        } else expect(rows).toHaveLength(1);
         expect(await c.stored(key)).toEqual(saved);
         expect(await c.event()).toEqual(event);
         const after = await c.hits();
@@ -398,8 +389,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     );
 
     it("retains historical double-encoded replay evidence on the shared-event head", async (context) => {
-      // PR #124 owns decoding compatibility. Main's standalone client stores
-      // objects; do not port or alter the adjacent serializer fix in this slice.
       if (eventTable !== "events")
         context.skip("Historical decoding belongs to PR #124, not standalone main");
       const c = await caller();

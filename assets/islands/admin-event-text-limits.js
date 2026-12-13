@@ -28,7 +28,6 @@ export function bindAdminEventTextLimits(root = document) {
     const describedBy = control.getAttribute("aria-describedby");
     const serverInvalid = control.getAttribute("aria-invalid");
     let error;
-    // Keep the server's inline feedback until resubmission; enforce the live limit either way.
     if (!describedBy?.split(/\s+/).includes(`${control.id}-error`)) {
       error = control.ownerDocument.createElement("p");
       error.id = `${control.id}-limit-error`;

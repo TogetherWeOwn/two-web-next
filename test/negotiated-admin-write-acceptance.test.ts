@@ -1,7 +1,3 @@
-// Protected acceptance tests: the paired builder must leave this file unchanged.
-// Admin no-DB writes need the admin recovery shell; malformed multipart needs
-// negotiated 400 rather than bare text or 500. Real guards/body parsing/renderers,
-// memory sessions and store-boundary doubles only: no SQL, sockets or live data.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";

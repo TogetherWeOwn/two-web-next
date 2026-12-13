@@ -1,19 +1,3 @@
-// TOG-12274: FeaturedContentPolicy parity (docs/parity.md §9).
-//
-// Legacy: every featured-content write is moderator-only; the public surface
-// reads exactly the `currentlyVisible` rows (start inclusive, end exclusive,
-// no homepage cap — src/featured.ts:11). TOG-8719 covered JoinAttempt +
-// agent-event policies only; this file pins the featured half.
-//
-// Enforcement lives in the existing layers (no product change here beyond the
-// reviewable statement in src/featured-policy.ts, which this file also pins):
-// - writes: `ALL /admin/*` moderator middleware + adminGuard (guest write 303
-//   to /auth/recover with a safe GET `next`, guest read 302 to OAuth,
-//   signed-in non-moderator 403) + the outer same-origin 403;
-// - public reads: listVisibleFeatured (isPublished + [startsAt, endsAt)).
-// Refusal is asserted through the mounted app (child-root adminApp alone
-// sees no /admin prefix, so a guest POST would recover to /events instead).
-
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { eq } from "drizzle-orm";
@@ -181,7 +165,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     headers: { cookie, origin: env.APP_URL, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields),
   });
-  // The saved_baseline the guarded edit GET renders right now.
   const tokenFor = async (path: string): Promise<string> => {
     const res = await admin().request(path, { headers: { cookie: modCookie } }, bindings());
     expect(res.status).toBe(200);
@@ -190,8 +173,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     if (!token) throw new Error("edit page carries no saved_baseline token");
     return token;
   };
-  // Refusals go through the mounted app: only there does a guest POST recover
-  // to its admin GET page (child-root adminApp alone falls back to /events).
   const mounted = (path: string, init?: RequestInit, cookie?: string) =>
     app.request(
       path,
@@ -228,7 +209,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
     const beforeRows = await rows();
     expect(beforeRows).toHaveLength(1);
 
-    // Each write recovers to the GET page holding its form, never the POST URL.
     for (const [path, fields, next] of [
       ["/admin/featured", draft, "/admin/featured/new"],
       ["/admin/featured/1", publishWindow, "/admin/featured/1"],

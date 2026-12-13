@@ -1,8 +1,3 @@
-// Access-log leaves of the admin store (W11). Pure move out of `./store`:
-// the member-data access recorder plus its GIN index provision. `./store`
-// re-exports every name below, so all existing importers keep working
-// untouched.
-
 import { sql } from "drizzle-orm";
 import type { AccessEntry } from "../access-log";
 import type { Db } from "../db/index";
@@ -56,7 +51,6 @@ export async function recordAccess(db: Db, opts: AccessEntry): Promise<boolean> 
   return true;
 }
 
-/** GIN index the query planner needs for "who looked at *this member*?" (legacy DDL, drizzle-kit cannot emit it). */
 export async function ensureAccessLogGin(db: Db): Promise<void> {
   await db.execute(
     sql.raw(

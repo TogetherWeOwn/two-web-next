@@ -42,7 +42,6 @@ export function rehearsalConfig(configBytes) {
     main: `modules/${ENTRY_NAME}`,
     base_dir: "modules",
     rules: [{ type: "ESModule", globs: [COMPANION_NAME] }],
-    // The scratch config is a sibling of the original installed asset directory.
     assets: { ...config.assets, directory: installedAssetPath },
   });
 }
@@ -74,8 +73,6 @@ export async function checkModuleRoot(root, expected) {
   }
 }
 
-// Compare the actual serialized module parts, not merely Wrangler's copied entry.
-// Retain only names and digests, never the multipart body or binding metadata.
 export async function compareDryRun(bytes, expected, tag) {
   assert.ok(bytes.length > 0 && bytes.length <= 64 * 1024 * 1024, "invalid dry-run envelope size");
   const boundary = /^--([A-Za-z0-9-]{1,70})\r\n/.exec(bytes.subarray(0, 74).toString("ascii"))?.[1];
@@ -115,7 +112,6 @@ export async function compareDryRun(bytes, expected, tag) {
     const part = modules.get(name);
     return part && (part.sha256 !== expected[name] || part.type !== moduleMime);
   });
-  // Keep every compared part without persisting arbitrary names or MIME strings.
   const safeName = (name) => (moduleNames.includes(name) ? name : `sha256:${sha256(name)}`);
   const observed = Object.fromEntries(
     [...modules].map(([name, part]) => [
@@ -230,7 +226,6 @@ export async function rehearseUpload(
       receipt.outcome = receipt.comparison.sameModuleBytes ? "matched" : "module-mismatch";
     }
   } catch {
-    // Wrapper errors and Wrangler stderr can carry scratch paths or config values.
     Object.assign(receipt, { outcome: "refused", phase });
   } finally {
     const removed =

@@ -1,8 +1,3 @@
-// Kit GET /join anonymous payload: the load projects the Discord presence
-// snapshot to aggregates before returning, so __data.json carries no member
-// usernames or statuses (privacy policy v2). Hono /join HTML parity ("never
-// member names") is pinned by test/discord-widget-snapshot.test.ts; this file
-// pins the Kit serialization boundary the Hono suite cannot see.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -40,8 +35,6 @@ function fullSnapshot(): DiscordWidgetSnapshot {
 describe("toPublicWidgetSnapshot", () => {
   it("keeps exactly the four aggregate fields the view reads", () => {
     const full = fullSnapshot();
-    // The fixture actually carries members, so the absence pins below are
-    // not vacuous: an identity projection would fail them.
     expect(full.members).toHaveLength(2);
 
     const projected = toPublicWidgetSnapshot(full);
@@ -115,16 +108,8 @@ function shared(): SharedStub {
 }
 
 beforeAll(async () => {
-  // The bundled singleton captures Date.now at import. Install the controlled
-  // clock first; leave timers real so Discord probe deadlines still settle.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
-  // Same bundle harness as the home featured-DTO suite: the real route load
-  // with only the Worker env stubbed. The bundled discord-widget singleton
-  // starts cold, so the first load schedules its probe through waitUntil.
-  // The waitUntil implementation lives here in plain TS, not in the
-  // generated stub: the stub only re-exports the shared members, so no
-  // function syntax is ever built out of template strings.
   const pending: Promise<unknown>[] = [];
   (globalThis as Record<string, unknown>)[ENV_KEY] = {
     env: {
@@ -227,7 +212,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
       setHeaders: (value) => headers.push(value),
     });
 
-    // Cold isolate: the probe is scheduled, never awaited — no presence yet.
     const cold = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("public, max-age=3600");
     expect(cold.widgetSnapshot).toBeNull();
@@ -236,8 +220,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(shared().pending).toHaveLength(1);
     await Promise.all(shared().pending);
 
-    // Anonymous follow-up: presence renders from the warmed verdict with the
-    // same four fields and values the view read before (no view change).
     const data = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
     expect(data.widgetSnapshot).not.toBeNull();
@@ -290,8 +272,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(shared().pending).toHaveLength(2);
     await Promise.all(shared().pending);
 
-    // A completed 429 probe refreshes the verdict, not the presence data:
-    // the same aggregates remain available and still need qualified copy.
     const preserved = await load(args());
     expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
     expect(preserved.widgetSnapshot).toEqual(data.widgetSnapshot);
@@ -322,8 +302,6 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(stillExpired.widgetSnapshot).toBeNull();
     expect(renderPage(stillExpired)).not.toContain('data-testid="join-widget-presence"');
 
-    // A refreshed empty-channel snapshot is still presence and must never
-    // become cacheable when it ages into qualified copy.
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>

@@ -1,64 +1,4 @@
 // route-inventory: GET /leaderboards/members
-// Acceptance (test files only) for the member leaderboard.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Route (v1, Hono + SvelteKit strangler shell serving the same reads, per the
-// web/src/routes/events/past/ precedent):
-// - `/leaderboards/members` — member leaderboard. Complements, never
-//   duplicates, the sibling game-leaderboards `/leaderboards` + `/leaderboards/[game]`
-//   boards. Builder exposes this path on the Hono app with the same aggregate
-//   reads the Kit `load` calls, so this Vitest suite proves the contract; the
-//   Kit shell under web/src/routes/leaderboards/members/ carries `csr = false`
-//   and the same grammar. Ordering on every layer: auth gate, then query
-//   validation (400s below precede any DB read), then aggregation.
-//
-// `?season=` — same pure date-window grammar as the hot-zone file:
-// absent/`all` (default unbounded), `YYYY`, `YYYY-MM`, `YYYY-QN` (N 1..4);
-// anything else -> 400. RSVP-derived counts filter by `events.startsAt` in
-// the window. `?scope=` — absent/`overall` (default, full ranking);
-// `relative` (viewer + 5 neighbors above/below, clamped to the board edges,
-// at most 11 rows: the evidenced demotivation guard); `friends` is deferred
-// (no friend graph exists) -> 400 naming the deferral, never a friend graph,
-// never a silent overall board; anything else -> 400. `?activity=` — absent/
-// `all` (default, going counts across every game in the window) or one
-// normalized game name (`events.game` normalization shared with the sibling
-// `[game]` drill-down: trimmed, lowercased, 1..64 chars of
-// `[a-z0-9 _-]`), filtering to going RSVPs for events with that game.
-// Syntactically invalid activity -> 400; well-formed but unmatched game ->
-// 200 with zero rows. The `?activity=` game vocabulary and the sibling
-// `?mode=` vocabulary both derive from existing fields only (`rsvps` going
-// counts, `profiles.games`); v1 never invents per-user activity from
-// messages, voice, or presence.
-//
-// Rows show rank + display name + aggregate count only — never timestamps,
-// never presence. The board is member-gated like /members/:user: logged-out
-// gets the sign-in bounce (302 to /auth/discord), never the board;
-// signed-in non-members get 403, never the board.
-//
-// Rank key: count of `rsvps` with status `going` for published events in the
-// window (game-filtered when `?activity=` names one), grouped by user_id,
-// descending; ties break by user_id ascending (deterministic relative
-// windows). Only members with at least one counted going appear. Every
-// aggregate excludes opted-out (`profiles.leaderboard_opt_out`, boolean,
-// default false, member-editable; single migration owned by whichever slice —
-// this card's Builder B or the sibling's — merges first, the other reuses it)
-// and erased members. No member-rank board ships before the toggle + one
-// versioned privacy-policy paragraph land (same change).
-//
-// Analytics: anonymous board-view log mirroring `eventSearchLogs` in one
-// shared `board_view_logs` table (whichever Builder A merges first owns the
-// migration, the other reuses it): `normalized_board_key + scope + season +
-// result_count + occurred_at`, no user id / session / IP columns, fail-open
-// with write deadlines (a locked table degrades to an unrecorded view, never
-// a broken board), 90-day prune. This board logs `normalized_board_key =
-// 'members'`; hot-zone views log `hotzones` / `hotzones/<signal>` into the
-// same table. Privacy floor unchanged: first-party anonymous counts only.
-//
-// How this fails before the Builder lands: the Hono path 404s (guest 302s,
-// member 200s, and every 400 become 404), the Kit shell + privacy paragraph
-// + new column/table are absent, and no anonymous row can be written.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,7 +31,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// All-digit 26-char import-shaped keys, so no secret scanner trips.
 const gameKey = (n: number) => String(n).padStart(26, "0");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -241,8 +180,10 @@ describe("member leaderboard shells + copy (no DB)", () => {
       "utf8",
     );
     expect(server).toContain("csr = false");
+    expect(server).toContain("loadMembersBoardData");
+    const helper = readFileSync(shell("src/kit-members.ts"), "utf8");
     for (const token of ["overall", "relative", "season", "activity"]) {
-      expect(server).toContain(token);
+      expect(helper).toContain(token);
     }
   });
 
@@ -494,7 +435,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member leaderboard (agent-testdb)", 
   it("excludes erased members and never invents activity from joins", async () => {
     await fixture.reset();
     const ids = await seedBoard({ prefix: "100000000000000", goings: [3, 5], keyBase: 260 });
-    // Erasure removes the member rows; the aggregate must follow, not linger.
     await db.delete(rsvps);
     await db.delete(profiles);
     await db.delete(users);
@@ -514,7 +454,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member leaderboard (agent-testdb)", 
       })
       .returning();
     await db.insert(rsvps).values({ eventId: row!.id, userId: ids[0]!, status: "going" });
-    // A join attempt with no goings is not board activity.
     await db.insert(joinAttempts).values({
       outcome: "added",
       source: "zxq-erasure-probe",

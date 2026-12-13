@@ -1,8 +1,3 @@
-// Independent acceptance: device timezone is an explicit draft edit, never a
-// location lookup or a save. Removing guidance, auto-applying detection, losing
-// a reset baseline, or letting an old save own a newer choice must fail here.
-// Run: PROFILE_DEVICE_TIMEZONE_BROWSER_TESTS=true npx vitest run test/profile-device-timezone.test.ts
-// Chromium and the locked root/web development dependencies are required.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -173,9 +168,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
       { method: request.method(), headers, body: request.postData() ?? undefined },
       env,
     );
-    // Fulfilled synthetic origins have no DNS. Follow only this native-save
-    // redirect through the real router, not the network; the loopback controls
-    // separately cover the browser's redirect mechanics.
     if (response.status === 302 || response.status === 303) {
       const target = new URL(response.headers.get("location")!, ORIGIN);
       expect(target.origin).toBe(ORIGIN);
@@ -185,8 +177,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
     }
     let body = await response.text();
     if (editor === "Kit" && request.method() === "GET" && url.pathname === "/profile") {
-      // Compile the real server component; do not create a second mutation flow.
-      // Native POSTs and JSON PATCHes still dispatch to the real Hono routes.
       body = renderKit({
         member: await data.store.find(ID),
         stats: null,
@@ -233,7 +223,6 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
 const timezoneField = (page: Page) => page.locator('[name="timezone"]').first();
 const helper = (page: Page) => page.getByRole("button", { name: /use this device.s time\s*zone/i });
 async function activate(page: Page) {
-  // Assert absence directly instead of timing out on a missing feature.
   expect(await helper(page).count(), "an explicit device-timezone control is offered").toBe(1);
   expect(await helper(page).isVisible()).toBe(true);
   expect(await helper(page).isEnabled()).toBe(true);
@@ -270,9 +259,6 @@ async function guidance(page: Page) {
   const field = timezoneField(page);
   expect(await field.isEditable()).toBe(true);
   expect(await page.getByRole("textbox", { name: /timezone/i }).count()).toBe(1);
-  // No-error association: the field's aria-describedby must resolve exactly
-  // once to the visible IANA help text. A mistyped help id in either
-  // renderer fails here instead of silently dropping screen-reader guidance.
   const describedBy =
     (await field.getAttribute("aria-describedby"))?.split(/\s+/).filter(Boolean) ?? [];
   expect(describedBy.filter((token) => token === "profile-timezone-help")).toHaveLength(1);
@@ -283,16 +269,12 @@ async function guidance(page: Page) {
   expect(helpText).toMatch(/IANA/i);
   expect(helpText).toMatch(/Europe\/London|Asia\/Tokyo|America\/New_York/);
   expect(helpText).toMatch(/blank|empty|optional/i);
-  // The form-text check below stays renderer-agnostic: rendered content, not
-  // the renderer's source or a particular help id.
   const text = await page.getByTestId("profile-form").textContent();
   expect(text).toMatch(/IANA/i);
   expect(text).toMatch(/Europe\/London|Asia\/Tokyo|America\/New_York/);
   expect(text).toMatch(/blank|empty|optional/i);
 }
 
-// Both renderers must share this lifecycle. Kit cases are registered below via
-// the same browser harness, with its actual server component as the GET body.
 describe.skipIf(process.env.PROFILE_DEVICE_TIMEZONE_BROWSER_TESTS !== "true")(
   "profile device timezone in Chromium",
   () => {
@@ -386,9 +368,6 @@ export function renderKit(props) { const { body, head } = render(View, { props }
             leaderboard: true,
             dirty: true,
           });
-          // The contract is ordinary bubbling input/change: the form listener
-          // observes both, in order. A single dispatch or a non-bubbling
-          // dispatch fails here.
           expect(await page.evaluate("window.timezoneEvents")).toEqual(["input", "change"]);
           expect(requests).toEqual([{ method: "GET", path: "/profile", body: null }]);
           expect((await store.find(ID))?.timezone).toBe(timezone || null);
@@ -560,8 +539,6 @@ export function renderKit(props) { const { body, head } = render(View, { props }
             });
           });
           try {
-            // Check the feature before entering a held request, so absence is a
-            // behavior assertion rather than a timeout waiting for the save seam.
             await activate(page);
             await page.getByTestId("profile-save").click();
             await seen;

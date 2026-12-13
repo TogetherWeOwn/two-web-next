@@ -1,33 +1,4 @@
 #!/usr/bin/env node
-// Accept reviewed Kit baselines from an unzipped failure artifact:
-//   node ci/kit-visual-accept.mjs [--dry-run] [--format json] <unzipped artifact dir>
-// Only Kit suite directories relative to that root establish ownership; root
-// names and substring-lookalike folders never admit Hono images into Kit.
-// Reviewed actuals can replace checkout bytes. Artifact baseline copies can
-// only add absent files or match existing bytes; stale copies refuse the full
-// plan before any write. Inspect the failure images before accepting them.
-//
-// Use `node ci/kit-visual-accept.mjs [--dry-run] [--format json] <artifact-root>`
-// for Kit-only acceptance. Actual replacement authority comes only from
-// the existing exact `test-results-kit-visual` or `test-results-kit-parity`
-// segments inside the artifact; baseline copies retain the existing
-// `e2e/visual/__screenshots-kit__` path. Hono and unrelated/lookalike
-// screenshots have no Kit replacement authority. The extraction folder's name
-// is not a suite marker. Flags may sit before or after the positional:
-// --dry-run prints the plan and writes nothing, --format json prints one
-// versioned verdict, and any other flag exits 2 with a stable code before the
-// artifact is read (ci/visual-accept-cli.mjs lists the codes).
-//
-// Dry-run is read-only and validates the same authority as apply. Reject
-// source symlinks (including root/ancestor links, descendants and cycles) and
-// linked destination files/ancestors before directory creation or writes.
-// Confine the resolved plan to the intended artifact and Kit destination
-// roots. Preflight the entire plan and cache source bytes, preserving
-// actual-over-stale-copy precedence, collision/stale-copy refusal, additions
-// and identical no-ops. Refusal must not change destination or outside bytes.
-// Do not delete newer baselines to bypass a stale-copy conflict. These checks
-// do not promise safety against a concurrent hostile filesystem writer or
-// rollback after an apply-time disk failure.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,7 +9,6 @@ import { collectCandidatesBounded, safeDestName } from "./visual-accept-policy.m
 export const KIT_SCREENSHOT_DIR = "e2e/visual/__screenshots-kit__";
 export const HONO_SCREENSHOT_DIR = "e2e/visual/__screenshots__";
 
-// Only exact directory segments inside the artifact establish suite ownership.
 export function destinationName(entry, relativePath) {
   const directories = dirname(relativePath).split(sep);
   if (entry.endsWith(".png") && directories.includes("__screenshots-kit__")) {
@@ -96,12 +66,10 @@ const NO_CANDIDATES_MESSAGE = "kit-visual-accept: no baseline candidates in arti
 
 const planKit = (artifactDir, destDir) => planBaselines(artifactDir, destDir, collectCandidates);
 
-// Kit suite adapter for the shared CLI (ci/visual-accept-cli.mjs).
 export const KIT_ADAPTER = {
   tool: "kit-visual-accept",
   script: "ci/kit-visual-accept.mjs",
   destLabel: KIT_SCREENSHOT_DIR,
-  // The documented run exits 0 when every candidate already matches.
   nothingWrittenFails: false,
   noCandidatesMessage: NO_CANDIDATES_MESSAGE,
   plan: (artifact) => planKit(artifact, join(process.cwd(), KIT_SCREENSHOT_DIR)),

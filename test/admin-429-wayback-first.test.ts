@@ -2,22 +2,6 @@
 // route-inventory: POST /admin/events/:key
 // route-inventory: POST /admin/events/:key/publish
 // route-inventory: POST /admin/featured
-// Acceptance: a throttled moderator write gets a way back to the form.
-//
-// All admin writes share the 30/min `admin-write` bucket; today a refused
-// moderator POST renders the generic 429 page (invite + home only) while
-// `private, no-store` kills back-button draft recovery. The Kit error shell
-// shares the dead end. The refused POST must instead offer an admin way-back
-// link (pinned `error-admin-back` testid) to the form it came from, keep the
-// invite/home recovery, and state honestly that the submission was not saved.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass. Owned path: this
-// file only — the Builder builds on this branch and never edits this file.
-//
-// Hermetic: main app with in-memory sessions, a counting throttle Sql double
-// pre-filled to the spent budget, store spies and a fail-if-touched Db
-// double; no DATABASE_URL, no sockets.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,10 +32,8 @@ vi.mock("../src/admin/store", async (importOriginal) => ({
   setRsvpOpen: vi.fn(),
 }));
 
-/** The one pinned way-back testid both twins render. */
 const WAYBACK_TESTID = "error-admin-back";
 
-/** Copy that would lie about the refused body. None of it may appear on a 429. */
 const RECOVERABILITY_PHRASES = [
   "you can resume",
   "nothing was lost",
@@ -66,8 +48,6 @@ const RECOVERABILITY_PHRASES = [
 
 const INVITE = "https://discord.gg/invite";
 
-// Any property access is a store read/write the fixture must never perform
-// (the throttle refuses before the handler, so no handler store seam runs).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });
@@ -121,7 +101,6 @@ function postHtml(cookie: string, body: string) {
   };
 }
 
-/** Asserts the way-back anchor carries the pinned testid and the form href. */
 function expectWayback(html: string, href: string) {
   expect(html).toContain(`data-testid="${WAYBACK_TESTID}"`);
   const anchor = new RegExp(`<a\\b[^>]*data-testid="${WAYBACK_TESTID}"[^>]*>`).exec(html);

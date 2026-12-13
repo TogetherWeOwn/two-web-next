@@ -53,9 +53,6 @@ const RIGHTS_EXTENSIONS = {
   },
 };
 
-// Candidate ceiling from the narrowed CISO proposal; it is not execution
-// authority. A newly-created object without an entry fails closed until its
-// exact rights are reviewed and added here.
 export const TABLE_RIGHTS = Object.freeze({
   "public.users": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.profiles": ["DELETE", "INSERT", "SELECT", "UPDATE"],
@@ -107,7 +104,6 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.event_echo_members": ["DELETE", "INSERT", "SELECT"],
   "public.bot_reconciliation_intents": ["INSERT", "SELECT", "UPDATE"],
   "public.announcement_send_claims": ["INSERT", "SELECT", "UPDATE"],
-  // Dormant offers leave through the RSVP cascade, not direct runtime DELETE.
   "public.waitlist_offers": ["INSERT", "SELECT", "UPDATE"],
   "public.games": [
     "SELECT",
@@ -208,20 +204,6 @@ export function validateDefaultAclRows(rows) {
   return errors;
 }
 
-// The ledger table and its serial sequence are runner infrastructure: the
-// runtime role and PUBLIC must hold no rights on either, whatever default
-// ACLs say. pg_get_serial_sequence errors on a missing ledger, so the
-// sequence lookup stays behind the to_regclass guard. Ownership is authority
-// even with NULL/revoked ACLs; column grants live separately in attacl.
-// Membership is transitive authority even without INHERIT or SET today:
-// where some link carries ADMIN its holder can re-grant itself the role
-// WITH INHERIT/SET, or escalate through a longer ADMIN chain link by link. pg_has_role(..., 'MEMBER')
-// reports bare membership through any number of hops, so it covers the
-// inherited, assumable, and administered shapes alike; a guard that only
-// refuses over-approximates safely here. The drizzle schema is checked the
-// same way: its owner can drop and recreate the ledger whatever the ledger's
-// own ACLs say, CREATE lets a holder plant objects beside it, and the runtime
-// has no reviewed need for USAGE there either.
 const LEDGER_ACL_QUERY = `
   WITH runtimes AS (
     SELECT oid FROM pg_roles
@@ -293,9 +275,6 @@ export function validateLedgerAclRows(rows) {
   return errors;
 }
 
-// Intentional preflight refusals. The runner surfaces only this class to the
-// operator; every other error from the guard queries is a driver failure and
-// must stay masked behind safeMigrationError.
 export class DefaultAclRefusal extends Error {}
 
 export async function assertRuntimeDefaultAcl(client) {
@@ -318,8 +297,6 @@ export async function assertRuntimeLedgerAcl(client) {
   await checkLedgerAcl(client, null);
 }
 
-// Use the login from the serving binding, not the observer's session user
-// or the conventional grants role. The caller binds it to the target first.
 export async function assertServingLedgerIsolation(client, login) {
   if (typeof login !== "string" || !login) {
     throw new DefaultAclRefusal("Serving ledger isolation requires the configured runtime login.");
@@ -334,9 +311,6 @@ async function checkLedgerAcl(client, login) {
     throw new DefaultAclRefusal(`Migration default-ACL guard refused: ${errors.join("; ")}`);
 }
 
-// PostgreSQL identifier characters include non-ASCII letters (PG lexes
-// high-bit bytes as identifier characters), so the census and the lexer below
-// accept U+0080-U+FFFF as identifier start/continuation.
 const identifier = '(?:"(?:[^"]|"")*"|[A-Za-z_\\u0080-\\uFFFF][A-Za-z0-9_$\\u0080-\\uFFFF]*)';
 const relation = `(${identifier}(?:\\s*\\.\\s*${identifier})?)`;
 
@@ -372,15 +346,11 @@ const relation = `(${identifier}(?:\\s*\\.\\s*${identifier})?)`;
 //   an E-string, including ambiguous ones.
 const DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/;
 const QUOTE_ABSORBING_CHAR = /[A-Za-z0-9_$\u0080-\uFFFF]/;
-// PostgreSQL scan.l: newline is CR or LF; non_newline_space includes VT.
-// Share the exact classes between comment stripping and statement splitting.
 const PG_NEWLINE = /[\r\n]/;
 const PG_NON_NEWLINE_SPACE = /[ \t\f\v]/;
 
 class UnterminatedSqlError extends Error {}
 
-// Valid SQL the guard refuses to model; surfaced with its reason like
-// unterminated input.
 class UnsupportedSqlError extends Error {}
 
 function stripComments(sql) {
@@ -388,9 +358,6 @@ function stripComments(sql) {
   let index = 0;
   let state = "normal";
   let quoteIsEscapeString = false;
-  // Null when no E-string gap is open, otherwise whether a newline followed
-  // the E-string. A bare quote opening on a newline gap rejects (see the
-  // lexer rules above).
   let eGapNewline = null;
   let dollarTag = "";
   let blockDepth = 0;
@@ -465,13 +432,9 @@ function stripComments(sql) {
       continue;
     }
     if (rest.startsWith("--")) {
-      // A line comment preserves a pending E-string gap: PostgreSQL
-      // continuation survives it (its newline terminates the comment).
       state = "line-comment";
       index += 2;
     } else if (rest.startsWith("/*")) {
-      // A block comment breaks continuation in PostgreSQL, so it breaks the
-      // pending gap too.
       eGapNewline = null;
       state = "block-comment";
       blockDepth = 1;
@@ -495,8 +458,6 @@ function stripComments(sql) {
       output += char;
       index += 1;
     } else {
-      // Whitespace (and its newlines) extends an E-string gap; anything else
-      // — including a dollar-quote opener — ends it.
       if (PG_NEWLINE.test(char)) {
         if (eGapNewline === false) eGapNewline = true;
       } else if (!PG_NON_NEWLINE_SPACE.test(char)) {
@@ -525,9 +486,6 @@ function splitStatements(sql) {
   let current = "";
   let state = "normal";
   let quoteIsEscapeString = false;
-  // Same E-string gap rule as stripComments, on comment-stripped text: a
-  // block comment has become a space here, so any whitespace-plus-newline
-  // gap after an E-string rejects, including ambiguous ones.
   let eGapNewline = null;
   let dollarTag = "";
   for (let index = 0; index < sql.length; index += 1) {
@@ -638,11 +596,6 @@ function createdObjects(sql, errors) {
         objects.push({ name, kind: "table" });
         const leaf = name.slice("public.".length);
         const tableBody = statement.slice(table[0].length);
-        // Quoted spellings ("serial", "pg_catalog"."int8") create the same
-        // backing sequences as unquoted ones, so the census accepts both. The
-        // type boundary is a negative lookahead rather than \b because \b
-        // matches between a word char and $ (serial$x is one identifier) and
-        // never matches after a closing quote.
         const catalogPrefix = '(?:(?:pg_catalog|"pg_catalog")\\s*\\.\\s*)?';
         const serialType =
           '"(?:smallserial|serial2|serial4|serial|bigserial|serial8)"|smallserial|serial2|serial4|serial|bigserial|serial8';
@@ -736,9 +689,6 @@ function grantStatements(sql, errors) {
 }
 
 export function validateMigrationSql(fileName, source) {
-  // The relation ACL census has no routine model. Pin this one reviewed
-  // capability by its complete bytes, including the fixed SQL, search path,
-  // PUBLIC revoke and the runtime role's EXECUTE-only grant.
   if (fileName === "drizzle/1054_game-review-decision-retention.sql") {
     const hash = createHash("sha256").update(source).digest("hex");
     return hash === "1d7889c6a4a84ae264c00f42b1619366972184aa80a5f1ffd49b8f781ce4c3a5"
@@ -761,13 +711,6 @@ export function validateMigrationSql(fileName, source) {
     ];
   }
   for (const statement of statements) {
-    // No allowlist: SET search_path reroutes the unqualified identifiers the
-    // census resolves to public, SET ROLE/session_authorization (quoted, LOCAL,
-    // SESSION, or generic-GUC spellings alike) changes object ownership and
-    // default ACLs, and SET standard_conforming_strings=off reopens backslash
-    // escapes in plain strings, which the lexer does not model. The runner's
-    // own pins are issued by the runner rather than by migration SQL, and any
-    // timeout SET would only weaken those pins, so migrations cannot need SET.
     if (/^\s*SET\b/i.test(statement)) {
       errors.push(
         "SET is forbidden in runtime-rights migrations: session settings change object resolution, ownership, or string lexing outside the census",
@@ -868,10 +811,6 @@ export function validateMigrationSql(fileName, source) {
     if (/^\s*REVOKE\b/i.test(statement)) {
       errors.push("REVOKE is outside the reviewed per-migration rights contract");
     }
-    // Persisted configuration outlives the migration: ALTER DATABASE ... SET
-    // standard_conforming_strings=off would poison every later session the
-    // lexer assumes escapes-free, and ALTER SYSTEM rewrites the cluster
-    // configuration file. Both are outside the per-migration contract.
     if (/^\s*ALTER\s+DATABASE\b[\s\S]*\b(?:SET|RESET)\b/i.test(statement)) {
       errors.push(
         "ALTER DATABASE configuration defaults are forbidden in runtime-rights migrations",
@@ -884,7 +823,6 @@ export function validateMigrationSql(fileName, source) {
 
   const objects = createdObjects(sql, errors);
   const grants = grantStatements(sql, errors);
-  // Each reviewed extension belongs to its exact migration path.
   const additional = Object.hasOwn(RIGHTS_EXTENSIONS, fileName) ? RIGHTS_EXTENSIONS[fileName] : {};
   for (const name of Object.keys(additional)) {
     if (objects.some((object) => object.kind === "table" && object.name === name)) {

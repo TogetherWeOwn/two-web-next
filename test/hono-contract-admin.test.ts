@@ -1,6 +1,3 @@
-// Missing wire cases only: existing operator, body-cap and admin guard suites
-// own the happy paths, token validation, explicit method sets and cap ordering.
-// These are in-process pure-Hono characterizations, not Worker or Kit parity.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEvent, createFeatured } from "../src/admin/store";
@@ -103,9 +100,6 @@ async function fixture(
   };
 }
 
-// Mutate only a fresh in-memory route table; neither the real app nor runtime
-// source is edited. These controls prove the observations depend on the gate
-// and on the bearer registrations preceding it, not just a generic refusal.
 describe("local registration mutation controls", () => {
   it("detects moving the control route behind the moderator gate", async () => {
     const mutant = new Hono<{ Bindings: Env }>();
@@ -209,7 +203,6 @@ describe.each(["guest", "member", "moderator"] as const)(
         const f = await fixture(principal);
         const res = await f.request(path, {
           method,
-          // Even the valid operator credential does not authorize session routes.
           headers: { authorization: `Bearer ${CONTROL_TOKEN}`, accept: "application/json" },
         });
         expect(res.status).toBe(principal === "guest" ? 401 : principal === "member" ? 403 : 404);

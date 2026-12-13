@@ -228,14 +228,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
         const fetch = mockDiscord();
         const headers = { cookie: `${original.cookie}; ${prior.cookie}` };
         const path = `${callbackPath(flow)}?error=access_denied&code=fixture-code&state=${original.state}`;
-        // The first hit is admitted: it consumes the journey, so it owns the
-        // denial copy and the journey-cookie cleanup. The second hit replays
-        // a spent journey and is unadmitted: it must not clear whatever
-        // journey cookies the jar now holds. Join keeps the cancelled copy
-        // on the replay (a Cancel is still a Cancel); auth keeps its
-        // presented-state denial copy (a matching state cookie with an
-        // acquirable store), which keys off presentation rather than
-        // admission.
         const journeyCookies =
           flow === "join"
             ? ["__Host-two_join_state", "__Host-two_join_source", "__Host-two_join_next"]
@@ -283,9 +275,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
       },
     );
 
-    // OAuth-error mapping requires state admission first: a denial that was
-    // never admitted is a failed sign-in, not a cancelled consent. Reordering
-    // the error branch ahead of admission makes these report signin_denied.
     it("auth OAuth denial without a state cookie reports signin_failed, not signin_denied", async () => {
       const f = fixture(make(), sql);
       const fetch = mockDiscord();
@@ -509,8 +498,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
       );
       expect(fetch).toHaveBeenCalledTimes(3);
       if (flow === "auth") {
-        // Recorded Next divergence: identified non-member sign-in may succeed,
-        // but a failed auto-join cannot grant moderator or preserve the old token.
         expect(await f.store.get(await hashToken(sessionToken(res)))).toMatchObject({
           member: false,
           moderator: false,
@@ -535,9 +522,6 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
         { headers: { cookie: original.cookie } },
         disabled,
       );
-      // Main's blank-bot contract (TOG-12680): the OAuth exchange and user
-      // lookup still run, but no bot-credentialed call is emitted and the
-      // callback renders recovery without a member session.
       expect(await res.text()).toContain("We couldn&#39;t add you automatically");
       expect(sessionCookie(res)).toBeUndefined();
       expect(

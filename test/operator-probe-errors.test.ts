@@ -22,7 +22,6 @@ const missing = join(dir, `${marker}-missing`);
 const empty = file("empty.txt", "");
 const malformed = file("bad.json", `["${marker}"`);
 const config = file("config.jsonc", '{"env":{"fixture":{"vars":{}}}}');
-// Under one million JS characters, but over one million UTF-8 bytes.
 const largeIds = file("large.json", JSON.stringify(["é".repeat(500_000)]));
 const largeConfig = file("large.jsonc", `/*${"é".repeat(500_000)}*/{}`);
 
@@ -84,7 +83,6 @@ function runCountReads(tool: Tool, args: string[]) {
   );
   expect(result.error).toBeUndefined();
   expect(result.signal).toBeNull();
-  // Fail closed on a missing report: an empty fd 3 read must never become 0.
   const report = String(result.output[3]);
   expect(report).toMatch(/^\d+$/);
   const reads = Number(report);

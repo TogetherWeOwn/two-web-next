@@ -16,7 +16,6 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
     let roundTrips = 0;
     let untypedArgs = 0;
 
-    // Every statement sent on its own is one round trip; a batch is one in total.
     const counted = (): Sql => {
       const reserve = async () => {
         const connection = await client.reserve();
@@ -41,7 +40,6 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
             roundTrips -= parts.length - 1;
             return connection.batch(parts as never);
           },
-          // Builds a parameter, not a query: forwarded uncounted.
           typed: connection.typed,
           release: () => connection.release(),
         });
@@ -58,7 +56,6 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
       client = postgres(url.href, {
         ...options,
         max: 1,
-        // Production driver options (src/db/connection.ts databaseOptions).
         prepare: false,
         fetch_types: false,
         onnotice: () => {},
@@ -85,14 +82,11 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
       SELECT count(*) FILTER (WHERE bucket = 'rtt:client')::int AS hits,
         count(*) FILTER (WHERE bucket = 'old')::int AS stale
       FROM web_throttle_hits`;
-      // The refusal charged nothing, and the prune removed the expired hit.
       expect(counts).toEqual({ hits: 2, stale: 0 });
       expect(untypedArgs).toBe(0);
-      // A budget beyond int4 and bigint still compares instead of erroring open.
       expect(await checkJoinThrottle(sql, "rtt:large-budget", 1e20)).toEqual({
         limited: false,
       });
-      // It was charged, so the statement ran rather than failing open.
       const [large] = await client<{ n: number }[]>`
         SELECT count(*)::int AS n FROM web_throttle_hits WHERE bucket = 'rtt:large-budget'`;
       expect(large?.n).toBe(1);

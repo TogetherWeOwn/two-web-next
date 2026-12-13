@@ -1,13 +1,10 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
 // route-inventory: GET /faq
-// Independent, immutable acceptance handoff. Builder incorporates this history
-// unchanged; corrections belong to the test author. No runtime source changes.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import {
   FEED_URL,
@@ -15,14 +12,9 @@ import {
   type Surface,
 } from "./helpers/calendar-subscription-fixture";
 
-// The three distinct subscribe-control renderings: kit-calendar serves the
-// shared Hono calendar HTML, so hono-calendar covers it.
 const TRUTH_SURFACES = ["hono-calendar", "hono-archive", "kit-archive"] as const;
 type TruthSurface = (typeof TRUTH_SURFACES)[number];
 
-// Test-only text extraction for assertions (no HTML sink): walk angle
-// brackets instead of a `<...>` regex replace so the helper does not read
-// as an HTML sanitizer (CodeQL incomplete sanitization).
 function textOutsideTags(fragment: string, tagReplacement = "") {
   let out = "";
   let inTag = false;
@@ -60,9 +52,6 @@ function subscribeLabel(html: string, surface: string) {
   return decodeText(match[1]!);
 }
 
-// The control name the guidance instructs the member to choose ("choose X,
-// or add the feed URL …"). Compared against the rendered link label, never
-// pinned to one wording: either side may move to the agreed label.
 function instructedLabel(inner: string, surface: string) {
   const first = inner.match(/<p\b[^>]*>([\s\S]*?)<\/p>/);
   if (!first) throw new Error(`${surface}: help block has no paragraphs`);
@@ -91,8 +80,6 @@ function feedLinkOrder(html: string, surface: string) {
   return ranked.sort((a, b) => a[1] - b[1]).map(([name]) => name);
 }
 
-// The static manual-copy paragraph: the non-status paragraph carrying the
-// "manual" token both the current static and toast copies share.
 function staticManualCopy(inner: string, surface: string) {
   const paras = [...inner.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)]
     .filter((m) => !/role="status"/.test(m[1]!))
@@ -109,9 +96,6 @@ function tagWith(inner: string, surface: string, pattern: RegExp, name: string) 
   return match[0];
 }
 
-// The shipped feed-copy toast line, read behaviorally: run the served island
-// against a feed control with no Clipboard API, so the toast reports the
-// manual-copy line without touching the fallback.
 const binder = readFileSync(new NodeURL("../public/islands/copy-link.js", import.meta.url), "utf8");
 
 async function toastManualCopy() {
@@ -237,9 +221,6 @@ describe("subscribe controls cross-surface contract", () => {
     const blocks = new Map(
       TRUTH_SURFACES.map((surface) => [surface, helpBlockOf(pages[surface], surface)]),
     );
-    // The calendar head details is the load-bearing `subscribe` swapped zone
-    // for game scoping; past surfaces carry no zone (no game facet). Pin the
-    // zone per surface, then compare the zone-stripped sections byte-identical.
     expect(blocks.get("hono-calendar")!.openTag, "calendar zone").toContain(
       'data-cal-zone="subscribe"',
     );

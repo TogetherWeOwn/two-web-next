@@ -1,16 +1,5 @@
-// Bounded 429 handling for staging and local QA logins (THROTTLE-SELF-HIT FIX).
-//
-// POST /auth/qa/:identity carries the shared `qa-login` throttle
-// (AUTH_THROTTLE_PER_MINUTE = 10/min per runner IP, src/throttle.ts). Every
-// login — good, bad-token, or unknown-identity — spends that budget, so the
-// per-file sessions must count their logins and honor Retry-After instead of
-// failing the whole spec file on the first 429. Pure helpers only: no browser,
-// no token, safe to unit-test with node:test alongside qa-request.test.mjs.
-
-/** Login attempts per identity before the 429 becomes a hard failure. */
 export const QA_LOGIN_MAX_ATTEMPTS = 3;
 
-/** Upper bound on a single Retry-After wait: the throttle window is 60 s. */
 export const QA_LOGIN_RETRY_AFTER_CAP_SECONDS = 65;
 
 /**
@@ -55,7 +44,6 @@ export function qaLoginThrottleError(identity, retryAfterSeconds, attempts, scop
   );
 }
 
-/** Interruptible sleep for Retry-After waits. */
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

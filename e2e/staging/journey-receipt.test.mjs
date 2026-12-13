@@ -1,4 +1,3 @@
-// Builder-owned boundary checks; the independent acceptance file is unchanged.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {

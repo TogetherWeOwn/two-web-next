@@ -1,5 +1,3 @@
-// Homepage source-aware teaser: canonical plus display-only Discord rows.
-// Local fixtures only, generic titles (no deleted test-event names).
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -116,11 +114,6 @@ function fixture(
           .map((r) => [r.discordEventId]),
       };
     }
-    // Past-zones probe for the /events-parity display zone: the homepage
-    // derives the Discord-row zone from canonical upcoming zones plus a
-    // capped set of recent past zones, like loadCalendarPageModel. The probe
-    // selects only the timezone column (no title), so it is distinguished
-    // here from the canonical teaser and the suppression probe.
     if (sql.includes('"timezone"') && !sql.includes('"title"')) {
       const cutoff = new Date(
         String((params as unknown[]).find((p) => !Number.isNaN(Date.parse(String(p)))) ?? NOW),
@@ -195,7 +188,6 @@ describe("mergeHomeUpcoming (shared with the SvelteKit card)", () => {
     const discordRows = [transient("d-early", 5), transient("d-late", 50)];
     const merged = mergeHomeUpcoming(canonicalRows, discordRows, new Set(), NOW);
     expect(merged).toHaveLength(3);
-    // d-early (5h) first, then the two soonest canonical rows.
     expect(merged[0]!.source).toBe("discord");
     expect(merged[1]!.source).toBe("canonical");
     expect(merged[2]!.source).toBe("canonical");
@@ -318,8 +310,6 @@ describe("homepage Discord rendering", () => {
     const pending = loadHomeUpcomingMerged(
       async () => db,
       () => ({
-        // A stale-snapshot refresh claimant holds the Discord read past the
-        // homepage deadline; the teaser must still show the canonical rows.
         upcoming: () => new Promise<DiscordTransient[]>(() => {}),
         lastReadFailed: () => false,
       }),
@@ -340,8 +330,6 @@ describe("homepage Discord rendering", () => {
   it("renders Discord-only rows in the past-rows zone like /events, not UTC", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    // No canonical upcoming rows; one ended London row sets the community
-    // modal zone the same way /events' past drawer does.
     const past = canonical(99, {
       eventKey: "past-night",
       title: "Past community night",
@@ -354,7 +342,6 @@ describe("homepage Discord rendering", () => {
     ).text();
     expect(html).toContain('data-testid="home-events-list"');
     expect(html).toContain("Friday community games");
-    // 23:00Z is 00:00 next-day in London (BST); UTC would render 23:00 same-day.
     expect(html).toContain("(Europe/London)");
     expect(html).not.toContain("(UTC)");
   });

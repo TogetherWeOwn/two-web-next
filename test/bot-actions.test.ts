@@ -8,19 +8,6 @@ import {
   roleAssignPayload,
 } from "../src/bot/actions";
 
-// W15: construction-time validation for the bot action payloads, ported from
-// two-web tests/Unit/Services/Bot/RoleAndAnnouncementTest.php and the
-// validation dataset of InternalActionClientTest.php
-// ('rejects an event that breaks the documented limits' + the two limit
-// boundary tests). The wire behaviour around these payloads — signing,
-// envelopes, retryability, replay headers — is pinned in bot-signer.test.ts;
-// the ingress side in agent-events.test.ts.
-//
-// Pure: no database, no HTTP. What is asserted here is only what differs
-// between the actions: role.assign carries NO idempotency key (natural
-// idempotency, docs/INTERNAL_ACTIONS.md §3), while announcement.post /
-// event.upsert / event.cancel require a UUID key on every call.
-
 const UUID = "9f1c0a2b-3d4e-5f60-7182-93a4b5c6d7e8";
 
 describe("role.assign", () => {
@@ -52,9 +39,6 @@ describe("role.assign", () => {
 
 describe("announcement.post", () => {
   it("builds the payload verbatim, mentions included", () => {
-    // The bot posts with `allowed_mentions: { parse: [] }`, so an @everyone
-    // appears as typed and notifies nobody. Stripping or escaping it here
-    // would be a second, invisible policy on top of the one enforced there.
     expect(announcementPayload({ channelKey: "qa-throwaway", body: "hi @everyone" })).toEqual({
       action: "announcement.post",
       channel_key: "qa-throwaway",
@@ -99,10 +83,6 @@ describe("event.upsert", () => {
     });
 
   it("sends exactly the json body it means to send", () => {
-    // Pinned byte for byte. The body is what gets hashed into the signature,
-    // so it is not free to drift: a reordered key or an escaped slash changes
-    // the digest, and the bot answers `unauthorized` with no clue as to why.
-    // (bot-signer.test.ts signs this exact string.)
     expect(JSON.stringify(movieNight())).toBe(
       '{"action":"event.upsert","event_key":"movie-night-2026-09-01",' +
         '"name":"Movie Night","starts_at":"2026-09-01T18:00:00Z","ends_at":"2026-09-01T20:30:00Z",' +
@@ -111,15 +91,12 @@ describe("event.upsert", () => {
   });
 
   it("sends location and never channel_key", () => {
-    // EventUpsert has no channel_key to set: sending exactly one of the two
-    // is a property of the type.
     const body = movieNight();
     expect(body).toHaveProperty("location");
     expect(body).not.toHaveProperty("channel_key");
   });
 
   it("omits description entirely when there is none", () => {
-    // A null is not the same as an absent field to a validator that checks types.
     const body = eventUpsertPayload({
       eventKey: "raid-night",
       name: "Raid Night",
@@ -132,8 +109,6 @@ describe("event.upsert", () => {
   });
 
   it("sends instants in utc whatever timezone they were built in", () => {
-    // 19:00 Europe/London (BST) is 18:00 UTC. An offset the bot has to
-    // reinterpret is a bug waiting for the clocks to change (TOG-52).
     const body = eventUpsertPayload({
       eventKey: "london-social",
       name: "London Social",
@@ -175,8 +150,6 @@ describe("event.upsert", () => {
   });
 
   it("refuses instants that serialize to the same whole second", () => {
-    // The wire carries whole seconds: .100Z and .900Z of the same second are
-    // the zero-length event the constructor promises to refuse.
     expect(() =>
       eventUpsertPayload({
         eventKey: "k",
@@ -187,7 +160,6 @@ describe("event.upsert", () => {
         description: null,
       }),
     ).toThrow(InvalidActionRequestError);
-    // A full second apart still serializes to distinct timestamps.
     const body = eventUpsertPayload({
       eventKey: "k",
       name: "Name",

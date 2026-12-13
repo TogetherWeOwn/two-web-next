@@ -1,62 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import * as rumModule from "../ci/rum-check.mjs";
-
-// Acceptance contract: bound Analytics I/O and report unevaluated budgets truthfully.
-//
-// At the base this was written against, ci/rum-check.mjs awaits fetchImpl and
-// then res.json() with no application-owned deadline and no response-byte
-// bound. A transport that never sends headers, stalls mid-body, or ignores an
-// abort leaves runRumCheck unsettled forever and emits no summary at all; the
-// only backstop is whole-job cancellation in the workflow. res.json() also
-// buffers the entire provider body before any structural admission.
-//
-// Locked builder contract (this file is Test Author-owned; do not edit it to
-// make an implementation pass — hand incorrect tests back on the card):
-// - ci/rum-check.mjs exports RUM_TRANSPORT_TIMEOUT_MS: a finite, documented
-//   total transport deadline (1s-30s) covering headers AND body through
-//   completion. It is one total deadline, not an idle timer a dripping body
-//   resets, and not a second deadline restarted when headers arrive.
-// - It exports RUM_MAX_RESPONSE_BYTES: a finite, documented integer response
-//   ceiling (16 KiB-1 MiB) enforced on raw bytes BEFORE JSON parsing. A body
-//   of exactly the ceiling is accepted; one byte over is refused as soon as
-//   the overflow byte arrives, without waiting for EOF. Bytes are counted as
-//   UTF-8 bytes across chunk boundaries, never as string code units.
-// - runRumCheck accepts optional { timeoutMs, maxResponseBytes } overrides
-//   defaulting to those constants. It passes an AbortSignal to fetchImpl
-//   (preserving the existing method, headers and body), aborts on deadline or
-//   overflow, and settles independently of the transport even when the
-//   injected fetch/read ignores the signal. Consuming res.body as a byte
-//   stream is the expected shape; res.json() alone cannot satisfy the
-//   cap-before-parse or prompt-overflow requirements. Drive the deadline
-//   with the global setTimeout (raced against the transport work), not
-//   AbortSignal.timeout alone: the abort-ignoring tests require settlement
-//   independent of the signal, and the controlled-clock tests use fake
-//   timers, which do not govern AbortSignal.timeout in this Vitest version.
-// - Deadline expiry settles exactly once as { code: 1, kind: "timeout" } with
-//   one fixed summary that says the query timed out and "Budgets not
-//   evaluated.". Byte overflow settles exactly once as
-//   { code: 1, kind: "response-too-large" } with one fixed summary that says
-//   the response was too large and "Budgets not evaluated.". Summaries stay
-//   bounded fixed-shape strings: no token, account, site tag, provider
-//   payload or body content.
-// - On timeout/overflow the implementation attempts disposal (abort plus
-//   response-body cancellation) WITHOUT awaiting uncooperative cleanup.
-//   Disposal that throws, rejects or never settles, and transport work that
-//   resolves, rejects or errors after settlement, must not change the settled
-//   result, emit a second summary, or surface as an unhandled rejection.
-// - Existing outcomes are preserved through the new read path: unconfigured
-//   skip (no fetch), insufficient samples, pass, over-budget, HTTP/GraphQL
-//   query failures, invalid JSON and malformed envelopes. ci/rum-budget.json
-//   thresholds (LCP/CLS/INP/minSamples) are not relaxed, and
-//   docs/rum-web-vitals.md documents the timeout and byte-cap behaviour.
-// - Note: the pre-existing doubles in test/rum-check.test.ts expose only
-//   json() and no body stream. That file is not acceptance-owned; update its
-//   doubles (or tolerate a body-less response) so its outcomes stay green.
-//
-// Hermetic only: injected fetch/ReadableStream doubles, no network.
 
 type RumResult = { code: number; kind: string; summary: string };
 type RunOpts = {
@@ -152,9 +97,7 @@ function manualStream(cancelImpl?: (reason: unknown) => unknown): ManualStream {
   const safe = (fn: () => void) => () => {
     try {
       fn();
-    } catch {
-      // The reader may already have cancelled/closed the stream; cleanup is best-effort.
-    }
+    } catch {}
   };
   return {
     stream,
@@ -186,9 +129,6 @@ const envelope = (g: unknown, extra: Record<string, unknown> = {}) => ({
 const validText = (count = 500, lcpMicros?: number) =>
   JSON.stringify(envelope(group(count, lcpMicros)));
 
-// A valid envelope padded (via an ignored top-level field) to an exact UTF-8
-// byte length. The pad mixes 2-byte characters with an ASCII marker so byte
-// counts and code-unit counts differ and payload leakage is detectable.
 function paddedValidText(targetBytes: number): string {
   const skeleton = envelope(group(500), { pad: "" });
   const base = encoder.encode(JSON.stringify(skeleton)).length;
@@ -214,8 +154,6 @@ function startRun(opts: RunOpts) {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-// --- Positive/refusal controls: pass at the base, pin preserved behaviour. ---
 
 describe("controls preserved through the streamed read path", () => {
   it("passes a valid in-budget streamed response and preserves the request shape", async () => {
@@ -321,8 +259,6 @@ describe("controls preserved through the streamed read path", () => {
   });
 });
 
-// --- The exported bounds. ---
-
 describe("exported transport bounds", () => {
   it("exports a finite documented total deadline and byte ceiling", () => {
     expect(TIMEOUT_DEFAULT, "RUM_TRANSPORT_TIMEOUT_MS must be exported").toBeTypeOf("number");
@@ -355,8 +291,6 @@ describe("exported transport bounds", () => {
     expect(docs).toMatch(/not evaluated/i);
   });
 });
-
-// --- The deadline contract. ---
 
 describe("transport deadline", () => {
   it("times out when headers never arrive, aborts the fetch, and reports budgets unevaluated", async () => {
@@ -582,15 +516,12 @@ describe("transport deadline", () => {
   });
 });
 
-// --- The byte-ceiling contract. ---
-
 describe("response byte ceiling", () => {
   it("accepts a valid payload of exactly the ceiling, split into small chunks across multibyte boundaries", async () => {
     const text = paddedValidText(4_096);
     const bytes = encoder.encode(text);
     const fetchImpl = async () => {
       const body = manualStream();
-      // 7-byte chunks split the 2-byte pad characters at arbitrary offsets.
       for (let i = 0; i < bytes.length; i += 7) body.enqueue(bytes.slice(i, i + 7));
       body.close();
       return jsonResponse(body);
@@ -620,8 +551,6 @@ describe("response byte ceiling", () => {
 
   it("refuses overflow promptly without waiting for EOF and cancels the body", async () => {
     const body = manualStream();
-    // A complete valid (in-budget) document, then overflow bytes, then no EOF:
-    // waiting for EOF hangs, parsing the prefix misreports a pass.
     body.enqueue(encoder.encode(validText()));
     body.enqueue(encoder.encode(" ".repeat(8_192)));
     const fetchImpl = async () => jsonResponse(body);
@@ -639,9 +568,6 @@ describe("response byte ceiling", () => {
 
   it("counts UTF-8 bytes, not string code units, against the ceiling", async () => {
     const text = paddedValidText(4_096);
-    // text.length (code units) < byte length because the pad is mostly 2-byte
-    // characters. A code-unit counter accepts at cap = text.length; a byte
-    // counter must refuse.
     expect(text.length).toBeLessThan(encoder.encode(text).length);
     const fetchImpl = async () => jsonResponse(text);
     const { promise } = startRun({ fetchImpl, maxResponseBytes: text.length });

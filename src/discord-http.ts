@@ -1,13 +1,7 @@
 import { exceedsByteLimit } from "./http/length-limit";
 
-// One budget per Discord auth/join/role request, including response-body completion.
-// A callback can make several sequential requests; this is not a journey-wide deadline.
 export const DISCORD_HTTP_BUDGET_MS = 5_000;
 
-/** Maximum buffered response body for Discord HTTP calls (auth/join/roles/widget).
- * Mirrors DISCORD_SNAPSHOT_MAX_BYTES (256 KiB) to bound worker memory on
- * oversized or hostile provider responses inside the time budget.
- */
 export const DISCORD_HTTP_MAX_RESPONSE_BYTES = 262_144;
 
 export class DiscordHttpTimeoutError extends Error {
@@ -41,7 +35,6 @@ export async function discordFetch(
 
   const operation = (async () => {
     const res = await transport(input, { ...init, signal: controller.signal });
-    // A non-cooperative transport may deliver headers after the race was lost.
     if (controller.signal.aborted) {
       void res.body?.cancel().catch(() => {});
       throw new DiscordHttpTimeoutError();
@@ -55,10 +48,6 @@ export async function discordFetch(
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        // Cap the buffered response to bound worker memory on oversized or
-        // hostile provider bodies. Overflow is classified like an unreadable
-        // body: the real status/headers are preserved and the body is empty,
-        // so downstream parsing reports a provider rejection.
         if (exceedsByteLimit(size, DISCORD_HTTP_MAX_RESPONSE_BYTES)) {
           void reader.cancel().catch(() => {});
           return new Response("", {
@@ -70,10 +59,6 @@ export async function discordFetch(
         chunks.push(value);
       }
     } catch (error) {
-      // Headers arrived, so the provider answered; an unreadable body is a
-      // provider rejection, not a transport outage. Hand back an empty body
-      // with the real status so downstream parsing classifies exactly as it
-      // did when the body was consumed in place.
       void error;
       return new Response("", {
         status: res.status,

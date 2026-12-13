@@ -1,31 +1,6 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 // route-inventory: POST /e/:key/rsvp
-// Acceptance: over-cap 413 refusals give the member a way back to the form.
-//
-// Break this catches: `PayloadTooLargePage` offers only "Back to the homepage"
-// with no testids (`src/error-pages.tsx`), so a member who pastes an oversized
-// draft into the profile editor (POST/PATCH /members/:user, 64 KiB form cap)
-// or an oversized RSVP note (POST /e/:key/rsvp, 4 KiB action cap) lands on a
-// homepage dead end with no path back to the editor. The fix derives a return
-// href from the request path: member-write surfaces return to their form,
-// unknown and admin paths keep the homepage return.
-//
-// Contract (the Builder implements to these pins; never edit this file):
-// - HTML 413 always carries `error-return` (form path, or `/` when unknown)
-//   plus `error-home` (`/`), both as same-origin relative hrefs.
-// - Mapping: POST|PATCH /members/:user -> /members/:user (exact id, query
-//   dropped); POST /e/:key/rsvp -> /e/:key (suffix stripped, hostile query
-//   never reflected); everything else (unknown, admin) -> `/`.
-// - Copy keeps the "That request is too large" heading, states the refused
-//   body was not saved, and never promises draft restore.
-// - JSON 413 stays byte-stable (`payload_too_large` + message, no extra keys)
-//   and the machine-only prefix rules (/api/*, JSON-only event writes) win
-//   over an HTML Accept or a missing Accept exactly as today.
-//
-// Hermetic: `payloadTooLarge` fixtures at the real paths, the real
-// `requestBodyLimit` middleware, and the mounted profiles app with in-memory
-// fakes. No DATABASE_URL, no Discord, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES, requestBodyLimit } from "../src/body-limit";
@@ -47,7 +22,6 @@ const JSON_413 = {
 };
 const JSON_413_BYTES = JSON.stringify(JSON_413);
 
-// The refused body is gone: honest copy says so and never promises a restore.
 const HONEST_SAVED = /nothing was saved|not saved|could not be saved|not recoverable/i;
 const RESTORE_PROMISES = [
   /restor\w+ your draft/i,
@@ -82,16 +56,12 @@ function linkTextOf(html: string, testid: string): string | null {
   return m?.[1]?.trim() ? m[1].trim() : null;
 }
 
-// A return href is always a same-origin relative path: no scheme, no
-// protocol-relative `//`, no reflected query attacker bytes.
 function assertSafeReturnHref(href: string | null, expected: string) {
   expect(href).toBe(expected);
   expect(href).toMatch(/^\/(?!\/)/);
   expect(href).not.toContain("://");
 }
 
-// Direct `payloadTooLarge` at the exact member-write, unknown and admin
-// paths, so the mapping is pinned without session, store or throttle setup.
 function mappingFixture() {
   const f = new Hono<{ Bindings: Env }>();
   f.post("/members/:user", (c) => payloadTooLarge(c));
@@ -165,7 +135,6 @@ describe("HTML 413 returns member-write surfaces to their form", () => {
   it("RSVP return never reflects hostile query bytes", async () => {
     const { html } = await htmlFor("POST", `${RSVP_POST_PATH}?attendees=2&next=https://evil.test`);
     const href = hrefOf(html, "error-return");
-    // The attendee page may be preserved, but nothing hostile may be echoed.
     expect(href === RSVP_RETURN_PATH || href === `${RSVP_RETURN_PATH}?attendees=2`).toBe(true);
     expect(href).not.toContain("evil");
     expect(href).not.toContain("next");

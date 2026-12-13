@@ -15,15 +15,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// W15: the outer route shield (two-web TOG-8402, `agent-events.route_per_minute`).
-// Every hit per credential per minute, counted in Postgres BEFORE auth, the
-// grant lookup and the audit write; refused hits write nothing. Ports the
-// shield half of tests/Feature/AgentEvents/AgentEventIngressTest.php.
-//
-// Live against agent-testdb in a throwaway schema. Skipped when DATABASE_URL
-// is unset (CI has no test-DB access). Never point this at anything but
-// agent-testdb.
-
 const CALLER = "agent-under-test";
 const STAGING = DEFAULT_CONFIG.stagingGuildId;
 const cfg = (routePerMinute: number): IngressConfig => ({
@@ -119,15 +110,11 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     });
     expect(updated.status).toBe(200);
 
-    // Three more distinct mutating attempts on the quota (all 409s, all
-    // counted by both layers): five hits, still under the shield of 8.
     for (let i = 0; i < 3; i++) {
       expect((await req({ op: "create", idempotency_key: key(), fields: FIELDS })).status).toBe(
         409,
       );
     }
-    // Three more hits spend the shield of 8; the ninth is refused by the
-    // outer layer — 429 JSON, never a stack.
     for (let i = 0; i < 3; i++) {
       await req({ op: "publish", idempotency_key: key(), event_key: eventKey });
     }
@@ -143,15 +130,12 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     const b = `sh-cred-b-${schemaName}`;
     await grant(a);
     await grant(b);
-    // Each credential creates its one owned event at the default shield,
-    // before the budget is tightened for the measured phase.
     const keyA = (await call({ op: "create", idempotency_key: key(), fields: FIELDS }, a, 60)).body
       .event_key as string;
     const keyB = (await call({ op: "create", idempotency_key: key(), fields: FIELDS }, b, 60)).body
       .event_key as string;
     expect(keyA).toBeTruthy();
     expect(keyB).toBeTruthy();
-    // Cache::flush() equivalent: the setup hits must not spend the measured budget.
     await sql`DELETE FROM agent_event_hits`;
 
     const readA = { op: "read", idempotency_key: key(), event_key: keyA };
@@ -161,17 +145,12 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     expect(throttled.status).toBe(429);
     expect(throttled.body.reason).toBe("rate_limited");
 
-    // The second credential hashes to its own bucket: still answered while
-    // the first is throttled.
     expect((await call({ op: "read", idempotency_key: key(), event_key: keyB }, b, 2)).status).toBe(
       200,
     );
   });
 
   it("refuses an unauthenticated flood at the shield before the database runs", async () => {
-    // Earlier tests in this file created grants; the flood starts grant-free
-    // (cascades clear their events and idempotency rows). Audits are append-only
-    // (1018): the grant FK's SET NULL would be refused, so the owner clears them first.
     await clearAuditRows(sql, ["agent_event_audits"]);
     await sql`DELETE FROM agent_event_grants`;
     const flood = () => call({ op: "create", idempotency_key: key(), fields: FIELDS }, null, 2);
@@ -183,15 +162,11 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     expect(third.body.reason).toBe("rate_limited");
     expect(third.headers?.["Retry-After"]).toBeTruthy();
 
-    // No grant rows touched; pre-auth refusals write zero audit rows, so
-    // neither the shield-passed hits nor the refused hit wrote anything.
     expect((await sql`SELECT count(*)::int AS n FROM agent_event_grants`)[0]!.n).toBe(0);
     expect(await audits("unauthenticated")).toBe(0);
   });
 
   it("throttles rapid invalid-grant probes without leaking grant-existence oracles", async () => {
-    // The flood test above wrote `unauthenticated` rows in this shared schema;
-    // this test counts its own delta.
     const unauthBefore = await audits("unauthenticated");
     const nearToken = `sh-near-${schemaName}`;
     const farToken = `sh-far-${schemaName}`;
@@ -206,7 +181,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     const far = await farMiss();
     expect(near.status).toBe(401);
     expect(far.status).toBe(401);
-    // No existence oracle: same reason, same message, same body shape.
     expect(near.body.reason).toBe("unauthenticated");
     expect(far.body.reason).toBe("unauthenticated");
     expect(near.body.message).toBe(far.body.message);
@@ -225,8 +199,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
       "request_id",
     ]);
 
-    // Two more near-miss hits spend that credential's shield of 3; the fourth
-    // and fifth are refused by the outer layer with the shared envelope.
     expect((await nearMiss()).status).toBe(401);
     expect((await nearMiss()).status).toBe(401);
     const fourth = await nearMiss();
@@ -235,13 +207,10 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     expect(fourth.headers?.["Retry-After"]).toBeTruthy();
     expect((await nearMiss()).status).toBe(429);
 
-    // A different wrong credential hashes to its own bucket: still 401 while
-    // the probed one is throttled.
     const farAgain = await farMiss();
     expect(farAgain.status).toBe(401);
     expect(farAgain.body.reason).toBe("unauthenticated");
 
-    // The valid caller is unaffected: its own bucket, its own budget.
     const valid = await call(
       { op: "create", idempotency_key: key(), fields: FIELDS },
       validToken,
@@ -249,14 +218,9 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     );
     expect(valid.status).toBe(201);
 
-    // Pre-auth refusals write zero audit rows: none of the misses (3 near
-    // + 2 far) wrote anything, throttled or not.
     expect((await audits("unauthenticated")) - unauthBefore).toBe(0);
   });
 
-  // Exact-head review regressions (TOG-10475 CHANGES): the shield admits
-  // before the body is canonicalized, prunes its own stale counters, and
-  // bounds its lock wait. Each test below pins one of those properties.
   const deepBody = () => {
     const body: Record<string, unknown> = { op: "create", idempotency_key: key() };
     let cur = body;
@@ -273,9 +237,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
     const spend = () => call({ op: "create", idempotency_key: key() }, null, 2, ip);
     expect((await spend()).status).toBe(401);
     expect((await spend()).status).toBe(401);
-    // 500 levels recurse past the digest bound if canonicalization runs
-    // first (RangeError, answered 500). The spent bucket refuses first: 429
-    // with the shared envelope, digest never invoked.
     const refused = await call(deepBody(), null, 2, ip);
     expect(refused.status).toBe(429);
     expect(refused.body.reason).toBe("rate_limited");
@@ -283,22 +244,16 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
   });
 
   it("refuses an admitted over-deep body with 422 payload_too_deep, never 500", async () => {
-    // Grant-first ingress refuses grantless deep bodies 401 before the
-    // digest, so this regression pins the admitted (granted) path instead.
     const token = `sh-deep-${schemaName}`;
     await grant(token);
     const r = await call(deepBody(), token, 60, "127.0.0.32");
     expect(r.status).toBe(422);
     expect(r.body.reason).toBe("payload_too_deep");
-    // Pinned API contract: the ingress answers a static message, never the
-    // caught error's text, so internal error-text edits cannot move the API.
     expect(r.body.message).toBe("The request body nests deeper than 100 levels.");
   });
 
   it("prunes stale shield counters on denied-only traffic", async () => {
     await sql`INSERT INTO agent_event_hits (bucket, at) VALUES ('shield:stale-probe', now() - interval '10 minutes'), ('shield:stale-probe', now() - interval '6 minutes')`;
-    // Anonymous: denied at auth, so this pass never reaches the inner rate
-    // limiter — the only other runtime pruner.
     const r = await call({ op: "create", idempotency_key: key() }, null, 60, "127.0.0.33");
     expect(r.status).toBe(401);
     expect(r.body.reason).toBe("unauthenticated");
@@ -333,9 +288,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
         "127.0.0.34",
       );
       const elapsed = Date.now() - start;
-      // The locked stale row is skipped by the prune, not waited on: a fresh
-      // credential is still admitted to auth (401, grant-free) instead of
-      // answering 503 operation_busy.
       expect(r.status).toBe(401);
       expect(r.body.reason).toBe("unauthenticated");
       expect(elapsed).toBeLessThan(4000);
@@ -358,8 +310,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
       onnotice: () => {},
     });
     try {
-      // Hold the exact advisory lock the shield takes: `agent-event-hits:`
-      // + its `shield:<credential-hash>` bucket.
       await holder.unsafe("BEGIN");
       await holder`SELECT pg_advisory_xact_lock(hashtextextended(${"agent-event-hits:shield:" + (await sha256Hex(token))}, 0))`;
       const start = Date.now();
@@ -370,7 +320,6 @@ describe.skipIf(!process.env.DATABASE_URL)("agent-events outer shield (agent-tes
         token,
       );
       const elapsed = Date.now() - start;
-      // Retryable 503 audited as load — not a hung connection waiting on the holder.
       expect(r.status).toBe(503);
       expect(r.body.reason).toBe("operation_busy");
       expect(elapsed).toBeLessThan(4000);

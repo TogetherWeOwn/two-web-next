@@ -1,4 +1,3 @@
-// Pins published durations to policy commitments, service limits, and enforcement constants.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +43,6 @@ const SPOKEN_MS: Record<number, string> = { 500: "half a second" };
 
 type Paragraph = { section: string; text: string };
 
-// Blocks split on blank lines and list-item starts; whitespace collapses so wrapped lines match.
 function policyParagraphs(markdown: string): Paragraph[] {
   const paragraphs: Paragraph[] = [];
   let section = "";
@@ -64,7 +62,6 @@ function paragraphNaming(anchor: string): Paragraph {
   return hits[0]!;
 }
 
-// Whole-word match: "90 days" must not pass on "190 days", nor "five minutes" on "twenty-five minutes".
 const mentions = (text: string, phrase: string): boolean =>
   new RegExp(`(?<![\\w-])${phrase}(?![\\w-])`).test(text);
 
@@ -75,8 +72,6 @@ const DURATION =
 
 const durationsOf = (text: string): string[] => text.toLowerCase().match(DURATION) ?? [];
 
-// Exact token match: "120 minutes" must not account for "20 minutes",
-// nor "half a second" for "a second".
 function unaccountedSentences(paragraphText: string, pinnedPhrases: string[]): string[] {
   const pinned = new Set(pinnedPhrases.flatMap(durationsOf));
   return paragraphText
@@ -173,8 +168,6 @@ const CLAIMS: Claim[] = [
   },
 ];
 
-// Version 12 applies these periods to newly collected records. Prune changes
-// follow publication and still enforce the earlier periods for older records.
 const V12_RETENTION = [
   ["Community submissions, support tickets", "2 years"],
   ["Private support-ticket transcripts live in Discord, not", "2 years"],
@@ -194,12 +187,10 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "2 years"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
-  // Version 13 price alert commitments (Privacy & Legal ruling, 2026-12-03).
   ["Price alerts (optional)", "12 months"],
   ["Alert email address (optional)", "7 days"],
 ] as const;
 
-// Retention and timing commitments from the bot, service providers, or privacy law.
 const OUT_OF_SCOPE = [
   {
     anchor: "Your event RSVPs",
@@ -250,6 +241,11 @@ const OUT_OF_SCOPE = [
     anchor: "You also have direct self-service opt-out",
     claim: "72 hours",
     reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
+  },
+  {
+    anchor: "The server's recent plays",
+    claim: "90 days",
+    reason: "bot-owned, recent music plays retention in two-bot-next",
   },
   {
     anchor: "Depending on where you live",
@@ -316,9 +312,13 @@ const OUT_OF_SCOPE = [
     claim: "7 days",
     reason: "external Cloudflare Workers Logs retention",
   },
+  {
+    anchor: "Version 15 adds TWO Bot's music feature",
+    claim: "90 days",
+    reason: "bot-owned, recent music plays retention in two-bot-next",
+  },
 ];
 
-// Every cookie lifetime in src must be one of these; each is pinned by a CLAIMS row above.
 const PINNED_COOKIE_LIFETIMES = [
   "SESSION_TTL_SECONDS",
   "STATE_TTL_SECONDS",
@@ -326,7 +326,6 @@ const PINNED_COOKIE_LIFETIMES = [
   "WRITE_RECOVERY_TTL_SECONDS",
 ];
 
-// Each call to a cookie writer, from its name to its closing parenthesis.
 function cookieCalls(text: string): string[] {
   return [
     ...text.matchAll(/\b(?:setSignedCookie|generateSignedCookie|setCookie|generateCookie)\(/g),
@@ -342,10 +341,6 @@ function cookieCalls(text: string): string[] {
   });
 }
 
-// The only modules that may define each lifetime; every other file must import
-// it from one of these under the same name. The join TTLs live in the shared
-// route leaf; the barrel re-exports them so the historic import path still
-// resolves.
 const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   SESSION_TTL_SECONDS: ["src/sessions.ts"],
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
@@ -370,9 +365,6 @@ function importEntries(text: string): ImportEntry[] {
   return entries;
 }
 
-// A pinned name counts only from its canonical module: defined there, or imported
-// from there under the same name. A same-named local constant anywhere else is a
-// shadow, not the pin.
 function pinnedLifetimeInFile(where: string, fileText: string, name: string | undefined): boolean {
   if (name === undefined || !PINNED_COOKIE_LIFETIMES.includes(name)) return false;
   const origins = PINNED_COOKIE_ORIGINS[name] ?? [];
@@ -390,7 +382,6 @@ function pinnedLifetimeInFile(where: string, fileText: string, name: string | un
   );
 }
 
-// A call passes when its options carry a pinned maxAge, inline or through a same-file options constant.
 function unpinnedCookieCalls(file: string, text: string): string[] {
   const where = relative(root, file);
   return cookieCalls(text).flatMap((call) => {
@@ -404,9 +395,6 @@ function unpinnedCookieCalls(file: string, text: string): string[] {
   });
 }
 
-// An empty unsigned cookie with a literal zero expiry deletes state, not a
-// live lifetime. Recognize only this simple form: no nested calls, duplicate
-// expiry, or trailing spread that could override the zero.
 function withoutCookieDeletions(text: string): string {
   if (
     !importEntries(text).some(
@@ -435,7 +423,6 @@ function isPinnedOrigin(name: string, path: string): boolean {
   );
 }
 
-// Follow lexical bindings for direct codec imports and the pinned lifetime argument.
 function unpinnedCodecCalls(where: string, text: string): string[] {
   const ast = parse(text, {
     sourceType: "module",
@@ -516,7 +503,6 @@ function cookieLifetimeOffenders(file: string, text: string): string[] {
   const codecCalls = unpinnedCodecCalls(where, text);
   text = withoutCookieDeletions(text);
   if (where === "src/http/signed-cookie.ts") {
-    // These two serializer expressions forward the lifetime checked at the call site.
     text = text
       .replace('ageSeconds === undefined ? "" : `; Max-Age=${ageSeconds}`', "")
       .replace("...(ageSeconds === undefined ? {} : { maxAge: ageSeconds })", "");

@@ -1,6 +1,7 @@
 import { parse } from "parse5";
 import { expect, it } from "vitest";
 import { catalogPayloads } from "./fixtures/catalog";
+import { gdaRankCredit } from "./fixtures/gda-rank";
 import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
@@ -176,7 +177,6 @@ it("renders the review section with the member's own review and report controls"
     if (!firstOption) throw new Error("no review report reason option rendered");
     expect(attr(firstOption, "value")).toBe("");
     expect(textOf(firstOption)).toBe("Choose a reason");
-    // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
     const first = page(true, null);
@@ -263,7 +263,6 @@ it("renders each Global rank snapshot in UTC with its attribution and preserves 
     const page = elements(parse(html));
     const global = page.find((el) => attr(el, "aria-labelledby") === "game-worldwide");
     if (!global) throw new Error("no Global ranks rendered");
-    // The Ranks list renders first; the Steam and IGDB lists below it carry metrics, not snapshots.
     const rankList = elements(global).find((el) => el.tagName === "dl");
     if (!rankList) throw new Error("no Global rank list rendered");
     const rankDates = elements(rankList)
@@ -292,6 +291,28 @@ it("renders each Global rank snapshot in UTC with its attribution and preserves 
       ["/games?sort=most-played", "Peak Steam players in the last 24 hours, among our games"],
       ["/games?sort=most-wanted", "Most wanted"],
     ]);
+    expect(html).not.toContain("Blended popularity");
+
+    const blended = {
+      rank: 12,
+      observedAt: igdbAt,
+      source: "Game Data API",
+      notice: gdaRankCredit.notice,
+    };
+    const ranked = renderPage({
+      ...game.expected,
+      canonical: `https://example.test${game.path}`,
+      jsonLd: "{}",
+      ranks: { global: [], community: [], blended },
+    });
+    expect(ranked).toContain('id="game-worldwide"');
+    expect(ranked).toContain(`datetime="${igdbAt}"`);
+    expect(ranked).toMatch(
+      /<dt[^>]*>Blended popularity<\/dt>\s*<dd[^>]*>#12 · Game Data API<\/dd>/,
+    );
+    expect(ranked).toContain(
+      `Blended from Steam player samples and IGDB popularity ranks. ${blended.notice}`,
+    );
   } finally {
     cleanup();
   }
@@ -403,7 +424,6 @@ it("renders cached Steam store details only when the loader sends them", async (
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
-      // A word joiner after the SQL verb keeps ZAP 10099 from reading it as SQL.
       "<li>Notes: select\u2060 About This Mac from the Apple menu.</li>",
       "Windows minimum</h3>",
       "Windows system requirements",

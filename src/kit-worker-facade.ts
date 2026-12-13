@@ -1,12 +1,7 @@
-// Runtime for the installed Kit Worker response facade.
-// Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3
-// (web/scripts/install-worker-facade.mjs and src/kit-worker-response.ts).
 import { allowWebAnalytics, protectKitWorkerResponse } from "./kit-worker-response";
 
 export const KIT_WORKER_FACADE = Symbol.for("two-web-next.kit-worker-facade");
 
-// The installed facade and the hook are bundled separately. Share only
-// in-flight slots keyed by the original Request, never by its URL or headers.
 const honoDataKey = Symbol.for("two-web-next.kit-hono-data");
 type HonoDataSlot = { result?: { original: Response; placeholder: Response } };
 const scope = globalThis as typeof globalThis & {
@@ -16,7 +11,7 @@ const honoDataSlots = (scope[honoDataKey] ??= new WeakMap<Request, HonoDataSlot>
 
 export function preserveHonoDataResponse(request: Request, original: Response): Response {
   const slot = honoDataSlots.get(request);
-  if (!slot) return original; // Stock adapter or Vite dev, without the facade.
+  if (!slot) return original;
 
   // Kit can replace hook-returned redirects on data requests. Carry the raw
   // Hono response out of band so Kit neither serializes it nor reads its body.
@@ -40,12 +35,6 @@ type Facade<T> = {
     : OmitThisParameter<T[K]>;
 };
 
-// Wraps a generated adapter default export. Own properties and the prototype are
-// copied as written. Every function handler, fetch included, runs with the real
-// adapter as receiver and unchanged arguments, so the adapter never sees the
-// facade. Only fetch's returned Response is protected. A completed Hono
-// handoff receives only the apex HTML beacon policy. Accessors use the adapter
-// as receiver. The adapter runs once per call, and a rejection propagates.
 export function createKitWorkerFacade<T extends object>(
   adapter: T,
   protect: KitWorkerProtector = protectKitWorkerResponse,
@@ -101,7 +90,6 @@ export function createKitWorkerFacade<T extends object>(
       const [request, env] = args;
       if (!(request instanceof Request))
         throw new TypeError("kit worker facade: request must be a Request");
-      // Return machine-route responses without Kit or document response protection.
       const intercepted = intercept && (await intercept(request, env as Env));
       if (intercepted) return intercepted;
       const slot: HonoDataSlot = {};
@@ -114,7 +102,6 @@ export function createKitWorkerFacade<T extends object>(
         if (typeof appUrl !== "string")
           throw new TypeError("kit worker facade: env.APP_URL is required");
 
-        // A Kit error or asset response never matches the placeholder.
         if (slot.result?.placeholder === response) {
           return allowWebAnalytics(slot.result.original, new URL(request.url).hostname);
         }

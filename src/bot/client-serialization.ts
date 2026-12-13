@@ -43,7 +43,7 @@ export function parseEnvelope(
       requestId: requestId || null,
       message: typeof error.message === "string" ? error.message : "",
       retryable: typeof error.retryable === "boolean" ? error.retryable : retryableFallback(code),
-      retryAfterSeconds: null, // set by the caller on a 429
+      retryAfterSeconds: null,
     },
   };
 }

@@ -2,41 +2,6 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
 // route-inventory: GET /discord
-// Acceptance: refused-write and invite-config telemetry.
-//
-// TEST AUTHOR CARD. The Builder builds on this branch and never edits this
-// file; corrections return to the Test Author. This file is the whole handoff:
-// it must RED on the current implementation (missing/broken telemetry) and go
-// green once the build lands, with no other test file touched on this branch.
-//
-// Contract (from the paired build card):
-//   FIRE (warn, rate-limited, class-only): malformed profile bodies (the 400
-//     body-parse catch), malformed event JSON (422 "Send a JSON object.") and
-//     form bodies (422 "Send a valid form body."), and broken invite config
-//     (warn plus one request-error alert per window).
-//   SILENT: valid writes, well-formed-but-invalid 422s (user errors, not
-//     malformed bodies), 415s (admission refusal before the body is read, not
-//     a malformed body), and the post-budget flood tail (exactly one shed line
-//     per window instead of per-refusal warns).
-//
-// The Builder chooses the warn line names; these tests pin the shape instead:
-//   - every fire line carries a fields object with a non-empty `exception`
-//     class string (house convention, see the profile save failure and the CSP
-//     sink_failed lines) and, on the write legs, the refused content-type as a
-//     string value containing the bare media type;
-//   - every field value is a scalar-or-null (fixed-key log lines; the raw body
-//     must never reach the log nested, per the CSP precedent);
-//   - the shed signal is the line whose fields carry a numeric `dropped >= 1`
-//     (the csp.report.shed precedent: at most one shed warn per refill window,
-//     counting log-budget drops so operators can tell shedding from quiet);
-//   - the invite alert is one console.error JSON line with event "error.alert"
-//     per window (alertRequestError shape: fingerprint, exception, method,
-//     route); values are the Builder's choice, leaks are not.
-// Leak rule: no marker, body byte, cookie/token, secret, configured invite
-// value, or member identifier in any captured line on any leg.
-// Hermetic: bare mounts plus in-memory stores, injected sessions, throwing
-// ADMIN_DB proxies; no DATABASE_URL, no sockets. Floods of 80 assume the log
-// bucket bursts below 80 (precedent: the CSP sink bursts 20).
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -73,8 +38,6 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
   getPublicEvent: vi.fn(),
 }));
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
-// The event harness has no throttle store; keep the (separately-logged) fail-open
-// throttle warn out of the refused-write line counts.
 vi.mock("../src/throttle", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/throttle")>()),
   throttle: () => async (_c: unknown, next: () => Promise<void>) => next(),
@@ -88,10 +51,6 @@ const FLOOD = 80;
 const PROFILE_MARKER = "refused-profile-probe-7f3a91";
 const EVENT_MARKER = "refused-event-probe-4c8d22";
 const INVITE_MARKER = "refused-invite-probe-9e1b63";
-
-// ---------------------------------------------------------------------------
-// Console capture + line classification.
-// ---------------------------------------------------------------------------
 
 type ConsoleCall = unknown[];
 
@@ -131,7 +90,6 @@ function expectLeakFree(calls: ConsoleCall[], forbidden: string[]): void {
   for (const needle of forbidden) expect(blob, `leaked ${needle}`).not.toContain(needle);
 }
 
-/** The fire-line shape: named line, fields object, exception class, scalars only. */
 function expectFireShape(
   call: ConsoleCall,
   opts: { mediaType?: string; forbidden: string[] },
@@ -188,11 +146,6 @@ function expectAlertShape(raw: unknown, forbidden: string[]): void {
   expectLeakFree([[raw]], forbidden);
 }
 
-// ---------------------------------------------------------------------------
-// Time control: refill every log bucket and age out every alert window between
-// cases, never within a flood.
-// ---------------------------------------------------------------------------
-
 let now = Date.now();
 
 beforeEach(() => {
@@ -210,10 +163,6 @@ afterEach(() => {
 
 const warnSpy = () => vi.mocked(console.warn);
 const errorSpy = () => vi.mocked(console.error);
-
-// ---------------------------------------------------------------------------
-// Profile leg: PATCH /members/:user with an owner session.
-// ---------------------------------------------------------------------------
 
 const profileEnv = { APP_URL, SESSION_SECRET } as Env;
 const MALFORMED_PROFILE_JSON = `{"bio":"${PROFILE_MARKER} bio",`;
@@ -304,7 +253,6 @@ describe("profile refused-write telemetry", () => {
     expect(store.save).not.toHaveBeenCalled();
     const { alerts, sheds, fires } = captured(warnSpy(), errorSpy());
     expect(alerts).toHaveLength(0);
-    // Bounded: fewer warns than refusals, but the leg is not silent.
     expect(fires.length).toBeGreaterThanOrEqual(1);
     expect(fires.length).toBeLessThan(FLOOD);
     expect(sheds).toHaveLength(1);
@@ -378,12 +326,6 @@ describe("profile refused-write telemetry", () => {
     expect(captured(warnSpy(), errorSpy()).all).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Event leg: POST /events and PATCH /events/:key with an injected moderator.
-// Same hermetic shape as test/event-write-malformed-form-body.test.ts: mocked
-// store, mocked read-back, throwing ADMIN_DB proxy, no DATABASE_URL.
-// ---------------------------------------------------------------------------
 
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const eventRow = {
@@ -601,11 +543,6 @@ describe("event refused-write telemetry", () => {
     expect(captured(warnSpy(), errorSpy()).all).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Invite leg: broken DISCORD_INVITE_URL warns rate-limited and fires the
-// request-error alert once per window; fallback serving never changes.
-// ---------------------------------------------------------------------------
 
 const BROKEN_INVITE = `https://discord.gg.evil.test/${INVITE_MARKER}`;
 const CREDENTIALED_INVITE = "https://synthetic-user:synthetic-password@discord.gg/Ab12";

@@ -13,8 +13,6 @@ import { steamText } from "../steam/provider";
 
 export const GAME_STAT_SCOPE_LABELS = { global: "Global", community: "Community" } as const;
 
-// Global ranks use worldwide public sources only, never member data. Chart ranks
-// are Steam's own positions; catalog ranks order our catalog by a public metric.
 export const GLOBAL_RANK_SOURCES = {
   rank_steam_most_played: {
     label: "Steam Most Played",
@@ -64,7 +62,6 @@ const CHARTS: Record<ChartKey, { url: string; parse: (body: unknown) => ChartEnt
     parse: fromRanks,
   },
   rank_steam_top_sellers: {
-    // A context country without a top-level country selects the global chart.
     url: `https://api.steampowered.com/IStoreTopSellersService/GetWeeklyTopSellers/v1/?input_json=${encodeURIComponent('{"context":{"country_code":"US"},"page_start":0,"page_count":100}')}`,
     parse: fromRanks,
   },
@@ -73,7 +70,6 @@ const CHARTS: Record<ChartKey, { url: string; parse: (body: unknown) => ChartEnt
     parse(body) {
       const parsed = wishlist.safeParse(body);
       if (!parsed.success) return null;
-      // Bundles and packages have no app capsule path and keep their position.
       return parsed.data.items.flatMap(({ logo }, index) => {
         const id = appId.safeParse(Number(STEAM_APP_CAPSULE.exec(logo)?.[1]));
         return id.success ? [{ app_id: id.data, rank: index + 1 }] : [];
@@ -95,7 +91,6 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
   try {
     const entries = CHARTS[chart].parse(JSON.parse(text));
     if (!entries?.length) return null;
-    // Keep each app's best position so one upsert never touches a row twice.
     const best = new Map<number, ChartEntry>();
     for (const entry of entries) {
       const seen = best.get(entry.app_id);
@@ -107,11 +102,7 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
   }
 }
 
-// Each chart refreshes once a day. Unranked catalog games get a NULL row, so the
-// rows themselves mark the chart fresh.
 function dueCharts(tx: postgres.TransactionSql) {
-  // A chart is due when any eligible game lacks a row from the last 24 hours for
-  // its current Steam app.
   return tx<{ metric: ChartKey }[]>`
     SELECT chart.metric
     FROM (VALUES ('rank_steam_most_played', 1), ('rank_steam_top_sellers', 2),
@@ -139,8 +130,6 @@ async function publishCharts(sql: postgres.Sql, charts: ChartSnapshot[]) {
   await sql.begin(async (tx) => {
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${GLOBAL_RANK_LOCK}, 0))`;
-    // Record the successful request even when the catalog has no eligible apps.
-    // Only the accepted requests can write game ranks in the same statement.
     await tx`
       WITH charts AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(charts)}::text::jsonb)
@@ -168,7 +157,6 @@ async function publishCharts(sql: postgres.Sql, charts: ChartSnapshot[]) {
   });
 }
 
-// Hourly catalog ranks from our worldwide Steam player samples and cached IGDB popularity.
 async function refreshCatalogRanks(tx: postgres.TransactionSql) {
   await tx`
       WITH scores AS (
@@ -210,8 +198,6 @@ export async function refreshGlobalRanks(sql: postgres.Sql, fetcher: typeof fetc
     return dueCharts(tx);
   });
 
-  // Steam requests can overlap across jobs after the catalog commit. Only
-  // publication takes the lock again, where request timestamps order writes.
   const charts: ChartSnapshot[] = [];
   for (const { metric } of due) {
     const requested_at = await chartRequestTime(sql);
@@ -245,7 +231,6 @@ export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
 
 export type RankRow = { metric: string; rank: string; observed_at: string };
 
-// A rank computed for a previous Steam app is hidden.
 export const currentGameRank = query`stat.igdb_id = game.igdb_id AND stat.value IS NOT NULL
   AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now()
   AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)`;

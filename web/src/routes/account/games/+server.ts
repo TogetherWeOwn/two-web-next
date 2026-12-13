@@ -32,7 +32,6 @@ async function database() {
 }
 
 const store = async () => accountGameLists(await database());
-// Members only, like /profile where the lists render and the redirect lands.
 export const POST: RequestHandler = ({ request }) => {
   const c = new Context(request, { env });
   return handleAccountGameList(request, env, {
@@ -40,7 +39,6 @@ export const POST: RequestHandler = ({ request }) => {
       const cookies = signedCookiePairs(request.headers.get("cookie"), sessionCookie);
       const wire = cookies.get(SESSION_COOKIE);
       if (!isValidSessionToken(await verifySignedCookie(wire, env.SESSION_SECRET))) return 401;
-      // The per-IP bucket runs before session reads and any Discord role recheck.
       const limited = await throttleGuard(c, "account-games", WRITE_THROTTLE_PER_MINUTE);
       if (limited) return limited;
       const auth = await resolveRequestSession(request, {

@@ -80,17 +80,9 @@ export async function reconcileEvents(deps: {
       (deps.now ?? (() => new Date()))(),
     ),
   });
-  // Commit materialization and release parent row locks before external I/O.
-  // The enclosing flight still excludes another scheduler throughout dispatch.
   const { closed, materialized, stale } = await (deps.writeTransaction
     ? deps.writeTransaction(prepare)
     : prepare(deps.events));
-  // Legacy array answers (and dual-shaped doubles) carry no remainder; a
-  // page object carries its deferred count. Either way the pass dispatches
-  // at most one page, in the store's order, and leaves the rest stale.
-  // Note: plain arrays expose Array.prototype.keys, so the page check must
-  // look for an OWN `keys` property — dual-shaped doubles set one, legacy
-  // arrays do not. (`deferred` has no prototype clash.)
   const ownPage = Object.hasOwn(stale, "keys")
     ? (stale as unknown as StaleEventKeysPage)
     : undefined;
@@ -104,8 +96,6 @@ export async function reconcileEvents(deps: {
   let firstError: unknown;
   for (const key of keys) {
     try {
-      // A carrier can be stranded, delayed or exhausted. Only recover a due
-      // request with budget left, always under its original immutable key.
       const pending = await deps.events.pendingSync(key);
       if (
         pending &&
@@ -118,18 +108,11 @@ export async function reconcileEvents(deps: {
       if (accepted) resynced++;
       else absorbed++;
     } catch (err) {
-      // One poison key must not starve the rest of the pass. Keep the first
-      // error for a total-outage rethrow below; log the key with only its
-      // redacted class (DB messages can carry bound values).
       failed++;
       firstError ??= err;
       console.warn("Event reconcile key failed.", { key, error_class: exceptionClass(err) });
     }
   }
-  // A fully failed multi-key pass is a systemic outage (queue/DB down), not a
-  // single poison key: rethrow so handleScheduled still emits its
-  // scheduled.failing page for events:reconcile. A single failed key keeps
-  // resolving per the acceptance pin (failed-only single-key pass logs once).
   if (failed > 1 && resynced + absorbed === 0) throw firstError;
   if (
     closed > 0 ||
@@ -166,55 +149,20 @@ export type PruneCounts = Partial<Record<OptionalPruneTable, number>> & {
 
 const cutoff = (now: Date, days: number): Date => new Date(now.getTime() - days * 86_400_000);
 
-/**
- * Ports model:prune daily ×3 (routes/console.php) plus the web_sessions expiry
- * sweep (no legacy equivalent — Laravel GC; rows accumulate without one) and
- * the job_unique_locks expiry sweep (expired leases linger without one).
- * Age deletes are age-only (Laravel MassPrunable shape): strictly older than
- * the cutoff goes, cutoff-exact rows survive. The session and lock sweeps
- * delete by expiry (`expires_at <= now`, matching what reads see for sessions
- * and the documented sweep contract for locks): expiry-exact rows go, live
- * rows stay. Each statement deletes at most
- * PRUNE_DELETE_BATCH_SIZE rows; the pass repeats the statement per table until
- * an empty batch proves the backlog drained, stopping after
- * PRUNE_DELETE_MAX_BATCHES batches so the single-flight is never held
- * forever. A short non-empty batch is not drained proof: a `SKIP LOCKED`
- * candidate window can hide unvisited unlocked rows behind lock-held ones,
- * so the pass keeps draining within the budget instead of reporting exact
- * totals for a half-visited table. Idempotent: a re-run matches nothing and
- * reports zeros.
- *
- * The worker runs the lock sweep on its separate dispatch pool, committing
- * each statement, rather than the flight (it deletes rows acquire targets;
- * inside the flight its row locks would be held until the whole pass commits
- * and block concurrent acquires). Either client satisfies the stores shape.
- */
-
 async function drainPruneTable(
   prune: (cutoff: Date) => Promise<number>,
   cutoffDate: Date,
   isolate?: PruneIsolation["isolate"],
 ): Promise<{ total: number; capped: boolean }> {
-  // One boundary for the whole table, not one subtransaction per batch. Use
-  // the scope's client for every query so a late failure rolls back the early
-  // batches without poisoning the flight's postgres.js error tracking.
   if (isolate) return isolate((scopedPrune) => drainPruneTable(scopedPrune, cutoffDate));
   let total = 0;
   let last = 0;
   for (let i = 0; i < PRUNE_DELETE_MAX_BATCHES; i++) {
     const n = await prune(cutoffDate);
     total += n;
-    // Only an empty batch proves the table drained. A short non-empty batch
-    // may mean a SKIP LOCKED candidate window skipped lock-held rows while
-    // unlocked rows sit unvisited beyond it, so keep draining same-pass.
     if (n === 0) return { total, capped: false };
     last = n;
   }
-  // Budget exhausted. A full final batch means rows may still be pending, so
-  // report capped. A short final batch drained to the ceiling: stop uncapped
-  // (the cap-paging contract pins a short final batch as uncapped and silent,
-  // and the totals show a full budget of draining work, never a short total
-  // presented as a fully drained table).
   return { total, capped: last === PRUNE_DELETE_BATCH_SIZE };
 }
 
@@ -262,8 +210,6 @@ export async function pruneModelTables(
     reportFailures?: (failures: readonly PruneTableFailure[]) => void;
   },
 ): Promise<PruneCounts> {
-  // Stores built before the lock sweep carry no sweeper: drain nothing for
-  // them instead of throwing, so the rest of the pass keeps its behavior.
   const locks = stores.jobUniqueLocks ?? { sweepExpired: async (_d: Date): Promise<number> => 0 };
   // Sequential per-table drains in canonical order: every started drain
   // settles before the pass reports (never fail-fast), and one table's SQL
@@ -401,46 +347,22 @@ export async function pruneModelTables(
     .map(([name]) => name);
   const capped = cappedTables.length > 0 || optionalPruneCapped;
   if (jobUniqueLocks.capped) {
-    // Lock-table cap observability: the lock sweep is a new table the
-    // paging contract predates, and its acceptance pins a warn with the
-    // capped-table list. Other-table caps stay warn-free per the paging
-    // acceptance; the pass still pages once via the redacted signal below.
     console.warn("Model prune pass hit per-table batch cap with rows possibly pending.", {
       ...counts,
       cappedTables,
     });
   }
-  // Scheduled path (worker.ts): report the cap without paging inside the
-  // advisory-lock transaction. The caller pages after the flight commits, so
-  // a commit failure after a capped drain cannot leave a cap page muting the
-  // real failure page (both share the Tail mute key
-  // scheduled.failing@model:prune).
   opts?.reportCap?.(capped);
   if (failures.length > 0) {
-    // Partial failure: every drain already settled above, healthy counts and
-    // the cap signal stay exact, and a failed table reports 0 (its partial
-    // batches are rolled back or discarded, never successful-looking). The
-    // pass itself never pages and never logs success: the scheduled caller
-    // pages once post-commit with the failure class, which beats the cap
-    // page when both land in one pass.
     opts?.reportFailures?.(failures);
     if (opts?.reportFailures !== undefined) return counts;
-    // Existing direct callers without the reporter keep whole-flight failure
-    // reporting: settle-all, then reject with the canonical-first error.
     throw failures[0]!.error;
   }
   const deferred = opts?.reportCap !== undefined;
   if (capped && !deferred) {
-    // Page once per capped pass instead of warning: sustained over-cap
-    // inflow would otherwise violate retention indefinitely with no page.
-    // The line is redacted to the scheduled.failing shape (no tables,
-    // counts or messages); the pass still returns its counts and never
-    // throws on a cap hit.
     try {
       alertScheduledFailing("model:prune", new PruneBatchCapError());
-    } catch {
-      // A throwing alert sink must not change the counts or fail the pass.
-    }
+    } catch {}
   } else if (!capped && Object.values(counts).some((n) => n > 0))
     console.info("Model prune pass completed.", counts);
   return counts;

@@ -1,5 +1,3 @@
-// Admin activity-log screen: read-only viewer (split from pages.tsx; zero behavior change).
-
 import type { FC } from "hono/jsx";
 import type { ActivityLogViewerRow } from "../reads";
 import {
@@ -12,18 +10,11 @@ import {
 import { Shell } from "./shell";
 import { formatAdminTime } from "../chronology";
 
-// Imported rows keep legacy internal causer IDs (docs/data-import.md), which the
-// access-log guard cannot take as subjects (snowflakes only). The shared
-// formatActivityCauser labels them so a legacy ID never reads as a Discord
-// identity — one copy for the Hono page and the Kit viewer.
-
 export const ActivityLogPage: FC<{
   rows: ActivityLogViewerRow[];
   query: ActivityLogQuery;
   hasNext: boolean;
 }> = ({ rows, query, hasNext }) => {
-  // Inlined (was ActivityLogRecoveryLinks): one recovery paragraph per page
-  // keeps the Kit server chunk free of a second link renderer.
   const recovery = activityLogRecovery(query, rows.length);
   return (
     <Shell title="Activity log">

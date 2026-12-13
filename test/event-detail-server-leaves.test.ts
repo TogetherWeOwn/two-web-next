@@ -201,8 +201,6 @@ describe("shared event detail server leaves", () => {
     expect(open.model.detailHtml.rsvp).not.toContain("rsvp-closed");
     expect(open.model.detailHtml.metadata).toContain('data-testid="event-spots-left"');
 
-    // Re-render the actual leaves after the viewer clock moves: the captured
-    // server verdict governs, so neither leaf flips with the clock.
     vi.setSystemTime(new Date(0));
     expect(Date.now()).toBeLessThan(Date.parse(ended.model.endsAt));
     const endedAgain = withEventDetailHtml(ended.model).detailHtml;
@@ -218,8 +216,6 @@ describe("shared event detail server leaves", () => {
     expect(openAgain.rsvp).not.toContain("rsvp-closed");
     expect(openAgain.metadata).toContain('data-testid="event-spots-left"');
 
-    // Negative controls: the leaf does read the supplied verdict, so swapping
-    // it (with the clock unchanged) flips both leaves.
     const forcedClosed = withEventDetailHtml({ ...open.model, rsvpClosed: "past" }).detailHtml;
     expect(forcedClosed.rsvp).toContain("rsvp-closed");
     expect(forcedClosed.rsvp).not.toContain("<form");
@@ -233,7 +229,6 @@ describe("shared event detail server leaves", () => {
     });
     expect(forcedOpen.detailHtml.rsvp).toContain("data-rsvp-form");
     expect(forcedOpen.detailHtml.rsvp).not.toContain("rsvp-closed");
-    // The open-seat card owns the initial count; the lineup can still refresh.
     expect(forcedOpen.detailHtml.metadata).toContain('data-seat-refresh="initial"');
     expect(forcedOpen.detailHtml.metadata).toContain('data-testid="event-spots-left"');
     expect(kitOpenSeat(forcedOpen)).toBe("0 of 10 in");

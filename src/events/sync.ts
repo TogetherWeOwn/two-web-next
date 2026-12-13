@@ -1,6 +1,3 @@
-// Event mutations share W13's tracked, unique queue carrier. The message holds
-// identity only: the consumer reads the current row after the 10 s debounce,
-// so an edit followed by cancellation sends event.cancel, never stale upsert.
 import type { Env } from "../env";
 import type { EventStatus } from "../admin/validation";
 import { safeRequestId } from "../request-log";
@@ -13,8 +10,6 @@ export function buildSyncMessage(
   requestId?: string,
 ): Extract<QueueMessage, { kind: "sync-event" }> | null {
   if (status !== "published" && status !== "cancelled") return null;
-  // Fixed at build time; every retry carries this same key. Correlation rides
-  // alongside, never as the key; absent for scheduled/reconcile/legacy calls.
   return {
     kind: "sync-event",
     eventKey,

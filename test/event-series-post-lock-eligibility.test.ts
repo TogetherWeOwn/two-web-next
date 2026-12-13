@@ -1,13 +1,5 @@
 // route-inventory: POST /admin/events/:key
 // route-inventory: PATCH /events/:key
-// Acceptance: selecting a future child before FOR UPDATE is not permission to
-// reschedule it after it starts. A real child-row lock parks the parent edit;
-// pg_blocking_pids proves the rendezvous before the Date-only clock advances.
-// Started (including exactly equal) children must receive no UPDATE, version,
-// audit or write-back, and must not veto the edit through a hypothetical
-// duration inversion. Still-future children keep independent absolute deltas.
-// Only the producer's external queue is captured; SQL, transactions, locks,
-// audit, revision triggers and the write-back producer all run for real.
 import { asc, eq } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,7 +20,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Any producer-created connection must inherit the fixture's owned schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -77,7 +68,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
   beforeAll(async () => {
     realPostgres = (await vi.importActual<{ default: typeof postgres }>("postgres")).default;
     vi.mocked(postgres).mockImplementation(realPostgres);
-    // Holder + parent updater + concurrent PATCH + observer/producer.
     fixture = await createMemberDataFixture(url!, { max: 6 });
     vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}> = {}) => {
       const safe = testDatabaseUrl(raw);
@@ -87,8 +77,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
         connection: { ...opts.connection, search_path: fixture.schemaName },
       });
     }) as typeof postgres);
-    // A fixture-local UPDATE receipt catches even a write whose values happen
-    // to be unchanged. It is transactional, so a rejected edit leaves none.
     await fixture.client`create table series_update_receipts (event_key text not null)`;
     await fixture.client`create function record_series_update() returns trigger language plpgsql as $$
       begin
@@ -107,7 +95,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
     await fixture.client`delete from web_throttle_hits`;
     await fixture.client`delete from series_update_receipts`;
     sent.length = 0;
-    // Socket, observer and application deadline timers remain real.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(BEFORE);
     cookie = await cookieFor(sessions, MODERATOR);
@@ -236,8 +223,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
         throw error;
       }
     }
-    // The admin form posts the token of the stored row it displayed; reading the
-    // row (not the edit page) keeps the pre-edit snapshots free of read side effects.
     const baseline =
       surface === "native Save"
         ? await eventSaveBaseline(
@@ -262,7 +247,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
         expect(body.request_id).toBe(res.headers.get("x-request-id"));
         return { status: 422, fields: body.fields };
       }
-      // Read only the field diagnostic, not parent/sibling data elsewhere in HTML.
       const html = await res.text();
       const match = html.match(/<p\b[^>]*data-testid="error-ends_at"[^>]*>([\s\S]*?)<\/p>/);
       expect(match).not.toBeNull();
@@ -271,8 +255,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
     return { status: res.status };
   }
 
-  // Follow the exact holder's blocking chain, not any unrelated waiting query
-  // in this database. performance.now stays real under Date-only fake timers.
   async function waitForBlocked(holderPid: number, count = 1) {
     const deadline = performance.now() + 2000;
     while (performance.now() < deadline) {
@@ -304,15 +286,11 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
         const [pid] = await holder`select pg_backend_pid() as pid`;
         await holder`select id from events where id = ${child.id} for update`;
         pending = first();
-        // Attach rejection handlers now, but propagate the original outcome
-        // below. Barrier failures must still release and drain every request.
         void pending.catch(() => undefined);
         await waitForBlocked(Number(pid!.pid));
         if (second) {
           following = second();
           void following.catch(() => undefined);
-          // The second updater waits on the parent held by the first, which
-          // is itself blocked on our child. This also proves parent-first order.
           await waitForBlocked(Number(pid!.pid), 2);
         }
         vi.setSystemTime(after);
@@ -332,8 +310,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
       .sort();
   }
   async function unchanged(row: EventRow) {
-    // Whole-row equality includes updatedAt, agentVersion, syncRevision,
-    // syncedRevision, icsSequence, grant, status and both timestamps.
     expect.soft(await stored(row.eventKey)).toEqual(row);
     expect.soft(await audits(row.eventKey)).toEqual([]);
     expect.soft(await receipts(row.eventKey)).toHaveLength(0);
@@ -415,8 +391,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
       });
 
       it("identifies the later-future inversion, not the child that started during the wait", async () => {
-        // Both short children would invert before the wait; only later is still
-        // eligible after the held near-child lock is released across its start.
         const { parent, near, later } = await seed(
           "published",
           "2099-11-04T20:30:00Z",
@@ -479,8 +453,6 @@ describe.skipIf(!url)("series child eligibility after real lock waits (live)", (
     expect.soft(logs[1]?.properties).toMatchObject({
       title: { before: FORM.title, after: "Renamed during reschedule" },
     });
-    // Revision/timestamp bookkeeping is legitimate; omitted endpoint changes
-    // are not. This assertion is deliberately about the domain delta only.
     expect.soft(logs[1]?.properties).not.toHaveProperty("startsAt");
     expect.soft(logs[1]?.properties).not.toHaveProperty("endsAt");
     expect.soft(writeBackKeys("JSON PATCH", result)).toEqual([later.eventKey]);

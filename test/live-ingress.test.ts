@@ -230,7 +230,6 @@ it("counts ingress snapshot pulls across an expired observation and producer out
   const { env, put, storage } = fixture(config, [], pull);
   const send = async (seq: number) => (await handleLiveIngress(signed(seq), env))?.status;
 
-  // Keep the transport timeout from racing the deliberately held producer reply.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const clock = vi.spyOn(Date, "now").mockReturnValue(observation);
   try {
@@ -245,7 +244,6 @@ it("counts ingress snapshot pulls across an expired observation and producer out
       if (watermarks.minimum === 4) overlappingDeltaSeen.resolve();
       return result;
     });
-    // Checkpointing the newer gap proves both deltas reached the hub before the reply.
     const first = send(3);
     expect(await Promise.race([pullStarted.promise, first])).toBeUndefined();
     const second = send(4);
@@ -297,7 +295,6 @@ it.each([1, 2])(
       expect(await send(1)).toBe(204);
       expect(setAlarm).not.toHaveBeenCalled();
 
-      // Establish a subscription while its independent browser pull is unavailable.
       pull.mockResolvedValueOnce(new Response(null, { status: 503 }));
       await message(guest, "subscribe");
       expect(guest.send).toHaveBeenCalledExactlyOnceWith(unavailable);
@@ -371,7 +368,7 @@ it("shares the browser pull cooldown across sockets and hub reconstruction", asy
     evict();
     clock.mockReturnValue(now + 4_999);
     const waiting = [message(second, "subscribe"), message(first, "resync")];
-    await Promise.resolve(); // Both guest commands have reached the shared pull.
+    await Promise.resolve();
     expect(pull).toHaveBeenCalledOnce();
     expect(second.send).toHaveBeenCalledExactlyOnceWith(unavailable);
 
@@ -442,7 +439,7 @@ it("carries both watermarks across eviction without persisting any guild payload
   evict();
   expect(await send(2)).toBe(204);
   expect(pull).toHaveBeenCalledTimes(2);
-  expect(await send(3)).toBe(409); // Snapshot covers this delta but not the persisted gap.
+  expect(await send(3)).toBe(409);
   cursor = 7;
   expect(await send(7)).toBe(204);
   expect([...storage.values()]).toEqual([{ applied: 7, minimum: 7 }]);

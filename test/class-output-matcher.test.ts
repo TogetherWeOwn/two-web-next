@@ -38,7 +38,6 @@ describe("bounded class output matching", () => {
   it("handles empty output and the exact work limit", () => {
     expect(matches(text(""), hidden)).toBe(false);
     expect(matches(sequence(), hidden)).toBe(false);
-    // The matcher has nine states; six characters plus initialization cost 63 units.
     expect(matches(text("hidden"), hidden, budget(63))).toBe(true);
     expect(() => matches(text("hidden"), hidden, budget(62))).toThrow("class output work limit");
   });

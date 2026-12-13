@@ -1,17 +1,6 @@
 // route-inventory: GET /events
 // route-inventory: POST /events
 // route-inventory: GET /events.json
-// Acceptance tests: events index under Kit ownership.
-//
-// Test files only: the sibling build card builds on this branch
-// and never edits this file. Failing-first: the ownership pins below require
-// the shipped ROUTE_MANIFEST to carry GET /events enabled, so they fail on
-// current main (Hono-owned) and pass only once the sibling flips the flag.
-// POST /events and GET /events.json stay Hono-owned in both states.
-//
-// Journey coverage: a seeded Hono listing contract (rows, calendar controls,
-// navigation, guest chrome) plus the Kit load+render preserving the same
-// contract through loadEventsPage/renderEventsHtml against the same fixture.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Db } from "../src/db/index";
@@ -65,7 +54,6 @@ const baseEnv = {
   SESSION_SECRET,
 } as unknown as Env;
 
-// All-digit 26-char keys: no secret-scanner shape, deterministic order.
 const key = (n: number): string => String(n).padStart(26, "0");
 
 describe("events index ownership under Kit (failing-first)", () => {
@@ -93,7 +81,6 @@ describe("events index ownership under Kit (failing-first)", () => {
   it("keeps POST /events and GET /events.json on Hono", () => {
     expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("hono");
-    // Only the GET list migrates: no POST or JSON entry may ever flip it.
     expect(
       ROUTE_MANIFEST.some(
         (entry) => entry.method === "POST" && entry.path === "/events" && entry.enabled,
@@ -278,11 +265,9 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
 
     const html = await res.text();
-    // Seeded rows.
     expect(html).toContain("Acceptance list seed Alpha");
     expect(html).toContain("Acceptance list seed Beta");
     expect(html).toContain(`data-testid="${EVENT_CARD_TESTID}"`);
-    // Calendar controls: island identity, view toggles, search, archive + subscribe.
     expect(html).toContain('data-island="events-calendar"');
     expect(html).toContain(`data-testid="${EVENTS_CALENDAR_TESTID}"`);
     expect(html).toContain(`data-testid="${EVENTS_LIST_TESTID}"`);
@@ -295,14 +280,12 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(html).toContain('<form method="get" action="/events"');
     expect(html).toContain('name="q"');
     expect(html).toContain('<script src="/islands/events-calendar.js"');
-    // Navigation: primary Events current, canonical, markdown alternate.
     expect(html).toContain('aria-label="Primary"');
     expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
     expect(html).toContain('<link rel="canonical" href="https://next.example.test/events"');
     expect(html).toContain('href="/events.md"');
     expect(html).toContain('class="skip-link"');
     expect(html).toContain('id="main"');
-    // Guest chrome: header sign-in plus the in-page join CTA, never member chrome.
     expect(html).toContain("Welcome, guest");
     expect(html).toContain('data-testid="signin"');
     expect(html).toContain("/auth/discord?next=%2Fevents");

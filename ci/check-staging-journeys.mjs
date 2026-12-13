@@ -1,5 +1,3 @@
-// Fixture-only staging receipt gate; never contacts a Worker or launches a retry.
-// Exit: 0 pass; 1 journey/runner failure; 2 input/output error, all-skipped or empty.
 import {
   appendFileSync,
   closeSync,
@@ -39,7 +37,6 @@ function readReport(reportPath) {
   let fd;
   let raw;
   try {
-    // O_NONBLOCK plus the regular-file check refuses FIFOs/devices without hanging.
     fd = openSync(resolve(reportPath), constants.O_RDONLY | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile()) return { inputError: "report_unreadable" };
@@ -66,14 +63,8 @@ function readReport(reportPath) {
 }
 
 function canonicalRolePath(input) {
-  // Resolve static aliases between roles before any write, including symlinks
-  // whose targets do not exist yet. Best effort: unreadable segments fall back
-  // to the resolved string. Callers keep paths stable during execution.
   let abs = resolve(input);
   const seen = new Set();
-  // No hop cap: the seen set terminates cycles, and every acyclic filesystem
-  // chain ends at a non-symlink or a missing path. A numeric cap would let a
-  // longer dangling chain alias two roles past each other.
   for (;;) {
     if (seen.has(abs)) break;
     seen.add(abs);
@@ -117,21 +108,17 @@ export function runGate({
   stdout = process.stdout,
   stderr = process.stderr,
 } = {}) {
-  // Colliding output paths are not admissible: never overwrite an input report
-  // or replace one companion with the other. Do not echo caller-controlled paths.
   const paths = [reportPath, ledgerJsonPath, ledgerMdPath, stepSummaryPath]
     .filter(Boolean)
     .map((path) => resolve(path));
   const canonicals = [reportPath, ledgerJsonPath, ledgerMdPath, stepSummaryPath]
     .filter(Boolean)
     .map((path) => canonicalRolePath(path));
-  // stat follows symlinks; device/inode identity also catches hard-linked files.
   const identities = paths.flatMap((path) => {
     try {
       const { dev, ino } = statSync(path, { bigint: true });
       return [`${dev}:${ino}`];
     } catch {
-      // Missing/unreadable destinations retain the normal receipt I/O diagnostics.
       return [];
     }
   });
@@ -196,8 +183,6 @@ export function runGate({
     }
   }
   if (!written || !summaryWritten) {
-    // Make any writable companion non-pass too; never turn an output fault into
-    // an exception stack or a clean-looking receipt. Unwritable paths get no file.
     summary = summarizeJourneys(report, { ...options, outputError: true });
     writeReceipts();
     stderr.write("output_unwritable: could not write every diagnostic receipt/summary.\n");
@@ -220,7 +205,6 @@ export function runGate({
     );
   }
   if (inputError === "report_unreadable") {
-    // Preserve the existing loud-skip prefix, but never publish the input path.
     stderr.write(
       "LOUD ALL-SKIPPED: no readable Playwright JSON report; see the diagnostic receipts.\n",
     );

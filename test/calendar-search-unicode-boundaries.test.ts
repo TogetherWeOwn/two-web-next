@@ -167,8 +167,6 @@ describe("calendar search Unicode boundaries", () => {
   it("keeps the 255 code-point budget without grapheme counting", () => {
     expect(EVENTS_SEARCH_MAX_LENGTH).toBe(255);
     expect(MAX_QUERY_LENGTH).toBe(255);
-    // Combining marks and ZWJ sequences count as code points, not graphemes:
-    // no silent rewrite of an admitted query into a shorter grapheme count.
     for (const admitted of ["é".repeat(255), "👩‍💻".repeat(85)]) {
       expect([...admitted].length).toBeLessThanOrEqual(255);
       expect(normalizeEventSearch(admitted)).toBe(admitted.toLowerCase());
@@ -210,10 +208,6 @@ describe("calendar search Unicode boundaries", () => {
   );
 });
 
-// Opt in where Chromium is installed; SSR + route fixtures above are the CI gate.
-// CALENDAR_SEARCH_BROWSER_TESTS=true npx vitest run test/calendar-search-unicode-boundaries.test.ts
-// Ephemeral loopback fixtures serve the real SSR markup with mocked reads.
-// No database, staging identity or external service is used.
 describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
   "native calendar search input (real Chromium typing/paste)",
   () => {
@@ -264,14 +258,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           if (request.method === "GET" && url.search !== "") {
             submissions.push(q);
           }
-          // Render the real route per request URL/query with the ephemeral origin,
-          // preserving mocked reads. The island validates that the fetched
-          // fragment's canonical is same-origin /events and that every auth
-          // destination's sole next equals the committed address; serving one
-          // pre-rendered /events document (APP_URL https://next.example.test,
-          // next=/events) for a query would be refused as an invalid page.
-          // Admitted queries render 200 with the committed query in their auth
-          // destinations; over-limit queries render the route's real 422 notice.
           const headers: Record<string, string> = {};
           const islandHeader = request.headers["x-two-island"];
           if (typeof islandHeader === "string") headers["x-two-island"] = islandHeader;
@@ -302,9 +288,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      // The rendered markup itself must carry no maxlength; otherwise real
-      // typing/paste below is truncated before any submission exists.
-      // Check the same ephemeral-origin bytes the browser will receive.
       const initial = await app.request("/events", undefined, { ...env, APP_URL: base });
       expect(initial.status).toBe(200);
       expect(searchInputTag(await initial.text())).not.toMatch(/\bmaxlength\s*=/i);
@@ -313,7 +296,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
         permissions: ["clipboard-read", "clipboard-write"],
       });
       contexts.push(context);
-      // Contain all page traffic to its ephemeral fixture.
       await context.route("**/*", (route) =>
         new URL(route.request().url()).origin === new URL(base).origin
           ? route.continue()
@@ -329,7 +311,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       const input = page.locator(`[data-testid="${EVENTS_SEARCH_TESTID}"]`);
       await input.fill("");
       await input.focus();
-      // Real user-edit input respects native maxlength, unlike assigning .value.
       await input.pressSequentially(value);
       expect(await input.inputValue()).toBe(value);
     }
@@ -349,8 +330,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       expect(submissions).toHaveLength(1);
     }
 
-    // Reuse this CI-wired Chromium gate for cancellation semantics after an
-    // actual keyboard-driven swap. Only HTTP is faked; HTML and binder are real.
     for (const member of [false, true]) {
       it.each([
         { width: 1280, height: 800 },
@@ -381,7 +360,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
               swaps.push(url.pathname + url.search);
             else documents.push(url.pathname + url.search);
             const data = cancellationData(member);
-            // Serve the ephemeral origin so the rendered canonical stays same-origin.
             data.appUrl = base;
             data.state.view = url.searchParams.get("view") === "calendar" ? "calendar" : "list";
             data.loginReturnTo = url.pathname + url.search;
@@ -428,8 +406,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           expect(await retainedTimes.nth(1).getAttribute("datetime")).toBe(
             "2099-01-15T22:00:00.000Z",
           );
-          // Repeat the day jump without JS: native GET + fragment navigation
-          // must reach the same retained card as the two enhanced fetches.
           const nativeContext = await browser.newContext({ viewport, javaScriptEnabled: false });
           contexts.push(nativeContext);
           await nativeContext.route("**/*", routeFixture);
@@ -446,8 +422,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           expect(new URL(nativePage.url()).hash).toBe(`#event-${key}`);
           expect(await nativePage.locator(`[data-event-key="${key}"]`).innerText()).toBe(before);
           expect(swaps).toHaveLength(2);
-          // Assert the contract after completing the real keyboard journey, so
-          // RED names presentation defects, not an unexercised swap fixture.
           expect.soft(gridText).toMatch(/cancelled/i);
           expect.soft(gridName).toMatch(/cancelled/i);
           expect.soft(before).not.toMatch(/sign in|\bgoing\b|available|remaining/i);
@@ -495,7 +469,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           const { page, submissions } = await openCalendar();
           const value = text(pattern, 256);
           await enter(page, value);
-          // No-JS submission reaches the server intact; the server refuses it.
           await page.locator('[role="search"] button[type="submit"]').click();
           await page.waitForURL(/\/events\?/);
           expect(submissions).toHaveLength(1);
@@ -531,10 +504,6 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
       await pasteReal(page, value);
       await expect.poll(() => submissions.length).toBe(1);
       expect(submissions[0]).toBe(value);
-      // Wait for the committed response, not just request arrival: the island
-      // push-commits the search URL only after the fragment validates and swaps.
-      // A refused fragment leaves the entry URL and installs load-error feedback,
-      // so reading feedback before the response would pass vacuously.
       await page.waitForURL(/\/events\?.*q=/);
       await expect.poll(() => feedbackText(page)).toBe("");
     });

@@ -1,12 +1,3 @@
-// Per-journey pass/skip/fail ledger for the staging browser run.
-//
-// Playwright exits 0 when every test skips, so a run with all journeys
-// skipped (for example empty-staging preconditions) looks green unless
-// something counts outcomes per journey. This module turns a Playwright JSON
-// report into a small ledger: one row per journey with its status and reason,
-// plus a verdict. The `ci/check-staging-journeys.mjs` gate runs it in CI and
-// fails loud when nothing passed.
-
 import { createHash } from "node:crypto";
 
 export const LEDGER_VERSION = 2;
@@ -55,8 +46,6 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-// Inspect even ignored metadata without recursion or serialization. CLI input also
-// has a byte cap before JSON.parse; direct callers get node/string/depth bounds.
 function reportBoundError(report) {
   const pending = [{ value: report, depth: 0 }];
   const seen = new WeakSet();
@@ -108,11 +97,7 @@ function skipReason(test, qaAuthToken) {
 
 function scrubDiagnosticReason(value, qaAuthToken) {
   if (typeof value !== "string") return "";
-  // Withhold oversized diagnostics in full instead of truncating a secret or
-  // running the legacy redaction patterns over megabytes of attacker text.
   if (value.length > 2048) return "[redacted oversized diagnostic]";
-  // Find URL/token spans in the original text: replacing either first can split
-  // the other and leave a tail. Merge overlaps before inserting any markers.
   const spans = Array.from(value.matchAll(/https?:\/\/\S+/gi), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -140,7 +125,6 @@ function scrubDiagnosticReason(value, qaAuthToken) {
     scrubbed += value.slice(cursor, span.start) + span.marker;
     cursor = span.end;
   }
-  // Normalization and truncation must not split a configured token either.
   return cleanReason(scrubbed + value.slice(cursor))
     .replace(
       /["']?\b[\w-]*(?:__Host-[\w-]*|authorization|cookie|x-two-qa-auth|token|password|passwd|api[_\s-]*key|secret|private[_\s-]*key|session)[\w\s-]*\\*["']?\s*[:=].*$/i,
@@ -249,11 +233,6 @@ function safeProvenance(provenance = {}) {
   };
 }
 
-/**
- * Summarize bounded Playwright JSON. No report objects, global error text,
- * timing measurements, paths supplied to the CLI, or arbitrary provenance are
- * copied into diagnostics. See docs/critical-journeys.md for the receipt contract.
- */
 export function summarizeJourneys(
   report,
   { qaAuthToken, provenance, inputError, outputError = false, reportKind = "staging" } = {},

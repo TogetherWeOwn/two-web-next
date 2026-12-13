@@ -1,38 +1,3 @@
-// Acceptance contract: Tail uptime/synthetic pages carry build
-// attribution read from the /up body the prober already fetched.
-//
-// Pre-fix red proof: the scheduled prober discards the /up response
-// body, so uptime.down and synthetic.down pages name no build even
-// when that body publicly carries revision { version_id, commit }.
-// Every attribution assertion below fails before the fix; the guards
-// that already hold (pages still fire, exact probe sets, garbage is
-// never echoed) pass before and after.
-//
-// Post-fix contract:
-// - revision.commit is accepted only through the existing exact
-//   40-hex SHA allowlist. A valid commit attaches optional build_sha,
-//   plus version_id only when the same revision marker carries a Worker
-//   Version UUID (a raw non-UUID string is omitted, never echoed: it
-//   could push the page past Discord's 2,000-character limit).
-// - A body that stalls after its headers yields absent attribution on a
-//   2 s independent deadline — never the cooperative fetch signal — so
-//   the scheduled run still pages and still runs its synthetic checks.
-// - Attribution comes from the /up body observed in the run that
-//   pages — including a failing 503 /up body, which still carries the
-//   marker. An unreadable body in the paging run yields absent
-//   attribution, never a throw and never a stale SHA blamed from an
-//   earlier run (the same no-blame-the-previous-build discipline the
-//   aggregate summaries already follow).
-// - Non-SHA commit values are ignored entirely: no build_sha, and the
-//   raw value reaches neither the page payload nor the delivery
-//   receipt.
-// - No extra probe traffic and no alert-protocol change: the probed
-//   path sets, retry, mute identity and page shapes are otherwise
-//   exactly as before. Attribution is payload only — a new build
-//   answering /up mid-incident does not split the mute and re-page.
-//
-// Everything is hermetic: injected fetch/sleep, a fake clock, no
-// webhook, database or network contact.
 import { describe, expect, it, vi } from "vitest";
 import { DeliveryMute, createTailWorker } from "../tail/worker";
 
@@ -45,8 +10,6 @@ const shaA = "0123456789abcdef0123456789abcdef01234567";
 const shaB = "89abcdef0123456789abcdef0123456789abcdef";
 const versionId = "81da0f67-1e2c-4b6e-9a53-0c7c1d2e3f40";
 
-// Recorded /up body shapes (see the /up revision-marker suite): the
-// marker is informational and rides healthy and degraded bodies alike.
 const upBody = (revision: unknown) =>
   JSON.stringify({
     status: "healthy",
@@ -65,13 +28,9 @@ type Probe = {
   location?: string | null;
   body?: string | null;
   throw?: unknown;
-  // Headers plus one chunk, then the stream never closes: the attribution
-  // read must yield absent attribution on its own deadline instead of
-  // stalling the scheduled run.
   stall?: boolean;
 };
 
-// A body that sends headers plus one chunk and then stalls forever.
 const stalledStream = () =>
   new ReadableStream({
     start(controller) {
@@ -79,8 +38,6 @@ const stalledStream = () =>
     },
   });
 
-// Healthy synthetic answers per path. There is deliberately no
-// /auth/discord answer: the prober must never request that hop.
 const healthySynthetic = (path: string): Probe => {
   if (path === "/login") return { status: 302, location: "/auth/discord" };
   return { status: 200, contentType: "text/html; charset=UTF-8", body: "<main>ok</main>" };
@@ -116,14 +73,13 @@ function fixture(
     const path = new URL(target).pathname;
     let next: Probe;
     if (path === "/up") {
-      // Later cron runs repeat the last probe shape: health stays as set up.
       if (queue) {
         next = queue.shift() ?? last;
         last = next;
       } else if (typeof up === "function") {
         next = up();
       } else if (Array.isArray(up)) {
-        next = last; // Unreachable: array inputs always take the queue path.
+        next = last;
       } else {
         next = up;
       }
@@ -185,7 +141,6 @@ const pageFor = (fx: Fixture, event: string) =>
     .map((page) => pageContent(page))
     .find((content) => content.event === event);
 
-// Three failing one-minute runs: health red for 121 s, past the >2 min gate.
 async function runDownPastGate(fx: Fixture) {
   await fx.worker.scheduled(fx.event, upEnv);
   fx.advance(60_000);
@@ -223,10 +178,7 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       build_sha: shaA,
       delivery: "ops.alert.delivered",
     });
-    // Attribution is read from the probe already made: /up is fetched
-    // exactly once, and the probed set is otherwise unchanged.
     expect(getsFor(fx.send, "/up")).toHaveLength(1);
-    // First probes in check order, then the one retry of the failing check.
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual([
       "/up",
       "/",
@@ -309,7 +261,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
     await fx.worker.scheduled(fx.event, upEnv);
     fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
-    // A new deploy answers /up (still failing) before the page fires.
     current = downUp(markedBody(shaB));
     fx.advance(61_000);
     await fx.worker.scheduled(fx.event, upEnv);
@@ -346,9 +297,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       stall: true,
     };
     const fx = fixture(stalled);
-    // Three red runs past the >2 min gate: six stalled reads at the 2 s
-    // attribution deadline. The vitest timeout is the stall detector:
-    // without the independent deadline this run would hang it.
     await runDownPastGate(fx);
     const pages = pagePosts(fx.send);
     expect(pages).toHaveLength(1);
@@ -387,7 +335,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
     const content = pageContent(pages[0]!);
     expect(content.build_sha).toBe(shaA);
     expect(content).not.toHaveProperty("version_id");
-    // The rejected raw value reaches neither the page nor the receipt.
     expect(pages[0]![1].body as string).not.toContain(bogus);
     expect(fx.sink.mock.calls[0]![0]).not.toContain(bogus);
   });
@@ -436,9 +383,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       const content = pageContent(pages[0]!);
       expect(content).toMatchObject({ event: "synthetic.down", check: "/events" });
       expect(content).not.toHaveProperty("build_sha");
-      // The rejected raw value reaches neither the page nor the receipt.
-      // (Trimmed: the JSON envelope legitimately contains spaces/newlines
-      // of its own, but never the commit characters themselves.)
       expect(pages[0]![1].body as string).not.toContain(commit.trim());
       expect(fx.sink.mock.calls[0]![0]).not.toContain(commit.trim());
       expect(getsFor(fx.send, "/up")).toHaveLength(1);
@@ -486,7 +430,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       expect(content).toMatchObject({ event: "synthetic.down", check: "/events" });
       expect(content).not.toHaveProperty("build_sha");
       expect(content).not.toHaveProperty("version_id");
-      // A SHA-shaped string buried in an unparseable shape is not scraped.
       expect(pages[0]![1].body as string).not.toContain(shaA);
       expect(getsFor(fx.send, "/up")).toHaveLength(1);
     },

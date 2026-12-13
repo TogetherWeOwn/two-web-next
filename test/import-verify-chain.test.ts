@@ -1,7 +1,3 @@
-// Chains all four importers, in slice order, into the baseline verifier on one
-// synthetic legacy fixture: with every mapping gap closed, verify.mjs exits 0
-// with empty mappingGaps on all twelve tables; an injected mismatch exits 1;
-// a second importer replay writes nothing and verify stays 0.
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -12,12 +8,9 @@ import { fileURLToPath, URL } from "node:url";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verify, type VerificationReport } from "../bin/import/verify.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importUsersProfiles } from "../bin/import/users-profiles.mjs";
-// @ts-expect-error standalone mjs has no type declarations
 import { importEventsRsvps } from "../bin/import/events-rsvps.mjs";
 import { importContentFunnel } from "../bin/import/content-funnel.mjs";
-// @ts-expect-error Standalone operator CLI has no declaration file.
 import { IDEMPOTENCY_RETENTION_DAYS, importAudit } from "../bin/import/audit.mjs";
 import { createImportFixtureClients } from "./helpers/import-events-rsvps-db";
 import {
@@ -27,8 +20,6 @@ import {
 } from "./helpers/member-data-db";
 
 const script = fileURLToPath(new URL("../bin/import/verify.mjs", import.meta.url));
-// One shared anchor for both retention windows (content funnel and audit
-// replay keys both keep 90 days), so the verifier cutoff matches the importers.
 const now = new Date("2026-09-30T12:00:00Z");
 const cutoff = new Date(now.getTime() - IDEMPOTENCY_RETENTION_DAYS * 86400000).toISOString();
 const one = "100000000000000011";
@@ -48,7 +39,7 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
   let legacyConnectionUrl = databaseUrl!;
 
   beforeAll(async () => {
-    const safe = testDatabaseUrl(databaseUrl!); // Refuse before any driver or DDL.
+    const safe = testDatabaseUrl(databaseUrl!);
     destination = await createMemberDataFixture(safe.href);
     legacySchema = `verify_chain_l_${randomUUID().replaceAll("-", "")}`;
     ({ legacy, target } = createImportFixtureClients(
@@ -117,8 +108,6 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
         (94002, '${grantA}', 'synthetic-boundary', repeat('d', 64), 200, '{"ok":true}', NULL,
          '2026-07-02 12:00:00', '2026-07-02 12:00:00');
     `);
-    // Same live database under two distinct URL strings (IP literal versus
-    // hostname), so the CLI's same-database refusal is satisfied honestly.
     const url = new URL(databaseUrl!);
     url.hostname = await lookup(url.hostname, { family: 4 }).then(({ address }) => address);
     legacyConnectionUrl = url.href;
@@ -142,7 +131,6 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
     if (scratch) await rm(scratch, { recursive: true, force: true });
   });
 
-  // Documented slice order: users/profiles, events/RSVPs, content/funnel, audit.
   async function importChain() {
     await importUsersProfiles(legacy, target, { dryRun: false });
     await importEventsRsvps(legacy, target, { dryRun: false });
@@ -202,7 +190,6 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
     events: [2, 2],
     rsvps: [2, 2],
     featured_contents: [2, 2],
-    // The old and NULL-clock rows sit outside the shared retention window.
     join_attempts: [2, 2],
     event_search_logs: [2, 2],
     member_data_access_logs: [2, 2],
@@ -214,7 +201,6 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
 
   it("exits 0 with empty mappingGaps on every table after the four importers", async () => {
     await importChain();
-    // Guard against a vacuous match: every slice wrote non-trivial rows.
     expect(await target`select count(*)::int as n from users`).toEqual([{ n: 2 }]);
     expect(await target`select count(*)::int as n from events`).toEqual([{ n: 2 }]);
     expect(await target`select count(*)::int as n from featured_contents`).toEqual([{ n: 2 }]);
@@ -282,7 +268,6 @@ describe.skipIf(!databaseUrl)("all four importers verify clean end to end", () =
     expect(users).toMatchObject({ mismatchCount: 1, mismatchKeys: [[one]], mappingGaps: [] });
     for (const table of dirty.report.tables.filter((t) => t.table !== "users"))
       expect(table.mismatchCount, table.table).toBe(0);
-    // The importer is the repair: a replay restores the imported value.
     await importChain();
     const clean = await runVerifyCli();
     expect(clean.status).toBe(0);

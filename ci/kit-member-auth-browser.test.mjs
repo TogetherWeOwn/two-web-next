@@ -1,6 +1,3 @@
-// Local Chromium acceptance, no DB or live auth. Run:
-// node --import tsx --test ci/kit-member-auth-browser.test.mjs
-// The combined implementation must wire this command into browser-enabled CI.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -55,8 +52,6 @@ before(async () => {
     { stdio: "ignore" },
   );
   render = await memberAuthRenderers();
-  // Trust only this fixture's ephemeral certificate so Chromium can exercise
-  // its real HTTP cache, rather than disabling caching for a TLS error.
   const cert = new X509Certificate(await readFile(join(scratch, "cert.pem")));
   const spki = createHash("sha256")
     .update(cert.publicKey.export({ type: "spki", format: "der" }))
@@ -76,8 +71,6 @@ after(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
-// Instrumentation observes the real controller. It never installs TwoAuth or
-// adds a controller tag to a document whose renderer omitted it.
 const trace = () => {
   window.authTrace = { broadcasts: [], logoutPosts: 0, statusRequests: [] };
   if (window.BroadcastChannel) {
@@ -155,7 +148,6 @@ async function fixture(t, mode = "kit", storage = false, httpCache = false) {
             { headers: { "content-type": "text/html" } },
           );
         else if (path === "/auth/discord")
-          // The guest bounce is observable, but no OAuth provider is contacted.
           response = new Response(
             "<!doctype html><title>Mock sign-in boundary</title><h1>Explicit sign-in required</h1>",
             { headers: { "content-type": "text/html" } },
@@ -307,7 +299,6 @@ async function restoredShot(page, state, width) {
     });
 }
 
-// Named suite: the executed-count verifier admits only cases under this title.
 describe("Kit member auth in Chromium", () => {
   for (const path of [BOARD, SELF, OTHER_PROFILE]) {
     test(`Kit ${path} emits and executes the single shipped controller`, async (t) => {
@@ -370,11 +361,9 @@ describe("Kit member auth in Chromium", () => {
     });
   }
 
-  // Public leaves are cacheable for an hour. A warm clean copy must never hide
-  // the notice, and a fetch that discards its shell must never consume it.
   async function warmPublic(t, path) {
     const f = await fixture(t, "kit", false, true);
-    await f.context.clearCookies(); // a session cookie would make the page uncacheable
+    await f.context.clearCookies();
     const page = await f.page(path);
     const link = (to) =>
       Promise.all([
@@ -449,8 +438,6 @@ describe("Kit member auth in Chromium", () => {
     assert.equal(await page.getByTestId("auth-error").count(), 1);
   });
 
-  // The Hono cases are healthy controls, not substitute evidence for Kit. Both
-  // modes execute the same minified bytes; Kit must obtain them from its own SSR.
   for (const mode of ["reference", "kit"]) {
     test(`${mode}: focus/visibility and two-tab messages recheck read-only; 503 never invents logout`, async (t) => {
       const f = await fixture(t, mode);
@@ -475,8 +462,6 @@ describe("Kit member auth in Chromium", () => {
       await a.waitForFunction(() => window.authTrace.statusRequests.length >= 2);
       await a.clock.runFor(1100);
       await received;
-      // A response event means headers arrived, not that the controller consumed JSON.
-      // Drain its in-flight check before installing the next fault response.
       assert.equal(await a.evaluate(() => window.TwoAuth.check()), true);
       for (const reply of [
         { status: 503, body: '{"authenticated":false}' },

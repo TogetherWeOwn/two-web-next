@@ -1,25 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Agent-events route refusal (nightly mutation G1/G2/G3): pins the
-// `src/agent-events/route.ts` refusal paths through the mounted app with no
-// database behind them.
-//
-// A weakened check must be killed here:
-// - G1 (`if (!cfg.enabled)` to `if (false)`): a disabled ingress stays 404
-//   and never reaches the store seam.
-// - G2 (`if (!injected && !url)` to `if (false)`): an enabled ingress with
-//   no store stays 503 instead of proceeding onto an unconfigured client.
-// - G3 (bearer `return m ? m[1] : null` to `return null`): a valid bearer
-//   still authenticates, so an unknown op stays 403, not 401.
-// The final create test proves the admitted path reaches the service (201)
-// through the injected fake, so a refusal mutant that closes it fails loudly.
-//
-// Hermetic and DB-free: mounted app with an in-memory fake agent-event store
-// and stubbed fetch only, no DATABASE_URL, no Discord, no database. Matches
-// the sessions-join nightly contract exactly.
-//
-// Scope guard: must not import `src/agent-events/route.ts` bearer internals
-// or `src/agent-events/ingress.ts` directly. Use the mounted app via
-// `requestApp` with minimal env.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestApp } from "./helpers/fetch-app";
 import type { Env } from "../src/env";
@@ -52,8 +31,6 @@ function noFetch() {
   );
 }
 
-// Stub executionCtx so a kill cannot come from the harness crashing in the
-// route's `finally` (route.ts): the verdict must come from the assertion.
 const executionCtx = {
   waitUntil: () => {},
   passThroughOnException: () => {},
@@ -83,9 +60,6 @@ describe("agent-events route refusal (DB-free kill)", () => {
       executionCtx,
     );
     expect(res.status).toBe(503);
-    // Pin the not-configured message, not just the reason: a G2 mutant
-    // (`if (!injected && !url)` to `if (false)`) dials postgres(undefined),
-    // which maps ECONNREFUSED to the same reason with a different message.
     expect((await res.json()) as { reason: string; message: string }).toMatchObject({
       reason: "ingress_unavailable",
       message: "The agent event store is not configured.",

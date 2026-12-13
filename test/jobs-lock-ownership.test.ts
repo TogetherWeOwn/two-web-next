@@ -190,7 +190,6 @@ describe("queue carrier lease ownership", () => {
       expect(rows.get(key)?.token).toBe(b.leaseToken);
       expect(await p.dispatch()).toBe(false);
       if (terminal === "exhausted throw") {
-        // Carrier exhaustion cannot let B overtake A's unresolved request.
         const blocked = carrier(b);
         const send = vi.fn(async (_payload: unknown, _idempotencyKey: string) => success);
         await consume(
@@ -238,8 +237,6 @@ describe("queue carrier lease ownership", () => {
       if (!released) throw new Error("Missing due fixture claim");
       await fixture.deferSync(released, now);
 
-      // This models a receiver cutoff at the final effect boundary. The Web
-      // queue's existing claim and transport seams have no such policy today.
       let closed = false;
       const events: EventStore = {
         ...fixture,
@@ -299,8 +296,6 @@ describe("queue carrier lease ownership", () => {
       const pausedRun = consume({ messages: [paused] }, deps);
       const admittedRun = consume({ messages: [admitted] }, deps);
       try {
-        // If a run exits without reaching its barrier, fail at the assertion
-        // rather than waiting for the test timeout.
         await Promise.all([
           Promise.race([beforeSend.promise, pausedRun]),
           Promise.race([atSend.promise, admittedRun]),
@@ -492,7 +487,6 @@ describe("queue carrier lease ownership", () => {
     await p.dispatch();
     const b = p.sent[1]!;
     vi.advanceTimersByTime((3600 - SYNC_EVENT.uniqueForSeconds) * 1000);
-    // B has also expired, so reacquire a fresh current lease before A returns.
     await p.dispatch();
     const current = p.sent[2]!;
     expect(current.leaseToken).not.toBe(b.leaseToken);
@@ -560,8 +554,6 @@ describe("queue carrier lease ownership", () => {
       expect(await lock.acquire(key, 300)).toEqual(expect.any(String));
       throw new Error("fixture late send failure");
     });
-    // AB7 producer deadline: a 300 s send times out at 2000 ms first, so
-    // dispatch rejects as a transport wait while lease safety still holds.
     const error = await producer(lock, send)
       .dispatch()
       .then(
@@ -672,8 +664,6 @@ describe("queue carrier lease ownership", () => {
   });
 });
 
-// Guarded fixture refuses non-test URLs before opening a driver. All DDL and
-// contention operate in its disposable schema (or transaction-local temp table).
 describe.skipIf(!process.env.DATABASE_URL)("Postgres atomic lease ownership", () => {
   let fixture: JobsFixture | undefined;
   beforeAll(async () => {

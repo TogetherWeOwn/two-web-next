@@ -120,7 +120,6 @@
 .jump{list-style:none;padding:0}
 .rules>li.card:has(>h2:target){background:var(--surface)}
 .base-theme [data-testid='faq-list'] section { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 2rem; }
-/* LCP: render offscreen faq sections only when scrolled near. */
 [data-testid='faq-list']>section{content-visibility:auto;contain-intrinsic-size:auto 20rem}
 .base-theme [data-testid='faq-list'] h2 { font-size: 1.5rem; }
 .base-theme [data-testid='faq-list'] .card { padding: 0 0 1.5rem; border: 0; }

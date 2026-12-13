@@ -1,61 +1,3 @@
-// Acceptance: erasure typed host confirmation (H2).
-//
-// Target: `bin/erase-member.mjs` requires `--confirm <host>` for
-// staging/production `--apply` runs. Threat-model residual:
-// `docs/threat-model.md` row on operator `--target` mistakes — the target
-// is an operator assertion the tool cannot verify.
-//
-// CONTRACT FOR THE BUILDER (GREEN path; implement exactly this):
-// - New code `E_CONFIRM` in `bin/operator-cli-errors.mjs` (exit 2) with
-//   fixed message/next mentioning `--confirm` and `host`. Suggested:
-//   message "Refusing: --apply with --target staging or --target production
-//   requires --confirm <host>." next "Re-run with --confirm <host> where
-//   <host> exactly matches the DATABASE_URL host." Exact wording is free
-//   as long as these tests pass: single-line, non-empty, identical across
-//   hosts/ids (no interpolation), redacted (no host/password/URL/id),
-//   message matches /--confirm/, next matches /--confirm|host/.
-// - `parseEraseArgs` accepts `--confirm <host>` and `--confirm=<host>`;
-//   duplicate `--confirm` throws E_DUPLICATE_FLAG; missing, flag-like, or
-//   empty value throws E_CONFIRM; returns a `confirm` field (undefined
-//   when absent; `toEqual` ignores undefined so existing pins stay green).
-// - Enforcement point: AFTER existing target/TLS validation, BEFORE any
-//   `postgres()` call. When mode is `apply` AND a remote target
-//   (`staging`|`production`) was accepted, require `confirm` to be
-//   byte-identical to `new URL(DATABASE_URL).hostname`: no trim, no case
-//   folding. Missing/mismatched/case-differing/whitespace-padded values
-//   emit the coded E_CONFIRM JSON to stderr-only, exit 2.
-//   Precedence (existing checks win): remote without `--target` is still
-//   E_REMOTE_TARGET; `--target staging` on a production-looking URL is
-//   still E_PRODUCTION_TARGET even with a correct `--confirm`.
-// - Local hosts (`agent-testdb`, `localhost`, `127.0.0.1`, `::1` per the
-//   existing allowlist) NEVER require `--confirm` in either mode; a
-//   supplied `--confirm` (even wrong) is ignored locally.
-// - Dry-run (default or explicit) NEVER refuses for `--confirm` and always
-//   proceeds. Remote dry-run without `--confirm` adds a fixed-string
-//   `confirmHint` field to the success stdout JSON mentioning `--confirm`
-//   (redacted, identical across hosts). Local dry-run omits `confirmHint`.
-// - `--help` exits 0 without config, mentions `--confirm <host>`, shows an
-//   example invocation containing `--confirm` plus the word "example"
-//   (any case), and lists `E_CONFIRM` via the shared error table.
-// - Update `docs/member-erasure.md` code table (else the doc-table pin
-//   test fails) and the usage section. Do NOT touch `revoke-sessions`,
-//   `src/member-erasure.ts` logic, or these test files.
-//
-// RED expectation on the unpatched head: parser tests throw
-// E_UNKNOWN_FLAG instead of E_CONFIRM/confirm; apply+remote without
-// `--confirm` calls the driver instead of refusing; apply+remote with
-// `--confirm` refuses E_UNKNOWN_FLAG instead of E_CONFIRM/success;
-// remote dry-run succeeds without `confirmHint`; help lacks the flag;
-// the OPERATOR_ERRORS pin misses E_CONFIRM; staging-on-prod WITH
-// `--confirm` refuses E_UNKNOWN_FLAG instead of E_PRODUCTION_TARGET.
-// Controls that PASS on RED (existing behavior, must stay green):
-// local runs without the flag, staging-on-prod WITHOUT `--confirm`,
-// missing-target precedence, parse-shape default, and local dry-run
-// omitting the hint.
-//
-// Offline only: the postgres.js boundary is mocked (no sockets); the
-// subprocess checks use `.invalid`/`.test` hosts and assert exit 2
-// (refusal) so no connection is ever attempted. No live DB.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -100,8 +42,6 @@ const run = (args = [], env = {}) =>
     timeout: 20_000,
   });
 
-// Same boundary fixture shape as the coded-errors suite: the real
-// eraseMember still chooses dry-run vs transaction; only postgres() is fake.
 function fakeClient(failure) {
   const remaining = { ...COUNTS };
   const queries = [];
@@ -110,7 +50,6 @@ function fakeClient(failure) {
     const text = strings.join("?").replace(/\s+/g, " ").trim();
     queries.push({ text, values });
     if (failure) throw failure;
-    // The fixture holds no RSVP rows, so the event lock finds no events.
     if (/^select id from events /i.test(text)) return [];
     const table = text.match(/(?:from|update) (\w+)/i)?.[1];
     if (!(table in remaining)) throw new Error(`Unexpected fixture SQL: ${text}`);

@@ -1,19 +1,3 @@
-// Composition-limits acceptance: real routes and real Chromium.
-//
-// Route level (always runs): GET /profile and the native 422 re-render carry
-// the persistent hints and seeded counts from
-// test/profile-composition-hints.test.ts through the real routes.
-//
-// Browser level (opt-in where Chromium is installed):
-// A11Y_BROWSER_TESTS=true npx vitest run test/profile-composition-browser.test.ts
-// Ephemeral loopback fixtures serve the real SSR page, the shipped binder and
-// in-memory stores. No live database, staging identity or external service.
-// Typing updates counts with zero PATCH requests, reset and accepted-save
-// normalization refresh them, and error cleanup keeps the persistent hints.
-//
-// Failing-first Test Author handoff: the hint/count locators below do not
-// exist until the Builder lands the change. Builder must not edit this file;
-// defects return as a bounded follow-up.
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
@@ -41,7 +25,6 @@ const GAMES_COUNT_ID = "profile-games-text-count";
 const BIO_HINT_COPY = "Up to 1000 characters.";
 const GAMES_HINT_COPY =
   "Up to 20 games, one per line: 80 characters per game, 1700 characters total.";
-// Stored fixture below: bio "Stored bio", games ["Stored Game"].
 const STORED_BIO_COUNT = "10 of 1000 characters";
 const STORED_GAMES_COUNT = "1 of 20 games, 11 of 1700 characters";
 
@@ -105,7 +88,6 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
     const gamesTag = html.match(/<textarea\b[^>]*\bid="profile-games-text"[^>]*>/)?.[0] ?? "";
     expect(gamesTag).toContain(`aria-describedby="${GAMES_HINT_ID} ${GAMES_COUNT_ID}"`);
     expect(gamesTag).not.toMatch(/maxlength/i);
-    // Helper text above the field; errors still hug their label (see below).
     expect(html).toMatch(
       new RegExp(`<p\\b[^>]*\\bid="${BIO_HINT_ID}"[^>]*>[\\s\\S]*?</p>\\s*<label\\b`),
     );
@@ -147,7 +129,6 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
   });
 });
 
-// Real Chromium over the real SSR page and shipped binder.
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "composition feedback in a real browser",
   () => {
@@ -218,7 +199,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             { ...env, APP_URL: base },
           );
           let body = await response.text();
-          // Model time already spent editing, without sleeping or changing the trap.
           if (response.headers.get("content-type")?.includes("text/html")) {
             body = body.replace(
               new RegExp(`(name="${PROFILE_OPENED_AT_FIELD}" value=")[^"]+`),
@@ -251,7 +231,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           sameSite: "Lax",
         },
       ]);
-      // Contain all page traffic to its ephemeral fixture, including redirects.
       await context.route("**/*", (route) =>
         new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
       );
@@ -263,14 +242,10 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       return { ...fixture, page, writes, patches };
     }
 
-    // Polls until the count settles: input updates are synchronous, while
-    // the reset refresh lands on a task after the native restore.
     async function expectCount(page: Page, id: string, text: string) {
       await expectBrowser(page.locator(`#${id}`)).toHaveText(text);
     }
 
-    // Real user-edit input respects native maxlength, unlike assigning .value,
-    // so the inputValue assertion below doubles as a no-maxlength proof.
     async function setText(page: Page, name: string, value: string) {
       const control = page.locator(`[name="${name}"]`);
       await control.fill("");

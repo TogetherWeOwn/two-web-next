@@ -1,12 +1,3 @@
-// Feed 503 JSON negotiation pins: explicit JSON exclusion stays plaintext.
-//
-// unavailableFeed answers the structured envelope only when the caller
-// explicitly lists application/json with q>0, using the same quality grammar
-// as jsonSession (whitespace-tolerant `q =` separator, at most one q per
-// range). q=0-excluded, whitespace-q, multi-q, absent and feed-native callers
-// stay on the plaintext feed contract, no-store either way. Hermetic: memory
-// throttle store, no DB reads (the guard passes, dbFor resolves null, the
-// route answers eventsUnavailable), session reads forbidden, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

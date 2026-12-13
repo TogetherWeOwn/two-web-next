@@ -146,8 +146,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   it.each(["", "not-a-member-key", "123"])(
     "invalid non-null key %s refuses contents before audit",
     async (key) => {
-      // Only actual SQL NULL is ownerless; malformed non-null IDs must not
-      // silently drop a subject from a mixed result.
       const connection = db();
       const { joinAttempts } = await import("../src/db/schema");
       await fixture.db.insert(joinAttempts).values([
@@ -165,8 +163,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   it.each(["direct", "derived"])(
     "a %s union cannot launder another table's rows through the nullable join owner",
     async (shape) => {
-      // The profile row has a valid owner but a SQL-NULL bio. Relabelled as
-      // join_attempts.discord_id, that NULL must not drop the profile subject.
       const marker = "synthetic-private-timezone-marker";
       await fixture.db.update(profiles).set({ bio: null, timezone: marker });
       await fixture.db
@@ -222,7 +218,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
           await keyedMemberRead(() =>
             db().select({ id: users.id, name: users.username }).from(users),
           );
-        // An approved buffer cannot classify a subsequent replacement stream.
         if (declared) bufferedMemberText(c, "benign buffer");
         c.res = new Response(
           new ReadableStream(
@@ -317,9 +312,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
           .from(users)
           .where(eq(users.id, c.req.param("subject")!)),
       );
-      // Rendezvous after the distinct sensitive read, while the capture is
-      // still open and before the buffered response is released. Probe
-      // requests (self/empty, no gate) proceed without parking.
       const gate = gates.get(`${c.req.param("viewer")}/${c.req.param("subject")}`);
       if (gate) {
         gate.arrived.resolve();
@@ -360,8 +352,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         },
       );
       try {
-        // Both sensitive reads completed and both handlers are parked:
-        // neither buffered response has been released yet.
         await withTimeout(
           Promise.all([gateA.arrived.promise, gateB.arrived.promise]),
           5000,
@@ -398,8 +388,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
             [MODERATOR.userId, [MEMBER.userId]],
           ].sort(),
         );
-        // No leftover receipt: an explicit self read and an empty read each
-        // serve without writing another audit row.
         expect((await request(MEMBER.userId, MEMBER.userId)).status).toBe(200);
         expect(await logs()).toHaveLength(2);
         expect((await request(MEMBER.userId, "999999999999999999")).status).toBe(200);
@@ -443,7 +431,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         .where(eq(users.id, SUBJECT.userId));
       const prepared = query.prepare("public_seam_prebuilt");
       const execute = () => (mode === "prepared" ? prepared.execute() : query);
-      // Outside capture this remains an ordinary borrowed adapter.
       expect((await execute())[0]!.name).toBe(SUBJECT.username);
       const allowed = router(async (c) => {
         const rows = await (keyed ? keyedMemberRead(execute) : execute());

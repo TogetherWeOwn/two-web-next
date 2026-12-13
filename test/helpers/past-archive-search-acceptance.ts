@@ -1,6 +1,3 @@
-// Acceptance-owned fixtures: real route/read/render code, synthetic public rows.
-// The proxy is an HTTP/UI harness, not evidence of PostgreSQL predicate semantics;
-// past-archive-search-sql-acceptance.test.ts proves those against real SQL.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -78,8 +75,6 @@ export function archiveRow(id: number, overrides: Partial<PublicEvent> = {}): Pu
   };
 }
 
-// All matching starts tie, including across the 20/5 boundary. Explicit ids
-// interleave nonmatches, so filtering after LIMIT/OFFSET cannot produce 20/5.
 export function archiveRows(): PublicEvent[] {
   return Array.from({ length: 25 }, (_, i) => {
     const n = i + 1;
@@ -112,8 +107,6 @@ export const lastMatchKeys = [
 export const eventKeys = (html: string): string[] =>
   [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]!);
 
-// Walk text tokens in our synthetic inline markup, respecting quoted attributes
-// and Svelte comments. This is assertion text, never sanitized or rendered HTML.
 function linkLabel(fragment: string): string {
   const text: string[] = [];
   let cursor = 0;
@@ -172,7 +165,6 @@ export function archiveReadFixture() {
   const db = drizzle(async (sql, params) => {
     statements.push({ sql, params });
     if (sql.includes('from "rsvps"') || !sql.startsWith("select ")) return { rows: [] };
-    // Calendar upcoming/Discord-id lookups are empty in this past-only fixture.
     if (!params.includes("past") && !sql.includes('"events"."ends_at" < '))
       return { rows: sql.startsWith("select count(*)") ? [[0]] : [] };
     const pattern = sql.toLowerCase().includes("ilike")
@@ -199,7 +191,6 @@ export function archiveReadFixture() {
         columns.map((key) => {
           const value = row[key];
           if (!(value instanceof Date)) return value;
-          // Model a finite PostgreSQL timestamp whose JS Date cannot be formatted.
           return Number.isFinite(value.getTime())
             ? value.toISOString()
             : "280000-06-01 20:00:00+00";
@@ -242,8 +233,6 @@ type KitBinding = {
   request: (request: Request, env: Env, deps: typeof kitDependencies) => Promise<Response>;
 };
 
-// Compile the real Kit loader AND Svelte page. Only the Workers env binding and
-// imported dependency identity are adapted, not URL parsing, loading or markup.
 export async function compileArchiveKit() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const requireWeb = createRequire(join(root, "web/package.json"));
@@ -364,8 +353,6 @@ export async function compileArchiveKit() {
             namespace: "acceptance",
           }));
           plugin.onLoad({ filter: /\.ts$/ }, (args) => {
-            // Match resolved files rather than import spelling, so aliases and
-            // explicit extensions keep the same cache/read dependency identity.
             const names = dependencyExports.get(args.path);
             if (!names) return;
             return {

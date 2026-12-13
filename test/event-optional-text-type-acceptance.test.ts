@@ -1,33 +1,5 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-//
-// Acceptance suite: a supplied non-null, non-string value for an optional
-// event text field (game, description, location) is a client error, never a
-// silent clear. From the spec:
-// - object, array, boolean and number values for game, description or
-//   location are refused with the existing field-specific 422 shape
-//   ({ error: "invalid", fields: { <field>: <message> } }) on the event
-//   parser and on the authenticated POST/PATCH JSON writes alike — the
-//   field-error key is the pin; the message wording is free. A refusal
-//   names exactly the offending field, so the failure cannot be blamed on
-//   another broken field.
-// - a refused write changes nothing: the populated saved text survives, and
-//   no event row, activity-audit row, sync job/lock, queued write-back or
-//   anonymous-cache retirement happens.
-// - controls that already pass stay pinned: valid strings are stored
-//   (trimmed), explicit null and blank strings still clear where they
-//   already could, omitted PATCH fields keep their saved value, form
-//   (urlencoded) edits keep working, overlong strings still fail on length,
-//   and a published event still refuses to lose its location.
-//
-// The wrong-type PATCH cases run against a draft as well as a published
-// event on purpose: the published-row blank-location guard would already
-// refuse a cleared location for a different reason, so only the draft row
-// proves the type contract itself for location.
-//
-// Hermetic parser pins plus the real mounted routes against an owned schema
-// on the guarded disposable test database only (route suites skipped
-// without DATABASE_URL). Synthetic rows only; never production or staging.
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,8 +77,6 @@ describe("event form parser: wrong-type optional text", () => {
     expect(Object.keys(fields!).sort()).toEqual(["description", "game", "location"]);
   });
 
-  // Positive controls: the values a form or JSON client may legitimately
-  // send today must keep their current meaning.
   it("accepts valid strings and trims them", () => {
     const input = parseEventForm({
       ...PARSER_BASE,
@@ -147,7 +117,6 @@ describe("event form parser: wrong-type optional text", () => {
   });
 });
 
-// Keep the routes, tracking ledger and unique locks real, in the owned schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -328,8 +297,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const savedRow = async (key: string) =>
       (await fixture.db.select().from(events)).find((r) => r.eventKey === key)!;
 
-    // RED at the acceptance base: every case below currently succeeds and
-    // clears the populated field instead of refusing.
     for (const field of OPTIONAL_TEXT_FIELDS) {
       for (const { label, value } of WRONG_TYPES) {
         it(`PATCH draft refuses ${label}-typed ${field} and keeps the saved text`, async () => {
@@ -365,7 +332,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
     }
 
-    // Controls: behavior that is already correct and must not move.
     it("a valid string PATCH still updates the saved text and syncs", async () => {
       const res = await patch(PUBLISHED_KEY, { description: "Updated notes" });
       expect(res.status).toBe(200);
@@ -438,8 +404,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("a published event refuses a wrong-type location without writes", async () => {
-      // Already refused today by the published blank-location guard; pinned
-      // so the type refusal keeps the same no-write outcome either way.
       const before = await snapshot();
       const res = await patch(PUBLISHED_KEY, { location: { text: "new" } });
       await expectFieldRefusal(res, "location");

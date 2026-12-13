@@ -1,4 +1,3 @@
-// Shared escaped editable fields; form actions and recovery stay with each page.
 import type { FC } from "hono/jsx";
 import { EventAccessibilityField, EventHostFields, eventTextControl } from "./event-public-fields";
 import { Field, val } from "./shell";

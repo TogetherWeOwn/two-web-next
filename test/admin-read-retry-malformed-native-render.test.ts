@@ -1,7 +1,3 @@
-// Malformed native URL state renders no Retry loading link: a non-string
-// pathname or search on an otherwise native page.url keeps only the fixed
-// exits in both admin boundaries. The URL-level rejection lives in
-// test/admin-read-retry-url.test.ts; this suite pins the rendered outcome.
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_RETRY_ORIGIN,

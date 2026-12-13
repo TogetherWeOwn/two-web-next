@@ -35,15 +35,6 @@ export const uniqueKey = (eventKey: string) => `sync-event:${eventKey}`;
 
 const LOCK_TIMEOUT_MS = 2000;
 export const SYNC_CLAIM_ACTIVE_MS = 60_000;
-/**
- * Per-op bound for the producer's lock-acquire and queue-send.
- * Every neighboring op races a deadline; acquire and send were awaited bare,
- * so one hung Postgres INSERT or one hung queue transport stalled the web
- * after-commit producer (and the reconcile redispatch) with no recovery.
- * Past this deadline dispatch rejects as a transport wait — the same
- * disposition as "queue down", recovered by reconcile — and any acquired
- * lease is released. Pinned so changes are deliberate.
- */
 export const PRODUCER_TIMEOUT_MS = 2000;
 
 /**
@@ -86,24 +77,13 @@ export async function dispatchSyncEvent(
   queue: { send(body: unknown, opts?: { delaySeconds?: number }): Promise<unknown> },
   lock: UniqueLock,
   eventKey: string,
-  // Build-time key (the constructor in Laravel): every retry carries this same key.
   idempotencyKey: string = crypto.randomUUID(),
   signal?: AbortSignal,
-  // Originating HTTP request for queue.failing correlation; optional for
-  // scheduled/reconcile/legacy dispatches. Never a job or idempotency key.
   requestId?: string,
-  // Lifetime hook: receives each detached late-settlement promise (a late
-  // acquire-token release, a raced-away send including its ledger
-  // compensation). Never affects the dispatch outcome; the caller decides
-  // whether to hold it in waitUntil.
   onLateSettlement?: (work: Promise<unknown>) => void,
 ): Promise<boolean> {
   signal?.throwIfAborted();
-  // ShouldBeUnique: a still-queued write-back absorbs this dispatch.
   const key = uniqueKey(eventKey);
-  // Failed send: compensate only this acquisition, never a newer holder.
-  // Like terminal cleanup, a wedged DELETE must not hold dispatch hostage.
-  // TTL recovers a stuck lease; a late DELETE remains fenced by this token.
   const releaseOwnLease = async (lease: string): Promise<void> => {
     let t: ReturnType<typeof setTimeout>;
     const timeout = new Promise<void>((resolve) => {
@@ -121,11 +101,6 @@ export async function dispatchSyncEvent(
   try {
     leaseToken = await withProducerDeadline(acquireOp);
   } catch (err) {
-    // A token arriving after the deadline wins is a live row again: attempt to
-    // free it (bounded, never throwing). Best-effort only — without Workers
-    // lifetime (web path) it can still linger until its TTL, so callers that
-    // need the tail to run hold the exposed promise in their own waitUntil.
-    // A real acquire rejection carries no token, so the handler is a no-op.
     const lateRelease = acquireOp.then(
       (late) => {
         if (typeof late === "string" && late) return releaseOwnLease(late);
@@ -136,15 +111,10 @@ export async function dispatchSyncEvent(
     throw err;
   }
   if (!leaseToken) return false;
-  // Hoisted so a deadline rejection can expose the still-in-flight send
-  // (including its exact-jobId ledger compensation) to the caller's lifetime.
-  // The abort check stays before any send is attempted, inside the try so an
-  // abort after acquisition still compensates this token.
   let sendOp: Promise<unknown> | undefined;
   try {
     signal?.throwIfAborted();
     sendOp = queue.send(
-      // Idempotency stays build-time; correlation rides alongside, never as the key.
       {
         kind: "sync-event",
         eventKey,
@@ -156,9 +126,6 @@ export async function dispatchSyncEvent(
     );
     await withProducerDeadline(sendOp);
   } catch (err) {
-    // The raced-away send still owns its ledger compensation: expose its
-    // settlement so a waitUntil holder can cover it. The lease release below
-    // stays awaited inside dispatch (bounded), so it needs no hook.
     if (sendOp) {
       onLateSettlement?.(
         sendOp.then(
@@ -189,23 +156,14 @@ export async function handleSyncEvent(
     attempts >= SYNC_EVENT.tries
       ? { failed: "waiting carrier exhausted; request remains recoverable" }
       : { retryInSeconds: seconds };
-  // First send snapshots the debounced row; all recovery uses that exact request.
   const prepared = await deps.events.prepareSync(msg.eventKey, msg.idempotencyKey, now());
   if (!prepared) return { done: true };
   if ("waiting" in prepared) return waiting();
-  // Settlement-only redelivery: a definitive outcome already recorded its
-  // terminal intent on this attempt. Never re-run the bot flow or re-derive
-  // the verdict; return the stored reason so the consumer re-runs the
-  // bounded settlement. The carried backoff keeps a still-unsettled store
-  // on delayed retry instead of going terminal.
   const terminalIntent =
     prepared.terminalReason ??
     (prepared as unknown as { terminal_reason?: string | null }).terminal_reason ??
     null;
   if (prepared.state === "failed" && terminalIntent) {
-    // Late settlement commit: the UPDATE landed after the client's race gave
-    // up, so the alert and the failed row were never written. Settle again —
-    // the UPDATE matches zero rows and resolves — and reach the terminal path.
     return {
       failed: terminalIntent,
       definitive: true,
@@ -234,7 +192,6 @@ export async function handleSyncEvent(
     now().getTime() - attempt.claimStartedAt.getTime() < SYNC_CLAIM_ACTIVE_MS;
   const retryOwner = { retryInSeconds: SYNC_EVENT.uniqueForSeconds };
   const recheckOwner = async (): Promise<Outcome> => {
-    // A failed read leaves ownership unknown. Keep the shared carrier and lease.
     try {
       const current = await deps.events.pendingSync(msg.eventKey);
       return current && activeOwner(current) ? retryOwner : waiting();
@@ -248,38 +205,24 @@ export async function handleSyncEvent(
     (prepared.requestAttempts >= SYNC_EVENT.tries || attempts >= SYNC_EVENT.tries) &&
     activeOwner(prepared)
   ) {
-    // A duplicate must not retire the last carrier while its owner is settling.
     return retryOwner;
   }
   if (prepared.requestAttempts >= SYNC_EVENT.tries) {
     return { failed: "request retry budget exhausted; unresolved identity retained" };
   }
-  // Claims stay closed until their result commits. A lost response/deadline
-  // cannot become eligible again merely because a short lease expired.
   if (!prepared.nextAttemptAt) return waiting(SYNC_EVENT.uniqueForSeconds);
   const remaining = Math.ceil((prepared.nextAttemptAt.getTime() - now().getTime()) / 1000);
-  // An already-persisted deadline can predate admission and lie outside the
-  // queue transport range. Cap it before it becomes the queue delay (and the
-  // ledger availability Date); remaining > 0 keeps the 1s floor, the cap sets
-  // the 86400s ceiling. Both bounds are integers: remaining is ceiled above.
   if (remaining > 0) return waiting(Math.min(remaining, MAX_RETRY_DELAY_SECONDS));
-  // Protection redeliveries may observe or settle, but never start another request.
   if (deps.events.observeActiveClaims && attempts > SYNC_EVENT.tries) return recheckOwner();
-  // A durable closed claim fences concurrent carriers until its result commits.
   const claimedAt = now();
   const attempt = await deps.events.claimSync(prepared, claimedAt);
   if (!attempt) {
-    // Preparation can precede a concurrent winner's claim. Re-read its ownership
-    // before the last carrier retires, rather than relying on the stale snapshot.
     return deps.events.observeActiveClaims && attempts >= SYNC_EVENT.tries
       ? recheckOwner()
       : waiting();
   }
-  // A never-attempted snapshot may have become obsolete since preparation.
-  // Its atomic first claim retires it without remote I/O or revision acknowledgement.
   if (attempt.state !== "pending") return { done: true };
   const reportRetry = (retryClass: "BotFailure" | "BotTransportError", answer?: BotFailure) => {
-    // Observability must not turn a known refusal into transport ambiguity or change its wait.
     try {
       const observe = deps.onRetryDiagnostic;
       if (!observe) return;
@@ -302,17 +245,10 @@ export async function handleSyncEvent(
   const backoff = () =>
     backoffFor(SYNC_EVENT.backoffSeconds, Math.max(attempts, attempt.requestAttempts));
   try {
-    // Never-mirrored cancel: no Discord object exists, so skip the bot and
-    // settle locally. The revision still advances and RSVPs stamp to the
-    // attempt's mirrored_at; the stored discord id stays null (no bot revision).
     if (attempt.action === "event.cancel" && attempt.discordEventId === null) {
       await deps.events.completeSync(attempt, null);
       return { done: true };
     }
-    // Bounded: a never-settling bot round-trip must not stall the serial
-    // batch behind it. Expiry rejects as BotTransportError, the same
-    // disposition as "bot down"; a late settlement is the race loser and is
-    // ignored. The carrier (idempotency key) is untouched for redelivery.
     const answer = await withInternalActionDeadline(
       attempt.action === "event.cancel"
         ? deps.bot.cancelEvent(attempt.payload, msg.idempotencyKey)
@@ -327,7 +263,6 @@ export async function handleSyncEvent(
             answer.code,
           ),
         };
-      // Record the refusal before persistence can throw and obscure its cause.
       reportRetry("BotFailure", answer);
       return await retry(admitRetryDelay(answer.retryAfterSeconds, backoff()));
     }
@@ -335,8 +270,6 @@ export async function handleSyncEvent(
     return { done: true };
   } catch (e) {
     if (retryDeadline !== undefined) {
-      // A known refusal's persistence failure is not transport ambiguity. Retry
-      // the same absolute deadline (including exhausted null), never shorter backoff.
       try {
         await deps.events.deferSync(attempt, retryDeadline);
       } catch (persistenceError) {
@@ -345,8 +278,6 @@ export async function handleSyncEvent(
       throw e;
     }
     if (e instanceof BotTerminalError) return { failed: terminalFailureReason(), definitive: true };
-    // Transport loss and local completion failure are both ambiguous. Never
-    // replace their identity even at the carrier/request cap.
     if (e instanceof BotTransportError) {
       reportRetry("BotTransportError");
       return retry(backoff());

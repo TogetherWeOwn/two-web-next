@@ -1,30 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: member attendee identity reads are bounded at SQL (100 named
-// rows + one sensitive lookahead per request) with native prev/next paging.
-// A removed SQL LIMIT must fail here even if the render is sliced: every
-// retrieved identity — lookahead included — is audited before release, so an
-// unbounded read shows up as extra audit subjects even when HTML hides it.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Query param: ?attendees=<page> (1-based). Missing/malformed/nonpositive/
-//   unsafe arithmetic falls back to page 1, mirroring normalizePastPage.
-// - Page size 100, order by rsvps.createdAt asc, rsvps.id asc; ties are stable
-//   across page boundaries (no duplicates, no gaps).
-// - Page 1 retrieves rows 1..100 + lookahead 101; page N retrieves its page
-//   plus the first row of page N+1 when present. Lookaheads are never rendered
-//   but their owners are audited (docs/w15-member-data-parity.md:214-219).
-// - Hono renders native links data-testid="event-attendees-next" / "-prev"
-//   with hrefs /e/<key>?attendees=<n> and accessible names mentioning
-//   attendees; first page has no prev, last page has no next. A past-end page
-//   keeps a working prev/return link. Kit model/render mirror this via
-//   `attendeesPaging` and the same testids.
-// - The section header no longer labels a partial page as the total; the
-//   aggregate Going count (getPublicEvent.goingCount) is named-only and
-//   excludes unnamed/nonmatching going users, so it equals the roster length.
-// - Malformed/missing lookahead attribution or audit failure refuses the
-//   whole response (503, no identities, no partial audit row), including when
-//   the malformed row is only the lookahead. Guest/nonmember exclusion,
-//   escaping, private/no-store and Vary: Cookie are preserved.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -52,10 +26,9 @@ import { cookieFor, env, EVENT_KEY, MEMBER, OUTSIDER, SUBJECT, seed } from "./he
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const PAGE = 100;
-// More than two pages of synthetic attendees: 250 named going rows.
 const TOTAL_NAMED = 250;
 const pad = (n: number) => String(n).padStart(3, "0");
-const synthId = (i: number) => `400000000000000${pad(i)}`; // 18-digit snowflake-shaped
+const synthId = (i: number) => `400000000000000${pad(i)}`;
 const synthName = (i: number) => `paging-attendee-${pad(i)}`;
 const sorted = (ids: string[]) => [...ids].sort();
 const pageIds = (page: number) => {
@@ -63,7 +36,6 @@ const pageIds = (page: number) => {
   for (let i = (page - 1) * PAGE; i < Math.min(page * PAGE, TOTAL_NAMED); i++) ids.push(synthId(i));
   return ids;
 };
-// Audit expectation: rendered page + lookahead (first row of next page), self excluded.
 const auditedIds = (page: number) => {
   const ids = pageIds(page);
   const lookahead = page * PAGE;
@@ -87,10 +59,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const logs = () => fixture.db.select().from(memberDataAccessLogs);
     const withPage = (raw: string) => `/e/${EVENT_KEY}?attendees=${encodeURIComponent(raw)}`;
 
-    // Viewer is MEMBER (not among synthetic attendees). SUBJECT's seeded RSVP
-    // is removed so the 250 synthetic rows are the whole named population.
-    // createdAt deliberately ties in groups of 25 so stability across the
-    // page boundary depends on the id tiebreak, not insertion luck.
     async function seedPaging() {
       await fixture.db.delete(rsvps);
       const [event] = await fixture.db.select().from(events);
@@ -108,7 +76,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
       await fixture.db.insert(users).values(userRows);
       await fixture.db.insert(rsvps).values(rsvpRows);
-      // Unnamed + nonmatching going users: excluded from the aggregate, never named.
       await fixture.db.insert(users).values({ id: "400000000000000900", username: "" });
       await fixture.db.insert(rsvps).values([
         { eventId: event!.id, userId: "400000000000000900", status: "going" },
@@ -134,9 +101,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("bounds the attendee read itself to one page plus lookahead (removed LIMIT fails)", async () => {
       const event = await seedPaging();
-      // The route calls the read with (db, eventId, page); a bare two-arg call
-      // must also be bounded (page 1). Returning all 250 here, even with a
-      // sliced render, is the unbounded defect this suite exists to catch.
       const first = await (listGoingAttendees as (...args: unknown[]) => Promise<unknown[]>)(
         fixture.db,
         event.id,
@@ -148,7 +112,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         2,
       );
       expect(p2.length).toBeLessThanOrEqual(PAGE + 1);
-      // Continuity across the boundary: page 2 starts where page 1 ended.
       expect(p2[0]?.id).toBe(synthId(PAGE));
     });
 
@@ -159,12 +122,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const html = await res.text();
       expect(html).toContain(link(0));
       expect(html).toContain(link(PAGE - 1));
-      expect(html).not.toContain(synthName(PAGE)); // lookahead retrieved, never rendered
+      expect(html).not.toContain(synthName(PAGE));
       expect(html).not.toContain(synthName(TOTAL_NAMED - 1));
       expect(html).toContain('data-testid="event-attendees-next"');
       expect(html).toContain(`href="/e/${EVENT_KEY}?attendees=2"`);
       expect(html).not.toContain('data-testid="event-attendees-prev"');
-      expect(html).not.toContain("Who's going (100)"); // partial page is not the total
+      expect(html).not.toContain("Who's going (100)");
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(res.headers.get("vary")).toBe("Cookie");
       expect(await logs()).toMatchObject([
@@ -244,8 +207,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("refuses the whole response when only the lookahead key is malformed", async () => {
       const event = await seedPaging();
-      // The malformed row sorts after all valid rows, so scale the valid set
-      // to exactly one page: the bad row is then page 1's 101st lookahead.
       await fixture.db.delete(rsvps);
       await fixture.db.insert(rsvps).values([
         ...Array.from({ length: PAGE }, (_, i) => ({
@@ -277,7 +238,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         eventId: event.id,
         userId: "456",
         status: "going",
-        createdAt: new Date(Date.UTC(2026, 0, 5)), // inside page 2's range
+        createdAt: new Date(Date.UTC(2026, 0, 5)),
       });
       const res = await request(withPage("2"), { headers: await headers() });
       expect(res.status).toBe(503);
@@ -341,7 +302,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("keeps empty and single-page lists free of paging links (control)", async () => {
-      // Seeded single attendee (SUBJECT) only — no paging UI, one subject.
       const res = await request(undefined, { headers: await headers() });
       expect(res.status).toBe(200);
       const html = await res.text();
@@ -352,10 +312,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("a mutated read returning every identity fails the paging assertions (self-check)", async () => {
-      // Proves this suite detects the unbounded shape rather than a sliced
-      // render: force the route's read to return all rows (ignoring page)
-      // and the boundary must reject or the audit/subject assertions must
-      // diverge from the page contract — never a clean 200 page 1.
       const event = await seedPaging();
       const original = reads.listGoingAttendees;
       vi.spyOn(reads, "listGoingAttendees").mockImplementation(async (...args: unknown[]) => {
@@ -375,11 +331,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
   },
 );
 
-// Kit parity: the framework-free resolver must page identically through the
-// same real store/read. Markup parity is pinned with the Svelte SSR bundle
-// (same recipe as test/kit-event-detail.test.ts). Kit route ownership stays
-// disabled; this proves model/render alignment only, not Postgres audit
-// storage (covered by the mounted Hono suite above).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -554,7 +505,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit attendee paging parity (real sto
     expect(html).toContain(`href="/members/${synthId(PAGE)}"`);
     expect(html).toContain(`>${synthName(PAGE)}<`);
     expect(html).not.toContain(synthName(0));
-    expect(html).not.toContain(synthName(2 * PAGE)); // lookahead not rendered
+    expect(html).not.toContain(synthName(2 * PAGE));
     expect(html).toContain('data-testid="event-attendees-prev"');
     expect(html).toContain('data-testid="event-attendees-next"');
     expect(html).toContain(`href="/e/${EVENT_KEY}?attendees=3"`);

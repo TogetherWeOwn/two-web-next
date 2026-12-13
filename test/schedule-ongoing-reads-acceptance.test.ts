@@ -1,6 +1,4 @@
 // route-inventory: GET /events
-// Hermetic pg-proxy transport, real reads/loader/rendering. No database needed.
-// Run: env -u DATABASE_URL npx vitest run test/schedule-ongoing-reads-acceptance.test.ts
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,8 +99,6 @@ function transport(count: number) {
 beforeEach(() => __resetAnonEventCacheForTests());
 afterEach(() => vi.restoreAllMocks());
 
-// Breaks caught: new per-row/clock SQL, missing loader projection, or a label
-// added only on full page loads rather than existing calendar fragment SSR.
 for (const twin of ["Hono", "Kit"] as const) {
   for (const view of ["list", "calendar"] as const) {
     describe(`${twin} ${view} ongoing read bounds`, () => {

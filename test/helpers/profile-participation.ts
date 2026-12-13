@@ -1,5 +1,3 @@
-// Synthetic route fixtures shared by the participation acceptance cases.
-// Keep the real admission, audited read, render and shared Hono write paths.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -96,9 +94,6 @@ type LoadCookies = {
 type LoadEvent = {
   locals: KitLocals;
   params: { user: string };
-  // Current Kit loads read url.href unconditionally; the cookies stub covers
-  // the intended-cookie branch. Old loads ignore the extra keys. The hook
-  // event's URL type, not the node:url import shadowed above.
   url: HookEventLike["url"];
   cookies: LoadCookies;
   setHeaders: (headers: Record<string, string>) => void;
@@ -259,7 +254,6 @@ export async function participationFixture(
           },
         },
         {
-          // One real resolver instance shares the dispatch audit context.
           resolveKitProfile,
           storeFor: async () => countedStore,
           statsFor: async (id) => {
@@ -282,8 +276,6 @@ export async function participationFixture(
       headers: { ...Object.fromEntries(new Headers(init.headers)), cookie },
     });
     const rememberSession = (response: Response) => {
-      // Replay the real rotated pair, not the stale initial bearer. Browser
-      // cookie expiry uses wall time even when its JavaScript clock is fixed.
       const rotated = response.headers
         .getSetCookie()
         .find((value) => value.startsWith("__Host-two_session="));
@@ -301,7 +293,6 @@ export async function participationFixture(
       sessionFor: async () => locals,
       accessSink: async () => accessLog,
       resolve: renderKit,
-      // Mutations retain their real Hono owner. No Kit-only write endpoint.
       honoFetch: async (request) => app.request(request, undefined, env),
     };
     return rememberSession(
@@ -321,8 +312,6 @@ export async function participationFixture(
 export async function navigationLinks(html: string) {
   const primary = html.match(/<nav\b[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/i)?.[1] ?? "";
   const matches = [...primary.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
-  // Read parser text tokens, never a regex-rewritten HTML fragment. Text remains
-  // serialized (including entities), as in the existing navigation assertions.
   const parser = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,

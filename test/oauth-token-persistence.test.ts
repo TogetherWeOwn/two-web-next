@@ -1,10 +1,4 @@
 /// <reference types="vite/client" />
-// Successful-flow token non-persistence. Both mounted callbacks run through the
-// real app with mocked Discord replies: ordinary sign-in (/auth/discord/callback)
-// and the join journey (/join/callback). The Discord access token is a fresh
-// synthetic marker per run. It may reach Discord's add-member request and
-// nothing persisted. Every test proves the positive session and roster writes
-// before it checks absence, and failures name only the operation or table.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import app from "./app";
@@ -49,8 +43,6 @@ const bearerOf = (res: Response) => {
   return decodeURIComponent(raw.split(";")[0]!.slice(SESSION_COOKIE.length + 1)).split(".")[0]!;
 };
 
-// Discord replies for both callbacks. The access token is the marker; only the
-// add-member PUT may carry it.
 function mockDiscord(access: string) {
   vi.stubGlobal(
     "fetch",
@@ -72,8 +64,6 @@ function mockDiscord(access: string) {
   );
 }
 
-// Records each call on the session and journey seams with its complete arguments,
-// before the in-memory store runs.
 function observe<T extends object>(writes: Write[], name: string, target: T): T {
   return new Proxy(target, {
     get(t, prop, receiver) {
@@ -87,8 +77,6 @@ function observe<T extends object>(writes: Write[], name: string, target: T): T 
   });
 }
 
-// A Sql double that records every statement with all its bound values. `plant`
-// writes a value into the roster avatar slot: fixture-only negative control.
 function recordingSql(writes: Write[], name: string, plant?: string): Sql {
   const sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const statement = strings.join("?");
@@ -145,7 +133,6 @@ async function sessionIsValid(e: Env, res: Response) {
   return (await status.json()) as { authenticated: boolean };
 }
 
-// The recorded session write, positive proof before any absence check.
 function sessionWrite(writes: Write[]): Record<string, unknown> {
   const write = writes.find((w) => w.op === "session.create" || w.op === "session.replace");
   expect(write, "a session write was recorded").toBeDefined();
@@ -155,14 +142,11 @@ function sessionWrite(writes: Write[]): Record<string, unknown> {
   >;
 }
 
-// Select INSERT payloads only for positive row assertions; retain every recorded
-// statement and value for the independent carrier scan below.
 const rosterArgs = (writes: Write[]) =>
   writes
     .filter((w) => w.op === "roster" && /^\s*INSERT\s+INTO\s+users\b/i.test(String(w.args[0])))
     .map((w) => w.args.slice(1));
 
-// Captured values with the marker replaced, so a failing diff never prints it.
 const redacted = (value: unknown, marker: string) =>
   JSON.parse(
     JSON.stringify(value ?? null)
@@ -170,8 +154,6 @@ const redacted = (value: unknown, marker: string) =>
       .join("<marker>"),
   ) as unknown;
 
-// Operation names whose recorded arguments carry the marker. Names only: a
-// failure never prints the marker or a row.
 function carriers(writes: Write[], marker: string) {
   return [
     ...new Set(writes.filter((w) => JSON.stringify(w.args).includes(marker)).map((w) => w.op)),
@@ -308,7 +290,6 @@ describe("successful-flow token non-persistence (injected seams)", () => {
   });
 });
 
-// Live against the run-owned test database; skipped when DATABASE_URL is unset.
 describe.skipIf(!process.env.DATABASE_URL)(
   "successful-flow token non-persistence (owned schema)",
   () => {
@@ -356,7 +337,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         JOIN_DEPS: { store: async () => sql as unknown as Sql },
       }) as unknown as Env;
 
-    // Every row of every table in the owned schema, as its full text.
     async function allRows(): Promise<Record<string, string[]>> {
       const names = await sql<{ table_name: string }[]>`
       SELECT table_name FROM information_schema.tables

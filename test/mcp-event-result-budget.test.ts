@@ -1,12 +1,6 @@
 // route-inventory: POST /mcp
 // route-inventory: GET /api/public/events
 // route-inventory: GET /api/public/events/:key
-// The 32 KiB event budget is measured on the whole serialized MCP tool
-// result, not on one DTO copy: the result carries the DTO twice (escaped text
-// plus structuredContent) and newer protocols add SDK metadata. Real app, MCP
-// transport, serializers and cache; only the event reads and admission are
-// replaced, so no database or network. Adapted from the acceptance test in
-// #1935.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { getPublicApiEvent, listPublicApiEvents, type PublicApiEvent } from "../src/events/reads";
@@ -51,8 +45,6 @@ const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)
 const list = vi.mocked(listPublicApiEvents);
 const detail = vi.mocked(getPublicApiEvent);
 
-// Quotes, backslashes and newlines escape to two bytes in the text copy, so
-// they inflate the result well past a single DTO copy.
 const ESCAPED = 'Bring "snacks" \\ a chair.\n'.repeat(160);
 
 type ToolResult = {
@@ -152,7 +144,6 @@ async function callTool(protocol: Protocol, name: string, args: Record<string, u
   return message.result;
 }
 
-// A trimmed result carries the notice as a second text block, inside the cap.
 function expectFittedSuccess(result: ToolResult, notice?: string) {
   expect(result.isError).toBeUndefined();
   expect(result.content).toHaveLength(notice === undefined ? 1 : 2);
@@ -178,7 +169,6 @@ describe("MCP event results fit the budget at the serialized tool-result boundar
     const body = JSON.stringify({ description: `${ESCAPED}😀é` });
     const text = JSON.stringify(body);
     expect(eventResultBytes(body)).toBeGreaterThan(body.length + text.length);
-    // The measure is exactly the newest protocol's result shape.
     expect(eventResultBytes(body)).toBe(
       bytes({
         content: [{ type: "text", text: body }],
@@ -215,13 +205,11 @@ describe("MCP event results fit the budget at the serialized tool-result boundar
     const wrap = (rows: PublicApiEventDto[]) => ({ data: rows });
     const exact = eventResultBytes(JSON.stringify(wrap(dto())));
 
-    // An untrimmed result carries no notice, so it fits at exactly the cap.
     const atCap = fitByteBudget(dto(), exact, wrap, LIST_EVENTS_TRIMMED_NOTICE);
     expect(atCap.trimmed).toBe(false);
     expect(eventResultBytes(atCap.body)).toBe(exact);
     expect(JSON.parse(atCap.body).data[0].description).toBe(description);
 
-    // One byte over trims, and the trimmed body fits with its notice counted.
     const oneOver = fitByteBudget(dto(), exact - 1, wrap, LIST_EVENTS_TRIMMED_NOTICE);
     expect(oneOver.trimmed).toBe(true);
     expect(eventResultBytes(oneOver.body, LIST_EVENTS_TRIMMED_NOTICE)).toBeLessThanOrEqual(
@@ -256,7 +244,6 @@ describe("MCP event results fit the budget at the serialized tool-result boundar
       event.title = "😀".repeat(Math.floor(titleBytes / 4)) + "x".repeat(titleBytes % 4);
       useRows([event]);
 
-      // The wrapped MCP cap normally binds first. Bypass it to isolate the final REST guard.
       const fit = vi.spyOn(lengthLimit, "fitsUtf8ByteLimit");
       try {
         fit.mockReturnValueOnce(true);
@@ -284,8 +271,6 @@ describe("MCP event results fit the budget at the serialized tool-result boundar
     it(`list_events trims an oversized page so the ${protocol} result fits 32 KiB`, async () => {
       const rows = Array.from({ length: 20 }, (_, i) => row(i + 1, ESCAPED));
       useRows(rows);
-      // One DTO copy alone is over the cap, so the old body-only measure could
-      // never have bounded the doubled result either.
       expect(rows.length * ESCAPED.length).toBeGreaterThan(CAP);
       const result = await callTool(protocol, "list_events", { page: 1, per_page: 20 });
       expectFittedSuccess(result, LIST_EVENTS_TRIMMED_NOTICE);
@@ -304,7 +289,6 @@ describe("MCP event results fit the budget at the serialized tool-result boundar
   }
 
   it("a body near the cap fits as REST but is trimmed for the MCP result", async () => {
-    // ~24 KiB of DTO: under 32 KiB as one copy, over it once doubled.
     const original = "D".repeat(24_000);
     useRows([row(9, original)]);
     const result = await callTool("2025-06-18", "get_event", { event_key: key(9) });

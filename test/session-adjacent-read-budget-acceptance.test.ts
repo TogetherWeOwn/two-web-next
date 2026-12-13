@@ -1,13 +1,3 @@
-// The session-adjacent GETs (/auth/status, /auth/recover, /events.json) share
-// the one public-read budget with every other read: admitted behavior is
-// unchanged, an exhausted budget answers the shared 429 shape with Retry-After
-// before any session/cookie/DB work, a limiter outage degrades to allow, and
-// refused requests record no hit. Acceptance-owned: the build makes this suite
-// green without editing it; corrections return to its author.
-//
-// Hermetic: memory throttle ledger plus memory session store, no database rows
-// (dbFor resolves null), no network. Mounts the production app so the guard
-// placement under test is the real registration, not a re-wired copy.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,8 +16,6 @@ const SECRET = "session-adjacent-acceptance-secret-32b-plus";
 const MEMBER = "100000000000000001";
 const WAIT = 60;
 
-// Real admission transaction over a local statement double, one bucket shared
-// by the sibling pages and the three session-adjacent reads.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -162,8 +150,6 @@ describe("session-adjacent reads on the shared budget", () => {
     const html = await res.text();
     expect(html).toContain("Your earlier changes were not saved");
     expect(html).toContain('href="/auth/discord?next=%2Fprofile%3Fedit%3D1"');
-    // No pre-arm: a bare visit mints only the intended-destination cookie.
-    // The pending| notice is armed solely by a genuine expired-write bounce.
     const set = res.headers.getSetCookie();
     expect(set).toHaveLength(1);
     const joined = set.join("\n");
@@ -297,10 +283,6 @@ describe("session-adjacent reads on the shared budget", () => {
 
   it("shares one budget across the new reads and the sibling pages", async () => {
     const f = fixture();
-    // The landing also spends its 10/min auth bucket, so only the even
-    // iterations visit it (10 admitted landings stay inside that bucket);
-    // odd iterations spend the shared budget on a second status read.
-    // Total: 60 admitted shared hits, 10 auth hits, zero refusals.
     for (let n = 0; n < 20; n++) {
       expect((await f.request("/auth/status")).status).toBe(200);
       expect((await f.request("/events.json")).status).toBe(401);

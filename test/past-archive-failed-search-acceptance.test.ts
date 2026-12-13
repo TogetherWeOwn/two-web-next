@@ -1,17 +1,5 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
-// Acceptance-owned: a failed past search stays inside the archive.
-// The build implements this contract; it never edits this file.
-//
-// Contract under test:
-// - Past miss (200, search with zero matches) renders a miss block pinned by
-//   data-testid="past-events-search-miss" that names the (escaped) query and
-//   carries a clear-search link back to /events/past (no q param, page 1).
-// - Hono overlong-query 422 for /events/past returns to the archive
-//   (a link to /events/past), keeps 422 + no-store + the too-long notice, and
-//   never echoes the query. The /events 422 return is unchanged.
-// - Kit 422 destinations are untouched here; their current shapes are pinned.
-// - Hit, empty-archive and out-of-range states are unchanged (no miss block).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
@@ -53,14 +41,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Miss-block pin the build adds to both twins (see header contract). */
 const PAST_SEARCH_MISS_TESTID = "past-events-search-miss";
 const MISS_QUERY = "no such meeting";
 
 const searchPath = (q: string, page = 1) =>
   `/events/past?${new URLSearchParams({ q, page: String(page) })}`;
 
-/** Extract the miss block by testid; null when the build has not added it yet. */
 function missBlock(html: string): string | null {
   const match = new RegExp(
     `<([a-zA-Z][a-zA-Z0-9]*)[^>]*data-testid="${PAST_SEARCH_MISS_TESTID}"[^>]*>([\\s\\S]*?)</\\1>`,

@@ -1,43 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: series context on event detail (S1). Paired Test-Author handoff:
-// RED-first tests only, no src/ or web/ changes in this file's commit. The
-// builder (paired build card) builds on this branch and never edits this file.
-//
-// Locked contract (builder must satisfy without editing this file):
-// - Series hosts line in <dl class="event-meta">, after Hosted-by when present:
-//   <div><dt>Series hosts</dt><dd><p data-testid="event-series-hosts">Jo, Riley, Sam</p></dd></div>.
-//   Each distinct non-blank organizer across the published/past series run, current
-//   host first, the rest in ascending series-index order (parent index 1, first
-//   child 2, ...). Duplicates collapsed. Null/blank organizers omitted; when no
-//   published sibling (including current) has a non-blank organizer, the hosts
-//   line is omitted but prev/next still render.
-// - Series navigation in <div class="event-discovery">, alongside (never instead
-//   of) the existing global event-pagination:
-//   <nav aria-label="Series events" data-testid="event-series-nav"> with
-//   <a href="/e/<prevKey>" rel="prev" data-testid="event-series-previous">← Previous in series: {title}</a>
-//   and <a href="/e/<nextKey>" rel="next" data-testid="event-series-next">Next in series: {title} →</a>.
-//   Previous/next are the adjacent published/past siblings by recurrenceIndex.
-//   Future dates do not make a past-status row invisible. Draft and
-//   cancelled siblings are excluded from hosts and navigation entirely. First
-//   published sibling omits previous, last omits next; a standalone event (no
-//   published siblings) renders no series markup at all (byte-identical to today).
-// - Same block, copy and testids on Hono detail and Kit detail. Kit model gains
-//   `series: { hosts: string[]; previous: KitEventDetailLink | null; next: KitEventDetailLink | null } | null`
-//   (null for standalone); EventDetail.svelte renders the block above from it.
-//   Organizer names are escaped (no arbitrary HTML); hostile names render as text.
-// - Bounded single series read: one SQL query mentioning parent_event_id per
-//   detail render for series events (no per-sibling event_key lookups); at most
-//   one for standalone (zero preferred, one empty read allowed). Anonymous-safe
-//   (organizer names are already public on detail); private/no-store, Vary:
-//   Cookie and audit behavior unchanged (guests audit nothing).
-//
-// Hermetic only: pg-proxy fixtures through the real Hono route, the production
-// Kit store through resolveKitEventDetail, and the real Svelte SSR bundle. No
-// DATABASE_URL, no network, no production/staging data.
-//
-// RED expectations on the base head: every test marked RED fails (missing
-// series block/read); tests marked CONTROL pass before and after (regression
-// pins). The suite as a whole is red until the builder lands.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { renderSeriesDetail as renderDetail } from "./helpers/event-series-context-render";
@@ -63,10 +24,6 @@ type EventRow = typeof events.$inferSelect;
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
 
-// Six-row published run plus draft/cancelled siblings: parent 10 (Riley),
-// 11 (Jo), 12 (Riley again: dedupe pin), 13 (Sam), 14 (draft Drafty),
-// 15 (cancelled Canny). IDs 30/31 are global (non-series) neighbors for the
-// coexistence pin; 20 is standalone (Solo).
 function row(id: number, over: Partial<EventRow> = {}): EventRow {
   const week = Math.max(0, id - 10);
   const startsAt = new Date(Date.UTC(2030, 0, 10 + week * 7, 20, 0, 0));
@@ -118,8 +75,6 @@ const SERIES_ROWS: EventRow[] = [
   row(11, { organizer_name: "Jo", parentEventId: 10, recurrenceIndex: 3 }),
   row(12, { organizer_name: "Riley", parentEventId: 10, recurrenceIndex: 5 }),
   row(13, { organizer_name: "Sam", parentEventId: 10, recurrenceIndex: 6 }),
-  // Hidden siblings interleave visible ones: losing the WHERE status predicate
-  // must change adjacency, not only a host-list assertion.
   row(14, { organizer_name: "Drafty", status: "draft", parentEventId: 10, recurrenceIndex: 2 }),
   row(15, {
     organizer_name: "Canny",
@@ -164,20 +119,13 @@ const linkValues = (
 ];
 
 interface SeriesFixtureOpts {
-  /** Current event id (10-15 series, 20 standalone). */
   currentId: number;
-  /** Override organizers by id (e.g. hostile names). */
   organizers?: Record<number, string | null>;
-  /** Global neighbors (default none, so only series nav renders). */
   globalNeighbors?: { previous: EventRow | null; next: EventRow | null };
-  /** Only the series SQL fails; ordinary detail and global rails still work. */
   rejectSeries?: boolean;
-  /** A recurring root with no visible sibling still performs the series read. */
   singleton?: boolean;
 }
 
-// pg-proxy maps positional SELECT expressions, not full schema rows. Split at
-// top-level commas so CASE/coalesce projections stay aligned after narrowing.
 function selectedExpressions(sql: string): string[] {
   const selected = sql.slice(
     sql.toLowerCase().indexOf("select ") + 7,
@@ -223,8 +171,6 @@ function seriesFixture(opts: SeriesFixtureOpts) {
   );
   const toRow = (r: EventRow, sql: string) =>
     selectedExpressions(sql).map((expression) => {
-      // All hermetic public text is small. Exact SQL CASE byte limits are tested
-      // against PostgreSQL in the live suite, not reimplemented in this fake.
       if (/octet_length/i.test(expression) && !/\bthen\s+"/i.test(expression)) return true;
       const projected =
         /\bthen\s+(?:"events"\.)?"([^"]+)"/i.exec(expression) ??
@@ -235,9 +181,6 @@ function seriesFixture(opts: SeriesFixtureOpts) {
       return value instanceof Date ? value.toISOString() : value;
     });
 
-  // A series read filters on the parent pointer; the plain event lookup only
-  // selects the column (SELECT list), so the predicate requires the WHERE
-  // operator, never a bare column mention.
   const isSeriesRead = (sql: string) =>
     sql.includes('"parent_event_id" =') || sql.toLowerCase().includes('"parent_event_id" in');
 
@@ -247,9 +190,6 @@ function seriesFixture(opts: SeriesFixtureOpts) {
     if (sql.includes('"event_key" =')) return { rows: [toRow(current, sql)] };
     if (isSeriesRead(sql)) {
       if (opts.rejectSeries) throw new Error("series database read rejected");
-      // Only WHERE predicates may filter fixtures. SELECT mentioning status or
-      // parent_event_id is not a predicate. Resolve the actual placeholder
-      // values, so a missing visibility guard or event.id-as-root is observable.
       const where = sql.split(/\bwhere\b/i)[1]!.split(/\border by\b|\blimit\b/i)[0]!;
       const predicates = [
         ...where.matchAll(/"(status|id|parent_event_id)"\s*(=\s*\$\d+|in\s*\([^)]*\))/gi),
@@ -275,7 +215,6 @@ function seriesFixture(opts: SeriesFixtureOpts) {
       const bounded = limit ? siblings.slice(0, Number(params[Number(limit[1]) - 1])) : siblings;
       return { rows: bounded.map((s) => toRow(s, sql)) };
     }
-    // Neighbor reads carry starts_at comparisons; related carries ends_at.
     if (sql.includes('"starts_at" <') || sql.includes('"starts_at" >')) {
       const neighbor = sql.includes('"starts_at" desc')
         ? globalNeighbors.previous
@@ -326,10 +265,8 @@ describe("series context on Hono event detail (hermetic)", () => {
     const response = await f.request();
     expect(response.status).toBe(200);
     const html = await response.text();
-    // Hosted-by (existing) still renders the current host alone.
     expect(html).toContain('data-testid="event-organizer">Jo');
     expect(html).toContain("Series hosts");
-    // Current host first, then distinct others in index order (Riley deduped).
     expect(seriesHostsText(html)).toBe("Jo, Riley, Sam");
   });
 
@@ -339,11 +276,9 @@ describe("series context on Hono event detail (hermetic)", () => {
       globalNeighbors: { previous: GLOBAL_PREVIOUS, next: GLOBAL_NEXT },
     });
     const html = await (await f.request()).text();
-    // Global rail untouched...
     expect(html).toContain('data-testid="event-pagination"');
     expect(html).toContain(`href="/e/${key(30)}" rel="prev" data-testid="event-previous"`);
     expect(html).toContain(`href="/e/${key(31)}" rel="next" data-testid="event-next"`);
-    // ...and the series rail renders with its own testids, labels and hrefs.
     const nav = seriesNavSection(html);
     expect(nav).toContain('aria-label="Series events"');
     expect(nav).toContain(`href="/e/${key(10)}"`);
@@ -355,7 +290,6 @@ describe("series context on Hono event detail (hermetic)", () => {
   });
 
   it("RED: excludes draft and cancelled siblings from hosts and navigation", async () => {
-    // Current index 3: next must skip draft 14/cancelled 15 and land on 13.
     const f = seriesFixture({ currentId: 12 });
     const html = await (await f.request()).text();
     const hosts = seriesHostsText(html);
@@ -379,7 +313,6 @@ describe("series context on Hono event detail (hermetic)", () => {
     async (_pos, currentId, present, absent) => {
       const f = seriesFixture({ currentId: currentId as number });
       const html = await (await f.request()).text();
-      // Block present (fails before the builder), exactly one directional link.
       const nav = seriesNavSection(html);
       expect(nav).toContain(`data-testid="${present}"`);
       expect(nav).not.toContain(`data-testid="${absent}"`);
@@ -406,10 +339,8 @@ describe("series context on Hono event detail (hermetic)", () => {
       organizers: { 11: HOSTILE, 10: "Riley", 12: "Riley", 13: "Sam" },
     });
     const html = await (await f.request()).text();
-    // Existing Hosted-by escaping (control pin, passes today).
     expect(html).toContain("&lt;img");
     expect(html).not.toContain('<img src=x onerror="alert(1)">');
-    // Series-hosts line escapes the same hostile current host first.
     const hosts = seriesHostsText(html);
     expect(hosts).toContain("&lt;img");
     expect(hosts).not.toContain("<img src=x");
@@ -420,9 +351,7 @@ describe("series context on Hono event detail (hermetic)", () => {
     const f = seriesFixture({ currentId: 11 });
     const response = await f.request();
     expect(response.status).toBe(200);
-    // Exactly one series read for the six-row run...
     expect(f.seriesQueries()).toHaveLength(1);
-    // ...and no per-sibling event_key lookups beyond the initial page read.
     expect(f.eventKeyQueries()).toHaveLength(1);
   });
 
@@ -468,9 +397,6 @@ describe("series context on Hono event detail (hermetic)", () => {
   });
 });
 
-// Kit resolver parity: the production store through resolveKitEventDetail.
-// Model shape contract: `series` is null for standalone, else
-// { hosts: string[]; previous: KitEventDetailLink | null; next: ... }.
 const GUEST: KitRequestSession = { status: "guest", session: null };
 const kitEnv = { APP_URL } as unknown as Env;
 
@@ -522,7 +448,6 @@ describe("series context in the Kit detail model (hermetic)", () => {
     const series = asSeries(model);
     expect(series.hosts).toEqual(["Riley", "Jo", "Sam"]);
     expect(series.previous).toMatchObject({ key: key(11) });
-    // Skips draft 14 and cancelled 15.
     expect(series.next).toMatchObject({ key: key(13), title: "Game night 13" });
   });
 
@@ -580,9 +505,6 @@ describe("series context in the Kit detail model (hermetic)", () => {
   });
 });
 
-// Kit presentation parity: the real Svelte SSR bundle, same recipe as
-// test/kit-event-detail.test.ts. The model gains `series` (see above); the
-// view renders the same block, copy and testids as Hono.
 async function baseKitModel(): Promise<Record<string, unknown>> {
   const { model } = await resolveSeries(11);
   return { ...model };

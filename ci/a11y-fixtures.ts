@@ -6,8 +6,6 @@ import { events, featuredContents, rsvps } from "../src/db/admin-schema";
 import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
 
 export async function fixtures(raw: string) {
-  // The existing validator refuses staging/production BEFORE connecting; all
-  // migrations, seeds, sessions and access logs stay inside a fresh owned schema.
   const url = auditDatabaseUrl(
     raw,
     process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true",

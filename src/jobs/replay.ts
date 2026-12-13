@@ -28,12 +28,6 @@ export type ReplayDisposition =
   | { action: "discard-stale"; eventKey: string; reason: string }
   | { action: "keep"; eventKey: string | null; reason: string };
 
-/**
- * Narrow store surface reconciliation needs. `hasFailedSync` is required here
- * (not optional as on `EventStore`) because `needsSync === false` covers both
- * a clean source and a definitively refused revision — only the explicit
- * refusal check distinguishes them.
- */
 export type ReconcileStore = Pick<EventStore, "needsSync" | "pendingSync"> & {
   hasFailedSync: (eventKey: string) => Promise<boolean>;
 };
@@ -80,13 +74,6 @@ export async function reconcileFailedJob(
   }
   const scope = sanitizeQueueScope(eventKey);
   if (!(await events.needsSync(eventKey))) {
-    // `needsSync === false` is ambiguous: the source may be clean, or the
-    // current revision may carry a definitive refusal (`failed` snapshot),
-    // which `staleKeys` also excludes. A pending request may also survive on
-    // a non-dirty event (e.g. closed to `past`), or sit parked behind a dirty
-    // revision it can never dispatch (budget spent, unsettled claim). All of
-    // these must keep the row, with the same specific guidance as the dirty
-    // path below so operators see why the request is stuck.
     const pending = await events.pendingSync(eventKey);
     if (pending) {
       if (pending.requestAttempts >= SYNC_EVENT.tries) {
@@ -158,8 +145,6 @@ export async function reconcileFailedJob(
       reason: `pending request for ${scope} is not due; leave to scheduler`,
     };
   }
-  // Due recovery candidate: reuse its immutable request identity, the same
-  // rule the scheduled reconcile pass applies before dispatching.
   return {
     action: "replay",
     eventKey,
@@ -189,7 +174,6 @@ export async function replayFailedSyncEvent(
   eventKey: string,
   idempotencyKey: string = crypto.randomUUID(),
   signal?: AbortSignal,
-  // Originating HTTP request for queue.failing correlation; optional, same as dispatchSyncEvent.
   requestId?: string,
 ): Promise<boolean> {
   return dispatchSyncEvent(

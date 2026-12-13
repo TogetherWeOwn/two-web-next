@@ -1,17 +1,3 @@
-// Acceptance contract: a delayed profile-save refusal must respect work the
-// member deliberately did while the save was in flight, exactly as a delayed
-// success already does. After deliberate interaction in (or away from) the
-// editor, a 422 (including a late-arriving or unreadable response body), a
-// server failure, a transport failure, or an unproven 2xx body must still
-// announce and associate its errors, but must not steal the active control,
-// its caret, or the newer draft. An uninterrupted refusal still focuses the
-// useful summary, client-side validation still focuses its summary, and a
-// refusal that settles after Cancel stays inert.
-//
-// Everything runs over the shipped public/islands/member-profile.js binder
-// with deferred fetch/header/body fixtures. No browser, clock, database or
-// live service is used; the real-Chromium caret proof lives with the gated
-// browser cases in test/member-profile-native-422-baseline.test.ts.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -36,9 +22,6 @@ type ResponseFixture = {
   json?: () => Promise<unknown>;
 };
 
-// Only the DOM surface used by the shipped binder. Focus is modelled as
-// document.activeElement; the caret is the control's selection range, which a
-// focus steal would take away from the member's control in a real browser.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;
@@ -187,8 +170,6 @@ function fixture() {
   });
   const notice = (id: string) => root.querySelector(`[data-testid="${id}"]`);
   const byId = (id: string) => root.querySelector(`[id="${id}"]`);
-  // Start a save as the member would: focus in the editor, a valid draft,
-  // then submit. The fetch stays unsettled until the test completes it.
   const submit = () => {
     form.elements.bio!.value = "Submitted bio";
     form.elements.bio!.focus();
@@ -196,8 +177,6 @@ function fixture() {
     expect(fetch).toHaveBeenCalledTimes(requests.length);
     expect(requests.length).toBeGreaterThan(0);
   };
-  // Deliberate newer work during the pending save: move to another control,
-  // type a newer draft, and leave the caret mid-word.
   const deliberate = (key = "games_text", draft = "Newer draft typed after save") => {
     const control = form.elements[key]!;
     control.focus();
@@ -275,18 +254,13 @@ describe("delayed profile refusals preserve deliberate newer focus", () => {
       await flush();
 
       const alert = f.notice(refusals[kind].alert);
-      // The refusal is still announced, the editor stays open for retry and
-      // the pending state is released.
       expect(alert?.getAttribute("role")).toBe("alert");
       expect(f.form.hidden).toBe(false);
       expect(f.form.getAttribute("aria-busy")).toBeNull();
-      // But it does not steal what the member deliberately moved to.
       expect(f.document.activeElement).toBe(control);
       expect(control.value).toBe("Newer draft typed after save");
       expect(control.selectionStart).toBe(6);
       expect(control.selectionEnd).toBe(11);
-      // The submitted draft in the other field is kept too, and nothing was
-      // accepted: the baseline is still the original profile.
       expect(f.form.elements.bio!.value).toBe(
         control === f.form.elements.bio ? control.value : "Submitted bio",
       );
@@ -299,7 +273,6 @@ describe("delayed profile refusals preserve deliberate newer focus", () => {
     const f = fixture();
     const body = deferred<unknown>();
     f.submit();
-    // Headers land first; the member keeps working while the body streams.
     f.requests[0]!.resolve({ ok: false, status: 422, json: () => body.promise });
     await flush();
     const control = f.deliberate("timezone", "Europe/Paris");
@@ -334,8 +307,6 @@ describe("delayed profile refusals preserve deliberate newer focus", () => {
     const f = fixture();
     f.submit();
     const bio = f.form.elements.bio!;
-    // Focus never leaves the field the save started from; only the caret and
-    // text move, which deliberate editing looks like for the success path.
     bio.value = "Submitted bio, still typing";
     bio.selectionStart = 15;
     bio.selectionEnd = 15;
@@ -389,7 +360,6 @@ describe("delayed profile refusals preserve deliberate newer focus", () => {
       "#profile-bio",
       "#profile-games-text",
     ]);
-    // Choosing the summary link is itself deliberate: it still moves focus.
     links[0]!.focus();
     links[0]!.dispatch("click");
     expect(f.document.activeElement).toBe(bio);
@@ -397,10 +367,6 @@ describe("delayed profile refusals preserve deliberate newer focus", () => {
   });
 
   it("unified 422 fields envelope keeps field association (errors stays the legacy fallback)", async () => {
-    // The server now answers { error: "invalid", fields }; the island reads
-    // `fields` first and `errors` only so a cached island survives the
-    // rollout. This pins the new shape; the keyed-422 case above pins the
-    // legacy key. Reverting the island to `j.errors` must fail here.
     const f = fixture();
     f.submit();
     const control = f.deliberate();

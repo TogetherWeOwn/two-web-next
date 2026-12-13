@@ -78,10 +78,8 @@ def check_for_update(url):
         event_id = c1.fetchone()[0]
         t1.commit()
 
-        # T1 takes the row lock and holds it (mirrors EventService::rsvp lockForUpdate).
         c1.execute(f"SELECT id FROM {SCHEMA}.spike_events WHERE id = %s FOR UPDATE", (event_id,))
 
-        # T2 must block on the same row: prove it with a bounded lock_timeout.
         c2 = t2.cursor()
         c2.execute("SET lock_timeout = '2s'")
         try:
@@ -89,7 +87,6 @@ def check_for_update(url):
             return False, "T2 acquired FOR UPDATE while T1 held the lock (no serialisation)"
         except psycopg2.errors.LockNotAvailable:
             t2.rollback()  # timed-out attempt leaves the txn aborted; reset it
-        # T1 fills the single seat and commits; T2's post-commit count must see it.
         c1.execute(
             f"INSERT INTO {SCHEMA}.spike_rsvps (event_id, user_id, status) VALUES (%s, 11, 'going')",
             (event_id,),
@@ -129,14 +126,14 @@ def check_advisory(url):
         # RESETs connections, so session scope cannot be relied on; see findings.md).
         a.execute("BEGIN")
         a.execute("SELECT pg_backend_pid()")
-        lock_key = a.fetchone()[0]  # database-wide key unique to this live holder
+        lock_key = a.fetchone()[0]
         a.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key,))
         b.execute("BEGIN")
         b.execute("SELECT pg_try_advisory_xact_lock(%s)", (lock_key,))
         held = b.fetchone()[0]
         if held:
             return False, "concurrent txn acquired xact lock held by another txn"
-        c1.commit()  # releases the xact lock
+        c1.commit()
         b.execute("SELECT pg_try_advisory_xact_lock(%s)", (lock_key,))
         reacquired = b.fetchone()[0]
         c2.commit()
@@ -170,7 +167,6 @@ def check_gin(url, rows=2000):
                 for i in range(rows)
             ],
         )
-        # One row containing the investigation target.
         cur.execute(
             f"INSERT INTO {SCHEMA}.spike_access_logs"
             " (viewer_discord_id, resource, action, subject_user_ids, subject_count, route, occurred_at)"
@@ -218,7 +214,7 @@ def main():
                          ("(c) jsonb+GIN", check_gin)]:
             try:
                 ok, detail = fn(url)
-            except Exception as e:  # fail loudly without printing connection details
+            except Exception as e:
                 if isinstance(e, psycopg2.OperationalError) or getattr(e, "pgcode", "") == "42501":
                     raise
                 ok, detail = False, type(e).__name__

@@ -1,10 +1,3 @@
-// Kit admin event-edit load wiring: the guard-first/no-store/404/503
-// decisions in web/src/routes/admin/events/[key]/+page.server.ts are
-// behavioural, not source text. resolveKitEventEdit is unit-tested; this
-// drives the real load with a fake Db so a dropped parent() await, a missing
-// cache header, a 404/503 swap or an unfiltered roster query fails here
-// instead of shipping a guard bypass or a shared-cacheable moderator form.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC
 // cannot resolve the route's generated `$app/tsconfig`. Bundle the real route
 // with esbuild instead, stubbing only its framework and database-binding
@@ -250,12 +243,10 @@ describe("Kit admin event-edit load: guard and failure wiring", () => {
 
   it("a roster programming error after the event loads propagates, never an empty-success view", async () => {
     const bug = new TypeError("Cannot read properties of undefined (reading 'rows')");
-    // Count leg: the event read succeeds, then the roster count select rejects.
     const countLeg = rowsDb([eventRow()], [{ n: 0 }], []);
     const select = countLeg.select;
     let reads = 0;
     countLeg.select = () => (++reads === 1 ? select() : rejectingDb(bug).select());
-    // Page leg: event and count succeed, the raw roster page execute rejects.
     const pageLeg = rowsDb([eventRow()], [{ n: 3 }], []);
     pageLeg.execute = async () => {
       throw bug;

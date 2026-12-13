@@ -2,10 +2,6 @@ import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchMemberRoles, recomputeModerator } from "../src/roles";
 
-// Synthetic fixtures only: no deployment bindings, sessions or live Discord calls.
-// Acceptance contract: both moderator-recompute lookup warnings carry the guild
-// under test as `guild_id` (the guildId argument), alongside any existing fields,
-// and never log the userId (a Discord ID is member data).
 const GUILD_A = "111111111111111111";
 const GUILD_B = "333333333333333333";
 const USER_ID = "222222222222222222";
@@ -22,13 +18,11 @@ beforeEach(() => {
       diagnostics.push({ level, args });
     });
   }
-  // A forgotten stub must reject, never fall through to the network.
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected role lookup")));
 });
 
 afterEach(() => {
   try {
-    // format also renders Error messages/causes, unlike JSON.stringify(Error).
     const output = diagnostics.map(({ level, args }) => `${level}: ${format(...args)}`).join("\n");
     expect(output).not.toContain(BOT_TOKEN);
     expect(output).not.toContain(USER_ID);
@@ -56,7 +50,6 @@ function expectSingleGuildWarn(message: string, guildId: string, extra: Record<s
   expect(first).toBe(message);
   expect(rest).toEqual([]);
   expect(payload).toEqual(expect.objectContaining({ guild_id: guildId, ...extra }));
-  // The member identifier must not appear under any key, in any shape.
   expect(payload).not.toHaveProperty("userId");
   expect(payload).not.toHaveProperty("user_id");
   expect(payload).not.toHaveProperty("user");

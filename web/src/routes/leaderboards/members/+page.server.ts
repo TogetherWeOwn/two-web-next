@@ -6,27 +6,13 @@ import { alertRequestError } from "../../../../../src/alerts";
 import { loadMembersBoardData, queueMembersBoardView } from "../../../../../src/kit-members";
 import { JOURNEY_TTL_SECONDS } from "../../../../../src/return-journey";
 
-// Server-rendered only: no hydration bundle, so no inline bootstrap script that
-// the CSP (script-src 'self') would block.
 export const csr = false;
 
-// Thin binding over the tested helper (src/kit-members.ts): the helper owns
-// the gate order, grammar and ranking read; this binding owns the branded
-// status mapping (302 OAuth bounce, 403 non-member, 400 grammar, 503
-// unreadable session), mirroring web/src/routes/hotzones/+page.server.ts.
-// For Events, same behaviour as the Hono handler: scope is
-// overall (default) or relative; season is the shared window grammar;
-// activity is one normalized game. The board-view log is only queued here
-// (into locals): this load runs inside the member-read capture, where the
-// INSERT would refuse the board, so the hook records the queued view after
-// the boundary releases a 200 (src/kit-members.ts header).
 export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders }) => {
   try {
     return await loadMembersBoardData({
       env,
       session: {
-        // No bridge decision merged into locals reads as an outage, never a
-        // guest: the helper answers its branded 503 for "unknown".
         status: locals.status ?? "unknown",
         userId: locals.session?.userId ?? null,
         username: locals.session?.username ?? null,
@@ -47,11 +33,6 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
     const status = (err as { status?: number })?.status;
     const message = err instanceof Error ? err.message : "";
     if (status === 302) {
-      // Carry the deep link through sign-in: the helper's intendedCookie is
-      // the full Hono-parity Set-Cookie serialization (live signed value, or
-      // a clearing write when the destination was rejected). Re-emit it here
-      // so the OAuth callback honors it exactly once; the redirect itself
-      // stays the bare flow entry, like bounceToLogin.
       const intendedCookie = (err as { intendedCookie?: unknown })?.intendedCookie;
       if (typeof intendedCookie === "string" && intendedCookie !== "") {
         const pair = intendedCookie.split(";")[0] ?? "";
@@ -72,9 +53,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
             let value = encoded;
             try {
               value = decodeURIComponent(encoded);
-            } catch {
-              // Keep the wire form rather than dropping the destination.
-            }
+            } catch {}
             cookies.set(name, value, {
               path: "/",
               secure: true,
@@ -90,8 +69,6 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
     }
     if (status === 403) error(403, "Forbidden");
     if (status === 400) error(400, message || "Unknown season");
-    // The helper already alerted on unbranded read failures; alert here only
-    // for failures the helper could not see, so a code bug never stays silent.
     if (typeof status !== "number")
       alertRequestError(err, {
         method: "GET",

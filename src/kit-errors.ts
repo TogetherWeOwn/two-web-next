@@ -1,22 +1,3 @@
-// Branded Kit error copy + framework-free negotiation.
-//
-// The Hono shells in src/error-pages.tsx stay the HTML source of truth; this
-// module carries the same copy as data so the SvelteKit error boundary
-// (web/src/lib/ErrorShell.svelte, web/src/routes/+error.svelte) renders
-// byte-identical titles without importing Hono JSX. No session, cookie or DB
-// reads: every shell works without them, so recovery is always offerable.
-//
-// Negotiation mirrors src/error-responses.tsx (quality/specificity/q=0,
-// machine-only contracts win, feeds stay non-HTML) but operates on a plain
-// Request, so the Kit hook and Svelte loads can use it without a Hono Context.
-//
-// 400 has no RecoveryShell counterpart: its Hono twin is
-// the member-shell board-filter page (src/leaderboards/pages.tsx), so the
-// title and lead below are Kit's own client-error copy, never outage copy.
-// 422 is the other: its Hono twin is the overlong-search notice page
-// (EventsSearchTooLongPage in src/events/pages-calendar-screen.tsx), so the
-// title and lead below match that notice exactly, never outage copy.
-
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "./islands/contracts";
 
 export type KitErrorStatus = 400 | 404 | 403 | 410 | 422 | 429 | 500 | 503;
@@ -89,7 +70,6 @@ function normalizePath(path: string): string {
 
 function isMachinePath(path: string, method: string): boolean {
   if (path === "/api" || path.startsWith("/api/")) return true;
-  // Match jsonOnlyEventRequest: browser GET/HEAD pages still negotiate.
   if (method === "GET" || method === "HEAD") return path === "/events.json";
   if (method === "POST") {
     return (
@@ -125,9 +105,6 @@ function parseAccept(header: string | null): AcceptRange[] {
   });
 }
 
-// The most specific range determines each representation's quality, including
-// q=0 exclusions; only then compare the supported responses. Mirrors
-// outageRepresentation in src/error-responses.tsx.
 function prefersJson(ranges: AcceptRange[]): boolean {
   const supports = ["text/html", "application/json"];
   const candidates = supports.map((type) => {
@@ -152,7 +129,6 @@ function prefersJson(ranges: AcceptRange[]): boolean {
   return preferred.type === "application/json";
 }
 
-/** Feeds stay "text"; machine contracts stay "json"; browser pages negotiate. */
 export function negotiateKitError(request: Request): "json" | "html" | "text" {
   const path = normalizePath(new URL(request.url).pathname);
   if (isFeedPath(path)) return "text";

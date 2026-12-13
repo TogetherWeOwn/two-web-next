@@ -7,10 +7,6 @@ import { getEvent } from "../../../../../../src/admin/store-event-reads";
 import { listRoster } from "../../../../../../src/admin/reads";
 import type { PageServerLoad } from "./$types";
 
-// Server-rendered only: the Hono edit form ships only progressive islands
-// (text-limits + dirty-navigation editor), so the Kit viewer carries no
-// hydration bundle that the CSP (script-src 'self') would block.
-//
 // Same reads and failure posture as the Hono edit form
 // (src/admin/routes.tsx, admin.events.edit): the shared getEvent read (a
 // missing key 404s), the same eventValues wall fill, and the shared bounded
@@ -27,16 +23,11 @@ import type { PageServerLoad } from "./$types";
 // error page instead. Any other failure rethrows, like the Hono boundary's
 // 500. Exactly one setHeaders call on the success path: SvelteKit throws
 // `header_already_set` on a double-set.
-// The Admin dispatcher hands the edit and transition submissions to their
-// shared controllers. It admits moderators before resolving the legacy
-// /admin/events/:key/edit redirect.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, url, setHeaders }) => {
   await parent();
   const db = await dbFor({ env });
-  // First value wins per key, matching the Hono handler's c.req.query():
-  // Object.fromEntries(url.searchParams) would keep the last duplicate.
   const raw: Record<string, string> = {};
   for (const [k, v] of url.searchParams) if (!(k in raw)) raw[k] = v;
   const outcome = await resolveKitEventEdit(params.key, raw, {

@@ -1,19 +1,11 @@
-// Pure helpers for the staging explorer (e2e/explore/explore.spec.ts).
 import { createHash } from "node:crypto";
 import { STAGING_ORIGIN } from "../../ci/operator-constants.mjs";
 
 export const EXPLORE_ORIGIN = STAGING_ORIGIN;
 
-// Paths the explorer never follows: they start sign-in or Discord flows, or are
-// non-HTML feeds the explorer cannot judge visually.
 const SKIP_PREFIXES = ["/auth/", "/join/", "/discord", "/login", "/profile", "/admin", "/cdn-cgi/"];
 const SKIP_SUFFIXES = [".ics", ".rss", ".json", ".xml", ".txt"];
 
-/**
- * Normalizes a link found on `fromUrl` to a same-origin path worth crawling, or
- * null. Query strings are kept only for pagination (`?page=N`, N <= 3) so the
- * crawl stays bounded; fragments are dropped.
- */
 export function crawlablePath(href, fromUrl, origin = EXPLORE_ORIGIN) {
   let url;
   try {
@@ -33,13 +25,6 @@ export function crawlablePath(href, fromUrl, origin = EXPLORE_ORIGIN) {
   return url.pathname + (keepPage ? `?page=${page}` : "");
 }
 
-/**
- * True when a crawled page landed off staging after a redirect (for example
- * /discord 302s to a Discord invite). Only http(s) landings count: a failed
- * navigation leaves page.url() at chrome-error://chromewebdata/ or
- * about:blank, which must fall through to the status branch (status 0) so the
- * QA routine still files a card.
- */
 export function landedOffOrigin(pageUrl, origin = EXPLORE_ORIGIN) {
   let url;
   try {
@@ -51,7 +36,6 @@ export function landedOffOrigin(pageUrl, origin = EXPLORE_ORIGIN) {
   return url.origin !== origin;
 }
 
-/** Stable id for a finding, so the QA routine can dedupe across days. */
 export function findingId({ kind, path, viewport, detail }) {
   return createHash("sha256")
     .update(`${kind}\n${path}\n${viewport}\n${String(detail).replace(/\d{4,}/g, "N")}`)
@@ -68,7 +52,6 @@ export function severityFor(kind, detail = "") {
   return "low";
 }
 
-/** A Markdown table cell: backslash, pipe and backtick escaped, newlines flattened, length capped. */
 export function mdCell(value, max = 120) {
   return String(value)
     .slice(0, max)

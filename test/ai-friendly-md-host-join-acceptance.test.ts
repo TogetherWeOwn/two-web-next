@@ -1,48 +1,6 @@
 // route-inventory: GET /events.md
 // route-inventory: GET /e/:file{.+\.md}
 // route-inventory: GET /e/:key
-// U2 acceptance: markdown alternate carries host and public joining details.
-//
-// Test Author-owned, failing-first handoff. Builder builds on this branch and
-// never edits this file; follow-up test corrections return to the Test Author.
-//
-// Agent-runnable local check (fully offline: no DATABASE_URL, no network):
-//   npx vitest run test/ai-friendly-md-host-join-acceptance.test.ts
-//
-// Contract under test: per-event `.md` detail renders a Host line with the
-// non-blank public organizer name and, when present, the public join URL as a
-// link plus the join instructions as text; `/events.md` renders the compact
-// Host line per event with no joining block. Labels are stable (`- Host:`,
-// `- Join:`) so an agent can parse them. Visibility matches HTML detail
-// exactly: the same public name/URL/instructions, no Discord ID, no member
-// link, no session read, no cookie set, viewer-independent bytes. ETag/304,
-// cache TTLs, robots, and the 403/404/410/503 Markdown envelopes are unchanged.
-//
-// Threat model (verified against src/ai-friendly/md.ts + routes.ts at handoff):
-// toMdEvent drops organizer/join columns and mdEvent/mdEventBlock never read
-// them, so every Host/Join presence assertion below fails on the unpatched
-// head for the right reason (missing lines). Absence, envelope, TTL, robots,
-// no-cookie, and nothing-more guards pass both before and after.
-//
-// Explicit non-claim: neutralizing markup says nothing about natural-language
-// prompt injection. An instruction-shaped organizer sentence stays a sentence;
-// these tests only pin that it appears as inert text under a stable label.
-//
-// GREEN path for the builder (one coherent PR, no new route or media type):
-//  1. Extend MdEvent with organizer_name/join_url/join_instructions (nullable
-//     text, matching the PublicEvent column names so toMdEvent's spread carries
-//     them); extend toMdEvent's parameter the same way.
-//  2. mdEventBlock: after the Where line, emit `- Host: <inline>` when the
-//     trimmed organizer is non-blank (inline-escaped, newlines collapsed like
-//     game/location). Never emit a Join line in list rows.
-//  3. mdEvent: after the Where line, emit the same Host line; then, when the
-//     trimmed join URL or instructions are non-blank, emit `- Join: ` with the
-//     URL as a `[url](url)` link when present and the instructions as escaped
-//     text after it (same line or following lines, but after the label and
-//     before the next `- ` label, `## ` heading, or footer links).
-//  4. Escape organizer/instructions with the existing mdText/mdInlineText
-//     helpers so hostile input stays inert; keep ETag/TTL/robots/envelopes
-//     untouched and update the concise machine-docs guidance in the same PR.
 import { createHash } from "node:crypto";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,12 +23,6 @@ const OTHER_KEY = "01J0000000000000000000HST2";
 const JOIN_URL = "https://meet.example.test/room-9";
 const JOIN_TEXT = "Use the public lobby.";
 const HOST_NAME = "Riley";
-
-// ---------------------------------------------------------------------------
-// Row fixtures. MdEvent gains organizer/join columns in the builder PR; until
-// then the extra keys ride along via cast so this file compiles on the
-// unpatched head while the builders ignore them at runtime (the RED mechanism).
-// ---------------------------------------------------------------------------
 
 type HostJoinExtra = {
   organizer_name?: string | null;
@@ -138,11 +90,6 @@ const hostLineOf = (body: string): string | undefined =>
 const joinLineOf = (body: string): string | undefined =>
   body.split("\n").find((l) => l.startsWith("- Join:"));
 
-// ---------------------------------------------------------------------------
-// Route fixture: real mounted app, only the event-read boundary mocked.
-// Any unmocked database operation fails locally instead of reaching a real DB.
-// ---------------------------------------------------------------------------
-
 const offlineDb = new Proxy(
   {},
   {
@@ -169,7 +116,6 @@ const get = (
   database = true,
 ) => requestApp(path, { headers }, env(appUrl, database));
 
-// Independent byte oracle, not etagFor from production.
 const etagOf = (bytes: Uint8Array): string => `"${createHash("sha1").update(bytes).digest("hex")}"`;
 const bodyBytes = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 
@@ -183,13 +129,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-// ---------------------------------------------------------------------------
-// CommonMark-subset inline scanner (copied from the C1 inert suite so this file
-// stays self-contained). Detects author-controlled HTML, autolink, link, and
-// image nodes. Used only on docs with no expected Join link: organizer-only
-// and instructions-only fixtures, where any such node is author-made.
-// ---------------------------------------------------------------------------
 
 type InertKind = "html" | "autolink" | "link" | "image";
 interface InertNode {
@@ -284,10 +223,6 @@ function authorControlledNodes(doc: string): InertNode[] {
   return bad;
 }
 
-// ---------------------------------------------------------------------------
-// Pure builders: detail Host
-// ---------------------------------------------------------------------------
-
 describe("detail builder: Host line", () => {
   it("renders the non-blank organizer under a stable Host label", () => {
     const body = mdEvent(APP_URL, mdRow({ organizer_name: HOST_NAME }));
@@ -320,10 +255,6 @@ describe("detail builder: Host line", () => {
     expect(body.match(/^- Host: /gm)).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Pure builders: list Host
-// ---------------------------------------------------------------------------
 
 describe("List builder: compact Host lines", () => {
   it("renders one Host line per event with a non-blank organizer", () => {
@@ -362,10 +293,6 @@ describe("List builder: compact Host lines", () => {
     expect(body).not.toContain(JOIN_TEXT);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Pure builders: detail Join
-// ---------------------------------------------------------------------------
 
 describe("Detail builder: Join line", () => {
   it("renders the join URL as a link under a stable Join label", () => {
@@ -414,10 +341,6 @@ describe("Detail builder: Join line", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Routes: detail Host + Join
-// ---------------------------------------------------------------------------
-
 describe("Detail route: /e/:key.md carries Host and Join", () => {
   it("renders Host and Join lines from the stored public fields", async () => {
     vi.mocked(getPublicEvent).mockResolvedValue(
@@ -457,10 +380,6 @@ describe("Detail route: /e/:key.md carries Host and Join", () => {
     expect(await withCookie.text(), "viewer-independent bytes").toBe(plainBody);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Routes: list Host
-// ---------------------------------------------------------------------------
 
 describe("List route: /events.md carries compact Host lines", () => {
   it("renders one Host line per event with a stored organizer", async () => {
@@ -506,10 +425,6 @@ describe("List route: /events.md carries compact Host lines", () => {
     expect(await withCookie.text(), "viewer-independent bytes").toBe(plainBody);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Validators: Host/Join bytes participate in ETag revalidation
-// ---------------------------------------------------------------------------
 
 describe("Markdown validators cover Host and Join bytes", () => {
   it("detail emits a strong byte validator and 304s on match (guard)", async () => {
@@ -576,10 +491,6 @@ describe("Markdown validators cover Host and Join bytes", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Cache TTL + robots parity (guards: the feature changes bytes, not headers)
-// ---------------------------------------------------------------------------
-
 describe("Cache TTL and robots parity (guards)", () => {
   it("keeps the feed TTL and no prod robots tag on both event documents", async () => {
     vi.mocked(listFeed).mockResolvedValue([{ ...publicRow({ organizer_name: HOST_NAME }) }]);
@@ -604,10 +515,6 @@ describe("Cache TTL and robots parity (guards)", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// Markdown envelopes unchanged (guards)
-// ---------------------------------------------------------------------------
 
 describe("Markdown error envelopes unchanged (guards)", () => {
   it("draft detail still refuses 403 Markdown without ETag", async () => {
@@ -663,10 +570,6 @@ describe("Markdown error envelopes unchanged (guards)", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// HTML-detail visibility diff: same public values, nothing more
-// ---------------------------------------------------------------------------
 
 describe("HTML-detail visibility diff", () => {
   const renderHtml = (e: PublicEvent): Promise<string> =>
@@ -741,10 +644,6 @@ describe("HTML-detail visibility diff", () => {
     expect(authorControlledNodes(md)).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Hostile organizer/join text stays inert markup
-// ---------------------------------------------------------------------------
 
 describe("Hostile organizer and join text stays inert", () => {
   const EVIL = "evil.example.test";

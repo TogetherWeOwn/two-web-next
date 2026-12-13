@@ -1,12 +1,3 @@
-// Acceptance tests: auth-status tab-sync probe port (paired with the Kit build).
-//
-// Failing-first for the Kit port: on a tree without the port the Kit admin
-// carries no tab-sync controller and the layout guard stays read-only, so the
-// Kit section is red; the port makes it green without editing this file. The
-// Hono section pins the contract the port must preserve (probe script on the
-// moderator panel, signed-cookie round-trip across tabs, sign-out/expiry
-// invalidation) and stays green throughout. Hermetic throughout — memory
-// sessions, no database, no network, no secrets.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +63,6 @@ function appWithStore(store: ReturnType<typeof createMemorySessionStore>) {
 const probeCookie = (setCookies: string[]) =>
   setCookies.find((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`));
 
-/** The bearer inside a `name=signed` cookie pair (unsigned half). */
 const bearerOf = (pair: string): string => {
   const signedValue = decodeURIComponent(pair.slice(pair.indexOf("=") + 1).split(";")[0]!);
   return signedValue.slice(0, signedValue.lastIndexOf("."));
@@ -103,7 +93,6 @@ describe("Hono reference: moderator tab-sync probe (the contract the Kit port pr
       expect(probe).toContain(flag);
     }
     expect(probe).not.toMatch(/Domain=/i);
-    // The probe value is signed (value.signature), never a bare hash.
     expect(probe!.split(";")[0]!.split("=")[1]).toContain(".");
   });
 
@@ -111,27 +100,22 @@ describe("Hono reference: moderator tab-sync probe (the contract the Kit port pr
     const store = createMemorySessionStore();
     const mod = await moderatorCookie(store);
     const { request } = appWithStore(store);
-    // Tab A loads the panel and jar-merges both cookies, like a browser profile.
     const page = await request("/admin", { headers: { cookie: mod.cookie } });
     expect(page.status).toBe(200);
     const tabA = mergeCookies(mod.cookie, page);
     expect(tabA).toContain(AUTH_STATUS_COOKIE);
 
-    // Tab B opens later with the same profile jar and rechecks the server.
     const recheck = await request("/auth/status", { headers: { cookie: tabA } });
     expect(recheck.status).toBe(200);
     expect(await recheck.json()).toEqual({ authenticated: true });
     expect(recheck.headers.getSetCookie()).toEqual([]);
     expect(recheck.headers.get("cache-control")).toBe("no-store, private");
 
-    // The probe alone proves liveness: no session cookie, still authenticated,
-    // so a rotated tab keeps syncing before its new Set-Cookie is delivered.
     const probeOnly = tabA.split("; ").find((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`))!;
     const lone = await request("/auth/status", { headers: { cookie: probeOnly } });
     expect(await lone.json()).toEqual({ authenticated: true });
     expect(lone.headers.getSetCookie()).toEqual([]);
 
-    // A forged or absent probe never authenticates and never sets cookies.
     for (const bad of ["", `${AUTH_STATUS_COOKIE}=forged`]) {
       const res = await request("/auth/status", { headers: { cookie: bad } });
       expect(await res.json()).toEqual({ authenticated: false });
@@ -160,8 +144,6 @@ describe("Hono reference: moderator tab-sync probe (the contract the Kit port pr
       cleared.some((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`) && /Max-Age=0/i.test(c)),
     ).toBe(true);
 
-    // Both tabs share the revoked lineage: the old jar (and its probe alone)
-    // now reads signed-out on the next recheck.
     expect(await (await request("/auth/status", { headers: { cookie: jar } })).json()).toEqual({
       authenticated: false,
     });
@@ -189,8 +171,6 @@ describe("Hono reference: moderator tab-sync probe (the contract the Kit port pr
     expect(outage.status).toBe(503);
     expect(await outage.json()).toEqual({ authenticated: false });
 
-    // Revoke the jar's live bearer (the panel view already rotated the login
-    // bearer): the lineage dies and the probe answers false.
     const liveHash = await hashToken(
       bearerOf(jar.split("; ").find((c) => c.startsWith(`${SESSION_COOKIE}=`))!),
     );
@@ -241,21 +221,16 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
       for (const extra of ["src/admin/kit-auth-status.ts", "src/kit-session.ts"]) {
         try {
           bodies += `\n${read(extra)}`;
-        } catch {
-          /* The port may reuse src/auth-status.ts instead of a new module. */
-        }
+        } catch {}
       }
     } catch {
       expect.unreachable("Kit admin guard sources must remain readable");
       return;
     }
-    // Same cookie the Hono panel signs: the shared name, never a renamed fork.
     expect(
       bodies,
       "Kit admin must reference the shared probe cookie (AUTH_STATUS_COOKIE / __Host-two_session_status); today the guard stays read-only",
     ).toMatch(/AUTH_STATUS_COOKIE|__Host-two_session_status/);
-    // Pin the call site and inspect the shared writer for scope. Reading the
-    // writer alone would not prove the probe uses it or the session secret.
     expect(bodies).toMatch(
       /signedCookieHeader\(\s*AUTH_STATUS_COOKIE,\s*key,\s*env\.SESSION_SECRET,\s*SESSION_TTL_SECONDS,?\s*\)/,
     );
@@ -268,17 +243,12 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
 
   it("the Kit probe adds no wider writes and the admin stays Hono-owned until enablement", () => {
     const layout = read("web/src/routes/admin/+layout.server.ts");
-    // The probe cookie is the only cookie the Kit admin may write: the
-    // session cookie stays Hono-issued, and rotation/revocation stay in the
-    // Hono logout/read path (sibling CISO boundary; out of scope: flipping routes).
     expect(layout).not.toMatch(/__Host-two_session=/);
     expect(layout).not.toMatch(/issueSession|\.revoke\(|\.rotate\(|revokeLineage/);
     expect(layout).toContain("csr = false");
     const manifest = read("src/route-ownership.ts");
     expect(manifest).toMatch(/path:\s*"\/admin"/);
     expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
-    // No forked sync controller: the island stays the shipped first-party
-    // binder, never a second TwoAuth definition in the Kit tree.
     for (const f of ["web/src/lib/AdminShell.svelte", "web/src/routes/admin/+page.svelte"]) {
       expect(read(f)).not.toContain("window.TwoAuth =");
     }

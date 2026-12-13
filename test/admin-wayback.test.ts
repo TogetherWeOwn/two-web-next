@@ -1,7 +1,3 @@
-// Unit pins for the admin 429 way-back mapping: every throttled admin write
-// resolves to the admin GET form it came from, and non-admin paths resolve
-// to nothing. Pure string matching — no session, cookie or DB reads — so the
-// link stays offerable during the outage it reports.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

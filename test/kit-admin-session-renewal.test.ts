@@ -1,46 +1,3 @@
-// Acceptance contract: a released successful Kit admin GET document ROTATES
-// the moderator's bearer — the post-release twin of Hono's admin-guard
-// re-stamp (src/admin/guard.ts: a current bearer mints a fresh token with a
-// fresh 120-minute window, grace reads never refresh cookies, and Hono
-// delivers the replacement on any outcome the browser keeps; this Kit twin
-// rotates only after a released successful GET document), wired at the same
-// post-response position as the event-detail rotation in dispatchHookRequest.
-// The Kit guard itself stays read-only (src/admin/kit-guard.ts: never
-// rotates, never sets cookies); rotation runs only after the member-read
-// boundary releases the response, never inside it.
-//
-// Rotate, not slide. This file supersedes the slide pins that preceded it:
-// the renewal cookie signs a NEW token, the store call is rotate() (never
-// renew()), the presented bearer becomes predecessor-only (no status key,
-// authenticates only inside SESSION_PREDECESSOR_GRACE_SECONDS of grace via
-// src/sessions.ts lineage), and the successor keeps the lineage key.
-// Failing-first: on the slide head the rotation, replay, race and
-// store-failure tests fail because the cookie re-signs the presented
-// bearer and renew() is called instead of rotate() (so a stubbed rotate()
-// race/failure is never even reached); the pure no-rotation controls
-// (anonymous, refused, non-document and grace-helper reads) pass before
-// and after, pinning the behavior rotation must preserve.
-//
-// Seam the Builder changes (names are the contract; the export and dep names
-// do not change):
-// - src/kit-session.ts: kitAdminRenewalFor(env) -> (event) => Promise<string | null>
-//   (same shape as kitDocumentRotationFor: re-verify the bearer, gate on a
-//   current bearer via statusHash so grace reads never attempt a rotation,
-//   mint a fresh token, rotate() the row, sign the REPLACEMENT token with
-//   inline `maxAge: SESSION_TTL_SECONDS` so the pinned-lifetime guard keeps
-//   reading it from the call).
-// - src/route-ownership.ts: HookDispatchDeps.adminRenewalFor plus the released
-//   successful-GET-document gate (admin family, GET, 200/404, text/html,
-//   authenticated moderator) stay as shipped, applied post-release.
-// - docs/moderator-admin-guide.md: the session/expiry section ("A moderator
-//   lost their role") states Kit admin renewal parity.
-//
-// These tests drive the real boundaries a fix must sit behind — the real
-// session bridge (kitSessionBridge), the real probe helper
-// (kitAuthStatusCookieFor) and the real hook core (dispatchHookRequest) —
-// with the shipped join-attempts pair (already Kit-enabled) plus an
-// override-enabled future admin path. Hermetic: synthetic signed cookies, a
-// memory session store, fake admin resolves, no DB/OAuth.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,8 +7,8 @@ import type { AccessEntry } from "../src/access-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import type { Env } from "../src/env";
-import * as KitSession from "../src/kit-session";
 import {
+  kitAdminRenewalFor,
   kitAuthStatusCookieFor,
   kitSessionBridge,
   type KitLocals,
@@ -91,31 +48,8 @@ const ADMIN_MARKER = "join-attempts-audit-list";
 const MODERATOR = { userId: MOD_ID, username: "mod", member: true, moderator: true };
 const MEMBER = { userId: MEMBER_ID, username: "member", member: true, moderator: false };
 
-type AdminRenewalFactory = (env: Env) => (event: HookEventLike) => Promise<string | null>;
-// Omit keeps this compiling both before the Builder lands the dep field and
-// after (no intersection with a same-named field either way).
-type RenewalDeps = Omit<HookDispatchDeps, "adminRenewalFor"> & {
-  adminRenewalFor?: (event: HookEventLike) => Promise<string | null>;
-};
-
-/**
- * The Builder's seam: kitAdminRenewalFor(env) in src/kit-session.ts. Read
- * through the module namespace (typed locally, like
- * test/session-renew-acceptance.ts) so this file compiles before the export
- * lands; every renewal test then fails with this named message until it does.
- */
-function adminRenewalFor(env: Env): (event: HookEventLike) => Promise<string | null> {
-  const factory = (KitSession as unknown as { kitAdminRenewalFor?: unknown }).kitAdminRenewalFor;
-  expect(
-    factory,
-    "seam missing: Builder adds kitAdminRenewalFor(env) to src/kit-session.ts (see file header)",
-  ).toBeTypeOf("function");
-  return (factory as AdminRenewalFactory)(env);
-}
-
 type AdminVariant = "auto" | "outage503" | "redirect" | "json";
 
-/** SvelteKit-converted admin outcomes, branching on the bridged locals. */
 async function adminResolve(event: HookEventLike, variant: AdminVariant): Promise<Response> {
   const locals = event.locals as Partial<KitLocals> | undefined;
   const signedIn = locals?.status === "authenticated";
@@ -150,8 +84,6 @@ async function adminResolve(event: HookEventLike, variant: AdminVariant): Promis
   if (!moderator) {
     return new Response("Forbidden", { status: 403 });
   }
-  // Moderator document: the keyed audit-list read the member-read boundary
-  // classifies and audits, like listJoinAttempts in the real load.
   await keyedMemberRead(async () => {
     memberQueryPermit();
     declareMemberResult([SUBJECT]);
@@ -182,8 +114,6 @@ function harness(options: HarnessOptions = {}) {
     probe = false,
     renewal = true,
   } = options;
-  // Controllable clock: the store reads grace and expiry through it, so tests
-  // advance past SESSION_PREDECESSOR_GRACE_SECONDS without real waiting.
   let now = Date.now();
   const store = createMemorySessionStore(() => now);
   const advanceTime = (ms: number) => {
@@ -193,8 +123,6 @@ function harness(options: HarnessOptions = {}) {
   const env = { ...baseEnv, SESSION_SECRET: SECRET, SESSION_STORE: store } as Env;
   const entries: AccessEntry[] = [];
   const events: string[] = [];
-  // Both writers are recorded: a correct rotation lands exactly one rotate
-  // call and zero renew calls; a slide leftover shows up as a renew call.
   const rotateCalls: {
     oldHash: string;
     replacement: Parameters<SessionStore["rotate"]>[1];
@@ -213,12 +141,12 @@ function harness(options: HarnessOptions = {}) {
     return rawRenew(tokenHash, expiresAt);
   }) as SessionStore["renew"];
   const honoFetch = vi.fn(async () => new Response("hono"));
-  const deps: RenewalDeps = {
+  const deps: HookDispatchDeps = {
     appUrl: APP_URL,
     honoFetch,
     manifest: options.manifest,
     sessionFor: kitSessionBridge(env),
-    ...(renewal ? { adminRenewalFor: adminRenewalFor(env) } : {}),
+    ...(renewal ? { adminRenewalFor: kitAdminRenewalFor(env) } : {}),
     ...(probe ? { authStatusCookieFor: kitAuthStatusCookieFor(env) } : {}),
     accessSink: async () =>
       options.sink ??
@@ -300,10 +228,6 @@ function bearerOfSetCookie(setCookie: string): string {
   return value.slice(0, value.lastIndexOf("."));
 }
 
-/**
- * The rotation pin: the renewal cookie signs a NEW bearer — never the
- * presented one. Returns the replacement bearer so callers can pin its row.
- */
 function expectRotationCookie(res: Response, priorToken: string): string {
   const sets = sessionSets(res);
   expect(sets).toHaveLength(1);
@@ -321,7 +245,6 @@ function expectRotationCookie(res: Response, priorToken: string): string {
   return replacement;
 }
 
-/** No rotation and no slide: neither writer ran on this read. */
 function expectNoRotation(h: ReturnType<typeof harness>): void {
   expect(h.rotateCalls).toEqual([]);
   expect(h.renewCalls).toEqual([]);
@@ -378,13 +301,10 @@ describe("released Kit admin GET documents rotate the session", () => {
       expect(await res.clone().text()).toContain(ADMIN_MARKER);
       const replacement = expectRotationCookie(res, token);
       const successorHash = await hashToken(replacement);
-      // Rotation runs after the boundary releases: resolve, then audit, then rotate.
       expect(h.events).toEqual(["resolve", "audit", "rotate"]);
       expect(h.rotateCalls).toHaveLength(1);
       const call = h.rotateCalls[0]!;
       expect(call.oldHash).toBe(tokenHash);
-      // The minted replacement is the row the cookie carries, with the
-      // moderator's identity bits copied from the verified session.
       expect(call.replacement.tokenHash).toBe(successorHash);
       expect(call.replacement).toMatchObject({
         userId: MOD_ID,
@@ -393,7 +313,6 @@ describe("released Kit admin GET documents rotate the session", () => {
         member: true,
         moderator: true,
       });
-      // Re-stamped from request time with the full 120-minute window.
       const now = Date.now();
       expect(call.replacement.expiresAt.getTime()).toBeGreaterThanOrEqual(
         now + SESSION_TTL_SECONDS * 1000 - 60_000,
@@ -401,9 +320,6 @@ describe("released Kit admin GET documents rotate the session", () => {
       expect(call.replacement.expiresAt.getTime()).toBeLessThanOrEqual(
         now + SESSION_TTL_SECONDS * 1000 + 60_000,
       );
-      // Rotate, not slide: the presented bearer is predecessor-only (no
-      // status key, grace authentication only), the successor is the live
-      // current row, and the lineage key survives on the successor.
       expect(await h.store.statusHash(tokenHash)).toBeNull();
       expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
       expect(await h.store.get(successorHash)).toMatchObject({ userId: MOD_ID });
@@ -412,13 +328,10 @@ describe("released Kit admin GET documents rotate the session", () => {
       expect(h.renewCalls).toEqual([]);
       expect(replace).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
-      // The audit still ran: one row naming the moderator viewer and the subject.
       expect(h.entries).toHaveLength(1);
       const entry = h.entries[0]!;
       expect(entry).toMatchObject({ viewerDiscordId: MOD_ID });
       expect(JSON.stringify(entry)).toContain(SUBJECT);
-      // The successor outlives the original 1-hour mint, then dies at the new
-      // stamp; the retired bearer is long past its grace by then.
       h.advanceTime(3600_000 + 5000);
       expect(await h.store.get(successorHash)).toMatchObject({ userId: MOD_ID });
       expect(await h.store.get(tokenHash)).toBeNull();
@@ -441,8 +354,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
 
-    // The first released read rotates: the presented bearer is now the
-    // immediate predecessor, exactly as a replayed old tab would present it.
     const first = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(first.status).toBe(200);
     const replacement = expectRotationCookie(first, token);
@@ -452,11 +363,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     expect(await h.store.statusHash(tokenHash)).toBeNull();
     expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
 
-    // Inside grace the retired bearer still renders the moderator document,
-    // but the replay itself rotates nothing: no rotate call at all (Hono
-    // gates on statusHash first), no cookie, no sibling. Run the replay
-    // near the end of grace so a grace-extending replay would be caught
-    // below: the deadline stays the one planted at rotation.
     h.advanceTime((SESSION_PREDECESSOR_GRACE_SECONDS - 2) * 1000);
     for (const n of [1, 2]) {
       const replay = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
@@ -467,9 +373,6 @@ describe("released Kit admin GET documents rotate the session", () => {
       expect(h.renewCalls).toEqual([]);
     }
 
-    // Three more seconds puts the original grace deadline in the past,
-    // even though the last replay was only moments ago: grace reads never
-    // extend the fixed deadline, so the retired bearer now bounces.
     h.advanceTime(3000);
     const bounced = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(bounced.status).toBe(302);
@@ -478,8 +381,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     expect(h.rotateCalls).toHaveLength(1);
     expect(h.renewCalls).toEqual([]);
 
-    // The grace reads must not extend the live successor on the old tab's
-    // behalf: it still dies at the stamp planted by the rotation.
     h.advanceTime(successorExpiry - 1000 - h.nowMs());
     expect(await h.store.get(successorHash)).toMatchObject({ userId: MOD_ID });
     h.advanceTime(1001);
@@ -496,7 +397,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     expect(hop1.status).toBe(200);
     const second = expectRotationCookie(hop1, token);
     const secondHash = await hashToken(second);
-    // The Set-Cookie pair is the cookie the browser replays on the next read.
     const secondCookie = sessionSets(hop1)[0]!.split(";")[0]!;
 
     const hop2 = await dispatchHookRequest(eventFor(h.path, h.routeId, secondCookie), h.deps);
@@ -512,8 +412,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     expect(h.rotateCalls[1]!.replacement.tokenHash).toBe(thirdHash);
     expect(h.renewCalls).toEqual([]);
 
-    // Only the immediate predecessor keeps grace: hop two pruned the
-    // grandparent even though its own 10-second window has not elapsed.
     expect(await h.store.get(tokenHash), "the grandparent is pruned on the next win").toBeNull();
     expect(await h.store.statusHash(tokenHash)).toBeNull();
     expect(
@@ -535,7 +433,6 @@ describe("released Kit admin GET documents rotate the session", () => {
     expect(sessionSets(res)).toEqual([]);
     expect(writes, "a refused viewer does zero store writes").toEqual([]);
     expectNoRotation(h);
-    // Untouched as the current bearer, not demoted to a predecessor.
     expect(await h.store.get(tokenHash)).not.toBeNull();
     expect(await h.store.statusHash(tokenHash)).toBe(tokenHash);
   });
@@ -568,7 +465,6 @@ describe("anonymous, refused and non-document reads never rotate", () => {
       } else {
         cookie = (await mint(h.store, MODERATOR, SECRET, new Date(Date.now() - 1000))).cookie;
       }
-      // Installed after setup: minting above is the fixture, not the read.
       const writes = spyWrites(h.store);
       const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
       expect(res.status).toBe(302);
@@ -586,8 +482,6 @@ describe("anonymous, refused and non-document reads never rotate", () => {
     expect(res.status).toBe(503);
     expect(await res.clone().text()).toBe(REFUSAL);
     expect(sessionSets(res)).toEqual([]);
-    // The boundary refused before any rotation could run: zero rotate calls,
-    // and the presented bearer is still the live current row for the retry.
     expectNoRotation(h);
     expect(await h.store.get(tokenHash)).not.toBeNull();
     expect(await h.store.statusHash(tokenHash)).toBe(tokenHash);
@@ -669,15 +563,12 @@ describe("rotation races stay safe", () => {
     const h = harness();
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
-    // rotate() resolving false is the lost race: a concurrently retired
-    // source wins, this read mints nothing and sets no cookie.
     h.store.rotate = (async () => false) as SessionStore["rotate"];
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(res.status).toBe(200);
     expect(await res.clone().text()).toContain(ADMIN_MARKER);
     expect(sessionSets(res)).toEqual([]);
     expect(h.renewCalls, "a lost race must not fall back to sliding").toEqual([]);
-    // The old row is left live as the current bearer for the next read.
     expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
     expect(await h.store.statusHash(tokenHash)).toBe(tokenHash);
   });
@@ -694,8 +585,6 @@ describe("rotation races stay safe", () => {
     expect(await res.clone().text()).toContain(ADMIN_MARKER);
     expect(sessionSets(res)).toEqual([]);
     expect(h.renewCalls, "a failed rotation must not fall back to sliding").toEqual([]);
-    // Rotation is one atomic statement, so a throw leaves the old row live
-    // as the current bearer: not deleted, not demoted to a predecessor.
     expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
     expect(await h.store.statusHash(tokenHash)).toBe(tokenHash);
     expect(vi.mocked(console.warn)).toHaveBeenCalledTimes(1);
@@ -731,8 +620,6 @@ describe("route ownership", () => {
   it("a shipped Hono-owned admin path never rotates", async () => {
     const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin");
     expect(shipped?.enabled).toBe(false);
-    // No manifest override: the shipped manifest owns the decision, so the
-    // renewal dep is unwired — Hono answers before any Kit rotation exists.
     const h = harness({ path: "/admin", routeId: "/admin", renewal: false });
     const { cookie, token } = await mint(h.store, MODERATOR);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
@@ -747,8 +634,6 @@ describe("route ownership", () => {
     const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events");
     expect(shipped?.enabled).toBe(false);
     if (!shipped) throw new Error("shipped GET /admin/events manifest entry missing");
-    // The gate follows the manifest, not a hardcoded path pair: enabling a
-    // future admin route rotates it with zero rotation-code changes.
     const h = harness({
       path: "/admin/events",
       routeId: "/admin/events",
@@ -764,10 +649,6 @@ describe("route ownership", () => {
   });
 
   it("a released non-admin member page never rotates (admin-family-scoped rotation)", async () => {
-    // The shipped manifest already enables the member board: an authenticated
-    // moderator 200 there must leave the bearer alone. Pins the admin
-    // route-family check in the rotation gate — without it, any released
-    // moderator member-read would rotate the session.
     const h = harness({ path: "/leaderboards/members", routeId: "/leaderboards/members" });
     const { cookie, token } = await mint(h.store, MODERATOR);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
@@ -788,7 +669,7 @@ describe("rotation helper guards", () => {
 
   it("rotates a current moderator bearer and returns the signed replacement cookie", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
     const lineage = await h.store.statusHash(tokenHash);
@@ -806,7 +687,6 @@ describe("rotation helper guards", () => {
     expect(h.rotateCalls[0]!.oldHash).toBe(tokenHash);
     expect(h.rotateCalls[0]!.replacement.tokenHash).toBe(await hashToken(replacement));
     expect(h.renewCalls, "the helper must rotate, never slide").toEqual([]);
-    // Predecessor-only afterwards; the successor carries the lineage.
     expect(await h.store.statusHash(tokenHash)).toBeNull();
     expect(await h.store.get(tokenHash)).toMatchObject({ userId: MOD_ID });
     expect(await h.store.statusHash(await hashToken(replacement))).toBe(lineage);
@@ -814,7 +694,7 @@ describe("rotation helper guards", () => {
 
   it("returns null without an authenticated session in locals", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie } = await mint(h.store, MODERATOR);
     const writes = spyWrites(h.store);
     for (const locals of [
@@ -831,7 +711,7 @@ describe("rotation helper guards", () => {
 
   it("returns null for a signed-in non-moderator: Hono never rotates a refused viewer", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie } = await mint(h.store, MEMBER);
     const locals: KitRequestSession = {
       status: "authenticated",
@@ -851,7 +731,7 @@ describe("rotation helper guards", () => {
 
   it("re-verifies the cookie: forged locals with a tampered bearer rotate nothing", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie } = await mint(h.store, MODERATOR, "wrong-secret");
     const writes = spyWrites(h.store);
     await expect(rotate(helperEvent(cookie, moderatorLocals()))).resolves.toBeNull();
@@ -861,7 +741,7 @@ describe("rotation helper guards", () => {
 
   it("returns null when no session secret is configured", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor({ ...h.env, SESSION_SECRET: "" });
+    const rotate = kitAdminRenewalFor({ ...h.env, SESSION_SECRET: "" });
     const { cookie } = await mint(h.store, MODERATOR);
     await expect(rotate(helperEvent(cookie, moderatorLocals()))).resolves.toBeNull();
     expectNoRotation(h);
@@ -869,12 +749,10 @@ describe("rotation helper guards", () => {
 
   it("returns null for a grace bearer without attempting rotation", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
     const successorHash = await hashToken(newSessionToken());
-    // Fixture rotation: another tab already rotated, so the presented
-    // bearer is a predecessor in grace. This setup call is recorded.
     expect(
       await h.store.rotate(tokenHash, {
         tokenHash: successorHash,
@@ -889,8 +767,6 @@ describe("rotation helper guards", () => {
     const rotateCallsBefore = h.rotateCalls.length;
     const writes = spyWrites(h.store);
     await expect(rotate(helperEvent(cookie, moderatorLocals()))).resolves.toBeNull();
-    // Grace reads never rotate: the statusHash gate returns before any
-    // store write is attempted, so no sibling is minted for the old tab.
     expect(writes).toEqual([]);
     expect(h.rotateCalls).toHaveLength(rotateCallsBefore);
     expect(h.renewCalls).toEqual([]);
@@ -898,7 +774,7 @@ describe("rotation helper guards", () => {
 
   it("returns null on a lost rotation race without falling back to a slide", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
     h.store.rotate = (async () => false) as SessionStore["rotate"];
@@ -910,14 +786,12 @@ describe("rotation helper guards", () => {
 
   it("propagates a rotation store error and leaves the old row live as current", async () => {
     const h = harness({ renewal: false });
-    const rotate = adminRenewalFor(h.env);
+    const rotate = kitAdminRenewalFor(h.env);
     const { cookie, token } = await mint(h.store, MODERATOR);
     const tokenHash = await hashToken(token);
     h.store.rotate = (async () => {
       throw new Error("rotation store down");
     }) as SessionStore["rotate"];
-    // Only a store failure propagates; the hook core turns it into the
-    // released page without a cookie (pinned in the race suite above).
     await expect(rotate(helperEvent(cookie, moderatorLocals()))).rejects.toThrow(
       "rotation store down",
     );
@@ -945,7 +819,6 @@ describe("auth-status probe behavior unchanged", () => {
       expect(probes[0]!).toContain(flag);
     }
     expect(probes[0]!).not.toMatch(/Domain=/i);
-    // The probe value is signed (value.signature), never a bare hash.
     expect(probes[0]!.split(";")[0]!.split("=")[1]).toContain(".");
     expect(sessionSets(res)).toEqual([]);
   });
@@ -957,7 +830,6 @@ describe("auth-status probe behavior unchanged", () => {
     expect(res.status).toBe(200);
     expectRotationCookie(res, token);
     expect(probeSets(res)).toHaveLength(1);
-    // No third cookie: this slice adds no new cookies.
     expect(res.headers.getSetCookie()).toHaveLength(2);
   });
 

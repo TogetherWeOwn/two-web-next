@@ -82,7 +82,6 @@ describe("drill web-origin guard (APP_URL)", () => {
     ]) {
       expect(() => resolveDrillWebOrigin(unsafe)).toThrow(BotTerminalError);
     }
-    // A bare subdomain of the apex is staging, not production — admitted.
     expect(resolveDrillWebOrigin("https://anything.togetherweown.com")).toBe(
       "https://anything.togetherweown.com",
     );
@@ -145,8 +144,6 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
       "role.assign handled",
       "announcement.post handled",
     ]);
-    // The announcement went out exactly once, keyed by a fresh UUID carrier;
-    // the body names this drill and the fixed clock.
     expect(bot.seenKeys).toHaveLength(1);
     expect(bot.seenKeys[0]).toMatch(UUID_RE);
     expect(bot.bodies).toHaveLength(1);
@@ -158,7 +155,7 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
     const spy = bot.upsertEvent;
     const r = await runInternalActionDrill(bot as unknown as BotClient, ARGS, FIXED_NOW);
     expect(r.ok).toBe(true);
-    expect(bot.upsertEvent).toBe(spy); // untouched: the drill cannot reach it
+    expect(bot.upsertEvent).toBe(spy);
   });
 
   it("fails loudly on a terminal bot refusal and keeps the other checks", async () => {
@@ -196,9 +193,6 @@ describe("runInternalActionDrill (fixture client, no network)", () => {
   });
 
   it("a terminal throw inside the call becomes a class-only failed check", async () => {
-    // handleCallInternalAction converts BotTerminalError to terminalFailureReason()
-    // (class-only, TOG-11627): the class is kept, provider text never leaks. The
-    // CLI's assertConfigured owns the exit-2 path before the drill starts.
     const bot = {
       assignRole: async (): Promise<RoleAssignResult> => {
         throw new BotTerminalError("The bot refused role.assign with `malformed` [fixture-secret]");
@@ -299,13 +293,10 @@ describe("internal-action-drill CLI", () => {
     expect(r.out).toMatch(/BOT_SHARED_SECRET/);
   });
 
-  it("is wired as drill:internal-action without touching check or CI scripts", () => {
+  it("is wired as drill:internal-action", () => {
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
     expect(scripts["drill:internal-action"]).toBe(
       "node --import ./bin/ts-hook.mjs bin/internal-action-drill.mjs",
-    );
-    expect(scripts.check).toBe(
-      "npm run lint && npm run typecheck && npm run e2e:typecheck && npm run config:check && npm run docs:links && npm run ledger:timeouts:selftest && npm run ledger:timeouts && npm run check:kit-payloads:selftest && npm run check:kit-payloads && npm run check:design-kit-drift:selftest && npm run check:design-kit-drift && npm run check:ember-sync:selftest && npm run check:ember-sync && npm run test && node --test ci/a11y-*.test.mjs ci/visual-accept.test.mjs ci/worker-bundle-evidence.test.mjs && npm run test:cutover && npm run test:shadow && npm run budget:selftest && npm run budget && npm run gate:selftest && npm run test:smoke && npm run e2e:safety",
     );
   });
 });

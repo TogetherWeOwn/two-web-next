@@ -1,6 +1,4 @@
 // route-inventory: GET /e/:key
-// Independent acceptance: both endpoints belong in SSR HTML, not only in
-// JSON-LD, a calendar URL, an island, or an organizer's free-text description.
 import { beforeAll, describe, expect, it } from "vitest";
 import { eventIcs, googleCalendarUrl } from "../src/events/feeds";
 import { scheduleCases } from "./fixtures/event-scheduled-range";
@@ -17,8 +15,6 @@ beforeAll(async () => {
   kit = await compileScheduleKit();
 });
 
-// Extract evidence tokens, never sanitized HTML. Preserve source positions and
-// skip raw-text bodies before looking for text or <time> elements inside them.
 function* visibleTokens(html: string) {
   const tokens = /<!--[\s\S]*?(?:-->|$)|<(?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+/g;
   let token: RegExpExecArray | null;
@@ -133,8 +129,6 @@ function expectEndpoint(
   fallback: boolean,
 ) {
   if (fallback) {
-    // Existing invalid-zone fallback is an ISO UTC instant, not local time
-    // with the corrupt stored zone printed beside it.
     expect(label).toContain(iso);
   } else {
     expect(label).toMatch(

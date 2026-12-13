@@ -6,46 +6,6 @@
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: POST /mcp
 // route-inventory: GET /openapi.json
-// Acceptance (failing-first, Test Author owned): one machine error vocabulary
-// with request_id and next action across surfaces (K4).
-//
-// Every machine error carries stable `code`, human `message`, `request_id`
-// for correlation, and `next` naming one safe action. Ingress keeps `reason`
-// as a deprecated alias with `code` primary (strictly additive, no renames).
-// Feed 503s stay no-store but gain a structured JSON envelope for
-// Accept: application/json callers. MCP POST errors are all well-formed
-// JSON-RPC error objects with stable numeric codes + data.next.
-//
-// Fail-first on the pre-fix code: the RED tests below assert the new keys
-// (request_id/next on REST, code/next on ingress, JSON on feed 503s for JSON
-// callers, JSON-RPC on MCP 429s, data.next on MCP transport, OpenAPI + doc
-// agreement) and fail because the current code emits the four dialects.
-// The PIN tests assert stability (no renames of PUBLIC_DATA_ERROR_CODES or
-// ingress reasons, feed 429 plaintext preserved, batch -32600 preserved) and
-// stay green pre and post.
-//
-// Hermetic and DB-free: mounted app with memory throttle doubles, fake
-// ADMIN_DB chains, and the in-memory fake agent-event store only. No
-// DATABASE_URL, no Discord, no network (fetch stubbed to throw). Success
-// bodies are never asserted here; the paired build must not change them.
-//
-// Scope guard: must not import implementation internals beyond contracts,
-// openapi, and test helpers; drive only through the mounted app
-// (`test/app.ts`) with minimal env, plus direct contract/doc reads.
-//
-// Expected breaks for the Builder (exact-equality pins that gain keys):
-// - test/mcp-budget-before-batch.test.ts:167,178 (REST 429 on /mcp -> JSON-RPC)
-// - test/route-native-machine-failures-acceptance.test.ts:346,360,376,549
-//   (REST_INTERNAL without request_id/next)
-// - test/agent-events-pre-service-request-id.test.ts:227,236,246,268
-//   (Object.keys exactly message/reason/request_id -> gains code/next)
-// - test/agent-events-ingress-429-request-id-acceptance.test.ts:320 (same)
-// - test/agent-events-shield.test.ts:211,212 (same)
-// - test/agent-events-version-range.test.ts:185 (same)
-// - test/agent-events-guild-id-type-acceptance.test.ts:134 (same)
-// - test/w15b-exposure-throttle-race.test.ts:191 (same + retry_after)
-// - test/public-reads-detail-serializer-pins.test.ts:82 (REST internal exact)
-// toMatchObject pins on ingress/MCP stay green (lenient to new keys).
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,10 +37,6 @@ const executionCtx = {
 
 const root = new URL("../", import.meta.url);
 
-// ---------------------------------------------------------------------------
-// Offline doubles
-// ---------------------------------------------------------------------------
-
 function memoryThrottleSql(limited: boolean, wait = 42) {
   const sql = Object.assign(
     async (strings: TemplateStringsArray, ..._values: unknown[]) => {
@@ -111,7 +67,6 @@ const limitedEnv = {
   THROTTLE_STORE: async () => memoryThrottleSql(true, 42),
 } as unknown as Env & EnvWithThrottle;
 
-/** Drizzle chain double resolving to `rows` for every select. */
 function fakeDbWithRows(rows: unknown[]) {
   const chain: Record<string, unknown> = {};
   const thenable = Promise.resolve(rows);
@@ -217,10 +172,6 @@ async function readMcpMessages(res: Response): Promise<Record<string, unknown>[]
   return [];
 }
 
-// ---------------------------------------------------------------------------
-// Code-stability pins (GREEN pre and post: no renames)
-// ---------------------------------------------------------------------------
-
 describe("machine error vocabulary: code stability", () => {
   it("PIN: keeps the five public-data error codes in order", () => {
     expect(PUBLIC_DATA_ERROR_CODES).toEqual([
@@ -302,10 +253,6 @@ describe("machine error vocabulary: code stability", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REST envelope: code + message + request_id + next (RED)
-// ---------------------------------------------------------------------------
-
 describe("machine errors: REST envelope", () => {
   it("RED: 422 invalid_request carries code + request_id + next", async () => {
     const res = await app.request(
@@ -326,7 +273,6 @@ describe("machine errors: REST envelope", () => {
     expect(body.error.request_id).toBe(res.headers.get("x-request-id"));
     expect(typeof body.error.next).toBe("string");
     expect(body.error.next.length).toBeGreaterThan(0);
-    // Static message: the rejected key is never reflected.
     expect(JSON.stringify(body)).not.toContain("not-a-key");
   });
 
@@ -450,10 +396,6 @@ describe("machine errors: REST envelope", () => {
     expect(jb.error.request_id).toBe(b.headers.get("x-request-id"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// Ingress envelope: code primary, reason alias, + next (RED for code/next)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: ingress envelope", () => {
   it("RED: disabled 404 keeps reason and gains code + next", async () => {
@@ -632,10 +574,6 @@ describe("machine errors: ingress envelope", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Feed 503 negotiation: JSON for JSON callers, still no-store (RED)
-// ---------------------------------------------------------------------------
-
 describe("machine errors: feed 503 negotiation", () => {
   it("RED: /events.rss JSON callers get a structured envelope", async () => {
     const res = await app.request(
@@ -725,10 +663,6 @@ describe("machine errors: feed 503 negotiation", () => {
     expect(await res.text()).toBe("Too many requests");
   });
 });
-
-// ---------------------------------------------------------------------------
-// MCP transport: all JSON-RPC with numeric codes + data.next (RED)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: MCP transport", () => {
   it("RED: MCP 429 answers JSON-RPC, not the REST envelope", async () => {
@@ -848,10 +782,6 @@ describe("machine errors: MCP transport", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// OpenAPI and doc agreement (RED for new keys/doc)
-// ---------------------------------------------------------------------------
 
 describe("machine errors: OpenAPI and doc agreement", () => {
   it("RED: OpenAPI error schema requires code + message + request_id + next", () => {

@@ -1,5 +1,3 @@
-// Test-only backend for the Past-filter acceptance contract. A supplied URL
-// always takes the guarded PostgreSQL path; an absent URL uses local fixtures.
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle as proxyDrizzle } from "drizzle-orm/pg-proxy";
@@ -28,12 +26,6 @@ export async function createPastFilterFixture(raw: string | undefined) {
     };
   }
 
-  // Execute the emitted predicates, ORDER BY, count, LIMIT and OFFSET rather
-  // than returning prefiltered rows. SQLite is only a fixture engine, not proof
-  // of PostgreSQL's collation, timeouts, migrations or transaction semantics.
-  // These cases use wildcard-free ASCII search text and canonical ISO timestamps.
-  // The only dialect translation is ILIKE -> LIKE (ASCII-insensitive in SQLite);
-  // PostgreSQL's backslash wildcard escaping is not emulated by this fixture.
   const local = new DatabaseSync(":memory:");
   for (const table of [events, rsvps, users]) {
     const columns = Object.values(getTableColumns(table)).map((column) => `"${column.name}"`);
@@ -59,8 +51,6 @@ export async function createPastFilterFixture(raw: string | undefined) {
     { schema: { ...schema, ...adminSchema }, logger },
   );
   const db = proxy as unknown as Db;
-  // Shim the session so member-read instrumentation's cloned adapters also
-  // execute the same local transaction, as in the page-shell fixtures.
   const session = (
     proxy as unknown as {
       session: { transaction: (fn: (tx: Db) => Promise<unknown>) => Promise<unknown> };

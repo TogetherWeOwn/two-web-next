@@ -1,16 +1,3 @@
-// Gradual-promotion proof harness: target lock, config generator and
-// independent readback for exercising the pinned central gradual-promote
-// action against one isolated synthetic Worker.
-//
-// The pinned action hardcodes `--env production` for its deployment list
-// and version deploys, and runs rollback with `--name` and no environment
-// flag. The generated config therefore makes the top-level name and
-// env.production.name the same synthetic Worker, so both halves resolve
-// to the isolated target and neither can reach a live Worker. Nothing in
-// this file calls Cloudflare; the CLIs only print config/evidence JSON or
-// parse `wrangler ... --json` output piped in by the workflow.
-//
-// Run the tests: node --test ci/gradual-promote-proof/proof.test.mjs
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -20,14 +7,9 @@ export const PINNED_ACTION =
 export const PROOF_MODES = ["ok", "fail-up"];
 export const PROOF_RUN_MODES = ["success", "rollback"];
 
-// Live Workers and hosts this harness must never target, even by typo.
 const FORBIDDEN_WORKER_NAMES = new Set(["two-web-next", "two-web-next-production"]);
 const FORBIDDEN_HOST_SUFFIXES = ["togetherweown.com"];
 
-// Exact key allowlists per scope. A denylist of binding keys cannot keep up
-// with Wrangler (workflows, ai, and future binding kinds would slip past it),
-// and an environment-specific override such as env.production.main changes
-// what `--env production` uploads, so anything not listed here refuses.
 const PROOF_FIXTURE_MAIN = "ci/gradual-promote-proof/fixture.mjs";
 const PROOF_COMPATIBILITY_DATE = "2026-09-29";
 const SCOPE_KEYS = ["name", "workers_dev", "preview_urls", "version_metadata", "vars"];
@@ -78,9 +60,6 @@ export function assertProofRunMode(mode) {
   return mode;
 }
 
-// The candidate's fixture mode is derived from the run mode, never passed
-// independently, so a rollback run cannot accidentally ship a healthy
-// candidate (or a success run a broken one).
 export function fixtureModeForRunMode(mode) {
   assertProofRunMode(mode);
   return mode === "rollback" ? "fail-up" : "ok";
@@ -167,8 +146,6 @@ export function assertProofConfig(config) {
     throw new Error("proof config must be a JSON object");
   }
   assertScope(config, "config", TOP_LEVEL_CONFIG_KEYS);
-  // The action's rollback step omits --env, so the top-level scope and
-  // env.production must be the same Worker with the same fixture vars.
   assertScope(config.env?.production, "config.env.production", ENV_CONFIG_KEYS);
   const envKeys = Object.keys(config.env ?? {});
   if (envKeys.length !== 1 || envKeys[0] !== "production") {
@@ -200,9 +177,6 @@ export function assertProofConfig(config) {
   return config;
 }
 
-// Independent readback: parse `wrangler deployments list --json` without
-// importing the action's helper, so the evidence does not depend on the
-// code under test. Newest deployment wins by created_on, never position.
 export function latestDeployment(deployments) {
   if (!Array.isArray(deployments) || deployments.length === 0) {
     throw new Error("expected a non-empty deployments list");
@@ -247,8 +221,6 @@ export function versionIdForTag(versions, tag) {
   return matches[0].id;
 }
 
-// Stage sightings for the evidence record: every deployment that gave the
-// candidate or the original a traffic share, in creation order.
 export function deploymentSightings(deployments, { originalVersionId, candidateVersionId }) {
   if (!Array.isArray(deployments)) throw new Error("expected a deployments array");
   return deployments
@@ -301,8 +273,6 @@ export function buildEvidence(fields) {
     original: original ?? null,
     candidate: candidate ?? null,
     actionOutcome: actionOutcome ?? null,
-    // The expected end state differs by run mode; a rollback run keeps the
-    // action's failure as the outcome and proves the original is back.
     expectedFinalVersionId:
       runMode === "rollback" ? (original?.versionId ?? null) : (candidate?.versionId ?? null),
     finalDeployedVersionId: finalDeployedVersionId ?? null,

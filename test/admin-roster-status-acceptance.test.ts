@@ -1,9 +1,3 @@
-// Independent acceptance ownership: this file and helpers/admin-roster-status.ts.
-// Run: npx vitest run test/admin-roster-status-acceptance.test.ts
-// Intended RED on the pre-facet base: status is ignored, no native select or
-// scoped recovery exists. CONTROL cases remain executable without the feature.
-// Mutation targets: dropped/row-only/count-only status predicate; post-page
-// filtering; raw/expanded classified SQL; lost filter links; leaked audit subjects.
 import { beforeAll, describe, expect, it } from "vitest";
 import { validateNonSensitiveRead } from "../src/db/read-classification";
 import { MemberReadRefused } from "../src/member-reads";
@@ -65,7 +59,7 @@ function assertBounded(fixture: ReturnType<typeof rosterDb>) {
   expect(reads[0]!.sql).toMatch(/^select count\(\*\) /);
   expect(reads[0]!.fields).toEqual(["n"]);
   expect(reads[0]!.sql).not.toMatch(/limit|offset|group by|union/i);
-  expect(reads[1]!.fields).toEqual([]); // execute() returns the raw projection below.
+  expect(reads[1]!.fields).toEqual([]);
   expect(reads[1]!.sql).toMatch(
     /^select line\.user_id, users\.username, line\.status, line\.updated_at, line\.position from \( /,
   );
@@ -474,7 +468,6 @@ for (const renderer of ["Hono", "Kit"] as const) {
       }
       expect(rosterHtml(html)).toContain('<span aria-hidden="true">—</span>');
       expect(rosterHtml(html)).toContain('<span class="sr-only">Not waitlisted</span>');
-      // The nameless legacy import sits on the last page, labeled and unranked.
       const last = await readRoster(renderer, rosterDb(), qs({ roster_page: "5" }), kit);
       const orphans = displayedRows(await last.text()).filter((r) => r[0] === "Unknown member");
       expect(orphans).toHaveLength(1);

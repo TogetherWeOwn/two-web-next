@@ -1,15 +1,3 @@
-// Existing browser-smoke discovers e2e/*.spec.ts. Hermetic SSR fixtures only.
-// Local: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e privacy-published-history.spec.ts --workers=1
-// PRIVACY_HISTORY_SCREENSHOT_DIR saves the real before/after route states; open every image.
-// Design contract: members/moderators inspect previous text without mistaking it
-// for today's policy. Keep Open Lobby/Logo 1 chrome, semantic tokens, typography,
-// current legal body and join/back navigation. Add a native h2/list after the
-// current body with Version N links naming GitHub and historical-not-current
-// status. Current version stays explicit. At 1280x800 / 390x844 links wrap inside
-// the content column; native Tab/Enter works without JavaScript. No archive
-// endpoint, old body bundles, client code, new tokens or quality-budget changes.
-// References/assumptions: existing privacy twins and content-leaf navigation;
-// no new visual direction. States: normal current page + keyboard-focused history.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
@@ -44,8 +32,6 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
       const result = await renderPrivacyHistory(fixture, twin);
       expect(result.status).toBe(200);
       expect(result.touches).toEqual([]);
-      // Content leaves already carry their real leafCss. Appending the general
-      // theme again would overwrite content-specific typography and tokens.
       const css = twin === "Kit" ? fixture.css : "";
       expect(css).not.toContain("</style");
       return route.fulfill({
@@ -108,7 +94,6 @@ for (const twin of ["Hono", "Kit"] as const) {
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
       const target = await link.getAttribute("target");
       if (target === "_blank") await expect(link).toHaveAttribute("rel", /noopener/);
-      // Observe navigation intent, never fetch the external public repository.
       const navigation = page
         .context()
         .waitForEvent("request", (request) =>
@@ -121,8 +106,6 @@ for (const twin of ["Hono", "Kit"] as const) {
     test(`${twin} ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
       browser,
     }) => {
-      // Axe's audit frames require scripting. This separate context permits
-      // audit injection only; PH-B01 above exercises native navigation with JS off.
       const context = await browser.newContext({
         javaScriptEnabled: true,
         viewport,
@@ -137,7 +120,7 @@ for (const twin of ["Hono", "Kit"] as const) {
         await expect(
           page.getByRole("heading", { name: "Who we are, and what this covers", exact: true }),
         ).toBeVisible();
-        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 14");
+        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 15");
         await expect(page.locator("script")).toHaveCount(0);
         expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
           viewport.width,

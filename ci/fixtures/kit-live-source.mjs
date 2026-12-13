@@ -46,7 +46,6 @@ async function serveSnapshot(url, request, env, kv, held) {
   const snapshot = kv.get("fixture-snapshot");
   if (action.action !== "live.snapshot" || action.guild_id !== env.DISCORD_GUILD_ID || !snapshot)
     return new Response(null, { status: 503 });
-  // Keep the timer in the pull's request context and under its abort signal.
   while (held() && !request.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 20));
   request.signal.throwIfAborted();
   return Response.json(snapshot);

@@ -15,46 +15,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Acceptance: the INNER rate-budget admission (the per-grant and per-service
-// advisory locks taken before the operation runs) must bound its lock wait
-// with the configured busy timeout, exactly like the outer shield already
-// does. While another connection holds the exact inner service or grant
-// advisory lock and `lockWaitMs` is 50, an otherwise valid request must
-// settle — while the holder remains locked — as a retryable 503
-// `operation_busy`, audited `error`/`operation_busy` (never
-// `denied`/`rate_limited`), inserting no inner budget hits, no event
-// mutation and no idempotency receipt. After the lock is released, normal
-// admission succeeds. True 429 envelopes, free replays and grant checks are
-// unchanged.
-//
-// The configured lockWaitMs magnitude is pinned without reading the
-// JavaScript clock: every busy case holds its lock until the measured
-// verdict arrives, with a database-side self-release as backstop. The holder
-// acquires first (handshake); the measured call runs on a dedicated
-// connection while an observer polls pg_stat_activity for the measured
-// backend blocked by the holder. The 1s pg_sleep self-release starts only
-// after that block is observed, so pre-lock scheduling stalls (grant and
-// replay lookups under full-suite CI load) no longer consume the proof
-// window. A wait honoring the configured 50ms answers 503 long before the
-// 1s release; a wait ignoring it (the 1500ms test default or the 5s product
-// default) is still blocked at release time, sees the lock free, and is
-// admitted (200/201) instead of refused, failing the status assert.
-//
-// Lock acquisition is coordinated explicitly: the holder's advisory-lock
-// query resolving inside its open transaction is the handshake that the
-// lock is held, and the observer's blocked row (measured pid waiting on a
-// Lock with the holder in pg_blocking_pids) is the handshake that the
-// measured wait began. Arrival of the 503 verdict before the observer-timed
-// self-release IS the proof the configured lockWaitMs database lock_timeout
-// fired. An admitted verdict without any observed block, or neither verdict
-// nor block within 8s, fails with a stall-specific message, distinct from
-// the magnitude failure. An unbounded wait hangs past the vitest test
-// timeout instead. No wall-clock race, no fake timers, no timing-only sleep
-// proves anything here: the 8s JavaScript ceiling is liveness only.
-//
-// Live against the guarded test database in a throwaway schema. Skipped
-// when DATABASE_URL is unset. Never point this at production or staging.
-
 const CALLER = "inner-lock-busy-fixture";
 
 const cfg = (overrides: Partial<IngressConfig> = {}): IngressConfig => ({
@@ -117,8 +77,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         body: unknown,
         config: IngressConfig = cfg(),
       ): Promise<Answer> => handleAgentEvent(client, config, body, credential, null);
-      // Inner budget hits only: the outer shield bucket is a separate layer
-      // and may legitimately record the attempt before the inner refusal.
       const innerHits = async () => {
         const rows = await sql`SELECT bucket, count(*)::int AS n FROM agent_event_hits
           WHERE bucket IN (${`read:${grantId}`}, ${`mutating:${grantId}`}, 'service-read', 'service-mutating')
@@ -139,16 +97,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { call, callOn, innerHits, auditsFor, stored, events, secretFree, grantId };
     }
 
-    // Hold `agent-event-hits:<bucket>` until the caller releases it. The await
-    // resolves only once the lock is actually held (handshake); the caller
-    // then either releases immediately (verdict already observed) or starts
-    // the database-side self-release once the measured backend is observed
-    // blocked. The self-release stays on the database clock, timed from the
-    // observation rather than the acquisition, so pre-lock scheduling stalls
-    // never consume the magnitude window. A measured wait honoring the
-    // configured 50ms answers 503 before that release; a wait ignoring it is
-    // still blocked at release time, sees the lock free, and is admitted
-    // instead.
     async function openBucketHolder(bucket: string): Promise<{
       holderPid: number;
       releaseNow: () => Promise<void>;
@@ -168,9 +116,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         released = true;
         try {
           await holder.unsafe("ROLLBACK");
-        } catch {
-          // Already closed; the lock is gone either way.
-        }
+        } catch {}
         await holder.end().catch(() => {});
       };
       await holder.unsafe("BEGIN");
@@ -190,9 +136,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       };
     }
 
-    // A dedicated backend for the measured call so the observer can attribute
-    // a Lock wait to it by pid. Single connection: the pid read here is the
-    // pid that later blocks on the held advisory lock.
     async function openMeasuredClient(): Promise<{
       measured: postgres.Sql;
       measuredPid: number;
@@ -209,10 +152,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { measured, measuredPid: self!.pid as number };
     }
 
-    // Poll until the measured backend is observed waiting on a Lock held by
-    // the holder (true), the verdict settles first (false), or the liveness
-    // ceiling passes (false). The ceiling is not proof: it only turns a hung
-    // pre-lock path into a stall-specific failure instead of a vitest timeout.
     async function waitForBlockedOn(
       measuredPid: number,
       holderPid: number,
@@ -290,7 +229,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(refused.headers?.["Retry-After"]).toBe(String(refused.body.retry_after));
       expect(refused.body).not.toHaveProperty("exception");
       expect(refused.body).not.toHaveProperty("trace");
-      // A true rate refusal charges nothing.
       expect(await c.innerHits()).toEqual(hitsBeforeRefusal);
     });
 
@@ -369,15 +307,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
               settled = true;
             },
           );
-          // Observe the block before timing the release: the 1s database-side
-          // self-release starts only after the measured backend is seen
-          // waiting on the holder, so CI-load pre-lock latency cannot spend
-          // the proof window. A 503 that lands before any observation is the
-          // fast path — the 50ms lock_timeout fired inside a poll gap — and
-          // the holder is released immediately with nothing dangling.
           const blocked = await waitForBlockedOn(measuredPid, holder.holderPid, () => settled);
-          // Let a just-arrived verdict mark the flag before branching, so a
-          // verdict racing the deadline is judged as settled, not timed out.
           await new Promise((resolve) => setTimeout(resolve, 0));
           if (!blocked && !settled) {
             throw new Error(
@@ -392,10 +322,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             );
           }
 
-          // Every assertion below runs before the self-release resolves on the
-          // observed path (a hung request would have been admitted and failed
-          // the status assert); on the fast path the holder releases after the
-          // verdict in the finally below.
           expect(busy.status).toBe(503);
           expect(busy.body.reason).toBe("operation_busy");
           expect(busy.body.request_id).toBeTruthy();
@@ -403,7 +329,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(busy.body).not.toHaveProperty("trace");
           expect(busy.body).not.toHaveProperty("stack");
 
-          // Audited once as a load error, never as a rate denial.
           const audits = await c.auditsFor(measuredKey);
           expect(audits).toHaveLength(1);
           expect(audits[0]).toMatchObject({
@@ -416,21 +341,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
             audits.filter((r) => r.result === "denied" || r.reason_code === "rate_limited"),
           ).toHaveLength(0);
 
-          // The busy refusal is free: no inner hits, no receipt, no mutation.
           expect(await c.innerHits()).toEqual(hitsBefore);
           expect(await c.stored(measuredKey)).toHaveLength(0);
           expect(await c.events()).toEqual(eventsBefore);
         } finally {
-          // On the observed path wait out the database-side schedule so no
-          // work dangles into the next test (on the unbounded path it now
-          // completes); on the fast path release immediately. releaseNow is
-          // idempotent, so observer failures still clean up.
           if (holderDone) await holderDone;
           else await holder.releaseNow();
           await measured.end().catch(() => {});
         }
 
-        // After release, normal admission succeeds with a fresh key.
         const admittedKey = randomUUID();
         const admittedBody =
           busyCase.op === "read"

@@ -1,15 +1,3 @@
-// Direct-write updatedAt stamps on the post-lock database clock.
-//
-// Companion to the paired acceptance suite
-// (test/rsvp-verdict-db-clock.test.ts, owned by that card and never edited
-// here): its "stamps a fresh row" case writes Going, which settles as
-// waitlisted and self-promotes, so the updatedAt it asserts is written by
-// promoteWaitlist — not by the insert/onConflictDoUpdate this card changed.
-// These cases write rows promotion never touches (a fresh non-seat answer,
-// then a re-answer on an existing row) with the worker clock skewed decades
-// from the database clock, so a stamp taken from the worker clock fails.
-// Direct service calls against the disposable Postgres fixture (skipped
-// without DATABASE_URL). Never point this at anything but a test container.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -19,8 +7,6 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 const FUTURE_START = new Date("2099-01-01T20:00:00Z");
 const FUTURE_END = new Date("2099-01-01T22:00:00Z");
 const FUTURE_PRE_END = new Date("2099-01-01T21:00:00Z");
-// Stored stamps are millisecond Dates read back through the driver; the
-// database-clock window is widened a little so truncation cannot flake.
 const STAMP_SLACK_MS = 2_000;
 
 describe.skipIf(!process.env.DATABASE_URL)("writeRsvp direct-write stamps (agent-testdb)", () => {
@@ -60,8 +46,6 @@ describe.skipIf(!process.env.DATABASE_URL)("writeRsvp direct-write stamps (agent
     expect(stamp.getTime()).toBeLessThanOrEqual(afterMs + STAMP_SLACK_MS);
   };
 
-  // One published event between the given instants, seeded by direct
-  // insert so the arrangement bypasses the write gates.
   async function seed(startsAt: Date, endsAt: Date, capacity: number | null = 10) {
     const [ev] = await db
       .insert(events)
@@ -84,11 +68,6 @@ describe.skipIf(!process.env.DATABASE_URL)("writeRsvp direct-write stamps (agent
   }
 
   it("stamps a fresh non-seat answer from the database clock, never the worker clock", async () => {
-    // Both clocks agree the 2099 event is open, so the write lands either
-    // way; only the updated stamp can betray a worker-clock source,
-    // because the injected clock is decades from the database clock. A
-    // non-seat answer settles without promotion, so the asserted stamp is
-    // the insert's own — not promoteWaitlist's rewrite.
     const ev = await seed(FUTURE_START, FUTURE_END);
 
     const beforeMs = await dbNowMs();
@@ -104,9 +83,6 @@ describe.skipIf(!process.env.DATABASE_URL)("writeRsvp direct-write stamps (agent
   });
 
   it("stamps a re-answer from the database clock, never the worker clock", async () => {
-    // The second write takes the onConflictDoUpdate path on the existing
-    // row; a non-seat re-answer leaves the line untouched, so the asserted
-    // stamp is the upsert's own set — not promoteWaitlist's rewrite.
     const ev = await seed(FUTURE_START, FUTURE_END);
     const first = await writeRsvp(db, ev.eventKey, "re-answer", "maybe", () => new Date());
     expect(first.ok).toBe(true);

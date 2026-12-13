@@ -11,8 +11,6 @@ import {
   type WaitlistFixture,
 } from "./admin-waitlist-order";
 
-// Registered inside admin.test.ts's existing DB-required suite: no new skip,
-// and no setup hook runs in the DB-free lane.
 export function registerWaitlistAcceptance() {
   describe("global moderator waitlist positions in PostgreSQL", () => {
     let fixture: WaitlistFixture;
@@ -35,8 +33,6 @@ export function registerWaitlistAcceptance() {
           schemaName = owned.schemaName;
           dispose.mockImplementation(owned.dispose);
           const client = new Proxy(owned.client, {
-            // Fail the first tagged-template RSVP seed after events/users exist;
-            // leave Drizzle's unsafe(...).values() API untouched.
             apply: () => {
               throw failure;
             },

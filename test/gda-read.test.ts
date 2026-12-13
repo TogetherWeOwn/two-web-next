@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals, gdaGamePage, gdaReadClient } from "../src/games/gda-read";
+import {
+  discoveryDealCards,
+  GDA_READ_TIMEOUT_MS,
+  gdaDeals,
+  gdaGamePage,
+  gdaReadClient,
+} from "../src/games/gda-read";
 import { priceBlockOffers } from "../src/games/price-block";
 import { APP_ID, CHANGED, CHECKED, change, history, latest } from "./fixtures/gda-steam-history";
+
+import { gdaGameId } from "./fixtures/gda-rank";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
@@ -49,7 +57,6 @@ function client(
     const { pathname, searchParams } = new URL(String(url));
     if (historyReply && pathname.endsWith("/history")) return historyReply(init?.signal);
     if (pathname.startsWith("/v1/games/")) return Response.json({ data: game });
-    // The page's price block reads one app's quote at /v1/prices/steam/<id>.
     const single = /\/prices\/steam\/(\d+)$/.exec(pathname)?.[1];
     if (single) {
       const entry = await reply(single, "us");
@@ -83,6 +90,50 @@ function client(
 const lastLog = () => info.mock.calls.at(-1)?.[0];
 
 describe("GDA read path", () => {
+  it("uses a single official Steam batch for discovery prices and recorded lows", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+    const offer = (id: string) => ({
+      ...steam(id),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+    });
+    const lows = {
+      currency: "USD",
+      allTime: { since: "2026-12-02T00:00Z", sinceExact: true, finalMinor: 1249 },
+    };
+    const items = [
+      ["1", { ...priced(), lows }],
+      ["2", priced({ finalMinor: 0 })],
+      ["3", priced({}, "2026-12-01T00:00Z")],
+      ["4", priced({ finalMinor: 2499 })],
+    ].map(([productId, entry]) => ({
+      productId,
+      store: "steam",
+      prices: [{ region: "us", ...(entry as object) }],
+    }));
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ store: "steam", region: "us", items }));
+    const gda = gdaClient(env, { fetcher });
+    if (!gda) throw new Error("client expected");
+    const cards = await discoveryDealCards(gda, [
+      ...["1", "2", "3", "4"].map(offer),
+      { ...offer("5"), store: "Humble Bundle" },
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      "https://gda.example/v1/prices/steam?ids=1,2,3,4&region=us",
+    );
+    expect(
+      cards.map(({ slug, price, free, recentLow }) => ({ slug, price, free, recentLow })),
+    ).toEqual([
+      { slug: "game-2", price: "USD\u00a00.00", free: true, recentLow: false },
+      { slug: "game-1", price: "USD\u00a012.49", free: false, recentLow: true },
+    ]);
+  });
+
   it("serves verified local offers on both pages until the cooldown expires", async () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     const { fetcher } = client();
@@ -125,7 +176,7 @@ describe("GDA read path", () => {
     await vi.advanceTimersByTimeAsync(799);
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledWith({ game: page, prices: null });
+    expect(settled).toHaveBeenCalledWith({ game: page, prices: null, blended: null });
     await served;
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
@@ -190,6 +241,43 @@ describe("GDA read path", () => {
     const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
     expect(served.game.deals).toEqual([offer]);
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+  });
+
+  it("gives the dependent rank request only the time left in the page deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const fetcher = vi.fn<typeof fetch>();
+      fetcher.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, GDA_READ_TIMEOUT_MS - 100));
+        return Response.json({ data: { ...remote, id: gdaGameId } });
+      });
+      fetcher.mockImplementationOnce(() => new Promise(() => {}));
+      const gda = gdaClient(env, { fetcher });
+      if (!gda) throw new Error("client expected");
+      const served = gdaGamePage(
+        gda,
+        { ...page, deals: [] },
+        113112,
+        "hades",
+        null,
+        undefined,
+        true,
+      );
+      await vi.advanceTimersByTimeAsync(GDA_READ_TIMEOUT_MS - 100);
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        "https://gda.example/v1/games/external/igdb/113112?view=display",
+        `https://gda.example/v1/games/${gdaGameId}/rank`,
+      ]);
+      const signal = fetcher.mock.calls[1]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(signal?.aborted).toBe(true);
+      expect(await served).toMatchObject({ game: { genres: ["Roguelike"] }, blended: null });
+      expect(await gda.gameGlobalRank(gdaGameId, 0)).toEqual({ ok: false, reason: "timeout" });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back per offer and drops sales GDA has seen end from /deals", async () => {
@@ -353,12 +441,10 @@ describe("GDA read path", () => {
       regularPrice: null,
       percentOff: null,
     });
-    // Free offers keep their text; a sub-half-percent gap is not a usable discount.
     expect(await serve({ finalMinor: 0 })).toMatchObject({ regularPrice: null, percentOff: null });
     expect(await serve({ initialMinor: 1250, finalMinor: 1249 })).toMatchObject({
       percentOff: null,
     });
-    // Without a usable quote the offer is served untouched, with no new fields.
     const stale = steam("1145360");
     const { game: kept } = await gdaGamePage(
       client(() => "down").gda,
@@ -370,7 +456,6 @@ describe("GDA read path", () => {
     expect(kept.deals[0]).not.toHaveProperty("regularPrice");
     const other = await serve({ currency: "EUR" });
     expect(other).toBe(offer);
-    // Stale and exponent-mismatched quotes also keep the same object.
     const old = await gdaDeals(
       client(() => priced({}, "2026-12-01T00:00:00.000Z")).gda,
       [offer],
@@ -392,7 +477,6 @@ describe("GDA read path", () => {
       regularPrice: "USD\u00a02.99",
       percentOff: 99,
     });
-    // The hub path serves the same fields as the game page.
     expect(await serve({})).toMatchObject({ regularPrice: "USD\u00a024.99", percentOff: 50 });
   });
 });

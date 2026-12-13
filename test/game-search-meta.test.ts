@@ -13,7 +13,6 @@ const offer = (store: string, amount: number, currency = "USD") => ({
 
 it("leads a priced game's title and description with the lowest USD offer", () => {
   const deals = [offer("Steam", 24.99), offer("GOG", 12.5), offer("Humble", 9, "EUR")];
-  // The Game Data API price replaces the same store's deal before the low is picked.
   const meta = gameSearchMeta(game, mergeGameOffers(deals as never, [offer("GOG", 19.99)]));
   expect(meta).toEqual({
     title: "Hades price & deals",

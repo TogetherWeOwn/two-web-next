@@ -1,4 +1,3 @@
-// Events calendar screen: composes the controls, empty states, list and month grid.
 import type { FC } from "hono/jsx";
 import type { HeaderSession, Session } from "../env";
 import { canonicalUrl } from "../seo";
@@ -42,15 +41,6 @@ import { CalendarList, PastDrawer } from "./pages-calendar-list";
 import type { CalRow } from "./pages-calendar-row";
 import { calendarDiscordReadMarker, deriveCalendarScreenState } from "./calendar-screen-state";
 
-/**
- * The events calendar island (legacy Livewire EventsCalendar): one rowset
- * rendered as list or month grid, every control a real anchor so the page is
- * fully functional without JavaScript; the binder upgrades anchors to
- * fragment swaps. Zones: `head` (toggle + links), `actions` (Clear control),
- * `miss` (search-miss block), `content` (empty states / list / grid). Live-status
- * lines, the search input, skeleton and feedback stay outside swapped zones —
- * the input must never be re-created mid-typing.
- */
 export const EventsCalendarPage: FC<{
   state: CalendarState;
   upcoming: CalRow[];
@@ -59,29 +49,19 @@ export const EventsCalendarPage: FC<{
   monthReadMayBeIncomplete?: boolean;
   zone: string;
   now: Date;
-  /** Upcoming-list pages; the month grid is month-scoped and ignores it. */
   totalPages: number;
   emptyState: CalendarEmptyState;
   discordFailed: boolean;
   discordSnapshotAt?: number | null;
-  /** Distinct published games backing the facet select. */
   games: string[];
-  /** Effective facet: the canonical stored game, or null when unfiltered. */
   gameFilter: string | null;
   member: boolean;
-  /** Signed-in viewer for the header account area; the shell gates members. */
   session?: Session | HeaderSession | null;
   inviteUrl: string;
   appUrl: string;
-  /** Rooted path the guest sign-in link carries as ?next= (null = bare link). */
   loginReturnTo?: string | null;
-  /** In-body robots directive (survives the anonymous shared entry, where the
-      response header is dropped on a cache hit): set for paged turns, card
-      jumps and searches, like the past archive's always-noindex pages. */
   robots?: string;
-  /** One-shot join confirmation when this page is the join landing (TOG-10356). */
   joinResult?: JoinResult | null;
-  /** Rooted .md alternate path (A2); omitted where no alternate exists (past archive). */
   markdownAlternate?: string | null;
 }> = ({
   state,
@@ -168,9 +148,6 @@ export const EventsCalendarPage: FC<{
             </a>
           ) : null}
         </div>
-        {/* One-shot join confirmation (legacy join_result): /events is the
-            join landing when the CTA carried next=/events. Renders outside the
-            island zones so fragment swaps never swallow it. */}
         {joinResult ? <JoinResultBanner result={joinResult} /> : null}
 
         <CalendarLiveRegions
@@ -194,13 +171,8 @@ export const EventsCalendarPage: FC<{
           gameFilter={gameFilter}
         />
 
-        {/* Beside the search box, so the over-limit notice shows where the query is typed. */}
         <p role="status" {...{ [EVENTS_CAL_FEEDBACK]: true }} />
 
-        {/* Failed-read recovery host: hidden and inert until the binder observes
-            a failed read, then names the missed destination beside the kept
-            last-good zones with an explicit retry and a safe return. Outside
-            the swapped zones so fragment turns never re-create it. */}
         <div>
           <p role="status" data-testid={EVENTS_READ_STATUS_TESTID} />
           <button type="button" class="link" data-testid={EVENTS_READ_RETRY_TESTID} hidden>
@@ -215,7 +187,6 @@ export const EventsCalendarPage: FC<{
           {searchMiss ? <SearchMiss state={state} gameFilter={gameFilter} /> : null}
         </div>
 
-        {/* Skeleton: member-started re-renders only — typing is untargeted. */}
         <div data-testid={EVENTS_LOADING_TESTID} hidden>
           <p>{EVENTS_LOADING_COPY}</p>
           {Array.from({ length: EVENTS_LOADING_ROWS }, () => (
@@ -224,13 +195,6 @@ export const EventsCalendarPage: FC<{
         </div>
 
         <div data-cal-zone="content" data-testid={EVENTS_CONTENT_TESTID}>
-          {/* Partial source: healthy rows stay useful beside the notice. An
-              empty state (including the failed-empty error) takes precedence,
-              and a page notice keeps its turns back into the schedule.
-              The month grid renders whenever there is no empty state, so an
-              empty month of a non-empty schedule carries the notice too —
-              without it the month would read as definitively empty. Inside
-              the swapped zone so fragment turns add/remove the notice. */}
           {discordFailed &&
           emptyState === null &&
           (hasResultsOrPageNotice || state.view === "calendar") ? (
@@ -262,19 +226,10 @@ export const EventsCalendarPage: FC<{
             />
           ) : null}
 
-          {/* The grid is month-scoped, so its gate cannot be the rendered rows:
-              an empty month of a non-empty schedule still renders the grid.
-              With no empty state there is always something somewhere — the
-              empty states already cover the empty collection — so their
-              absence alone opens the grid, exactly like the old unpaged merge
-              whose non-emptiness always implied visible rows. */}
           {emptyState === null && state.view === "calendar" ? (
             <MonthGrid state={state} weeks={weeks} zone={zone} now={now} />
           ) : null}
 
-          {/* The past preview rides under the grid too: it is the same
-              bounded drawer the list renders, so a preview opened in either
-              view can be closed without switching views first. */}
           {emptyState === null && state.view === "calendar" ? (
             <PastDrawer
               state={state}
@@ -306,9 +261,6 @@ export const EventsCalendarPage: FC<{
   );
 };
 
-/** No-JS over-limit search: a notice with site chrome. It never echoes the query back.
- * Served for both the upcoming schedule and the past archive; the archive
- * turn keeps archive searchers in context instead of ejecting them. */
 export const EventsSearchTooLongPage: FC<{ appUrl: string; archive?: boolean }> = ({
   appUrl,
   archive = false,

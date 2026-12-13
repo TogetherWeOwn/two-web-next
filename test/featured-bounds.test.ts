@@ -79,7 +79,7 @@ describe("featured transfer bounds (local transport)", () => {
     };
     const open = vi.fn(async () => db);
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(await cachedFeatured(env, open, now, undefined, "unsafe request id!")).toEqual([]);
+      expect(await cachedFeatured(env, open, now, "unsafe request id!")).toEqual([]);
     }
     expect(open).toHaveBeenCalledTimes(2);
     expect(queries).toHaveLength(4);

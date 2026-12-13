@@ -65,7 +65,6 @@ export function scheduledEvent(fixture: ScheduleCase, over: Partial<EventRow> = 
 
 async function honoPage(row: EventRow, viewer: Viewer, search: string) {
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
-  // Only database results are synthetic; route policy, sessions and HTML are real.
   const db = drizzle(async (sql) => {
     if (sql.includes('from "rsvps"')) {
       return sql.includes("count(*)") ? { rows: [[row.id, 0]] } : { rows: [] };
@@ -158,8 +157,6 @@ async function kitPage(row: EventRow, viewer: Viewer, renderer: KitRenderer, sea
   };
 }
 
-// Freeze only Date; compiler/process/browser timers must keep running. Every
-// request owns its fixture clock and restores it, even on an assertion failure.
 export async function renderScheduledPage(
   twin: Twin,
   row: EventRow,

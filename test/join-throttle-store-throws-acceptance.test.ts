@@ -1,27 +1,4 @@
 /// <reference types="vite/client" />
-// Acceptance: the join funnel degrades to allow when the throttle store
-// throws. The auth routes already fail open through throttleGuard ("a missed
-// count beats a 500"); the two join routes must land on the same verdict
-// instead of turning a store outage into a 500 on the highest-value funnel.
-// Hermetic throughout: in-memory Sql doubles, no database.
-//
-// What is pinned:
-// - throttled() admits (null) when the store double's transaction throws,
-//   when a throttle statement throws, and when resolving the store itself
-//   rejects — the three failures throttleGuard already absorbs.
-// - GET /join/discord and GET /join/callback answer their normal 302s with
-//   a throwing store, and the journey actually proceeds (Discord redirect,
-//   state cookie, signed-in session, recorded attempt), not a bare bounce.
-// - A throwing store never flips to a refusal: repeated starts past the
-//   healthy budget all admit, because no hit was ever recorded.
-// - The thrown error's text is never echoed to the console (a store error
-//   can carry connection detail; the degrade path stays silent about it).
-//
-// Controls that must stay green before and after the fix:
-// - Healthy store: throttled() admits the budget, then refuses with a 429
-//   response carrying Retry-After; /join/discord refuses the 11th start.
-// - Missing store (null) admits, as today.
-// - throttleGuard's existing throw-to-allow behavior (the parity target).
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -46,11 +23,6 @@ const baseEnv: Env = {
 
 type ThrowMode = "begin" | "statement" | null;
 
-// In-memory Sql double speaking the statements the join journey emits.
-// "begin" fails only the throttle transaction, so attempt recording (now its
-// own BEGIN plus SET LOCAL statement_timeout) still works and the failure
-// stays isolated to the throttle check. "statement" fails every
-// web_throttle_hits statement.
 function makeSql(mode: ThrowMode = null) {
   const hits: { bucket: string; at: number }[] = [];
   const attempts: { outcome: string; discordId: string | null }[] = [];
@@ -88,11 +60,6 @@ function makeSql(mode: ThrowMode = null) {
   sql.begin =
     mode === "begin"
       ? async (run: (tx: Sql) => Promise<unknown>) => {
-          // Fail only the throttle transaction: it opens with
-          // SET LOCAL lock_timeout and touches the advisory lock /
-          // web_throttle_hits. The analytics transaction opens with
-          // SET LOCAL statement_timeout and writes join_attempts, which
-          // must stay healthy so the callback journey still records.
           const tx = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
             const head = strings.join("?");
             if (
@@ -129,8 +96,6 @@ function joinEnv(store: JoinRouteDeps["store"]): Env {
   } as unknown as Env;
 }
 
-// Drive throttled()/throttleGuard() through a real Hono context so the
-// client key, env seam and 429 rendering all run for real.
 function probe() {
   const a = new Hono<{ Bindings: Env }>();
   a.get("/join-verdict", async (c) => (await throttled(c)) ?? c.body(null, 204));

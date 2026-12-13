@@ -1,31 +1,3 @@
-// Acceptance oracle: the featured editorial `body` has an explicit field
-// maximum of 1000 Unicode code points, enforced by the shared featured-form
-// validator on both create and update, ahead of persistence.
-//
-// Why 1000 (moderator workflow): the featured body is the homepage slot's
-// short editorial blurb under a 255-character headline, not an article.
-// 1000 code points is roughly 150-180 words — several short paragraphs,
-// over twice the longest body this repo exercises anywhere — so no
-// legitimate moderator draft is cut. It is also the site's established
-// long-text ceiling (event description and profile bio are both 1000),
-// so moderators meet a number they already know: short fields 255, long
-// fields 1000. The 256 KiB transport allowance for the featured routes is
-// unchanged and still refuses oversized submissions with 413 first.
-//
-// Contract notes for the implementer:
-// - The count is Unicode code points of the stored value, following the
-//   sibling fields: the existing trim runs first (a whitespace-only body
-//   is still null, however long), and astral characters count once, not
-//   as two UTF-16 units. Combining marks and ZWJ sequences count as their
-//   separate code points, exactly like the 255 fields.
-// - The field error is pinned exactly: key `body`, message
-//   "Keep the body to 1000 characters." (the siblings' phrasing), in the
-//   existing errors shape, aggregated with any other field errors.
-// - An over-max body alone must be the ONLY error: no collateral changes
-//   to other fields' rules, trimming, or optional-empty behaviour.
-// - A non-string body keeps today's behaviour: treated as absent (null),
-//   never coerced, never an over-max error, however large it is.
-// - Over-max input is never truncated: the 422 hands the whole draft back.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -98,9 +70,7 @@ describe("featured body field maximum (validator)", () => {
   });
 
   it.each([
-    // e + combining acute: 2 code points per unit, 500 units = 1000.
     { label: "combining marks", body: "é".repeat(500) },
-    // woman + ZWJ + laptop: 3 code points per unit, 333 units + "x" = 1000.
     { label: "emoji joiners", body: `${"👩‍💻".repeat(333)}x` },
   ])("counts $label as separate code points at the boundary", ({ body }) => {
     expect([...body]).toHaveLength(FEATURED_BODY_MAX);
@@ -178,8 +148,6 @@ describe("featured body maximum controls (validator)", () => {
   });
 });
 
-// --- Transport boundary: the featured class cap still refuses first. ------
-
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 
@@ -229,8 +197,6 @@ describe("featured transport cap is unchanged by the field maximum", () => {
       const marker = "transport-marker";
       const fields = new URLSearchParams({
         title: "Game night",
-        // Over the field maximum and over the transport cap together: the
-        // transport refusal must win, with no validation output at all.
         body: `${marker}${"x".repeat(BODY_LIMIT_BYTES.featured)}`,
         position: "0",
       });
@@ -257,8 +223,6 @@ describe("featured transport cap is unchanged by the field maximum", () => {
   );
 });
 
-// --- Route boundary: 422 / no-row / no-audit and edit-unchanged contract. --
-
 describe.skipIf(!process.env.DATABASE_URL)(
   "featured body maximum create/edit boundary (agent-testdb)",
   () => {
@@ -274,7 +238,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await routeApp().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -312,8 +275,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // 1001 code points; the tail marker proves the draft is handed back
-    // whole on the 422, never truncated to the maximum.
     const overMaxBody = `${"x".repeat(FEATURED_BODY_MAX - 6)}ENDTAIL`;
     const atMaxBody = "😀".repeat(FEATURED_BODY_MAX);
 

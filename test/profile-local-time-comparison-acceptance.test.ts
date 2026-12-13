@@ -1,11 +1,3 @@
-// Independent, test-author-owned contract. No application implementation here.
-// LCT-1 activation/labels; LCT-2 one instant/no ticking; LCT-3 truthful civil time;
-// LCT-4 safe fallback; LCT-5 no extra authority/effects; LCT-6 editor isolation.
-// Run (no DB): A11Y_BROWSER_TESTS=true npx vitest run test/profile-local-time-comparison-acceptance.test.ts
-// Root + web locked dev dependencies and Playwright Chromium are required.
-// The combined implementation PR must add this file to the existing a11y browser
-// step and its a11y-require-executed verifier: ancestor below, minimum 72 cases.
-// The inventory gate already discovers this .test.ts. Do not merge RED alone.
 import { existsSync, readFileSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -25,9 +17,6 @@ type Artifact = (typeof ARTIFACTS)[number];
 type Failure = "none" | "missing Intl" | "missing formatter" | "throwing formatter";
 const START = "2026-07-15T19:00:00.000Z";
 
-// Literal, independently calculated dates/times. Permit normal long/short/numeric
-// en-GB presentations, 12/24-hour clocks, and punctuation; do not call app helpers
-// to generate the oracle. Each person's date AND time must belong to their label.
 function civilDate(day: string, month: string, numericMonth: string, year = "2026") {
   const short = month.slice(0, 3);
   return new RegExp(
@@ -128,9 +117,6 @@ const CLOCKS = [
   },
 ] as const;
 
-// Controls exercise real admission/loader/rendering and counted keyed reads,
-// not a substitute HTML fixture. Removing member admission or adding a new
-// read/projection to support this local-only enhancement must fail here.
 describe("profile local time comparison: route controls", () => {
   for (const renderer of VIEWS) {
     it(`${renderer} CONTROL member projection retains one keyed read and existing timezone`, async () => {
@@ -400,9 +386,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       expect(fixture.errors).toEqual([]);
     }
     function labelled(text: string, person: "member" | "device") {
-      // No fixed layout/IDs/punctuation: labels identify whose civil time it is.
-      // Split at the next person's label so swapped rows cannot pass by finding
-      // both correct numbers somewhere in the same status.
       const labels = [
         ...text.matchAll(/\b(?:fixture\s+)?member\b|\b(?:your\s+)?device\b|\bchecked at\b/gi),
       ];
@@ -511,8 +494,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const fixture = await open(renderer, { presentation });
           const { page } = fixture;
           expect(await button(page).count()).toBe(1);
-          // Must be adjacent in the existing timezone's metadata, not a new edit
-          // form or separate member fetch. Native tab navigation must reach it.
           expect(
             await page
               .getByTestId("profile-timezone")
@@ -612,8 +593,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         async ({ compare }) => {
           const fixture = await open(renderer, { presentation: "completed owner" });
           const { page } = fixture;
-          // Absence fails before entering the held-request rendezvous. The false
-          // control proves this exact save fixture even before the feature exists.
           if (compare) await activate(page);
           await showEditor(page);
           await page.locator('[name="timezone"]').fill("Asia/Tokyo");

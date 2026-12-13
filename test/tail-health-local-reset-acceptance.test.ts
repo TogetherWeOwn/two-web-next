@@ -7,26 +7,10 @@ import {
   createTailWorker,
 } from "../tail/worker";
 
-// Acceptance: a healthy scheduled probe must clear stale local outage
-// state even when the durable aggregator handles that observation
-// successfully. Today a successful aggregator response bypasses the
-// local HealthTracker, so a fallback-red run, then an
-// aggregator-handled healthy run, then another fallback-red run can
-// page as if health had been continuously red since the first run.
-// These tests drive the real scheduled worker with the real
-// AlertAggregator Durable Object behind an availability toggle: when
-// the toggle is off the stub answers 503 without applying anything,
-// which is the unreachable-aggregator shape that takes the existing
-// local fallback. Assertions are on actual webhook POSTs (and, for
-// the stale-state contract, the injected local tracker's snapshot).
-
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
 const uptime = "https://example.test/up";
 
-// Scheduled runs on a five-minute boundary also probe the synthetic
-// main flows; answer those paths healthily so only /up drives the
-// assertions. Returns null for the /up probe itself.
 const healthySynthetic = (target: string): Response | null => {
   const path = new URL(target).pathname;
   if (path === "/up") return null;
@@ -138,12 +122,9 @@ describe("aggregator-handled recovery resets the local red window", () => {
     await fx.run(0, { up: 503, aggregator: false });
     expect(fx.pages()).toHaveLength(0);
     await fx.run(60_000, { up: 200, aggregator: true });
-    // The healthy observation really reached the durable aggregator.
     expect(fx.forwardedHealth).toContainEqual({ ok: true, at: t0 + 60_000 });
     expect(fx.pages()).toHaveLength(0);
     await fx.run(121_000, { up: 503, aggregator: false });
-    // 121 s after the first red run but only the first red run of a
-    // fresh window: no sustained-outage page yet.
     expect(fx.pages()).toHaveLength(0);
     expect(fx.receipts()).toHaveLength(0);
   });
@@ -157,8 +138,6 @@ describe("aggregator-handled recovery resets the local red window", () => {
       downSince: null,
       cooldownUntil: 0,
       pendingAt: null,
-      // The healthy observation establishes the ordering watermark at its
-      // own source time, so a delayed older sample cannot reopen the window.
       lastObservedAt: t0 + 60_000,
     });
   });
@@ -171,11 +150,8 @@ describe("aggregator-handled recovery resets the local red window", () => {
     expect(fx.pages()).toHaveLength(0);
     await fx.run(181_000, { up: 503, aggregator: false });
     expect(fx.pages()).toHaveLength(0);
-    // Exactly 120 s into the fresh window: strictly-over gate, no page.
     await fx.run(241_000, { up: 503, aggregator: false });
     expect(fx.pages()).toHaveLength(0);
-    // 121 s into the fresh window: the genuine sustained outage pages,
-    // measured from the fresh window, not from the pre-recovery run.
     await fx.run(242_000, { up: 503, aggregator: false });
     expect(fx.pages()).toEqual([
       {
@@ -191,7 +167,6 @@ describe("aggregator-handled recovery resets the local red window", () => {
   it("does not page when recovery arrives on the in-run retry and the aggregator handles it", async () => {
     const fx = fixture();
     await fx.run(0, { up: 503, aggregator: false });
-    // First probe red, the retry inside the same run healthy.
     await fx.run(60_000, { up: [503, 200], aggregator: true });
     expect(fx.forwardedHealth).toContainEqual({ ok: true, at: t0 + 60_000 });
     await fx.run(121_000, { up: 503, aggregator: false });
@@ -217,7 +192,7 @@ describe("positive controls around the local reset", () => {
       },
     ]);
     await fx.run(181_000, { up: 503, aggregator: false });
-    expect(fx.pages()).toHaveLength(1); // Delivered page armed the cooldown.
+    expect(fx.pages()).toHaveLength(1);
   });
 
   it("continuous aggregator-handled red still pages only strictly past two minutes", async () => {
@@ -274,6 +249,6 @@ describe("positive controls around the local reset", () => {
       { delivery: "ops.alert.delivered" },
     ]);
     await fx.run(242_000, { up: 503, aggregator: false });
-    expect(fx.pages()).toHaveLength(2); // The delivered retry armed the cooldown.
+    expect(fx.pages()).toHaveLength(2);
   });
 });

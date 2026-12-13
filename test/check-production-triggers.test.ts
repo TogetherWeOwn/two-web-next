@@ -1,16 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import * as triggersProbe from "../ci/check-production-triggers.mjs";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
-
-// Partial-success fixtures for the production trigger drift probe: a green
-// version promotion can still leave production partially deployed, because
-// versions upload/deploy never apply schedules or consumers. Every fixture
-// below is one such partial state, plus the clean state and the pre-transfer
-// transitional state. No live Cloudflare call: fetch is stubbed.
 
 const SYNC = "two-web-next-production-sync-event";
 const INTERNAL = "two-web-next-production-internal-action";
@@ -54,8 +46,6 @@ describe("expected production topology", () => {
       crons: [RECONCILE_CRON, PRUNE_CRON].sort(),
     });
     expect(Object.keys(topology.queues).sort()).toEqual([INTERNAL, SYNC]);
-    // max_batch_timeout 5 (seconds) maps to max_wait_time_ms 5000: copying
-    // the raw 5 would set a 5 ms wait.
     expect(topology.queues[SYNC]).toEqual({
       consumerScript: triggersProbe.JOBS_SCRIPT,
       settings: { batch_size: 10, max_retries: 10, max_wait_time_ms: 5000 },
@@ -135,8 +125,6 @@ describe("partial-success fixtures", () => {
       },
     };
     const drift = triggersProbe.detectTriggerDrift(expected(), live);
-    // The transfer's step-0 record asserts exactly this transitional diff:
-    // every line must name the web Worker or the undeployed jobs script.
     expect(drift).toHaveLength(4);
     for (const line of drift)
       expect(line).toMatch(/two-web-next-production|two-web-jobs-production/);

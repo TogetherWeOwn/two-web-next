@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// Kit journey parity gates: status/header, semantic DOM/a11y,
-// no-JS and account-chrome assertions that run identically against Hono and
-// the built Kit Worker, with a loud ledger (unexecuted suites cannot be
-// green) and secret scrubbing (no tokens/PII in artifacts).
-//
-// Two modes, one assertion set per parity route (docs/kit-parity-gates.md):
-// - Unit mode (default, CI): hermetic. Validates the shipped ROUTE_MANIFEST,
-//   proves every assertion helper passes on a good fixture AND fails on a
-//   planted mutant (forced-failure proof), and emits a ledger. No database,
-//   no browser, no network, no secrets.
-// - Preview mode (KIT_PREVIEW_URL + HONO_PREVIEW_URL): fetches each parity
-//   route from both deployed Workers and applies the same helpers.
-//
-// Exit codes: 0 pass, 1 journeys failed, 2 misconfigured (one-sided URLs,
-// non-allowlisted hosts) or all-skipped/empty ledger.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +9,6 @@ import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { parseRenderedPage, renderedElements, renderedText } from "./rendered-page.mjs";
 
 export const PARITY_ROUTES = [
-  // Compare guest structure, not live viewer-specific content.
   { path: "/", expectStatus: 200, expectMarker: "manifest", contract: "home" },
   {
     path: "/events/past",
@@ -40,12 +24,6 @@ export const PARITY_ROUTES = [
     contract: "archive",
     compareSection: "past-events",
   },
-  // GET /events only: POST /events and /events.json stay Hono-owned, so the
-  // write and JSON contracts keep one authority. No byte section compare:
-  // rows are live database reads (staging is often empty), so preview proves
-  // the structural contract on both sides instead of equal bytes; the
-  // hermetic calendar-parity and acceptance suites pin byte-identity from
-  // the same model.
   {
     path: "/events",
     expectStatus: 200,
@@ -54,11 +32,6 @@ export const PARITY_ROUTES = [
     cachePattern: /^public, max-age=(?:[1-9]|[1-5]\d|60)$/,
     compareSection: null,
   },
-  // GET /join only. The installed auth fixture covers the OAuth endpoints.
-  // No byte section compare: the widget
-  // zone is environment-dependent (the guild id — and therefore facade vs
-  // presence vs fallback — differs per worker), so preview proves the
-  // structural contract on both sides instead of equal bytes.
   {
     path: "/join",
     expectStatus: 200,
@@ -67,11 +40,6 @@ export const PARITY_ROUTES = [
     cache: ["no-store", "public, max-age=3600"],
     compareSection: null,
   },
-  // GET /auth/recover only: the one-use journey writes stay Hono-owned, so
-  // the cookie-setting controller keeps single OAuth authority. No byte
-  // section compare: the retry href carries the caller's ?next= and the
-  // Set-Cookie values differ per response, so preview proves the structural
-  // contract on both sides instead of equal bytes.
   {
     path: "/auth/recover",
     expectStatus: 200,
@@ -80,12 +48,6 @@ export const PARITY_ROUTES = [
     cache: "no-store, private",
     compareSection: null,
   },
-  // Static public leaves: DB-free reads from the shared content modules,
-  // Kit-owned with the same public 3600s cache as the Hono handlers
-  // (csr=false, no hydration bundle). No byte section compare: the
-  // frameworks serialize the shared sections differently, so preview proves
-  // the structural contract (heading, strap, testids, same-origin join
-  // action) on both sides instead of equal bytes.
   {
     path: "/about",
     expectStatus: 200,
@@ -103,11 +65,6 @@ export const PARITY_ROUTES = [
     compareSection: null,
   },
   { path: "/tools/game-picker", expectStatus: 200, expectMarker: "manifest", contract: "picker" },
-  // Hot-zone heatmaps: public aggregates, Kit-owned with the same
-  // reads as the Hono handlers. No byte section compare: the joins grid reads
-  // live join_attempts/event rows, so Hono vs Kit bytes differ by design;
-  // preview proves the structural contract on both sides instead. Concrete
-  // signal paths only, matching the manifest (no :param pattern).
   ...["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"].map((path) => ({
     path,
     expectStatus: 200,
@@ -115,13 +72,6 @@ export const PARITY_ROUTES = [
     contract: "hotzones",
     compareSection: null,
   })),
-  // Member leaderboard: authenticated member view only, so the preview
-  // journeys carry a QA session (auth: "member") or none (auth: "guest").
-  // No byte section compare: rows are per-viewer, so preview proves the
-  // structural contract on both sides instead. Admission answers (guest
-  // 302, grammar 400s) pin status + no-board + secret scrub only; the 403
-  // non-member arm cannot be minted by the QA seam (both QA identities are
-  // members) and stays pinned hermetically.
   {
     path: "/leaderboards/members",
     label: "members guest bounce",
@@ -158,16 +108,6 @@ export const PARITY_ROUTES = [
     compareSection: null,
     auth: "member",
   })),
-  // Moderator join-attempts audit: moderator-only member data, so the
-  // preview journeys carry a QA moderator session (auth: "moderator"), a
-  // QA member session for the refusal (auth: "member"), or none (auth:
-  // "guest"). No byte section compare: rows are live audit reads, so
-  // preview proves the structural contract on both sides instead. The
-  // detail journey pins a canonical missing id: no seeded attempt id is
-  // stable on staging (the retention window prunes old rows), so the
-  // served-detail contract is proven by the unit fixtures here and the
-  // hermetic Kit suites, while preview pins the 404 admission on both
-  // renderers so a missing row never leaks a detail page.
   {
     path: "/admin/join-attempts",
     label: "join-attempts guest bounce",
@@ -206,8 +146,6 @@ export const PARITY_ROUTES = [
   },
 ];
 
-// Staging-allowlisted preview hosts: the staging Worker and preview Workers
-// only. Apex, production or arbitrary hosts are never a valid parity pair.
 const STAGING_HOST = new URL(STAGING_ORIGIN).hostname;
 export function isAllowlistedHost(hostname) {
   if (hostname === STAGING_HOST) return true;
@@ -268,11 +206,6 @@ export function validatePreviewPair(kitRaw, honoRaw) {
   return { ok: true, mode: "preview", kitBase: parsed[0], honoBase: parsed[1] };
 }
 
-// Expected renderer derives from the shipped manifest, never a hard-coded
-// "kit": with enabled:false the Kit Worker sends the route to honoFetch and
-// never sets the marker — that is the rollback. Derived per queried path
-// (query stripped: /events/past?page=2 follows its page), field-order
-// independent like parseManifestEntries.
 export function expectedMarkerFor(manifestSource, path) {
   const base = path.split(/[?#]/)[0];
   const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -280,38 +213,16 @@ export function expectedMarkerFor(manifestSource, path) {
     manifestSource.match(new RegExp(`path:\\s*"${escaped}"[^}]*enabled:\\s*(true|false)`)) ??
     manifestSource.match(new RegExp(`enabled:\\s*(true|false)[^}]*path:\\s*"${escaped}"`));
   if (match) return match[1] === "true" ? "kit" : null;
-  // A concrete instance of a `:param` entry (/admin/join-attempts/999999 for
-  // /admin/join-attempts/:id) derives from its pattern entry, structurally
-  // like the runtime router: the literal scan above cannot see it.
   const structural = parseManifestEntries(manifestSource).find(
     (entry) => entry.method.toUpperCase() === "GET" && pathsMatchStructurally(entry.path, base),
   );
   if (structural) return structural.enabled ? "kit" : null;
-  // A parity route with no manifest entry is a gate bug, never a quiet Hono:
-  // fail closed so a dropped entry cannot ship as "expected Hono".
   if (PARITY_ROUTES.some((route) => route.path.split(/[?#]/)[0] === base)) {
     throw new Error(`kit-parity-gates: cannot derive ${base} owner from ROUTE_MANIFEST`);
   }
   return null;
 }
 
-// Login-journey ownership derives from the shipped manifest, the same way
-// expectedMarkerFor does for /events/past: no enabled entry is Hono-owned
-// and ledgers as skipped; any enabled entry means the route is Kit-native,
-// so an unexecuted skip would be a quiet green and the gate records a
-// failure instead.
-//
-// Entries are parsed method-aware and field-order independent: every
-// `{...}` block naming a path must also name its method and enabled flag,
-// whatever the field order, or the gate throws (like expectedMarkerFor)
-// instead of reading it as disabled. Matching is ANY-enabled, never
-// first-match, so GET disabled listed before POST enabled still counts.
-//
-// Blocks are extracted brace-aware: a `reads: { ... }` nested object no
-// longer truncates the entry (a flat `\{[^{}]*\}` scan went blind on every
-// nested-reads route — /admin, /profile, /members/:user,
-// /leaderboards/members — and let an enabled member board ship on a green
-// ledger with no run). Strings and comments never contribute braces.
 export function parseManifestEntries(manifestSource) {
   const entries = [];
   const len = manifestSource.length;
@@ -388,9 +299,6 @@ export function parseManifestEntries(manifestSource) {
     if (end === -1) break;
     const block = manifestSource.slice(i, end + 1);
     i = end + 1;
-    // Only quoted-path blocks are manifest entries: this skips the
-    // OwnedRoute interface (`path: string`) and prose comments mentioning
-    // "path:", while still throwing on a real entry that omits a field.
     if (!/path:\s*"/.test(block)) continue;
     const method = block.match(/method:\s*"([^"]+)"/)?.[1];
     const path = block.match(/path:\s*"([^"]+)"/)?.[1];
@@ -403,11 +311,6 @@ export function parseManifestEntries(manifestSource) {
   return entries;
 }
 
-// Structural path equality: the runtime router (src/route-ownership.ts
-// matchPattern) treats any `:name` segment as a wildcard and routes on
-// segment structure only, so the gate must too. `entry.path === path` as
-// strings lets `{ method: "POST", path: "/e/:id/rsvp", enabled: true }`
-// ship on a green ledger with no journey run.
 export function pathsMatchStructurally(pattern, path) {
   const patternParts = pattern.split("/");
   const pathParts = path.split("/");
@@ -428,26 +331,12 @@ export function isManifestEnabled(manifestSource, path, method = null) {
   );
 }
 
-// Coverage: the executed parity runs are GET/HEAD /events/past, GET/HEAD
-// /events, /join, /auth/recover, the four hot-zone paths,
-// /leaderboards/members and the moderator /admin/join-attempts pair via
-// PARITY_ROUTES (unit contract + preview fetch,
-// with the member-board journey also running authenticated in the Playwright
-// Hono-vs-Kit journey). Any other enabled
-// entry has no run covering it and must
-// fail — the scopes below only choose the journey name for the failure
-// message, never whether it fails.
 export function isCoveredByExecutedRun(entry) {
   const method = entry.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD") return false;
   const base = entry.path.split(/[?#]/)[0];
   const routeBases = PARITY_ROUTES.map((route) => route.path.split(/[?#]/)[0]);
   if (!base.includes(":")) return routeBases.some((routeBase) => base === routeBase);
-  // A `:param` pattern family (e.g. GET /events/:key) is never covered by a
-  // static sibling run (/events/past owns its own handler): only a concrete
-  // parity instance of the pattern itself covers it, and only when every
-  // `:param` position carries a numeric id segment — an id instance of the
-  // pattern handler, never a static word that names a different page.
   const patternParts = base.split("/");
   return routeBases.some((routeBase) => {
     if (!pathsMatchStructurally(base, routeBase)) return false;
@@ -458,12 +347,6 @@ export function isCoveredByExecutedRun(entry) {
   });
 }
 
-// Journey ownership scopes: every enabled manifest entry under one of these
-// prefixes means Kit owns traffic in that journey's area, even when the
-// entry is a route the explicit lists below never named (a newly added Hono
-// route, a legacy redirect, a future action). Prefixes are static so `:param`
-// renames cannot escape them; the `/events/` arm pins the `/rsvp` suffix so
-// the public archive `/events/past` never trips the RSVP journey.
 export function isInJourneyScope(scope, entryPath) {
   if (scope === "rsvp") {
     if (entryPath === "/e" || entryPath.startsWith("/e/")) return true;
@@ -481,17 +364,6 @@ export function isInJourneyScope(scope, entryPath) {
   return false;
 }
 
-// Each login journey lists the REAL method+path pairs it exercises — the
-// read pages plus the mutation routes — never a bare page literal:
-// - RSVP: GET /e/:key (detail page), POST /e/:key/rsvp (form override),
-//   PUT + DELETE /events/:key/rsvp (src/events/routes-rsvp.tsx:115-125)
-// - Admin: GET + POST /admin/events, GET /admin/events/new,
-//   GET + POST /admin/events/:key, POST /admin/events/:key/publish,
-//   /cancel, /rsvp-pause, /rsvp-reopen (src/admin/routes.tsx:306-471; each
-//   action is its own route, not the :key POST family)
-// - Profile: GET /profile (own read), GET /members/:user (other read),
-//   PATCH + POST /members/:user
-//   (src/profiles/routes-reads.tsx:36-37, routes-writes.tsx:140-142)
 export const LOGIN_JOURNEYS = [
   {
     name: "member RSVP going/withdraw (/e/:key)",
@@ -568,8 +440,6 @@ export function hasKitGuestChrome(html, href = "/auth/discord?next=%2Fevents") {
   );
 }
 
-// One assertion set per route response. Returns an array of failure labels
-// (empty = pass). Pure: no I/O, no network.
 export function assertRouteContract({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -591,16 +461,12 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
   if (expected.marker === null && marker !== null) {
     failures.push(`${label}: Hono-owned route must not carry the Kit marker`);
   }
-  // Semantic DOM/a11y contract (component snapshots stay unit-fast; this is
-  // the runtime proof).
   if (countMatches(html, /<main(?:\s|>)/gi) !== 1) failures.push(`${label}: exactly one <main>`);
   if (!html.includes('class="skip-link" href="#main"'))
     failures.push(`${label}: skip link targets #main`);
   if (!html.includes('aria-label="Primary"'))
     failures.push(`${label}: primary nav has an accessible name`);
   const contract = expected.contract ?? "archive";
-  // Transient outcome pages ship no canonical link on either renderer (unlike
-  // the archive/landing contracts), so only those require one here.
   if (contract !== "recovery" && !html.includes('<link rel="canonical"'))
     failures.push(`${label}: one canonical URL`);
   if (contract === "archive") {
@@ -666,7 +532,6 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     !(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest"))
   )
     failures.push(`${label}: guest account chrome`);
-  // Check the logout control, not copy that may appear in guest content.
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))
     failures.push(`${label}: guest page must not show Sign out`);
   const secretHits = scrubSecrets(html);
@@ -675,11 +540,6 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
   return failures;
 }
 
-// The one-click href must be the bare start or carry a safe same-origin next.
-// Mirrors safeNext (src/join/service.ts) minus the control-byte check: an
-// HTML attribute value cannot smuggle a header-breaking byte past the
-// serializer, so the redirect guard (single leading slash, no scheme,
-// no backslash) is the check that matters here.
 function joinOneClickHrefOk(href) {
   if (href === "/join/discord") return true;
   const prefix = "/join/discord?next=";
@@ -705,16 +565,8 @@ function oneClickHrefOf(html) {
   return match ? match[1] : null;
 }
 
-// Join landing contract (src/screens/join.tsx): the funnel keeps its actions,
-// URLs and testids on every renderer, the widget zone shows exactly one
-// state (cold facade link, warm presence + facade link, or static fallback),
-// and the flash view is private. The presence block renders aggregates only —
-// member names never reach this logged-out page (privacy policy v2).
 function assertJoinContract(label, html, get, expected) {
   const failures = [];
-  // Cache acceptance: public 3600 only without a flash, otherwise
-  // private/no-store. Vary stays on every variant: the representation depends
-  // on the flash cookie even when the view has nothing to consume.
   if (expected.cache !== undefined && expected.cache !== null) {
     const actual = get("cache-control") ?? "";
     const allowed = Array.isArray(expected.cache) ? expected.cache : [expected.cache];
@@ -738,8 +590,6 @@ function assertJoinContract(label, html, get, expected) {
   const hasLoad = html.includes('data-testid="join-widget-load"');
   const hasFallback = html.includes('data-testid="join-widget-fallback"');
   const hasPresence = html.includes('data-testid="join-widget-presence"');
-  // Exactly one zone: the facade link and the static fallback never co-render,
-  // and presence rides the facade link (the live frame needs its click target).
   if (hasLoad === hasFallback)
     failures.push(`${label}: exactly one widget zone (facade link xor fallback)`);
   if (hasPresence && !hasLoad)
@@ -752,8 +602,6 @@ function assertJoinContract(label, html, get, expected) {
   if (html.includes('data-testid="join-widget-members"'))
     failures.push(`${label}: no member names on the logged-out page`);
   if (!/\/join"/.test(html)) failures.push(`${label}: canonical points at /join`);
-  // Flash privacy invariant, independent of the expected-cache pin: a view
-  // carrying the one-shot banner is viewer-specific and never shared-cacheable.
   const cacheActual = get("cache-control") ?? "";
   const hasFlash = html.includes('data-testid="join-result"');
   if (hasFlash && cacheActual !== "private, no-store")
@@ -765,14 +613,6 @@ function assertJoinContract(label, html, get, expected) {
   return failures;
 }
 
-// Events-list contract: both routes render the calendar
-// screen, so the island identity, view toggles, search form, archive and
-// subscribe links and markdown alternate ride both renderers. Rows are live
-// reads (staging is often empty), so cards are never required here — the
-// hermetic calendar-parity and acceptance suites pin seeded rows. Cache
-// acceptance: public 60 only without a flash, session or search, otherwise
-// private/no-store; Vary stays on every variant. A flashed view is
-// viewer-specific and never shared-cacheable.
 function assertEventsContract(label, html, get, expected) {
   const failures = [];
   const cacheActual = get("cache-control") ?? "";
@@ -848,20 +688,11 @@ function assertEventsContract(label, html, get, expected) {
     !/<link\b(?=[^>]*\brel="canonical")(?=[^>]*\bhref="https?:\/\/[^/"]+\/events")[^>]*>/.test(html)
   )
     failures.push(`${label}: canonical points at /events`);
-  // Flash privacy invariant, independent of the expected-cache pin: a view
-  // carrying the one-shot banner is viewer-specific and never shared-cacheable.
-  // Only this direction is pinned — a flash-free member view is legitimately
-  // private, so the reverse would false-fail signed-in renders.
   if (html.includes('data-testid="join-result"') && cacheActual !== "private, no-store")
     failures.push(`${label}: flash view answers private, no-store`);
   return failures;
 }
 
-// The retry href must be a bare OAuth start or carry a safe same-origin
-// next. Mirrors safeNext (src/join/service.ts) minus the control-byte check:
-// an HTML attribute value cannot smuggle a header-breaking byte past the
-// serializer, so the redirect guard (single leading slash, no scheme,
-// no backslash) is the check that matters here.
 function recoveryRetryHrefOk(href) {
   for (const prefix of ["/join/discord", "/auth/discord"]) {
     if (href === prefix) return true;
@@ -890,14 +721,6 @@ function recoveryHrefOf(html, testid) {
   return match ? match[1] : null;
 }
 
-// Recovery outcome contract (src/screens/recovery.tsx): every recovery
-// outcome — expired session, denied consent, expired link, provider outage —
-// carries the same shell on every renderer (hero chrome, heading, lead
-// message, retry button + invite fallback with stable testids), ships no
-// JavaScript, and always answers private, no-store: recovery views set and
-// clear per-visitor journey cookies, so a shared-cacheable recovery is a
-// privacy break however the expected cache is pinned. The invite fallback is
-// a configured absolute invite or a same-origin path, never a script URL.
 function assertRecoveryContract(label, html, get, expected) {
   const failures = [];
   if (expected.cache !== undefined && expected.cache !== null) {
@@ -937,14 +760,6 @@ function assertRecoveryContract(label, html, get, expected) {
   return failures;
 }
 
-// Static-leaf contracts (src/screens/about.tsx, src/screens/faq.tsx and
-// their Kit twins web/src/routes/about/, web/src/routes/faq/): DB-free
-// public reads from the shared content modules, csr=false so the contract
-// is in the raw fetch body. Both renderers share the Leaf shell — one h1
-// the content nav labels, the strap and lead, the fact/question testids
-// and the join action — with the public 3600s cache both handlers set.
-// The join action stays same-origin (/join): a leaf must never carry a
-// hostile outbound href.
 function leafJoinHrefOf(html, testid) {
   const match =
     html.match(new RegExp(`href="([^"]+)"[^>]*data-testid="${testid}"`)) ??
@@ -1004,8 +819,6 @@ function assertFaqContract(label, html, get, expected) {
     strap: "New here? Start here",
     testids: ["faq-list"],
     joinTestid: "faq-join",
-    // The first question group proves the shared FAQ source renders, not an
-    // empty shell around the join action.
     extras: [[`id="faq-getting-in"`, "first question group present"]],
   });
 }
@@ -1017,8 +830,6 @@ export function allowsEndedMemberBoardCopy(path) {
   return season?.kind === "window" && Date.now() >= season.end.getTime();
 }
 
-// The old open copy stays valid during rollout, including recovery text, but
-// cannot also claim the season ended. Only a completed window gets ended copy.
 export function memberBoardEmptyText(scope, allowEnded = false) {
   const viewer = scope === "relative" ? "You are not" : "Nobody is";
   const prefix = `${viewer} ranked for this season and game`.replaceAll(" ", String.raw`\s+`);
@@ -1040,10 +851,6 @@ export function memberBoardStatus(html, allowEnded = false) {
   return null;
 }
 
-// Member-board contract (src/leaderboards/pages.tsx + Kit +page.svelte):
-// authenticated member view only — Hono memberGate then season/scope/activity
-// grammar (400 before any read), Kit load mirrors the order; both answer
-// private, no-store with noindex, nofollow. Rank + display name + count only.
 export function assertMembersContract({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -1098,15 +905,11 @@ export function assertMembersContract({ label, html, headers, status, expected }
   }
   if (/discord_id|created_at/i.test(html))
     failures.push(`${label}: rank rows only, no per-attempt fields`);
-  // Authenticated member chrome only: a guest banner on this page is a leak.
   if (!html.includes("Sign out")) failures.push(`${label}: member account chrome`);
   if (html.includes("Welcome, guest"))
     failures.push(`${label}: member page must not show guest chrome`);
   if (html.includes("Cross-site POST form submissions"))
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
-  // Privacy invariant, independent of the expected-cache pin: the board carries
-  // per-viewer rows, so a shared-cacheable board is a privacy break however
-  // the expectation is pinned.
   if (expected.cache !== undefined && expected.cache !== null) {
     const actual = get("cache-control") ?? "";
     const allowed = Array.isArray(expected.cache) ? expected.cache : [expected.cache];
@@ -1124,11 +927,6 @@ export function assertMembersContract({ label, html, headers, status, expected }
   return failures;
 }
 
-// Member-board admission contract: the gate and grammar answers that never
-// serve a board. Status is exact, a guest bounce lands on the Discord
-// sign-in, no board heading leaks, and the body stays secret-free. Renderer
-// marker and cache pins live on the served-board contract instead: error
-// and redirect answers are decorated differently per framework.
 export function assertMembersAdmission({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -1149,17 +947,6 @@ export function assertMembersAdmission({ label, html, headers, status, expected 
   return failures;
 }
 
-// Moderator join-attempts contracts: the audit list and detail share one
-// markup contract on both renderers (src/admin/pages/join-attempts.tsx and
-// web/src/routes/admin/join-attempts/**): admin chrome (Administration nav,
-// no canonical, no guest chrome), private no-store, the exact-search filter
-// form, the accessible scroll region with five scoped columns, and the
-// outcome/source/time/trace detail with safe back navigation. Trace
-// identifiers are moderator-only member data, so a shared-cacheable or
-// guest-chromed answer is a privacy break however the expectation is pinned.
-// The raw provider/token payload never renders: only the recorded
-// outcome/source/request-id/discord-id fields appear, so OAuth-shaped field
-// names in the HTML fail here.
 function adminPageFailures({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -1185,8 +972,6 @@ function adminPageFailures({ label, html, headers, status, expected }) {
   if (!html.includes('aria-label="Administration"'))
     failures.push(`${label}: administration nav has an accessible name`);
   if (!html.includes("moderators only")) failures.push(`${label}: moderator footer present`);
-  // Admin pages carry no account chrome on either renderer: a guest banner
-  // or a canonical URL on this surface is a shell mix-up.
   if (html.includes("Welcome, guest"))
     failures.push(`${label}: admin page must not show guest chrome`);
   if (html.includes('<link rel="canonical"'))
@@ -1250,12 +1035,6 @@ export function assertJoinAttemptDetailContract({ label, html, headers, status, 
   return failures;
 }
 
-// Join-attempts admission contract: the answers that never serve an audit
-// row (guest bounce, non-moderator refusal, missing detail). Status is
-// exact, a guest bounce lands on the Discord sign-in, no list or detail
-// markup leaks, and the body stays secret-free. Renderer marker and cache
-// pins live on the served-page contracts instead: error and redirect
-// answers are decorated differently per framework.
 export function assertJoinAttemptsAdmission({ label, html, headers, status, expected }) {
   const failures = [];
   const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
@@ -1319,7 +1098,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       `${JSON.stringify(recoverMarker)} for /auth/recover\n`,
   );
 
-  // Positive control: the good fixture passes every helper.
   const goodFailures = assertRouteContract({
     label: "unit/good-fixture",
     html: goodFixture(),
@@ -1342,8 +1120,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
   });
   push("unit: game picker fixture passes", picker.length ? "failed" : "passed", picker[0]);
 
-  // Forced-failure proof: each planted mutant must FAIL its helper. A gate
-  // that cannot fail on a planted break proves nothing.
   const mutants = [
     [
       "no-main",
@@ -1376,9 +1152,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Join landing fixtures: one per widget state plus the one-shot flash view.
-  // The flash view is the privacy pin: a consumed flash answers private, so a
-  // guest can never read another member's banner from a shared cache.
   const guestChrome = (marker, href) =>
     marker === "kit"
       ? `<a href="${href}" aria-label="Sign in with Discord">Sign in</a>`
@@ -1437,7 +1210,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       failures.join("; ") || null,
     );
   }
-  // Flash view: the banner renders once and the response goes private.
   const joinFlashed = joinShell(joinFacade).replace(
     '<section class="join-layout"',
     '<p class="notice" role="status" data-testid="join-result">You are in.</p>' +
@@ -1460,9 +1232,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     flashFailures.length === 0 ? "passed" : "failed",
     flashFailures.join("; ") || null,
   );
-  // Join forced-failure proof: facade + fallback together, presence without
-  // its facade link, a missing one-click action, and a hostile next must all
-  // FAIL. A gate that cannot fail on a planted break proves nothing.
   const joinMutants = [
     ["both-zones", (html) => html.replace("</div></section>", `</div>${joinFallback}</section>`)],
     ["presence-without-facade", (html) => html.replace(joinFacade, "")],
@@ -1478,8 +1247,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       (html) =>
         html.replace('href="/join/discord"', 'href="/join/discord?next=https%3A%2F%2Fevil.test"'),
     ],
-    // A flashed view served shared-cacheable: the privacy invariant fails it
-    // however the expected cache is pinned.
     ["shared-cache-flash", () => joinFlashed],
   ];
   for (const [name, mutate] of joinMutants) {
@@ -1507,11 +1274,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Events-list fixture: the guest flash-free render both renderers serve —
-  // island identity, view toggles, search form, archive + subscribe links,
-  // markdown alternate and the events canonical. Rows are live reads, so the
-  // fixture carries no cards; seeded rows are pinned hermetically instead
-  // (test/kit-events-calendar-parity.test.ts, acceptance journey).
   const eventsChrome = guestChrome(eventsMarker, "/auth/discord?next=%2Fevents");
   const eventsShell = (inner) =>
     `<html><head><link rel="canonical" href="https://next.togetherweown.com/events">` +
@@ -1563,11 +1325,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     checkKitEvents(kitSignIn).length === 0 &&
     checkKitEvents(kitSignIn.repeat(2)).includes(`${eventsResponse.label}: guest account chrome`);
   push("unit: Kit events duplicate sign-in fails", duplicateRejected ? "passed" : "failed");
-  // Events forced-failure proof: a missing island binder, a GET form turned
-  // into a POST, a dropped archive link, a canonical pointing at the archive
-  // or the site root, a Vary missing either token and a flashed view served
-  // shared-cacheable must all FAIL. A gate that cannot fail on a planted
-  // break proves nothing.
   const eventsMutants = [
     ["no-guest-chrome", (html) => html.replace(eventsChrome, "")],
     [
@@ -1602,9 +1359,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
           'href="webcal://evil.example/events.ics"',
         ),
     ],
-    // A canonical pointing at the archive (or the site root) must FAIL: the
-    // <link rel="canonical"> element itself has to name /events, so nav and
-    // form `/events"` substrings alone never satisfy it.
     [
       "canonical-archive-target",
       (html) =>
@@ -1629,8 +1383,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
           '<link rel="canonical" href="https://next.togetherweown.com/events-extra">',
         ),
     ],
-    // A flashed view served shared-cacheable: the privacy invariant fails it
-    // however the expected cache is pinned.
     [
       "shared-cache-flash",
       (html) =>
@@ -1664,9 +1416,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       failures.length > 0 ? null : "mutant was NOT detected",
     );
   }
-  // Vary forced-failure proof: full and island-fragment representations share
-  // the URL and differ by X-Two-Island (src/kit-events.ts sets
-  // `Cookie, X-Two-Island`), so dropping either token must FAIL.
   for (const [name, vary] of [
     ["vary-cookie-only", "Cookie"],
     ["vary-island-only", "X-Two-Island"],
@@ -1696,11 +1445,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Recovery outcome fixtures: one per entry point (expired session via GET
-  // /auth/recover, denied consent via /join/callback). Both carry the shared
-  // shell and answer private, no-store — recovery views set and clear
-  // per-visitor journey cookies, so a shared-cacheable recovery is a privacy
-  // break however the expected cache is pinned.
   const recoverShell = (retryHref, inviteHref, title, message) =>
     `<html><head></head>` +
     `<body><a class="skip-link" href="#main">Skip</a>` +
@@ -1758,10 +1502,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       failures.join("; ") || null,
     );
   }
-  // Recovery forced-failure proof: a missing retry action, a hostile retry
-  // href, a missing invite fallback, a script-URL invite and a
-  // shared-cacheable recovery must all FAIL. A gate that cannot fail on a
-  // planted break proves nothing.
   const recoverGood = recoverCases[0][1];
   const recoverMutants = [
     ["no-retry", (html) => html.replace('data-testid="recovery-retry"', 'data-testid="x"')],
@@ -1771,8 +1511,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     ],
     ["no-invite", (html) => html.replace('data-testid="recovery-invite"', 'data-testid="x"')],
     ["javascript-invite", (html) => html.replace('href="/discord"', 'href="javascript:alert(1)"')],
-    // A shared-cacheable recovery fails however the expected cache is
-    // pinned (the privacy invariant, like the join flash pin).
     ["shared-cache", (html) => html],
   ];
   for (const [name, mutate] of recoverMutants) {
@@ -1800,12 +1538,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Member-board fixtures: authenticated member view only. The expected
-  // marker derives from the shipped manifest (null today, "kit" after
-  // enablement) and these unit journeys prove the assertion set passes on a
-  // good fixture AND fails on planted breaks. Admission (302/400), the audit
-  // row and the live Hono-vs-Kit fetch are executed by the preview journeys
-  // in PARITY_ROUTES and the Playwright kit-parity journey, not unit work.
   const membersMarker = isManifestEnabled(manifestSource, "/leaderboards/members", "GET")
     ? "kit"
     : null;
@@ -1845,11 +1577,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     membersFailures.length === 0 ? "passed" : "failed",
     membersFailures.join("; ") || null,
   );
-  // Each mutant trips exactly one contract check, pinned by failure label:
-  // a mutant that trips a neighbouring check (or none) fails its journey.
-  // guest-chrome keeps "Sign out" so only the guest-chrome leak check trips;
-  // no-canonical and canonical-wrong-target pin the <link rel="canonical">
-  // element match (form action and scope links alone must not satisfy it).
   const membersMutants = [
     [
       "guest-chrome",
@@ -1920,13 +1647,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Join-attempts fixtures: moderator-only audit views. The expected
-  // marker derives from the shipped manifest and these unit journeys prove
-  // the assertion sets pass on good fixtures AND fail on planted breaks.
-  // Admission answers (guest 302, member 403, missing detail 404), the
-  // audit row and the live Hono-vs-Kit fetch are executed by the preview
-  // journeys in PARITY_ROUTES; the served detail is pinned here because no
-  // seeded attempt id is stable on staging.
   const joinAttemptsMarker = isManifestEnabled(manifestSource, "/admin/join-attempts", "GET")
     ? "kit"
     : null;
@@ -2095,14 +1815,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     );
   }
 
-  // Hot-zone fixtures: the four Kit-owned heatmaps get the same executed
-  // unit contract as /join and /auth/recover, so an enabled hot-zone route
-  // is covered by a run that actually exercises its contract branch — a
-  // missing grid table, heading, noindex or a per-attempt field leak must
-  // fail here, not only in a preview fetch CI never makes.
-  // Partial synthetic manifests in the gate's own tests exercise other
-  // scopes and carry no hot-zone entry; the shipped manifest lists all
-  // four, and there the journeys below always run.
   const hotzonesListed = parseManifestEntries(manifestSource).some(
     (entry) => entry.path === "/hotzones",
   );
@@ -2158,12 +1870,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     }
   }
 
-  // Static-leaf fixtures: the two Kit-owned leaves get the same executed
-  // unit contract as the other parity routes, so an enabled leaf is covered
-  // by a run that actually exercises its contract branch — a missing facts
-  // list, join action or heading, a hostile join href, a missing first
-  // question group or a wrong cache TTL must fail here, not only in a
-  // preview fetch CI may never make.
   const leavesListed = parseManifestEntries(manifestSource).some(
     (entry) => entry.path === "/about" || entry.path === "/faq",
   );
@@ -2253,10 +1959,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
           failures.length > 0 ? null : "mutant was NOT detected",
         );
       }
-      // A shared-cacheable leaf served private must fail however the
-      // expected cache is pinned (the inverse of the join-flash pin: the
-      // leaf contract is public by design, and going private would break
-      // the shared-cache TTL both handlers set).
       const privateFailures = assertRouteContract({
         label: `unit/leaves-mutant-${contract}-private-cache`,
         html: shell,
@@ -2276,7 +1978,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     }
   }
 
-  // Exercise the home contract in CI even when preview credentials are absent.
   if (parseManifestEntries(manifestSource).some((entry) => entry.path === "/")) {
     const homeMarker = expectedMarkerFor(manifestSource, "/");
     const join = '<a href="/auth/discord" data-testid="join">Join with Discord</a>';
@@ -2324,7 +2025,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     }
   }
 
-  // Wrong-marker mutant: Hono-owned route carrying the Kit marker must fail.
   const markerFailures = assertRouteContract({
     label: "unit/mutant-marker",
     html: goodFixture(),
@@ -2341,7 +2041,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     markerFailures.length > 0 ? null : "marker mismatch was NOT detected",
   );
 
-  // Preview origins can serve readiness from either owner during rollout.
   const readinessFailures = [null, "kit"].flatMap((marker) =>
     assertReadinessContract({
       label: "unit /up",
@@ -2355,7 +2054,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     readinessFailures.join("; ") || null,
   );
 
-  // Seeded roles: member chrome fragment is distinguishable from guest chrome.
   const memberChrome = `<strong data-testid="explicit-account-chrome">Signed in as a member</strong>`;
   push(
     "unit: member chrome fragment is explicit (not guest)",
@@ -2364,23 +2062,6 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       : "failed",
   );
 
-  // Login journeys stay Hono-only until their routes migrate. A Hono-owned
-  // route ledgers as skipped WITH a reason — loud and countable, never a
-  // quiet green. The moment the manifest enables a route, the skip becomes a
-  // failure (no executed parity journey covers it yet), so the first
-  // Kit-native member route can never ship on a green ledger with no run.
-  // Coverage is scope-first: ANY enabled entry under the journey's scope
-  // fails it, even when the entry is a route the explicit list never named
-  // (renamed :param, new action, legacy redirect). The explicit list names
-  // the known routes for a precise reason; the scope is the fail-closed net.
-  // Explicit ownership goes through isManifestEnabled — the same structural,
-  // method-aware primitive its tests pin — so those tests guard the real gate
-  // path instead of a parallel matcher. A final catch-all fails any other
-  // enabled entry no executed run covers (GET/HEAD /events/past, GET/HEAD
-  // /events, /join, /auth/recover and the four hot-zone paths via
-  // PARITY_ROUTES): GET /admin, /join/discord, /join/callback and friends can
-  // never ship green with no journey. (GET /join, GET /events and GET
-  // /auth/recover themselves are covered.)
   const manifestEntries = parseManifestEntries(manifestSource);
   for (const { name, routes, scope } of LOGIN_JOURNEYS) {
     const enabledInScope = manifestEntries.filter(
@@ -2477,9 +2158,7 @@ export function writeLedger(
   if (stepSummaryPath) {
     try {
       appendFileSync(resolve(stepSummaryPath), `\n${md}\n`);
-    } catch {
-      // Step summaries are best-effort outside Actions.
-    }
+    } catch {}
   }
   const ledgerText = JSON.stringify(summary);
   const secretHits = scrubSecrets(ledgerText);
@@ -2504,11 +2183,6 @@ async function runPreviewMode(
     "utf8",
   );
   const journeys = [];
-  // Authenticated journeys share one QA login per base (the qa-login
-  // throttle is per-minute), issued lazily and replayed as a Cookie header.
-  // The token and cookie values never reach the ledger: reasons name only
-  // the host and the HTTP status, and every journey body is secret-scrubbed
-  // by its contract helper.
   const qaCookies = new Map();
   async function qaCookieFor(base, identity) {
     const cacheKey = `${identity}:${base}`;
@@ -2625,9 +2299,6 @@ async function runPreviewMode(
       status: kitFailures.length ? "failed" : "passed",
       reason: kitFailures.join("; ").slice(0, 200) || null,
     });
-    // The Hono side runs the same contract helpers (expected marker null):
-    // a Hono-side regression outside the section would otherwise go
-    // unflagged in preview mode.
     const honoFailures = assertContract({
       label: `preview Hono ${route.path}`,
       html: honoHtml,
@@ -2641,9 +2312,6 @@ async function runPreviewMode(
       reason: honoFailures.join("; ").slice(0, 200) || null,
     });
     if (kitRes.status === 200 && honoRes.status === 200) {
-      // A null compareSection is a loud skip with a reason, never a quiet
-      // green: some routes (join's environment-dependent widget zone) prove
-      // structure on both sides instead of equal bytes.
       if (route.compareSection === null || route.compareSection === undefined) {
         journeys.push({
           name: `preview ${route.path}: sections match`,
@@ -2728,7 +2396,6 @@ function selftest() {
     count += 1;
     console.log(`PASS ${name}`);
   };
-  // Pairing + allowlist.
   check("neither URL is unit mode", validatePreviewPair("", "").mode === "unit");
   check(
     "one-sided kit exits before fetch",
@@ -2764,7 +2431,6 @@ function selftest() {
     validatePreviewPair("https://a.workers.dev/events", "https://next.togetherweown.com/").ok ===
       false,
   );
-  // Ledger verdicts mirror the staging gate: quiet green is impossible.
   check("empty ledger verdict", summarizeLedger([]).verdict === "empty");
   check(
     "all-skipped verdict",
@@ -2774,7 +2440,6 @@ function selftest() {
     "fail verdict",
     summarizeLedger([{ name: "a", status: "failed", reason: "r" }]).verdict === "fail",
   );
-  // Secret scrub.
   check("token hit", scrubSecrets("X-TWO-QA-Auth: abc").length === 1);
   check("clean text", scrubSecrets("Welcome, guest").length === 0);
   console.log(`kit-parity-gates selftest: ${count} cases passed.`);

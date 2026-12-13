@@ -8,10 +8,8 @@ const NOTICE_MS = 72 * HOUR_MS;
 // limit on how fast a token may comment.
 const MAX_REQUESTS_PER_RUN = 100;
 const MAX_CLOSES_PER_RUN = 50;
-// A last look that ends in "not today" closes nothing, so the looks need a cap of their own.
 const MAX_RECHECKS_PER_RUN = 150;
 const WRITE_PAUSE_MS = 1_000;
-// Measured here: about two and a half minutes until every open PR has an answer.
 const MERGEABLE_WAIT_MS = 150_000;
 const READ_ATTEMPTS = 4;
 const READ_RETRY_MS = 5_000;
@@ -27,7 +25,6 @@ const EXEMPTIONS_PATH = ".github/TRIAGE_EXEMPTIONS.td";
 const VOUCHED_PATH = ".github/VOUCHED.td";
 const LOGIN_PATTERN = /^github:([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})$/;
 
-// `labels` matches a PR that carries any one of them.
 const SWEEP_QUERY = `
   query ($owner: String!, $repo: String!, $labels: [String!], $cursor: String) {
     repository(owner: $owner, name: $repo) {
@@ -83,7 +80,6 @@ async function read(github, query, variables) {
   }
 }
 
-// Fails closed: a missing, empty, or malformed list must never read as "nobody is exempt".
 function parseExemptions(text) {
   const logins = new Set();
   for (const raw of text.split("\n")) {
@@ -123,8 +119,6 @@ function labeledAt(pr, name) {
   return last ? Date.parse(last.createdAt) : undefined;
 }
 
-// The whole policy for the two windows. Activity is anything that moves the PR's updatedAt: a
-// push, a comment, a review, a label. Nobody can set that time, so nothing here trusts the author.
 function decide(pr, exemptions, now) {
   const labels = new Set(pr.labels.nodes.map((label) => label.name));
   if (labels.has(KEEP_OPEN_LABEL)) return "skip";
@@ -133,7 +127,6 @@ function decide(pr, exemptions, now) {
   if (labels.has(CLOSING_LABEL)) {
     const since = labeledAt(pr, CLOSING_LABEL);
     if (since === undefined) return "unknown-notice";
-    // Any activity after the notice sends the PR back to triage.
     if (updatedAt - since > SAME_MOMENT_MS) return "clear-notice";
     return now - since >= NOTICE_MS ? "close-notice" : "skip";
   }
@@ -142,7 +135,6 @@ function decide(pr, exemptions, now) {
   const subject = labels.has(UNVOUCHED_LABEL) && !exempt;
   if (labels.has(REBASE_LABEL)) {
     if (!subject || pr.mergeable === "MERGEABLE") return "clear-rebase";
-    // Activity restarts the seven days and keeps the label, so a PR is asked to rebase once.
     const idle = now - updatedAt >= CONFLICT_IDLE_MS;
     return idle && pr.mergeable === "CONFLICTING" ? "close-conflict" : "skip";
   }
@@ -194,8 +186,6 @@ async function sweep({ github, context, core, dryRun }) {
   }
 
   const now = Date.now();
-  // Start further down the list each day. The step is no larger than a run's cap, so a cap that
-  // is reached cannot leave the same PRs waiting behind the same others every day.
   const start = (Math.floor(now / (24 * HOUR_MS)) * MAX_RECHECKS_PER_RUN) % (prs.length || 1);
   prs = [...prs.slice(start), ...prs.slice(0, start)];
   const count = {};
@@ -215,11 +205,8 @@ async function sweep({ github, context, core, dryRun }) {
       }
       if (rechecks >= MAX_RECHECKS_PER_RUN) continue;
       rechecks += 1;
-      // The list is minutes old by now. Closing is the one step worth a second look.
       const fresh = (await read(github, RECHECK_QUERY, { ...repo, number })).repository.pullRequest;
       if (fresh.state !== "OPEN") continue;
-      // A merge to the base can resolve a conflict without touching the PR, so this is re-read
-      // too. An answer that is not ready yet reads as "not conflicting" and waits for tomorrow.
       action = decide({ ...pr, ...fresh }, exemptions, now);
       if (!action.startsWith("close")) continue;
     }
@@ -229,7 +216,6 @@ async function sweep({ github, context, core, dryRun }) {
     if (dryRun) continue;
 
     if (action === "request-rebase") {
-      // The request goes first: a label without it would start a clock nobody was told about.
       await github.rest.issues.createComment({
         ...context.repo,
         issue_number: number,
@@ -266,7 +252,6 @@ async function sweep({ github, context, core, dryRun }) {
               `To ask for reconsideration, address the notice and comment here, or open a focused replacement PR that links this one. See [closure and reconsideration](${guideLink(context, "closure-and-reconsideration")}).`,
             ].join("\n"),
       );
-      // Without this a maintainer's reopen would be closed again by the next run.
       await removeLabel(github, context, number, conflict ? REBASE_LABEL : CLOSING_LABEL);
     }
     await pause(WRITE_PAUSE_MS);
@@ -282,8 +267,6 @@ async function sweep({ github, context, core, dryRun }) {
 async function enforceOpenLimit({ github, context, core, dryRun }) {
   const pr = context.payload.pull_request;
   const author = pr.user.login;
-  // Who is trusted is decided here rather than by the vouch action, which reports its own failed
-  // lookups as "not vouched". Every read below throws on failure, and a throw closes nothing.
   if (pr.user.type === "Bot") return;
   if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase())) return;
   const { vouched, denounced } = parseVouchList(fs.readFileSync(VOUCHED_PATH, "utf8"));
@@ -294,7 +277,6 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   });
   if (WRITE_PERMISSIONS.has(access.permission)) return;
   if (pr.labels.some((label) => label.name === KEEP_OPEN_LABEL)) return;
-  // Someone else reopening a PR is a maintainer overriding the limit.
   const reopened = context.payload.action === "reopened";
   if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase()) return;
 
@@ -315,7 +297,6 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
 
   const q = `repo:${context.repo.owner}/${context.repo.repo} is:pr is:open author:${author} sort:created-asc`;
   const { search } = await read(github, AUTHOR_OPEN_PRS_QUERY, { q });
-  // A new PR counts only the older ones, so two opened together cannot close each other.
   const others = search.nodes.filter(
     (node) => node.number && (reopened ? node.number !== pr.number : node.number < pr.number),
   ).length;

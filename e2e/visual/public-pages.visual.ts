@@ -11,10 +11,6 @@ import {
   renderedPlatformFonts,
 } from "./font-evidence";
 
-// Public pages only: no session, no writes. Server-rendered times depend on the
-// wall clock, so every <time> element is masked; everything else must match the
-// committed baseline within maxDiffPixels (playwright.visual.config.ts).
-// Changing a baseline is a deliberate act: see docs/visual-regression.md.
 const ROUTES: Array<[name: string, path: string]> = [
   ["home", "/"],
   ["events", "/events"],
@@ -91,14 +87,11 @@ for (const [viewport, size] of VIEWPORTS) {
           fullPage: true,
           mask: [page.locator("time")],
         });
-        // The normalized capture must be the first capture on a fresh page.
         page = await page.context().newPage();
         await page.setViewportSize(size);
         expect((await page.goto(path))?.status()).toBe(200);
         await page.waitForLoadState("networkidle");
       }
-      // Normalize content screenshots with a separately named, explicitly
-      // loaded face; it must not compete with the shipped optional face.
       const OPTIONAL_FACE =
         "font-family:Mona Sans Content;font-weight:200 900;font-display:optional;";
       expect(OPTIONAL_FACE.replace("optional;", "optionalfoo;")).not.toContain(OPTIONAL_FACE);
@@ -120,7 +113,6 @@ for (const [viewport, size] of VIEWPORTS) {
         expect(normalized.face.status).toBe("loaded");
         expect(normalized.token.original).toMatch(/^\s*['"]?Mona Sans Content['"]?\s*,/);
         if (name === "privacy") {
-          // Normalize the code face independently of the blocked-font control above.
           const codeFont = await loadVisualFont(page, {
             url: "/fonts/fragment-mono-latin-400.woff2",
           });
@@ -206,7 +198,6 @@ for (const [viewport, size] of VIEWPORTS) {
         size.height,
       ]);
       await testInfo.attach("cold-fallback", { body: painted, contentType: "image/png" });
-      // Keep layout unchanged and prove the visible heading contributed pixels.
       await page.locator(heading).evaluate((el) => {
         (el as HTMLElement).style.visibility = "hidden";
       });
@@ -241,24 +232,13 @@ for (const [viewport, size] of VIEWPORTS) {
   });
 }
 
-// Event member states. Both fixtures are inserted AFTER the public routes
-// above have been compared and deleted before the journeys start: a future
-// paused or cancelled row would otherwise join /events, the seeded event's
-// "more events" cards and the journeys' lists, and re-baseline pages this
-// block does not own. The seed (e2e/seed.mjs) stays untouched for the same
-// reason. Tests in one file run in declaration order (workers: 1, not fully
-// parallel), so this block always runs last.
 const STATE_FIXTURES = {
-  // Published with RSVPs paused: only a signed-in member sees the paused notice
-  // (a guest gets the sign-in link whatever the flag says).
   paused: {
     key: "01J00000000000000000000005",
     title: "E2E Visual Paused Night",
     status: "published",
     rsvpOpen: false,
   },
-  // The cancelled page renders before any session read, so it is the same 410
-  // for a guest and a member: no login needed.
   cancelled: {
     key: "01J00000000000000000000006",
     title: "E2E Visual Cancelled Night",
@@ -272,7 +252,6 @@ test.describe("event member states", () => {
     const sql = postgres(requireTestDatabase(process.env.DATABASE_URL), { max: 1 });
     try {
       for (const [index, fixture] of Object.values(STATE_FIXTURES).entries()) {
-        // Delete first: a worker restart after a failed test re-runs this hook.
         await sql`delete from events where event_key = ${fixture.key}`;
         await sql`
           insert into events (event_key, title, description, starts_at, ends_at, timezone, status, capacity, rsvp_open)
@@ -311,20 +290,12 @@ test.describe("event member states", () => {
     });
   }
 
-  // Sign in through the stubbed Discord OAuth round trip (the same stub as
-  // e2e/join.spec.ts), not POST /auth/qa/:identity: the journeys that run next
-  // already spend the whole 10/min qa-login throttle (e2e/fixtures.ts), so one
-  // more QA login here pushes the last journey login into a 429. The OAuth
-  // routes have their own buckets with plenty of headroom. One login serves
-  // both widths.
   test("paused as a signed-in member @ desktop and mobile", async ({ page, context }) => {
     await context.route(`${localOrigin}/auth/discord`, async (route) => {
       const response = await route.fetch({ maxRedirects: 0 });
       expect(response.status()).toBe(302);
       const state = new URL(response.headers().location!).searchParams.get("state");
       expect(state).toBeTruthy();
-      // Keep the production state cookie; swap only the authorize hop for the
-      // stub's local callback. No request reaches Discord.
       await route.fulfill({
         response,
         headers: {
@@ -334,19 +305,14 @@ test.describe("event member states", () => {
       });
     });
     await page.goto("/auth/discord");
-    // The landing page also consumes any one-shot sign-in flash, so neither
-    // width's screenshot below carries it.
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     for (const [viewport, size] of VIEWPORTS) {
       await page.setViewportSize(size);
       const response = await page.goto(`/e/${STATE_FIXTURES.paused.key}`);
       expect(response?.status()).toBe(200);
-      // The member view, not the guest one: paused notice, no join control.
       await expect(page.getByTestId("rsvp-paused")).toBeVisible();
       await expect(page.getByTestId("rsvp-going")).toHaveCount(0);
       await page.waitForLoadState("networkidle");
-      // Soft: a desktop diff must not hide the mobile image, so one run
-      // yields both actual images for ci/visual-accept.mjs.
       await expect.soft(page).toHaveScreenshot(`event-paused-${viewport}.png`, {
         fullPage: true,
         mask: [page.locator("time")],

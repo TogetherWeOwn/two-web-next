@@ -1,21 +1,10 @@
 // route-inventory: GET /up
-// Precedence pin for the SESSION_SECRET strength gate.
-//
-// A weak SESSION_SECRET takes precedence over a missing Discord secret:
-// weak plus missing must still refuse with `config: "weak"`, never
-// `config: "missing"`, and neither the response body nor the server-side
-// log may carry the planted value. Fixing the weak secret can then surface
-// `config: "missing"` for the still-absent secret (see docs/runbook.md).
-//
-// All fixtures are synthetic and patterned; no real secret is read.
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { configReadiness } from "../src/up";
 import app from "./app";
 import { healthSql } from "./helpers/up";
 
-// Short planted sentinel: weak by length, and distinctive so any leak is
-// caught by the not-to-contain assertions below.
 const PLANTED_WEAK = "PREC9x-WEAK";
 
 const healthyQueueRow = {
@@ -33,7 +22,6 @@ const baseEnv: Env = {
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "326474832151838730",
   DISCORD_INVITE_URL: "https://discord.gg/invite",
-  // Deliberately short: the strength gate must not reach this secret.
   DISCORD_CLIENT_SECRET: "client-secret",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",

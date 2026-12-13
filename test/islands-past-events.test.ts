@@ -61,7 +61,6 @@ function eventRow(n: number): typeof events.$inferSelect {
   };
 }
 
-// Execute the real Drizzle selects and Hono route, but never connect to a database.
 function archive(total: number) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
@@ -116,9 +115,6 @@ describe("PastEvents contract and SSR drift", () => {
     expect(html).toContain('src="/islands/past-events.js"');
     expect(html).toContain(`rel="canonical" href="${APP_URL}/events/past"`);
     expect(html).toContain('href="/events/past?page=2"');
-    // The archive section carries the GET search form plus the native,
-    // non-submitting feed-copy action; strip the form before asserting zero
-    // RSVP surface and that the copy button is the only control left.
     const withoutSearch = html.replace(
       /<form[^>]*action="\/events\/past"[^>]*>[\s\S]*?<\/form>/,
       "",
@@ -126,7 +122,6 @@ describe("PastEvents contract and SSR drift", () => {
     expect(withoutSearch).not.toMatch(
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
-    // Only the native, non-submitting feed-copy action is allowed in the archive.
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
@@ -151,7 +146,7 @@ describe("PastEvents contract and SSR drift", () => {
     expect(html).toContain(`<a href="/join">${PAST_EVENTS_COPY.join}</a>`);
     expect(html).toContain('href="/events">Back to upcoming events');
     expect(html).not.toContain(`data-testid="${PAST_EVENTS_OUT_OF_RANGE_TESTID}"`);
-    expect(source.queries).toHaveLength(1); // count only: no row or aggregate read
+    expect(source.queries).toHaveLength(1);
   });
 
   it.each(["9", String(Math.floor(Number.MAX_SAFE_INTEGER / PAGE_SIZE) + 1)])(
@@ -238,10 +233,6 @@ describe("PastEvents contract and SSR drift", () => {
     expect(rows!.sql).toContain('order by "events"."starts_at" desc, "events"."id" desc');
     expect(named!.sql).toContain('group by "rsvps"."event_id"');
     expect(occupancy!.sql).toContain('group by "rsvps"."event_id"');
-    // Attributable count: joins users for the named-only rule, but never a
-    // viewer answer — params are event ids, the going status, and the
-    // non-empty-name bound, with no session id. Occupancy reuses the legacy
-    // all-rows shape with no join.
     expect(named!.sql).toContain('inner join "users"');
     expect(named!.sql).toContain('"users"."username" <>');
     expect(named!.params.at(-1)).toBe("");
@@ -348,8 +339,6 @@ function browser(entry = "/events/past") {
     URL,
     AbortController,
     document: {
-      // Focus-ownership stubs: this drift fixture never moves focus, so every
-      // uninterrupted turn owns focus (null === null) and keeps heading focus.
       get activeElement() {
         return null;
       },
@@ -444,7 +433,6 @@ describe("PastEvents shipped binder request/state drift", () => {
     const b = browser();
     expect(b.requests).toHaveLength(0);
     expect(binder).not.toMatch(/setInterval|events\.json|\/rsvp/);
-    // Exactly one owned one-shot read deadline, never a polling loop.
     expect(binder.match(/setTimeout\(/g)).toHaveLength(1);
     expect(binder.match(/clearTimeout\(/g)).toHaveLength(1);
     expect(b.turn(2)).toBe(true);
@@ -593,7 +581,7 @@ describe("PastEvents shipped binder request/state drift", () => {
     "ignores a fragment-only popstate on the rendered address %s",
     async (entry) => {
       const b = browser(entry);
-      b.location.href = new URL(entry.replace(/#.*/, "") + "#main", APP_URL).href; // skip link
+      b.location.href = new URL(entry.replace(/#.*/, "") + "#main", APP_URL).href;
       b.popstate();
       expect(b.requests).toHaveLength(0);
       expect(b.reloads).toEqual([]);
@@ -627,9 +615,9 @@ describe("PastEvents shipped binder request/state drift", () => {
 
   it("still reloads when Forward returns to the rendered address while an earlier Back read is in flight", async () => {
     const b = browser("/events/past?page=2");
-    b.location.href = `${APP_URL}/events/past`; // Back
+    b.location.href = `${APP_URL}/events/past`;
     b.popstate();
-    b.location.href = `${APP_URL}/events/past?page=2`; // Forward before Back settles
+    b.location.href = `${APP_URL}/events/past?page=2`;
     b.popstate();
     expect(b.requests).toHaveLength(2);
     expect(b.requests[0]!.init.signal!.aborted).toBe(true);

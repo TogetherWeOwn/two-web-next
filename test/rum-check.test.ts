@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { admitRumResponse, evaluate, runRumCheck } from "../ci/rum-check.mjs";
 
 const budget = { lcpMs: 2500, cls: 0.1, inpMs: 200, minSamples: 50 };
@@ -7,7 +6,6 @@ type Row = { name: string; value: number | null };
 
 describe("ci/rum-check.mjs", () => {
   it("passes within budget", () => {
-    // Fixtures are in API units: LCP/INP p75 in microseconds, CLS unitless.
     const r = evaluate(
       {
         largestContentfulPaintP75: 1_800_000,
@@ -196,7 +194,7 @@ describe("ci/rum-check.mjs injected fetch", () => {
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status });
   const run = (
-    responseOrFetch: unknown,
+    responseOrFetch: Response | (() => Promise<Response>),
     runEnv: Record<string, string> = env,
     runBudget = budget,
   ) => {
@@ -204,7 +202,7 @@ describe("ci/rum-check.mjs injected fetch", () => {
       typeof responseOrFetch === "function" ? responseOrFetch : async () => responseOrFetch;
     return runRumCheck({
       env: runEnv,
-      fetchImpl: fetchFn as never,
+      fetchImpl: fetchFn,
       budget: runBudget,
       onSummary: vi.fn(),
     });
@@ -406,7 +404,7 @@ describe("ci/rum-check.mjs injected fetch", () => {
 
   it("disposes a response arriving after timeout without starting its reader", async () => {
     vi.useFakeTimers();
-    let resolveFetch!: (value: unknown) => void;
+    let resolveFetch!: (value: Response) => void;
     const cancel = vi.fn(() => Promise.reject(new Error("late disposal")));
     const getReader = vi.fn();
     const onSummary = vi.fn();
@@ -420,7 +418,9 @@ describe("ci/rum-check.mjs injected fetch", () => {
       });
       await vi.advanceTimersByTimeAsync(100);
       expect(await pending).toMatchObject({ code: 1, kind: "timeout" });
-      resolveFetch({ body: { cancel, getReader } });
+      const response = new Response("late");
+      Object.assign(response.body!, { cancel, getReader });
+      resolveFetch(response);
       await vi.advanceTimersByTimeAsync(0);
       expect(cancel).toHaveBeenCalledTimes(1);
       expect(getReader).not.toHaveBeenCalled();
@@ -454,7 +454,11 @@ describe("ci/rum-check.mjs injected fetch", () => {
           env,
           budget,
           timeoutMs: 100,
-          fetchImpl: async () => ({ ok: true, status: 200, body: { getReader: () => reader } }),
+          fetchImpl: async () => {
+            const response = new Response("late");
+            Object.assign(response.body!, { getReader: () => reader });
+            return response;
+          },
           onSummary,
         });
         await vi.advanceTimersByTimeAsync(100);

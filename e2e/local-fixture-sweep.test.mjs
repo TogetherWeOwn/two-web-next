@@ -7,7 +7,6 @@ import {
   sweepLocalFixturesDb,
 } from "./local-fixture-sweep.mjs";
 
-// Fake postgres.js client: records the interpolated statement, returns canned rows.
 function fakeSql(rows) {
   const seen = [];
   const sql = (strings, ...values) => {
@@ -27,8 +26,6 @@ test("local sweep only ever touches the draft and published statuses", () => {
 });
 
 test("local sweep prefixes are space-terminated LIKE stems", () => {
-  // A new fixture family adds its prefix here AND its LIKE clause to the
-  // sweep statement; the statement test below fails until both land.
   assert.equal(LOCAL_FIXTURE_TITLE_PREFIXES.length, 5);
   for (const prefix of LOCAL_FIXTURE_TITLE_PREFIXES) {
     assert.ok(prefix.endsWith(" "), `prefix ${JSON.stringify(prefix)} must end in a space`);
@@ -39,8 +36,6 @@ test("local sweep matches only its named fixture titles", () => {
   for (const prefix of LOCAL_FIXTURE_TITLE_PREFIXES) {
     assert.equal(isLocalFixtureTitle(`${prefix}fixture`), true);
   }
-  // The seeded event and every other title stay live: the sweep must never
-  // cancel the event the parity and perf steps read.
   for (const title of [
     "E2E Community Night",
     "E2E Waitlistish unrelated",

@@ -30,8 +30,6 @@ case "${1:-}" in
       nohup setsid socat "TCP-LISTEN:${listener#*:},bind=${listener%:*},reuseaddr,fork" \
         "TCP:${spec##*:}:5432" >/dev/null 2>&1 &
     done
-    # Import verification fixtures compare two schemas through a hostname
-    # and its resolved IPv4 address. Both forms reach the worker's cluster.
     printf '%s\n' '127.0.0.2 vitest-postgres-1' '127.0.0.3 vitest-postgres-2' >> /etc/hosts
     first=$(cluster_id vitest-postgres-1)
     second=$(cluster_id vitest-postgres-2)
@@ -39,7 +37,6 @@ case "${1:-}" in
       echo 'Vitest worker endpoints must resolve to distinct Postgres clusters.' >&2
       exit 1
     fi
-    # Operator CLIs keep their original local-host admission rules.
     cli_first=$(cluster_id 127.0.0.1 15432)
     cli_second=$(cluster_id 127.0.0.1 15433)
     if [[ $first != "$cli_first" || $second != "$cli_second" ]]; then

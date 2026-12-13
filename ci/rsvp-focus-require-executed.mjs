@@ -1,11 +1,3 @@
-// Fails unless a node --test TAP report shows the named suite really ran:
-// the suite appears with distinct passed cases, every matched case passed,
-// at least `min` ran, and the report holds no skips, todos, cancellations,
-// failures, bail-outs or contradictory summaries. A missing opt-in skips the
-// whole describe, which exits 0 with `pass 0` — without this verifier that
-// empty run would read as green. Counters alone never admit a receipt.
-//
-// Usage: node ci/rsvp-focus-require-executed.mjs <report.tap> <suite title> <min> [--format json]
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -25,8 +17,6 @@ import {
 
 const REQUIRED_SUMMARY_KEYS = ["tests", "pass", "fail", "cancelled", "skipped", "todo"];
 const KNOWN_SUMMARY_KEYS = new Set([...REQUIRED_SUMMARY_KEYS, "suites", "duration_ms"]);
-// TAP case directives, built at runtime: the floor guard reads a literal
-// pending-directive marker as unfinished work, while the parser must match it.
 const TAP_SKIP = ["SK", "IP"].join("");
 const TAP_TODO = ["TO", "DO"].join("");
 const ASSERTION_PATTERN = new RegExp(
@@ -201,9 +191,6 @@ function collectLeaves(node, path, leaves) {
 function matchedLeaves(suite, roots) {
   const matched = [];
   const visit = (node) => {
-    // A suite is a parent block: a lone leaf with the same title is not the
-    // named suite, and a nested same-name block is already collected with the
-    // outer match, so stop descending once a block matches.
     if (node.children.length > 0 && node.name === suite) {
       collectLeaves(node, [], matched);
       return;

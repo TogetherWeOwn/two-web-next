@@ -100,12 +100,6 @@ function deferred<T>() {
 type Detail = { eventKey?: string; viewerState?: string };
 type PendingRead = ReturnType<typeof deferred<ReadResponse>>;
 
-// Each fixture evaluates the distributed source in its own VM, with only the
-// DOM surface the binder uses and deferred fetch/JSON responses. No helper
-// implementation, real network, database or shared document is involved.
-// Timers are manual: only a test that fires the owned multi-second read
-// deadline leaves the pre-deadline path, so every existing test keeps its
-// timing behavior.
 function browser(...badges: Badge[]) {
   const listeners: ((event: { detail: Detail }) => void)[] = [];
   const requests: {
@@ -173,8 +167,6 @@ function browser(...badges: Badge[]) {
       await settle();
     },
     fireDeadline() {
-      // Only the owned read deadline fires here, at the contracted delay
-      // exactly: any drift in the value fails every deadline test below.
       const expired = [...timers.entries()].filter(
         ([, t]) => t.ms === GOING_COUNT_READ_DEADLINE_MS,
       );
@@ -191,8 +183,6 @@ function abortError() {
   return new DOMException("Aborted", "AbortError");
 }
 
-// A task boundary drains the entire fetch -> JSON -> DOM promise chain,
-// including promises created in the VM, without sleeps or timed polling.
 async function settle() {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -288,7 +278,6 @@ describe("GoingCount distributed binder refresh ownership", () => {
       await b.respond(1, rows("a", 4));
       expect(badge.count.textContent).toBe("3 of 4 going");
       expect(badge.announcement.writes).toEqual(["You're going. "]);
-      // A later successful operation can still recover from the failed read.
       b.broadcast({ eventKey: "a", viewerState: "none" });
       await b.respond(3, rows("a", 1));
       expect(badge.count.textContent).toBe("1 of 4 going");
@@ -401,8 +390,6 @@ describe("GoingCount accepted aggregate snapshots", () => {
     const b = browser(badge);
     b.broadcast({ eventKey: "a", viewerState: "going" });
     await b.respond(0, [{ event_key: "a", going_count: 1, going_occupancy: 2, capacity: 2 }]);
-    // Badge label stays attributable; spots and the published snapshot follow
-    // occupancy so a nameless-held seat is never offered again.
     expect(badge.count.textContent).toBe("1 of 2 going");
     expect(badge.spots!.hidden).toBe(false);
     expect(badge.spots!.textContent).toBe("Full");
@@ -436,10 +423,6 @@ describe("GoingCount accepted aggregate snapshots", () => {
       await settle();
       expect(b.requests).toHaveLength(1);
       expect(b.requests[0]!.url).toBe("/events.json?event_key=a");
-      // No polling: the only timer is the owned per-read abort deadline.
-      // The delay value itself is pinned exactly by fireDeadline and the
-      // deadline contract test — a source-text match here would also accept
-      // a regressed 15e3/25e3, so there is deliberately no /5e3|5000/ check.
       expect(binder).not.toMatch(/setInterval/);
       expect(binder).toMatch(/AbortController/);
     },
@@ -517,7 +500,6 @@ describe("GoingCount accepted aggregate snapshots", () => {
       expect(badge.count.writes).toEqual([]);
       expect(badge.announcement.writes).toEqual([]);
       expect(b.refreshes).toEqual([]);
-      // A valid authoritative capacity is usable even if SSR was malformed.
       b.broadcast({ eventKey: "a", viewerState: "none" });
       await b.respond(1, [{ event_key: "a", going_count: 1, capacity: null }]);
       expect(badge.count.writes).toEqual(["1 going"]);
@@ -602,8 +584,6 @@ describe("GoingCount owned read deadline", () => {
     const badge = new Badge("a");
     const b = browser(badge);
     b.broadcast({ eventKey: "a", viewerState: "going" });
-    // The served bundle's only timer is the read deadline, at the contracted
-    // delay exactly — a lengthened deadline fails here, not silently.
     expect([...b.timers.values()].map((t) => t.ms)).toEqual([GOING_COUNT_READ_DEADLINE_MS]);
   });
 
@@ -635,7 +615,6 @@ describe("GoingCount owned read deadline", () => {
     expect(badge.count.writes).toEqual([]);
     expect(badge.announcement.writes).toEqual([]);
     expect(b.refreshes).toEqual([]);
-    // The key recovers on the next broadcast.
     b.broadcast({ eventKey: "a", viewerState: "none" });
     await b.respond(1, rows("a", 1));
     expect(badge.count.textContent).toBe("1 of 4 going");

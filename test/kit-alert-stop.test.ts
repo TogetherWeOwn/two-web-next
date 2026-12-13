@@ -166,7 +166,7 @@ it("refuses invalid, foreign, missing, duplicate and oversized form tokens befor
     `t=${foreign}`,
     "",
     `t=${token}&t=${token}`,
-    `t=${token}&x=1`, // within 128 bytes: refused for the extra field alone
+    `t=${token}&x=1`,
     `t=${token}&x=${"a".repeat(128)}`,
   ]) {
     expect(await post(new URLSearchParams(body))).toEqual({ status: 400, data: { invalid: true } });
@@ -203,8 +203,6 @@ it("returns 503 when the DB is missing", async () => {
   expect(execute).not.toHaveBeenCalled();
 });
 
-// Through the real hook dispatch: Kit owns the page only with the secret set,
-// and the same-origin gate refuses a POST before the action can run.
 it.each([
   ["GET", secret, {}, 200],
   ["GET", undefined, {}, 404],

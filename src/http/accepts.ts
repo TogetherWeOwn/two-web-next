@@ -73,7 +73,6 @@ function parseRanges(header: string) {
     i = scanTo(header, start, ";,");
     const type = trimEnd(header, start, i).toLowerCase();
     if (!type && header.charAt(i) === ";") {
-      // A missing media type discards the range up to the next unquoted comma.
       i = scanTo(header, i + 1, ',"');
       while (header.charAt(i) === '"') {
         i = scanTo(header, scanTo(header, i + 1, '"', true) + 1, ',"');
@@ -95,7 +94,6 @@ function parseRanges(header: string) {
     }
     i++;
   }
-  // Preserve parser order for equal quality, including duplicate media ranges.
   return ranges.sort((a, b) => b.q - a.q);
 }
 
@@ -108,7 +106,6 @@ export function negotiateErrorAccept(accept: string | null | undefined) {
     let q = 0;
     let order = ranges.length;
     const wildcard = `${type.split("/")[0]}/*`;
-    // An exact q=0 still overrides a positive wildcard for that type.
     ranges.forEach((range, index) => {
       const rank =
         range.type === type ? 2 : range.type === wildcard ? 1 : range.type === "*/*" ? 0 : -1;

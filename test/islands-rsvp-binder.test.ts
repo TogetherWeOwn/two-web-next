@@ -1,4 +1,3 @@
-// Execute the shipped binder without a browser, network or database.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -105,7 +104,6 @@ const fixtureEntities: Record<string, string> = {
   "&lt;": "<",
   "&gt;": ">",
 };
-// Small parser for trusted JSX fixture markup, not a second hand-written action set.
 function parse(html: string) {
   const page = new Node();
   const stack = [page];
@@ -172,9 +170,6 @@ function browser(
     ...event,
     status: state === "closed" ? "cancelled" : "published",
     goingCount: state === "full" || state === "going-full" ? 4 : 1,
-    // Equal-counts default: the SSR verdict matches the named count unless
-    // a case overrides both, so pre-existing full-state pins keep reading
-    // data-full="true" from the served HTML.
     goingOccupancy: state === "full" || state === "going-full" ? 4 : 1,
     ...overrides,
   };
@@ -390,8 +385,6 @@ describe("RsvpButton shipped binder", () => {
     let stored = "waitlisted";
     b.get("waitlist-claim")!.click();
     leave.click();
-    // The earlier PUT can still commit even if a transport were cancelled.
-    // There is no later DELETE to run ahead of it, and no abort signal.
     expect(leave.disabled).toBe(true);
     expect(b.requests).toHaveLength(1);
     expect(b.requests[0]!.init.signal).toBeUndefined();
@@ -480,11 +473,9 @@ describe("RsvpButton shipped binder", () => {
     expect(b.get("waitlist-position")?.textContent).toBe("You're on the waitlist — #1 in line");
     expect(b.get("waitlist-leave")?.disabled).toBe(false);
     expect(b.get("waitlist-seat-taken")).toBe(note);
-    // Nothing changed for the member, so no "Saved." line and no alert beside the note.
     expect(b.get("rsvp-syncing")).toBeNull();
     expect(b.get("rsvp-failed")).toBeNull();
     expect(b.broadcasts[0]!.detail).toEqual({ eventKey: "raid/one", viewerState: "waitlisted" });
-    // The next action clears the note: leaving the line drops it with the controls.
     b.get("waitlist-leave")!.click();
     b.finish(1, 204);
     await b.settle();
@@ -807,8 +798,6 @@ describe("RsvpButton shipped binder", () => {
     expect(b.requests[1]!.init.body).toBe('{"status":"waitlisted"}');
     expect(b.get("waitlist-position")?.textContent).toBe("You're on the waitlist — #3 in line");
     expect(b.get("waitlist-claim")).toBeNull();
-    // WaitlistTest.php: the place is announced politely (status, never alert),
-    // takes focus after joining, and the join broadcasts the waitlisted state.
     const position = b.get("waitlist-position")!;
     expect(position.getAttribute("role")).toBe("status");
     expect(position.getAttribute("tabindex")).toBe("-1");
@@ -830,8 +819,6 @@ describe("RsvpButton shipped binder", () => {
   });
 
   it("announces the settled Going answer when a waitlist join returns the former holder's seat", async () => {
-    // WaitlistTest.php: the only waiter is a former holder, so the locked server
-    // settles the join to Going; the view confirms it and broadcasts `going`.
     const b = browser("full");
     b.get("waitlist-join")!.click();
     expect(b.requests[0]!.init.body).toBe('{"status":"waitlisted"}');
@@ -962,7 +949,6 @@ describe("RsvpButton shipped binder", () => {
       const b = browser(state, undefined, true);
       b.get(action)!.click();
       expect(b.requests[0]!.init.method).toBe(method);
-      // A lost response is not proof that the delivered transaction was refused.
       b.requests[0]!.reject(new Error("response transport lost"));
       await b.settle();
       expect(b.get("rsvp-failed")).toBeNull();
@@ -1052,8 +1038,6 @@ describe("RsvpButton shipped binder", () => {
     b.get("waitlist-join")!.click();
     b.emit("going-count-refreshed", { eventKey: "raid/one", goingCount: 0, capacity: 4 });
     b.finish(0, 429);
-    // Fetch's handler enables controls first; this accepted read runs before
-    // the chained finally releases write ownership and handles the buffer.
     queueMicrotask(() =>
       b.emit("going-count-refreshed", { eventKey: "raid/one", goingCount: 4, capacity: 4 }),
     );
@@ -1190,8 +1174,6 @@ describe("RsvpButton shipped binder", () => {
     expect(b.root.querySelectorAll('[role="alert"]')).toHaveLength(0);
     expect(b.get("rsvp-failed")).toBeNull();
     expect(b.get("rsvp-unknown")).toBeNull();
-    // The leave control is gone and no join control may reopen a paused
-    // event, so the paused status is the deliberate in-widget focus landing.
     expect(b.get("rsvp-paused")?.getAttribute("tabindex")).toBe("-1");
     expect(b.get("rsvp-paused")?.focused).toBe(true);
   });
@@ -1215,8 +1197,6 @@ describe("RsvpButton shipped binder", () => {
     const b = browser();
     const button = b.get("rsvp-going")!;
     button.click();
-    // The event paused (or ended, or was cancelled) while the page was open:
-    // the binder reloads into the fresh SSR instead of announcing a refusal.
     b.finish(0, 403, { error: "rsvp_closed" });
     await b.settle();
     expect(b.reloads()).toBe(1);
@@ -1331,7 +1311,6 @@ describe("RsvpButton shipped binder", () => {
     const leave = b.get("waitlist-leave")!;
     expect(leave.disabled).toBe(true);
     leave.click();
-    // Programmatic submit cannot bypass the lock either.
     b.root.querySelector("[data-rsvp-form]")!.listeners.get("submit")!({ preventDefault() {} });
     expect(b.requests).toHaveLength(1);
     resolveBody({ data: { status: "going", synced_to_discord_at: null } });
@@ -1468,8 +1447,6 @@ describe("RsvpButton shipped binder", () => {
       expect(b.get("event-full")).toBeNull();
       const badge = b.page.querySelector('[data-island="going-count"]')!;
       expect(badge.getAttribute("data-capacity")).toBe(capacity === null ? "" : "4");
-      // A lifted cap removes the stale spots line from the markup (main #231);
-      // a finite snapshot keeps it visible. Null-safe: removed nodes query null.
       expect(badge.querySelector("[data-spots]")?.hidden ?? null).toBe(
         capacity === null ? null : false,
       );
@@ -1514,9 +1491,6 @@ describe("RsvpButton shipped binder", () => {
   });
 
   it("reconciles full from seat occupancy when the refreshed counts differ", async () => {
-    // Regression pin for the live refresh: a nameless seat makes occupancy
-    // exceed the named count. Replacing the occupancy verdict with goingCount
-    // would leave the event looking open after the refresh.
     const b = browser("open");
     expect(b.root.getAttribute("data-full")).toBe("false");
     expect(b.get("rsvp-going")).not.toBeNull();
@@ -1533,9 +1507,6 @@ describe("RsvpButton shipped binder", () => {
   });
 
   it("replays the retained seat occupancy after a refused write when counts differ", async () => {
-    // Regression pin for the deferred snapshot: a nameless seat makes
-    // occupancy exceed the named count. Replaying the stored snapshot with
-    // goingCount would reopen a full event after the refusal.
     const b = browser("open", undefined, false, { capacity: 2 });
     expect(b.get("rsvp-going")).not.toBeNull();
     b.get("rsvp-going")!.click();
@@ -1608,7 +1579,6 @@ describe("RsvpButton shipped binder", () => {
     const b = browser("closed");
     expect(b.requests).toHaveLength(0);
     expect(b.root.querySelectorAll("[data-action]")).toHaveLength(0);
-    // A one-shot status announcement after a click is not load-time polling.
     expect(b.timers).toHaveLength(0);
     expect(binder).not.toMatch(/setInterval|window\.confirm|website/);
   });
@@ -1634,10 +1604,6 @@ describe("RsvpButton shipped binder", () => {
     expect(b.get("event-full")?.focused).toBe(true);
   });
 
-  // SSR paints the full notice before the waitlist button
-  // (src/events/rsvp-button.tsx, web/src/lib/EventDetail.svelte), so Tab
-  // from the focused notice reaches "Join the waitlist". Every island path
-  // that paints the notice must keep that DOM order.
   const formTestidOrder = (b: ReturnType<typeof browser>) =>
     b.root
       .querySelector("[data-rsvp-form]")!

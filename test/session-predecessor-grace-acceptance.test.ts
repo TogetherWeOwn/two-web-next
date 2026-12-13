@@ -6,9 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../src/sessions";
 import { fixtureDiscord, MEMBER, mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
 
-// The spec leaves the exact short TTL open: accept a one-second-old predecessor,
-// refuse it by one minute. Neither token's normal 120-minute expiry has elapsed.
-// These are black-box bounds, not a prescribed grace duration or storage shape.
 const START = Date.parse("2030-01-01T12:00:00Z");
 const INSIDE = 1000;
 const OUTSIDE = 60_000;
@@ -32,7 +29,6 @@ async function bearerHash(cookie: string) {
   return hashToken(signed.slice(0, signed.lastIndexOf(".")));
 }
 
-/** Tab A receives the replacement; tab B still presents its original cookie jar. */
 async function rotatedTabs() {
   const f = recoveryFixture();
   const login = await f.login(new Date(START + 120 * 60_000));
@@ -111,8 +107,6 @@ describe.each(readers)("short predecessor grace: $name", (reader) => {
     "predecessor logout",
   ] as const)("%s kills predecessor authentication inside grace", async (action) => {
     const { f, predecessor, successor, successorHash, lineage } = await rotatedTabs();
-    // An unrelated login lineage must survive lineage-scoped invalidation, but
-    // not the fresh-login/user-wide sweep. This also detects a global kill switch.
     const independent = await f.login();
     vi.setSystemTime(START + INSIDE);
     switch (action) {
@@ -155,8 +149,6 @@ it("an authenticated predecessor read cannot fork a lineage that survives logout
 
   await logout(f, successor);
 
-  // Exercise the nonrotating gate first so the proof cannot accidentally revoke
-  // or replace a surviving fork by rotating it during the assertions.
   for (const cookie of [predecessor, successor, tabB]) {
     await readers[1]!.check(f, cookie, false);
     await readers[0]!.check(f, cookie, false);

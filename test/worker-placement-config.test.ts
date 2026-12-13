@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
-// The staging and production web Workers run near their PlanetScale databases
-// in us-east-1 to shorten Hyperdrive round trips.
 const main = readWranglerConfig(readFileSync("wrangler.jsonc", "utf8")) as {
   placement?: unknown;
   hyperdrive?: { binding: string; id: string }[];

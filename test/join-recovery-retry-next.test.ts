@@ -1,18 +1,5 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance: a failed join callback renders the recovery page, and its
-// "Try again" retry link must keep the sanitized ?next= return target the
-// journey started with. An admitted callback clears its own journey
-// cookies, so its retry href is the only place the return target can
-// survive: it must be "/join/discord?next=<safe value>" when the journey
-// carried a safe next, and the bare "/join/discord" when next was hostile
-// or absent. An unadmitted callback (its state does not bind to the jar's
-// journey) renders the same sanitized retry href but must not touch the
-// pending journey's cookies at all. The recovery title, message and
-// invite fallback stay byte-identical.
-//
-// Hermetic: mounted app with in-memory stores and a stubbed Discord
-// fetch only. No database, no network, no live Discord contact.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -30,10 +17,6 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// A safe return target with a query string and a second parameter: a retry
-// href built by raw concatenation would truncate it at the '&', so the
-// parsed-value assertions below only pass when the value is carried as a
-// single encoded ?next= parameter.
 const SAFE_NEXT = "/events?month=2026-10&view=list";
 const DESCRIPTION_SECRET = "provider-description-must-never-appear";
 
@@ -130,11 +113,6 @@ type VariantKey =
   | "outage"
   | "bot-refused";
 
-// `admitted` records whether the callback binds to the jar's journey (its
-// state matches the signed state cookie and consumes the stored journey).
-// Only an admitted callback owns journey cleanup; `expired-state` submits a
-// forged state against the real jar, so it is unadmitted and must preserve
-// the pending journey's cookies.
 const VARIANTS: {
   key: VariantKey;
   mode: DiscordMode;
@@ -220,9 +198,6 @@ async function runVariant(
   }
 }
 
-// The retry href exactly as a browser would read it: the anchor carrying
-// data-testid="recovery-retry", with &amp; decoded the way getAttribute
-// would hand it to navigation.
 function retryHref(html: string): string | null {
   const tag = html.match(/<a[^>]*data-testid="recovery-retry"[^>]*>/)?.[0];
   const href = tag?.match(/href="([^"]*)"/)?.[1];
@@ -241,20 +216,12 @@ async function expectRecovery(
 ) {
   expect(res.status).toBe(expected.status);
   const html = await res.text();
-  // Copy and invite fallback are byte-identical to today: same title,
-  // same message, same invite anchor, same retry label.
   expect(html).toContain(expected.title);
   expect(html).toContain(expected.message);
   expect(html).toContain('href="https://discord.gg/invite" data-testid="recovery-invite"');
   expect(html).toContain("Try again");
   expect(html).not.toContain(DESCRIPTION_SECRET);
   expect(html).not.toContain("fixture-access-token");
-  // Admission decides journey cleanup. An admitted callback still clears
-  // its own journey cookies (no cookie redesign): the href, not a
-  // surviving cookie, carries the target. An unadmitted callback must not
-  // touch them at all — no deletion and no replacement header for any
-  // journey cookie — so the pending journey (e.g. a newer tab's) survives
-  // in the browser jar byte-for-byte.
   const setCookies = res.headers.getSetCookie();
   for (const name of ["state", "source", "next"]) {
     if (expected.admitted) {
@@ -298,8 +265,6 @@ describe("join recovery retry keeps a safe ?next= return target", () => {
       const { env: e } = isolated();
       stubDiscord(mode);
       const start = await startJoin(e, SAFE_NEXT);
-      // Sanity: the start leg accepted and remembered the safe target, so a
-      // bare retry href below can only mean the callback dropped it.
       expect(start.res.headers.getSetCookie().join("\n")).toMatch(/__Host-two_join_next=[^;]/);
       const res = await runVariant(e, key, start);
       await expectRecovery(res, { status, title, message, next: SAFE_NEXT, admitted });
@@ -320,7 +285,6 @@ describe("join recovery retry keeps a safe ?next= return target", () => {
       next: SAFE_NEXT,
       admitted: true,
     });
-    // A fresh browser follows the retry href with no journey cookies left.
     const retry = await app.request(href, {}, e);
     expect(retry.status).toBe(302);
     expect(retry.headers.getSetCookie().join("\n")).toMatch(/__Host-two_join_next=[^;]/);

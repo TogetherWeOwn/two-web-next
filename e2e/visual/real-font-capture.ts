@@ -72,7 +72,6 @@ function observeNetwork(session: CDPSession, state: FontState) {
   };
 }
 
-// Parse out of the browser so raw markup cannot initiate another request.
 export function readHints(html: string) {
   type Node = DefaultTreeAdapterTypes.ChildNode;
   type Hint = { rel: string; as: string; href: string | null; priority: string | null };

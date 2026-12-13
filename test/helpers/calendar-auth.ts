@@ -10,8 +10,6 @@ import { loadEventsPage } from "../../src/kit-events";
 export const CALENDAR_AUTH_ORIGIN = "https://calendar.example.test";
 export const CALENDAR_AUTH_QUERY = 'Raid & friends 雪 🦊 /?#=+% "night"';
 
-// The real mounted Hono route and shared renderers read only these local rows.
-// No database, credentials, OAuth request or Discord source is involved.
 export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
   const rows = Array.from({ length: 26 }, (_, i): typeof events.$inferSelect => ({
     id: i + 1,
@@ -55,7 +53,6 @@ export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
   const encode = (row: typeof events.$inferSelect) =>
     columns.map((key) => (row[key] instanceof Date ? row[key].toISOString() : row[key]));
   const db = drizzle(async (sql, params) => {
-    // Every local event has a null game, so the published-game facet is empty.
     if (sql.startsWith('select distinct trim("game")')) return { rows: [] };
     if (sql.includes('from "rsvps"')) return { rows: [] };
     if (sql.startsWith('select "discord_event_id"')) return { rows: [] };

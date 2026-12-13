@@ -1,15 +1,3 @@
-// Kit binding requestId forwarding: the hotzones index, hotzones [signal]
-// and members-board page bindings must pass locals.requestId into their load
-// helpers (and into their own alertRequestError calls for failures the helper
-// could not see). The dispatch suite pins that the helpers forward a passed
-// id to error.alert; this file pins that the production bindings supply it —
-// deleting the forwarding kept those suites green because they call the
-// helpers directly.
-//
-// Same bundling pattern as test/kit-activity-log-load.test.mjs: the root
-// Vitest config does not run SvelteKit's sync hook, so bundle each real route
-// with esbuild, stubbing only its framework, env, db, alert and helper
-// imports. The [signal] season grammar stays real (pure, zero imports).
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";

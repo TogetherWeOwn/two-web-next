@@ -19,7 +19,6 @@ import {
 const FINITE_SEATS = /\b-?\d+\s+(?:seats?|spots?|places?)\s+(?:left|remaining|available)\b/i;
 
 function entry(html: string, key: string, view: "list" | "calendar"): string {
-  // Inspect the rendered row, not source text or unrelated page chrome.
   const pattern =
     view === "list"
       ? new RegExp(`<article\\b[^>]*id="event-${key}"[^>]*>[\\s\\S]*?</article>`)
@@ -36,8 +35,6 @@ function text(html: string): string {
     .trim();
 }
 
-// These catch absent/incorrect state selection, named-count subtraction, and closed seats
-// advertised as bookable. Copy alternatives are semantic; no new CSS or helper API is required.
 const cases = [
   {
     name: "open finite uses occupancy 8, not named count 3, for 2 remaining",

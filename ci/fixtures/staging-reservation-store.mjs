@@ -15,7 +15,6 @@ const renewed = {
   expiresAt: "2026-11-01T12:00:00Z",
 };
 
-// Match the reservation parser's return shape. The guard tests the full grammar.
 function parseLease(record) {
   assert.ok(record && typeof record === "object", "invalid synthetic lease");
   const { sha, allocationId, ownerId, issuedAt, expiresAt } = record;
@@ -127,7 +126,6 @@ test("staging reservation store refuses failed and corrupt reads", async () => {
 });
 
 test("staging reservation store enforces the size bound on reads and writes", async () => {
-  // Widen the fixture SHA to exercise the adapter limit independently of the parser.
   const padding = "a".repeat(256 - JSON.stringify(lease).length);
   const atLimit = { ...lease, sha: lease.sha + padding };
   const overLimit = { ...atLimit, sha: `${atLimit.sha}a` };

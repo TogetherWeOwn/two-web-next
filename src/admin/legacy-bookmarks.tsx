@@ -48,7 +48,6 @@ export async function featuredLegacyEdit(c: Context<QueuePreviewVars>, legacyId:
       return legacyRedirect(c, `/admin/featured/${id}`, resource, route);
     }
   } catch (error) {
-    // The guard's read boundary renders the shared outage envelope.
     if (isDatabaseUnavailable(error)) throw error;
   }
   return bufferedMemberText(c, "Admin temporarily unavailable", 503);

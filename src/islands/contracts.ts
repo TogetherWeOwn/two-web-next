@@ -1,7 +1,3 @@
-/**
- * Stable island contract entry point for SSR, binders and drift tests.
- * Shared mount/polling contracts and per-island contracts live in sibling modules.
- */
 export * from "./contracts-shared";
 export * from "./contracts-calendar";
 export * from "./contracts-past-events";

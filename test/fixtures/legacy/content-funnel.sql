@@ -47,8 +47,6 @@ create table legacy.event_search_logs (
 create index event_search_logs_normalized_query_index on legacy.event_search_logs (normalized_query);
 create index event_search_logs_occurred_at_index on legacy.event_search_logs (occurred_at);
 
--- Featured content is not prunable: an old published entry must survive.
--- Neither title nor URL is unique in the legacy schema.
 insert into legacy.featured_contents
   (id, title, body, url, image_url, image_alt, is_published, position,
    starts_at, ends_at, created_by, created_at, updated_at)
@@ -60,9 +58,6 @@ values
   (2, 'Community night', null, 'https://example.invalid/night', null, null, false, 0,
    null, null, null, '2026-09-29 12:00:00', null);
 
--- Reference clock: 2026-09-30T12:00:00Z. Cutoff: 2026-07-02T12:00:00Z.
--- One old row, one exactly at the boundary, two identical recent attempts,
--- and one nullable created_at (must not be revived with a fabricated time).
 insert into legacy.join_attempts
   (id, outcome, source, request_id, discord_id, created_at, updated_at)
 values
@@ -74,7 +69,6 @@ values
   (4, 'denied', null, null, null, '2026-09-29 12:00:00.123456', null),
   (5, 'expired', null, null, null, null, null);
 
--- Duplicate searches are independent rendered searches, not a natural key.
 insert into legacy.event_search_logs
   (id, normalized_query, result_count, occurred_at)
 values

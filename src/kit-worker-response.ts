@@ -1,6 +1,3 @@
-// Reusable returned-response protector for the Kit Worker facade.
-// Original design and implementation credit: Rick7C2, draft #2092 at
-// eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3 (src/kit-worker-response.ts).
 import {
   isKitFallbackDocument,
   robotsTagFor,
@@ -73,9 +70,6 @@ export async function protectKitWorkerResponse(
     const tag = robotsTagFor(env.APP_URL, url.hostname);
     if (tag) headers.set("x-robots-tag", tag);
     if (response.status >= 400 && response.body !== null) {
-      // Reuse the existing exact-template style allowlist. Do not inspect JSON,
-      // redirects or successful streamed pages. Unreadable errors retain the
-      // restrictive CSP, just like the in-hook fallback protection.
       try {
         if (isKitFallbackDocument(await response.clone().text())) {
           headers.set(

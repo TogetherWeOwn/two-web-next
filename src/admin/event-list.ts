@@ -15,21 +15,16 @@ export type EventListQuery = {
 };
 export type EventListParams = Partial<Record<keyof EventListQuery, string>>;
 
-// Free-text search is bounded before the leading-wildcard ILIKE scan and
-// before reflection into navigation links. Measured on the normalized value
-// (NULs stripped, then trimmed); overlong falls back to absent, never truncated.
 const EVENT_FREE_TEXT_MAX_LENGTH = 128;
 const boundEventFreeText = (value: string): string =>
   exceedsCodeUnitLimit(value, EVENT_FREE_TEXT_MAX_LENGTH) ? "" : value;
 
-/** Same-title rows on one page: only those accessible names take the ISO suffix (§4a). */
 export function pageTitleDuplicates(rows: readonly { title: string }[]): Set<string> {
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
   return new Set([...counts].filter(([, n]) => n > 1).map(([title]) => title));
 }
 
-/** ` (ISO)` suffix for same-title rows; empty for unique titles or unrenderable starts. */
 export function sameTitleSuffix(
   title: string,
   iso: string | null,
@@ -39,7 +34,6 @@ export function sameTitleSuffix(
   return ` (${iso})`;
 }
 
-/** Only known query values reach the store or the navigation links. */
 export function parseEventListQuery(params: EventListParams): EventListQuery {
   const status = params.status;
   const series = params.series;
@@ -47,7 +41,6 @@ export function parseEventListQuery(params: EventListParams): EventListQuery {
   const sort = params.sort;
   const page = Number(params.page);
   return {
-    // PostgreSQL text cannot contain NUL; retain the rest as literal input.
     q: boundEventFreeText((params.q ?? "").replaceAll("\u0000", "").trim()),
     status:
       status === "draft" || status === "published" || status === "cancelled" || status === "past"
@@ -58,7 +51,6 @@ export function parseEventListQuery(params: EventListParams): EventListQuery {
     rsvp_open: params.rsvp_open === "1" || params.rsvp_open === "0" ? params.rsvp_open : "",
     sort: sort === "title" || sort === "status" || sort === "starts_at" ? sort : "starts_at",
     order: params.order === "asc" ? "asc" : "desc",
-    // Keep the offset within a safe integer, even for adversarial page values.
     page:
       /^\d+$/.test(params.page ?? "") &&
       Number.isSafeInteger(page) &&
@@ -81,7 +73,6 @@ export function eventListUrl(query: EventListQuery, changes: Partial<EventListQu
   return `/admin/events?${params}`;
 }
 
-/** Query is normalized by parseEventListQuery before reaching the page. */
 export function eventListHasFilters(query: EventListQuery): boolean {
   return Boolean(query.q || query.status || query.series || query.fill || query.rsvp_open);
 }
@@ -90,7 +81,6 @@ export function eventListClearUrl(query: EventListQuery): string {
   return eventListUrl(query, { q: "", status: "", series: "", fill: "", rsvp_open: "", page: 1 });
 }
 
-/** A successful empty later page says nothing about the inventory as a whole. */
 export function eventEmptyText(query: EventListQuery): string {
   if (query.page > 1) return "No results on this page.";
   return eventListHasFilters(query) ? "No events match these filters." : "No events yet.";

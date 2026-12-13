@@ -76,7 +76,6 @@ describe.skipIf(!process.env.DATABASE_URL)("read-only one-row preview SQL", () =
     const before = await state();
     const preview = await previewFailedJobWithSql(sql, failureId, STAGING_APP_URL);
     const close = vi.fn().mockResolvedValue(undefined);
-    // Borrow only our migrated fixture schema; resource ownership is tested separately.
     vi.mocked(postgres).mockReturnValueOnce(
       new Proxy(sql, {
         get(target, key, receiver) {
@@ -169,7 +168,6 @@ describe.skipIf(!process.env.DATABASE_URL)("read-only one-row preview SQL", () =
       await sql`update queue_failed_jobs set key = ${`sync-event:${key}`} where id = ${failureId}`;
     }
     it("a dirty seed event on staging gets replay advice, not an invalid-identity refusal", async () => {
-      // Seeded events never receive a Discord mapping, so they stay dirty.
       await seedSource(seedKey);
       const before = await state();
       expect(await previewFailedJobWithSql(sql, failureId, STAGING_APP_URL)).toMatchObject({
@@ -250,8 +248,6 @@ describe.skipIf(!process.env.DATABASE_URL)("read-only one-row preview SQL", () =
       const before = await state();
       const preview = await previewFailedJobWithSql(monitored, failureId, STAGING_APP_URL);
       const selects = queries.filter((query) => /^select\b/i.test(query.trim()));
-      // Timeout setting reads, setup and restoration carry no source table or
-      // clock marker, so they are not part of the five evidence reads.
       const isTimeoutControl = (query: string) =>
         /(?:set_config|current_setting)\s*\(\s*'(?:lock_timeout|statement_timeout)'/i.test(query);
       const timeoutControls = selects.filter(isTimeoutControl);
@@ -295,8 +291,6 @@ describe.skipIf(!process.env.DATABASE_URL)("read-only one-row preview SQL", () =
     });
     const first = await previewFailedJobWithSql(sql, failureId, STAGING_APP_URL);
     expect(first!.disposition.action).toBe("discard-stale");
-    // A preview conveys no write authority. A later invocation freshly sees
-    // the committed refusal rather than reusing the old clean snapshot.
     await expectPreview("keep", /definitive refusal/);
   });
 });

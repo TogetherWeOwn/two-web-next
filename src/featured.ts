@@ -1,4 +1,3 @@
-// Public featured-content read: moderator drafts never reach the homepage.
 import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { featuredContents } from "./db/admin-schema";
 import type { Db } from "./db/index";
@@ -22,9 +21,6 @@ export function safeStoredLink<T extends { url: string | null }>(row: T): T {
   return { ...row, url: null };
 }
 
-// Rows seeded outside the form (the Lighthouse fixture links "/events") may
-// hold a same-site path: not deceptive, and the same checks apply. "//host"
-// is protocol-relative, so it is not a path.
 function isSameSitePath(raw: string): boolean {
   return /^\/(?!\/)/.test(raw) && featuredLinkRefusal(raw) === null;
 }
@@ -33,9 +29,6 @@ export const FEATURED_READ_DEADLINE_MS = 500;
 const FEATURED_DB_TIMEOUT_MS = 250;
 export const FEATURED_ROW_CAP = 100;
 
-// Keep the inherited stored-text admission at the form's existing maxima.
-// Inspect only max + 1 PostgreSQL characters, not an entire pathological value;
-// refuse a row whole before transfer rather than truncating its display text.
 const featuredTextAdmission = sql`length(substring(${featuredContents.title} from 1 for 256)) <= 255
   and (${featuredContents.body} is null or length(substring(${featuredContents.body} from 1 for 1001)) <= 1000)
   and (${featuredContents.url} is null or length(substring(${featuredContents.url} from 1 for 256)) <= 255)
@@ -46,7 +39,6 @@ function boundFeaturedRows<T>(rows: T[], status?: { saturated: boolean }): T[] {
   const saturated = rows.length > FEATURED_ROW_CAP;
   if (status) status.saturated = saturated;
   if (saturated) {
-    // Counts only: never log stored text, SQL, URLs or identities.
     console.warn("Featured read reached the row cap.", {
       limit: FEATURED_ROW_CAP,
       returned: FEATURED_ROW_CAP,
@@ -55,9 +47,6 @@ function boundFeaturedRows<T>(rows: T[], status?: { saturated: boolean }): T[] {
   return rows.slice(0, FEATURED_ROW_CAP);
 }
 
-// The lock/statement guard both readers share: cancel lock waits/slow
-// statements in Postgres, not just the HTTP wait, and never alter pooled
-// session settings.
 function featuredTimeoutGuard() {
   return sql`select set_config('lock_timeout', ${`${FEATURED_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${FEATURED_DB_TIMEOUT_MS}ms`}, true)`;
 }
@@ -65,8 +54,6 @@ function featuredTimeoutGuard() {
 async function withFeaturedDeadline<T>(run: () => Promise<T[]>): Promise<T[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read = run().catch(() => [] as T[]);
-  // Also bound connection acquisition/transport stalls before the SQL timeout
-  // can take effect. Late rejection is consumed by the read's catch above.
   const deadline = new Promise<T[]>((resolve) => {
     timer = setTimeout(() => resolve([]), FEATURED_READ_DEADLINE_MS);
   });
@@ -77,21 +64,10 @@ async function withFeaturedDeadline<T>(run: () => Promise<T[]>): Promise<T[]> {
   }
 }
 
-/**
- * Published-base variant of the deadline race: rejections and the deadline
- * propagate to cachedFeatured (`src/home-cache.ts`), which logs the one
- * home-pattern warn and serves the empty-list fallback. The legacy visible
- * path keeps the swallowing variant above — its callers rely on never-throw.
- */
 async function withPublishedFeaturedRead<T>(run: () => Promise<T[]>): Promise<T[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read = run();
-  // A deadline win must not leave the losing read's late rejection
-  // unhandled; this branched catch consumes it without changing the race.
   void read.catch(() => {});
-  // Also bound connection acquisition/transport stalls before the SQL timeout
-  // can take effect. The message never surfaces: cachedFeatured logs the
-  // bounded `ReadFailure` class only.
   const deadline = new Promise<T[]>((_, reject) => {
     timer = setTimeout(() => reject(new Error("FeaturedReadDeadline")), FEATURED_READ_DEADLINE_MS);
   });
@@ -110,8 +86,6 @@ export async function listVisibleFeatured(
 ): Promise<VisibleFeatured[]> {
   const run = () =>
     db.transaction(async (tx) => {
-      // Like optional search analytics: cancel lock waits/slow statements in
-      // Postgres, not just the HTTP wait, and never alter pooled session settings.
       await tx.execute(featuredTimeoutGuard());
       const rows = await tx
         .select({
@@ -135,8 +109,6 @@ export async function listVisibleFeatured(
         .limit(FEATURED_ROW_CAP + 1);
       return boundFeaturedRows(rows).map(safeStoredLink);
     });
-  // The saturated-cache fallback must propagate failures to cachedFeatured's
-  // existing one-warn fallback; ordinary visible-reader callers never throw.
   return propagateFailure ? withPublishedFeaturedRead(run) : withFeaturedDeadline(run);
 }
 

@@ -58,9 +58,6 @@ export const values = {
   ...content,
 };
 
-// This bounded HTML reader consumes rendered form controls, never Svelte source.
-// It decodes values before URL encoding and uses native textarea CRLF submission.
-// No expected content field is inserted by the serializer: missing markup loses it.
 export function decode(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity: string) => {
     if (entity.startsWith("#x")) return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));

@@ -3,48 +3,6 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
-// Acceptance suite: loading the live Discord preview must never erase the
-// presence snapshot.
-//
-// Contract under test (both /join twins — src/screens/join.tsx and
-// web/src/routes/join/+page.svelte render the same `.join-preview` region:
-// the presence <section data-testid="join-widget-presence"> and, beside it,
-// the strap holding the [data-join-widget] load link; both serve the same
-// /islands/join-widget.js island):
-//  1. While the live preview is loading and after it loads, the presence
-//     snapshot stays in the DOM: same section node, online count, channel
-//     list and widget invite link intact and not hidden.
-//  2. A failed load (signaled `error`, or the bounded timer with no load)
-//     keeps the snapshot, drops the dead frame, shows the invite guidance
-//     and restores the load control so the visitor can retry.
-//  3. A blocked load (error page that still fires `load`, then the timer)
-//     keeps the snapshot and the frame, with guidance beside them — the
-//     blocked-load suite's beside-frame contract is unchanged.
-//  4. Repeat clicks never stack frames: at most one preview frame is ever
-//     created for one successful load, before or after `load`.
-//  5. Modified / non-primary clicks stay native (no preventDefault, no
-//     frame) and leave the snapshot untouched.
-//  6. Focus is never stolen or stranded: a load does not move focus the
-//     visitor has moved elsewhere; on failure, focus that was on the load
-//     control lands on a connected element inside the preview region (the
-//     restored control or the guidance), never on a removed node or loose
-//     on <body>; focus the visitor moved elsewhere is left alone.
-//  7. The no-snapshot variant (strap only) keeps its legacy behavior:
-//     click frames the widget, failure guides to the invite.
-//  8. The island never calls replaceChildren on the snapshot container
-//     (.join-preview or the presence section) — pinned at runtime by
-//     instrumenting every fixture node's replaceChildren, and statically
-//     by scanning the island source for a replaceChildren call on any
-//     binding resolved from the .join-preview / presence hooks.
-//
-// Hermetic: no DB, no network. The shipped island text
-// (public/islands/join-widget.js — what both twins serve) runs in a vm
-// against a fixture DOM mirroring the SSR markup both twins emit today.
-// The harness is deliberately shape-tolerant (real ancestor/sibling walks,
-// listeners or onload/onerror, guidance found by testid or live-region
-// text): it pins DOM end states, not the Builder's mechanism. Run with:
-//   npx vitest run test/islands-join-widget-presence-acceptance.test.ts
-
 const binder = readFileSync(
   new NodeURL("../public/islands/join-widget.js", import.meta.url),
   "utf8",
@@ -118,7 +76,6 @@ function page(opts: { snapshot?: boolean } = {}) {
   const replaceChildrenCalls: Array<{ el: El; nodes: El[] }> = [];
 
   function matchesOne(el: El, sel: string): boolean {
-    // Minimal selector support: tag, .class, [attr], [attr="v"] compounds.
     let rest = sel.trim();
     if (!rest) return false;
     const tag = rest.match(/^[a-zA-Z][\w-]*/);
@@ -305,9 +262,6 @@ function page(opts: { snapshot?: boolean } = {}) {
         if (typeof prop === "function") prop({ type: kind, ...event });
       },
     };
-    // Real textContent semantics: reading is deep, writing replaces all
-    // children. ownText holds this node's own text for deepText() walks via
-    // the getter's first segment.
     Object.defineProperty(el, "textContent", {
       get() {
         return ownText;
@@ -351,8 +305,6 @@ function page(opts: { snapshot?: boolean } = {}) {
     syncFocus();
   }
 
-  // A real browser drops focus to <body> when the focused node leaves the
-  // document; the island's steal guard reads exactly that state.
   function syncFocus() {
     if (!activeElement || activeElement === body) return;
     let node: El | null = activeElement;
@@ -362,8 +314,6 @@ function page(opts: { snapshot?: boolean } = {}) {
 
   const body = makeEl("body");
 
-  // Page-level join panel invite (data-testid="join-invite"), outside the
-  // preview region — the island's guidance links here.
   const panel = makeEl("div");
   panel.className = "join-panel";
   const panelInvite = makeEl("a");
@@ -372,7 +322,6 @@ function page(opts: { snapshot?: boolean } = {}) {
   panelInvite.textContent = "Join with an invite link instead";
   panel.appendChild(panelInvite);
 
-  // The preview region both twins render.
   const preview = makeEl("div");
   preview.className = "join-preview";
 
@@ -390,7 +339,6 @@ function page(opts: { snapshot?: boolean } = {}) {
     online.setAttribute("data-testid", "join-widget-online");
     const count = makeEl("strong");
     count.textContent = "42";
-    // Write own text first: the textContent setter clears children.
     online.textContent = " members online";
     online.appendChild(count);
     const inviteWrap = makeEl("p");
@@ -549,7 +497,6 @@ function page(opts: { snapshot?: boolean } = {}) {
     snapshotIntact,
     noSnapshotContainerReplace,
     click(control: El, extra: Record<string, unknown> = {}) {
-      // A real click focuses the link first (mousedown), then dispatches.
       control.focus();
       const event: Record<string, unknown> = {
         type: "click",
@@ -585,7 +532,6 @@ describe("join preview acceptance: the presence snapshot survives the live previ
     const p = page();
     p.snapshotIntact();
     p.click(p.link);
-    // Still loading — no load event yet: snapshot must already still be there.
     p.snapshotIntact();
     expect(p.framesInDom(), "one preview frame is loading").toHaveLength(1);
     p.framesCreated()[0]?.fire("load");
@@ -608,7 +554,6 @@ describe("join preview acceptance: the presence snapshot survives the live previ
     expect(restored, "the load control is restored after a failed load").not.toBeNull();
     expect(restored?.getAttribute("href")).toBe(WIDGET);
     p.noSnapshotContainerReplace();
-    // The restored control actually retries.
     p.click(restored!);
     p.snapshotIntact();
     expect(p.framesInDom(), "retry loads exactly one new frame").toHaveLength(1);
@@ -689,7 +634,6 @@ describe("join preview acceptance: the presence snapshot survives the live previ
 
   it("focus that was on the load control is not stranded when the load fails", () => {
     const p = page();
-    // Keyboard path: focus rests on the control when it is activated.
     p.link.focus();
     expect(p.document.activeElement).toBe(p.link);
     p.click(p.link);
@@ -756,10 +700,6 @@ describe("join preview acceptance: the presence snapshot survives the live previ
 });
 
 describe("join preview acceptance: structural pins", () => {
-  // For each island text (readable source + shipped minified), every
-  // binding resolved from the snapshot-container hooks must never be the
-  // receiver of replaceChildren. Restructuring away from those hooks
-  // passes here and stays guarded by the runtime instrumentation above.
   const hookPattern = String.raw`(?:\.join-preview|join-widget-presence)`;
   for (const [label, text] of [
     ["assets/islands/join-widget.js", islandSource],
@@ -767,9 +707,6 @@ describe("join preview acceptance: structural pins", () => {
   ] as const) {
     it(`${label}: no replaceChildren on a snapshot-container binding`, () => {
       const bound = new Set<string>();
-      // The span between `=` and the hook call may not cross a comma or a
-      // second `=`: minified multi-declarations would otherwise bind the
-      // first declarator instead of the hook's own variable.
       const assignRe = new RegExp(
         String.raw`([A-Za-z_$][\w$]*)\s*=\s*[^;{},=]*?(?:closest|querySelector)\(\s*["'][^"']*${hookPattern}`,
         "g",

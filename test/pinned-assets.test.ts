@@ -8,10 +8,6 @@ import * as adminDb from "../src/admin/db";
 import { isPinnedAssetPath, withPinnedAssetCache } from "../src/pinned-assets";
 import { FONT_PINS } from "./helpers/font-pins";
 
-// TOG-12550: /favicon.ico must serve (not fall through to the branded 404,
-// which costs a Postgres transaction per new visitor), and pinned fonts get
-// the year-long immutable header while every other asset is untouched.
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const baseEnv = {

@@ -1,39 +1,3 @@
-/* Kit-only admin register: the denser, token-bound admin design. Served as
-   a separate stylesheet linked from the admin shells (after /styles.css)
-   so these rules never enter the inlined leaf critical-CSS bundle, exactly
-   like admin-rsvp-review.css. Hono's light admin palette in /styles.css is
-   frozen for the Rollback twin; the Kit twin renders on the pinned kit
-   tokens instead. Every styling rule is scoped under .kit-admin, which only
-   AdminShell renders, and uses generated kit tokens only — align-only:
-   layout, column order, named row actions and UTC-labelled columns stay
-   as shipped, and no control is removed, hidden or weakened.
-
-   Token resolution: the sheet is served as a static file and never passes
-   through Tailwind, so the kit `@theme` variables it names (`--color-*`,
-   `--space-*`, `--radius-*`, `--text-*`, `--font-display`, `--font-data`)
-   are NOT emitted into the Kit bundle — Tailwind keeps only the theme
-   variables its own compiled CSS uses, and an undefined `var()` makes the
-   winning declaration compute to `unset`, discarding the Hono value
-   underneath. The guaranteed tokens are therefore the generated
-   `.base-theme` aliases (plain CSS in the Kit bundle, always emitted):
-   grounds `--g0`–`--g4`, text `--t1`–`--t3`, `--ember`, `--on-accent`,
-   `--accent-hi`, `--border`, `--live`, `--echo-bg`, `--danger` and the
-   focus triple `--focus-ring`/`--focus-width`/`--focus-offset`. AdminShell
-   renders that `.base-theme` wrapper exactly as the public Shell does, so
-   they resolve on every admin page. `--font-ui` and `--color-lobby-muted`
-   survive as used `@theme` variables. The spacing, radius, text-size,
-   tracking, motion and data-font primitives have no generated alias, so
-   they carry literal fallbacks (the current pinned-kit values) behind the
-   kit variable name, following the `.home-event-link:focus-visible`
-   precedent in styles.css; hairlines use `--border` because the generated
-   `.base-theme` carries no hair alias on this pin. The data font face is
-   the one exception outside `.kit-admin`: `--font-data` alone names the
-   family, but admin pages link only `/styles.css`,
-   `/admin-rsvp-review.css` and this sheet, never `/theme.css` (which
-   carries the Hono `@font-face` rules), so without the rule below
-   timestamps fall back to the system monospace. Source for
-   public/admin-theme.css (esbuild --minify via `npm run build:assets`;
-   drift fails CI). */
 @font-face {
   font-family: "Fragment Mono";
   font-display: optional;
@@ -152,9 +116,6 @@
 .kit-admin :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--ember);
 }
-/* The frozen /styles.css `.field input { width: 100% }` stretches the
-   checkbox across the whole row, floating it far from its label (the
-   Published toggle on the featured pages). Keep it under its label. */
 .kit-admin .field :is(input[type="checkbox"], input[type="radio"]) {
   width: auto;
 }

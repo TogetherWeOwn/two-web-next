@@ -1,47 +1,4 @@
 // route-inventory: GET /leaderboards/members
-// Acceptance: savable game names admitted in the activity filter.
-//
-// Locked contract (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// The defect: `parseActivityParam` admits only `[a-z0-9 _-]{1,64}`
-// (src/leaderboards/members.ts), while the event form saves any <=100-char
-// text minus control characters (src/admin/validation-event-form.ts). A `D&D`,
-// `Catan: Cities` or `Apex / Legends` gathering saves fine, then its own
-// board filter 400s with "Unknown activity".
-//
-// The fix (build card): the `?activity=` grammar admits every game name the
-// event form can save (<=100 chars, no control characters) on both twins —
-// Hono GET /leaderboards/members and the Kit member-board load — through the
-// single shared parser. Trim/lowercase normalization and blank handling are
-// unchanged; `all` now selects the game named All (no `activity=all` emitter
-// exists; blank is every game). `season`/`scope` grammars, ranking, windows,
-// opt-outs and erasure are unchanged. Still-refused input (overlong,
-// control-bearing) keeps
-// the branded 400 recovery UX with zero database work (Hono) / 400 before any
-// read (Kit), never outage copy.
-//
-// Coverage:
-// - Parser: the three named savable names, the `& : / . ' -` punctuation
-//   matrix, the 100/101 length edge, blank handling and the All game, control
-//   refusal.
-// - Hono: each savable name serves a valid 200 board (ranking read bound to
-//   the normalized game, reads + logs written); an unmatched savable name
-//   renders the valid empty board, never a 400.
-// - Kit: the same inputs resolve through loadMembersBoardData with the
-//   normalized game passed to the ranking read; unmatched resolves empty.
-// - Parity: Hono and Kit agree with the parser on every matrix row, proving
-//   the single-parser wiring (fixing one twin but not the other fails).
-//
-// Hermetic only: memory sessions plus a recording pg-proxy double (the
-// bad-filter fixture pattern), and the Kit load seam from
-// test/kit-members.test.ts. No live database.
-//
-// RED proof: every test below fails on base HEAD (the admit assertions 400 or
-// reject under the old `[a-z0-9 _-]{1,64}` grammar) and passes with a correct
-// fix. Refusal assertions (overlong/control) already hold on base; each test
-// pairs them with at least one admit assertion so the test as a whole is red
-// until the grammar widens. No production code in this file.
 
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -69,7 +26,6 @@ const OUTAGE_COPY = [
 type Actor = { userId: string; username: string; member: boolean };
 const MEMBER: Actor = { userId: VIEWER_ID, username: VIEWER_NAME, member: true };
 
-/** Savable inputs the old grammar refuses, each with its normalized game. */
 const SAVABLE: Array<[string, string]> = [
   ["D&D", "d&d"],
   ["Catan: Cities", "catan: cities"],
@@ -79,20 +35,10 @@ const SAVABLE: Array<[string, string]> = [
   ["Mick's Game", "mick's game"],
 ];
 
-/** Control-bearing inputs the widened grammar must still refuse. C0 + DEL
- * only: every candidate predicate (event-form and profile) refuses these,
- * while tab/LF/CR and wider invisible sets differ between predicates and are
- * deliberately not pinned here. */
 const CONTROLS = ["chess\u0000", "ch\u0001ess", "ch\u0007ess", "ch\u001bess", "ch\u007fess"];
 
 type RankingRow = { user_id: string; username: string; count: number };
 
-/**
- * Recording database double: every statement is captured with its bound
- * params, the ranking aggregate answers the configured rows, and everything
- * else answers empty. A refused filter must record zero statements; an
- * admitted filter must bind the normalized game to the ranking read.
- */
 function boardHarness(
   rows: RankingRow[] = [
     { user_id: VIEWER_ID, username: VIEWER_NAME, count: 3 },
@@ -223,7 +169,6 @@ describe("savable parser: admits the event-form charset", () => {
       ok: true,
       game: "catan: cities",
     });
-    // Blank handling is unchanged: still every game. `all` selects the game named All.
     expect(parseActivityParam(null)).toEqual({ ok: true, game: null });
     expect(parseActivityParam("")).toEqual({ ok: true, game: null });
     expect(parseActivityParam("   ")).toEqual({ ok: true, game: null });
@@ -241,7 +186,6 @@ describe("savable parser: admits the event-form charset", () => {
     expect(parseActivityParam("Apex / Legends")).toEqual({ ok: true, game: "apex / legends" });
     expect(parseActivityParam("v1.2")).toEqual({ ok: true, game: "v1.2" });
     expect(parseActivityParam("Mick's Game")).toEqual({ ok: true, game: "mick's game" });
-    // Already admitted under the old grammar: still admitted, unchanged.
     expect(parseActivityParam("X-Wing")).toEqual({ ok: true, game: "x-wing" });
     expect(parseActivityParam("co_op night")).toEqual({ ok: true, game: "co_op night" });
   });
@@ -489,11 +433,9 @@ describe("savable games: Hono and Kit enforce identically through the shared par
   it("every matrix row agrees across parser, Hono status and Kit outcome", async () => {
     for (const { input, game, admitted } of MATRIX) {
       const label = `activity=${JSON.stringify(input)}`;
-      // The shared parser is the oracle.
       expect(parseActivityParam(input), `${label} parser`).toEqual(
         admitted ? { ok: true, game } : expect.objectContaining({ ok: false }),
       );
-      // Hono agrees: admitted serves the board, refused answers 400.
       const { request } = boardHarness(admitted ? undefined : []);
       const path =
         input === null
@@ -501,8 +443,6 @@ describe("savable games: Hono and Kit enforce identically through the shared par
           : `/leaderboards/members?activity=${encodeURIComponent(input)}`;
       const res = await request(path);
       expect(res.status, `${label} Hono`).toBe(admitted ? 200 : 400);
-      // Kit agrees: admitted resolves with the normalized game, refused
-      // rejects 400 before any read.
       const dbForFn = vi.fn(async () => ({}) as never);
       const loadRankingFn = vi.fn(async () => []);
       const outcome = await loadMembersBoardData({

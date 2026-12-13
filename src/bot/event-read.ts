@@ -1,5 +1,3 @@
-// Independent observation of the bot's mapped event, never a local receipt
-// disguised as Discord evidence (legacy AgentEventService::observe).
 import { exceedsByteLimit, exceedsUtf8ByteLimit } from "../http/length-limit";
 import { encodeCanonicalJson, INTERNAL_ACTIONS_PATH, newNonce, signInternalAction } from "./signer";
 
@@ -39,12 +37,7 @@ export async function observeDiscordEvent(
 }
 
 export type EventReadConfig = { baseUrl?: string; keyId?: string; secret?: string };
-// Observation budget: one attempt, fetch AND body reading, owned settlement
-// even when the transport ignores abort (precedent: src/discord-http.ts).
 const EVENT_READ_BUDGET_MS = 2_500;
-/** Maximum buffered response body before parsing (256 KiB provider-buffer
- * convention, src/discord-http.ts:9). Cumulative across chunks; exactly the
- * ceiling is accepted, one byte over is refused. */
 const EVENT_READ_MAX_RESPONSE_BYTES = 262_144;
 class EventReadTimeoutError extends Error {
   constructor() {
@@ -92,10 +85,6 @@ export function signedEventReader(
         }, EVENT_READ_BUDGET_MS);
       });
       const cancelBody = (target: { cancel?: () => unknown } | null | undefined) => {
-        // Never await uncooperative cleanup: a hook that never settles,
-        // rejects, or throws cannot delay or poison the settled answer.
-        // Called synchronously so fake-timer assertions observe it without
-        // an extra flush; rejections are swallowed to avoid unhandled noise.
         try {
           const pending = target?.cancel?.() as Promise<void> | void;
           void (pending as Promise<void>)?.catch?.(() => {});
@@ -106,7 +95,6 @@ export function signedEventReader(
       const parseDoc = (doc: unknown, statusOk: boolean): ReadResult => {
         if (!object(doc) || !("ok" in doc)) return unreachable;
         if (!statusOk || doc.ok !== true) {
-          // Return only the typed code, never a bot message/body/credential.
           return object(doc.error) &&
             typeof doc.error.code === "string" &&
             /^[a-z0-9_:-]{1,64}$/.test(doc.error.code)
@@ -141,7 +129,6 @@ export function signedEventReader(
         const response = await fetcher(url.toString(), {
           method: "POST",
           body,
-          // Workers fetch rejects redirect "error"; "manual" hands back the 3xx, refused below.
           redirect: "manual",
           signal: controller.signal,
           headers: {
@@ -150,7 +137,6 @@ export function signedEventReader(
             "Idempotency-Key": crypto.randomUUID(),
           },
         });
-        // A non-cooperative transport may deliver headers after the race was lost.
         if (controller.signal.aborted) {
           cancelBody(response.body);
           throw new EventReadTimeoutError();
@@ -187,8 +173,6 @@ export function signedEventReader(
             if (done) break;
             if (controller.signal.aborted) throw new EventReadTimeoutError();
             size += value.byteLength;
-            // Cap buffered bytes before parsing: overflow fails closed without
-            // waiting for close or the deadline.
             if (exceedsByteLimit(size, EVENT_READ_MAX_RESPONSE_BYTES)) {
               cancelBody(reader);
               return unreachable;
@@ -222,9 +206,6 @@ export function signedEventReader(
         }
         return parseDoc(doc, response.ok);
       })();
-      // Attach a no-op handler so a late transport rejection after the race
-      // was lost can never surface as an unhandled rejection; the race keeps
-      // its own handler, this only guards runtimes that track each branch.
       operation.catch(() => {});
       try {
         const result = await Promise.race([operation, timeout]);
@@ -237,7 +218,6 @@ export function signedEventReader(
         if (timer !== undefined) clearTimeout(timer);
         if (!complete) {
           controller.abort();
-          // Do not await cancellation: the underlying source may itself be stuck.
           if (reader !== undefined) cancelBody(reader);
         }
         try {

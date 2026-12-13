@@ -11,7 +11,6 @@ let {
   statusHtml: string;
 } = $props();
 
-// Reuse the editor's progressive enhancements without a hydration payload.
 const editorScripts =
   '<script type="module" src="/islands/admin-event-text-limits.js"></' +
   "script>" +
@@ -24,7 +23,6 @@ const editorScripts =
 <AdminShell title={`Edit ${title}`} watchAuth={false}>
   <section>
     <h1>Edit {title}</h1>
-    <!-- These leaves use the same escaped renderers as the Hono editor. -->
     {@html editorHtml}
     {@html statusHtml}
   </section>

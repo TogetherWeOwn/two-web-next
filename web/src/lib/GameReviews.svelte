@@ -95,7 +95,6 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
     gap: 0.75rem;
   }
 
-  /* The site sheet paints fieldsets light; keep the dark surface and its ink. */
   .review-form fieldset {
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.5rem;

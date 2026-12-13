@@ -1,19 +1,3 @@
-// Main app Worker bundle ceiling: gates the wrangler dry-run output for the
-// Hono Worker (src/worker.ts via wrangler.jsonc), mirroring
-// ci/check-bundle-budget.mjs enforcement semantics.
-// Exit 0 fits, 1 breach, 2 cannot enforce.
-//
-// The dry-run step (`npx wrangler deploy --dry-run --outdir dist`) writes
-// dist/worker.js; this checker measures those bytes (raw + default-level
-// gzip, identical to the served-asset checker) against
-// ci/worker-bundle-budget.json. Served-asset and Kit budgets are untouched;
-// no deploy behavior changes. A breach fails with a remediation pointer, not
-// a silent size line.
-//
-// The canonical required measurement inventory (exactly dist/worker.js) lives
-// in ci/bundle-inventory.mjs and is validated before the bundle is read: a
-// substituted, misspelled or extended plan is an invalid plan (exit 2),
-// never a silent drop and never a fits verdict.
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -51,9 +35,6 @@ function boundLine(line) {
   return line.length > 500 ? `${line.slice(0, 497)}…` : line;
 }
 
-// Measure the canonical bundle at root without printing. Returns the exit
-// code, the bounded human lines, the canonical group, and the fixed error
-// object for exit 2. The plan is validated before the bundle is read.
 export function measure(root = repoRoot) {
   const logs = [];
   const errors = [];
@@ -88,7 +69,6 @@ export function measure(root = repoRoot) {
   try {
     bytes = readFileSync(join(root, WORKER_BUNDLE_ENTRY));
   } catch (error) {
-    // The dry-run step must run first; a missing bundle proves nothing.
     errors.push(
       boundLine(
         `worker bundle budget: cannot enforce: ${WORKER_BUNDLE_ENTRY}: missing/unreadable bundle: ${error.message} ` +
@@ -102,7 +82,6 @@ export function measure(root = repoRoot) {
     });
   }
   const raw = bytes.length;
-  // Default zlib level, identical to the served-asset checker, not best-case gzip.
   const gzip = gzipSync(bytes).length;
   const exceeded = [];
   if (raw > ceiling.maxRawBytes) exceeded.push(`raw ${raw}B over ${ceiling.maxRawBytes}B`);
@@ -159,9 +138,6 @@ export function run(root = repoRoot, output = console) {
   return result.code;
 }
 
-// Versioned JSON measurement for agents: the canonical group with its stable
-// ID, measured bytes when measured, and a fixed error code plus a concrete
-// next_action on exit 2. Human lines stay available for stderr.
 export function runJson(root = repoRoot) {
   const result = measure(root);
   const groups =

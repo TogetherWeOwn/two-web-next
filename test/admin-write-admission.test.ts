@@ -1,18 +1,5 @@
 // route-inventory: POST /admin/events
 // route-inventory: POST /admin/events/:key/publish
-// Admin write admission (nightly mutation A1): pins src/admin/guard.ts's
-// moderator gate on the write path through the documented override seams.
-//
-// A weakened gate (e.g. `if (row?.moderator)` mutated to `if (row)`) must be
-// killed here: a signed-in non-moderator POST must stay 403 and never reach
-// the store. A moderator POST without a database proves the gate passed by
-// failing closed to 503 at the store seam, not at the gate.
-//
-// Hermetic and DB-free: memory session store only, no DATABASE_URL, no
-// Discord, no ADMIN_DB. Matches the sessions-join nightly contract exactly.
-//
-// Scope guard: must not import `src/admin/guard.ts` directly; drive only
-// through the mounted admin app with memory store and minimal env.
 import { describe, expect, it } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import { adminApp } from "../src/admin/routes";
@@ -86,9 +73,6 @@ describe("admin write admission (guard bypass kill)", () => {
       const res = await app.request(path, { ...form(body), headers }, baseEnv);
       expect(res.status, `POST ${path}`).toBe(403);
       const text = await res.text();
-      // Harness paths that match the shared 403 helper's machine-only
-      // event-write shapes keep the JSON envelope; the rest negotiate to
-      // the branded page (production admin paths always negotiate).
       if (path === "/events" || path.endsWith("/publish") || path.endsWith("/cancel")) {
         expect(JSON.parse(text), `POST ${path}`).toMatchObject({ error: "forbidden" });
       } else {
@@ -107,8 +91,6 @@ describe("admin write admission (guard bypass kill)", () => {
       { ...form({ title: "x" }), headers: { cookie } },
       baseEnv,
     );
-    // 503 proves the gate admitted a moderator and the store seam refused
-    // without a database; a bypassed gate turns the 403 above into this 503.
     expect(res.status).toBe(503);
   });
 });

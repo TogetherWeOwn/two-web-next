@@ -1,15 +1,3 @@
-// Review follow-up for the statement-timeout bounds: pins the four blocking
-// findings without touching the Test-Author owned acceptance file.
-// - Wrapped cancellations (DrizzleQueryError.cause carrying PostgresError
-//   57014/55P03, as on dispatch's pg-proxy update path) map to the audited
-//   operation_busy 503 like top-level codes.
-// - A grant deleted between lookup and the busy receipt does not turn the
-//   retryable 503 into a 23503 500: the busy audit revalidates liveness and
-//   attributes a vanished grant as null.
-// - The deep-payload and inner-429 denial audits each run in their own bounded
-//   transaction: reverting either call site to a bare audit fails these tests.
-//
-// Hermetic via the in-memory fake (no DATABASE_URL, no Discord, no network).
 import type postgres from "postgres";
 import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -271,7 +259,6 @@ describe("agent-events statement-timeout review follow-up", () => {
     expect(isIngressBusy(new Error("plain"))).toBe(false);
     expect(isIngressBusy(null)).toBe(false);
     expect(isIngressBusy({ code: "57014" })).toBe(true);
-    // Cyclic causes terminate instead of hanging the ingress.
     const cyclic = Object.assign(new Error("cycle"), { code: "nope" }) as Error & {
       cause: unknown;
     };
@@ -308,8 +295,6 @@ describe("agent-events statement-timeout review follow-up", () => {
     );
     const answer = await f.call();
     expectBusyEnvelope(answer);
-    // The stale grant id never reaches the receipt: the busy audit observed the
-    // deletion and attributed null instead of raising 23503.
     expect(f.db.audits).toEqual([
       {
         grantId: null,
@@ -323,7 +308,6 @@ describe("agent-events statement-timeout review follow-up", () => {
 
   it("busy audit attributes a vanished grant as null without masking other errors", async () => {
     const db = makeFakeAgentDb();
-    // Grant never provisioned: the liveness check observes the absence.
     const outcome = await auditOperationBusy(
       db.sql,
       37.8,

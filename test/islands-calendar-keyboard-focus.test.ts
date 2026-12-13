@@ -1,6 +1,3 @@
-// Execute the shipped binder against a focus-aware DOM fixture: replaced nodes
-// detach, the active element falls back to body, and hidden targets cannot focus.
-// No browser, database, network or new test dependency.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -153,8 +150,6 @@ function browser() {
     reject: (error: Error) => void;
   }[] = [];
   const pages = new Map<string, Element>();
-  // Timed callbacks keyed by requested delay: tick() drains only the short
-  // search-debounce timers, never the owned multi-second read deadline.
   const timers = new Map<number, { ms: number; fn: () => void }>();
   let timer = 0;
   const pushes: unknown[][] = [];
@@ -242,8 +237,6 @@ function browser() {
     input.fire("input");
   }
   function tick() {
-    // Drain only the short debounce timers: a pending read keeps its owned
-    // deadline (a late completion is dropped by ownership, not by the clock).
     for (const [id, t] of [...timers]) {
       if (t.ms >= EVENTS_CALENDAR_READ_DEADLINE_MS) continue;
       timers.delete(id);
@@ -251,8 +244,6 @@ function browser() {
     }
   }
   function expireDeadline() {
-    // Fire every armed owned read deadline in arming order; debounce timers
-    // stay pending so this can never flush a search by accident.
     for (const [id, t] of [...timers]) {
       if (t.ms < EVENTS_CALENDAR_READ_DEADLINE_MS) continue;
       timers.delete(id);
@@ -494,8 +485,6 @@ describe("calendar keyboard focus after failed hidden-content navigation", () =>
   const FAILURES = ["transport", "http", "invalid", "deadline"] as const;
   type Failure = (typeof FAILURES)[number];
 
-  // Keyboard-activate a content-zone control, then let the loading paint
-  // hide the content zone: focus provably falls to body before any failure.
   function hiddenOrigin(kind: "month" | "grid") {
     const b = browser();
     const control =
@@ -513,7 +502,6 @@ describe("calendar keyboard focus after failed hidden-content navigation", () =>
 
   async function fail(b: Browser, failure: Failure) {
     if (failure === "invalid") {
-      // Keep four zones so admission reaches the duplicate-name check.
       await b.finish(0, {}, ["head", "actions", "head", "content"]);
       return;
     }
@@ -606,7 +594,7 @@ describe("calendar keyboard focus after failed hidden-content navigation", () =>
       const control = b.link("calendar-day", "/events#event-night", { "data-cal-jump": "" });
       const card = b.node("article", { id: "event-night", tabindex: "-1" });
       b.zones.content!.replaceChildren(control, card);
-      control.focus(); // Pointer down can focus the anchor without granting keyboard recovery.
+      control.focus();
       b.click(control, false);
       b.paint();
       expect(b.focused()).toBe(b.body);

@@ -14,9 +14,6 @@ import {
   SteamStoreGateError,
 } from "./store-extras";
 
-// Each app costs at most two Steam store calls: appdetails and the Deck report.
-// 30 apps every ten minutes is at most 360 calls an hour from the shared budget,
-// and it refreshes about 4,300 apps a day against the 24-hour TTL.
 export const STORE_APPS_PER_RUN = 30;
 const CALLS_PER_APP = 2;
 const STORE_INTERVAL_MS = 1_000;
@@ -43,7 +40,6 @@ function newSummary() {
   };
 }
 
-/** Refreshes due Steam store rows for allowlisted games, one app at a time. */
 export async function refreshDueSteamStoreExtras(
   sql: postgres.Sql,
   fetcher: typeof fetch = fetch,
@@ -69,7 +65,6 @@ export async function refreshDueSteamStoreExtras(
     const blocked = await steamBlockedSeconds(tx);
     return { apps: [], status: blocked ? "rate_limited" : "budget_denied" } as const;
   });
-  // A shared block also stops calls this run already reserved, including the Deck call.
   const gate = async () => {
     const seconds = await steamBlockedSeconds(sql).catch(() => {
       throw new SteamStoreGateError();

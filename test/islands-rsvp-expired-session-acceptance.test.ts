@@ -22,7 +22,6 @@ describe("shipped RSVP island expired-session destinations (local fixtures)", ()
       );
       await browser.settle();
 
-      // Refusal cannot broadcast success or replay the original write.
       expect(browser.requests).toHaveLength(1);
       expect(browser.broadcasts).toEqual([]);
       const notice = browser.root.querySelector('[data-testid="rsvp-session-expired"]');

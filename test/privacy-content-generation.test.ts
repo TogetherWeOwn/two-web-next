@@ -35,7 +35,6 @@ function regenerate(
     mkdirSync(join(scratch, dirname(POLICY_FILE)), { recursive: true });
     mkdirSync(join(scratch, dirname(bundleFile)), { recursive: true });
     writeFileSync(join(scratch, POLICY_FILE), sourceBytes);
-    // Run the documented relative-path command in the fixture, never in the repository.
     execFileSync(process.execPath, ["-e", fixtureCommand[1], POLICY_FILE], {
       cwd: scratch,
       timeout: 5000,
@@ -62,7 +61,6 @@ describe("privacy policy generation drift gate", () => {
   });
 
   it("byte-matches the selected source, documented generator output, and committed bundle", () => {
-    // Compare Markdown bytes, not TypeScript formatting.
     assertNoPolicyDrift(source, regenerate(source).markdown);
     assertNoPolicyDrift(source, POLICY_MARKDOWN);
   });

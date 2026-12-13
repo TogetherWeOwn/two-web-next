@@ -55,7 +55,6 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
       run: "npx playwright install --with-deps --only-shell chromium",
     },
   );
-  // Shared setup: everything through the Chromium install.
   const setup = fixture.steps.findIndex((step) => step.name === "Install Kit parity Chromium") + 1;
   assert(setup > 0);
   for (const [id, variable, testCommand] of shards) {
@@ -129,8 +128,6 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
   const cwd = await mkdtemp(join(tmpdir(), "kit-browser-wiring-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await mkdir(join(cwd, "ci"));
-  // Run the actual commands against stand-ins. Node matches name patterns
-  // against ancestors too, so complementary regexes alone do not prove a split.
   for (const [file, names] of [
     ["kit-browser-fixture-isolation", ["fixture isolation"]],
     ["kit-browser-fixture", ["calendar example", "other fixture example"]],
@@ -158,7 +155,6 @@ for (const name of ${JSON.stringify(names)}) {
       {
         cwd,
         encoding: "utf8",
-        // Do not inherit NODE_TEST_CONTEXT from this outer test runner.
         env: { PATH: process.env.PATH },
       },
     );
@@ -449,20 +445,12 @@ test("the join coverage summary aggregates join and the shared throttle module",
 
 test("patch coverage fails closed when its coverage input is missing", async () => {
   const script = await readFile(new URL("./patch-coverage.mjs", import.meta.url), "utf8");
-  // The old warn-and-skip branch let a broken test:coverage silence its own
-  // downstream gate; a missing input must error the step instead.
   assert.doesNotMatch(script, /::warning::patch coverage skipped/);
   assert.match(script, /::error::patch coverage missing input/);
   assert.match(script, /if \(requireCoverageInput\(coveragePath\)\)/);
-  // The --selftest pins requireCoverageInput behaviorally, so the gate cannot
-  // be reverted without the selftest failing the same step.
   assert.match(script, /missing coverage input fails closed instead of warn\/skip/);
 });
 
-// Pin the CLI's fail-closed exit status behaviorally: copying the shipped
-// script into a bare fixture leaves <fixture>/coverage/ absent, so running
-// it must exit 1 with the ::error:: annotation. A source-text assertion
-// alone would still pass if `process.exitCode = 1` were flipped to 0.
 test("the patch coverage CLI exits 1 when its coverage input is missing", {
   timeout: 20000,
 }, async (t) => {
@@ -470,8 +458,6 @@ test("the patch coverage CLI exits 1 when its coverage input is missing", {
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "patch-coverage-missing-"),
   );
   t.after(() => rm(fixture, { recursive: true, force: true }));
-  // repoRoot is derived from the script location, so <fixture>/coverage/
-  // does not exist and the missing-input branch runs.
   await mkdir(join(fixture, "ci"), { recursive: true });
   await copyFile(
     new URL("./patch-coverage.mjs", import.meta.url),
@@ -498,8 +484,6 @@ test("the patch coverage step has no file-presence skip so a missing input fails
     .split(/\n      - /)
     .find((entry) => entry.startsWith("name: Patch coverage (WARN)\n"));
   assert(step, "coverage merge must keep the patch coverage step");
-  // A hashFiles presence check would skip the step on a missing report and
-  // silence the gate; the job already carries the docs-only/draft scope guard.
   assert.doesNotMatch(step, /hashFiles\('coverage\/coverage-final\.json'\)/);
   assert.doesNotMatch(step, /continue-on-error:/);
   const guards = step.match(/^        if:.*$/gm) ?? [];
@@ -511,11 +495,6 @@ test("the patch coverage step has no file-presence skip so a missing input fails
   );
 });
 
-// Post-install gates must not add secondary noise (vitest not found, missing
-// coverage report) after an earlier step already failed the job. These cases
-// evaluate the real `if:` guards of the check job with a small GitHub Actions
-// expression evaluator that supports only what the guards use and throws on
-// anything else, so a new construct cannot silently pass.
 const checkJob = check.split(/\n  [a-z][a-z0-9-]*:\n/)[1];
 const parseSteps = (job) =>
   job
@@ -544,7 +523,6 @@ function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes })
   const expression = guard.replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
   const tokens = expression.match(/'[^']*'|[A-Za-z_][\w.-]*\(?|!=|==|&&|\|\||[()!]|\)/g) ?? [];
   assert.equal(tokens.join(""), expression.replace(/\s+/g, ""), `unsupported guard: ${guard}`);
-  // Actions wraps an `if:` that names no status function in an implicit success().
   const implicitSuccess = !tokens.some((token) =>
     ["success(", "failure(", "always(", "cancelled("].includes(token),
   );
@@ -572,7 +550,6 @@ function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes })
     }
     const step = token.match(/^steps\.([\w-]+)\.outcome$/);
     if (step) return stepOutcomes.get(step[1]) ?? "";
-    // These guards model pull_request runs: main-only cache saves stay off.
     if (token === "github.ref") return "refs/pull/1/merge";
     if (/^steps\.[\w-]+\.outputs\.[\w-]+$/.test(token)) return "";
     if (token === "env.KIT_CSS_FAILURE_DIR") return stepOutcomes.get("kit_css") ? "present" : "";
@@ -618,8 +595,6 @@ function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes })
   return Boolean(result) && (!implicitSuccess || !jobFailed);
 }
 
-// Walk the job's steps in order. `failing` names the one step that fails
-// when it runs; a step whose guard is false is skipped without failing the job.
 function simulateCheckJob({ failing, alsoFailing, scope, reportPresent = true, steps }) {
   const outcomes = new Map();
   const stepOutcomes = new Map();
@@ -739,7 +714,6 @@ for (const failing of [ADMISSION, INSTALL, CHECK_CONTRACTS]) {
 }
 
 test("a failed dependency audit skips npm install and every later success-guarded step", () => {
-  // The guard's exit status for all admission results is tested in a11y-policy.test.mjs.
   const outcomes = simulateCheckJob({ failing: ADMISSION, scope: codeScope, reportPresent: false });
   for (const label of [INSTALL, CHECK_CONTRACTS, TIER0]) {
     assert.equal(outcomes.get(label), "skipped", label);
@@ -750,7 +724,6 @@ test("Tier-0 and patch coverage run when every earlier step succeeded", () => {
   const outcomes = simulateCheckJob({ scope: codeScope });
   assert.equal(outcomes.get(TIER0), "success");
   assert.equal(simulateCoverage().get(PATCH), "success");
-  // A missing report is the patch gate's own fail-closed case: it still runs.
   const noReport = simulateCoverage({ reportPresent: false });
   assert.equal(noReport.get(PATCH), "success");
 });
@@ -784,8 +757,6 @@ for (const scopeName of ["docs_only", "draft"]) {
   });
 }
 
-// Exercise the shipped npm script against a local CLI fixture. A successful-looking
-// summary must not turn a failed coverage invocation into a passing required gate.
 for (const [label, body, expected, prepareFails] of [
   ["success", "process.exitCode = 0;", 0],
   ["preparation failure", 'console.log("unexpected coverage");', 9, true],

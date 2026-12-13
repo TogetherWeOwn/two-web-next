@@ -15,7 +15,6 @@ const goldenDir = new URL(
   "./fixtures/parity/hono-9822a6e60c6b2229c8b823bb481c87fb29fa85c9/",
   import.meta.url,
 );
-// Read the snapshot as data; do not load the Worker recorder in Vitest.
 const recording = new Map(
   ["routes", "kit", "static"].flatMap((section) => {
     const dir = new URL(`${section}/`, goldenDir);
@@ -59,7 +58,6 @@ const nonEndpoints = new Set([...fallbackKeys, ...middlewareKeys]);
 
 describe("route ownership preparation matrix (not runtime dispatch)", () => {
   it.each(families)("selects only %s endpoint registration pairs", (family, slice, count) => {
-    // Classify by the reviewed migration slice, not by the family or kind under test.
     const expected = rows.filter((row) => {
       if (slice === null || row.slice !== slice || nonEndpoints.has(routeKey(row))) return false;
       if (slice !== "API-4") return true;
@@ -134,7 +132,6 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
         methods.map((method) => ({ method, path: candidate })),
       );
       expect(probes.every((pair) => resolveRouteOwner(pair) === "hono")).toBe(true);
-      // Enable the controls too so they require the reservation check.
       const manifest = probes
         .filter(({ method }) => method !== "HEAD")
         .map((pair) => ({ ...pair, enabled: true }));

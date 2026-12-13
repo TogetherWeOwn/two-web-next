@@ -9,8 +9,6 @@ export const optedOutName = "Opted Out Sentinel";
 export const roomId = "100000000000001";
 export const memberId = "200000000000001";
 
-// Use the real cache privacy projection with explicit synthetic access proof.
-// Only the narrower view below is serialized to the offline Home fixture.
 export async function homeVoiceFixture(state: HomeVoiceState): Promise<VoiceView> {
   const member = state === "member" || state === "quiet" || state === "frozen";
   const now = Date.UTC(2026, 9, 20, 12);

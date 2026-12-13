@@ -1,11 +1,3 @@
-// Acceptance (roadmap Q6, errors): a degraded Kit dashboard widget logs one
-// console.warn/console.info line carrying the widget name and the request's
-// correlation id — the same contract as the Hono twin. Drives the real load
-// (esbuild bundle, like kit-admin-dashboard-load.test.mjs) with a fake Db,
-// so a missing log line fails here. Failing-first: the widget-line
-// assertions fail until the Q6 build lands. Owned by the Test Author: do not
-// edit this file on the build card — return incorrect tests to the Test
-// Author instead.
 import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
@@ -67,7 +59,6 @@ const RAY = "0123456789abcdef-LHR";
 const actor = { id: "100000000000000111", username: "mod" };
 const parent = async () => ({ actor });
 
-/** Every plausible request-id source carries the same value. */
 function event() {
   return {
     parent,
@@ -125,12 +116,6 @@ describe("degraded Kit dashboard widgets log one correlated line", () => {
     expect(lines[0]).toContain(RAY);
   });
 
-  // No funnel/ordinary-failure line tests: the real helpers resolve
-  // undefined on funnel cancellations and ordinary failures
-  // (dashboardJoinFunnel/topZeroResultSearches catch them), so those
-  // settlements are fulfilled and the settlement-layer contract emits no
-  // line for them. The only rejected-but-swallowed settlement the real
-  // helpers produce is a zero-search cancellation, covered above.
   it("healthy widgets log no widget lines (control)", async () => {
     let calls = 0;
     vi.stubGlobal("__kitDashboardLogDb", {

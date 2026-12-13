@@ -1,64 +1,3 @@
-// Acceptance contract: Kit member-board guest bounce carries the return
-// destination through ordinary Discord sign-in (Hono bounceToLogin parity).
-//
-// Defect at base: web/src/routes/leaderboards/members/+page.server.ts maps
-// the helper's branded 302 to a bare redirect(302, "/auth/discord"), and
-// src/kit-members.ts loadMembersBoardData throws membersGuestBounce() with
-// no destination recorded. A guest who deep-linked the Kit-served board —
-// plain or with ?season=&scope=&activity= filters — therefore lands on the
-// default page after sign-in instead of the exact board view they asked
-// for. The Hono twin records pathname+search into the signed
-// login_intended cookie before the same redirect (src/return-journey.ts
-// bounceToLogin): length-bounded at write time, stale state cleared when
-// the destination is rejected, oversized falls back to the bare bounce,
-// and the callback (consumeLoginReturn) honors it exactly once.
-//
-// One mechanism, deliberately: the signed intended cookie, not the admin
-// guard's ?next= form. A bare ?next-less bounce for a hostile/oversized
-// destination would leave a stale login_intended cookie from an abandoned
-// earlier journey in place for the callback to honor (explicit next >
-// intended > default), so only the intended-cookie mechanism can both
-// record the destination and clear stale state on rejection, byte-for-byte
-// the Hono contract this suite pins as a differential.
-//
-// Required Builder seam (this file is the specification; do not edit it):
-// - MembersBoardArgs gains the full request URL (`url?: string`), supplied
-//   by the binding from the SvelteKit load event (`url.href`). It stays
-//   optional: a legacy call without it resolves the plain branded 302.
-// - No new signer input: the helper already receives `env`, and
-//   env.SESSION_SECRET is the same secret bounceToLogin signs with. When
-//   no url is supplied, or the secret is absent/empty, the bounce stays
-//   plain (no signing attempt, no crash).
-// - When a url and secret are present, the guest branded error gains
-//   `intendedCookie`: the full Set-Cookie serialization for
-//   LOGIN_INTENDED_COOKIE — a signed live value (same secret, options and
-//   600s TTL as bounceToLogin) when pathname+search of the parsed url
-//   passes safeNext including its 512-byte bound, and a clearing
-//   serialization (empty value, Max-Age=0, same attributes) when it does
-//   not — oversized, backslash/control-hostile, or an unparseable url all
-//   clear, so stale intended state can never be honored. Only
-//   pathname+search is ever recorded: a foreign-origin url contributes
-//   its rooted path+search, never its host (no open redirect).
-// - The binding emits that cookie on the 302 (SvelteKit cookies API on
-//   the guest branch, or an equivalent Set-Cookie appended at the hook
-//   layer) and still redirects to the bare "/auth/discord". Non-guest
-//   outcomes (403/400/503/200) write no journey cookie. The callback side
-//   is unchanged: consumeLoginReturn / readReturnJourney must verify and
-//   honor the cookie this bounce writes, which this suite proves by
-//   round-tripping through those real consumers and by diffing against
-//   the real bounceToLogin for the same URL.
-//
-// Passing controls pin the surrounding contract the fix must not break:
-// gate order (unknown session 503, non-member 403, bad grammar 400, read
-// failure 503, all before/without the reads they gate), an authenticated
-// member still serving the board, forged/hostile intended cookies still
-// falling back to the default landing, explicit login_next still winning
-// over a recorded intended destination, and the binding's branded status
-// mapping staying in place.
-//
-// Hermetic: synthetic session states and URLs through the real helper,
-// fixture secret, synthetic Hono consumers only. No database, no OAuth,
-// no network, no route-enablement change.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,8 +40,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// The wished-for seam, expressed as intersections so this file typechecks
-// both before and after the Builder adds the fields for real.
 type ArgsWithUrl = MembersBoardArgs & { url?: string };
 type GuestError = Error & { status: number; intendedCookie?: string };
 
@@ -132,8 +69,6 @@ function args(overrides: Record<string, unknown> = {}): ArgsWithUrl {
   } as ArgsWithUrl;
 }
 
-// Run the helper expecting a branded throw; return the error plus the
-// spies that prove the gate fired before any read or header write.
 async function bounce(overrides: Record<string, unknown> = {}) {
   const a = args(overrides);
   let err: GuestError | undefined;
@@ -149,8 +84,6 @@ async function bounce(overrides: Record<string, unknown> = {}) {
 const guestBounce = (url?: string, overrides: Record<string, unknown> = {}) =>
   bounce({ ...(url === undefined ? {} : { url }), ...overrides });
 
-// Minimal browser jar over Set-Cookie serializations: later wins,
-// Max-Age=0 / empty value deletes — what a real browser sends back.
 type Jar = Record<string, string>;
 const applySetCookie = (jar: Jar, setCookie: string): Jar => {
   const [pair, ...attrs] = setCookie.split(";");
@@ -170,9 +103,6 @@ const cookieHeader = (jar: Jar): string =>
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
 
-// Parse one Set-Cookie serialization into value + attribute map, so the
-// differential pins the contract (value, attributes, TTL) without
-// depending on serialization attribute order.
 const parseSetCookie = (setCookie: string) => {
   const [pair, ...rest] = setCookie.split(";").map((s) => s.trim());
   const eq = pair!.indexOf("=");
@@ -185,8 +115,6 @@ const parseSetCookie = (setCookie: string) => {
   return { name: pair!.slice(0, eq).trim(), value: pair!.slice(eq + 1), attrs };
 };
 
-// The real Hono side: the board path lives behind bounceToLogin exactly
-// as memberGate bounces guests there, plus the real callback consumers.
 const hono = new Hono<{ Bindings: Env }>();
 hono.get(BOARD, (c) => bounceToLogin(c));
 hono.get("/consume", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
@@ -231,7 +159,6 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const done = await consume(jar);
     expect(await done.text()).toBe(BOARD);
-    // Terminal consume clears both journey cookies (existing contract).
     const cleared = done.headers.getSetCookie().join("\n");
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
@@ -253,9 +180,6 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
   });
 
   it("query spelling is recorded as requested, not re-normalized", async () => {
-    // The raw search rides through: percent-encoding and parameter order
-    // are the guest's exact deep link, whatever the grammar would make
-    // of them after sign-in (the gate runs before any grammar).
     const dest = `${BOARD}?activity=deep%20rock&scope=overall`;
     const { err } = await guestBounce(`${APP}${dest}`);
     expect(err.intendedCookie).toBeTruthy();
@@ -303,9 +227,6 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
     expect(err.intendedCookie).toBeTruthy();
     const jar = applySetCookie({}, err.intendedCookie!);
     const value = jar[LOGIN_INTENDED_COOKIE]!;
-    // The raw destination must not ride unsigned, and flipping the
-    // signature tail must destroy verification (a plaintext value
-    // would survive this).
     expect(decodeURIComponent(value)).not.toBe(BOARD);
     jar[LOGIN_INTENDED_COOKIE] = `${value.slice(0, -1)}${value.endsWith("A") ? "B" : "A"}`;
     const done = await consume(jar);
@@ -334,7 +255,6 @@ describe("guest bounce records the exact board destination (signed, bounded)", (
   ])(
     "rejected %s: still a 302 bounce, records no live cookie, clears stale intended state",
     async (_label, dest) => {
-      // A stale live intended cookie from an abandoned earlier journey.
       const jar = await signedJar(LOGIN_INTENDED_COOKIE, "/events?stale=1");
       const { err, a } = await guestBounce(`${APP}${dest}`);
       expect(err.status).toBe(302);
@@ -413,13 +333,10 @@ describe("Hono parity differential: same URL, same bounce contract", () => {
     const { err } = await guestBounce(`${APP}${dest}`);
     const honoRes = await honoBounce(`${APP}${dest}`);
 
-    // Same bounce: 302 into the ordinary OAuth flow at the bare path.
     expect(err.status).toBe(302);
     expect(honoRes.status).toBe(302);
     expect(honoRes.headers.get("location")).toBe("/auth/discord");
 
-    // Same recorded state: identical signed value (or identical
-    // clearing), same cookie attributes and TTL.
     expect(err.intendedCookie, "Kit bounce must carry the intended cookie").toBeTruthy();
     const kit = parseSetCookie(err.intendedCookie!);
     const honoCookie = honoRes.headers
@@ -437,7 +354,6 @@ describe("Hono parity differential: same URL, same bounce contract", () => {
     expect(kit.attrs.has("httponly")).toBe(honoParsed.attrs.has("httponly"));
     expect(kit.attrs.has("secure")).toBe(honoParsed.attrs.has("secure"));
 
-    // Same journey outcome through the real callback consumer.
     const kitJar = applySetCookie({}, err.intendedCookie!);
     const honoJar = jarFromResponse(honoRes);
     expect(await (await consume(kitJar)).text()).toBe(await (await consume(honoJar)).text());
@@ -592,7 +508,6 @@ describe("bindings thread the request through (source pins)", () => {
     const src = read(bindingPath);
     const bindingEmits =
       src.includes("intendedCookie") && /(cookies\.|set-cookie|setHeaders)/i.test(src);
-    // Equivalent placement: the hook layer appends it to the 302 instead.
     const hookEmits = /intendedCookie/.test(
       `${read("web/src/hooks.server.ts")}\n${read("src/route-ownership.ts")}`,
     );

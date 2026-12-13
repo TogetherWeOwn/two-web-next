@@ -1,5 +1,3 @@
-// Test-Author-owned interval/render acceptance. Read/query correctness is
-// covered separately by real SQL; these fixtures exercise both real screens.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DiscordTransient } from "../src/islands/contracts";
 import {
@@ -24,8 +22,6 @@ for (const twin of ["Hono", "Kit"] as const) {
         endsAt: new Date(fixture.end),
         timezone: fixture.zone,
       });
-      // The page zone deliberately disagrees: canonical rows own their host
-      // zone; the viewer/page zone must not redefine their occupied days.
       const html = await renderCalendar(twin, [row], { month: fixture.month, zone: "Asia/Tokyo" });
       const links = calendarLinks(html);
       expect(links.map((link) => link.day)).toEqual(fixture.days);
@@ -92,8 +88,6 @@ for (const twin of ["Hono", "Kit"] as const) {
         endsAt: new NativeDate("9999-12-01T00:00:00Z"),
       });
       let dateWork = 0;
-      // A work bound, not a wall-clock assertion. Observe allocation AND
-      // in-place wall-day stepping, so reusing one Date cannot hide the walk.
       const tick = () => {
         dateWork += 1;
         if (dateWork > 2000)

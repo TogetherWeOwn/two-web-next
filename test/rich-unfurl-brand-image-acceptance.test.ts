@@ -4,24 +4,6 @@
 // route-inventory: GET /rules
 // route-inventory: GET /privacy
 // route-inventory: GET /join
-//
-// Rich unfurl acceptance: every public leaf (event detail, the four content
-// leaves, join) emits og:image + og:image:alt on BOTH renderers. Kit home and
-// both profile route renders also pin the exact brand asset and alt text via
-// an absolute URL on the canonical host. The referenced file must live under
-// public/ with image bytes and an image MIME
-// mapping, and no Hono route may shadow its path (the platform serves
-// public/ before the Worker runs, so file-on-disk plus no-shadow is the
-// served proof). Event share copy stays pinned identical Hono vs Kit,
-// gone/draft states keep emitting zero share tags, and anonymous vs member
-// heads stay byte-identical with no member data.
-//
-// Shape: the og:image presence assertions are the RED half (they fail on
-// unmodified main, where no shell emits og:image); the parity, absence and
-// anonymity assertions are green pins proving the build changes nothing else.
-// Local fixtures only: pg-proxy DB, memory sessions, SSR-compiled Kit pages,
-// real public/ bytes. A throwing global fetch proves nothing reaches the
-// network.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -53,12 +35,9 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-// Allowlisted synthetic fixture ULID only (see .gitleaks.toml).
 const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const EVENT_PATH = `/e/${EVENT_KEY}`;
 const MEMBER_ID = "100000000000000001";
-// Distinctive session username: any leak of it into a <head> is member data
-// in the share surface, and "headcanary" collides with no template literal.
 const HEAD_CANARY = "headcanary";
 const SITE_NAME = "Together We Own";
 
@@ -84,8 +63,6 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
     eventKey: EVENT_KEY,
     title: "Chess night",
     game: "Chess",
-    // Plain ASCII on purpose: both serializers must agree byte-for-byte on
-    // the extracted share values, so the parity pins use no escapable chars.
     description: "Bring a friend and a board.",
     startsAt: start,
     endsAt: new Date("2030-01-10T22:00:00Z"),
@@ -114,8 +91,6 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB
-// connection. One event row; the roster/count aggregates answer empty.
 function eventHarness(over: Partial<EventRow> = {}, appUrl = APP_URL) {
   const row = eventRow(over);
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
@@ -168,10 +143,6 @@ function eventHarness(over: Partial<EventRow> = {}, appUrl = APP_URL) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Head extraction + share-contract assertions (both renderers, one grammar)
-// ---------------------------------------------------------------------------
-
 function headOf(html: string): string {
   const match = html.match(/<head>([\s\S]*?)<\/head>/);
   if (!match) throw new Error("no <head> block in render");
@@ -184,8 +155,6 @@ function titleOf(html: string): string {
   return titles[0]!;
 }
 
-// Attribute-order tolerant: Hono JSX and Svelte SSR serialize void elements
-// differently, so match the tag by its property/name, then read content=.
 function metaContents(html: string, attr: "property" | "name", key: string): string[] {
   const tags = html.match(new RegExp(`<meta\\s+[^>]*?${attr}="${key}"[^>]*?>`, "g")) ?? [];
   return tags.map((tag) => {
@@ -237,8 +206,6 @@ function shareCopyOf(html: string): ShareCopy {
   };
 }
 
-// The full rich-unfurl contract for one shareable page: the pre-existing tag
-// set stays intact and exactly one og:image + og:image:alt joins it.
 const LEAF_DESCRIPTIONS = {
   about:
     "Together We Own is an 18+ voice-first adult gaming community. No application or interview — turn up in voice and play.",
@@ -249,8 +216,6 @@ const LEAF_DESCRIPTIONS = {
     "Plain-English privacy policy for togetherweown.com: Discord sign-in only, no ads or ad trackers, cookieless speed metrics, and how deletion works.",
 } as const;
 
-// A null description pins the absence of social descriptions. Returns the
-// og:image URL for the single-asset and served-asset checks.
 function expectRichUnfurl(
   html: string,
   expected: { canonical: string; description: string | null; page: string },
@@ -299,12 +264,6 @@ function expectNoShareTags(html: string, where: string) {
   expect(html, `${where}: no og:image`).not.toContain("og:image");
 }
 
-// The served proof for the one brand asset: absolute https URL on the
-// canonical host, clean path (no query/fragment/double slash, so every
-// crawler unfurls the same bytes), an approved brand file that exists under
-// public/ with matching image magic, an image MIME mapping, no Hono route
-// shadowing the path, and byte-identical passthrough through the Worker
-// ASSETS branch.
 async function expectBrandAssetServed(imageUrl: string, canonical: string) {
   const image = new URL(imageUrl);
   const canon = new URL(canonical);
@@ -328,11 +287,8 @@ async function expectBrandAssetServed(imageUrl: string, canonical: string) {
         ? "image/svg+xml"
         : null;
   expect(mime, `${image.pathname} has image magic bytes`).not.toBeNull();
-  // No Hono route claims the path: without an ASSETS binding the Worker
-  // answers its branded 404, so in production the platform static file wins.
   const shadowed = await app.request(image.pathname, {}, leafEnv);
   expect(shadowed.status, `${image.pathname} is static-served, not routed`).toBe(404);
-  // Through the ASSETS branch the Worker passes the bytes + image type along.
   const env = {
     ...leafEnv,
     ASSETS: {
@@ -361,12 +317,6 @@ function isPng(bytes: Buffer): boolean {
     bytes[7] === 0x0a
   );
 }
-
-// ---------------------------------------------------------------------------
-// Kit harness: the real Svelte pages, SSR-compiled with the web workspace's
-// own svelte/compiler and bundled by esbuild (same shape as the per-route
-// parity suites, one bundle for all six leaves plus the gone/403 surfaces).
-// ---------------------------------------------------------------------------
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -467,8 +417,6 @@ export function renderForbidden(code, inviteUrl) {
   }
 }
 
-// One bundle build per file: every Kit suite shares this lazy build, so the
-// eleven Svelte entry components compile once no matter how many describes use them.
 let sharedKitBuild: Promise<KitBundle> | null = null;
 function sharedKitBundle(): Promise<KitBundle> {
   sharedKitBuild ??= buildKitUnfurlBundle();
@@ -526,8 +474,6 @@ function kitLeafData(): Record<string, Record<string, unknown>> {
       appUrl: APP_URL,
       leafCss: LEAF_CRITICAL_CSS,
     },
-    // Static join view: no presence snapshot, no widget URL (the page renders
-    // its fallback copy), no flash. Mirrors the Kit load's return shape.
     join: {
       inviteUrl: "https://discord.gg/configured",
       joinCopy: { HOME_JOIN_RESULT_COPY, JOIN_INTRO },
@@ -540,8 +486,6 @@ function kitLeafData(): Record<string, Record<string, unknown>> {
   };
 }
 
-// Hermetic Kit event store: the same seams the Kit load binds, backed by the
-// one fixture row. Published by default; override per case.
 function kitStore(over: Partial<{ event: PublicEvent | null }> = {}): KitEventDetailStore {
   const event = { ...eventRow(), goingCount: 3 } as PublicEvent;
   return {
@@ -629,10 +573,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ---------------------------------------------------------------------------
-// Hono: every public leaf emits the brand unfurl image
-// ---------------------------------------------------------------------------
-
 describe("Hono leaves emit the brand unfurl image", () => {
   const EVENT_CANONICAL = canonicalUrl(APP_URL, EVENT_PATH);
 
@@ -685,10 +625,6 @@ describe("Hono unfurl URLs stay absolute on the canonical host", () => {
     expect(eventImage, "event image has no double slash").not.toContain("//icons/");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit: the same leaves, the same one brand asset
-// ---------------------------------------------------------------------------
 
 describe("Kit leaves emit the same brand unfurl image", () => {
   let kit: KitBundle;
@@ -844,10 +780,6 @@ describe("one static brand asset across every leaf and renderer", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Parity + absence + anonymity guards (green before and after the build)
-// ---------------------------------------------------------------------------
-
 describe("event share copy is identical Hono vs Kit", () => {
   let kit: KitBundle;
 
@@ -933,9 +865,6 @@ describe("gone and draft states emit no share tags", () => {
       });
       expect(outcome.kind).toBe("forbidden");
     }
-    // The route error wrapper only adds a robots meta for non-branded states
-    // (pinned at source: no canonical/og/twitter may join it), so rendering
-    // the shared 403 shell directly covers the served 403 surface.
     const wrapper = readFileSync(
       new URL("../web/src/routes/e/[key]/+error.svelte", import.meta.url),
       "utf8",
@@ -962,7 +891,6 @@ describe("anonymous and member heads are identical", () => {
     const source = eventHarness();
     const guestHtml = await (await source.request()).text();
     const memberHtml = await (await source.request(await source.cookie())).text();
-    // The sessions really differ (proves the head comparison is not vacuous).
     expect(guestHtml).toContain('data-testid="event-join-pitch"');
     expect(memberHtml).not.toContain('data-testid="event-join-pitch"');
     expect(memberHtml).toContain(HEAD_CANARY);

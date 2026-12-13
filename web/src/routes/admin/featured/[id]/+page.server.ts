@@ -6,25 +6,13 @@ import { resolveKitFeaturedEdit } from "../../../../../../src/admin/kit-featured
 import { getFeatured } from "../../../../../../src/admin/store-featured";
 import type { PageServerLoad } from "./$types";
 
-// Server-rendered only: the Hono edit form ships no JavaScript beyond the
-// deferred dirty-guard island, so the Kit form carries no hydration bundle
-// that the CSP (script-src 'self') would block.
-//
-// Same guard posture as every other Kit admin page: the shared layout guard
-// owns the guest bounce, the non-moderator 403 and the outage 503, and the
-// hook's member-read boundary owns classification and the audit. The load
-// awaits parent() first so a guard rejection propagates before any work.
 // The read is the shared getFeatured through resolveKitFeaturedEdit with the
 // Hono admission and failure posture (non-canonical/missing IDs 404, missing
 // database or classified outage 503); an uncaught load rejection would render
 // SvelteKit's 500 error page instead.
-//
-// The edit and delete forms use the Admin ownership gate. Edits use this
-// page's default action and deletes post to the dedicated delete endpoint.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, setHeaders }) => {
-  // Layout and page loads can run concurrently; authorize before acquiring the database.
   await parent();
   const db = await dbFor({ env });
   const outcome = await resolveKitFeaturedEdit(params.id, {

@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemberDataFixture } from "./helpers/member-data-db";
 
-// Driver doubles only: exercise ordering and failure propagation without a DB.
 const mocks = vi.hoisted(() => {
   const tx = { unsafe: vi.fn(async (_statement: string) => []) };
   const admin = {

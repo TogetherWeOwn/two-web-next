@@ -1,55 +1,3 @@
-// WebMCP public-read bounds acceptance: each tool invocation owns a finite
-// deadline, a bounded body and an actionable failure.
-//
-// Contract under test (written blind to the fix; Builder implements it):
-//  1. Every execute() schedules exactly one owned deadline timer (0.5s-30s)
-//     covering fetch plus body consumption. The timer fires once per call;
-//     success clears it. Concurrent calls schedule distinct timers.
-//  2. Response bytes refuse above 32 KiB (API_PUBLIC_BOUNDS.maxBodyBytes):
-//     32768 bytes of valid JSON succeeds, 32769 refuses. Oversized or
-//     malformed bodies fail with code "invalid_response", never success.
-//  3. Failures surface as a stable tool-surface failure, either thrown or
-//     returned. Thrown: reject with an Error carrying .code/.message and
-//     optional .retryAfter. Returned: resolve to { error: { code, message,
-//     retryAfter? } } or { code, message }. The harness accepts either.
-//     Allowlisted codes: timeout, invalid_response, unavailable,
-//     rate_limited, not_found, invalid_request. This suite pins:
-//       timeout          -> never-settling fetch or body settles via deadline
-//       invalid_response -> oversized (>32 KiB) or malformed JSON
-//       unavailable      -> 503/5xx or transport rejection (no retry)
-//       rate_limited     -> 429 with bounded Retry-After (no retry)
-//  4. Every failure message is safe and actionable: 1-500 chars, names a next
-//     step (try again / retry / later for timeout, unavailable, rate_limited;
-//     try again / retry / later / invalid / failed for invalid_response),
-//     and never reflects untrusted body text or raw header values.
-//  5. 429 preserves bounded Retry-After guidance in .retryAfter (integer
-//     1-86400, absurd values cap at 86400, malformed yields undefined or a
-//     bounded integer, never raw text) with exactly one fetch (no retries).
-//  6. Cleanup settles even if abort is ignored: a fetch that never settles
-//     and ignores its signal still settles via the deadline. Late resolve or
-//     late reject after the deadline never changes the settled failure and
-//     never breaks a later call.
-//  7. Pagehide composes with the per-call deadline: an abort-ignoring
-//     in-flight read still settles promptly on pagehide with a stable code,
-//     and a persisted pageshow re-registers live tools.
-//  8. Fetch uses redirect:"manual" (or "error"); an opaqueredirect response
-//     is a failure, never success. No network leaves the page when
-//     modelContext is absent. The four tool names, input schemas and
-//     readOnlyHint stay unchanged; reads stay session-free.
-//
-// Runnable local check (fixtures only, no network or database):
-//   npx vitest run test/islands-model-context-bounds-acceptance.test.ts
-//
-// Fixture assumptions: runs the served public/islands/model-context.js bytes
-// in a vm double with controllable setTimeout/clearTimeout, a fake fetch and
-// fake Response (ok/status/headers/text/json), Node AbortController and
-// TextEncoder. Real timers in the test detect still-pending promises.
-//
-// Builder: implement in assets/islands/model-context.js, regenerate the
-// served bytes with `npm run build:assets`, keep the island bundle budget,
-// and update the old `tool errors surface instead of resolving empty`
-// assertion to the structured failure. Never edit this file; corrections
-// return to the Test Author.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -167,7 +115,6 @@ function island(
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
   };
-  // Bare globals and window.* share the same controllable timers.
   runInNewContext(binder, sandbox);
   const byName = new Map(registered.map((t) => [t.name, t]));
   return {
@@ -289,7 +236,6 @@ function neverSettlingFetchIgnoringAbort() {
 }
 
 function exactByteJson(totalBytes: number): string {
-  // {"a":"<pad>"} with ASCII pad so chars == UTF-8 bytes.
   const overhead = JSON.stringify({ a: "" }).length;
   const pad = "x".repeat(Math.max(0, totalBytes - overhead));
   const body = JSON.stringify({ a: pad });
@@ -305,7 +251,6 @@ describe("model-context bounds acceptance", () => {
     const tool = b.byName.get("two_get_community")!;
     const pending = tool.execute({});
     pending.catch(() => {});
-    // Flush the synchronous fetch kickoff before asserting timers.
     await Promise.resolve();
     expect(
       b.boundedTimers().length,
@@ -519,7 +464,6 @@ describe("model-context bounds acceptance", () => {
     });
     const b = island(async () => gate);
     const first = b.byName.get("two_get_community")!.execute({});
-    // Silence the harness-owned gate; the island must fence it, not leak it.
     gate.catch(() => {});
     first.catch(() => {});
     await Promise.resolve();

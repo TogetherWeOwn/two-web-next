@@ -12,52 +12,6 @@ import type { Sql } from "../src/sessions";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { webThrottleRoundTrips } from "./helpers/web-throttle-round-trips";
 
-// Acceptance: the web-throttle admission lock wait is bounded.
-//
-// `checkJoinThrottle` takes `pg_advisory_xact_lock(web-throttle:<bucket>)`
-// before counting. While another connection holds that exact advisory lock,
-// a call for the held bucket must settle — while the holder remains locked —
-// via the `WEB_THROTTLE_LOCK_TIMEOUT_MS` database lock_timeout instead of
-// waiting for the holder.
-//
-// Busy mapping (pinned here, from the human-throttle domain contract, not
-// the agent-events ingress): refuse `{ limited: true, retryAfter: 1 }` (the
-// shared 429), with no hit charged. Every bucket is per client, so
-// contention on a bucket's lock is that client's own burst — a fail-open
-// allow on lock-timeout would let a same-client burst bypass the throttle.
-// `ThrottleVerdict` has only admit/refuse shapes; a missing store still
-// degrades to allow, but a contended lock is not a missing store. The join
-// funnel calls this function with no catch of its own, so the mapping must
-// live inside `checkJoinThrottle`: a lock-timeout error (55P03) must never
-// propagate to a caller and never charge the bucket. The bound's magnitude is
-// pinned twice, both without reading the JavaScript clock: the containment
-// suite pins WEB_THROTTLE_LOCK_TIMEOUT_MS to 2000, and every busy case holds
-// its lock on a database-side self-release schedule (pg_sleep(5) inside the
-// holder transaction, then ROLLBACK). A wait honoring the 2s lock_timeout
-// refuses long before the 5s release; a wait that ignored it (say 20s) would
-// still be blocked at 5s, see the release, and be admitted instead of
-// refused, failing the verdict assert. An unbounded wait hangs past the
-// vitest test timeout instead of answering refusal.
-//
-// Prune stays outside the admission lock on every path, busy included: an
-// expired row seeded in another bucket is deleted by a busy pass while the
-// holder remains locked (the agent-events inner limiter prunes on its busy
-// pass the same way), and by ordinary admitted/refused passes as today.
-//
-// Lock acquisition is coordinated explicitly: the holder's advisory-lock
-// query resolving inside its open transaction on a second connection is
-// the handshake that the lock is held. The holder then sleeps on the
-// database clock (pg_sleep, still inside its transaction so the lock stays
-// held) and releases itself; the measured call is awaited directly with no
-// JavaScript timer — arrival of the refusal verdict before that self-release
-// IS the proof the 2s database lock_timeout fired. No wall-clock race, no
-// fake timers, no timing-only sleep proves anything here. Every busy
-// assertion runs before the self-release resolves: releasing first could let
-// a hung request complete and mask it.
-//
-// Live against the guarded test database in a throwaway schema. Skipped
-// when DATABASE_URL is unset. Never point this at production or staging.
-
 describe("web-throttle lock-busy test containment", () => {
   it("refuses staging/production URLs before a driver can connect", () => {
     for (const host of ["production.example.test", "staging.example.test"]) {
@@ -72,9 +26,6 @@ describe("web-throttle lock-busy test containment", () => {
   });
 
   it("pins the admission-lock timeout magnitude the busy proofs rely on", () => {
-    // Mirrors test/performance-budgets-snapshot.test.ts: the busy cases'
-    // database-side self-release (5s) only discriminates a 2s wait from a
-    // 20s one while this stays 2000.
     expect(WEB_THROTTLE_LOCK_TIMEOUT_MS).toBe(2000);
   });
 });
@@ -128,8 +79,6 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
     return row!.n;
   };
 
-  // Hold `web-throttle:<bucket>` on a second connection until the returned
-  // release runs. Resolves only once the lock is actually held.
   async function holdBucketLock(bucket: string) {
     const url = testDatabaseUrl(raw!);
     const holder = postgres(url.href, {
@@ -151,16 +100,6 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
     };
   }
 
-  // Hold `web-throttle:<bucket>` on a database-side self-release schedule.
-  // The await resolves only once the lock is actually held; the returned
-  // `done` promise resolves once the holder has slept `delaySecs` on the
-  // database clock (inside its open transaction, so the lock stays held
-  // throughout) and rolled back. The handle is a plain object (not a nested
-  // promise) because await flattens Promise<Promise<T>> and would wait out
-  // the whole self-release instead of just the handshake. A measured wait
-  // honoring the 2s lock_timeout settles before that release; a wait
-  // ignoring it is still blocked at release time, sees the lock free, and
-  // is admitted instead of refused.
   async function holdBucketLockDbDelayed(
     bucket: string,
     delaySecs: number,
@@ -182,9 +121,7 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
       } finally {
         try {
           await holder.unsafe("ROLLBACK");
-        } catch {
-          // Already closed; the lock is gone either way.
-        }
+        } catch {}
         await holder.end({ timeout: 1 }).catch(() => {});
       }
     })();
@@ -231,8 +168,6 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
     }
   });
 
-  // Both surfaces share this one function: the join funnel's per-client
-  // bucket and a generic human-route throttle bucket.
   const busyBuckets = ["join:203.0.113.7", "logout:198.51.100.9"] as const;
 
   it.each(busyBuckets)(
@@ -243,27 +178,15 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
       let pending: Promise<ThrottleVerdict> | undefined;
       try {
         pending = checkJoinThrottle(sql, bucket, 10);
-        // Direct await: the 2s database lock_timeout settles this before the
-        // holder's 5s database-side self-release. Arrival of the refusal
-        // before that release IS the magnitude proof: a wait ignoring the
-        // 2s bound would still be blocked at 5s and be admitted instead.
         const busy = await pending;
 
-        // Every assertion below runs before the self-release resolves.
-        // Refusal (the shared 429): never an allow, never a thrown lock error.
         expect(busy).toEqual({ limited: true, retryAfter: 1 });
-        // The busy pass is free: it charges no hit to the held bucket.
         expect(await hitsFor(bucket)).toBe(0);
       } finally {
-        // Wait out the holder's database-side schedule so no work dangles
-        // into the next test, then settle any still-blocked call (on the
-        // unbounded path it now completes and charges its hit; beforeEach
-        // clears it).
         await holderDone;
         await pending?.catch(() => null);
       }
 
-      // After release, normal admission resumes and charges.
       expect(await checkJoinThrottle(sql, bucket, 10)).toEqual({ limited: false });
       expect(await hitsFor(bucket)).toBeGreaterThanOrEqual(1);
     },
@@ -275,8 +198,6 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
     let pending: Promise<ThrottleVerdict> | undefined;
     try {
       pending = checkJoinThrottle(sql, bucket, 1);
-      // Refusal before the holder's 5s self-release proves the 2s bound;
-      // an over-long wait would be admitted instead (see above).
       const busy = await pending;
       expect(busy).toEqual({ limited: true, retryAfter: 1 });
       expect(await hitsFor(bucket)).toBe(0);
@@ -284,9 +205,6 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
       await holderDone;
       await pending?.catch(() => null);
     }
-    // Discard any hit a still-blocked call charged once released (the
-    // unbounded path); the budget assertions below measure only post-busy
-    // admission behaviour once the fix is in.
     await client`DELETE FROM web_throttle_hits WHERE bucket = ${bucket}`;
     expect(await checkJoinThrottle(sql, bucket, 1)).toEqual({ limited: false });
     const refused = await checkJoinThrottle(sql, bucket, 1);
@@ -303,12 +221,8 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
     let pending: Promise<ThrottleVerdict> | undefined;
     try {
       pending = checkJoinThrottle(sql, bucket, 10);
-      // Refusal before the holder's 5s self-release proves the 2s bound;
-      // an over-long wait would be admitted instead (see above).
       const busy = await pending;
 
-      // All before the self-release resolves: prune never waits on, and
-      // never prolongs, the held admission lock.
       expect(busy).toEqual({ limited: true, retryAfter: 1 });
       expect(await hitsFor("busy-prune:expired")).toBe(0);
       expect(await hitsFor("busy-prune:live")).toBe(1);

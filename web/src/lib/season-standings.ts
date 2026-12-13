@@ -9,8 +9,6 @@ export type SignupSeasonBoard = Board & {
   echo?: never;
 };
 
-// An event Echo supplies the source label. The standings producer supplies
-// ranked, privacy-filtered rows of per-member event counts separately.
 export type FrozenSeasonStandings = Pick<Board, "season" | "viewerUsername" | "appUrl"> & {
   echo: Pick<PublicEcho, "label">;
   result:

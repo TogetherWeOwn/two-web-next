@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newNonce } from "../src/bot/signer";
 
-// Controlled bytes pin the wire encoding, not the statistical quality of Web Crypto.
 afterEach(() => vi.restoreAllMocks());
 
 function fillNonceBytes(array: ArrayBufferView | null, bytes: readonly number[]) {

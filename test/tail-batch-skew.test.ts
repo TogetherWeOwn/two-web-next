@@ -1,38 +1,3 @@
-// Acceptance contract: future-skewed Tail batch timestamps neither wipe
-// real spikes nor poison later paging.
-//
-// A trace batch carries a source timestamp (`at`, from the trace
-// eventTimestamp). Window eviction keys off that timestamp, so one batch
-// stamped far in the future must not be able to evict every in-window
-// bucket (a real spike then never pages), leave a retained bucket dated
-// beyond the window, date an alert in the future, or arm a
-// pending/cooldown marker in the future (real pages then stay
-// suppressed). Batches skewed beyond now plus a documented slack are
-// therefore rejected or clamped to around now at ingest. The pins below
-// are written so either disposition — and either fix site, at the ingest
-// boundaries or inside the tracker they feed — passes: skewed batches
-// that must not affect totals carry zero counts, and skewed batches with
-// counts assert only the shared invariants (prior buckets survive,
-// exactly one page, never future-dated). The slack bound itself is the
-// builder's documented choice; "far future" here starts at +24h, beyond
-// the five-minute spike window, the fifteen-minute cooldown, and any
-// sane slack, while a one-bucket (+30s) skew and merely-late batches are
-// positive controls whose counts must still land (so the slack is at
-// least one bucket, or beyond-slack batches are clamped, never silently
-// dropped for ordinary clock drift).
-//
-// Skewed timestamps enter production through exactly two boundaries, and
-// both are pinned end to end: the createTailWorker tail() path, where a
-// skewed trace eventTimestamp becomes a batch, and the AlertAggregator
-// /observe wire, where validBatch guards the durable tracker. A guard
-// covering only one boundary leaves the other able to wipe the window.
-// Mutable clocks advance with on-time arrivals, as a wall clock would;
-// skewed batches arrive while the clock still reads their arrival time.
-// The aggregator's clock is the real wall clock, so its fixtures are
-// dated from Date.now(). No live webhook, database, or network: the
-// Durable Object runs over fake storage and the worker over mock fetch.
-// The positive controls at the end pin the existing spike, cooldown,
-// late-batch, interleave, and per-script behavior a fix must not change.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -65,8 +30,6 @@ const crash = (at: number, crashes = 1, script = MAIN): TraceBatch => ({
   crashes,
 });
 
-// A batch with no counts at all: rejecting it and clamping it are
-// indistinguishable in every total, so it isolates the eviction harm.
 const zero = (at: number, script = MAIN): TraceBatch => ({
   script,
   at,
@@ -81,9 +44,6 @@ function expectNotFutureDated(timestamp: string, now: number) {
   expect(stamped).toBeLessThanOrEqual(now + SPIKE_WINDOW_MS);
 }
 
-// Local-fallback worker on a mutable wall clock, mirroring the aggregate
-// suites: pages are read back from the webhook mock, and the tracker
-// stays reachable so retained buckets can be asserted.
 function workerFixture() {
   let now = t0;
   const send = vi.fn(async () => new Response(null, { status: 200 }));
@@ -133,8 +93,6 @@ const crashTrace = (at: number) => ({
   logs: [],
 });
 
-// Durable Object aggregator over fake storage. Its clock is the real
-// wall clock, so wire fixtures date on-time batches from Date.now().
 function aggregatorFixture(seed?: Record<string, unknown>) {
   const store = new Map<string, unknown>();
   if (seed) store.set("scripts", structuredClone(seed));
@@ -178,7 +136,6 @@ describe("future-skewed traces cannot wipe a real spike on the tail path", () =>
     expect(f.contents()).toHaveLength(1);
     const page = f.contents()[0];
     expect(page).toMatchObject({ event: "error.spike", script: MAIN, crashes: SPIKE_MIN_CRASHES });
-    // The skewed success contributes its request only when clamped.
     expect(page.requests).toBeLessThanOrEqual(1);
     expectNotFutureDated(page.timestamp, t0);
     expect(JSON.stringify(page)).not.toMatch(/never-send|example\.test/);
@@ -200,7 +157,6 @@ describe("future-skewed traces cannot wipe a real spike on the tail path", () =>
     expect(f.contents()).toHaveLength(1);
     const page = f.contents()[0];
     expect(page).toMatchObject({ event: "error.spike", script: MAIN, errors: SPIKE_MIN_ERRORS });
-    // Five erroring requests, plus the skewed success only when clamped.
     expect(page.requests).toBeGreaterThanOrEqual(SPIKE_MIN_ERRORS);
     expect(page.requests).toBeLessThanOrEqual(SPIKE_MIN_ERRORS + 1);
     expectNotFutureDated(page.timestamp, t0);
@@ -212,8 +168,6 @@ describe("future-skewed traces cannot wipe a real spike on the tail path", () =>
       Array.from({ length: SPIKE_MIN_CRASHES }, () => crashTrace(t0 + DAY_MS)),
       env,
     );
-    // Clamped, the skewed spike pages once, dated around now; rejected,
-    // it never pages. It must never page dated a day ahead.
     expect(f.contents().length).toBeLessThanOrEqual(1);
     for (const page of f.contents()) expectNotFutureDated(page.timestamp, t0);
     const pagesBefore = f.contents().length;
@@ -243,8 +197,6 @@ describe("future-skewed batches cannot wipe the durable aggregator window", () =
       expect(await response.json()).toBeNull();
     }
 
-    // Rejected at the wire (400) or accepted-and-clamped (200): either is
-    // a valid disposition; a crash (5xx) or silent window wipe is not.
     const skewed = await f.observe(zero(now + DAY_MS));
     expect([200, 400]).toContain(skewed.status);
 
@@ -290,8 +242,6 @@ describe("future-skewed batches cannot wipe the durable aggregator window", () =
     await record(crash(now + DAY_MS));
     await record(crash(now + 1_000));
 
-    // Clamped, the skewed crash is the fifth and pages at once; rejected,
-    // the on-time crash after it is. Either way: one page, real counts.
     expect(alerts).toHaveLength(1);
     expect(alerts[0]!.crashes).toBeGreaterThanOrEqual(SPIKE_MIN_CRASHES);
     expectNotFutureDated(alerts[0]!.timestamp, now);
@@ -427,8 +377,6 @@ describe("positive controls: genuine spikes and ordinary batches behave as befor
     const now = Date.now();
     const f = aggregatorFixture();
     for (let i = 0; i < SPIKE_MIN_CRASHES - 1; i++) await f.observe(crash(now));
-    // Stamped a minute ago, arriving now: late, not skewed, and inside
-    // the window, so it is the fifth crash and must page.
     const page = await f.observe(crash(now - 60_000));
     expect(page.status).toBe(200);
     expect(await page.json()).toMatchObject({

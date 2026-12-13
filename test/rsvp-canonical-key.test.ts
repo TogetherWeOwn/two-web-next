@@ -1,7 +1,5 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
-// RSVP writes tell the truth on every key spelling.
-//
 // ULIDs are stored uppercase and the per-key read routes (detail, .ics)
 // redirect a valid key in another letter case to the canonical URL before
 // any session or DB read. The RSVP resource must do the same on PUT and
@@ -10,19 +8,6 @@
 // event that exists and never a write against the wrong spelling. The write
 // redirect is 308 (not the reads' 301) so unsafe verbs keep their method and
 // body on every client (RFC 9110 §15.4.9).
-//
-// A DELETE that deletes nothing must also say so. When the caller has no
-// RSVP row for the key — the event exists but they never answered, only
-// another member answered, the key names no event, or the key is forged —
-// the answer is the same honest not-found the PUT already returns, never
-// a 204 that implies a withdrawal happened. A DELETE that really removes
-// the caller's row still answers 204, and the honeypot decoy still
-// answers its byte-identical implied success without touching rows,
-// budget or auth.
-//
-// Live against the disposable Postgres fixture (skipped without
-// DATABASE_URL, like test/rsvp.test.ts). Never point this at anything
-// but a test container.
 import { serializeSigned } from "hono/utils/cookie";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +16,6 @@ import { events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import type { QueueMessage } from "../src/jobs/types";
 
-// RSVP route tests isolate dispatch; other suites prove the real producer.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -49,10 +33,7 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
-// Well-formed ULID no seeded event ever uses (allowlisted fixture value).
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-// 26 chars but outside the ULID alphabet (I is excluded): garbage, never
-// a non-canonical spelling of anything.
 const BAD_ALPHABET_KEY = `${UNKNOWN_KEY.slice(0, 25)}I`;
 
 async function cookieFor(store: SessionStore, userId: string): Promise<string> {
@@ -76,11 +57,6 @@ async function cookieFor(store: SessionStore, userId: string): Promise<string> {
   ).split(";")[0]!;
 }
 
-// Alternating letter case, not just all-lowercase: still one hop to canonical.
-// A random key can land digits on every odd slot, making the alternation a
-// no-op and the spelling already canonical (then DELETE would really delete
-// instead of redirecting). The fallback lowercases the first cased character
-// so the non-canonical premise always holds.
 const mixedCase = (key: string) => {
   const mixed = key
     .split("")
@@ -90,8 +66,6 @@ const mixedCase = (key: string) => {
   const i = key.search(/[A-Za-z]/);
   return i < 0 ? key : `${key.slice(0, i)}${key[i]!.toLowerCase()}${key.slice(i + 1)}`;
 };
-// Fully percent-encoded lowercase key: the route param decodes before any
-// canonical decision, so the redirect still fires in a single hop.
 const encodedLower = (key: string) =>
   key
     .toLowerCase()
@@ -136,8 +110,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture?.dispose();
     });
 
-    // Sessions rotate on each authenticated view, so every request mints a
-    // fresh cookie, as in test/rsvp.test.ts. `as: null` sends no cookie.
     const request = async (path: string, method: string, as: string | null, body?: unknown) =>
       app.request(
         path,
@@ -198,7 +170,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const moved = await put(ev.key.toLowerCase(), user);
         expect(moved.status).toBe(308);
         expect(moved.headers.get("location")).toBe(`/events/${ev.key}/rsvp`);
-        // The redirect is not a write: no row, no budget spent, no sync queued.
         expect(await rows(ev.id)).toHaveLength(0);
         expect(await hits(user)).toBe(0);
         expect(sent).toHaveLength(0);
@@ -255,7 +226,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(moved.status).toBe(308);
         expect(moved.headers.get("location")).toBe(`/events/${UNKNOWN_KEY}/rsvp`);
         expect(await hits(user)).toBe(0);
-        // The canonical spelling then answers the ordinary not-found.
         const landed = await request(moved.headers.get("location")!, "PUT", user, {
           status: "going",
         });
@@ -287,7 +257,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const moved = await del(ev.key.toLowerCase(), user);
         expect(moved.status).toBe(308);
         expect(moved.headers.get("location")).toBe(`/events/${ev.key}/rsvp`);
-        // The redirect is not a withdrawal: the row survives, no budget spent.
         expect(await rowUsers(ev.id)).toEqual([user]);
         expect(await hits(user)).toBe(hitsAfterPut);
         expect(sent).toHaveLength(0);

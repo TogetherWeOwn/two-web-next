@@ -1,5 +1,3 @@
-// W15 A1/A2: legacy EndedDraftPublicationTest + EventCapacityFloorTest.
-// A per-run schema inside the test container owns all rows and lock holders.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
@@ -89,7 +87,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     realPostgres = (await vi.importActual<{ default: typeof postgres }>("postgres")).default;
     vi.mocked(postgres).mockImplementation(realPostgres);
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 5 });
-    // Producer clients must stay inside the owned schema and test-URL guard.
     vi.mocked(postgres).mockImplementation(((raw: string, opts: postgres.Options<{}> = {}) => {
       const safe = testDatabaseUrl(raw);
       return realPostgres(safe.href, {
@@ -105,7 +102,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     await fixture.client`delete from queue_jobs`;
     await fixture.client`delete from job_unique_locks`;
     sent.length = 0;
-    // Keep socket/lock-observer timers real while pinning the decision clock.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
   });
@@ -158,7 +154,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     );
   }
   async function browser(path: string, values?: Record<string, string>): Promise<Response> {
-    // An edit form POST carries the token of the stored row the form displayed.
     const editKey = path.match(/^\/events\/([^/]+)$/)?.[1];
     if (values && editKey && values.saved_baseline === undefined) {
       const [current] = await fixture.db.select().from(events).where(eq(events.eventKey, editKey));
@@ -391,7 +386,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
         else {
           const html = await response.text();
           expect(html).toContain(FLOOR);
-          expect(html).toContain("Edited title"); // Keep submitted values for correction.
+          expect(html).toContain("Edited title");
         }
         expect(await state(row.eventKey)).toEqual(before);
         expect(sent).toEqual([]);
@@ -418,7 +413,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
           title: "Edited title",
           capacity,
         });
-        // Main settles the waitlist after accepted edits; only free seats promote.
         expect((await state(row.eventKey)).answers).toEqual(
           answers.map((answer) =>
             answer.status === "waitlisted" && capacity !== 5
@@ -442,8 +436,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
   });
 
   it("recounts the floor for a form opened before a member joined", async () => {
-    // Expiry is judged on the database clock, so the event must end in real
-    // time: NOW-relative dates are already past on agent-testdb/CI.
     const row = await occupied(8, { endsAt: new Date("2099-01-01T13:00:00Z") });
     const staleInput = input(row, 5);
     expect(
@@ -452,7 +444,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     ).toBe(201);
     sent.length = 0;
     const before = await state(row.eventKey);
-    // The join also settles the waiting head: five original seats plus two new Going.
     expect(before.answers.filter((answer) => answer.status === "going")).toHaveLength(7);
     await expect(updateEvent(fixture.db, ACTOR, row.eventKey, staleInput)).rejects.toMatchObject({
       fields: {
@@ -464,8 +455,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     expect(sent).toEqual([]);
   });
 
-  // Observe actual blocking rather than guessing with a sleep. performance's
-  // real clock bounds failure even while the application Date is frozen.
   async function waitForEventLock(): Promise<void> {
     const deadline = performance.now() + 2000;
     while (performance.now() < deadline) {
@@ -562,15 +551,12 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
       ready = resolve;
     });
     const holder = fixture.client.begin(async (tx) => {
-      // The same lock/order as RSVP: commit a seat while the edit is queued.
       await tx`select id from events where id = ${row.id} for update`;
       await tx`insert into rsvps (event_id, user_id, status) values (${row.id}, 'concurrent-member', 'going')`;
       ready();
       await held;
     });
     await Promise.race([readyPromise, holder]);
-    // Attach the rejection handler immediately so a failed lock assertion still
-    // releases the holder and cannot produce an unhandled promise rejection.
     const pending = updateEvent(fixture.db, ACTOR, row.eventKey, input(row, 5)).catch(
       (error: unknown) => error,
     );
@@ -588,7 +574,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
           "Capacity cannot be lower than the number of members already going. Occupied seats: 6.",
       },
     });
-    // The concurrent RSVP legitimately dirties the sync revision and ICS sequence; the refused edit changed nothing else.
     const { syncRevision: _r, syncedRevision: _s, icsSequence: _i, ...unchanged } = row;
     expect(await getEvent(fixture.db, row.eventKey)).toMatchObject(unchanged);
     expect(await fixture.db.select().from(rsvps).where(eq(rsvps.eventId, row.id))).toHaveLength(9);

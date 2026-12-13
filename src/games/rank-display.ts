@@ -10,7 +10,6 @@ import {
 
 type Scope = keyof typeof GAME_STAT_SCOPE_LABELS;
 
-// Community ranks publish as tiers only, so a page never shows an exact position.
 export const COMMUNITY_TIERS = [100, 250, 500, 1_000] as const;
 
 export function communityTier(rank: number) {
@@ -34,8 +33,6 @@ const metrics = (sources: object) =>
     sql`, `,
   );
 
-// Correlate with the allowlisted catalog row. Include only the bounded set of
-// published metrics, and community only where members can manage their opt-out.
 export function gameRankSnapshot(community: boolean) {
   const global = sql`(stat.scope = 'global' AND stat.metric IN (${metrics(GLOBAL_RANK_SOURCES)}))`;
   const visible = community

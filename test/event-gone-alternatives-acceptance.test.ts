@@ -1,21 +1,5 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events/:file{.+\.ics}
-// Failing-first acceptance: the Hono cancelled-event page offers the same
-// alternatives and calendar download as Kit (roadmap Q1).
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic pg-proxy fixture: no DATABASE_URL, no network, no
-// session reads on the cancelled branch. RED tests fail on current main
-// (Hono renders no alternatives and no ICS link); CONTROL tests pass before
-// and after, proving the fixture is live and the preserved contract holds.
-//
-// The Hono block must mirror the Kit gone block at build HEAD
-// (web/src/lib/EventGone.svelte + src/kit-event-states.ts):
-// data-testid="event-cancelled-alternatives" for the list and
-// data-testid="event-cancelled-ics" for the per-event .ics download href.
-// Forward-compatible with the Kit-only heading/datetime/testid extension that
-// is still in review: an extra heading, <time datetime> and per-link testids
-// are allowed on either twin, never required here.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -70,8 +54,6 @@ function cancelledRow(): CancelledRow {
   };
 }
 
-// Two upcoming same-game siblings: one with a venue, one without, so the
-// location conditional is pinned without pinning the Kit-only extension.
 const RELATED: EventLink[] = [
   {
     id: 9,
@@ -97,11 +79,6 @@ const RELATED: EventLink[] = [
   },
 ];
 
-// Served Hono answers through a disposable pg-proxy fixture. The SQL dispatch
-// mirrors the reads the cancelled branch performs: a single-row lookup by key
-// (getPublicEvent, no status predicate), the status-filtered sibling lookup
-// (listRelatedEvents) and the going-count aggregates. Everything else finds
-// nothing, as in the Kit event-state suite.
 function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {}) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof CancelledRow)[];
@@ -110,9 +87,6 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
       return sql.includes("count(*)") ? { rows: [[row.id, 0]] } : { rows: [] };
     }
     if (sql.includes('from "events"')) {
-      // Predicate dispatch, not bare column names: the single-row lookup
-      // selects every column (including "status"), so only a status predicate
-      // identifies the sibling lookup.
       if (sql.includes('"event_key" =') && !sql.includes('"status" =')) {
         if (!Array.isArray(params) || !params.includes(CANCELLED_KEY)) return { rows: [] };
         return {
@@ -176,9 +150,6 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
   };
 }
 
-// Shared Kit model for the same cancelled row + siblings, through the same
-// fail-open resolver the Kit presentation binds to. No session, cookie or
-// viewer flows through any seam.
 function kitStore(opts: { related?: EventLink[]; relatedError?: Error } = {}): EventStateStore {
   const event = { ...(cancelledRow() as unknown as PublicEvent), goingCount: 0 };
   return {
@@ -224,9 +195,6 @@ describe("Hono cancelled alternatives + ICS (RED: missing until the build lands)
       expect(section).toContain(link.title);
       expect(section).toContain(`href="/e/${link.eventKey}"`);
     }
-    // The venue sibling names its location; the list renders times (the 2030
-    // fixture year proves these are the siblings' instants, not static copy).
-    // Either twin's formatter satisfies this: the exact string is not pinned.
     expect(section).toContain("The lobby");
     expect(section).toContain("<time");
     expect(section).toContain("2030");
@@ -308,8 +276,6 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
     expect(html).not.toMatch(
       /rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link|event-pagination|event-attendees|event-google-calendar/,
     );
-    // The live share testid stays absent: the gone download uses the
-    // Kit-mirrored event-cancelled-ics testid, never the live event-ics one.
     expect(html).not.toContain('data-testid="event-ics"');
     expect(html).not.toMatch(/data-testid="rsvp[^"]*"/);
   });

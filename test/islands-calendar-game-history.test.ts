@@ -3,10 +3,6 @@ import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Execute the shipped binder, not a copied load/search implementation. The game
-// select and text input live outside the swapped zones, just as in the SSR form.
-// These regressions catch missing game synchronization, a shared text/game intent
-// guard, and stale responses overwriting newer choices (including away-and-back).
 const binder = readFileSync(
   new NodeURL("../public/islands/events-calendar.js", import.meta.url),
   "utf8",
@@ -55,7 +51,6 @@ class Node {
   focus() {}
 }
 
-// Model the native selected option, not a non-existent select[value] attribute.
 function select(selected: string) {
   const options = ["", "Chess", "Go", "Dungeons & Dragons"].map((value) => {
     const option = Object.assign(new Node(), { value, selected: value === selected });
@@ -370,7 +365,6 @@ describe("calendar game control history and independent intent", () => {
       expect(b.game.value).toBe(latest);
       expect(b.input.value).toBe("server");
       expect(b.history).toEqual([]);
-      // The unsent choice still participates in the next explicit form submit.
       b.submit();
       expect(b.requests).toHaveLength(2);
       const submitted = new NodeURL(b.requests[1]!.url, ORIGIN);
@@ -423,9 +417,6 @@ describe("calendar game control history and independent intent", () => {
   });
 });
 
-// An unsent game change revokes ordinary searches, not history/navigation reads.
-// The transport deliberately ignores abort so a late response must also be fenced
-// before it can commit zones, announcements, metadata, or browser history.
 describe("ordinary calendar searches revoked by game intent", () => {
   const cases = ["submit", "debounce"].flatMap((start) =>
     ["request", "body"].flatMap((pending) =>
@@ -461,8 +452,6 @@ describe("ordinary calendar searches revoked by game intent", () => {
       b.choose("Go");
       if (awayAndBack) b.choose("Chess");
       const latest = awayAndBack ? "Chess" : "Go";
-      // Soft assertions let the deliberately late transport settle and prove the
-      // commit fence and next explicit submit even when cancellation is missing.
       expect.soft(b.requests[0]!.init.signal!.aborted).toBe(true);
       vi.advanceTimersByTime(300);
       expect(b.requests).toHaveLength(1);

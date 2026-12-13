@@ -3,7 +3,6 @@ import { gathering, type CalendarRow } from "../helpers/calendar-multiday-accept
 import { scheduleCases } from "./event-scheduled-range";
 import { scheduledEvent } from "../helpers/event-scheduled-range";
 
-// Hand-derived elapsed intervals, not differences between formatted wall clocks.
 export const durationCases = [
   {
     name: "90 minutes",
@@ -120,7 +119,6 @@ export const clockCases = [
     zone: "America/New_York",
     effective: "America/New_York",
     clock: "14:00",
-    // Even the truncated title is an unbroken token wider than a day cell.
     title: "WARHAMMERWORLDTOURNAMENTWITHFRIENDS",
     status: "published",
   },

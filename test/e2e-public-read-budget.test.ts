@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import type { Env } from "../src/env";
 import {
@@ -12,12 +11,6 @@ import {
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
-
-// The sequential browser suites share one `events-read:anon` bucket off-edge,
-// so both loopback workers raise the budget via E2E_PUBLIC_READ_BUDGET while
-// production keeps 60 (docs/event-read-admission.md). The Kit fixture value
-// is pinned in ci/kit-parity-ci-wiring.test.mjs, next to the other generated
-// fixture pins.
 
 function fixture(env: Partial<Env> = {}) {
   const hits: string[] = [];
@@ -66,7 +59,6 @@ describe("E2E public read budget", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("30");
     expect(limited.headers.get("cache-control")).toBe("no-store, private");
-    // Headerless off-edge requests share the documented `anon` bucket.
     expect(hits).toEqual(["events-read:anon", "events-read:anon"]);
   });
 

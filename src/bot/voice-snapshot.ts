@@ -6,9 +6,7 @@ type Access = { visibility: "member" | "moderator"; canJoin: boolean };
 type Profile = { name: string; avatarUrl?: string; show_in_live_rooms?: boolean };
 type Audience = {
   session: Pick<DbSessionRow, "member" | "moderator"> | null;
-  // Trusted View/Connect decisions for this viewer. Missing entries reveal nothing.
   roomAccess?: ReadonlyMap<string, Access>;
-  // Current site profiles only; never bot input or cached preferences.
   profiles?: ReadonlyMap<string, Profile>;
 };
 type State = { freshness: "fresh" | "aging" | "frozen"; ageMs: number };
@@ -81,5 +79,4 @@ export function createVoiceSnapshotCache(now = Date.now) {
   };
 }
 
-/** Page-facing entry point: one cache per isolate; returns only a safe projection. */
 export const readVoiceSnapshot = createVoiceSnapshotCache();

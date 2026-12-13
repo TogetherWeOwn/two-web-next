@@ -14,7 +14,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Keep the routes, tracking ledger and unique locks real, in the owned schema.
 vi.mock("postgres", async () => {
   const actual = await vi.importActual<{ default: typeof postgres }>("postgres");
   return { ...actual, default: vi.fn(actual.default) };
@@ -90,7 +89,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation admission (agent-test
     await fixture.client`delete from web_throttle_hits`;
     await fixture.reset();
     sent.length = 0;
-    // Second occurrence of London's autumn fold; retain seconds as well as the instant.
     await fixture.db.insert(events).values({
       eventKey: EVENT_KEY,
       title: "Game night",
@@ -192,9 +190,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation admission (agent-test
 
   for (const method of ["POST", "PATCH"] as const) {
     it(`${method} answers 422 for a malformed multipart body with no writes`, async () => {
-      // A garbage multipart body must never become an empty write: PATCH must
-      // not rewrite the row, log, or enqueue a Discord re-sync for a request
-      // the server could not parse.
       const before = await snapshot();
       const res = await write(method, "garbage", "multipart/form-data; boundary=x");
       expect(res.status).toBe(422);

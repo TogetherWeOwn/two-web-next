@@ -1,14 +1,3 @@
-// Kit admin event-edit dispatch: GET /admin/events/:key through
-// dispatchHookRequest with the shipped edit-form declaration proves the new
-// manifest entry routes (Kit when enabled, Hono while disabled) and the
-// privileged boundary releases exactly what it should — moderator HTML with
-// private/no-store and the audited roster subjects — and refuses the rest
-// (audit failure, missing sink) with the sanitized 503 that names no member.
-//
-// The manifest override mirrors the shipped /admin/events/:key entry with
-// enabled:true: the shipped entry stays Hono-owned until the enablement
-// review, and the first test derives the override from it so the pins track
-// the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { eventEditUrl } from "../src/admin/event-edit-url";
@@ -35,7 +24,6 @@ const ROSTER_HTML =
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The override tracks the shipped declaration; only enablement differs. */
 function editManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events/:key");
   if (!shipped) throw new Error("shipped GET /admin/events/:key manifest entry missing");
@@ -73,10 +61,7 @@ const eventFor = (path = "/admin/events/EVT1"): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: "/admin/events/[key]" } };
 };
 
-/** What SvelteKit's resolve() returns: the edit form with its roster section. */
 const editResolve = () => async () => {
-  // The shared listRoster keyed read: the retrieved roster members are the
-  // access-log subjects, like the Hono handler's keyed read.
   await keyedMemberRead(async () => {
     memberQueryPermit();
     declareMemberResult([SUBJECT]);
@@ -113,7 +98,6 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
     const body = await res.text();
     expect(body).toContain('action="/admin/events/EVT1"');
     expect(body).toContain('data-testid="rsvp-roster"');
-    // The roster read names its members: exactly one audit row carries them.
     expect(sink).toHaveBeenCalledOnce();
     expect(entries).toHaveLength(1);
     expect(entries[0]?.subjectUserIds).toEqual([SUBJECT]);

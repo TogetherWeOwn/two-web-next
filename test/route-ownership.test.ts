@@ -4,10 +4,6 @@ import { decideOwner, resolveRouteOwner } from "../src/route-ownership";
 const get = (path: string, init?: RequestInit) =>
   new Request(`http://localhost${path}`, { method: "GET", ...init });
 
-// The ownership contract for the SvelteKit strangler: one method-aware,
-// server-controlled decision per request, made before Kit resolve and before
-// any auth/body read. Hono is the default; a native route renders in Kit only
-// when its manifest entry is explicitly enabled.
 describe("route ownership", () => {
   it("sends unknown paths to Hono", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/unknown" })).toBe("hono");
@@ -100,7 +96,6 @@ describe("route ownership", () => {
     ];
     expect(resolveRouteOwner({ method: "POST", path: "/api/agent-events" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "POST", path: "/api/anything-new" }, manifest)).toBe("hono");
-    // Both the bare prefix and its slash variant remain Hono-owned.
     expect(resolveRouteOwner({ method: "GET", path: "/api" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/api/" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/up" }, manifest)).toBe("hono");
@@ -136,7 +131,6 @@ describe("route ownership", () => {
   });
 
   it("decodes percent escapes like Kit before matching, so encoded aliases cannot bypass a rollback", () => {
-    // %70 is "p": /events/%70ast decodes to /events/past.
     const manifest = [
       { method: "GET", path: "/events/:key", enabled: true },
       { method: "GET", path: "/events/past", enabled: false },
@@ -150,7 +144,6 @@ describe("route ownership", () => {
   });
 
   it("decodes before the reserved guard, so encoded /api cannot be shadowed", () => {
-    // %61 is "a": /%61pi decodes to /api.
     const manifest = [{ method: "GET", path: "/:group/agent-events", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/api/agent-events" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/%61pi/agent-events" }, manifest)).toBe(
@@ -162,12 +155,10 @@ describe("route ownership", () => {
     const manifest = [{ method: "GET", path: "/events/:key", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/events/%ZZ" }, manifest)).toBe("hono");
     expect(resolveRouteOwner({ method: "GET", path: "/events/%" }, manifest)).toBe("hono");
-    // %25 is a literal "%": Kit leaves it untouched to avoid double-decoding.
     expect(resolveRouteOwner({ method: "GET", path: "/events/%25" }, manifest)).toBe("kit");
   });
 
   it("treats an encoded data suffix like the literal page suffix", () => {
-    // %5F is "_": %5F%5Fdata.json decodes to __data.json.
     const enabled = [{ method: "GET", path: "/events/past", enabled: true }];
     const disabled = [{ method: "GET", path: "/events/past", enabled: false }];
     expect(

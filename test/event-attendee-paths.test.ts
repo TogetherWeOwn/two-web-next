@@ -1,7 +1,3 @@
-// Shared native attendee-page URL builders: the Hono form action, the
-// detail-page refresh link and the refusal return link rebuild the same
-// rooted destinations. Hermetic: pure string builders plus SSR renders, no
-// DATABASE_URL.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -16,7 +12,6 @@ import { RsvpButton } from "../src/events/rsvp-button";
 import { rsvpRefusalModelFor } from "../src/events/rsvp-refusal";
 
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-// Route-input keys that must survive encoding: slash, percent, space, Unicode.
 const TRICKY = "a/b%c d-é";
 
 const start = new Date("2030-01-10T20:00:00Z");

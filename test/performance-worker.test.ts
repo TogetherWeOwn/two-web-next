@@ -20,8 +20,6 @@ function expectFixtureTimes(html: string, path: string, before: number, after: n
   if (range) expect(times, "calendar/detail have start and end, in that order").toHaveLength(2);
   for (const [index, [, instant]] of times.entries()) {
     const timestamp = Date.parse(instant!);
-    // The start window stays request +7d, never +7d +2h. Only the second
-    // calendar/detail endpoint has the fixture's two-hour offset from that window.
     const offset = range && index === 1 ? 2 * 3600_000 : 0;
     expect(timestamp, `${path}: ${instant}`).toBeGreaterThanOrEqual(
       before + 7 * 86400_000 + offset,
@@ -205,8 +203,6 @@ describe("Lighthouse fixture in Miniflare", () => {
   });
 
   it("pins the fixture neighbor SQL to getEventNeighbors in both directions", async () => {
-    // Capture the src shape DB-free: both neighbor comparisons, their bound,
-    // and their 7-param contract. The worker copy must accept exactly this.
     const now = new Date("2030-01-10T20:00:00.000Z");
     const seen: { sql: string; params: unknown[] }[] = [];
     const captureDb = drizzle(async (sql, params) => {
@@ -234,16 +230,12 @@ describe("Lighthouse fixture in Miniflare", () => {
     expect(previous?.sql).toMatch(/"starts_at" < .*"starts_at" = .*"id" </);
     expect(next?.sql).toMatch(/"starts_at" > .*"starts_at" = .*"id" >/);
 
-    // Drive both comparisons through the worker fixture: a skewed worker copy
-    // (for example without the ends_at bound) throws here instead of returning.
     const env = fixtureEnvForRequest(Date.now());
     await expect(getEventNeighbors(env.ADMIN_DB as unknown as Db, { id: 1 })).resolves.toEqual({
       previous: null,
       next: null,
     });
 
-    // Drive both comparisons through the bundled worker: the lone fixture has
-    // no neighbours, so the event page renders without pagination links.
     const response = await mf.dispatchFetch(`http://127.0.0.1:8787/e/${fixtureKey}`);
     expect(response.status).toBe(200);
     const html = await response.text();

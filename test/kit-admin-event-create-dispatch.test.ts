@@ -1,12 +1,3 @@
-// Kit admin event-create dispatch: GET /admin/events/new through
-// dispatchHookRequest with the shipped create-form declaration proves the new
-// manifest entry routes (Kit when enabled, Hono while disabled) and the
-// privileged boundary releases exactly what it should.
-//
-// The manifest override mirrors the shipped /admin/events/new entry with
-// enabled:true: the shipped entry stays Hono-owned until the enablement
-// review, and the first test derives the override from it so the pins track
-// the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import type { RenderTransitionRefusal } from "../src/admin/error-pages";
@@ -31,7 +22,6 @@ const MOD_ID = "100000000000000111";
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The override tracks the shipped declaration; only enablement differs. */
 function createManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events/new");
   if (!shipped) throw new Error("shipped GET /admin/events/new manifest entry missing");
@@ -69,7 +59,6 @@ const eventFor = (): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: "/admin/events/new" } };
 };
 
-/** What SvelteKit's resolve() returns: the empty create-form view. */
 const createResolve = () => async () =>
   new Response('<main id="main"><form action="/admin/events"></form></main>', {
     status: 200,
@@ -99,7 +88,6 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await res.text()).toContain('action="/admin/events"');
-    // Fresh GET performs no store read: zero audit rows.
     expect(entries).toEqual([]);
     expect(sink).not.toHaveBeenCalled();
   });

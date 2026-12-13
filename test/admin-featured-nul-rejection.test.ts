@@ -4,16 +4,6 @@
 // for both create and edit. Postgres text cannot represent NUL, so a NUL that
 // passes validation only fails later as a persistence error instead of the
 // form's field-level 422.
-//
-// Contract notes for the implementer:
-// - Only the field-error key is pinned; the exact message wording is the
-//   implementer's choice (asserted non-empty, never matched literally).
-// - A single NUL field must be the ONLY error: no collateral broadening.
-// - NUL keeps its field-specific copy. Other control, bidi and invisible
-//   characters are now rejected too, with the event form's shared copy (see
-//   test/featured-control-invisible-acceptance.test.ts). Normal Unicode, emoji
-//   ZWJ sequences, multiline/tabbed body text, the 255-code-point limits and
-//   optional-empty behaviour all keep working exactly as today.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -27,7 +17,7 @@ import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const NUL = "\u0000";
-const ZWJ_EMOJI = "\u{1F469}\u200D\u{1F4BB}"; // woman technologist: emoji + ZWJ + emoji
+const ZWJ_EMOJI = "\u{1F469}\u200D\u{1F4BB}";
 
 const base = {
   title: "Game night",
@@ -140,8 +130,6 @@ describe("featured form keeps accepting everything that is not NUL (validator co
   });
 });
 
-// --- Route boundary: the 422 / no-row / no-audit and edit-unchanged contract.
-
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 
@@ -193,7 +181,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await app().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -231,7 +218,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // The clean sibling value that must survive as preserved draft input.
     const createCases: { field: string; fields: Record<string, string>; preserved: string }[] = [
       {
         field: "title",

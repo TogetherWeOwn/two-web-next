@@ -14,8 +14,6 @@ export type SuggestedEvent = {
 export const SUGGESTIONS_DEADLINE_MS = 500;
 const DB_TIMEOUT_MS = 400;
 
-// Like the optional search widget: cap SQL on the server and the entire read
-// (including DB acquisition) at the response boundary. Never read a session.
 export async function notFoundSuggestions(env: Env, now = new Date()): Promise<SuggestedEvent[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read = (async (): Promise<SuggestedEvent[]> => {
@@ -28,8 +26,6 @@ export async function notFoundSuggestions(env: Env, now = new Date()): Promise<S
             sql`select set_config('lock_timeout', ${`${DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${DB_TIMEOUT_MS}ms`}, true)`,
           ),
         );
-        // Upcoming means not ended, matching listUpcoming and the legacy scope.
-        // Drizzle select/where/orderBy/limit: https://orm.drizzle.team/docs/select
         return nonSensitiveRead("events", () =>
           tx
             .select({
@@ -50,8 +46,6 @@ export async function notFoundSuggestions(env: Env, now = new Date()): Promise<S
             .limit(3),
         );
       });
-      // PostgreSQL infinity timestamps decode to invalid Dates; keep them out
-      // of the renderer so optional recovery links cannot turn a 404 into 500.
       return suggestions.filter((event) => Number.isFinite(event.startsAt.getTime()));
     } catch {
       return [];

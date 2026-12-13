@@ -1,8 +1,5 @@
 import { bindRouteEvidencePullRequest } from "./route-evidence-event-binding.mjs";
 
-// Inputs must come from the trusted workflow and GitHub API, not an artifact.
-// This check alone does not authenticate producer outputs, report contents,
-// or the orchestration SHA; that binding must be established separately.
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 const positive = (value) => Number.isSafeInteger(value) && value > 0;
 
@@ -16,8 +13,6 @@ function matchesPullRequest(record, expected) {
   );
 }
 
-// The caller must collect every page of the attempt-specific jobs API. A single
-// matching page cannot establish uniqueness when another page is missing.
 export function selectRouteEvidenceProducer(jobs, totalCount, name) {
   const refuse = () => {
     throw new Error("route evidence refused: ambiguous producer metadata");
@@ -39,8 +34,6 @@ export function selectRouteEvidenceProducer(jobs, totalCount, name) {
   return matches[0];
 }
 
-// Optional pullRequest inputs are the trusted runner context and event file,
-// plus the independently fetched live PR. Rebind against this exact run.
 export function assertRouteEvidenceRunMetadata(expected, run, attempt, job, liveHead, pullRequest) {
   const refuse = () => {
     throw new Error("route evidence refused: inconsistent run metadata");

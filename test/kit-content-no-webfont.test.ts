@@ -1,10 +1,3 @@
-// Kit content leaves render the display face through the optional content face
-// and must not preload the Mona Sans webfont.
-// Staging mobile LCP measured 2197–2255 ms against the 2000 ms budget while
-// FCP sat at 1687–1750 ms: the swap face arrives after first paint and its
-// swap re-lays-out the leaf (see the Hono twin's pin test). The SvelteKit twin
-// (web/src/lib/SiteMetadata.svelte) must agree with the Hono shell
-// (src/page-shell.tsx continues to skip the preload for theme "content").
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -16,9 +9,6 @@ import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 
 type Theme = "home" | "event" | "content" | "join" | "profile" | "schedule";
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally (same shape as
-// test/kit-rules-parity.test.ts).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -27,8 +17,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real SiteMetadata component, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild.
 async function buildSiteMetadataBundle(): Promise<{
   renderMeta: (props: { title: string; theme: Theme; leafCss?: string }) => string;
 }> {
@@ -119,8 +107,6 @@ describe("Kit content shell preloads no Mona Sans webfont", () => {
       expect(html).not.toContain("<style>");
     }
   });
-
-  // The inlined constant's display rules and token are pinned in content-leaf-no-webfont.test.ts.
 
   it("ships the content face with font-display: optional over the same file as the main face", () => {
     const faces = [...stripComments(LEAF_CRITICAL_CSS).matchAll(/@font-face\s*\{([^}]*)\}/g)].map(

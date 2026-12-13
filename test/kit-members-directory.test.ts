@@ -8,7 +8,6 @@ let projectMembersDirectory: DirectoryModule["projectMembersDirectory"];
 let memberSearchLimit: DirectoryModule["MEMBER_SEARCH_LIMIT"];
 
 beforeAll(async () => {
-  // Bundle the real Kit module without asking root Vitest to resolve Kit's $app/tsconfig.
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL("../web/src/lib/members-directory.ts", import.meta.url))],
     bundle: true,

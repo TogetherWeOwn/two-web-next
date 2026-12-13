@@ -1,5 +1,3 @@
-// Diagnostic only: reads the same already-collected main resource as Lighthouse's
-// server-response-time audit. No browser commands, new requests or scoring inputs.
 import { Audit } from "lighthouse/core/audits/audit.js";
 import { MainResource } from "lighthouse/core/computed/main-resource.js";
 import { isServerTiming } from "./lighthouse-serving-values.cjs";
@@ -26,7 +24,6 @@ function header(headers, name, valid) {
   const entries = (Array.isArray(headers) ? headers : []).filter(
     (entry) => typeof entry?.name === "string" && entry.name.toLowerCase() === name,
   );
-  // Ambiguous/duplicated or unvalidated values cannot be correlation evidence.
   return entries.length === 1 && typeof entries[0].value === "string" && valid(entries[0].value)
     ? entries[0].value
     : UNKNOWN;
@@ -78,8 +75,6 @@ export function documentTiming(resource, devtoolsLog) {
     timestamp,
     requestId,
     cfRay,
-    // Edge cache disposition and age answer "was this served from cache?" for the
-    // same response; Server-Timing carries whatever breakdown the edge/Worker emits.
     cfCacheStatus: cacheStatus === UNKNOWN ? UNKNOWN : cacheStatus.toUpperCase(),
     ageSeconds: age === UNKNOWN ? UNKNOWN : Number(age),
     serverTiming: header(resource.responseHeaders, "server-timing", isServerTiming),
@@ -87,9 +82,6 @@ export function documentTiming(resource, devtoolsLog) {
       ? resource.protocol
       : UNKNOWN,
     edgeColo: cfRay !== UNKNOWN && /-[A-Z]{3}$/.test(cfRay) ? cfRay.slice(-3) : UNKNOWN,
-    // The served revision is not exposed by the current main-document response; the
-    // runner brackets each collect with GET /up instead. The CI checkout SHA is not
-    // evidence of the revision that served a request.
     servingRevision: UNKNOWN,
     timingMs,
     serverWaitMs,

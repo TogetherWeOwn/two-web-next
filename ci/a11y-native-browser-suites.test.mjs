@@ -1,12 +1,3 @@
-// Single registry of every browser suite the a11y job must really execute.
-// SUITES is the source of truth for the Vitest suites: each entry pins one
-// workflow step (opt-in env or unconditional config, JSON report,
-// executed-count verifier with its exact title and minimum), and the reverse
-// scan at the bottom fails when a *_BROWSER_TESTS-gated file or a
-// ci/*-browser.vitest.ts config exists without an entry (or a named bespoke
-// exception). The node --test TAP suites (RSVP focus, Kit member auth, native
-// event share) are pinned by the dedicated tests below. Run this file directly:
-// node --test ci/a11y-native-browser-suites.test.mjs
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { basename, extname } from "node:path";
@@ -126,12 +117,6 @@ const SUITES = [
     title: "event chosen timezone browser acceptance",
     min: 30,
   },
-  // Unconditional suites (env: null) run through their own Vitest config, so
-  // they carry no opt-in to skip. Their describes expand from a template, so
-  // sourceTitle pins the template while verifiers record every expanded
-  // exact title with its minimum. Where the workflow verifies through a
-  // shell loop, verifierLoops and titleTemplate rebuild that trailer and
-  // must expand to exactly the recorded verifiers.
   {
     file: "ci/schedule-search-context-browser.test.ts",
     config: "ci/schedule-search-context-browser.vitest.ts",
@@ -336,9 +321,6 @@ test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromiu
     ),
     "the RSVP step must run the Chromium gate with readable spec stdout beside its TAP report",
   );
-  // Spec stdout is additive evidence: the TAP file still feeds the verifier
-  // below, the gate runs exactly once, and its exit status must not be
-  // hidden behind a pipe, tee, redirection or fallback.
   const rsvpRun =
     step.split("\n").find((line) => line.includes(RSVP_FILE) && line.includes("node --test")) ?? "";
   assert.equal(
@@ -445,7 +427,7 @@ test("a11y job runs ci/event-native-share-browser.test.mjs unconditionally after
   );
 
   const source = await readFile(new URL(`../${SHARE_FILE}`, import.meta.url), "utf8");
-  assert.match(source, /No opt-in skips/, "the suite must stay unconditional");
+  assert.doesNotMatch(source, /\bskip\b/, "the suite must stay unconditional");
   assert.doesNotMatch(source, /_BROWSER_TESTS/, "the suite must not gain an opt-out gate");
 
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
@@ -496,7 +478,6 @@ test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Ch
   assert.match(row ?? "", /TAP-verified in `a11y`/);
 });
 
-// Every browser gate is named *_BROWSER_TESTS, so the scan keys on that name.
 async function browserGatedSuites() {
   const found = [];
   for (const dir of ["test", "ci"]) {
@@ -541,10 +522,6 @@ test("the README Browser regressions table lists every browser-gated suite", asy
   }
 });
 
-// Reverse direction: registration must be complete, not just consistent for
-// the entries someone remembered to add. The RSVP suite is the one bespoke
-// exception: it is a node --test TAP suite pinned by its dedicated test
-// above, not by the Vitest SUITES loop.
 const BESPOKE_GATED_EXCEPTIONS = [{ file: RSVP_FILE, env: RSVP_ENV }];
 
 function unregisteredGated(gated, suites, exceptions) {
@@ -571,9 +548,6 @@ async function browserVitestConfigs() {
 test("every browser-gated suite and browser Vitest config is registered in SUITES", async () => {
   const gated = await browserGatedSuites();
   assert.deepEqual(unregisteredGated(gated, SUITES, BESPOKE_GATED_EXCEPTIONS), []);
-  // Set equality, not just a subset: a discovery that finds nothing (a
-  // drifted pattern or directory) must fail on the registered configs it
-  // stopped finding, not pass vacuously.
   const discovered = await browserVitestConfigs();
   assert.deepEqual(unregisteredConfigs(discovered, SUITES), []);
   assert.deepEqual(
@@ -591,13 +565,10 @@ test("the reverse registry scan rejects planted removals and additions (fixture)
     env: "A11Y_BROWSER_TESTS",
   };
   const withoutRefused = SUITES.filter((suite) => suite.file !== refused.file);
-  // Planted removal: dropping a SUITES entry must surface its gated file.
   assert.deepEqual(unregisteredGated([refused], withoutRefused, []), [
     `${refused.file} (A11Y_BROWSER_TESTS)`,
   ]);
   assert.deepEqual(unregisteredGated([refused], SUITES, []), []);
-  // A newly gated file nobody registered is unregistered, and renaming the
-  // gate env on a registered file does not silently inherit its entry.
   assert.deepEqual(
     unregisteredGated(
       [{ file: "test/planted-browser.test.ts", env: "PLANTED_BROWSER_TESTS" }],
@@ -610,7 +581,6 @@ test("the reverse registry scan rejects planted removals and additions (fixture)
     unregisteredGated([{ file: refused.file, env: "RENAMED_BROWSER_TESTS" }], SUITES, []),
     [`${refused.file} (RENAMED_BROWSER_TESTS)`],
   );
-  // The bespoke exception covers only its exact file and env.
   assert.deepEqual(
     unregisteredGated([{ file: RSVP_FILE, env: RSVP_ENV }], SUITES, BESPOKE_GATED_EXCEPTIONS),
     [],

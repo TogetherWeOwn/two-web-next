@@ -1,16 +1,3 @@
-// Builder-owned guard suite for the roster sign-in/join return boundary.
-//
-// The Test Author's acceptance file pins the oversized (over-cap) and
-// tracking cases. It does not distinguish an inclusive cutoff from an
-// exclusive one: every case there misses the cap by a wide margin, so
-// `byteLength <= maxBytes` and `byteLength < maxBytes` both pass. Auth admits
-// a destination of exactly MAX_RETURN_DESTINATION_BYTES (it refuses only
-// `> max`), so the inclusive side is the production contract and needs its
-// own pin at 511 / 512 / 513 UTF-8 bytes, driven through the real renderers
-// and the real auth guard rather than a substitute.
-//
-// Hermetic: pg-proxy fakes for Hono, in-memory store fakes for Kit, the
-// compiled Svelte SSR bundle for the Kit presentation. No DATABASE_URL.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -45,15 +32,6 @@ const ATTENDEES: EventAttendee[] = [
   { id: "u2", name: "bob" },
 ];
 
-// ---------------------------------------------------------------------------
-// Boundary fixtures: the same archive search at 511, 512 and 513 UTF-8 bytes
-// ---------------------------------------------------------------------------
-//
-// `棋` percent-encodes to nine bytes, so the emitted destination moves in
-// exact nine-byte steps: 48 CJK code points plus k ASCII fillers give
-// 501 + k bytes for `?attendees=2&archivePage=2&archiveQuery=…` on this key.
-// That lands a case on 511 (fits, inclusive either way), exactly 512 (the
-// inclusive cutoff: only `<=` retains it) and 513 (over: dropped whole).
 const boundaryQuery = (asciiFiller: number) => "棋".repeat(48) + "x".repeat(asciiFiller);
 
 type BoundaryCase = {
@@ -75,7 +53,6 @@ const BOUNDARY_CASES: BoundaryCase[] = [
   return { label, search, archive: { page: 2, q }, bytes, keepsArchive: bytes <= 512 };
 });
 
-/** The destination each case must emit, spelled out rather than re-derived. */
 function expectedDestination(item: BoundaryCase): string {
   if (!item.keepsArchive) return attendeePageHref(KEY, 2);
   const params = new URLSearchParams("attendees=2");
@@ -83,10 +60,6 @@ function expectedDestination(item: BoundaryCase): string {
   params.set("archiveQuery", item.archive.q);
   return `${PATH}?${params}`;
 }
-
-// ---------------------------------------------------------------------------
-// Hono fixture (pg-proxy fake; real route, real renderer)
-// ---------------------------------------------------------------------------
 
 function honoRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
@@ -186,7 +159,6 @@ function honoFixture() {
   };
 }
 
-/** The roster shell's own markup, from its testid to the section close. */
 function rosterSection(html: string, testid: string): string {
   const start = html.indexOf(`data-testid="${testid}"`);
   expect(start, `roster section ${testid}`).toBeGreaterThanOrEqual(0);
@@ -194,10 +166,6 @@ function rosterSection(html: string, testid: string): string {
   return html.slice(start, end === -1 ? undefined : end);
 }
 
-/**
- * Decode the served link, assert the production auth guard admits it as-is,
- * and return the raw destination the visitor will land on after sign-in.
- */
 function admittedDestination(html: string, testid: string, joinPath: string): string {
   const section = rosterSection(html, testid);
   const match = /href="([^"]+)"/.exec(section);
@@ -209,10 +177,6 @@ function admittedDestination(html: string, testid: string, joinPath: string): st
   expect(safeNext(next), `${testid} next must survive auth`).toBe(next);
   return next!;
 }
-
-// ---------------------------------------------------------------------------
-// Kit fixture (in-memory store + compiled Svelte SSR)
-// ---------------------------------------------------------------------------
 
 const GUEST: KitRequestSession = { status: "guest", session: null };
 const outsiderKitSession = (): KitRequestSession => ({
@@ -261,9 +225,6 @@ async function kitModel(session: KitRequestSession, search: string) {
   return outcome.model;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally (same shape as the Kit detail
-// parity bundle).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -325,15 +286,9 @@ export function renderDetail(model) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The cutoff contract, exercised on the real builder
-// ---------------------------------------------------------------------------
-
 describe("auth return boundary byte table", () => {
   it("keeps the fixture on 511 / 512 / 513 UTF-8 bytes", () => {
     expect(BOUNDARY_CASES.map((c) => c.bytes)).toEqual([511, 512, 513]);
-    // Every case is a valid archive search, so none of them is dropped for
-    // an unrelated reason before the byte cutoff is consulted.
     for (const item of BOUNDARY_CASES) expect(archiveContext(item.search)).toEqual(item.archive);
   });
 
@@ -341,8 +296,6 @@ describe("auth return boundary byte table", () => {
     for (const item of BOUNDARY_CASES) {
       const emitted = authReturnHref(KEY, item.archive, 2, MAX_RETURN_DESTINATION_BYTES);
       expect(emitted, item.label).toBe(expectedDestination(item));
-      // The untrimmed candidate is the fixture's advertised size; only the
-      // over-cap case (513) is allowed to emit something shorter.
       const candidate = archiveEventHref(KEY, item.archive, 2);
       expect(new TextEncoder().encode(candidate).byteLength, item.label).toBe(item.bytes);
       const emittedBytes = new TextEncoder().encode(emitted).byteLength;
@@ -367,10 +320,6 @@ describe("auth return boundary byte table", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Hono twin, through the real route
-// ---------------------------------------------------------------------------
-
 describe.each([
   { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
@@ -388,10 +337,6 @@ describe.each([
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit twin, through the real resolver and compiled presentation
-// ---------------------------------------------------------------------------
 
 describe.each([
   { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
@@ -411,10 +356,6 @@ describe.each([
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Wire-through: the load model hands the same bounded value to the view
-// ---------------------------------------------------------------------------
 
 describe("Kit load model carries the bounded return", () => {
   it.each(BOUNDARY_CASES)("$label", async (item) => {

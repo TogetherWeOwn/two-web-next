@@ -1,19 +1,3 @@
-// Reconcile orchestration through the REAL pg store (TOG-12107).
-//
-// Ledger `docs/w15-events-acceptance-ledger.md:120` (`ReconcileEventsCommandTest`):
-// `test/jobs.test.ts` proves close-before-resync ordering with fakes, and
-// `test/event-store-pg.test.ts` proves each adapter method in isolation. This
-// suite closes the remaining gap: one `reconcileEvents` pass against the real
-// `pgEventStore` on real Postgres (agent-testdb / CI service), proving the
-// close-before-resync EFFECT order through the store itself — a finished row
-// that is stale-eligible at pass start is closed first and therefore never
-// re-dispatched in the same pass (a stale-before-close order would resend it).
-//
-// Runs against the adapter directly, not through `src/jobs/worker.ts`
-// (PR #68 hot, do not rewire). Test-only: no src changes.
-// The first pass additionally runs the prepare phase inside a `sql.begin`
-// write transaction (the production shape in `src/jobs/worker.ts`) and
-// asserts the pre-pass `staleEventKeys` selection directly.
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { reconcileEvents } from "../src/jobs/cron";
@@ -88,8 +72,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await sql`insert into rsvps (event_id, user_id, status, created_at, updated_at)
       values (${eventId}, ${userId}, 'going', ${at}, ${at})`;
     }
-    // Mark the event fully mirrored: RSVPs stamped and the sync outbox acknowledged
-    // (rsvp inserts and status changes advance sync_revision, so ack after seeding).
     async function markClean(eventId: number): Promise<void> {
       await sql`update rsvps set synced_to_discord_at = ${NOW} where event_id = ${eventId}`;
       await sql`update events set synced_revision = sync_revision where id = ${eventId}`;
@@ -107,7 +89,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("closes finished, preserves running/cancelled/draft, resends only stale — close before resync", async () => {
       const pastEnd = new Date("2026-10-01T11:00:00Z");
       const futureEnd = new Date("2026-10-01T13:00:00Z");
-      // Finished but stale-eligible at pass start: close must win, no resend.
       const finishedStale = await seedEvent({ tag: "finished-stale", endsAt: pastEnd });
       const finishedMirrored = await seedEvent({
         tag: "finished-mirrored",
@@ -130,9 +111,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         discordEventId: "discord-half",
       });
       await seedRsvp(halfSynced.id, "u-half");
-      // Revision acknowledged but the answer is unstamped: stale via the RSVP backstop.
       await sql`update events set synced_revision = sync_revision where id = ${halfSynced.id}`;
-      // Cancelled rows are never closed; only the dirty one still owes a cancel mirror.
       const cancelled = await seedEvent({
         tag: "cancelled",
         status: "cancelled",
@@ -151,11 +130,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       const sent: { eventKey: string }[] = [];
       const queue = { send: async (b: unknown) => void sent.push(b as { eventKey: string }) };
-      // Direct adapter selection before the pass: both finished rows are still
-      // published, so the finished-but-dirty row is stale-eligible here. The
-      // already-mirrored rows (running-mirrored, clean cancelled, draft, past,
-      // finished-mirrored) are skipped by staleEventKeys itself, not just by dispatch.
-      // Unpaged selection keeps the legacy array shape: every stale key, ordered.
       const preStale = ((await pgEventStore(sql).staleEventKeys()) as string[]).sort();
       expect(preStale).toEqual(
         [
@@ -165,8 +139,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           cancelledDirty.eventKey,
         ].sort(),
       );
-      // Production path (src/jobs/worker.ts): the prepare phase runs inside the
-      // scheduler's write transaction so close is visible to the stale selection.
       const r = await reconcileEvents({
         events: pgEventStore(sql),
         queue,
@@ -194,13 +166,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         [draft.eventKey]: "draft",
         [past.eventKey]: "past",
       });
-      // Only stale rows are dispatched (selection order is unspecified); the just-closed
-      // finished row is NOT re-dispatched: close ran before the stale selection, through the
-      // real store. Mirrored-clean and clean-cancelled rows are skipped.
       const stale = [runningStale.eventKey, halfSynced.eventKey, cancelledDirty.eventKey].sort();
       expect(sent.map((b) => b.eventKey).sort()).toEqual(stale);
 
-      // Second pass: close is idempotent, stale rows re-dispatch (dispatch never mirrors).
       sent.length = 0;
       const again = await reconcileEvents({
         events: pgEventStore(sql),
@@ -250,7 +218,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const replay = () =>
         reconcileFailedJob({ ...events, hasFailedSync: events.hasFailedSync! }, failed, deps.now);
       const queue = { send: vi.fn(async (_body: unknown) => {}) };
-      // Model recovery after the previous carrier released its lease.
       const reconcile = () => reconcileEvents({ ...deps, queue, lock: memLock() });
 
       expect(await handleSyncEvent({ eventKey, idempotencyKey }, 1, deps)).toEqual({
@@ -270,7 +237,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const carrier = toQueueMessage(queue.send.mock.calls[index]?.[0]);
         if (carrier?.kind !== "sync-event") throw new Error("Missing recovery carrier");
         expect(carrier.idempotencyKey).toBe(idempotencyKey);
-        // A new carrier starts at delivery one, but spends the original request's budget.
         await handleSyncEvent(carrier, 1, deps);
       }
 
@@ -332,7 +298,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           lastStatus: 409,
         };
         const store = pgReconciliationStore(sql);
-        // Inject the uncertain result at the existing persistence boundary.
         await expect(store.recordSync({ ...intent, idempotencyKey: otherKey })).rejects.toThrow(
           "Sync claim changed before reconciliation",
         );
@@ -346,7 +311,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await reconcileEventSync(attempt, 1, persistenceUnavailable)).toEqual({
           retryInSeconds: 10,
         });
-        // The replacement worker starts with only the durable, closed claim.
         const pending = await events.pendingSync(eventKey);
         if (!pending) throw new Error("Unconfirmed write lost the original claim");
         expect(pending).toMatchObject({
@@ -362,8 +326,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             status: intent.lastStatus,
           }),
         ).toHaveProperty("failed");
-        // A crash after commit and before carrier retirement loses the response
-        // evidence, but a same-key repeat must keep the recorded diagnostics.
         expect(await reconcileEventSync(pending, 3, record)).toHaveProperty("failed");
         await sql`update events set title = 'Newer revision' where id = ${id}`;
         const later = new Date(NOW.getTime() + 3600_000);

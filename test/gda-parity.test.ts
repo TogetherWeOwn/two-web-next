@@ -3,7 +3,6 @@ import type { GdaGame, GdaSteamPrices } from "../src/games/gda";
 import { compareGame, compareSteamPrice, steamAppId } from "../src/games/gda-parity";
 
 const meta = { first_release_date: 1600300800, genres: ["Rogue", "Action"], platforms: ["PC"] };
-// GDA's own slug differs from TWO web's on purpose: parity joins on the IGDB id.
 const game: GdaGame = {
   id: "game-1",
   slug: "game-0b7c",

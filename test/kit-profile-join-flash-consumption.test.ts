@@ -1,30 +1,3 @@
-// Acceptance contract: Kit profile reads consume the one-shot join
-// confirmation only after the audited member-read boundary releases a
-// successful HTML GET — Hono parity with src/profiles/routes-gate.ts
-// (`if (c.res.status === 200) await takeJoinResult(c)` after
-// memberReadBoundary) and src/return-journey.ts (GET-only read, delete with
-// the set attributes repeated).
-//
-// Today the Kit bridge only peeks (src/kit-session.ts readReturnJourney) and
-// both Kit profile loads pass the peeked value to the view without consuming
-// it, so a reload repeats the one-shot banner. These tests drive the real
-// boundaries a fix must sit behind — the signed-cookie peek
-// (readReturnJourney), the real profile model (resolveKitProfile, as both
-// +page.server.ts loads call it) and the real hook core
-// (dispatchHookRequest + memberReadResponse, as web/src/hooks.server.ts
-// delegates to it) — with the shipped profile entries enabled only inside
-// this test manifest. Shipped ownership stays disabled (pinned below).
-//
-// Builder note (the seam these tests pin): consumption belongs in the hook
-// core after the member-read release (the same post-response position as the
-// auth-status cookie append in dispatchHookRequest), driven by the bridged
-// locals + the released response. It must not happen in the +page.server.ts
-// loads (that would consume before the audit decision — pinned by source
-// below), must not make session resolution non-read-only, and must not hide
-// behind a new optional dispatch dependency: these tests call
-// dispatchHookRequest with only the dependencies that exist today.
-//
-// Hermetic: synthetic signed cookies, a memory profile store, no DB/OAuth.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,8 +28,6 @@ const OUTSIDER = "100000000000000004";
 const MISSING = "999999999999999999";
 const REFUSAL = "Member data is temporarily unavailable.";
 
-// Exact ProfileView copy (web/src/lib/ProfileView.svelte), pinned against the
-// real view below so this render stand-in cannot drift from the banner.
 const COPY: Record<JoinResult, string> = {
   added: "You are in. Finish Discord's rules screening before you can post.",
   already_member: "You are already in the server.",
@@ -67,9 +38,6 @@ const seedMembers = (): MemberView[] => [
   { id: BOB, username: "bob", avatar: null, bio: null, games: [], timezone: null },
 ];
 
-// The shipped manifest with only the two profile reads enabled, for this
-// test dispatch. Reads declarations (profile / profiles.show) come from the
-// shipped entries untouched.
 const TEST_MANIFEST = ROUTE_MANIFEST.map((entry) =>
   entry.path === "/profile" || entry.path === "/members/:user"
     ? { ...entry, enabled: true }
@@ -97,8 +65,6 @@ const sessionFor = (viewer: ViewerKind) => {
               moderator: false,
             },
           };
-  // The real read-only peek supplies the journey half of locals, exactly as
-  // kitSessionBridge merges it: signature-verified, GET-only join flash.
   return async (event: HookEventLike): Promise<KitLocals> => ({
     ...decision,
     ...(await readReturnJourney(event.request, SECRET)),
@@ -111,9 +77,6 @@ type HarnessOptions = {
   contentType?: string;
 };
 
-// One dispatch harness whose resolve is the Kit load+render both profile
-// routes perform: locals -> resolveKitProfile -> redirect/error mapping ->
-// the banner the shared view renders for a peeked flash.
 function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
   const order: string[] = [];
   const entries: AccessEntry[] = [];
@@ -146,8 +109,6 @@ function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
       );
       if (outcome.kind === "redirect")
         return new Response(null, { status: 302, headers: { location: outcome.location } });
-      // Kit error() renders an HTML error page, so refusals are text/html
-      // too: only the status distinguishes them from a released page.
       const htmlError = { headers: { "content-type": "text/html" } };
       if (outcome.kind === "forbidden")
         return new Response("Forbidden", { status: 403, ...htmlError });
@@ -190,8 +151,6 @@ const eventFor = (path: string, cookie: string | null, method = "GET"): HookEven
 const flashCookie = async (result: JoinResult) =>
   `${await pair(JOIN_RESULT_COOKIE, result)}; unrelated=keep-me`;
 
-// A minimal browser jar: apply a response's Set-Cookie headers so a
-// follow-up request carries exactly what a browser would resend.
 function applyToJar(jar: Map<string, string>, res: Response): Map<string, string> {
   for (const header of res.headers.getSetCookie()) {
     const [head, ...attrs] = header.split(";").map((part) => part.trim());
@@ -223,8 +182,6 @@ function expectConsumed(res: Response) {
   expect(deletions).toHaveLength(1);
   const parts = deletions[0]!.split(";").map((p) => p.trim().toLowerCase());
   expect(parts[0]).toBe(`${JOIN_RESULT_COOKIE.toLowerCase()}=`);
-  // Matching path/security attributes: the same attributes the flash was set
-  // with (src/return-journey.ts cookieOpts/deleteOpts), plus an expiry.
   expect(parts).toContain("path=/");
   expect(parts).toContain("secure");
   expect(parts).toContain("httponly");
@@ -232,7 +189,6 @@ function expectConsumed(res: Response) {
   expect(parts.some((p) => p === "max-age=0" || p.startsWith("expires=thu, 01 jan 1970"))).toBe(
     true,
   );
-  // Unrelated cookies are never written by this consumption.
   expect(res.headers.getSetCookie().some((c) => c.startsWith("unrelated="))).toBe(false);
 }
 
@@ -258,7 +214,6 @@ describe("successful HTML GET consumes the confirmation once, after release", ()
     expect(html).toContain('data-testid="join-result"');
     expect(html).toContain(COPY.added);
     expectConsumed(first);
-    // Self read: the viewer is never their own audit subject.
     expect(entries).toEqual([]);
 
     applyToJar(jar, first);
@@ -277,8 +232,6 @@ describe("successful HTML GET consumes the confirmation once, after release", ()
     const html = await first.clone().text();
     expect(html).toContain(COPY.already_member);
     expect(html).toContain('data-testid="reinvite-link"');
-    // Audit precedes release inside the boundary; consumption is pinned to
-    // that release by the audit-failure case below (no release, no delete).
     expect(order).toEqual(["render", "audit"]);
     expect(entries).toEqual([
       {

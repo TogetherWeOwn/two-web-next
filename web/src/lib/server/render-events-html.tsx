@@ -37,7 +37,6 @@ export function renderEventsHtml(
 
     const { head, body } = await render(EventsDocument, {
       props: { canonical: data.canonical, robots: data.robots, session: data.session, screen },
-      // This document skips the root layout, so hand it the deploy-wide deals bit.
       context: dealsLinkContext(dealsLinked),
     });
     return (
@@ -52,7 +51,6 @@ export function renderEventsHtml(
             <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
             <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192" />
             <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
-            {/* Only Svelte's escaped SSR output crosses into the document as HTML. */}
             <link rel="stylesheet" href="/theme-tokens.css" />
             {raw(head)}
           </head>

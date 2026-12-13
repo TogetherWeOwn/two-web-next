@@ -21,7 +21,6 @@ type ModeratorFixture = {
 
 async function cleanSession(sql: ModeratorFixture["sql"], hash: string): Promise<void> {
   try {
-    // status_hash survives rotation and identifies only this fixture's lineage.
     await sql.begin(async (tx) => {
       await tx`delete from web_session_grace where status_hash = ${hash}`;
       await tx`delete from web_sessions where status_hash = ${hash}`;
@@ -59,8 +58,6 @@ export async function withModeratorFixture(
           /^SESSION_SECRET=(.+)$/m,
         )?.[1];
   if (!secret) throw new Error("Missing moderator fixture session secret");
-  // A Hono visit can rotate its bearer; a fresh context and lineage per
-  // invocation prevent either renderer or a retry from sharing that token.
   const bearer = `two_${randomBytes(32).toString("base64url")}`;
   const hash = createHash("sha256").update(bearer).digest("hex");
   const signature = createHmac("sha256", secret).update(bearer).digest("base64");

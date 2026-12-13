@@ -1,13 +1,3 @@
-// Ledger A6: hot-path-indexes.test.ts forces `enable_seqscan = off`, which proves
-// the indexes are usable, not that the planner prefers them. This suite runs the
-// same shapes (hot-path-indexes.test.ts:148-241) on the same fixture volumes with
-// every planner setting at its default and pins the named index for each shape.
-// It then drops that index inside a rolled-back transaction and requires the
-// planner's own cost to rise, so the index is shown to win rather than to be
-// incidental. hot-path-planner.test.ts only asserts "some index, no Seq Scan",
-// which the fallback indexes (rsvps_event_user_unique, events_status_starts_at_idx)
-// satisfy without the hot-path index. If a shape stops choosing its index, report
-// the EXPLAIN output; do not force the plan here.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -121,8 +111,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner cost (default plann
   let eventId: number;
 
   beforeAll(async () => {
-    // Same volumes as hot-path-indexes.test.ts: a long archive and a small live
-    // tail, so cost comparisons here match the forced suite's data.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     client = fixture.client;
     await client`
@@ -156,7 +144,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner cost (default plann
 
   class Rollback extends Error {}
 
-  /** EXPLAIN under the session's own planner settings; optionally without one index. */
   async function explain(
     shape: Shape,
     withoutIndex?: string,
@@ -164,8 +151,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner cost (default plann
     let result: { text: string; totalCost: number } | undefined;
     try {
       await client.begin(async (tx) => {
-        // DDL is transactional: the drop is invisible outside this transaction
-        // and is rolled back below, inside the fixture's own schema.
         if (withoutIndex) await tx.unsafe(`drop index "${fixture.schemaName}"."${withoutIndex}"`);
         const params = shape.params(eventId);
         const text = await tx.unsafe<{ "QUERY PLAN": string }[]>(`EXPLAIN ${shape.sql}`, params);
@@ -186,7 +171,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner cost (default plann
   }
 
   it("runs with every enable_* planner setting at its default", async () => {
-    // A server, role or database override would turn this into another forced-plan test.
     const forced = await client<{ name: string; setting: string }[]>`
       select name, setting from pg_settings
       where name like 'enable\_%' and setting is distinct from boot_val`;

@@ -11,32 +11,10 @@ import {
   skippedLedgerEntries,
 } from "../bin/json-smoke.mjs";
 
-// Fixture admission: IPv6 loopback acceptance.
-//
 // Three fixture consumers admit only loopback targets, but compare the parsed
 // URL hostname against unbracketed "::1" while Node URL keeps the brackets on
 // IPv6 hostnames ("[::1]"). Compact and expanded IPv6 loopback both normalize
 // to "[::1]", so all three refuse a legitimate loopback target today.
-//
-// This suite is the failing-first acceptance for recognizing IPv6 loopback
-// without widening target access. It is table-driven and covers all three
-// consumers in one agent-runnable command:
-//
-//   npx vitest run test/fixture-admission-ipv6-loopback-acceptance.test.mjs
-//
-// Offline only: no real socket, database, or staging network. Database
-// admission is exercised by spawning the fixture scripts as subprocesses with
-// a scrubbed environment and a controlled scratch directory; JSON-smoke
-// admission is exercised by calling the exported probe with a fetch trap that
-// records every attempt. Invalid admission must fail before fetch, spawn,
-// config write, or database construction, and refusal diagnostics must never
-// echo credential-bearing URLs.
-//
-// Protected test paths (Test Author owns; builders never edit):
-// - test/fixture-admission-ipv6-loopback-acceptance.test.mjs
-//
-// Builder command (exact): build on the acceptance branch SHA and run the
-// single command above. Corrections return to the Test Author.
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const E2E_SCRIPT = "ci/kit-worker-e2e.mjs";
@@ -45,9 +23,6 @@ const SMOKE_SCRIPT = "bin/json-smoke.mjs";
 const SYNTHETIC_TOKEN = "fixture-qa-token";
 const SECRET_MARKER = "secret-never-log-this";
 
-// Admission markers: every refusal from the fixture scripts names the
-// admission contract. A later-stage failure (missing built worker, wrangler
-// spawn, generation timeout) never contains these strings.
 const ADMISSION_MARKERS = ["accepts only", "must point to", "must be a valid"];
 
 function scratch(prefix) {
@@ -60,7 +35,6 @@ function runFixtureScript(script, databaseUrl, { timeoutMs = 8000 } = {}) {
   mkdirSync(work);
   const result = spawnSync(process.execPath, [join(repoRoot, script)], {
     env: {
-      // Scrubbed: no inherited DATABASE_URL, QA token, or PG* settings.
       PATH: process.env.PATH ?? "",
       KIT_WORKER_TEST_DATABASE_URL: databaseUrl,
       PAPERCLIP_RUN_SCRATCH_DIR: directory,
@@ -434,8 +408,6 @@ describe("fixture admission IPv6 loopback acceptance", () => {
       );
       expect(shared.length).toBeGreaterThan(0);
       for (const spec of shared) {
-        // Resolve relative to the consumer that declares it; all three must
-        // resolve to the same helper file.
         const candidates = [E2E_SCRIPT, DEV_SCRIPT, SMOKE_SCRIPT].map((script) =>
           join(repoRoot, dirname(script), spec),
         );

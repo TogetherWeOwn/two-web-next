@@ -1,10 +1,3 @@
-// Kit RSVP refusal presentation: the real RsvpRefusal.svelte, compiled with
-// the web workspace's svelte/compiler and bundled by esbuild (same harness
-// shape as test/kit-profile-form.test.ts), rendered with refusal models.
-// The Svelte adapter must keep the served refusal contract from
-// src/events/rsvp-refusal-hono.tsx: the event back nav, the failure heading,
-// the announced message and the return-to-event link — so the no-JS outcome
-// reads the same whichever renderer owns the bytes.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

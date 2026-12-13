@@ -1,35 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: the four pre-service (middleware-level) refusals of the
-// agent-events ingress carry the HTTP request id in the response body as
-// `request_id`, matching the response's `x-request-id` header — exactly as
-// service-level refusals already carry a request id — so an operator can
-// correlate a refused machine call to its `http.request` log line from the
-// body alone.
-//
-// The four refusals, all answered before the service runs:
-// - ingress disabled: 404 `ingress_disabled`
-// - store not configured: 503 `ingress_unavailable` ("not configured")
-// - store unreachable during admission: 503 `ingress_unavailable`
-//   ("temporarily unavailable")
-// - store unreachable in the admitted handler: 503 `ingress_unavailable`
-//   ("temporarily unavailable")
-//
-// Break this catches: the route answers those four refusals with only
-// `{ reason, message }`, so the caller-visible body has no correlation id
-// even though the request context already holds a validated one (the
-// outermost request logger mints/validates it and echoes it as the
-// `x-request-id` header). A client-supplied `x-request-id` must never be
-// the source: the body's id is the validated/generated one.
-//
-// Positive controls (must pass before and after): each refusal keeps its
-// status, reason and message; the `x-request-id` header keeps carrying the
-// validated id; the admitted path still reaches the service and its
-// service-level refusal shape is unchanged; no refusal body adds credential,
-// driver or request-body bytes.
-//
-// Hermetic and DB-free: mounted app (`test/app.ts`) with the in-memory fake
-// agent-event store and stubbed fetch only, no DATABASE_URL, no Discord,
-// no database. Follows the route-refusal / ingress-alerts nightly contract.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import app from "./app";
@@ -91,7 +60,6 @@ class OutageError extends Error {
   code = "ECONNREFUSED";
 }
 
-/** Every statement fails as unreachable: admission never binds a handler. */
 function admissionOutageSql(): postgres.Sql {
   const run = (async () => {
     throw new OutageError("shield store down");
@@ -104,7 +72,6 @@ function admissionOutageSql(): postgres.Sql {
   return run;
 }
 
-/** Admission succeeds against the fake; the handler's grant lookup fails. */
 function handlerOutageSql(fakeSql: postgres.Sql): postgres.Sql {
   const run = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const head = strings[0] ?? "";
@@ -123,7 +90,6 @@ function handlerOutageSql(fakeSql: postgres.Sql): postgres.Sql {
       fakeSql as unknown as Record<string, unknown>
     )[key];
   }
-  // Keep fault injection on the grant lookup inside its bounded transaction.
   (run as unknown as { begin: unknown }).begin = async (
     fn: (tx: postgres.Sql) => Promise<unknown>,
   ) => fn(run);
@@ -212,8 +178,6 @@ describe("pre-service ingress refusals carry request_id: positive controls", () 
       authHeaders,
       JSON.stringify({ op: "delete", idempotency_key: "pre-service-rid-002" }),
     );
-    // Service-level refusal: unchanged by this work. Its request_id is the
-    // service-minted correlation id; only its presence/shape is pinned here.
     expect(res.status).toBe(403);
     expect(body).toMatchObject({ reason: "forbidden_action" });
     expect(typeof body.request_id).toBe("string");

@@ -2,45 +2,6 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Acceptance: guild bot-add failures are classified by kind and status.
-//
-// `addGuildMember` (src/discord.ts) used to return "failed" for every
-// non-201/204 status and for transport throws alike, so a 429 (slow down),
-// a 403 (the bot lacks access/permissions) and a 5xx (Discord outage) were
-// indistinguishable downstream. This suite pins the classified contract:
-//
-//   - 201 -> "joined" and 204 -> "already_member" (unchanged);
-//   - 429 -> "rate_limited";
-//   - 403 -> "forbidden" (Discord's 50001 Missing Access / 50013 Missing
-//     Permissions class; classified by status alone, whatever the body is);
-//   - any 5xx -> "provider_outage" (status governs even when the body
-//     carries a 50001-class code);
-//   - a transport throw (fetch rejects / aborts) -> "transport_failure",
-//     never rethrown to the caller;
-//   - any other status -> "failed" (the unchanged generic fallback);
-//   - a blank/whitespace bot token still fails closed as "failed" with
-//     zero outbound calls (unchanged).
-//
-// Classification values are fixed strings from the set above. Neither a
-// token nor any response-body byte may appear in a return value, a log
-// line, a rendered page, a redirect, a cookie or a journey row.
-//
-// Member-facing handling (no retry policy):
-//   - the join journey (`liveBotAdd` / `finishJoin` / GET /join/callback)
-//     surfaces the classified result through the BotAdd seam: `rate_limited`
-//     answers the 503 throttle page (plus `Retry-After` when the provider
-//     sent a usable backoff) and records the distinct "rate_limited"
-//     attempt row; every other classified failure keeps the 200
-//     blocked-copy recovery, headerless, and records "degraded";
-//   - ordinary login (GET /auth/discord/callback) still signs in as a
-//     non-member to /?n=join_failed, and its existing "guild auto-join
-//     failed" log line gains the fixed `kind` classification next to
-//     `request_id` (never a Discord ID, token or body byte).
-//
-// Mounted-app + unit suite with local fixtures only: the global fetch is
-// stubbed, no live Discord, no database, no credentials beyond inert
-// fixtures. The synthetic secrets are asterisk-padded on purpose so they
-// stay grep-able without matching any secret scanner.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -88,7 +49,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-/** Nothing a member or an operator can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic access token on a readable surface").toBe(false);
@@ -96,14 +56,12 @@ const leakFree = (...surfaces: unknown[]) => {
   expect(text.includes(SECRET), "synthetic body secret on a readable surface").toBe(false);
 };
 
-/** The full diagnostic stream was inspected to the end and holds no marker. */
 const logsClean = (logs: DiagnosticRecord[]) => {
   const scan = scanDiagnosticStream(logs, [TOK, BOT, SECRET]);
   expect(scan.incomplete, "every diagnostic value inspected to the end").toEqual([]);
   expect(scan.hits, "marker found in diagnostic stream (labels only)").toEqual([]);
 };
 
-/** The records written under one message, marker-free so a diff cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -118,8 +76,6 @@ afterEach(() => {
 });
 
 describe("addGuildMember classifies failures by kind and status", () => {
-  // A marker-bearing provider body: its bytes must never be returned,
-  // logged or allowed to reclassify the outcome the status already chose.
   const markerBody = (code: number) =>
     JSON.stringify({ message: `provider detail ${SECRET} for ${TOK}`, code });
 
@@ -178,7 +134,6 @@ describe("addGuildMember classifies failures by kind and status", () => {
     const result: string = await addGuildMember("326474832151838730", "42", TOK, BOT);
     expect(result).toBe(expected);
     expect(CLASSIFIED).toContain(result);
-    // Classification never retries: exactly one provider call per attempt.
     expect(fetchFn).toHaveBeenCalledTimes(1);
     leakFree(result);
     logsClean(logs);
@@ -300,8 +255,6 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   });
 });
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join-blocked-copy.test.ts; anything else is a test bug.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -332,7 +285,6 @@ function fakeSql() {
 
 type PutAnswer = () => Response | Promise<Response>;
 
-/** Full Discord stub: token -> user -> PUT member (injected) -> GET roles. */
 function stubDiscord(putAnswer: PutAnswer) {
   const calls: { path: string; method: string }[] = [];
   vi.stubGlobal(

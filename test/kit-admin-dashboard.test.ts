@@ -1,9 +1,3 @@
-// Kit admin shell + dashboard port: the Kit (admin) route group
-// shares one moderator guard contract with the Hono panel — guest OAuth
-// bounce with a safe return, signed non-moderator 403, store failure 503 —
-// and GET /admin renders the dashboard from the same bounded, optional
-// analytics reads. Children reuse the layout guard; no child rotates or
-// re-audits.
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -142,8 +136,6 @@ describe("Kit admin manifest: Hono-owned until the enablement review", () => {
     expect(manifest).toMatch(/\/admin"[^}]*resource:\s*"dashboard"/);
     expect(manifest).toMatch(/\/admin"[^}]*action:\s*"view"/);
     expect(manifest).toMatch(/\/admin"[^}]*route:\s*"admin\.dashboard"/);
-    // Off by default: flipping enabled flips ownership, and the parity
-    // ledger fails any enabled route with no executed journey covering it.
     expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
   });
 });
@@ -159,8 +151,6 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
     expect(layout).not.toMatch(
       /dbFor|ADMIN_DB|SESSION_STORE|recordAccess|setSignedCookie|cookies\.set/,
     );
-    // The OAuth destination is built once, in the tested guard — never a
-    // second literal here that could drift from it.
     expect(layout).not.toContain("/auth/discord?next=");
     expect(read("src/admin/kit-guard.ts")).toContain("/auth/discord?next=");
   });
@@ -175,8 +165,6 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
 
   it("dashboard load settles both widgets and maps a classified outage to 503", () => {
     const load = read("web/src/routes/admin/+page.server.ts");
-    // Promise.all would let the funnel's rethrown outage escape into
-    // SvelteKit's 500 error page; allSettled lets the load decide first.
     expect(load).toContain("Promise.allSettled");
     expect(load).toContain("resolveDashboardWidgets");
     expect(load).toContain("error(503");
@@ -192,8 +180,6 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
 
   it("dashboard keeps the Hono testids, copy and mixed-mode destinations", () => {
     const page = read("web/src/routes/admin/+page.svelte");
-    // The h1 stays "Moderation": e2e/profile.spec.ts and
-    // e2e/staging/admin.spec.ts select it by exact role name at enablement.
     expect(page).toContain(">Moderation</h1>");
     for (const needle of [
       'data-testid="admin-actor"',
@@ -208,15 +194,10 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
     ]) {
       expect(page).toContain(needle);
     }
-    // The Site destination lives in the shared chrome, not the page.
     expect(read("web/src/lib/AdminShell.svelte")).toContain('href="/"');
   });
 
   it("keeps the scroll-region focus outline visible on the dark canvas", () => {
-    // Without this rule the new tabindex regions fall back to the shared
-    // sheet's dark outline on the Kit dark root canvas — nearly invisible
-    // for the keyboard users the regions were added for. Deleting the style
-    // block must fail this test.
     const page = read("web/src/routes/admin/+page.svelte");
     expect(page).toMatch(/\.admin-table-scroll\)?:focus-visible/);
     expect(page).toContain("outline: var(--focus-width) solid var(--color-lobby-focus)");

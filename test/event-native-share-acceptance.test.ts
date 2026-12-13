@@ -1,7 +1,4 @@
 // route-inventory: GET /e/:key
-// Test-author owned: consume unchanged; request corrections from the acceptance author.
-// Missing native controls fail RED; existing fallbacks and visibility fences are controls.
-// Runtime/keyboard counterpart: node --import tsx --test ci/event-native-share-browser.test.mjs
 import { describe, expect, it } from "vitest";
 import {
   nativeShareButtonMarkup,
@@ -37,7 +34,6 @@ for (const view of SHARE_VIEWS) {
     it.each(["guest", "member"] as const)(
       "%s receives one initially hidden native button separate from Copy link",
       async (viewer) => {
-        // Catches exposing a dead no-JS button, replacing Copy link, or adding only one renderer.
         const { html, status } = await nativeShareFixture(view, { viewer });
         expect(status).toBe(200);
         expect(

@@ -63,7 +63,6 @@ describe("Hono payload coverage", () => {
       {},
       {
         get(_target, key) {
-          // Promise resolution checks for then; that is not a store read.
           if (key === "then") return undefined;
           return () => {
             memberReads.push(String(key));
@@ -89,8 +88,6 @@ describe("Hono payload coverage", () => {
     expect(body).not.toMatch(
       /two_[A-Za-z0-9_-]{43}|[0-9]{17,20}|createdBy|created_by|discord_id|username/,
     );
-    // security.txt intentionally contains the public disclosure mailbox. A blanket
-    // email regex would forbid that RFC 9116 contact, not protect member data.
     expect(body).not.toContain("leak-probe-member-zz9@example.test");
     expect(body).not.toContain("leak-probe-\u202erebmem-zz9\u202c\u200f");
     expect(body).not.toContain("leak-probe-\u0301\ud83d\udc80\u6f22\u5b57-qq4");

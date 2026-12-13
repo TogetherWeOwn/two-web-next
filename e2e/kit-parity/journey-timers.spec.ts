@@ -4,9 +4,6 @@ import { type Browser, type BrowserContext, expect, test } from "@playwright/tes
 import budget from "../../ci/journey-budget.json" with { type: "json" };
 import { KIT_ORIGIN } from "../kit-parity";
 
-// Synthetic CX journey timers against the built Kit Worker (docs/journey-timers.md).
-// Each sample gets a fresh context and its own TEST-NET-3 client address.
-
 const EVENT_PATH = "/e/01J00000000000000000000001";
 const EVENT_TITLE = "E2E Community Night";
 const MEMBER_NAME = "E2E Discord Member";
@@ -16,7 +13,6 @@ const HOME_FONT_PATH = "/fonts/ember-home-sans-v1.woff2";
 const FULL_MONA_FONT_PATH = "/fonts/mona-sans-latin-wght.woff2";
 let nextAddress = 40;
 
-// Nearest-rank percentile: the smallest sample with at least p of the samples at or below it.
 function percentile(samples: number[], p: number): number {
   const sorted = [...samples].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
@@ -51,7 +47,6 @@ async function guestContext(browser: Browser): Promise<BrowserContext> {
   return context;
 }
 
-// One file per test: a failed test's numbers survive the worker restart.
 function publish(name: string, result: object, summary: string[]) {
   mkdirSync("test-results", { recursive: true });
   writeFileSync(`test-results/journey-timers-${name}.json`, `${JSON.stringify(result, null, 2)}\n`);
@@ -74,7 +69,6 @@ test.describe("CX journey timers", () => {
 
   test("shared event link shows the event details", async ({ browser }) => {
     const samples: number[] = [];
-    // The first sample warms the isolate and is not counted.
     for (let run = 0; run <= EVENT_SAMPLES; run++) {
       const context = await guestContext(browser);
       try {
@@ -84,7 +78,6 @@ test.describe("CX journey timers", () => {
         expect(response?.status()).toBe(200);
         expect(response?.headers()["x-two-renderer"]).toBe("kit");
         await page.getByRole("heading", { level: 1, name: EVENT_TITLE }).waitFor();
-        // The seeded event's own start (e2e/seed.mjs), not a neighbor's date.
         await page.locator('main time[datetime^="2099-01-01T18:00"]').first().waitFor();
         const elapsed = Math.round(performance.now() - started);
         if (run > 0) samples.push(elapsed);
@@ -102,9 +95,7 @@ test.describe("CX journey timers", () => {
       const page = await context.newPage();
       try {
         const started = performance.now();
-        // The Sign in link a guest follows to reach their profile.
         await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit", timeout: 15_000 });
-        // Bounded (with the navigation above), so cleanup always has time to revoke the session.
         await page
           .getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true })
           .waitFor({ timeout: 15_000 });
@@ -112,8 +103,6 @@ test.describe("CX journey timers", () => {
         expect(new URL(page.url()).pathname).toBe("/profile");
         if (run > 0) samples.push(elapsed);
       } finally {
-        // Revoke any session even when the page failed: POST /logout directly
-        // (same-origin, never following a redirect), then close in all cases.
         try {
           const session = (await context.cookies()).find((c) => c.name === "__Host-two_session");
           if (session) {
@@ -122,7 +111,6 @@ test.describe("CX journey timers", () => {
               maxRedirects: 0,
             });
             expect(logout.status()).toBe(303);
-            // Replay the captured cookie: the revoked session must not authenticate.
             const after = await context.request.get("/auth/status", {
               headers: { cookie: `${session.name}=${session.value}` },
               maxRedirects: 0,
@@ -170,7 +158,6 @@ test.describe("CX journey timers", () => {
       expect(home?.status(), "/ answers 200").toBe(200);
       expect(home?.headers()["x-two-renderer"], "/ is the Kit document").toBe("kit");
       const resources = await Promise.all(pending);
-      // A missing document, stylesheet or font would make the page look lighter.
       expect(failed, "every first-party request on / succeeds").toEqual([]);
       const types = new Set(resources.filter((row) => row.raw > 0).map((row) => row.type));
       expect([...types], "document, CSS and fonts weighed").toEqual(
@@ -217,7 +204,6 @@ test.describe("CX journey timers", () => {
       const extendedGlyphFont = page.waitForResponse(
         (response) => new URL(response.url()).pathname === FULL_MONA_FONT_PATH,
       );
-      // Exercise the same font stack as a homepage event title with an accented letter.
       await page.locator("#home-heading").evaluate((heading) => {
         heading.append(" é");
       });

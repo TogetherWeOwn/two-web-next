@@ -1,35 +1,3 @@
-// Test Author owned: build on these fail-first tests without editing them.
-//
-// Discovery reads byte cap: the events-calendar and past-events islands fetch
-// a same-origin HTML page and hand it to DOMParser. Today both buffer the
-// complete body with response.text() before parsing, so nothing bounds how
-// much HTML one read can allocate or parse. The builder adds ONE finite,
-// documented HTML byte cap shared by both islands:
-//
-//   - actual consumed bytes are enforced while the body streams in, and the
-//     read is cancelled (reader cancel or fetch abort) the moment the cap is
-//     crossed — Content-Length is advisory only, never proof of size;
-//   - a body-less compatibility path (no readable body stream, as the older
-//     island suites feed) measures UTF-8 bytes and rejects before parsing —
-//     that is a parse bound, not a download-allocation bound;
-//   - a rejected body never reaches DOMParser and never mutates zones,
-//     history or canonical/og metadata: existing failure recovery shows, busy
-//     state releases, last-good content stays, nothing retries on its own,
-//     and a superseded or late oversize settlement cannot disturb the
-//     current view;
-//   - multibyte UTF-8 counts as bytes, not characters, and characters split
-//     across chunk boundaries still decode exactly under the cap.
-//
-// The cap value is the builder's measured choice, so this suite discovers it
-// behaviorally (binary search on padded valid pages) instead of importing a
-// constant name: CAP below is the largest byte length each island accepts.
-// Any single shared cap that fits the largest real fixture pages measured in
-// CAP-09 and stays at or under CAP_CEILING satisfies the numeric contract.
-// Tests execute the shipped minified binders from public/islands/, so the
-// builder regenerates assets (npm run build:assets) after editing sources.
-//
-// Case map: CTRL-* already pass and must keep passing; CAP-* fail today
-// because response.text() imposes no bound at all.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -44,7 +12,7 @@ import type { DiscordEventsSource } from "../src/events/discord-transients";
 
 const ORIGIN = "https://cap.example.test";
 const LOAD_ERROR = "Read failed; your last view is unchanged.";
-const CAP_CEILING = 4_194_304; // 4 MiB: a finite cap must land at or under this.
+const CAP_CEILING = 4_194_304;
 const CHUNK = 65_536;
 const encoder = new TextEncoder();
 const bytesOf = (s: string) => encoder.encode(s).byteLength;
@@ -62,9 +30,6 @@ const binders: Record<Island, string> = {
 type Island = "events-calendar" | "past-events";
 const ISLANDS: Island[] = ["events-calendar", "past-events"];
 
-// ---------------------------------------------------------------------------
-// Fake DOM node shared by both island harnesses (mirrors sibling suites).
-// ---------------------------------------------------------------------------
 class FNode {
   tag: string;
   childNodes: unknown[] = [];
@@ -142,11 +107,6 @@ async function settle(turns = 8) {
   for (let i = 0; i < turns; i++) await tick();
 }
 
-// ---------------------------------------------------------------------------
-// Response fakes: a real ReadableStream body so getReader, async iteration,
-// body.cancel() and a draining text()/arrayBuffer() all observe the same
-// pull/cancel accounting, exactly like a browser fetch body.
-// ---------------------------------------------------------------------------
 type StreamStats = { pulledBytes: number; cancelled: boolean };
 
 function streamOf(chunks: Uint8Array[], hangAtEnd: boolean) {
@@ -176,9 +136,7 @@ function streamOf(chunks: Uint8Array[], hangAtEnd: boolean) {
     close() {
       try {
         controller.close();
-      } catch {
-        // Already closed; this fixture close is best-effort.
-      }
+      } catch {}
     },
   };
 }
@@ -245,9 +203,6 @@ function bufferedResponse(html: string): FakeResponse {
   };
 }
 
-// ---------------------------------------------------------------------------
-// One harness per island behind a shared adapter shape.
-// ---------------------------------------------------------------------------
 type ParseCall = { bytes: number; html: string | null; pageIndex: number };
 type Req = {
   url: string;
@@ -604,7 +559,6 @@ async function expectCommitted(b: Harness) {
   expect(b.parseCalls).toHaveLength(1);
 }
 
-// Behavioral cap discovery: largest accepted byte length per island.
 async function probe(island: Island, totalBytes: number): Promise<"commit" | "reject"> {
   const b = browserFor(island);
   b.navigate();
@@ -702,7 +656,7 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
     over.navigate();
     over.respond(0, streamedResponse(encoder.encode(htmlFor(0, cap + 1))).response);
     await expectRejectedClean(over, before, canonicalBefore);
-    expect(over.requests).toHaveLength(1); // no automatic retry
+    expect(over.requests).toHaveLength(1);
   });
 
   it("CAP-03 rejects a body over the ceiling without touching zones, history or canonical", async () => {
@@ -718,7 +672,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
 
   it("CAP-04 counts UTF-8 bytes, not characters, at the boundary", async () => {
     const cap = await discoverCap(island);
-    // Byte length exactly at the cap, rich in 2-byte characters, odd chunking.
     const head = `${markerFor(0)}${"é".repeat(1000)}`;
     const exactBytes = head + "x".repeat(cap - bytesOf(head));
     expect(bytesOf(exactBytes)).toBe(cap);
@@ -727,7 +680,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
     under.respond(0, streamedResponse(encoder.encode(exactBytes), { chunkSize: 8191 }).response);
     await expectCommitted(under);
 
-    // Character length at or under the cap, byte length over it: must reject.
     const m = Math.floor((cap - bytesOf(markerFor(0))) / 2) + 1;
     const wide = markerFor(0) + "é".repeat(m);
     expect(wide.length).toBeLessThanOrEqual(cap);
@@ -764,8 +716,6 @@ describe.each(ISLANDS)("%s discovery read byte cap", (island) => {
       hangAtEnd: true,
     });
     b.respond(0, response);
-    // No clock advance: overflow must settle from the bytes alone, long
-    // before the owned 10s read deadline could fire.
     const settledPromptly = await until(() => b.rejected(), 60);
     const pulled = stats.pulledBytes;
     const cancelled = stats.cancelled;
@@ -820,12 +770,10 @@ describe("shared cap and real fixture fit", () => {
     expect(calendarCap).toBe(pastCap);
 
     const measured = await measureLargestRealPages();
-    // The fixtures must be the real island pages, not error documents.
     expect(measured.eventsHtml).toContain('data-island="events-calendar"');
     expect(measured.pastHtml).toContain('data-island="past-events"');
     expect(calendarCap).toBeGreaterThanOrEqual(bytesOf(measured.eventsHtml));
     expect(pastCap).toBeGreaterThanOrEqual(bytesOf(measured.pastHtml));
-    // And behaviorally: a body the size of the largest measured page commits.
     const largest = Math.max(bytesOf(measured.eventsHtml), bytesOf(measured.pastHtml));
     for (const island of ISLANDS) {
       expect(await probe(island, largest)).toBe("commit");
@@ -833,14 +781,6 @@ describe("shared cap and real fixture fit", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Largest representative real Hono pages: maximal-length event fields (title
-// 100, game 100, description 1000, location 255 chars, per the admin form
-// caps) in 2-byte UTF-8, rendered by the real routes on a pg-proxy fake.
-// The Kit /events surface renders this same Hono screen (renderEventsHtml)
-// and both Kit pages load these same island files, so the Hono byte counts
-// are the representative fit floor for both deployments.
-// ---------------------------------------------------------------------------
 const ACCENT = "é";
 function maximalRow(n: number, start: Date, status = "published"): typeof events.$inferSelect {
   return {

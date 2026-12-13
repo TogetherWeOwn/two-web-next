@@ -1,30 +1,3 @@
-// C1 acceptance: event-authored text stays inert in machine Markdown documents.
-//
-// Test Author-owned, failing-first handoff. Builder builds on this branch and
-// never edits this file; follow-up test corrections return to the Test Author.
-//
-// Agent-runnable local check (pure builders: no DATABASE_URL, no network):
-//   npx vitest run test/ai-friendly-md-inert-acceptance.test.ts
-//
-// Contract under test: event-authored title/game/location/description must not
-// produce author-controlled HTML, link (including autolink) or image nodes
-// when a CommonMark reader parses the generated list/detail/cancelled
-// Markdown, while server-owned canonical/event/calendar/next-action links,
-// headings, status lines and event-key identities survive. The escaping
-// mechanism is the builder's choice (backslash, entity, or equivalent): these
-// tests assert parsed nodes, never exact escape spellings — except the
-// pre-existing bracket escapes, which are pinned as guards, not re-specified.
-//
-// Explicit non-claim: neutralizing markup says nothing about natural-language
-// prompt injection. A hostile sentence that reads as an instruction stays a
-// sentence; these tests only pin that it cannot become HTML, a link, or an
-// image.
-//
-// Threat model (verified against src/ai-friendly/md.ts at handoff): mdText
-// escapes backslashes, brackets and line-leading block openers only, so inline
-// `<tag>` and `<https://...>` autolinks survive mid-line. The same helper
-// feeds the list, detail and cancelled builders, so one leak reaches all three
-// surfaces; each surface is pinned separately below.
 import { describe, expect, it } from "vitest";
 import { mdEvent, mdEventGone, mdEvents, mdText, type MdEvent } from "../src/ai-friendly/md";
 
@@ -32,8 +5,6 @@ const APP_URL = "https://togetherweown.com";
 const EVIL_HOST = "evil.example.test";
 const evilUrl = (path: string): string => `https://${EVIL_HOST}${path}`;
 
-// Readable sentinel words: plain prose adjacent to (never inside) hostile
-// constructs, so both escaping and stripping fixes keep them legible.
 const TITLE_SENTINEL = "Titlekite";
 const GAME_SENTINEL = "Gamekite";
 const LOCATION_SENTINEL = "Lockite";
@@ -48,23 +19,10 @@ const DESCRIPTION_HOSTILE = [
   `rsvp <${evilUrl("/desc-autolink")}> or [${DESCRIPTION_SENTINEL.toLowerCase()}](${evilUrl("/desc-link")}) please`,
 ].join("\n");
 
-// ---------------------------------------------------------------------------
-// CommonMark-subset inline scanner (test-local; documents the assertions).
-//
-// Detects the node kinds the contract forbids from author input: raw HTML
-// (html_inline), angle autolinks, inline links and inline images. Code spans
-// are blanked first (nodes never form inside backticks); an opener counts
-// only when not backslash-escaped. Deliberately narrow: fixtures use tight
-// destinations without nested brackets/parens, and fence handling stays owned
-// by the existing fence pins (an escaped fence cannot open a code block, so
-// the scanner never needs to skip fenced regions on these fixtures).
-// ---------------------------------------------------------------------------
-
 type InertKind = "html" | "autolink" | "link" | "image";
 
 interface InertNode {
   kind: InertKind;
-  /** Raw source slice, for failure attribution. */
   text: string;
 }
 
@@ -74,7 +32,6 @@ const isEscaped = (src: string, index: number): boolean => {
   return slashes % 2 === 1;
 };
 
-/** Blank inline code spans: links and tags inside backticks never form nodes. */
 const stripCodeSpans = (src: string): string =>
   src.replace(/(`+)[^`\n]*?\1/g, (m) => " ".repeat(m.length));
 
@@ -104,7 +61,6 @@ function scanLinkNodes(src: string): InertNode[] {
       i = close + 2;
       continue;
     }
-    // Nearest unescaped "[" with no unescaped bracket between: the label open.
     let open = -1;
     for (let j = close - 1; j >= 0; j -= 1) {
       const c = src[j];
@@ -148,12 +104,6 @@ const destOf = (nodeText: string): string => {
 
 const isServerOwned = (dest: string): boolean => dest === APP_URL || dest.startsWith(`${APP_URL}/`);
 
-/**
- * Nodes attributable to event-authored input. Server event templates emit no
- * raw tags, no autolinks and no images (pinned by the healthy-input premise
- * tests), and every server link destination starts with APP_URL — so any
- * angle node, any image node, and any link leaving APP_URL is author-made.
- */
 function authorControlledNodes(doc: string): InertNode[] {
   const body = stripCodeSpans(doc);
   const bad: InertNode[] = [...scanAngleNodes(body)];
@@ -166,10 +116,6 @@ function authorControlledNodes(doc: string): InertNode[] {
   }
   return bad;
 }
-
-// ---------------------------------------------------------------------------
-// Fixtures: one fully hostile event plus per-field variants over healthy rows.
-// ---------------------------------------------------------------------------
 
 const mdRow = (o: Partial<MdEvent> = {}): MdEvent => ({
   eventKey: "01J0000000000000000000ABCD",
@@ -212,7 +158,6 @@ describe("mdText inline-node contract (failing-first unit pins)", () => {
   });
 
   it("an author backslash cannot un-escape a tag", () => {
-    // Input `\\<img>`: escaping only the backslash leaves a live tag.
     const out = mdText("a \\<img src=x> b");
     expect(authorControlledNodes(out)).toEqual([]);
   });
@@ -228,9 +173,6 @@ describe("mdText inline-node contract (failing-first unit pins)", () => {
   });
 
   it("neutralizes a line-leading tag pair including its closer", () => {
-    // The current line-leading backslash escapes the opener only: the live
-    // `</div>` closer survives as an html_inline node. A correct fix escapes
-    // every author angle bracket, so this pin is spelling-agnostic on purpose.
     const out = mdText("first\n<div>block</div>");
     expect(authorControlledNodes(out)).toEqual([]);
   });

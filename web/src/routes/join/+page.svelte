@@ -4,14 +4,8 @@ import SiteMetadata from "#lib/SiteMetadata.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
-// Markup contract of Join (src/screens/join.tsx): test ids, links, copy and
-// the click-to-load widget facade are shared, so the existing E2E and island
-// apply. The banner and intro sentences arrive as load data from the shared
-// plain-TS copy module (never imported from the .tsx): importing the Hono
-// screen would bundle the JSX runtime into the Kit worker.
 // A component-level <script> is Svelte's own; the island tag is emitted as markup.
 let { data }: PageProps = $props();
-// The server load builds /join/discord from the sanitized query inputs.
 const {
   inviteUrl,
   widgetUrl,
@@ -23,8 +17,6 @@ const {
   notice,
 } = $derived(data);
 const { HOME_JOIN_RESULT_COPY, JOIN_INTRO } = $derived(data.joinCopy);
-// The island binder is a plain script tag, not hydration: with csr=false the
-// no-JS contract (links, presence or fallback copy in the raw fetch body) holds.
 const island = '<script src="/islands/join-widget.js" defer></' + "script>";
 </script>
 
@@ -60,9 +52,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     </p>
   {/if}
   {#if notice}
-    <!-- Already allowlisted by the load (start-failed or null). Display-only:
-      explains a failed start, never echoed into the one-click href. Copy is
-      byte-identical to the Hono banner (src/screens/join.tsx). -->
     <p class="notice" role="status" data-testid="join-start-notice">
       The Discord approval failed to start — try again below.
     </p>
@@ -125,9 +114,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
               No voice channels open {widgetStale ? "as of the last update." : "right now."}
             </p>
           {/if}
-          <!-- Public page: aggregate presence only (count + channels). The load
-            projects the snapshot before returning, so member names never reach
-            __data.json on this logged-out, indexed page (privacy policy v2). -->
         </section>
         {#if widgetUrl}
           <div class="strap">

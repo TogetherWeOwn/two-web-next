@@ -1,15 +1,3 @@
-// Acceptance pin: admin free-text filters (roster/join-attempts/activity-log
-// `q`, activity-log `subject`/`causer`, event `q`, featured `q`) are
-// length-bounded at the parser, the single boundary every Hono route and Kit
-// loader crosses before the ILIKE/eq sinks and the pagination/sort links.
-//
-// Contract pinned here:
-// - The bound is 128 characters, measured on the normalized value (NULs
-//   stripped, then trimmed) — the exact string that would reach SQL/links.
-// - A value over the bound is an invalid value and falls back to "" (absent),
-//   like an unknown enum filter falls back to "" or an unsafe page to 1.
-//   It is never truncated to a different search term.
-// - Other fields in the same query are unaffected by one overlong field.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eventEmptyText, eventListUrl, parseEventListQuery } from "../src/admin/event-list";
@@ -43,7 +31,6 @@ const overBound = "x".repeat(BOUND + 1);
 const huge = "x".repeat(8192);
 const NUL = String.fromCharCode(0);
 
-// One row per free-text field across the five admin list parsers.
 const fields: ReadonlyArray<readonly [string, (value: string) => string]> = [
   ["roster roster_q", (v) => parseRosterQuery({ roster_q: v }).q],
   ["join-attempts q", (v) => parseJoinAttemptsQuery({ q: v }).q],
@@ -77,7 +64,6 @@ describe("admin free-text filter length bound (no DB)", () => {
   });
 
   it.each(fields)("%s: the bound is measured after NUL stripping", (_name, parse) => {
-    // Raw length is over the bound; the normalized term that reaches SQL is not.
     expect(parse(atBound + NUL.repeat(16))).toBe(atBound);
     expect(parse(overBound + NUL)).toBe("");
   });
@@ -152,7 +138,6 @@ describe("admin free-text filter length bound (no DB)", () => {
   it("sends no overlong term to the roster ILIKE sink", async () => {
     const captured: Array<{ sql: string; params: unknown[] }> = [];
     const db = drizzle.mock() as unknown as Db;
-    // Real builders and SQL text; only returned rows are fixtures.
     const session = (
       db as unknown as {
         session: {
@@ -172,7 +157,6 @@ describe("admin free-text filter length bound (no DB)", () => {
     });
     session.transaction = async (work) => work(db);
 
-    // Positive control: the capture really sees the bound LIKE parameter.
     await listRoster(db, "roster", parseRosterQuery({ roster_q: "alice" }));
     expect(captured.some((c) => c.sql.includes("ilike"))).toBe(true);
     expect(captured.flatMap((c) => c.params)).toContain("%alice%");
@@ -222,7 +206,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const ids = (html: string) =>
         [...html.matchAll(/data-testid="featured-position-(\d+)"/g)].map((m) => Number(m[1]));
-      // Positive control: a normal search still filters.
       expect(ids(await request("/featured?q=Alpha"))).toEqual([rows[0]!.id]);
 
       const html = await request(`/featured?q=${huge}`);
@@ -237,7 +220,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         startsAt: new Date("2099-10-01T20:00Z"),
         endsAt: new Date("2099-10-01T22:00Z"),
       });
-      // Positive control: a normal search still filters.
       expect(await request("/events?q=Bound")).toContain("Bound check social");
       expect(await request("/events?q=absent")).not.toContain("Bound check social");
 
@@ -261,7 +243,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { eventId: event!.id, userId: "100000000000009001", status: "going" },
         { eventId: event!.id, userId: "100000000000009002", status: "maybe" },
       ]);
-      // Positive control: a normal search still filters.
       expect(await request("/events/01K00000000000000000000018?roster_q=alice")).toContain(
         "RSVPs (1)",
       );
@@ -281,7 +262,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .returning();
       const ids = (html: string) =>
         [...html.matchAll(/href="\/admin\/join-attempts\/(\d+)"/g)].map((m) => Number(m[1]));
-      // Positive control: the exact-match search still filters.
       expect(ids(await request("/join-attempts?q=100000000000008001"))).toEqual([rows[0]!.id]);
 
       const html = await request(`/join-attempts?q=${huge}`);
@@ -297,7 +277,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         causerId: SUBJECT.userId,
         event: "updated",
       });
-      // Positive controls: normal subject/causer filters still match and miss.
       expect(await request("/activity-log?subject=Event")).toContain("updated event Bound check");
       expect(await request("/activity-log?subject=absent")).not.toContain(
         "updated event Bound check",

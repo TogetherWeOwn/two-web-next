@@ -4,14 +4,6 @@ import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../../../../src/privacy-history";
 import type { PageProps } from "./$types";
 
-// Markup contract of Privacy (src/screens/privacy.tsx): version strap,
-// pre-rendered policy HTML, join/back links and the content-leaf nav are
-// shared, so the existing privacy tests and footer links still apply. The
-// policy HTML is the shared renderPolicyMarkdown output passed in as data —
-// never a copied text — so hostile Markdown stays escaped paragraph text.
-// The history list renders from the same previous-published authority as the
-// Hono twin: native links to immutable public snapshots, never bundled old
-// bodies, and the strap keeps the current policy authoritative.
 let { data }: PageProps = $props();
 const { html, version, appUrl, leafCss } = $derived(data);
 const canonical = $derived(canonicalUrl(appUrl, "/privacy"));

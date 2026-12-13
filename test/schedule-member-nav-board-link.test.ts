@@ -1,12 +1,3 @@
-// Schedule member-nav pin: members keep Open Discord and gain no board link.
-//
-// ScheduleShell gates members away from the header session
-// (`session={member ? undefined : session}`), because SiteHeader renders the
-// Leaderboard link for any session with member=true. These pins render the
-// real member /events output on both stacks with a real member session behind
-// a signed cookie and assert the primary nav carries no board link. The
-// control below proves the assertion bites: the same member session renders
-// the link when it reaches the header, so deleting the gate turns these red.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -174,8 +165,6 @@ describe("schedule member nav carries no board link", () => {
 
   it("control: the same member session renders the link when it reaches the header", async () => {
     const { data } = await kitMemberRender();
-    // Inconsistent on purpose: production derives member from the session, so
-    // only a deleted shell gate lets a member session reach SiteHeader here.
     const rendered = await renderEventsHtml({ ...data, member: false } as never, {});
     expect(primaryNavOf(rendered.body)).toContain(BOARD_LINK);
   });

@@ -1,11 +1,3 @@
-// Kit member-board SSR render contract: the real
-// web/src/routes/leaderboards/members/+page.svelte, compiled with the web
-// workspace's svelte/compiler and bundled by esbuild (the same harness as
-// test/kit-about-parity.test.ts), rendered with fake load data. The board is
-// members-only, so its chrome must be the member chrome Hono serves from
-// src/page-shell.tsx (Signed in + viewer name + Sign out form), never the
-// Shell default guest chrome. The executed parity journey caught the guest
-// default in CI; this render pins it hermetically.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -224,7 +216,6 @@ describe("Kit member board render", () => {
     expect(html).toContain("Sign out");
     expect(html).not.toContain("Welcome, guest");
     expect(html).not.toContain("Sign in with Discord");
-    // The viewer's own row is marked from the server-side isViewer flag.
     expect(html).toContain('aria-current="true"');
   });
 
@@ -236,7 +227,6 @@ describe("Kit member board render", () => {
     expect(nav![1]).toContain(
       '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
     );
-    // Events is a sibling section here, never the current page.
     expect(nav![1]).toContain('<a href="/events">Events</a>');
   });
 });

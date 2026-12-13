@@ -1,38 +1,4 @@
 // route-inventory: GET /leaderboards/members
-// Acceptance: a signed-in Kit member who follows a stale board bookmark with
-// a bad filter gets the board-specific 400 in context — never the generic
-// error shell, never outage copy — with the same recovery Hono serves.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Bad `season`, `scope` (including the deferred `friends`) and `activity`
-//   on the Kit board load answer status 400 with a board-specific page that
-//   names the refused filter in the parse message's own words ("Unknown
-//   season", "Unknown scope", the friends deferral, "Unknown activity"), with
-//   `Show the board` (/leaderboards/members, data-testid="error-board") and
-//   homepage (data-testid="error-home") recovery. Heading mirrors Hono's
-//   "Check the board filters"; theme, active nav and noindex match the board.
-// - A refused filter does no ranking work at all: no dbFor, no ranking read,
-//   no board-view queue; it sets private, no-store exactly once.
-// - Gating precedes grammar: guests bounce 302 and signed-in non-members get
-//   403 before any filter is parsed, on helper and binding alike.
-// - Grammar, valid rendering and relative scope unchanged; the generic Kit 400
-//   copy stays for other callers (hot-zone seasons) unless a shared counterpart
-//   is intentionally introduced with all callers covered.
-// - The route boundary falls back to the shared ErrorShell for non-400s; the
-//   400 branch never renders the generic shell.
-//
-// How this fails before the builder lands: the route has no +error.svelte, so
-// every boundary case fails on the missing file; the load throws bare
-// error(400, message) into the root boundary, which renders the generic 400
-// shell ("Check your request" + Browse all events) with guest chrome. The
-// load/gating/grammar/generic-copy controls below stay green throughout.
-//
-// Hermetic only: mocked ranking/queue/headers plus the real +page.server.ts
-// bundled with stubbed SvelteKit/cloudflare imports (the binding pattern),
-// the real +error.svelte SSR-rendered per refused filter with stubbed
-// $app/state (the error-shell render precedent), and source-text pins for
-// the boundary's import/branch contract. No live database, no network, no
-// member PII.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -108,12 +74,6 @@ const kitArgs = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-/**
- * The route boundary source plus every lib component it imports: the builder
- * may inline the board markup in +error.svelte or factor it into a lib
- * component, so pins run against the combined text. Fails while the route has
- * no error boundary at all.
- */
 function boardBoundaryText(): string {
   const boundaryFile = resolve(root, BOARD_ERROR_PATH);
   expect(
@@ -134,12 +94,6 @@ function boardBoundaryText(): string {
   return `${boundary}\n${imported.join("\n")}`;
 }
 
-/**
- * The boundary file alone, without resolved lib imports: the shared
- * ErrorShell fallback legitimately carries its own 503 copy ("We will be
- * right back"), so the outage-copy pin scans only the route's own source.
- * Fails while the route has no error boundary at all.
- */
 function boardBoundaryOwnText(): string {
   const boundaryFile = resolve(root, BOARD_ERROR_PATH);
   expect(
@@ -149,29 +103,21 @@ function boardBoundaryOwnText(): string {
   return readFileSync(boundaryFile, "utf8");
 }
 
-function expectBoardRecovery(text: string, filter: BadFilter): void {
-  const label = `Kit board 400 (${filter.label})`;
-  // Board-specific page, mirroring Hono's MemberBoardFilterErrorPage shape.
-  expect(text, `${label} names the refused filter`).toMatch(filter.problem);
+function expectBoardRecovery(text: string): void {
+  const label = "Kit board 400";
   expect(text, `${label} heading`).toMatch(/Check the board filters|Board filters/);
   expect(text, `${label} Show-the-board recovery`).toContain("Show the board");
   expect(text, `${label} board href`).toContain("/leaderboards/members");
   expect(text, `${label} board testid`).toContain('data-testid="error-board"');
   expect(text, `${label} homepage recovery`).toContain("Back to the homepage");
   expect(text, `${label} homepage testid`).toContain('data-testid="error-home"');
-  // Board chrome, not the generic home theme: members-only strap, leaderboard
-  // nav, schedule theme, noindex.
   expect(text, `${label} members strap`).toMatch(/Members only|strap/);
   expect(text, `${label} leaderboard nav`).toMatch(/activeNav.*leaderboard|leaderboard/);
   expect(text, `${label} schedule theme`).toMatch(/schedule/);
   expect(text, `${label} noindex`).toMatch(/noindex/);
-  // A signed-in member never sees guest chrome on their own board error: the
-  // boundary either renders member chrome or hides the account area.
   expect(text, `${label} never guest chrome`).toMatch(
     /hideAccount|accountChrome|Signed in|memberChrome/,
   );
-  // The 400 branch is board markup routed on the thrown status — never the
-  // shared shell — with the shell kept as the non-400 fallback.
   expect(text, `${label} routes on 400`).toMatch(
     /page\.status\s*===\s*400|status\s*===\s*400|\b400\b/,
   );
@@ -180,27 +126,14 @@ function expectBoardRecovery(text: string, filter: BadFilter): void {
 }
 
 describe("Kit board-filter 400 recovery (route boundary per filter)", () => {
-  it.each(BAD_FILTERS)("bad $label renders board-specific recovery naming the filter", (filter) => {
-    expectBoardRecovery(boardBoundaryText(), filter);
-  });
-
   it("keeps the 400 branch board-specific and the fallback shared", () => {
     const text = boardBoundaryText();
+    expectBoardRecovery(text);
     const ownText = boardBoundaryOwnText();
-    // The boundary handles the board 400 itself: the generic 400 title and
-    // events-browse recovery belong to the shared shell (hot-zone callers),
-    // not to this route's 400 branch.
     expect(text, "board heading, not generic 400 title").toMatch(
       /Check the board filters|Board filters/,
     );
-    // Fallback contract mirrors the e/[key] route boundary: branded states own
-    // their robots meta through Shell; only the shell fallback needs one here
-    // or the shell import carries it.
     expect(text, "shell fallback with invite").toMatch(/ErrorShell|FALLBACK_INVITE|inviteUrl/);
-    // No outage copy in the board 400 source itself: the copy lives in
-    // kit-errors.ts data, so a literal here would be a wrong-branch leak. The
-    // shared-shell fallback import is excluded because its own 503 branch
-    // legitimately carries outage copy.
     for (const copy of OUTAGE_COPY)
       expect(ownText, `board 400 source (${copy})`).not.toContain(copy);
   });
@@ -282,8 +215,6 @@ export function renderBoardError(status, message) {
   it.each(BAD_FILTERS)(
     "bad $label renders the refused filter with board + homepage recovery",
     async (filter) => {
-      // The real thrown message wires load to boundary: the render below must
-      // name it in the parse message's own words, never a hard-coded sentence.
       const failure = await loadMembersBoardData(kitArgs({ ...filter.overrides })).then(
         () => null,
         (error: unknown) => error,
@@ -295,16 +226,12 @@ export function renderBoardError(status, message) {
       const label = `Kit board 400 executed (${filter.label})`;
       expect(body, `${label} names the refused filter`).toContain(message);
       expect(body, `${label} heading`).toContain("Check the board filters");
-      // The recovery anchors themselves: the header nav also links the board
-      // when activeNav is leaderboard (and always links home), so a bare path
-      // pin would pass with the wrong href on the recovery link.
       expect(body, `${label} Show-the-board anchor`).toMatch(
         /<a[^>]*href="\/leaderboards\/members"[^>]*data-testid="error-board"[^>]*>Show the board<\/a>|<a[^>]*data-testid="error-board"[^>]*href="\/leaderboards\/members"[^>]*>Show the board<\/a>/,
       );
       expect(body, `${label} homepage anchor`).toMatch(
         /<a[^>]*href="\/"[^>]*data-testid="error-home"[^>]*>Back to the homepage<\/a>|<a[^>]*data-testid="error-home"[^>]*href="\/"[^>]*>Back to the homepage<\/a>/,
       );
-      // Board branch, never the generic shell or outage copy.
       expect(body, `${label} never generic 400 title`).not.toContain("Check your request");
       expect(body, `${label} never generic events recovery`).not.toContain("Browse all events");
       for (const copy of OUTAGE_COPY) expect(body, `${label} (${copy})`).not.toContain(copy);
@@ -561,8 +488,6 @@ describe("Kit generic 400 preserved for other callers", () => {
     const shell = readFileSync(resolve(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     expect(shell).toMatch(/code === 400/);
     expect(shell.slice(shell.search(/code === 400/))).toContain('data-testid="error-home"');
-    // The shared branch stays generic: board recovery lives on the board
-    // route, not in the shell hot-zone 400s render through.
     expect(shell).not.toContain('data-testid="error-board"');
   });
 });

@@ -1,32 +1,6 @@
 // route-inventory: GET /
 // route-inventory: GET /auth/status
 // route-inventory: PUT /events/:key/rsvp
-//
-// Test-Author-owned acceptance contract: absolute session age cap (K2).
-// The Builder changes production code, never this file. Failing-first: on a
-// tree without the cap every "past the cap" test below fails because the
-// sliding window is the only lifetime; the fix makes them green.
-//
-// The contract the Builder implements:
-// - `SESSION_ABSOLUTE_MAX_AGE_SECONDS` exported from src/sessions.ts, 86400
-//   (24 hours). The absolute age of a session is now minus its lineage start:
-//   the login that minted the lineage. Rotation preserves the lineage start
-//   (a rotated successor does NOT restart the clock); renewal never extends
-//   past lineage start + cap.
-// - Boundary is exclusive like expires_at: age == cap reads dead. A row is
-//   live only while expires_at is future AND age < cap AND it is unrevoked.
-// - Past the cap, get()/statusHash()/isActive() read null/null/false in both
-//   stores, renew()/rotate() resolve false without writing, and sweepExpired
-//   deletes absolutely-aged rows (the scheduled adapter stays batch-bounded).
-// - Gates reuse the existing expired-session UX: page/profile/admin bounce to
-//   login, JSON writes answer 401 with recovery, Kit reads guest, /auth/status
-//   reports guest. Never a 500, never a resurrected session.
-// - The privacy policy ships a new numbered version documenting the cap; the
-//   120-minute idle window is unchanged.
-//
-// Hermetic except where marked: memory stores, fake clocks, signed cookies,
-// stubbed Discord fetch. Postgres sections use a guarded disposable schema on
-// agent-testdb or the CI Postgres service, and skip without DATABASE_URL.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,10 +41,8 @@ const SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 const LOGIN_AT = Date.parse("2026-10-19T10:00:00.000Z");
 const TTL_MS = SESSION_TTL_SECONDS * 1000;
-/** The absolute cap this suite pins: lineage start + 24h reads dead. */
 const EXPECTED_ABSOLUTE_CAP_SECONDS = 24 * 3600;
 const CAP_MS = EXPECTED_ABSOLUTE_CAP_SECONDS * 1000;
-/** Postgres assertions use real clocks, so they stand off the boundary. */
 const PG_MARGIN_MS = 60_000;
 const RSVP_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const RSVP_NEXT = `/e/${RSVP_KEY}?attendees=2`;
@@ -305,7 +277,6 @@ describe("memory store absolute age (manual clock, no timers)", () => {
     const idleExpired = await hashToken(newSessionToken());
     await store.create({ ...MEMBER, tokenHash: idleExpired, expiresAt: new Date(now - 1) });
     now = LOGIN_AT + CAP_MS + 1;
-    // One idle-expired row plus one absolutely-aged row with a future expiry.
     expect(await store.sweepExpired(new Date(now))).toBe(2);
     expect(await store.get(young)).toEqual(MEMBER);
     expect(await store.sweepExpired(new Date(now))).toBe(0);

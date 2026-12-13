@@ -43,9 +43,6 @@ const transientNetworkCodes = new Set([
 
 module.exports = { validBulk, transientNetworkCodes };
 
-// Observe the very response npm consumes, without rerouting traffic or copying
-// registry credentials. npm may normalize malformed bulk data into a clean audit
-// or default a missing severity to high. The parent requires this separate check.
 if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
   const result = {
     version: 1,
@@ -70,7 +67,6 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
     const quick = path.endsWith("/-/npm/v1/security/audits/quick");
     if (!bulk && !quick) return request;
     result.pending++;
-    // The legacy quick fallback cannot prove that the bulk response was valid.
     if (quick) {
       result.valid = false;
       result.permanent = true;
@@ -104,8 +100,6 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
         bulk && response.statusCode >= 500 && response.statusCode <= 599
           ? { kind: "http", statusCode: response.statusCode }
           : null;
-      // Record permanent HTTP failures before waiting for their body. A 401
-      // followed by a stall is still a 401, irrespective of any body tokens.
       if (!bulk || (response.statusCode !== 200 && httpOutage === null)) {
         result.valid = false;
         result.permanent = true;
@@ -114,8 +108,6 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
       const chunks = [];
       let size = 0;
       const emit = response.emit;
-      // Observe without starting/resuming the stream or altering bytes. Validate
-      // synchronously before npm sees end and normalizes the decoded JSON.
       response.emit = function (event, ...args) {
         if (event === "data" && !finished) {
           size += args[0].length;
@@ -152,8 +144,6 @@ if (process.env.DEPS_AUDIT_REGISTRY_GUARD === "1") {
     });
     return request;
   }
-  // No private npm imports: if npm changes transport, an absent validation result
-  // blocks rather than silently losing this boundary check.
   for (const protocol of ["node:http", "node:https"]) {
     const transport = require(protocol);
     for (const method of ["request", "get"]) {

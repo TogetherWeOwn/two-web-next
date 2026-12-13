@@ -4,12 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Acceptance: the bootstrap installer answers --help/-h with usage and zero
-// side effects, and refuses any other argument before sudo, network or temp
-// work. Every external the script can reach is a PATH stub logging to a call
-// file, so an empty log proves no work happened. Offline only: no apt, no
-// keyring writes, no network, no credentials.
-
 const REAL_MKTEMP = "/usr/bin/mktemp";
 const STUBBED = ["sudo", "apt-get", "curl", "gpg", "install", "mv", "rm", "lsb_release", "pg_dump"];
 
@@ -21,9 +15,6 @@ function setup() {
   const callLog = join(root, "calls.log");
   writeFileSync(callLog, "");
   mkdirSync(fakebin, { recursive: true });
-  // Logging stubs: record argv, then succeed without doing work. mktemp and rm
-  // forward to the real binaries so a no-arg control run can proceed through
-  // its temp-dir setup and trap cleanup safely inside scratch.
   for (const name of STUBBED) {
     const body =
       name === "rm"

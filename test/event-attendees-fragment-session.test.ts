@@ -14,8 +14,6 @@ const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const FRAGMENT_HEADERS = { "x-two-island": "attendees-live" };
 
-// Same fixture shape as test/event-page.test.ts: real Drizzle queries and
-// Hono/session rendering; all data is local, no DB connection.
 function fixture(over: Partial<typeof events.$inferSelect> = {}) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {
@@ -117,8 +115,6 @@ describe("attendees-live fragment session", () => {
     const html = await fragment.text();
     expect(html).toContain('data-testid="event-attendees"');
     expect(html).not.toContain('data-testid="event-join-pitch"');
-    // Non-rotating: no replacement cookie or reliance on predecessor grace
-    // when the fragment races a plain page reload.
     expect(fragment.headers.get("set-cookie")).toBeNull();
     expect(await source.store.get(auth.tokenHash)).not.toBeNull();
     const page = await app.request(

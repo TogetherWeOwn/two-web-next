@@ -1,35 +1,3 @@
-// Read-only Kit session bridge: the shared request/session service the Kit
-// hook uses while Hono retains OAuth/session authority.
-//
-// Read-only by construction. It verifies the signed __Host session cookie with
-// the shared Hono-compatible codec, hashes the bearer, and makes one
-// store.get per verified bearer — one decision per
-// request, shared with Kit loads through locals (createRequestSessionCache
-// shares one decision across concurrent readers of the same Request where
-// several readers are wired). The bridge never rotates, revokes, or issues
-// a session; its one store write is the shared mid-session role recheck
-// (src/session-role-refresh.ts), which restamps the row and, on a
-// definitive Discord answer, re-derives its member/moderator bits — the
-// bearer, expiry and lineage are untouched. The one cookie this module
-// writes is the signed auth-status
-// probe below, attached by the hook only to successful moderator admin
-// responses or audited full member documents. Renewal stays route-specific:
-// Hono's readSession rotates its page views (no blanket rotating layout load;
-// fragments and JSON keep nonrotating reads), Kit home and event detail
-// renew through kitDocumentRotationFor, and Kit admin reads rotate through
-// kitAdminRenewalFor, which the hook core calls only after the
-// member-read boundary releases a successful GET. Logout stays the
-// authoritative Hono POST /logout. This module only peeks flashes. Profile
-// destinations expire the join flash in the hook core after a released
-// successful HTML GET; that deletion does not run here and does not issue
-// or rotate a session.
-//
-// Decision contract: "authenticated" (live row, bits from the row),
-// "guest" (missing/tampered cookie, non-two_ token, unknown/expired/revoked
-// row), "unknown" (the store failed or no secret is configured — an outage is
-// never reported as a logout, so Kit renders "unknown" instead of flipping a
-// member to logged-out). The auth-status probe cookie is deliberately never
-// accepted here: it proves liveness only and is not a login token.
 import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { AUTH_STATUS_COOKIE } from "./http/auth-status";
@@ -81,16 +49,11 @@ export type KitReturnJourney = {
   expiredWrite: string | null;
 };
 
-/** Everything the Kit hook merges into locals on a Kit-owned request. */
 export type KitLocals = KitRequestSession & KitReturnJourney;
 
 export type RequestSessionDeps = {
   sessionSecret: string;
   store: SessionStore;
-  /** Mid-session role recheck inputs (src/session-role-refresh.ts). Required
-   * so no caller gets login-only bits by forgetting them: the production
-   * bridges always pass a config, and a test double that deliberately wants
-   * the login-only behavior passes null as its explicit opt-out. */
   roleRecheck: RoleRecheckConfig | null;
 };
 
@@ -121,16 +84,10 @@ async function verifiedCookies(
       ),
     );
   } catch {
-    // A crypto failure is indeterminate, not a logout or a failed render.
     return null;
   }
 }
 
-// One session store, so one database client and connection, per Kit request:
-// the bridge read, the event list's viewer read, the probe key and the
-// post-release rotation share it instead of each opening its own. Keyed by
-// the Request object, so it is never shared across requests. A failed
-// construction is dropped, so the next caller tries again as it did before.
 const requestStores = new WeakMap<Request, { env: Env; store: Promise<SessionStore> }>();
 
 function storeForRequest(env: Env, request: Request): Promise<SessionStore> {
@@ -161,18 +118,10 @@ export async function resolveRequestSession(
   try {
     row = await deps.store.get(tokenHash);
   } catch (err) {
-    // Fail closed to "unknown", never to a false logout: callers render the
-    // session state as indeterminate (like Hono's sessionUnavailable guest
-    // fallback) instead of telling a member they are logged out.
-    // One class-only warn (no Hono context here); callers must not re-warn it.
     console.warn("kit session store unavailable", { exception: exceptionClass(err) });
     return UNKNOWN;
   }
   if (!row) return GUEST;
-  // Mid-session role recheck before the bits reach Kit locals
-  // (src/session-role-refresh.ts): the refresh absorbs its own failures, so
-  // it runs outside the store-outage classification above; only a row that
-  // stopped being live during the refresh changes the decision, to guest.
   if (deps.roleRecheck) {
     const refreshed = await refreshSessionRoles(deps.store, tokenHash, row, deps.roleRecheck);
     if (!refreshed) return GUEST;
@@ -204,8 +153,6 @@ export function createRequestSessionCache(): (
   return (request, deps) => {
     const hit = memo.get(request);
     if (hit) return hit;
-    // resolveRequestSession never rejects (every failure maps to a decision),
-    // so the memoized promise cannot poison later readers.
     const pending = resolveRequestSession(request, deps);
     memo.set(request, pending);
     return pending;
@@ -216,8 +163,6 @@ function joinResultOf(value: string | null | undefined): JoinResult | null {
   return value === "added" || value === "already_member" ? value : null;
 }
 
-// Mirrors consumeExpiredWrite: only a pending notice resolves; a restored one
-// belongs to Hono's banner render, never to a Kit destination.
 function expiredWriteOf(value: string | null | undefined): string | null {
   if (typeof value !== "string" || !value.startsWith("pending|")) return null;
   return safeNext(value.slice("pending|".length));
@@ -242,8 +187,6 @@ export async function readReturnJourney(
   const next = cookies[LOGIN_NEXT_COOKIE];
   const intended = cookies[LOGIN_INTENDED_COOKIE];
   return {
-    // Re-guarded at read time (consumeLoginReturn parity): even a
-    // signed-but-hostile value can never become a destination.
     returnTo:
       safeNext(typeof next === "string" ? next : null) ??
       safeNext(typeof intended === "string" ? intended : null),
@@ -252,18 +195,6 @@ export async function readReturnJourney(
   };
 }
 
-/**
- * Production session-bridge composition for the Kit hook: the exact secret,
- * store and merge wiring every Kit-owned request uses. Lives here (not in
- * web/src/hooks.server.ts) so the root suite pins it — the hook passes
- * `sessionFor: kitSessionBridge(env)` and carries no session logic of its own.
- *
- * Fails closed twice: a storeForEnv failure (no store to read) resolves to
- * "unknown" with whatever journey the cookies carry, and
- * resolveRequestSession maps every read failure to a decision — so the bridge
- * never throws, a Kit render never 500s on a session outage, and an outage
- * never reads as a logout.
- */
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
  * Same decision as the bridge's session half, projected to the member bits
@@ -288,9 +219,6 @@ export function kitEventsSessionFor(
           }
         : null;
     } catch (err) {
-      // The store never materialized, so no read ran: one class-only warn.
-      // A store.get failure warns inside resolveRequestSession and resolves
-      // to UNKNOWN (null here), so this catch never double-warns it.
       console.warn("kit events session store unavailable", { exception: exceptionClass(err) });
       return null;
     }
@@ -319,10 +247,6 @@ export function kitSessionBridge(env: Env): (event: HookEventLike) => Promise<Ki
             roleRecheck: roleRecheckConfigFor(env),
           });
         } catch (err) {
-          // The store never materialized, so no read ran: one class-only
-          // warn, UNKNOWN with the journey kept. A store.get failure warns
-          // inside resolveRequestSession and resolves to UNKNOWN, so this
-          // catch never double-warns it.
           console.warn("kit session bridge store unavailable", {
             exception: exceptionClass(err),
           });
@@ -359,8 +283,6 @@ export function kitDocumentRotationFor(env: Env): (event: HookEventLike) => Prom
     const locals = event.locals as Partial<KitLocals> | undefined;
     const bits = locals?.status === "authenticated" ? locals.session : null;
     if (!bits || !env.SESSION_SECRET) return null;
-    // verifiedCookies never throws (a malformed header resolves to no
-    // cookies); an unverifiable bearer simply does not rotate.
     const cookies = await verifiedCookies(event.request, env.SESSION_SECRET);
     const raw = cookies?.[SESSION_COOKIE];
     if (!isValidSessionToken(raw)) return null;
@@ -406,23 +328,13 @@ export function kitAdminRenewalFor(env: Env): (event: HookEventLike) => Promise<
     const locals = event.locals as Partial<KitLocals> | undefined;
     const bits = locals?.status === "authenticated" ? locals.session : null;
     if (!bits?.moderator || !env.SESSION_SECRET) return null;
-    // verifiedCookies never throws (a malformed header resolves to no
-    // cookies); an unverifiable bearer simply does not renew.
     const cookies = await verifiedCookies(event.request, env.SESSION_SECRET);
     const raw = cookies?.[SESSION_COOKIE];
     if (!isValidSessionToken(raw)) return null;
     const store = await storeForRequest(env, event.request);
     const tokenHash = await hashToken(raw);
-    // The live row, not locals, authorizes the successor: a load between the
-    // bridge read and this post-release call could have mutated locals, so
-    // re-read the row, re-gate on its moderator bit, and carry its bits.
-    // The re-read runs the same mid-session role recheck as the bridge, so
-    // the successor can never carry bits staler than the cadence.
     const storedRow = await store.get(tokenHash);
     if (!storedRow) return null;
-    // Only a current bearer rotates: grace reads never refresh cookies (Hono
-    // gates on statusHash). A null key returns before any rotate call. A
-    // Postgres get() already read the key in its own statement.
     const facts = sessionReadFacts(storedRow, tokenHash);
     if (!(facts ? facts.statusHash : await store.statusHash(tokenHash))) return null;
     const row = await refreshSessionRoles(store, tokenHash, storedRow, roleRecheckConfigFor(env));
@@ -467,9 +379,6 @@ export function kitAuthStatusCookieFor(
       if (!isValidSessionToken(token)) return null;
       const store = await storeForRequest(env, event.request);
       const key = await store.statusHash(await hashToken(token));
-      // Assert the 64-hex shape before signing (the recorded cookie-write
-      // boundary): a value outside the shape the read path accepts
-      // (src/auth-status.ts) must never be signed into a probe cookie.
       if (!key || !/^[a-f0-9]{64}$/.test(key)) return null;
       return await signedCookieHeader(
         AUTH_STATUS_COOKIE,
@@ -478,7 +387,6 @@ export function kitAuthStatusCookieFor(
         SESSION_TTL_SECONDS,
       );
     } catch {
-      // A probe-store outage must not fail the already-authorized page render.
       return null;
     }
   };

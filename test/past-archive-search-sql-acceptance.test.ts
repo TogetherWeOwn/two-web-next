@@ -1,6 +1,4 @@
 // route-inventory: GET /events/past
-// Acceptance-owned SQL controls. Requires the approved disposable DATABASE_URL;
-// the existing fixture guard refuses every other target before connecting.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
@@ -101,8 +99,6 @@ describe.skipIf(!process.env.DATABASE_URL)("real SQL archive-search acceptance c
     expect(one).toMatchObject({ totalPages: 2, hasMore: true });
     expect(two).toMatchObject({ totalPages: 2, hasMore: false });
     expect(new Set([...one.rows, ...two.rows].map((row) => row.id)).size).toBe(25);
-    // Preserve the current maximum (count, rows, two aggregates per page),
-    // while allowing equivalent batching to reduce the number of statements.
     expect(statements.length).toBeLessThanOrEqual(8);
     expect(rowLimits).toHaveLength(2);
     expect(
@@ -164,7 +160,6 @@ describe.skipIf(!process.env.DATABASE_URL)("real SQL archive-search acceptance c
 
   it("retains the twenty-row preview and its existing ended-cancelled visibility", async () => {
     const result = await listCalendarPast(countedDb, ARCHIVE_NOW, { search: ARCHIVE_QUERY });
-    // The calendar includes ended cancelled rows; the archive deliberately does not.
     expect(result.map((row) => row.eventKey)).toEqual([
       "cancelled-decoy",
       ...firstMatchKeys.slice(0, 19),
@@ -216,7 +211,6 @@ describe.skipIf(!process.env.DATABASE_URL)("real SQL archive-search acceptance c
     });
 
     async function read(twin: ArchiveTwin, page: number, query = "") {
-      // Force the twin's actual renderer rather than a shared warm response.
       __resetAnonEventCacheForTests();
       const response = await requestArchive(
         twin,

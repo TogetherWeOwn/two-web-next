@@ -13,9 +13,6 @@ import {
   UpstreamError,
 } from "./store-extras";
 
-// Top live Twitch streams per catalog game, cached beside the Steam extras.
-// The Twitch game resolves once through its IGDB id and stays on the row.
-
 const TWITCH_TTL_SECONDS = 5 * 60;
 export const MAX_STREAMS = 6;
 type TwitchEnv = ExtrasEnv & { TWITCH_CLIENT_ID?: string; TWITCH_CLIENT_SECRET?: string };
@@ -57,7 +54,6 @@ export type TwitchStream = {
 
 let token: { key: string; value: string; expires: number } | undefined;
 
-/** Resolves the Twitch game through its IGDB id when unknown, then reads the top live streams. */
 export async function fetchTwitchStreams(
   env: Required<Pick<TwitchEnv, "TWITCH_CLIENT_ID" | "TWITCH_CLIENT_SECRET">>,
   igdbId: number,
@@ -87,7 +83,6 @@ export async function fetchTwitchStreams(
       expires: Date.now() + (parsed.data.expires_in - 60) * 1_000,
     };
   }
-  // Each refresh keeps its own bearer, and a 401 clears only that token.
   const bearer = token.value;
   const helix = async (path: string) => {
     const headers = { "Client-Id": id, Authorization: `Bearer ${bearer}` };
@@ -166,7 +161,6 @@ export async function refreshTwitchStreams(
   return true;
 }
 
-/** Cached live streams for a catalog game. Schedules a refresh when missing or due. Null while the flag is off. */
 export async function liveTwitchStreams(
   sql: Sql,
   env: TwitchEnv,

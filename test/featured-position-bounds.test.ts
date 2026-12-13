@@ -105,7 +105,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       bindings = { ...env, ADMIN_DB: fixture.db };
     });
 
-    // Edit saves carry the token the guarded edit GET renders right now.
     async function tokenFor(path: string): Promise<Record<string, string>> {
       if (path === "/featured") return {};
       const page = await app.request(path, { headers: { cookie } }, bindings);

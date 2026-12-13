@@ -1,11 +1,3 @@
-// Acceptance: login and join failure warns carry correlation IDs.
-// Covers the five remaining unjoinable lines after the attempt-write (#1193),
-// widget (#1196) and moderator-recompute (#1189) warn-correlation slices.
-//   - sign-in warn gains request_id
-//   - auto-join warn gains guild_id (request_id already present)
-//   - the three join-callback warns gain the validated request_id
-// Redaction is unchanged: class/kind/status/source/outcome only, never a
-// message, body, token, Discord ID or secret.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

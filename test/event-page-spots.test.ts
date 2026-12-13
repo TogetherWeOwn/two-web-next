@@ -15,9 +15,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// TOG-12677: pin the event-page attendance line (count + spots-left + RSVP
-// control) without touching the hot render files. Mounted app with local
-// fixtures only: real Drizzle queries and Hono/session rendering, no DB.
 function fixture(over: Partial<typeof events.$inferSelect> = {}, going = 3) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {
@@ -54,19 +51,14 @@ function fixture(over: Partial<typeof events.$inferSelect> = {}, going = 3) {
   };
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
   const db = drizzle(async (sql) => {
-    // The roster projection joins users without a group-by; the attributable
-    // going-count aggregate joins too, so it must fall through to the count arm.
     if (
       sql.includes('from "rsvps"') &&
       sql.includes('inner join "users"') &&
       !sql.includes("group by")
     )
       return { rows: [] };
-    // The going-count aggregate reads two positional columns; the viewer
-    // answer read selects its own row and is empty in this fixture.
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, going]] } : { rows: [] };
-    // Neighbor, related and waitlist reads are empty in this fixture.
     if (sql.includes('"event_key" =')) {
       return {
         rows: [

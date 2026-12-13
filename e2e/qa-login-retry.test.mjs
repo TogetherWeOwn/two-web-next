@@ -1,7 +1,3 @@
-// qa-login retry helpers for the staging throttle self-hit fix.
-//
-// Pure helpers only (no browser, no token): Retry-After parsing with the
-// throttle-window cap, and the hard-failure error after retries exhaust.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -57,8 +53,6 @@ test("the retry budget covers every capped wait, per sequential login", () => {
   const perLogin = (QA_LOGIN_MAX_ATTEMPTS - 1) * QA_LOGIN_RETRY_AFTER_CAP_SECONDS * 1000;
   assert.equal(qaLoginRetryBudgetMs(1), perLogin);
   assert.equal(qaLoginRetryBudgetMs(2), 2 * perLogin);
-  // One capped wait alone already exceeds the staging config's 30 s test
-  // timeout, which also bounds hooks — that gap is the failure this covers.
   assert.ok(perLogin > 30_000, "a single login's waits must outlast the 30s hook window");
 });
 
@@ -68,12 +62,6 @@ test("the retry budget rejects a non-count instead of returning a bogus timeout"
   }
 });
 
-// Static guard, qa-login-budget.test.mjs style: the staging config's 30 s
-// timeout also bounds beforeAll hooks, and one capped Retry-After wait is
-// 65 s, so any staging login running under the bare config timeout fails as
-// a hook/test timeout instead of completing its bounded retry (or failing
-// with qaLoginThrottleError). Every login call site in a staging spec must
-// raise its block's timeout first, sized by that call's own login count.
 test("every staging spec login raises its block timeout by the retry budget first", () => {
   const stagingDir = new URL("./staging/", import.meta.url);
   const files = readdirSync(stagingDir, { withFileTypes: true })
@@ -91,8 +79,6 @@ test("every staging spec login raises its block timeout by the retry budget firs
       logins++;
       const expected = login[1] === "Identities" ? 2 : 1;
       const blockStart = blockStarts.filter((start) => start < login.index).at(-1) ?? -1;
-      // Both logins inside loginQaIdentities wait, so its budget counts two;
-      // a too-small count here reopens the exact structural mismatch.
       const budgetCall = `qaLoginRetryBudgetMs(${expected})`;
       const raised =
         source.lastIndexOf(budgetCall, login.index) > blockStart &&
@@ -108,14 +94,6 @@ test("every staging spec login raises its block timeout by the retry budget firs
   }
   assert.ok(logins > 0, "no staging spec logins found — the guard would pass vacuously");
 });
-
-// Kit parity QA-login retry: parity's shared (beforeAll) login shares the
-// job-wide qa-login window with the e2e suite's 10 logins (the isolated
-// renewal session is DB-minted and spends nothing), so a 429 there names
-// the budget, not the verdict. The POST retries 429s only, honoring
-// Retry-After, bounded by QA_LOGIN_MAX_ATTEMPTS; any other status passes
-// through to the caller's own assertion. Stubbed transport below: no
-// browser, no token.
 
 const parityOk = () => ({
   status: () => 204,
@@ -196,11 +174,6 @@ test("parity QA login never retries a non-429 verdict", async () => {
     assert.equal(waits, 0, `status ${status} must not wait`);
   }
 });
-
-// Static guards, staging-guard style: the parity spec routes its one QA login
-// through the bounded retry (the isolated renewal session is DB-minted and
-// spends no throttle budget), keeps exactly-one logical counts with one login
-// total, and raises the beforeAll hook timeout by the one-login retry budget.
 
 const paritySpecUrl = new URL("./kit-parity/parity.spec.ts", import.meta.url);
 

@@ -22,7 +22,6 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 const only = (cookies: string, name: string) =>
   cookies.split("; ").find((c) => c.startsWith(name + "="))!;
-/** The bearer inside a `name=signed` cookie pair (unsigned half). */
 const bearerOf = (pair: string): string => {
   const signedValue = decodeURIComponent(pair.slice(pair.indexOf("=") + 1).split(";")[0]!);
   return signedValue.slice(0, signedValue.lastIndexOf("."));
@@ -30,7 +29,6 @@ const bearerOf = (pair: string): string => {
 const signed = async (name: string, value: string) =>
   (await serializeSigned(name, value, SECRET, { path: "/", secure: true })).split(";")[0]!;
 
-/** A genuine expired write: native form POST on a dead session, arming pending|. */
 async function genuineBounceJar(
   f: ReturnType<typeof recoveryFixture>,
   refererPath: string | null,
@@ -82,10 +80,6 @@ describe("read-only bool-only auth status", () => {
       const profile = await f.request("/profile", { headers: { cookie: login.cookie } });
       const oldJar = mergeCookies(login.cookie, profile);
       const rotating = await f.request("/", { headers: { cookie: oldJar } });
-      // Deliberately do not deliver rotating.headers to this cookie jar yet.
-      // The profile view already rotated once, so the login bearer is a
-      // pruned grandparent; the profile bearer keeps grace with its
-      // successor live.
       expect(await f.sessions.get(login.tokenHash)).toBeNull();
       const profileHash = await hashToken(bearerOf(only(oldJar, SESSION_COOKIE)));
       expect(await f.sessions.get(profileHash)).toMatchObject({ userId: MEMBER });
@@ -98,7 +92,6 @@ describe("read-only bool-only auth status", () => {
         headers: { cookie: only(oldJar, AUTH_STATUS_COOKIE) },
       });
       expect(probeOnly.status).toBe(302);
-      // Past grace the predecessor is a guest while its successor stays live.
       vi.setSystemTime(Date.parse("2030-01-01T12:01:00Z"));
       expect(await f.sessions.get(login.tokenHash)).toBeNull();
       const replayAfter = await f.request("/profile", { headers: { cookie: oldJar } });
@@ -138,8 +131,6 @@ describe("read-only bool-only auth status", () => {
     const outage = await f.request("/auth/status", { headers: { cookie: jar } });
     expect(outage.status).toBe(503);
     expect(await outage.json()).toEqual({ authenticated: false });
-    // Revoke the jar's live bearer (the profile view already rotated the
-    // login bearer): the lineage dies and the probe answers false.
     await f.sessions.revoke(await hashToken(bearerOf(only(jar, SESSION_COOKIE))));
     expect(await (await f.request("/auth/status", { headers: { cookie: jar } })).json()).toEqual({
       authenticated: false,
@@ -160,9 +151,6 @@ describe("read-only bool-only auth status", () => {
     expect(
       response.headers.getSetCookie().some((c) => c.startsWith(AUTH_STATUS_COOKIE + "=")),
     ).toBe(true);
-    // Later requests follow the fresh jar: the profile view rotated the
-    // login bearer, so the login cookie alone now reads grace without
-    // re-stamping.
     const jar = mergeCookies(login.cookie, response);
     const head = await f.request("/profile", { method: "HEAD", headers: { cookie: jar } });
     expect(await head.text()).not.toContain("auth-tab-sync");
@@ -193,7 +181,6 @@ describe("explicit expired-write recovery, never replay", () => {
     expect(response.headers.get("vary")).toBe("Cookie");
     if (test.status === 303) {
       expect(response.headers.get("location")).toBe("/auth/recover?next=%2Fprofile");
-      // The genuine HTML bounce arms its own pending notice before the 303.
       const armed = response.headers
         .getSetCookie()
         .filter((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="));
@@ -246,8 +233,6 @@ describe("explicit expired-write recovery, never replay", () => {
     expect(native.status).toBe(303);
     expect(native.headers.get("cache-control")).toBe("no-store, private");
     expect(native.headers.get("vary")).toBe("Cookie");
-    // The genuine bounce arms pending| for the fallback destination (the
-    // hostile referer is refused); the JSON 401 above arms nothing.
     const armed = native.headers
       .getSetCookie()
       .filter((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="));
@@ -282,7 +267,6 @@ describe("explicit expired-write recovery, never replay", () => {
   it("OAuth returns to the safe original page, banner is consumed once, HEAD and audit failures leave it pending", async () => {
     vi.stubGlobal("fetch", fixtureDiscord);
     const f = recoveryFixture();
-    // A genuine expired write arms pending|; a bare landing visit no longer does.
     let jar = await genuineBounceJar(f, "/profile?edit=1");
     const start = await f.request("/auth/discord?next=%2Fprofile%3Fedit%3D1", {
       headers: { cookie: jar },
@@ -318,7 +302,6 @@ describe("explicit expired-write recovery, never replay", () => {
   it("the restored banner never returns a signed-in member to the expired-session page", async () => {
     vi.stubGlobal("fetch", fixtureDiscord);
     const f = recoveryFixture();
-    // A genuine expired write arms pending|; a bare landing visit no longer does.
     let jar = await genuineBounceJar(f, "/profile?edit=1");
     const start = await f.request("/auth/discord?next=%2Fprofile%3Fedit%3D1", {
       headers: { cookie: jar },
@@ -340,8 +323,6 @@ describe("explicit expired-write recovery, never replay", () => {
     const banner = html.match(/<div[^>]*data-testid="auth-error"[^>]*>.*?<\/div>/s)?.[0];
     expect(banner).toBeDefined();
     expect(banner).not.toContain("/auth/recover");
-    // Follow every link in the banner: none may render the expired-session
-    // page or plant a fresh expired-write or intended cookie.
     const hrefs = [...banner!.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
     jar = mergeCookies(jar, page);
     for (const href of hrefs) {
@@ -356,7 +337,6 @@ describe("explicit expired-write recovery, never replay", () => {
         set.some((c) => c.startsWith("__Host-two_login_intended=") && !/Max-Age=0/i.test(c)),
       ).toBe(false);
     }
-    // The one-shot banner still clears on first render.
     expect(await (await f.request("/profile", { headers: { cookie: jar } })).text()).not.toContain(
       'data-testid="auth-error"',
     );
@@ -367,15 +347,12 @@ describe("explicit expired-write recovery, never replay", () => {
     "stray failure %s leaves the pending notice for the real hit",
     async (query) => {
       const f = recoveryFixture();
-      // A genuine expired write arms pending|; a bare landing visit no longer does.
       const jar = await genuineBounceJar(f, null);
       const stray = await f.request("/auth/discord/callback?" + query, {
         headers: { cookie: jar },
       });
       expect(stray.status).toBe(302);
       expect(stray.headers.get("location")).toBe("/?n=signin_failed");
-      // The pending notice survives the stray: it is neither re-set nor
-      // cleared, so the jar still carries it for the real hit.
       expect(
         stray.headers.getSetCookie().some((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "=")),
       ).toBe(false);
@@ -385,7 +362,6 @@ describe("explicit expired-write recovery, never replay", () => {
 
   it("an admitted denial clears the pending notice and cannot flash success later", async () => {
     const f = recoveryFixture();
-    // A genuine expired write arms pending|; a bare landing visit no longer does.
     let jar = await genuineBounceJar(f, null);
     const start = await f.request("/auth/discord?next=%2Fprofile", {
       headers: { cookie: jar },

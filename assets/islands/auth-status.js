@@ -1,6 +1,3 @@
-// Authenticated documents only. No interval, credentials or identity in tab messages.
-// https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel
-// https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event
 (function () {
   if (window.TwoAuth) return;
   var channel = null;
@@ -20,15 +17,12 @@
     else {
       try {
         localStorage.setItem(storageKey, String(Date.now()));
-      } catch {
-        /* Focus still rechecks. */
-      }
+      } catch {}
     }
   }
   function loseSession() {
     if (expired) return;
     expired = true;
-    // A write surface can veto navigation to keep its in-memory draft reachable.
     var event = new CustomEvent("two:session-expired", {
       cancelable: true,
       detail: { recoveryUrl: recoveryUrl() },
@@ -44,7 +38,6 @@
     last = Date.now();
     var request = new AbortController();
     var timeout;
-    // Settles at the budget even if fetch ignores abort; a late answer is then dropped.
     var budget = new Promise(function (resolve) {
       timeout = setTimeout(function () {
         request.abort();
@@ -84,7 +77,6 @@
   }
   function schedule() {
     if (timer !== null || expired) return;
-    // Burst focus/visibility/tab messages coalesce; at most one probe per second.
     timer = setTimeout(
       function () {
         timer = null;
@@ -134,8 +126,6 @@
     }
   });
 
-  // Signal only after the same-origin logout response completed. The other tab
-  // rechecks the server; a message is never itself an authentication decision.
   var form = document.querySelector('form[action="/logout"]');
   if (form) {
     var signingOut = false;
@@ -145,7 +135,6 @@
       signingOut = false;
       form.removeAttribute("aria-busy");
       if (button) button.disabled = false;
-      // A refused or uncertain logout must not replace an editor's in-memory draft.
       failureNotice = document.createElement("p");
       failureNotice.className = "notice";
       failureNotice.setAttribute("data-testid", testId);
@@ -164,7 +153,6 @@
       form.setAttribute("aria-busy", "true");
       if (button) button.disabled = true;
       var timedOut = false;
-      // A 10 s feedback deadline; expiry shows uncertainty and never publishes or redirects.
       var deadline = setTimeout(function () {
         timedOut = true;
         showFailure("logout-unconfirmed", "Sign-out not confirmed. Please try again.");

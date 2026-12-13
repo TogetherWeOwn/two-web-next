@@ -1,6 +1,3 @@
-// Acceptance-owned: Builder implements the behavior, not edits these expectations.
-// These contracts catch dropped filter resets, lossy first-page URLs, empty-inventory
-// claims on past-end pages, and count/fallback reads added solely for recovery UI.
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   compileInventoryKit,
@@ -35,14 +32,12 @@ function decode(value: string) {
   return value.replace(/&(?:amp|quot|#39|#x27|lt|gt);/g, (entity) => entities[entity]!);
 }
 
-// Read text tokens from rendered markup; this is not an HTML sanitizer.
 function textOf(fragment: string) {
   return [...fragment.matchAll(/<!--[\s\S]*?-->|<(?:[^"'<>]|"[^"]*"|'[^']*')*>|([^<]+)/g)]
     .map((token) => token[1] ?? "")
     .join("");
 }
 
-// Inspect rendered anchors, never Svelte/TSX source or a production URL builder.
 function links(html: string) {
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((match) => {
     const attributes = match[1]!;
@@ -76,7 +71,6 @@ function expectDestination(
   expect(url.hash).toBe("");
   expect(Number(url.searchParams.get("page") ?? "1")).toBe(page);
   url.searchParams.delete("page");
-  // Default omission and explicit defaults have identical normalized semantics.
   if (!url.searchParams.has("sort")) url.searchParams.set("sort", defaults[inventory].sort);
   if (!url.searchParams.has("order")) url.searchParams.set("order", defaults[inventory].order);
   expect([...url.searchParams.keys()].length).toBe(new Set(url.searchParams.keys()).size);
@@ -248,8 +242,6 @@ for (const renderer of renderers) {
           `from "${inventory === "events" ? "events" : "featured_contents"}"`,
         );
         expect(result.probe.queries[0]!.sql).not.toMatch(/\bcount\s*\(/i);
-        // The events inventory binds the same escaped literal for its title
-        // and game arms; featured keeps its single-pattern shape.
         if (inventory === "events") {
           expect(result.probe.queries[0]!.sql).toContain('"events"."game" ilike');
         }

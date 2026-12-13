@@ -1,12 +1,4 @@
 // route-inventory: GET /events
-// Independent acceptance; Builder must not edit this file or its paired browser suite.
-// A1.7 Filtered empties name their effective scope, never a community-wide absence.
-// A1.8 Broadening GET destinations agree with their accessible labels.
-// A1.9 Complete/failed/partial reads and q-only demand semantics stay distinct.
-// A1.10 Unknown games, bounded reads, escaping and cache separation are controls.
-// A1.1–A1.6 execute real browser recovery in ci/calendar-game-recovery-browser.test.ts.
-// Catches collapsing game-only empties into the global branch, leaving game on a
-// clear-all destination, or treating game-only interest as text-search demand.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { recordSearch } from "../src/events/search-log";
@@ -75,7 +67,6 @@ for (const twin of GAME_TWINS) {
         it(`A1.8 ${view} q=${JSON.stringify(q)} offers a truthful broader GET with matching label`, async () => {
           const f = gameRecoveryFixture({ empty: true });
           const path = `/events?view=${view}&month=2099-05&past=1&game=Chess&q=${encodeURIComponent(q)}`;
-          // Nonblank text search uses list view, even when the request asks for calendar.
           const effectiveView = q.trim() ? "list" : view;
           const html = await (await f.render(twin, path)).text();
           const links = broadeningLinks(emptyRegion(html));
@@ -103,7 +94,6 @@ for (const twin of GAME_TWINS) {
             } else if (/all games|game filter/i.test(link.name)) {
               expect(target.searchParams.get("q") ?? "").toBe(q);
             } else {
-              // A label claiming only to clear search cannot secretly clear a game.
               expect(link.name).not.toMatch(/^clear (?:the )?search$/i);
             }
             const follow = await f.render(twin, target.pathname + target.search);
@@ -126,7 +116,6 @@ for (const twin of GAME_TWINS) {
     it("A1.9 CONTROL complete combined q+game retains exactly one q demand record", async () => {
       const f = gameRecoveryFixture();
       await f.render(twin, "/events?game=Chess&q=fixture");
-      // Demand counts the existing upcoming + past preview, not just visible upcoming cards.
       expect(recordSearch).toHaveBeenCalledExactlyOnceWith(
         expect.anything(),
         "fixture",

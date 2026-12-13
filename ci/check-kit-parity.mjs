@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Gate the Kit parity Playwright run on its journey ledger.
-//
-// Reads the JSON report written by `playwright.kit-parity.config.ts`,
-// reuses the shared ledger shape from `e2e/staging/journey-ledger.mjs`, and
-// fails loud when nothing passed: an all-skipped (or empty) run exits
-// non-zero with every skipped journey and its reason named, so an
-// unexecuted parity suite can never report a quiet green. Runs only on the
-// runner against report files; it never touches a Worker or any secret.
-//
-// Exit codes: 0 pass, 1 failed journeys or report diagnostics, 2 all-skipped or empty report.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,9 +56,7 @@ export function runGate({
   if (stepSummaryPath) {
     try {
       appendFileSync(resolve(stepSummaryPath), `\n${ledgerMd}\n`);
-    } catch {
-      // Step summaries are best-effort outside Actions.
-    }
+    } catch {}
   }
 
   if (summary.verdict === "empty" || summary.verdict === "all-skipped") {

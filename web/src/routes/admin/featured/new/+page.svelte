@@ -4,15 +4,6 @@ import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 
-// Markup contract of FeaturedFormPage mode="new"
-// (src/admin/pages/featured-form.tsx): the POST destination, every Hono
-// field name, the control kinds, the hint copy, the save testid and the
-// cancel destination are shared, so the existing admin E2E selectors still
-// apply when this route owns traffic and the Hono POST /admin/featured
-// validator keeps accepting this form unchanged during mixed mode.
-// No JavaScript: a plain POST and a cancel link, like the Hono panel. The
-// deferred dirty-draft/double-submit guard island is progressive markup
-// (like join/+page.svelte): with csr=false the no-JS contract still holds.
 const island = '<script src="/islands/admin-event-editor.js" defer></' + "script>";
 </script>
 

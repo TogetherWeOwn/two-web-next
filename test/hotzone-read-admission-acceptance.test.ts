@@ -1,45 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance (test files only): hot-zone heatmap reads spend the shared
-// public-read budget before aggregation and board-view logging.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Today the Hono handlers (src/hotzones/routes.tsx) open a DB handle, run the
-// joins aggregate and insert a board_view_logs row on every GET with no
-// admission, and the Kit dispatch (src/route-ownership.ts) resolves the
-// Kit-owned hot-zone paths with no guard. The event pages already charge one
-// shared 60/min `events-read` budget per client before any read
-// (src/events/routes-shared.ts `publicReadGuard`; the reusable Kit wrapper is
-// `kitPublicReadGuard` in src/kit-past-events.ts). Hot zones must charge that
-// same bucket — not a new hot-zone bucket — after the season/signal grammar
-// and before `dbFor`, aggregation and logging:
-//
-// - Grammar first (existing order kept): a bad `?season=` answers 400 and an
-//   unknown signal answers 404 with zero budget spent, exactly as today.
-// - Then admission: one `events-read:<clientKey>` hit per admitted GET on
-//   `/hotzones`, `/hotzones/joins`, `/hotzones/voice` and `/hotzones/games`.
-//   An exhausted client gets the shared branded 429 (`Retry-After`,
-//   `cache-control: no-store, private`) with zero DB-handle opens, zero
-//   aggregate transactions and zero board-view inserts.
-// - Admitted renders keep `200` with `cache-control: public, max-age=300`
-//   and `vary: Cookie`.
-// - Kit: the guard runs in the hook dispatch, following the
-//   pastArchive/eventsPage/eventDetail pattern — a new
-//   `HookDispatchDeps.hotzones` wrapper `(request, render) => Promise<Response>`
-//   that src/route-ownership.ts routes the `/hotzones` and
-//   `/hotzones/[signal]` route ids through when present, bound in
-//   web/src/hooks.server.ts to a `kitPublicReadGuard`-based wrapper (e.g.
-//   `dispatchHotzonesRequest(request, env, render)` in src/kit-hotzones.ts).
-//   The production wrapper checks the season grammar before charging, so a
-//   bad season reaches the load's 400 without spending, mirroring Hono.
-//
-// How this fails before the Builder lands: the budget cases fail — hot-zone
-// GETs spend no hits, an exhausted client still gets a 200 board (and touches
-// the poisoned DB double), and the Kit dispatch ignores the `hotzones`
-// wrapper and renders. The positive controls (200/cache headers, 400/404 with
-// no spend) already pass and must keep passing.
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
@@ -58,10 +18,6 @@ const PATHS = ["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/gam
 const IP = "192.0.2.17";
 const APP_URL = "https://next.example.test";
 
-// Exercise the real admission transaction with local statement doubles only,
-// mirroring test/public-event-read-admission.test.ts. The events routes share
-// the app so the budget can be exhausted through `/events` — proving the
-// hot zones spend the same `events-read` bucket, not a bucket of their own.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -87,14 +43,10 @@ function fixture() {
     },
     {
       begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-      // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-      // the advisory lock; the double passes it through.
       unsafe: async () => [],
     },
   );
   const throttleStore = vi.fn(async () => sql as unknown as Sql);
-  // Poisoned DB: any aggregate or board-log transaction is a contract break.
-  // `dbFor` reaching for ADMIN_DB at all is counted through `eventStore`.
   const transaction = vi.fn(async () => {
     throw new Error("hot-zone DB touched after budget exhaustion");
   });
@@ -139,10 +91,6 @@ function fixture() {
   };
 }
 
-// Expected production shape of the Kit binding: season grammar first (a bad
-// season renders the load's 400 without spending), then the shared guard,
-// then render. The dispatch cases below inject this shape as
-// `deps.hotzones`; the Builder's src/kit-hotzones.ts wrapper must mirror it.
 function kitWrapperFor(env: Env) {
   return async (req: Request, render: () => Promise<Response>): Promise<Response> => {
     const url = new URL(req.url);
@@ -169,10 +117,8 @@ describe("hot-zone read admission (Hono)", () => {
         retry_after: 60,
       });
     }
-    // Denials spend nothing further and stay in the one shared bucket.
     expect(f.hits).toHaveLength(PUBLIC_EVENT_READS_PER_MINUTE);
     expect(new Set(f.hits.map((hit) => hit.bucket))).toEqual(new Set([`events-read:${IP}`]));
-    // Zero DB-handle opens, so zero aggregate reads and zero board inserts.
     expect(f.eventStore).not.toHaveBeenCalled();
     expect(f.transaction).not.toHaveBeenCalled();
   });

@@ -1,7 +1,3 @@
-// Characterize the registered pure-Hono member gate, not Worker/Kit parity.
-// Existing profile suites own successful writes, 405/Allow, validation and caps.
-// These cases cover missing method/path edges; observed quirks are not approval
-// to carry them into a migration or change the runtime contract.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
@@ -100,7 +96,6 @@ describe("Hono member gates on unsupported methods", () => {
           expect(response.headers.get("cache-control"), label).toMatch(/private/);
           expect(response.headers.get("cache-control"), label).toMatch(/no-store/);
           if (role === "guest") {
-            // The existing recovery helper falls back to /events outside /members/.
             const recovery = `/auth/recover?next=${path.startsWith("/members/") ? "%2Fprofile" : "%2Fevents"}`;
             if (accept === "application/json") {
               expect(await response.json()).toEqual({ error: "unauthenticated", recovery });
@@ -153,8 +148,6 @@ describe("Hono strict member paths", () => {
     "write verbs on %s retain the wildcard gate, not the frozen GET handler",
     async (path) => {
       for (const method of ["POST", "PATCH"]) {
-        // Guest slash writes already have explicit recovery assertions in
-        // body-limit-route-admission; these are the missing signed-in controls.
         for (const role of ["non-member", "member"] as const) {
           const f = await fixture(role);
           const response = await f.app.request(

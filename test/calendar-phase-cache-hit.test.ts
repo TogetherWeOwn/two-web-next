@@ -1,8 +1,3 @@
-// Implementation-owned pin for the staging cache-hit render_cache phase.
-// The frozen acceptance suite only asserts public_read_guard via toMatchObject
-// on a cache hit, so a revert of the cache-hit measure wrap stays green there.
-// This file drives a held anonymous staging cache hit and asserts the exact
-// final calendar_phase_ms, in the same exact-equality style as the miss path.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import * as adminDb from "../src/admin/db";
@@ -27,7 +22,7 @@ const PHASES = [
 type Phase = (typeof PHASES)[number];
 type Times = Partial<Record<Phase, number>>;
 
-const STAGING = "https://next.togetherweown.com"; // Env discriminator, never fetched.
+const STAGING = "https://next.togetherweown.com";
 const RELEASE = "0123456789abcdef0123456789abcdef01234567";
 const RAY_A = "0123456789abcdef-DFW";
 const RAY_B = "fedcba9876543210-DFW";
@@ -209,7 +204,6 @@ beforeEach(() => {
   });
   router = new Hono<{ Bindings: Env }>();
   router.use("*", requestLogging.requestLog);
-  // Preserve real HTML and cache code; the wrapper only observes the render step.
   router.use("*", async (c, next) => {
     const s = forEnv(c.env);
     const html = c.html.bind(c);

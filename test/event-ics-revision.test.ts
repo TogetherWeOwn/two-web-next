@@ -1,4 +1,3 @@
-// Revision parity with legacy EventIcsRevisionTest; only owned agent-testdb/CI schemas.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { eq } from "drizzle-orm";
@@ -174,7 +173,6 @@ describe.skipIf(!process.env.DATABASE_URL)("database-owned ICS revisions", () =>
 
   it("backfills existing events to their old epoch revisions", async () => {
     await insert();
-    // Roll back/reapply only inside the owned test schema, never shared/public tables.
     await fixture.client`drop trigger events_ics_sequence on events`;
     await fixture.client`drop function advance_event_ics_sequence()`;
     await fixture.client`alter table events drop column ics_sequence`;
@@ -193,7 +191,6 @@ describe.skipIf(!process.env.DATABASE_URL)("database-owned ICS revisions", () =>
   it("exhaustion preserves storage but the collection skips the poison row: /events.ics", async () => {
     const path = "/events.ics";
     await insert();
-    // Simulate restored legacy counters only inside this disposable, owned schema.
     const restore = async (revision: bigint) => {
       await fixture.client.begin(async (sql) => {
         await sql`alter table events disable trigger events_ics_sequence`;
@@ -227,7 +224,6 @@ describe.skipIf(!process.env.DATABASE_URL)("database-owned ICS revisions", () =>
   it("exhaustion preserves storage but the single download still 503s", async () => {
     const path = `/events/${KEY}.ics`;
     await insert();
-    // Simulate restored legacy counters only inside this disposable, owned schema.
     const restore = async (revision: bigint) => {
       await fixture.client.begin(async (sql) => {
         await sql`alter table events disable trigger events_ics_sequence`;

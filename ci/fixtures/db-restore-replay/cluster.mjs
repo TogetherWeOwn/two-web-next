@@ -41,8 +41,6 @@ export function fixtureCluster(directory, { locale } = {}) {
   } finally {
     rmSync(passwordFile);
   }
-  // No TCP listener and no client-supplied endpoint. The socket is inside a
-  // private, newly created directory and both clusters use separate sockets.
   const stop = () => {
     if (existsSync(join(data, "postmaster.pid"))) {
       pg("pg_ctl", ["stop", "-D", data, "-w", "-t", "15", "-m", "immediate"]);

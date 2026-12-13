@@ -1,10 +1,5 @@
 // route-inventory: GET /events.json
 // route-inventory: PATCH /events/:key
-// Ledger EventEtagTest gaps (docs/w15-events-acceptance-ledger.md:99):
-// feed + unchanged-JSON validators are proved elsewhere; this pins the two
-// JSON gaps — legacy title-edit invalidation (EventEtagTest.php:32-46) and
-// the shared public-collection validator when drafts are hidden from every role (:48-64).
-// Real app + agent-testdb/CI Postgres only.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
@@ -35,8 +30,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
   beforeAll(async () => {
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 4 });
     store = createMemorySessionStore();
-    // No DATABASE_URL on the app env: throttle degrades to allow and the DB
-    // comes from the injected ADMIN_DB, like test/rsvp-waitlist.test.ts.
     env = {
       APP_URL,
       SESSION_SECRET,
@@ -66,7 +59,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
       moderator,
       expiresAt: new Date(Date.now() + 3600_000),
     });
-    // Fragment sessions do not rotate, so one cookie serves the whole case.
     return (
       await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
         path: "/",
@@ -117,7 +109,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     expect(etag).toMatch(SHA1_ETAG_RE);
     expect(await first.text()).toContain(PUBLISHED_TITLE);
 
-    // Title edit through the real moderator PATCH route.
     const patched = await app.request(
       `/events/${PUBLISHED_KEY}`,
       {
@@ -129,7 +120,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     );
     expect(patched.status).toBe(200);
 
-    // Stale validator: 200 with the renamed body and a changed ETag, never 304.
     const stale = await jsonGet(PUBLISHED_KEY, mod, etag!);
     expect(stale.status).toBe(200);
     const next = stale.headers.get("etag");
@@ -139,7 +129,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     expect(staleBody).toContain("Renamed game night");
     expect(staleBody).not.toContain(PUBLISHED_TITLE);
 
-    // Fresh validator settles back to an empty 304.
     const settled = await jsonGet(PUBLISHED_KEY, mod, next!);
     expect(settled.status).toBe(304);
     expect(await settled.text()).toBe("");
@@ -159,13 +148,11 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     expect(draftBody).not.toContain(DRAFT_TITLE);
     expect(JSON.parse(draftBody).data).toEqual([]);
 
-    // Identical public fields: the member replay settles to 304, never draft bytes.
     const replay = await jsonGet(DRAFT_KEY, member, draftEtag!);
     expect(replay.status).toBe(304);
     expect(await replay.text()).toBe("");
     expect(replay.headers.get("etag")).toBe(draftEtag);
 
-    // The moderator's own unchanged replay still settles to an empty 304.
     const modReplay = await jsonGet(DRAFT_KEY, mod, draftEtag!);
     expect(modReplay.status).toBe(304);
     expect(await modReplay.text()).toBe("");
@@ -189,13 +176,11 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     expect(etag).toMatch(SHA1_ETAG_RE);
     expect(await first.text()).toContain(PUBLISHED_TITLE);
 
-    // Weak copy of a different validator: still 200 with the fresh body.
     const weakJunk = await jsonGet(PUBLISHED_KEY, member, `W/${junkEtag(etag!)}`);
     expect(weakJunk.status).toBe(200);
     expect(weakJunk.headers.get("etag")).toBe(etag);
     expect(await weakJunk.text()).toContain(PUBLISHED_TITLE);
 
-    // Weak copy of the current validator: empty 304 carrying the ETag.
     const weak = await jsonGet(PUBLISHED_KEY, member, `W/${etag!}`);
     expect(weak.status).toBe(304);
     expect(await weak.text()).toBe("");
@@ -212,14 +197,12 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON ETag invalidation (agent-
     expect(etag).toMatch(SHA1_ETAG_RE);
     expect(await first.text()).toContain(PUBLISHED_TITLE);
 
-    // A list holding only other validators: still 200 with the fresh body.
     const junk = junkEtag(etag!);
     const junkOnly = await jsonGet(PUBLISHED_KEY, member, `${junk}, "junk"`);
     expect(junkOnly.status).toBe(200);
     expect(junkOnly.headers.get("etag")).toBe(etag);
     expect(await junkOnly.text()).toContain(PUBLISHED_TITLE);
 
-    // The current validator anywhere in the list: empty 304.
     const listed = await jsonGet(PUBLISHED_KEY, member, `"junk", ${etag!}`);
     expect(listed.status).toBe(304);
     expect(await listed.text()).toBe("");

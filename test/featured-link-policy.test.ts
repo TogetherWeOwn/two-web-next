@@ -31,10 +31,6 @@ describe("featured link policy", () => {
     expect(isSafeFeaturedLink(raw)).toBe(false);
   });
 
-  // Noncanonical scheme slashes parse as https with userinfo yet hide it from
-  // the raw "://" authority check, so the canonical shape + parsed-credential
-  // recheck in isSafeFeaturedLink must refuse them (save surfaces the generic
-  // full-URL copy; render nulls the stored link).
   it.each([
     "https:///trusted.example@evil.example/",
     "https:trusted.example@evil.example",

@@ -1,4 +1,3 @@
-// Test-author-owned, fixture-only acceptance. No implementation or output mocks.
 import { createHash } from "node:crypto";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -57,8 +56,6 @@ beforeAll(async () => {
 });
 
 describe("shared elapsed-millisecond formatting boundary", () => {
-  // A missing export fails an assertion, not module loading: the consumer tests
-  // below independently demonstrate why the shared behavior is needed.
   function format(milliseconds: number): unknown {
     const candidate = (dateFormat as Record<string, unknown>).formatElapsedDuration;
     expect(candidate, "shared formatElapsedDuration(milliseconds) formatter").toBeTypeOf(
@@ -126,7 +123,6 @@ for (const twin of ["Hono", "Kit"] as const) {
       );
       expect(html).toContain('data-testid="rsvp-going"');
       const ics = eventIcs(row, scheduleOrigin);
-      // Freeze the existing export bytes, not just a reconstructed endpoint.
       expect(createHash("sha256").update(ics).digest("hex")).toBe(
         "71efca07ddea119bfda5b7a2b528d18648b6fe91179985f315b5f6a8e0aacce6",
       );
@@ -155,12 +151,8 @@ for (const twin of ["Hono", "Kit"] as const) {
         expect(link).toBeDefined();
         expect(link!.text).toContain(`${fixture.clock} ${fixture.effective}`);
         expect(link!.name).toContain(`${fixture.clock} ${fixture.effective}`);
-        // The ellipsis can be visual-only; all actual visible words must be in
-        // order in the name, and the full title remains available to AT.
         expect(link!.name).toContain(link!.text.replace(/…$/, ""));
         expect(link!.name).toContain(fixture.title);
-        // Timed entries retain their short host-day wording; continuations below
-        // retain the long displayed day instead.
         expect(link!.name).toContain("Sat 1 Jun");
         expect(link!.name).not.toContain("Invalid/Timezone");
         if (fixture.status === "cancelled") {

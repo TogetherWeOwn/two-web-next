@@ -62,8 +62,6 @@ describe("proposed Kit route snapshot", () => {
   });
 
   it("preserves label selection for every mounted registration pattern", () => {
-    // The map above checks registration rows, including middleware. A row is
-    // only a candidate label; it does not say which handler answered a request.
     for (const { method, path } of routeInventory(app)) {
       const patterns = ["/*", path];
       const expected = path.endsWith("*") ? "unmatched" : path;

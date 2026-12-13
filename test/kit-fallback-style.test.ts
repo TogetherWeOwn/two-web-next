@@ -1,12 +1,3 @@
-// Catastrophic Kit fallback CSP allowlist: the standalone error.html shell
-// inlines one <style> block, and the decorated dispatch path must widen
-// style-src with exactly that block's hash — for any failing path, without
-// changing the documented policy of any other response.
-//
-// Builder-owned proof for the review finding that the inline style is
-// CSP-blocked on decorated catastrophic paths. Independent of the Test
-// Author's acceptance suites (test/kit-error-fallback.test.ts,
-// e2e/kit-catastrophic-fallback.spec.ts), which this file never imports.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
@@ -47,7 +38,6 @@ const eventFor = (path: string, routeId: string): HookEventLike => {
   return { request, url: new URL(request.url), route: { id: routeId } };
 };
 
-// The override tracks the shipped declaration; only the manifest slice differs.
 const manifestFor = (path: string) => {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === path);
   if (!shipped) throw new Error(`shipped GET ${path} manifest entry missing`);

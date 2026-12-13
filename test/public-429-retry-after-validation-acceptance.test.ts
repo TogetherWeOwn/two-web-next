@@ -1,25 +1,3 @@
-// Acceptance: public 429s validate Retry-After through the shared parser.
-//
-// Contract (from the card spec, written blind to the implementation):
-//   - The real public routes, admitted through the real throttle chain
-//     (fixture env + memory throttle store), answer an exhausted budget
-//     with the public error envelope whose message and whose `retry-after`
-//     response header AGREE on one validated number of seconds.
-//   - Validation is the shared `parseRetryAfterSeconds` admission:
-//     a usable upstream value passes through (fractions ceil upstream of
-//     here), absurd values cap at 86400, and absent/unparseable values
-//     fall back to 60 — the raw upstream text is never echoed into the
-//     user-visible message or the header.
-//   - The MCP 429 path (POST /mcp) carries the same validated value with
-//     no separate parser copy, in the JSON-RPC error shape.
-//   - Positive control: an unexhausted budget still serves the normal 200
-//     with no Retry-After header.
-//
-// Injection seam: the memory throttle's SELECT row. `wait` is what the
-// fixed-window counter reports; it flows checkJoinThrottle ->
-// rateLimitExceeded -> the upstream response header that admitted()
-// re-reads. Weird waits (string garbage, missing, negative, huge,
-// exponential) model an untrusted/driver-shaped counter result.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -121,7 +99,6 @@ describe("public 429 Retry-After validation (real routes + memory throttle)", ()
   });
 
   it("never echoes exponential notation: an unrepresentable wait falls back to 60", async () => {
-    // 1e21 stringifies upstream as "1e+21", which is not delta-seconds.
     const f = fixture(true, 1e21);
     const res = await f.get("/api/public/events");
     const text = await res.clone().text();

@@ -1,10 +1,4 @@
 // route-inventory: GET /about
-// Kit parity slice.
-// The Kit about page (web/src/routes/about/) renders the same content
-// structure as the Hono leaf (src/screens/about.tsx), with current Kit
-// copy from the shared source (src/about-content.ts), and the
-// exact public URL/canonical/cache contract with no session or database
-// behavior.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -13,9 +7,7 @@ import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
-// @ts-expect-error Standalone CI helper has no declaration file.
 import { parseRenderedPage, renderedElements, renderedText } from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
@@ -43,8 +35,6 @@ const FACT_TERMS = [
   "From forum threads to voice rooms",
 ];
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -53,9 +43,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit page, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as ci/kit-preview-e2e.mjs:
-// #lib/* resolves through the web alias, relative src/* through the worktree).
 async function buildKitAboutBundle(): Promise<{
   renderPage: (data: ReturnType<typeof aboutPageData>) => string;
   applicationModules: string[];
@@ -236,7 +223,7 @@ describe("Kit /about parity with Hono", () => {
       .join("")
       .trim();
     expect(copy).toBe("Together We Own · adult gaming community");
-    expect([...renderedElements(footer, { tag: "nav" })]).toHaveLength(1);
+    expect([...renderedElements(footer!, { tag: "nav" })]).toHaveLength(1);
   });
 
   it("keeps the semantic and a11y contract", () => {
@@ -261,14 +248,11 @@ describe("Kit /about parity with Hono", () => {
     expect(html).toContain('data-testid="about-facts"');
     expect(html).toContain('data-testid="about-join"');
     expect(html).toContain('href="/join"');
-    // Community-information nav: exactly the About link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/about" aria-current="page">About</a>');
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    // Header join action matches the Hono leaf's joinAction chrome byte for
-    // byte for every visitor, without a session read.
     expect(html).toContain(
       '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
     );
@@ -276,9 +260,6 @@ describe("Kit /about parity with Hono", () => {
   });
 
   it("keeps the markdown-alternate discovery both renderers share", async () => {
-    // The Hono leaf always emits /about.md via the Leaf chrome (page-shell);
-    // the Kit page must too, or enabling it regresses machine discovery.
-    // Attribute-wise: Svelte SSR owns void-element serialization, not us.
     const kit = renderPage(aboutPageData(APP_URL));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/about.md"']) {
       expect(kit).toContain(token);
@@ -297,22 +278,11 @@ describe("Kit /about parity with Hono", () => {
   });
 
   it("serves the leaf CSS with zero render-blocking stylesheet links", () => {
-    // Same served contract as the Hono leaf (test/leaf-css-drift.test.ts):
-    // the exact hash-allowlisted block, no stylesheet link, and the Hono
-    // body class so the leaf block owns the canvas. This harness renders the
-    // page without +layout.svelte, so the layout asset SvelteKit adds on the
-    // built worker is folded in through the production hook transform
-    // (transformContentLeafChunk, via dispatchHookRequest): the assertion
-    // runs on the transformed document, and ci/kit-worker-e2e.mjs pins the
-    // same contract against the real built worker.
     const html = transformContentLeafChunk(renderPage(aboutPageData(APP_URL)));
     expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
     expect(html).not.toContain('rel="stylesheet"');
     expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
     expect(html).toContain('<body class="base-theme content-theme">');
-    // The content shell must not lean on the stripped layout stylesheet:
-    // no Tailwind utilities in the served class attributes (the leaf block
-    // owns every styled element). Re-adding one stays green nowhere else.
     expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
   });
 
@@ -323,11 +293,7 @@ describe("Kit /about parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
-    // Comments describe the no-session/no-database contract in prose, so the
-    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-    // The edge fill may inspect the request and restored-write flag. Pin the
-    // loader arguments and allow those reads only in the fill guard.
     const loadArguments = /async \(\{\s*request,\s*isDataRequest,\s*locals,\s*setHeaders\s*\}\)/;
     const edgeFillGuard =
       /!isDataRequest\s*&&\s*!locals\.restoredWrite\s*&&\s*request\.headers\.get\(ABOUT_EDGE_FILL\) === "1"\s*&&\s*isAboutEdgeRequest\(request, env\.APP_URL\)/;
@@ -336,10 +302,7 @@ describe("Kit /about parity with Hono", () => {
     expect(code.replace(loadArguments, "").replace(edgeFillGuard, "")).not.toMatch(
       /dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent|\brequest\b/i,
     );
-    // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // APP_URL is the only config-driven behavior: dropping it must fail this
-    // pin rather than silently render the wrong canonical.
     expect(code).toMatch(/aboutPageData\(env\.APP_URL\)/);
   });
 });

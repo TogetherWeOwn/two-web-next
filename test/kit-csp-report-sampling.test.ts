@@ -20,7 +20,6 @@ const QUIET = {
   unexpected: 0,
 };
 
-// Validate the emitted shape in memory. Keep only counts, including on failure.
 function countDiagnostics() {
   const counts = { ...QUIET, http: 0 };
   const unexpected = () => {
@@ -99,7 +98,6 @@ function countDiagnostics() {
   return counts;
 }
 
-// name, configured rate, deterministic draw, admitted, takes a draw, warns about config
 const CASES = [
   ["off, even at draw zero", "0", 0, 0, 0, 0],
   ["negative clamps off", "-0.5", 0, 0, 0, 0],
@@ -120,7 +118,6 @@ afterEach(() => {
 });
 
 async function samplingFixture() {
-  // Each fixture gets a fresh isolate budget and a fresh once-per-setting warning.
   vi.resetModules();
   const { fetchApp } = await import("./helpers/fetch-app");
   const { dispatchHookRequest, KIT_RENDERER_HEADER, KIT_RENDERER_VALUE } = await import(

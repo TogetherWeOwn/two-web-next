@@ -60,7 +60,6 @@ it.each([
   };
   const guest = { status: "guest", session: null };
 
-  // Call the current Kit writers directly; no test route ownership changes.
   const event = eventFor(initial.cookie);
   const locals = await kitSession(event);
   expect(locals).toMatchObject(authenticated);
@@ -86,16 +85,12 @@ it.each([
   expect(sessionHeaders(kitSuccessorOnHono)).toEqual([]);
 
   vi.setSystemTime(START + GRACE_MS);
-  // Let Hono see the expired predecessor before any other read can prune it.
   const expired = await readHono(initial.cookie);
   expect(expired.status).toBe(200);
   expect(await expired.text()).toContain('data-testid="join"');
   expect(sessionHeaders(expired)).toEqual([]);
   expect(await readKit(initial.cookie)).toMatchObject(guest);
 
-  // Hono reads the still-live Kit bearer, then rotates it through the shared
-  // session service. Kit must accept the new Hono cookie and the now-retired
-  // Kit cookie during the second grace interval, without conflating the two.
   const hono = await readHono(kitCookie);
   expect(hono.status).toBe(200);
   expect(await hono.text()).toContain("Fixture member");

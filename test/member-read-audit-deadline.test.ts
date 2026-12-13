@@ -1,20 +1,3 @@
-// Acceptance: waiting for the member-read access audit is bounded.
-//
-// A member read is released only after its audit row is written. That wait
-// must have a finite, named deadline: if the audit write never settles, the
-// read is refused with the existing sanitized 503 / private-no-store
-// response and none of the buffered success body or its sensitive headers
-// (cookies, subject markers) escape. The exact deadline value is the
-// implementation's named constant; these tests only require that some
-// finite deadline at or below OUTER_BOUND_MS exists, that it is driven by
-// timers (so fake timers govern it deterministically, matching the house
-// setTimeout + Promise.race pattern), and that a sink settling after the
-// deadline cannot change the response, replay the write, or surface as an
-// unhandled rejection. Audit failure must never fail open.
-//
-// The audit await site is covered: the shared boundary behind
-// memberReadResponse (Kit) / memberReadBoundary. (The old Hono
-// declare-subjects middleware was retired; production never used it.)
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as accessLog from "../src/access-log";
 import type { AccessEntry, AccessSink } from "../src/access-log";
@@ -25,7 +8,6 @@ import { declareMemberResult, keyedMemberRead, memberQueryPermit } from "../src/
 const OUTER_BOUND_MS = 60_000;
 const READ_REFUSAL = "Member data is temporarily unavailable.";
 
-// Kit-side fixtures mirror test/kit-member-read.test.ts.
 const VIEWER = "100000000000000101";
 const SUBJECT = "100000000000000102";
 const meta = { method: "GET", route: "/members/:id" };
@@ -76,8 +58,6 @@ function tracked<T>(promise: Promise<T>) {
       throw err;
     },
   );
-  // The test body asserts on `settled` before awaiting; keep a handler
-  // attached so a failed assertion cannot leave an unhandled rejection.
   trackedPromise.catch(() => undefined);
   return { promise: trackedPromise, isSettled: () => settled };
 }
@@ -151,7 +131,6 @@ describe("memberReadResponse audit deadline (Kit boundary)", () => {
     );
     try {
       await audit.enteredPromise;
-      // Still withheld before any deadline passes: the audit remains required.
       expect(pending.isSettled()).toBe(false);
       await vi.advanceTimersByTimeAsync(OUTER_BOUND_MS);
       expect(pending.isSettled()).toBe(true);

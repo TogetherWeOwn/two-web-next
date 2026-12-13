@@ -1,7 +1,3 @@
-// Standalone local HTML only: no Kit layout, stylesheets, DB, login or service.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e kit-catastrophic-fallback.spec.ts --workers=1
-// The normal browser-smoke *.spec.ts glob also runs these tests, without skips.
-// Set FALLBACK_SCREENSHOT_DIR to capture desktop/mobile/forced-colors evidence.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
@@ -11,7 +7,6 @@ import {
   renderCatastrophicFallback,
 } from "../test/helpers/kit-catastrophic-fallback";
 
-// The complete static document is present at load; there is no async UI to await.
 const expect = playwrightExpect.configure({ timeout: 1000 });
 const origin = "http://localhost";
 const fixtureUrl = `${origin}/__catastrophic-fixture`;
@@ -45,7 +40,6 @@ async function mount(page: Page, status = 500, message = privateFailureMessages[
       request.method() === "GET" &&
       recoveryLinks.some((link) => request.url() === `${origin}${link.href}`)
     ) {
-      // Proves native link navigation intent, not availability of a live route.
       destinations.push(request.url());
       await route.fulfill({
         contentType: "text/html",

@@ -1,10 +1,3 @@
-// Announcement + focus pins for paused and cancelled event member states.
-//
-// Functional coverage for these states already exists (paused-holder leave,
-// full-holder SSR with paused RSVP, the `event-cancelled` notice); what was
-// missing is the assistive-tech contract: every member-facing announcement is
-// a polite `role="status"`, never a `role="alert"`, and no state steals
-// focus to its notice. Hermetic: pure SSR renders, no DATABASE_URL.
 import { describe, expect, it } from "vitest";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { RsvpButton } from "../src/events/rsvp-button";
@@ -64,7 +57,6 @@ function publicEvent(over: Partial<PublicEvent> = {}): PublicEvent {
 }
 
 function editRow(status: EventRow["status"], rsvpOpen: boolean): EventRow {
-  // The pause/reopen action only renders while the event has not ended.
   const at = new Date("2030-06-15T00:30:00Z");
   return {
     id: 1,
@@ -113,7 +105,6 @@ describe("paused RSVP member states announce politely and keep focus put", () =>
     expect(html).toContain(`role="status" data-testid="${RSVP_PAUSED_TESTID}"`);
     expect(html).toContain(RSVP_COPY.paused);
     expect(html).not.toContain('role="alert"');
-    // The hold is announced on browse; it never yanks focus to itself.
     expect(html).not.toContain(`tabindex="-1" data-testid="${RSVP_PAUSED_TESTID}"`);
     expect(html).not.toContain(`data-testid="${RSVP_GOING_TESTID}"`);
     expect(html).not.toContain(`data-testid="${WAITLIST_JOIN_TESTID}"`);
@@ -197,11 +188,6 @@ describe("admin pause/cancel controls expose their names on native buttons", () 
       '<button type="submit" class="link" data-testid="cancel-event" aria-label="Cancel event Squad night">',
     );
     expect(html).toContain(">Cancel event</button>");
-    // Named native buttons: the aria-label starts with the visible text and
-    // names the target event, with no focus removal on the controls
-    // themselves, so assistive tech announces the same action sighted
-    // members see and keyboard members can reach them.
-    // (The page shell keeps its own skip-link `tabindex="-1"` on `<main>`.)
     for (const [testid, label] of [
       ["rsvp-pause", "Pause RSVPs for Squad night"],
       ["cancel-event", "Cancel event Squad night"],

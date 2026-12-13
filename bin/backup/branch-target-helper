@@ -9,9 +9,6 @@ def main():
         print("db-backup: branch-target helper requires target and branch", file=sys.stderr)
         return 2
     target, branch = sys.argv[1:]
-    # Existing local callers (including synthetic restore proofs) may omit the
-    # declaration. A declared target is staging or production, never inferred
-    # from DATABASE_URL, which may contain credentials.
     if target and (target not in ("staging", "production") or
                    (branch and branch != target and not branch.startswith("test-"))):
         print(f"db-backup: refusing branch '{branch}' for target '{target}'; "

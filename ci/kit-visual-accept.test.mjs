@@ -162,8 +162,6 @@ test("Kit visual actuals in the shared artifact are admitted", () => {
 test("Hono suite actuals in the shared artifact are ignored", () => {
   const workspace = scratch();
   const artifact = scratch();
-  // Shared e2e-failure artifact layout: the Hono actual must not land in the
-  // Kit baselines, even when it flattens to the same destination name.
   writeBytes(
     join(artifact, "test-results-visual", "past", "past-desktop-actual.png"),
     "hono-bytes",

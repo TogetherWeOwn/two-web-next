@@ -1,23 +1,4 @@
-// TOG-10355: OAuth failure classification + redaction acceptance net.
-// Failure-path suite for GET /join/callback (no new routes).
 // route-inventory: GET /join/callback
-//
-// Ports the two legacy failure suites onto the Workers stack:
-//   - two-web JoinCallbackFailureTest: a 400 + `invalid_grant` body (or a
-//     lost/replayed state) is "expired, retry right now" (200 recovery);
-//     EVERYTHING else is a 503 — a throttled 429 gets the throttle copy,
-//     and the rest (a 503 whose body says invalid_grant, invalid_client,
-//     unparseable bodies, transport failures, unknown exceptions) get the
-//     outage copy. Status governs; the body can never reclassify.
-//   - two-web AccessTokenIsNeverLoggedTest + DiscordLoginTest failure rows:
-//     synthetic secrets injected into nested exception message/cause/response
-//     objects vanish from every log line, every rendered page, every redirect
-//     and every journey row. Logs carry the exception class, the failure kind
-//     and the status — never a message, never a body.
-//
-// The synthetic secrets are asterisk-padded on purpose (legacy suite used
-// '***REDACTED***'): punctuation outside token alphabets keeps them from
-// matching any secret scanner, and they are still unique enough to grep for.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -80,11 +61,9 @@ const THROTTLE_NULL_LOG = "Throttle store unavailable; allowing the request.";
 const JOIN_ROUTE = "/join/callback";
 const LOGIN_ROUTE = "/auth/discord/callback";
 
-/** Every console channel and every field: the full stream a failed callback can write. */
 const streamClean = (logs: DiagnosticRecord[], request: string, messages: string[] = []) =>
   expectDiagnosticStreamClean(logs, [TOK, SECRET], { request, messages });
 
-/** The records a journey writes under one message, marker-free so a failing deep-equal cannot print a leak. */
 const recordsFor = (logs: DiagnosticRecord[], message: string) =>
   logs
     .filter((record) => record.args[0] === message)
@@ -93,7 +72,6 @@ const recordsFor = (logs: DiagnosticRecord[], message: string) =>
       args: withheld(record.args, [TOK, SECRET]) as unknown[],
     }));
 
-/** Nothing a member or an operator can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic token in a response or recorded surface").toBe(false);
@@ -112,7 +90,6 @@ const safeText = async (res: Response) => {
   return body;
 };
 
-/** Stub that answers only the given URL and fails the test on anything else. */
 function stubFetch(handler: (url: string) => Response | Promise<Response>) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -127,7 +104,6 @@ function stubFetch(handler: (url: string) => Response | Promise<Response>) {
   return calls;
 }
 
-// In-memory Sql double: understands exactly the queries the join journey emits.
 function fakeSql(attemptError?: unknown) {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: Record<string, unknown>[] = [];
@@ -162,7 +138,6 @@ function fakeSql(attemptError?: unknown) {
   return { sql: withThrottleTx(sql), attempts, attemptedWrites };
 }
 
-/** Env with a memory session store + the fake journey store. */
 function isolatedJoin(attemptError?: unknown) {
   const fake = fakeSql(attemptError);
   const store = createMemorySessionStore();
@@ -174,7 +149,6 @@ function isolatedJoin(attemptError?: unknown) {
   return { fake, env: e as Env };
 }
 
-/** Drive /join/discord then its callback with the fixture answer. */
 async function joinRoundTrip(e: Env, handler: (url: string) => Response | Promise<Response>) {
   const logs = captureDiagnosticStream();
   const calls = stubFetch(handler);
@@ -229,7 +203,6 @@ async function loginRoundTrip(
   return { logs, calls, res };
 }
 
-/** The sign-in stub: token → user → PUT member (auto-join) → GET roles. */
 function stubSignInDiscord(token = TOK, putStatus = 201) {
   const calls: { url: string; method: string }[] = [];
   vi.stubGlobal(
@@ -257,7 +230,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// A 200 body is never asked for a code — only 4xx bodies are parsed.
 const invalidGrant = (status: number) =>
   new Response(
     JSON.stringify({ error: "invalid_grant", error_description: `refresh ${TOK} revoked` }),
@@ -367,14 +339,10 @@ describe("exchange failure classification (legacy JoinCallbackFailureTest contra
     expect(isProviderOutage("provider_outage")).toBe(true);
     expect(isProviderOutage("transport_failure")).toBe(true);
     expect(isProviderOutage("rate_limited")).toBe(true);
-    // Unknown (a bug of ours, not Discord's) keeps the generic banner — legacy
-    // login only reserved "unavailable" for ConnectionException.
     expect(isProviderOutage("unknown")).toBe(false);
   });
 });
 
-// Fresh responses per row: both callbacks must contain malformed successful
-// user lookups, including stream errors whose message/cause carry credentials.
 const malformedUserAnswers: [string, () => Response][] = [
   ["invalid JSON", () => new Response(`not JSON ${TOK} ${SECRET}`, { status: 200 })],
   [
@@ -508,8 +476,6 @@ describe("malformed HTTP-200 user responses stay inside callback recovery", () =
       expect(recordsFor(logs, LOGIN_LOG).map((r) => r.args)).toEqual([
         [LOGIN_LOG, { ...rejectedUserMeta, request_id: res.headers.get("x-request-id") }],
       ]);
-      // DB-free env: both login throttles fail open with a null-store line
-      // before the sign-in failure line.
       expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
         [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
         [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -665,11 +631,10 @@ describe("join callback: expired recovery versus outage 503", () => {
     expect(res.status).toBe(200);
     expect(html).toContain("Join approval expired");
     expect(html).toContain("That Discord approval expired. Try again or use the invite below.");
-    expect(html).toContain('href="/join/discord"'); // immediate retry
-    expect(html).toContain("https://discord.gg/invite"); // invite fallback survives
+    expect(html).toContain('href="/join/discord"');
+    expect(html).toContain("https://discord.gg/invite");
     expect(html).not.toContain("Discord is unreachable");
 
-    // One bounded correlation line: class + kind + status + source + outcome.
     const exchangeLine = recordsFor(logs, JOIN_LOG);
     expect(exchangeLine).toHaveLength(1);
     expect(exchangeLine[0]!.args[1]).toEqual({
@@ -681,7 +646,6 @@ describe("join callback: expired recovery versus outage 503", () => {
       request_id: res.headers.get("x-request-id"),
     });
 
-    // The funnel row is the legacy enum's error row; its four columns carry no secret.
     const requestId = res.headers.get("x-request-id");
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
       { outcome: "error", source: null, requestId, discordId: null },
@@ -704,16 +668,13 @@ describe("join callback: expired recovery versus outage 503", () => {
       expect(res.status).toBe(503);
       expect(html).toContain(title);
       expect(html).not.toContain("approval expired");
-      // The throttle and outage pages never share copy: a throttled 429
-      // names the wait instead of "unreachable", and no other status names
-      // a throttle.
       if (status === 429) {
         expect(html).toContain("rate-limiting approvals");
         expect(html).not.toContain("Discord is unreachable");
       } else {
         expect(html).not.toContain("throttled");
       }
-      expect(calls).toHaveLength(1); // no user lookup or guild mutation after a rejected exchange
+      expect(calls).toHaveLength(1);
       const exchangeLine = recordsFor(logs, JOIN_LOG);
       expect(exchangeLine).toHaveLength(1);
       expect(exchangeLine[0]!.args[1]).toEqual({
@@ -778,8 +739,6 @@ describe("join callback: expired recovery versus outage 503", () => {
 
   it("an exception that escapes the classifier still leaks nothing: class name only", async () => {
     const { env: e } = isolatedJoin();
-    // A hostile response object whose `ok` getter throws a secret-bearing,
-    // deeply-nested error. failureMeta must reduce it to the class name.
     class SecretLeakError extends Error {}
     const leaky = Object.assign(new SecretLeakError(`outer carries ${TOK}`), {
       cause: Object.assign(new SecretLeakError(`middle carries ${SECRET}`), {
@@ -957,7 +916,6 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
 
   type RecordedCall = { url: string; method: string };
 
-  /** Successful exchange + user + bot add; the moderator GET answer is injected. */
   function stubPostBotDiscord(moderatorAnswer: () => Response | Promise<Response>) {
     const calls: RecordedCall[] = [];
     vi.stubGlobal(
@@ -979,7 +937,6 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
     return calls;
   }
 
-  /** Capture the session row issueSession writes, to prove the moderator flag. */
   function captureIssuedSessions(e: Env) {
     const store = (e as unknown as { SESSION_STORE: SessionStore }).SESSION_STORE;
     const created: { moderator: boolean; userId: string; member: boolean }[] = [];
@@ -1041,8 +998,6 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
     expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
     const home = await app.request("/", { headers: { cookie: cookiesFrom(res) } }, e);
     expect(await safeText(home)).toContain("Rick");
-    // The transport degrade warns once, class-only: the canary-bearing
-    // message and cause stay out of the line (streamClean pins that).
     expect(recordsFor(logs, MODERATOR_TRANSPORT_LOG).map((r) => r.args)).toEqual([
       [MODERATOR_TRANSPORT_LOG, { exception: "TypeError", guild_id: "326474832151838730" }],
     ]);
@@ -1409,9 +1364,8 @@ describe("ordinary login: denial, outage, generic (legacy DiscordLoginTest failu
     const html = await safeText(home);
     expect(html).toContain("You cancelled the Discord sign-in");
     expect(html).not.toContain("did not answer");
-    expect(calls).toHaveLength(0); // no exchange is attempted for a consent refusal
+    expect(calls).toHaveLength(0);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
-    // DB-free env: both login throttles fail open with a null-store line.
     expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
       [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
       [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -1433,7 +1387,6 @@ describe("ordinary login: denial, outage, generic (legacy DiscordLoginTest failu
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
     const home = await app.request("/?n=signin_failed", {}, e);
     const html = await safeText(home);
-    // DB-free env: both login throttles fail open with a null-store line.
     expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
       [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
       [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -1459,7 +1412,6 @@ describe("ordinary login: denial, outage, generic (legacy DiscordLoginTest failu
       request_id: res.headers.get("x-request-id"),
     });
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
-    // DB-free env: both login throttles fail open with a null-store line.
     expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
       [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
       [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -1490,7 +1442,6 @@ describe("ordinary login: denial, outage, generic (legacy DiscordLoginTest failu
       ],
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
-    // DB-free env: both login throttles fail open with a null-store line.
     expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
       [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
       [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -1521,7 +1472,6 @@ describe("ordinary login: denial, outage, generic (legacy DiscordLoginTest failu
       ],
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
-    // DB-free env: both login throttles fail open with a null-store line.
     expect(recordsFor(logs, THROTTLE_NULL_LOG).map((r) => r.args)).toEqual([
       [THROTTLE_NULL_LOG, { throttle: "login-redirect" }],
       [THROTTLE_NULL_LOG, { throttle: "login-callback" }],
@@ -1550,7 +1500,7 @@ describe("adjacent auth log paths stay bounded", () => {
       },
       e,
     );
-    expect(res.headers.get("location")).toBe("/?n=joined"); // roster failure never blocks sign-in
+    expect(res.headers.get("location")).toBe("/?n=joined");
     expect(calls.some((c) => c.method === "PUT" && c.url.includes("/members/42"))).toBe(true);
     const rosterLine = recordsFor(logs, "roster upsert failed");
     expect(rosterLine).toHaveLength(1);
@@ -1615,8 +1565,6 @@ describe("adjacent auth log paths stay bounded", () => {
   });
 
   it("profiles session gate: a store failure answers 503 and logs the class only", async () => {
-    // A real session first (so the cookie is genuinely signed), then a store
-    // whose get() throws with the DSN in the message.
     const good = createMemorySessionStore();
     const signedIn = { ...env, SESSION_STORE: good } as Env;
     stubSignInDiscord();

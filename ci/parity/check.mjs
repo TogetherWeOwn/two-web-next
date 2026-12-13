@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// `npm run check:route-parity`: record pure Hono twice and require zero
-// differences, then hold the committed goldens to the same bar while the
-// runtime inputs they were recorded from are unchanged.
-//
-//   PARITY_DATABASE_URL=postgres://...@127.0.0.1/... npm run check:route-parity
-//
-// PARITY_ARTIFACT_DIR (optional) receives the first run, for upload.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { cp, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +20,6 @@ const fail = (message) => {
   failed = true;
 };
 
-// Exceptions must parse even when none apply: a malformed table is a failure.
 parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
 
 if (!(await signedCookieVectorsCurrent())) {
@@ -38,7 +30,6 @@ const out = await mkdtemp(join(process.env.RUNNER_TEMP ?? tmpdir(), "route-parit
 const { dirs, meta } = await record({ out, runs: 2, databaseUrl: process.env.PARITY_DATABASE_URL });
 const [first, second] = dirs.map(loadRecording);
 
-// Hono vs Hono: no exceptions apply to a determinism check.
 const determinism = compareRecordings(first, second);
 console.log(report(determinism, "run 1 vs run 2"));
 if (determinism.failures.length) fail("Two recordings of the same Hono build differ");
@@ -48,10 +39,6 @@ for (const row of meta.coverage ?? []) {
     fail(`No golden for ${row.entry} (${row.file}#${row.vector})`);
 }
 
-// A fixture session that silently reads as guest would turn every identity
-// vector into a guest golden, and a session without its seeded user row would
-// record the branded 404: the signed-in pages must render (200), unlike a
-// forged cookie.
 for (const [file, identity] of [
   ["routes/profile", "member"],
   ["routes/members_user", "moderator"],
@@ -67,8 +54,6 @@ for (const [file, identity] of [
     );
 }
 
-// The operator bearer must reach the ops-overrides handler (200 panel, or 503
-// when the fixture has no bot endpoint), not the 401 a wrong token gets.
 {
   const ops = first.get("routes/admin_ops-overrides") ?? {};
   const valid = ops["GET bearer:valid"]?.response;

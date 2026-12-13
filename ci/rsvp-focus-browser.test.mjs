@@ -1,7 +1,3 @@
-// Real Chromium proof for RSVP outcome focus. The shipped island and the real
-// SSR markup run on a loopback server; the RSVP PUT is intercepted and held
-// until the test answers it. No database, Discord or staging traffic.
-// Run after the Chromium install: RSVP_FOCUS_BROWSER_TESTS=true node --test ci/rsvp-focus-browser.test.mjs
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -73,8 +69,6 @@ describe("RSVP outcome focus in Chromium", {
         now: new Date("2029-01-01T00:00:00Z"),
       }),
     );
-    // Seat-holder variants for the withdraw paths: paused events render the
-    // withdraw/leave control beside the paused status and no join control.
     const holder = (rsvpOpen, status) =>
       pageHtml(
         renderRsvp({
@@ -263,8 +257,6 @@ describe("RSVP outcome focus in Chromium", {
     assert.equal(await member.focused(), "BODY");
   });
 
-  // A paused event may render no join control after a withdraw, so the
-  // paused status itself is the focus landing spot — never the body.
   for (const [path, control] of [
     ["/paused-going", "rsvp-withdraw"],
     ["/paused-waitlisted", "waitlist-leave"],

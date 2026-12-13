@@ -1,30 +1,6 @@
 // route-inventory: GET /auth/recover
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Acceptance: the expired-write notice survives a failed auto-join retry.
-//
-// Journey: a write bounces on a dead session, so the bounce itself plants a
-// signed "pending|<destination>" expired-write notice (the landing only
-// records the intended destination and never arms), and the member signs
-// in again. The login callback consumes
-// the pending notice on entry. When the guild auto-join (Discord PUT
-// member) then fails, the callback signs the member in as a non-member,
-// redirects to /?n=join_failed and re-records the intended destination —
-// it must also re-set the consumed notice as pending for that same
-// destination, so a later successful sign-in can still restore it.
-// The pending notice is not a banner: the intermediate join_failed page
-// must neither render it nor consume it. On the retry-to-success the
-// callback lands on the intended destination with a "restored|<destination>"
-// notice and that page renders the resubmit banner exactly once.
-//
-// Controls that already hold today: with no expired write, the same
-// fail-then-retry journey never sets a live notice and never renders the
-// banner; and a first-try successful sign-in after recovery renders the
-// banner once, unchanged.
-//
-// Hermetic only: the recovery fixture mounts the real routes with
-// in-memory stores and a stubbed Discord fetch. No database, no network,
-// no live credentials.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
 import { fixtureDiscord, MEMBER, mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
@@ -36,8 +12,6 @@ const DEST_ENC = encodeURIComponent(DEST);
 const INTENDED_COOKIE = "__Host-two_login_intended";
 const BANNER = 'data-testid="auth-error"';
 
-/** Discord stub: the recovery fixture's, except the guild-member PUT
- * answers with the queued statuses (the last one repeats). */
 function stubAutoJoin(statuses: number[]) {
   let puts = 0;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,7 +26,6 @@ function stubAutoJoin(statuses: number[]) {
   return () => puts;
 }
 
-/** The unsigned payload of a signed `name=value.signature` cookie pair. */
 const payloadOf = (pair: string | undefined) =>
   pair === undefined
     ? undefined
@@ -60,13 +33,11 @@ const payloadOf = (pair: string | undefined) =>
 
 const pairOf = (jar: string, name: string) => jar.split("; ").find((c) => c.startsWith(name + "="));
 
-/** Live (non-clearing) Set-Cookie lines for one name on a response. */
 const liveSetCookies = (res: Response, name: string) =>
   res.headers.getSetCookie().filter((c) => c.startsWith(name + "=") && !/Max-Age=0/i.test(c));
 
 type Fixture = ReturnType<typeof recoveryFixture>;
 
-/** A genuine expired write for DEST: the bounce arms pending|, the landing records intended. */
 async function recoveredJar(f: Fixture): Promise<string> {
   const dead = await f.login(new Date(0));
   const bounce = await f.request(`/members/${MEMBER}`, {
@@ -86,13 +57,11 @@ async function recoveredJar(f: Fixture): Promise<string> {
   });
   expect(landing.status).toBe(200);
   jar = mergeCookies(jar, landing);
-  // Precondition: the expired write left a pending notice + intended destination.
   expect(payloadOf(pairOf(jar, EXPIRED_WRITE_COOKIE)!)).toBe(`pending|${DEST}`);
   expect(payloadOf(pairOf(jar, INTENDED_COOKIE)!)).toBe(DEST);
   return jar;
 }
 
-/** One full Discord sign-in round from the given start path. */
 async function loginRound(f: Fixture, jar: string, startPath: string) {
   const start = await f.request(startPath, { headers: { cookie: jar } });
   expect(start.status).toBe(302);
@@ -104,7 +73,6 @@ async function loginRound(f: Fixture, jar: string, startPath: string) {
   return { callback, jar: mergeCookies(jar, callback) };
 }
 
-/** Follow a same-origin redirect target the way a browser would. */
 async function follow(f: Fixture, jar: string, res: Response) {
   const page = await f.request(res.headers.get("location")!, { headers: { cookie: jar } });
   return { page, html: await page.text(), jar: mergeCookies(jar, page) };
@@ -120,8 +88,6 @@ describe("expired-write notice survives failed auto-join retries", () => {
 
       const { callback, jar } = await loginRound(f, jar0, `/auth/discord?next=${DEST_ENC}`);
       expect(puts()).toBe(1);
-      // Unchanged failure handling: non-member session, join_failed landing,
-      // and the intended destination re-recorded for the retry.
       expect(callback.status).toBe(302);
       expect(callback.headers.get("location")).toBe("/?n=join_failed");
       expect(pairOf(jar, "__Host-two_session")).toBeDefined();
@@ -129,8 +95,6 @@ describe("expired-write notice survives failed auto-join retries", () => {
       expect(intended).toHaveLength(1);
       expect(payloadOf(intended[0]!.split(";")[0]!)).toBe(DEST);
 
-      // The consumed notice is re-set alongside it, still pending (not yet
-      // a banner), with the same signed-cookie attributes as the bounce.
       const notice = liveSetCookies(callback, EXPIRED_WRITE_COOKIE);
       expect(notice).toHaveLength(1);
       expect(notice[0]).toContain("HttpOnly");
@@ -140,8 +104,6 @@ describe("expired-write notice survives failed auto-join retries", () => {
       expect(payloadOf(notice[0]!.split(";")[0]!)).toBe(`pending|${DEST}`);
       expect(payloadOf(pairOf(jar, EXPIRED_WRITE_COOKIE)!)).toBe(`pending|${DEST}`);
 
-      // The page the browser is sent to must not flash or eat the notice:
-      // it is spent only where the member can actually resubmit.
       const landed = await follow(f, jar, callback);
       expect(landed.page.status).toBe(200);
       expect(landed.html).not.toContain(BANNER);
@@ -159,8 +121,6 @@ describe("expired-write notice survives failed auto-join retries", () => {
     expect(failed.callback.headers.get("location")).toBe("/?n=join_failed");
     jar = (await follow(f, failed.jar, failed.callback)).jar;
 
-    // Retry: a plain sign-in (no ?next=) — the re-recorded intended
-    // destination carries the member back to the page they came from.
     const retried = await loginRound(f, jar, "/auth/discord");
     expect(puts()).toBe(2);
     expect(retried.callback.status).toBe(302);
@@ -171,11 +131,9 @@ describe("expired-write notice survives failed auto-join retries", () => {
     const landed = await follow(f, jar, retried.callback);
     expect(landed.page.status).toBe(200);
     expect(landed.html.match(new RegExp(BANNER, "g"))).toHaveLength(1);
-    // Shown once, then gone — no sticky or double banner.
     const again = await f.request(DEST, { headers: { cookie: landed.jar } });
     expect(await again.text()).not.toContain(BANNER);
     expect(pairOf(landed.jar, EXPIRED_WRITE_COOKIE)).toBeUndefined();
-    // Recovery never replays the bounced write.
     expect(f.state.writes).toBe(0);
   });
 

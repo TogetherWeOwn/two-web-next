@@ -1,5 +1,3 @@
-// Shared, dependency-free About copy for Hono, Kit and the Markdown alternate.
-
 export const ABOUT_STRAP = "18+ · Mostly evenings";
 
 export const ABOUT_LEAD =
@@ -27,9 +25,6 @@ export type AboutPageData = {
   facts: typeof ABOUT_FACTS;
 };
 
-// The Kit load function only reorders the same reads as the Hono handler
-// (src/static-leaves.tsx): APP_URL alone. Kept here (not in the Kit route)
-// so the root suite can pin it without importing SvelteKit or worker code.
 export function aboutPageData(appUrl: string): AboutPageData {
   return { appUrl, strap: ABOUT_STRAP, lead: ABOUT_LEAD, facts: ABOUT_FACTS };
 }

@@ -1,9 +1,4 @@
 // route-inventory: GET /about
-// Cutover co-render: the flag-gated freeze banner (src/freeze-banner.ts) and the
-// one-shot expired-write banner (src/write-recovery.ts) on one document. The gate
-// matrix mounts both middlewares on a fixture-only Hono app in mounted order; one
-// mounted /about read proves the real document. No session, no database, no
-// network: local signed-cookie fixtures only, so no agent-testdb fixture is needed.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
@@ -48,7 +43,6 @@ const occurrences = (html: string, testid: string) =>
 
 const fixtureApp = () => {
   const fixture = new Hono();
-  // Mounted registration order: expired-write outermost, freeze innermost.
   fixture.use("*", expiredWriteBanner);
   fixture.use("*", freezeBanner);
   fixture.get("/page", (c) => {
@@ -63,7 +57,6 @@ const fixtureApp = () => {
     c.header("cache-control", PUBLIC_CACHE);
     return c.html(DOCUMENT_BODY, 404);
   });
-  // Plain-text body that still looks like a document, so only the content-type gate can skip it.
   fixture.get("/plain", (c) => c.text(DOCUMENT_BODY));
   fixture.get("/auth/login", (c) => {
     c.header("cache-control", PUBLIC_CACHE);
@@ -89,15 +82,12 @@ describe("freeze + expired-write co-render", () => {
     expect(occurrences(html, "auth-error")).toBe(1);
     expect(html).toContain(DATES);
     expect(html).toContain('href="/privacy"');
-    // The restored banner keeps its copy with no recovery link: a signed-in
-    // member must never be sent back to the expired-session landing.
     expect(html).not.toContain("/auth/recover");
     const banner = html.match(/<div[^>]*data-testid="auth-error"[^>]*>.*?<\/div>/s)?.[0];
     expect(banner).toBeDefined();
     expect(banner).not.toContain("<a ");
     const main = html.indexOf("<main>");
     expect(main).toBeGreaterThan(-1);
-    // Expired-write is the outer post-processor, so its banner lands first.
     expect(html.indexOf('data-testid="auth-error"')).toBeGreaterThan(main);
     expect(html.indexOf(`data-testid="${FREEZE_BANNER_TESTID}"`)).toBeGreaterThan(
       html.indexOf('data-testid="auth-error"'),

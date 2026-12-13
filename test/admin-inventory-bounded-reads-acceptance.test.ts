@@ -1,36 +1,3 @@
-// Acceptance: stalled inventory reads cancel server-side before a busy refusal.
-//
-// Event inventory (the list SELECT plus its second Going-only aggregate),
-// featured inventory and activity-log inventory must run inside a transaction
-// with finite transaction-local lock_timeout and statement_timeout, reusing
-// the existing server-enforced convention (SET LOCAL / set_config(..., true),
-// never global pool/role settings and never a client-side Promise.race that
-// abandons a still-running statement). Recognized PostgreSQL lock/statement
-// cancellation errors (55P03, 57014), including wrapped causes, must produce
-// the existing private/no-store sanitized 503 outage envelope only after the
-// transaction has settled (rolled back). A timed-out read must never resolve
-// an empty-success inventory, and no classified read may still be waiting on
-// its lock after the refusal. Filters, pagination, projections and Going-only
-// occupancy stay unchanged; activity-log causers stay attributed to the
-// required fail-closed access audit; `properties` stays unselected; ordinary
-// programming/query errors keep their established classification; a later
-// healthy read succeeds; timeout settings never leak into pooled work. The
-// bound is documented as per-statement, not a whole-request guarantee.
-//
-// Behavioral, not a literal pin: every live contention case parks a holder
-// connection on a real table lock, proves the contender reached that lock in
-// pg_stat_activity (observable rendezvous, never sleeps), then requires the
-// contender to settle with the busy/outage verdict while the holder is still
-// parked. An unbounded wait loses the test-side detection race and fails as
-// the wrong outcome. Settlement is confirmed by the rejection itself, zero
-// remaining Lock-waiters blocked by the holder, unchanged pooled timeout
-// settings on every pool connection, and a later success after release.
-// Hermetic cases pin timeout installation (transaction + local knobs before
-// any select), wrapped-cancellation recognition, the Hono/Kit 503 mappings
-// and the audit fail-closed posture without a database.
-//
-// Live against the guarded test database in a throwaway schema. Skipped when
-// DATABASE_URL is unset. Never point this at production or staging.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { asc, eq } from "drizzle-orm";
@@ -65,15 +32,10 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Test-side unbounded-wait detector, not a production deadline. Any finite
-// server-enforced bound the builder chooses (existing conventions are
-// 400ms..2s) settles well inside this. An unbounded wait loses this race and
-// fails as the wrong outcome.
 const SETTLE_DEADLINE_MS = 15_000;
 const BRANDED_OUTAGE_MARK = "We will be right back";
 const PLAIN_REFUSAL = "Member data is temporarily unavailable.";
 
-// Deterministic eventKey sequence: unique within each run, no collision risk.
 let eventKeySeq = 0;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -104,16 +66,12 @@ function codesInChain(error: unknown): string[] {
   return codes;
 }
 
-// The three inventory reads behind one table so classification and
-// propagation stay uniform across the bundle.
 const READS = [
   ["listEvents", (db: Db) => listEvents(db, {})],
   ["listFeatured", (db: Db) => listFeatured(db, {})],
   ["listActivityLog", (db: Db) => listActivityLog(db, {})],
 ] as const;
 
-// A Db that throws the same error from every entry point the reads use,
-// before or after the builder moves them into a transaction.
 const fakeRefusing = (error: unknown) =>
   ({
     transaction: async () => {
@@ -130,9 +88,6 @@ const fakeRefusing = (error: unknown) =>
     },
   }) as unknown as Db;
 
-// Chainable thenable stub for the Drizzle select builders the inventory
-// reads await. Rows come from a queue so the two-statement event read can
-// return list rows first and Going counts second.
 function selectable(rows: unknown[]) {
   const self: Record<string, unknown> = {};
   for (const method of ["from", "where", "orderBy", "limit", "offset", "groupBy"]) {
@@ -143,10 +98,6 @@ function selectable(rows: unknown[]) {
   return self;
 }
 
-// Probe Db recording transaction use, timeout installation and which side
-// each select ran on. The builder's bounded reads must transact once,
-// install both knobs locally before any select, and run every inventory
-// statement on the transaction — never on the bare pool.
 function makeProbeDb(rowQueues: unknown[][]) {
   const probe = {
     order: [] as string[],
@@ -315,21 +266,11 @@ describe("inventory read busy classification (offline)", () => {
   );
 
   it("keeps bounds transaction-local, never global connection settings", () => {
-    // The bounded-read convention is SET LOCAL / set_config(..., true)
-    // inside each inventory transaction. Global databaseOptions must not
-    // carry statement_timeout or lock_timeout: those would bound every
-    // pooled statement, not just the stalled inventories.
     expect(databaseOptions).not.toHaveProperty("statement_timeout");
     expect(databaseOptions).not.toHaveProperty("lock_timeout");
   });
 
   it("documents the per-statement inventory-read bound, never a whole-request deadline", () => {
-    // The builder documents the inventory bound where a moderator or
-    // operator will find it: the moderator guide or the store leaves that
-    // own the bound. One block must name the inventory reads, both the
-    // per-statement scope and the timeout knobs, and the whole-request
-    // disclaimer together — proximity matters, so blocks are checked
-    // separately and distant unrelated matches cannot combine.
     const guide = readFileSync(
       fileURLToPath(new URL("../docs/moderator-admin-guide.md", import.meta.url).href),
       "utf8",
@@ -656,9 +597,6 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
   });
 
   it("events: the Kit binding keeps mapping a classified outage to error(503)", () => {
-    // Contract pin: the events load owns the 503 mapping in the server
-    // binding (cloudflare:workers imports keep it out of the root suite),
-    // while featured/activity-log map inside their tested helpers.
     const server = readFileSync(
       fileURLToPath(
         new URL("../web/src/routes/admin/events/+page.server.ts", import.meta.url).href,
@@ -680,9 +618,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
     ({ ...baseEnv, ADMIN_DB: db, SESSION_STORE: sessionStore }) as unknown as Env;
 
   beforeAll(async () => {
-    // Contender transactions, pg_stat_activity observers, settings canaries
-    // and assertions each need a connection while a separate holder pool
-    // parks its table lock.
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
     cookie = await cookieFor(sessionStore, MODERATOR);
@@ -727,8 +662,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   }
 
   async function settleHasNoWaiters(holderPid: number) {
-    // After the refusal the classified read is gone: no backend may still
-    // wait on the holder's lock, even though the holder stays parked.
     const deadline = Date.now() + 2_000;
     for (;;) {
       const rows = await blockedBy(holderPid);
@@ -754,10 +687,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   }
 
   async function poolSettingsAllDefault() {
-    // Eight concurrent probes force eight distinct backends (concurrent
-    // queries cannot share a connection), covering the whole max:8 pool —
-    // including the contender's connection now idle after rollback. Any
-    // session-level leak would surface on exactly that backend.
     const probes = Array.from(
       { length: 8 },
       () =>
@@ -948,8 +877,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       const [holderPid] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
       await holder.unsafe("LOCK TABLE rsvps IN ACCESS EXCLUSIVE MODE");
       pending = listEvents(db, {});
-      // The first SELECT (events) succeeds; the contender parks on the
-      // second statement's table, proving the bound covers both queries.
       await waitForBlockedOn(holderPid!.pid, /from "rsvps"/);
       const outcome = await raceBounded(pending);
       expect(
@@ -1202,8 +1129,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       const [holderPid] = await holder<{ pid: number }[]>`select pg_backend_pid() as pid`;
       await holder.unsafe("LOCK TABLE member_data_access_logs IN ACCESS EXCLUSIVE MODE");
       pending = get("/admin/activity-log");
-      // The inventory read succeeds; the contender parks on the audit
-      // INSERT, which already carries its own transaction-local bound.
       await waitForBlockedOn(holderPid!.pid, /member_data_access_logs/);
       const outcome = await raceBounded(pending);
       expect(outcome.settled, "audit-blocked page must answer bounded while parked").toBe(true);

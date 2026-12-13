@@ -1,14 +1,3 @@
-// Test-only fetch stub for the internal-action CLIs. Answers bot
-// internal-action calls with ok envelopes so --apply tests exercise the
-// success path hermetically: no network, no TLS, no credentials.
-//
-// Loaded via an extra --import ahead of the CLI script:
-//   node --import ./bin/ts-hook.mjs --import ./test/fixtures/answering-bot-fetch.mjs \
-//     bin/internal-action-smoke.mjs --apply ...
-// Only URLs under the stub origin are intercepted; everything else passes
-// through to the real fetch. The stub origin uses .invalid, so a missed
-// interception fails closed without touching any network.
-
 const STUB_ORIGIN = "https://bot-stub.invalid/";
 const realFetch = globalThis.fetch;
 const seenAnnouncementKeys = new Set();

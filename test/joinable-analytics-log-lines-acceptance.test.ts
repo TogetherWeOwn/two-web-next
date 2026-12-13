@@ -1,20 +1,3 @@
-// Joinable analytics log lines (Z2 acceptance, failing-first).
-//
-// Contract: the `event_search` console.info line is a structured object —
-// `{ event, query, results }` plus a validated `request_id` when the caller
-// has one (no `JSON.stringify`) — and both analytics write-degradation warns
-// carry the same optional validated `request_id`, so every line joins to
-// `http.request`. Validation follows the join-attempt precedent
-// (`safeRequestId`): a valid correlation id is echoed verbatim, anything else
-// is omitted — never logged raw. No user id, session, IP, or raw query/PII
-// travels on any of these lines.
-//
-// Owned by the Test Author card; the Z2 Builder must not edit this file.
-// RED at handoff: `event_search` is still a pre-stringified blob without
-// `request_id`, and both warns carry `{ exception }` only. The Builder's
-// handoff comment states the exact new signatures these tests call through
-// widened types below (the casts keep `npm run typecheck` green while the
-// runtime assertions fail for the right reason).
 import { readFileSync, readdirSync } from "node:fs";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
@@ -30,8 +13,6 @@ import { recordSearch } from "../src/events/search-log";
 import type { Env } from "../src/env";
 import { eventSearchLogEntry, normalizeEventSearch } from "../src/islands/contracts";
 import { safeRequestId } from "../src/request-log";
-
-/* ------------------------------------------------------- fixtures + shims */
 
 const VALID_ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const VALID_RAY = "abcdef0123456789";
@@ -51,7 +32,6 @@ const SEARCH_WARNING = "Event search unavailable for logging; serving results wi
 const BOARD_WARNING = "Board view unavailable for logging; serving results without recording.";
 const BOARD_OPTS = { boardKey: "hotzones", scope: "all", season: "2026", resultCount: 3 };
 
-/** Widened calls until the Z2 signatures land; see the file header. */
 const entryWithId = eventSearchLogEntry as unknown as (
   raw: string,
   results: number,
@@ -70,7 +50,6 @@ const recordBoardViewWithId = recordBoardView as unknown as (
   deadlineMs?: number,
   requestId?: unknown,
 ) => Promise<void>;
-/** Extra arg until `loadCalendarPageModel` accepts `requestId`. */
 function modelWithId(args: Parameters<typeof loadCalendarPageModel>[0], requestId: unknown) {
   return loadCalendarPageModel(Object.assign(args, requestId === undefined ? {} : { requestId }));
 }
@@ -113,14 +92,10 @@ function httpRequestLines(): Record<string, unknown>[] {
     try {
       const value = JSON.parse(String(call[0])) as Record<string, unknown>;
       if (value && typeof value === "object" && value.event === "http.request") out.push(value);
-    } catch {
-      /* non-JSON log lines are not request logs */
-    }
+    } catch {}
   }
   return out;
 }
-
-/* ------------------------------------------------- entry shape (contracts) */
 
 describe("eventSearchLogEntry request_id", () => {
   it("sanity: the fixtures validate exactly like production ids", () => {
@@ -192,8 +167,6 @@ describe("eventSearchLogEntry request_id", () => {
   });
 });
 
-/* --------------------------------------------------- recordSearch warns */
-
 describe("recordSearch warn request_id", () => {
   it("carries a valid request_id on write failure", async () => {
     await recordSearchWithId(throwingDb(), "helldiv", 1, undefined, VALID_ULID);
@@ -227,8 +200,6 @@ describe("recordSearch warn request_id", () => {
     expect(console.warn).toHaveBeenCalledWith(SEARCH_WARNING, { exception: "Error" });
   });
 });
-
-/* ------------------------------------------------- recordBoardView warns */
 
 describe("recordBoardView warn request_id", () => {
   it("carries a valid request_id on write failure", async () => {
@@ -268,8 +239,6 @@ describe("recordBoardView warn request_id", () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 });
-
-/* --------------------------------- pg-proxy harness (model + route level) */
 
 type EventRow = typeof events.$inferSelect;
 let eventSeq = 0;
@@ -318,7 +287,6 @@ const okSource = (): DiscordEventsSource => ({
 type AnalyticsRow = { normalizedQuery: string; resultCount: number };
 type AnalyticsInsert = (row: AnalyticsRow) => Promise<void>;
 
-/** pg-proxy fake answering the calendar reads; the analytics insert is swappable. */
 function proxyHarness(up: EventRow[], past: EventRow[], analytics: AnalyticsInsert) {
   const logs: AnalyticsRow[] = [];
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
@@ -383,8 +351,6 @@ function jamRows() {
   };
 }
 
-/* ---------------------------------------- page-model emission + threading */
-
 describe("event_search emission through the page model", () => {
   const NOW = new Date("2030-01-20T12:00:00Z");
 
@@ -406,7 +372,6 @@ describe("event_search emission through the page model", () => {
 
   it("emits one structured object with the validated request_id", async () => {
     const { logs } = await searchModel(VALID_ULID);
-    // Harness proof: the demand write ran, so the emission below is a real search.
     expect(logs).toEqual([{ normalizedQuery: "jam", resultCount: 2 }]);
     const lines = infoLines("event_search");
     expect(lines).toHaveLength(1);
@@ -442,7 +407,6 @@ describe("event_search emission through the page model", () => {
     const { logs } = await searchModel(VALID_RAY, async () => {
       throw new Error("boom");
     });
-    // Fail-open: the model serves the page and still emits the result line.
     expect(logs).toEqual([]);
     expect(console.warn).toHaveBeenCalledWith(SEARCH_WARNING, {
       exception: "Error",
@@ -486,8 +450,6 @@ describe("event_search emission through the page model", () => {
     }
   });
 });
-
-/* ------------------------------------------------- route-level join proof */
 
 describe("route-level join to http.request", () => {
   function routeEnv(analytics?: AnalyticsInsert) {
@@ -548,8 +510,6 @@ describe("route-level join to http.request", () => {
     expect(allLogged).not.toContain(raw);
   });
 });
-
-/* ------------------------------------------------------- emission inventory */
 
 describe("emission-site inventory", () => {
   function srcFiles(dir = "src/"): string[] {

@@ -2,15 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-// @ts-expect-error Standalone tooling has no declaration file.
 import * as rumModule from "../ci/rum-check.mjs";
-
-// Test Author-owned: the Builder consumes this file unchanged. Tests use only
-// injected Response fixtures and controlled clocks, never Analytics or credentials.
-// Contract: one completed HTTP 429 may earn ONE retry, after a bounded cooldown,
-// without moving the sampled window or weakening transport/metric admission.
-// Existing rum-check and transport-bounds suites remain the detailed admission,
-// cancellation, UTF-8 byte-counting and late-completion regression contracts.
 
 type Result = { code: number; kind: string; summary: string };
 type Options = {
@@ -468,9 +460,6 @@ describe("real CLI entry point with fixture-only fetch and accelerated cooldown"
     ["repeat429", 1],
     ["over-budget", 1],
   ] as const)("runs the wrapper and exits correctly for 429 -> %s", (outcome, code) => {
-    // Run the actual entry point, not a source-text match. The preload replaces
-    // fetch entirely and accelerates ONLY the cooldown; transport deadlines stay
-    // real. The child inherits only synthetic environment, no host credentials.
     const preload = `
       import { setTimeout as realTimeout } from 'node:timers';
       let calls = 0;
@@ -508,8 +497,6 @@ describe("real CLI entry point with fixture-only fetch and accelerated cooldown"
 });
 
 describe("obsolete HTTP-date Retry-After admission", () => {
-  // Treating a valid obsolete date as malformed can retry before the provider's
-  // requested delay; permissive date normalization can admit impossible dates.
   it.each([
     ["RFC850", "Friday, 23-Oct-26 12:00:07 GMT", "2026-10-23T12:00:00Z"],
     ["asctime", "Fri Oct 23 12:00:07 2026", "2026-10-23T12:00:00Z"],

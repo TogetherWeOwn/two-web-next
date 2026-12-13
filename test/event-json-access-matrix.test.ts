@@ -1,13 +1,4 @@
 // route-inventory: GET /events.json
-// TOG-11666: JSON event access matrix + field allowlist (collection surface).
-// Ports the collection rows of legacy two-web
-// `Feature/Events/EventJsonAccessTest.php` and the allowlist/aggregate/
-// derivation rows of `Feature/Events/EventJsonContractTest.php` against the
-// mounted Next app (agent-testdb/CI Postgres, isolated disposable schema).
-// Deliberately out of scope (blocked TOG-11155 owns them): the GET
-// /events/:key JSON show route, the per_page/meta paging contract, row
-// ordering, and the browser-guest redirect. The draft/member HTML show rows
-// below pin the shared view policy without duplicating that card's JSON show.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
@@ -20,10 +11,6 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// Legacy EventResource order (event_key first, synced_to_discord last, never
-// the autoincrement id). Personal waitlist state is deliberately excluded.
-// `going_occupancy` is the seat-occupancy aggregate (every going row, like the
-// write path); `going_count` stays the attributable badge label.
 const EXPECTED_KEYS = [
   "event_key",
   "title",
@@ -98,15 +85,11 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
     ).split(";")[0]!;
   }
 
-  // /events.json never rotates the fragment session, but /e/:key HTML does, so
-  // every request mints a fresh cookie rather than replaying one.
   async function get(path: string, userId: string | null, moderator = false, member = true) {
     const headers: Record<string, string> = {};
     if (userId) headers.cookie = await cookieFor(userId, moderator, member);
     return app.request(path, { headers }, env);
   }
-  // Keyed member reads (d5d789c) require numeric Discord-snowflake viewers;
-  // string ids trip the member-read boundary into 503 on /e/:key HTML.
   const asGuest = (path: string) => get(path, "100000000000000130", false, false);
   const asMember = (path: string) => get(path, "100000000000000131", false);
   const asModerator = (path: string) => get(path, "100000000000000132", true);
@@ -200,7 +183,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
     for (const rows of [guestRows, memberRows, moderatorRows]) {
       expect(rows).toHaveLength(2);
       for (const row of rows) {
-        // Strict equality: a rename, removal, addition or reorder fails here.
         expect(Object.keys(row)).toEqual(EXPECTED_KEYS);
         expect(row).not.toHaveProperty("id");
       }
@@ -241,7 +223,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
     expect(row).not.toHaveProperty("waitlist_position");
     expect(() => new Date(String(row.starts_at))).not.toThrow();
     expect(() => new Date(String(row.ends_at))).not.toThrow();
-    // BST wall time beside the UTC instant: 18:00Z renders as 19:00 in London.
     expect(row.starts_at_local).toBe("2099-07-15 19:00");
     expect(row.ends_at_local).toBe("2099-07-15 21:00");
   });
@@ -257,7 +238,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
         endsAt: new Date("2099-11-04T22:00:00Z"),
       })
       .returning();
-    // Attributable seeds: the going count only counts named rows.
     await db
       .insert(users)
       .values([
@@ -280,7 +260,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
       endsAt: new Date("2099-11-05T22:00:00Z"),
     });
     const rows = await rowsOf(await asMember("/events.json"));
-    // "maybe" is not a seat, and neither is a no or a queue place.
     expect(rows.find((r) => r.event_key === key(41))!.going_count).toBe(2);
     expect(rows.find((r) => r.event_key === key(42))!.going_count).toBe(0);
   });
@@ -307,8 +286,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
     const rows = await rowsOf(res);
     expect(rows.find((r) => r.event_key === key(51))!.synced_to_discord).toBe(false);
     expect(rows.find((r) => r.event_key === key(52))!.synced_to_discord).toBe(true);
-    // Fresh body read: rowsOf consumed the first response, so re-request for
-    // the raw-bytes leak check — the raw mirror id must never appear.
     const raw = await (await asMember("/events.json")).text();
     expect(raw).not.toContain(mirrorId);
   });

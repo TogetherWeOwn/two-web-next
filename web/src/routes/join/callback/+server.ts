@@ -12,7 +12,6 @@ const completeDiscordJoin = createDiscordJoinCallback(() => storeForEnv(env));
 
 export const GET: RequestHandler = async ({ request, locals }) => {
   const requestId = safeRequestId(locals.requestId);
-  // Carry the cookies already written if the callback fails after admission.
   const headers = new Headers();
   try {
     const response = await completeDiscordJoin({

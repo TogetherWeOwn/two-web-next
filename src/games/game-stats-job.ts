@@ -43,7 +43,6 @@ export async function refreshGameStats(sql: postgres.Sql) {
         source_app_id = excluded.source_app_id,
         observed_at = excluded.observed_at, valid_until = excluded.valid_until
       WHERE game_member_stats.observed_at < excluded.observed_at`;
-    // The INSERT command tag includes updates but excludes conflicts skipped by WHERE.
     return (result.count ?? 0) > 0;
   });
 }
@@ -59,7 +58,6 @@ export async function handleGameStatsScheduled(controller: ScheduledController, 
   try {
     const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
     if (!url) throw new Error("Game stats sync is missing DB configuration");
-    // The default notice handler logs whole notices, which can carry row values.
     const sql = postgres(url, { ...databaseOptions, onnotice: () => {} });
     failurePhase = "transaction";
     try {
@@ -81,8 +79,6 @@ export async function handleGameStatsScheduled(controller: ScheduledController, 
       });
       if (failurePhase === null) console.info(record);
       else console.warn(record);
-    } catch {
-      // Logging must preserve the refresh result or rejection.
-    }
+    } catch {}
   }
 }

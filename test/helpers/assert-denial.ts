@@ -1,6 +1,3 @@
-// Guard-denial sabotage must prove it threw the member-read denial, not any error.
-// An empty catch swallows a missing throw and any unrelated failure, so the
-// outer 503 can pass while the sabotage never fired.
 import { expect } from "vitest";
 import { MemberReadRefused } from "../../src/member-reads";
 

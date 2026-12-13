@@ -6,14 +6,6 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
-// Independent boundary contract, not implementation-derived expectations:
-// stderr JSON = { schema: "operator-probe-error.v1", tool: basename without .mjs,
-// mode: "error", ok: false, code: UPPER_SNAKE, message: static safe text,
-// retryable: false, next_action: specific static recovery instruction }.
-// No new success fields or code spellings are prescribed. The shared contract
-// linked by both --help outputs must document these exact error fields/codes.
-// Kills: reflected argv/paths, prose-in-JSON, changed exits/streams, raw catches,
-// unstable taxonomy, source ambiguity/fallback, unbounded output and live effects.
 const ROOT = resolve(".");
 const DIR = mkdtempSync(
   join(
@@ -35,9 +27,6 @@ type Result = {
   effects: { network: number; writes: number; reads: number };
 };
 
-// Child-only tripwires: use real CLI parsing, file reads and comparison logic.
-// Record attempted effects even when a CLI catches the thrown tripwire. fd 3 is
-// separate from both public streams, and is checked on every invocation.
 const guard = join(DIR, "offline-guard.mjs");
 writeFileSync(
   guard,
@@ -103,7 +92,6 @@ function run(
     {
       cwd: ROOT,
       encoding: "utf8",
-      // Deliberately do not inherit service credentials, DB URLs or NODE_OPTIONS.
       env: { PATH: process.env.PATH, HOME: DIR, ...env },
       stdio: ["ignore", "pipe", "pipe", "pipe"],
       timeout: 10_000,
@@ -301,7 +289,6 @@ function assertSafe(result: Result) {
 function assertError(result: Result, tool: Tool) {
   expect(result.status).toBe(2);
   expect(result.stdout).toBe("");
-  // Parsing the entire stream rejects prose, multiple documents and trailers.
   const error = JSON.parse(result.stderr);
   expect(Object.keys(error).sort()).toEqual([
     "code",

@@ -1,8 +1,5 @@
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
-// Bounded public read API: community snapshot (live counts, null when
-// unavailable — never 0) and the join handoff (Discord only, no member
-// data). Real app + agent-testdb/CI Postgres only.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import type { Env } from "../src/env";
@@ -58,8 +55,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: community + join", 
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     const body = (await res.json()) as CommunitySnapshotDto;
     expect(Object.keys(body).sort()).toEqual([...COMMUNITY_SNAPSHOT_FIELDS].sort());
-    // A fresh test database has no bot snapshots: absence must read as
-    // unknown, not as an empty community.
     expect(body.member_count).toBeNull();
     expect(body.online_count).toBeNull();
     expect(body.ranks).toEqual([]);
@@ -119,8 +114,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: community + join", 
       },
       {
         begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-        // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-        // the advisory lock; the double passes it through.
         unsafe: async () => [],
       },
     );

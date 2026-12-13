@@ -1,15 +1,3 @@
-// Schedule account chrome acceptance: who the /events header names per viewer.
-//
-// The schedule shell renders three header states: guests see the sign-in call
-// to action, signed-in non-members see their username with a sign-out control,
-// and members keep the Open Discord shortcut. The past archive keeps its
-// session-free guest header for every viewer, and the native Kit list renders
-// the same header bytes as Hono for the same viewer.
-//
-// Mounted app through the real routes on a pg-proxy fake: no database, no
-// browser, no live Discord reads. Sessions are real memory-store rows behind
-// signed cookies; the Kit renders go through the real session bridge, list
-// load and HTML renderer. No token/secret echo.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -36,9 +24,6 @@ const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const NON_MEMBER = "schedule-alice";
 const MEMBER = "schedule-bob";
 
-// Pinned header bytes. The guest and member branches are byte-identical to the
-// current render; the non-member branch is the shared signed-in session shape
-// (same markup every other session-aware shell renders).
 const GUEST_HEADER =
   '<nav class="header-account" aria-label="Account"><div>' +
   '<span class="account-caption">Welcome, guest</span>' +
@@ -333,7 +318,6 @@ describe("schedule no-script render", () => {
     const listToggle = html.match(/<a\b[^>]*data-testid="events-view-list"[^>]*>/)?.[0] ?? "";
     const calendarToggle =
       html.match(/<a\b[^>]*data-testid="events-view-calendar"[^>]*>/)?.[0] ?? "";
-    // List is the default view, so its toggle is the bare collection path.
     expect(listToggle).toMatch(/href="\/events"/);
     expect(listToggle).toContain('aria-current="page"');
     expect(calendarToggle).toMatch(/href="\/events\?[^"]*view=calendar[^"]*"/);

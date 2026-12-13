@@ -45,7 +45,6 @@ import zipfile
 
 # Playwright's html reporter appends its data zip as a base64 data URL.
 EMBEDDED_ZIP = re.compile(rb"data:application/zip;base64,([A-Za-z0-9+/=\s]+)")
-# Archives inside archives are read this deep, so a hostile nesting cannot loop.
 MAX_DEPTH = 4
 
 
@@ -212,7 +211,6 @@ def file_hit(path: str, token: bytes) -> str | None:
 def main(directories: list[str]) -> int:
     token = os.environ.get("QA_AUTH_TOKEN", "").encode()
     if not token:
-        # An empty pattern matches every file; with no token there is nothing to leak.
         print("scrub-qa-token: QA_AUTH_TOKEN is empty, nothing to sweep for", file=sys.stderr)
         mark_swept()
         return 0
@@ -233,11 +231,9 @@ def main(directories: list[str]) -> int:
                 try:
                     where = file_hit(path, token)
                 except OSError:
-                    # Unreadable is not clean: delete it rather than upload it.
                     where = "unreadable file"
                 if where is None:
                     continue
-                # Never disclose the token or a tainted name in diagnostics.
                 safe = _safe_path(path, token)
                 if _contains_token(where, token):
                     where = "tainted finding (redacted)"
@@ -296,6 +292,6 @@ def mark_swept() -> None:
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except Exception as error:  # a crash must not look like a swept tree
+    except Exception as error:
         print(f"::error::scrub-qa-token crashed ({type(error).__name__}); do not upload artifacts")
         sys.exit(2)

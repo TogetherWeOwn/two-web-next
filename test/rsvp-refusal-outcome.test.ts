@@ -1,16 +1,3 @@
-// RSVP refusal outcomes through the shared HTML outcome renderer.
-//
-// Card 26/43: the no-JS POST /e/:key/rsvp refusal page (paused/closed writes,
-// throttled writes, outage writes) is a typed RsvpRefusalModel rendered once
-// through renderHtmlOutcome, never by an inline c.html() call. The mutation
-// itself stays Hono-owned and runs exactly once per POST; only the refusal
-// rendering moves onto the shared interface, so a future Svelte SSR adapter
-// consumes the same model with only the injected renderer changing.
-//
-// Part 1 is hermetic (no DB, no session): model mapping, outcome defaults and
-// single-execution. Part 2 pins the live POST contract that the refactor must
-// preserve byte-for-byte: statuses, Retry-After, copy, return link, focus and
-// privacy.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -88,7 +75,6 @@ const guestPost = (key: string, status: string, env: Env) =>
     env,
   );
 
-// cookieFor is async; build the authed POST separately so the header is real.
 async function authedPost(key: string, userId: string, status: string, env: Env) {
   return app.request(
     `/e/${key}/rsvp`,
@@ -143,8 +129,6 @@ describe("rsvp refusal outcome", () => {
   };
 
   it("carries the controller status and headers without inventing its own", () => {
-    // Cache posture and Vary ride the context presets the JSON controller set
-    // before refusing; the outcome only forwards what the caller passes.
     const outcome = rsvpRefusalOutcome(model, () => "bytes", { status: 429 });
     expect(outcome.status).toBe(429);
     expect(outcome.headers).toBeUndefined();
@@ -174,8 +158,6 @@ describe("rsvp refusal outcome", () => {
     const first = await probe.request("/once", {}, baseEnv);
     expect(await first.text()).toBe("<p>1</p>");
     const second = await probe.request("/twice", {}, baseEnv);
-    // A re-read of the same outcome object never re-renders: the mutation
-    // result is computed once, and only the bytes are buffered again.
     expect(await second.text()).toBe("<p>1</p>");
     expect(calls).toBe(1);
   });
@@ -189,8 +171,6 @@ describe("POST /e/:key/rsvp refusal contract (preserved through the refactor)", 
   });
 
   it("renders the 503 refusal as branded HTML when the database is unavailable", async () => {
-    // No ADMIN_DB/DB in baseEnv: the write cannot run, so the adapter answers
-    // the refusal page instead of JSON. No session or DB content may leak.
     const res = await authedPost("01ARZ3NDEKTSV4RRFFQ69G5FAA", "u1", "going", baseEnv);
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -278,8 +258,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(ok.status).toBe(303);
         expect(ok.headers.get("location")).toBe(`/e/${row.eventKey}`);
       }
-      // Spend the rest of the shared twelve-write budget through JSON so the
-      // POST below is the thirteenth accepted-window write.
       for (let i = 0; i < 8; i++) {
         await app.request(
           `/events/${row.eventKey}/rsvp`,
@@ -299,8 +277,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(limited.status).toBe(429);
       const retryAfter = limited.headers.get("retry-after");
       expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
-      // The throttle controller overwrites the write entry's preset with its own
-      // directive order; the refusal keeps the served value verbatim.
       expect(limited.headers.get("cache-control")).toBe("no-store, private");
       const html = await limited.text();
       // Hono JSX escapes the apostrophe; the served bytes carry &#39;.

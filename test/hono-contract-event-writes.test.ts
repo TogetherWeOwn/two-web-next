@@ -1,6 +1,3 @@
-// Missing RSVP admission and withdrawal ordering cases. Real mounted Hono
-// routes and RSVP service, synthetic local DB/queue only. The producer seam
-// matches rsvp-post-key-alias-acceptance; this is not Worker/SQL parity proof.
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
@@ -63,7 +60,6 @@ function formRequest(
   accept: string,
   advertised = false,
 ) {
-  // Filled decoy is an under-cap positive control that never needs SQL.
   const prefix = `status=going&${RSVP_HONEY_FIELD}=fixture&padding=`;
   return new Request(new URL(path, APP_URL), {
     method,
@@ -171,7 +167,6 @@ describe("registered RSVP body caps", () => {
     expect(res.status).toBe(413);
     expect(res.headers.get("location")).toBeNull();
     expectNoEffects();
-    // Under the cap the very same alias reaches the registered redirect.
     const control = await app.request(
       formRequest(
         method,
@@ -248,7 +243,6 @@ it("caps and authorizes RSVP PUT before spending a budget, then commits before d
   expect(forbidden.status).toBe(403);
   expect(await forbidden.json()).toEqual({ error: "forbidden" });
 
-  // Fence only the accepted request so refusal regressions fail without waiting for commit.
   let reachedCommit!: () => void;
   let releaseCommit!: () => void;
   const atCommit = new Promise<void>((resolve) => {
@@ -290,10 +284,6 @@ it("caps and authorizes RSVP PUT before spending a budget, then commits before d
   );
 });
 
-// A scripted withdrawal transaction, following the existing RSVP DB-double
-// pattern. A paused published event avoids unrelated waitlist promotion. Row
-// deletion is staged until the transaction resolves; the fence lets the test
-// observe that neither the response nor queue send escapes before commit.
 function withdrawalFixture(options: { exists?: boolean; limited?: boolean } = {}) {
   const trace: string[] = [];
   let deleted = false;

@@ -1,39 +1,10 @@
 #!/usr/bin/env node
-// Shared filesystem trust primitives for visual baseline acceptors. Used by
-// ci/visual-accept.mjs (Hono) and ci/kit-visual-accept.mjs (Kit) during
-// planning. The CLI surface (flags, dry-run, versioned JSON, stable codes,
-// next actions) lives in ci/visual-accept-cli.mjs; plan composition
-// (resolve, preflight, apply) lives in ci/visual-accept.mjs.
-//
-// Trust boundary: the extracted artifact directory is untrusted input (it may
-// contain foreign suites, lookalike names, symlinks, cycles, hostile filenames,
-// deep trees, or many entries). The destination checkout is trusted but must not
-// be escaped via symlinked files, roots, or ancestors. All planning is
-// preflighted before any mkdir or write; any boundary failure leaves all
-// destination and outside bytes unchanged.
-//
-// Errors: symlink and traversal-budget violations throw BoundaryError with a
-// fixed code and a bounded safe relative path. Ordinary filesystem read
-// failures propagate raw so the CLI reports them as IO_ERROR with an errno and
-// never echoes a path or message.
-//
-// Concurrency limit (honest): cached source bytes are read once during
-// preflight and reused at apply, but this does not claim safety against a
-// concurrent hostile filesystem writer. Apply-time disk errors are not rolled
-// back. Callers must not run acceptors concurrently against the same roots
-// with an untrusted writer.
 import { lstatSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-// Shared finite traversal budget. Refuse plans that exceed either bound, even
-// when a valid candidate exists. Do not filter by suite before enforcing: every
-// visited entry counts.
 export const MAX_DEPTH = 64;
 export const MAX_ENTRIES = 4096;
 
-// Bounded diagnostics. Reports never exceed this many bytes and never disclose
-// absolute roots, traversal segments, control characters, raw filesystem
-// errors, or source bytes.
 export const MAX_DIAGNOSTIC_BYTES = 16 * 1024;
 export const MAX_PATH_LEN = 256;
 
@@ -50,15 +21,9 @@ export class BoundaryError extends Error {
   }
 }
 
-// Replace ASCII control characters and DEL with "_" so JSON and human output
-// never carry raw control bytes. Hostile filenames stay identifiable without
-// injecting terminal escapes or newlines.
 export function sanitizeVisible(value) {
   return String(value).replace(/[\x00-\x1f\x7f]/g, "_");
 }
-// Make one path segment safe: no slashes, no traversal, no control, bounded.
-// Empty and "." become "_" except for the explicit root marker "." handled by
-// callers.
 function safeSegment(segment) {
   let out = sanitizeVisible(segment).replace(/[\\/]/g, "_");
   if (out === "" || out === "." || out === "..") out = "_";
@@ -66,9 +31,6 @@ function safeSegment(segment) {
   return out;
 }
 
-// Convert an absolute path inside a root to a bounded safe relative diagnostic.
-// Returns "." for the root itself, for outside paths, and for root-level errors
-// so callers never leak absolute locations or ".." segments.
 export function safeRelativePath(rootAbs, targetAbs) {
   try {
     const rel = relative(rootAbs, targetAbs);
@@ -87,7 +49,6 @@ export function safeRelativePath(rootAbs, targetAbs) {
   }
 }
 
-// Safe diagnostic for a destination filename (single basename, no directories).
 export function safeDestName(dest) {
   const base = sanitizeVisible(basename(String(dest))).replace(/[\\/]/g, "_");
   if (base === "" || base === "." || base === "..") return "_";
@@ -114,9 +75,6 @@ export function assertRegularFile(stat) {
   }
 }
 
-// lstat every ancestor prefix of an absolute path, refusing symlinks. Returns
-// the absolute path. Linked roots/ancestors throw BoundaryError; missing or
-// unreadable prefixes propagate raw so callers report the real errno.
 function assertNoSymlinkAncestors(abs, kind) {
   const parts = abs.split(sep).filter(Boolean);
   let prefix = sep;
@@ -153,10 +111,6 @@ export function validateArtifactRoot(artifactRoot) {
   return abs;
 }
 
-// Destination roots may not exist yet (valid additions, dry-run with absent
-// destination). Validate existing ancestors and the root itself when present;
-// never follow a link while creating directories later. An existing non-
-// directory root is left for the later target access to fail raw.
 export function validateDestinationRoot(destDir) {
   const abs = resolve(destDir);
   const parts = abs.split(sep).filter(Boolean);
@@ -190,11 +144,6 @@ export function validateDestinationRoot(destDir) {
   return abs;
 }
 
-// Bounded walk that never follows symlinks. Counts every visited entry (files
-// and directories, in-suite or not) against the shared budget and refuses
-// links, cycles (which must use links), depth, and entry-count violations
-// before any write. Filesystem read failures propagate raw. Returns admitted
-// candidates sorted for determinism.
 export function collectCandidatesBounded(rootAbs, destinationName) {
   validateArtifactRoot(rootAbs);
   const candidates = [];
@@ -218,7 +167,6 @@ export function collectCandidatesBounded(rootAbs, destinationName) {
       if (st.isDirectory()) {
         walk(full, depth + 1);
       } else {
-        // Never open pipes, sockets or devices, even when outside this suite.
         assertRegularFile(st);
         const relativePath = relative(rootAbs, full);
         const dest = destinationName(entry, relativePath);

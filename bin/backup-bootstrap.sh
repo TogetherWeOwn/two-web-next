@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Install the public PGDG key and client on a persistent Debian/Ubuntu runner.
-# Path overrides are for offline selftests; no backup credentials are consumed.
 set -euo pipefail
 
 print_usage() {
@@ -12,9 +10,6 @@ print_usage() {
   echo "package or temp-dir work."
 }
 
-# argv validation comes first: --help must answer with zero side effects (no
-# sudo, network, package or temp-dir work), and anything else is refused
-# before the installer can do anything.
 if [ "$#" -gt 1 ]; then
   echo "backup-bootstrap: refusing: takes no arguments (got $#)" >&2
   print_usage >&2
@@ -42,8 +37,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Stage in the destination directory, then rename: failed writes never truncate
-# the previous keyring, and mv replaces a destination symlink rather than its target.
 install_atomic() {
   local input="$1" destination="$2"
   STAGED="$(sudo -n mktemp "${destination}.tmp.XXXXXX")"
@@ -55,14 +48,6 @@ install_atomic() {
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -y
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates gnupg lsb-release
 curl -fsSL --output "$T/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
-# Check that the download contains a key, not just decodable armor, and that it
-# is exactly the pinned PGDG archive key: compare the full primary-key
-# fingerprint (the ACCC4CF8.asc name carries only the short key ID) and fail
-# closed on any other key, or on extra keys bundled alongside it, before the
-# download is installed as a trusted keyring. Change the pin only in a
-# reviewed PR. GPG uses only run-owned scratch, never the existing privileged
-# keyring or user key store.
-# --batch/--no-tty prohibit prompts; --yes also permits repeated scratch output.
 PGDG_FINGERPRINT="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
 KEY_INFO="$(gpg --batch --yes --no-tty --homedir "$T" --with-colons --with-fingerprint --show-keys "$T/pgdg.asc")"
 # Primary-key fingerprints: the fpr record (field 10) following each pub record.
@@ -81,8 +66,6 @@ install_atomic "$T/pgdg.list" "$SOURCE_LIST"
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -y
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-client-18
 
-# A persistent runner may have other client majors installed. Select 18 directly
-# and carry that selection to subsequent GitHub steps instead of using pg_wrapper.
 VERSION="$("$CLIENT_BIN/pg_dump" --version)"
 if [[ ! "$VERSION" =~ ^pg_dump\ \(PostgreSQL\)\ 18([.[:space:]]|$) ]]; then
   echo "backup-bootstrap: expected pg_dump major 18" >&2

@@ -1,5 +1,3 @@
-// Registered under the existing Kit-enabled Chromium CI gate, without a new
-// skip or opt-in. Functional SSR/island fixtures, not final visual evidence.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,8 +87,6 @@ export function registerPastArchiveBrowserAcceptance(getBrowser: () => Browser):
       });
       await context.route("**/*", async (route) => {
         const url = new URL(route.request().url());
-        // Fulfill every resource from local bytes/real route fixtures or abort.
-        // No fallback to an external connection, including redirects.
         if (url.origin !== ARCHIVE_ORIGIN) return route.abort("blockedbyclient");
         if (url.pathname === "/events/past") {
           requests.push({ url: url.href, resource: route.request().resourceType() });

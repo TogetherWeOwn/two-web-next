@@ -1,15 +1,9 @@
-// Owned by the queue-ledger server-timeout slice: the needsSync eligibility read
-// must carry its lock-first budgets (lock 50ms under statement) on the TxClient
-// savepoint path too, not just the pool begin path. Only the postgres boundary
-// is fake; no database, queue service or network. Regression pin: dropping the
-// lockTimeout argument at the savepoint set_config call must fail this suite.
 import { describe, expect, it } from "vitest";
 import { LEDGER_DB_LOCK_TIMEOUT_MS, LEDGER_DB_TIMEOUT_MS } from "../src/jobs/constants";
 import { pgEventStore } from "../src/jobs/events";
 import type { TxClient } from "../src/jobs/types";
 
 const KEY = "33333333-3333-4333-8333-333333333333";
-// Caller-owned settings, distinct from every budget so a restore mix-up shows.
 const PREVIOUS = { lock_timeout: "17s", statement_timeout: "23s" };
 
 type SetPair = { lock: string; statement: string };
@@ -43,9 +37,6 @@ function setPairOf(sql: string, parameters: unknown[]): SetPair | undefined {
   return pair as SetPair;
 }
 
-// Minimal TxClient double: records set_config pairs and application statements,
-// answers current_setting with the caller's previous values, and reports no
-// stale keys. postgres.js tags are lazy, so fragments compose without running.
 function txDouble(events: Event[]) {
   function tag(parts: TemplateStringsArray, ...values: unknown[]) {
     let sql = parts[0]!;
@@ -79,7 +70,6 @@ function txDouble(events: Event[]) {
       },
     };
   }
-  // The nested client is the same double; the event log orders the statements.
   const tx = Object.assign(tag, {
     async savepoint<T>(work: (client: TxClient) => Promise<T>): Promise<T> {
       events.push({ kind: "savepoint-enter" });

@@ -1,6 +1,3 @@
-// Acceptance-owned. Real shared readers, Hono homepage, Kit load and compiled
-// Svelte SSR: a renderer-only fix cannot satisfy the mapper pins, and a mapper
-// fix on only one read path cannot satisfy both homepages. No source-text pins.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -124,9 +121,6 @@ afterEach(() => {
   kit?.reset();
 });
 
-// Hand-derived outcomes, not the production URL helper. Encoded path data and
-// an @ outside authority stay links. Explicit ports are allowed for links;
-// unlike images there is no CSP origin-port restriction here.
 const cases = [
   { label: "username", raw: "https://trusted.example@evil.example/", want: null },
   { label: "password", raw: "https://user:pass@example.test/", want: null },
@@ -165,9 +159,6 @@ const cases = [
 
 function fixture(url: string | null) {
   let reads = 0;
-  // Real Drizzle projection and mapping with a local SQL transport, not a
-  // sanitized reader mock. Published-base reads select eight columns; direct
-  // visible reads select six. The raw stored URL always crosses this seam.
   const db = drizzle(async (sql) => {
     if (sql.includes("set_config")) return { rows: [] };
     if (sql.includes('from "featured_contents"')) {
@@ -195,7 +186,7 @@ function fixture(url: string | null) {
 function expectFeatured(html: string, want: string | null) {
   const articles =
     html.match(/<article\b[^>]*data-testid="featured-item"[^>]*>[\s\S]*?<\/article>/g) ?? [];
-  expect(articles).toHaveLength(1); // Suppressing the entire row is not a fix.
+  expect(articles).toHaveLength(1);
   const item = articles[0]!;
   expect(item).toContain("Stored evening");
   expect(item).toContain("Stored body");
@@ -235,8 +226,6 @@ describe("featured stored-link acceptance: shared mapper and both real homepages
         cookies: { delete() {} },
         setHeaders() {},
       });
-      // Inspect the load DTO as well as SSR: a Kit-only anchor guard is not the
-      // shared-mapper fix, and unsafe links must not survive in serialized data.
       expect(data.featured).toHaveLength(1);
       expect(data.featured[0]).toMatchObject({ title: "Stored evening", url: want });
       expectFeatured(kit.renderHome(data), want);

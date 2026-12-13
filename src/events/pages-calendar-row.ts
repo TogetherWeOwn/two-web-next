@@ -1,33 +1,11 @@
-// Calendar row model: anything the month grid or list renders — a persisted
-// row or a Discord transient — plus the key/zone/title/location readers every
-// calendar leaf shares.
 import { transientEventKey } from "../islands/contracts";
 import type { DiscordTransient } from "../islands/contracts";
 import { isOngoing } from "./ongoing";
 import type { PublicEvent } from "./reads";
 
-/** Anything the calendar renders: a persisted row or a Discord transient. */
 export type CalRow = PublicEvent | DiscordTransient;
 export const isTransient = (e: CalRow): e is DiscordTransient => "discordId" in e;
 
-/** Schedule availability verdict shared by list cards and month-grid
- * entries, so members see paused/full/remaining seats without opening a
- * night. Deterministic precedence: cancelled and drafts carry no line (the
- * cancelled badge already says so; drafts are unpublished), then past
- * (explicit status or the end instant reached — an ongoing interval is not
- * past just because its start elapsed), paused, full/overfull, and finally
- * open finite/uncapped. Closed rows never advertise bookable seats; the
- * copy is a snapshot, never a guaranteed reservation or proof of
- * attendance. Remaining seats read seat occupancy, never the attributable
- * named count, so the card never offers a seat the write path cannot
- * grant. Uncapped rows name the open capacity without inventing a finite
- * count; Discord-native rows say Discord-managed, never site seats.
- *
- * `ongoing` is a separate snapshot flag, never a state: a night under way
- * keeps its paused/full/seats-left verdict, so RSVP truth is never replaced.
- * It needs the render instant, ends at the end instant (ended wins) and is
- * never set for cancelled/draft rows. A Discord transient is ongoing when
- * Discord reports it active and any announced end has not elapsed. */
 export type ScheduleAvailabilityState =
   | "past"
   | "paused"
@@ -37,9 +15,7 @@ export type ScheduleAvailabilityState =
   | "transient";
 export interface ScheduleAvailability {
   state: ScheduleAvailabilityState;
-  /** Concise visible copy, shared by the card line and the grid suffix. */
   text: string;
-  /** True while the night is under way at the render instant. */
   ongoing: boolean;
 }
 export function rowAvailability(
@@ -64,7 +40,6 @@ export function rowAvailability(
   return seatAvailability(e, ongoing);
 }
 
-/** Shared seat verdict for published schedule rows and the smaller home projection. */
 export function seatAvailability(
   e: { rsvpOpen?: boolean; capacity: number | null; goingOccupancy?: number; goingCount: number },
   ongoing = false,

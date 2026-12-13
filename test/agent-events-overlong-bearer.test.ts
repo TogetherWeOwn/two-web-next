@@ -1,26 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: overlong Bearer credentials die before hashing.
-//
-// Contract under test (bound agreed for this change):
-// - A captured Bearer credential longer than 512 characters is answered with
-//   the existing 401 `unauthenticated` envelope and NOTHING else: no shield
-//   hash, no `agent_event_hits` row, no verifier lookup. It must not be
-//   silently demoted to the anonymous bucket either — the hit count does not
-//   move at all.
-// - A credential of exactly 512 characters is the boundary: it is hashed,
-//   counted by the shield, and admitted exactly as today (a grant for it
-//   creates; an unknown one is a counted 401).
-// - Rotating distinct overlong credentials mints no buckets and spends no
-//   budget: every one is the same 401, never a 429, and a normal valid
-//   bearer afterwards is unaffected.
-// - No credential material appears in any refusal body, and an overlong
-//   credential that happens to have a grant is indistinguishable from an
-//   unknown short credential (same status, reason, message and body keys).
-//
-// Driven black-box through the mounted route so the cap may live at either
-// the route or the ingress layer. Hermetic half: in-memory fake store.
-// Database half: owned schema on the guarded disposable test database only,
-// skipped when DATABASE_URL is unset.
 import type postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "../src/agent-events/service";
@@ -39,9 +17,6 @@ const state = vi.hoisted(() => ({
   schema: "",
   clients: [] as { end: () => Promise<void> }[],
 }));
-// Keep the real mounted route, driver and SQL. Only pin request connections
-// to the fixture's schema and the explicitly authorized empty test password
-// (same seam as agent-events-input-bounds.test.ts).
 vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -61,7 +36,6 @@ vi.mock("postgres", async (importOriginal) => {
 
 const CALLER = "agent-under-test";
 const STAGING = DEFAULT_CONFIG.stagingGuildId;
-/** The agreed cap: credentials longer than this die before hashing. */
 const MAX_CRED = 512;
 
 const FIELDS = {
@@ -75,7 +49,6 @@ const FIELDS = {
   capacity: 4,
 };
 
-/** A printable, whitespace-free credential of exactly `len` characters. */
 const credOf = (len: number, seed = "c") => {
   const head = `cred-${seed}-`;
   return head + "x".repeat(len - head.length);
@@ -142,17 +115,13 @@ describe("overlong Bearer credentials die before hashing (hermetic)", () => {
       const r = await callWithFake(fake, token);
       expect(r.status).toBe(401);
       expect(r.body).toMatchObject({ reason: "unauthenticated" });
-      // Died before hashing: the shield never saw it, so no bucket was
-      // minted and no hit was counted — not even an anonymous one.
       expect(fake.hits).toHaveLength(0);
-      // No credential material leaks into the refusal.
       expect(r.text).not.toContain(token.slice(0, 64));
     },
   );
 
   it("a granted overlong bearer still dies before the verifier lookup, indistinguishable from unknown", async () => {
     noFetch();
-    // Control shape: an unknown short credential on its own store.
     const controlFake = makeFakeAgentDb();
     const control = await callWithFake(controlFake, credOf(24, "short"));
     expect(control.status).toBe(401);
@@ -161,8 +130,6 @@ describe("overlong Bearer credentials die before hashing (hermetic)", () => {
     const token = credOf(MAX_CRED + 1, "granted513");
     await fake.addGrant(token, grantFor("grant-overlong-513"));
     const r = await callWithFake(fake, token);
-    // Even though a grant exists for this exact credential, it is never
-    // hashed or looked up: same 401 shape as an unknown short credential.
     expect(r.status).toBe(401);
     expect(r.body.reason).toBe(control.body.reason);
     expect(r.body.message).toBe(control.body.message);
@@ -182,12 +149,10 @@ describe("overlong Bearer credentials die before hashing (hermetic)", () => {
       expect(r.body).toMatchObject({ reason: "unauthenticated" });
     }
     expect(fake.hits).toHaveLength(0);
-    // The flood spent nothing: a normal valid bearer is admitted at once.
     const ok = await callWithFake(fake, normal);
     expect(ok.status).toBe(201);
   });
 
-  // Valid controls: these must pass before and after the cap exists.
   it("control: a granted bearer of exactly the boundary length is admitted", async () => {
     noFetch();
     const fake = makeFakeAgentDb();

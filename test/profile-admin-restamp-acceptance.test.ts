@@ -1,20 +1,3 @@
-// Test-Author-owned acceptance contract: profile/admin session re-stamp.
-//
-// A1/M267: authenticated profile and admin Hono page views re-stamp the
-// sliding window exactly like rotating readSession views (fresh token, fresh
-// window, Set-Cookie), bounded by the predecessor's original expiry and the
-// 24-hour absolute cap. The Builder changes production code, not these
-// expectations. Failing-first: on the pre-change head the gates renew the
-// same bearer (expiry-only, no rotation), so every test marked RED below
-// fails because no successor is minted; the fix makes them green. Tests
-// marked CONTROL pass before and after: they pin the behavior the re-stamp
-// must preserve (anonymous/failed reads never rotate, cap still binds,
-// logout ends acceptance, POST never rotates, Kit bridge stays read-only).
-//
-// Disposable postgres only: the session store is a real Postgres store on a
-// w15_ schema (createJobsFixture), skipped without DATABASE_URL. Real DB
-// clocks are used throughout (no fake timers): expiry assertions carry an
-// explicit skew tolerance instead of exact instants.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,9 +27,7 @@ const SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://app.example.test";
 const TTL_MS = SESSION_TTL_SECONDS * 1000;
 const CAP_MS = SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000;
-/** DB clock vs test clock standoff for cap seeds. */
 const PG_MARGIN_MS = 60_000;
-/** Tolerance for request-time + TTL expiry assertions on a real clock. */
 const SKEW_MS = 120_000;
 
 const env: Env = {
@@ -73,8 +54,6 @@ const MODERATOR: DbSessionRow = {
   moderator: true,
 };
 
-// Identity-only handlers do no member-data reads, so the real admin read
-// boundary releases without an audit DB (zero subjects, no sink call).
 function memberApp(store: SessionStore) {
   const gated: ProfileApp = new Hono();
   gated.use("/*", memberGate({ sessionStore: store }));
@@ -138,7 +117,6 @@ function sessionCookies(response: Response) {
     .filter((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`));
 }
 
-/** The minted bearer inside a `name=signed` cookie pair (unsigned half). */
 function bearerOf(pair: string): string {
   const signed = decodeURIComponent(pair.slice(pair.indexOf("=") + 1).split(";")[0]!);
   return signed.slice(0, signed.lastIndexOf("."));
@@ -213,7 +191,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
       ).not.toBe(before.token);
       const successorHash = await hashToken(bearer);
 
-      // The old row is deleted; the predecessor authenticates only via grace.
       expect(
         await sessionRow(fixture.client, before.tokenHash),
         "RED: rotation deletes the source row",
@@ -224,7 +201,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
       expect(planted, "RED: rotation plants an immediate-predecessor grace row").not.toBeNull();
       expect(planted!.successor_hash).toBe(successorHash);
 
-      // The successor is live and keeps the lineage key: no fork, no new clock.
       expect(await store.get(successorHash)).toEqual(gate.viewer);
       expect(await store.statusHash(successorHash)).toBe(before.tokenHash);
       expect(await rowCounts(fixture.client)).toEqual({ sessions: 1, grace: 1 });
@@ -284,7 +260,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
         "the sequence must extend the window by about a full TTL past the original expiry",
       ).toBeGreaterThan(TTL_MS - 300_000);
 
-      // One live row, one immediate grace: hop two pruned the grandparent.
       expect(await rowCounts(fixture.client)).toEqual({ sessions: 1, grace: 1 });
       expect(await store.get(seen[2]!)).toEqual(gate.viewer);
       expect(await store.get(seen[1]!), "the immediate predecessor stays grace-valid").toEqual(
@@ -388,7 +363,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
         grace: 1,
       });
 
-      // Past the fixed deadline the predecessor bounces while the successor lives.
       await fixture.client`update web_session_grace
         set grace_expires_at = clock_timestamp() - interval '1 second'
         where predecessor_hash = ${before.tokenHash}`;
@@ -529,8 +503,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
         expect(await store.get(hash), "every sequence bearer must read dead").toBeNull();
         expect(await store.statusHash(hash)).toBeNull();
       }
-      // Revocation is a soft delete: the row remains with revoked_at set, but
-      // no live row and no grace row may survive.
       const [live] = await fixture.client<
         { n: number }[]
       >`select count(*)::int as n from web_sessions where revoked_at is null`;
@@ -593,8 +565,6 @@ describe.skipIf(!pgUrl)("profile/admin session re-stamp (disposable postgres)", 
       const replace = vi.spyOn(store, "replace");
       const create = vi.spyOn(store, "create");
 
-      // Either tab's read is pure: no rotation, no renewal, no Set-Cookie by
-      // construction (the bridge returns a decision, never a cookie).
       for (const cookie of [before.cookie, successorCookie]) {
         const decision = await resolveRequestSession(requestWith(cookie), {
           sessionSecret: SECRET,

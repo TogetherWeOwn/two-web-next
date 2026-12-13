@@ -1,20 +1,3 @@
-// Differential pin: Hono sameOrigin vs the Kit same-origin twin.
-//
-// Hono guard: src/same-origin.ts:19-51 (exemptions :13-17, unsafe :4).
-// Kit twin: src/route-ownership.ts:524-552 (`isSameOriginAllowed`).
-// Both import the same constants, so this file pins the logic, not the lists:
-// every agreement row drives the Hono middleware (via app requests against a
-// minimal guard app) and the twin (direct) over identical method/path/headers/
-// URL and asserts identical allow/refuse verdicts.
-//
-// Two input families used to split the halves and were pinned per-half: the
-// guard compared methods raw while the twin uppercased (so `patch` bypassed
-// the guard), and the guard matched exemptions against decoded c.req.path
-// while the twin matched raw URL.pathname (so /%6dcp-style spellings were
-// exempt on Hono only). Both are now aligned: the guard uppercases methods
-// and the twin decodes paths exactly like Hono getPath, so every row asserts
-// agreement and drift in either direction flips red. This file stays
-// test-only and never changes the guard or the twin.
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
@@ -34,8 +17,6 @@ function guardApp() {
 
 const app = guardApp();
 
-// Hono verdict via app request. Allow is the downstream 200; refuse is the one
-// envelope (403 cross_origin + no-store private), never any other status.
 async function honoAllows(
   url: string,
   method: string,
@@ -44,7 +25,6 @@ async function honoAllows(
 ): Promise<boolean> {
   const res = await app.request(url, { method, headers }, { APP_URL: appUrl } as unknown as Env);
   if (res.status === 200) {
-    // HEAD answers 200 with an empty body; every other allow carries the probe.
     if (method !== "HEAD") expect(await res.json()).toEqual({ ok: true });
     return true;
   }
@@ -75,8 +55,6 @@ async function expectSameVerdict(
 
 describe("same-origin differential (Hono guard vs Kit twin)", () => {
   it("refuses explicit null and malformed Origins on both halves", async () => {
-    // An explicit Origin always wins, including "null" or a malformed value:
-    // none of these may fall through to Fetch Metadata.
     const origins = [
       "null",
       "",
@@ -99,7 +77,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
           `${method} ${GUARDED_PATH} origin=${JSON.stringify(origin)}`,
         );
       }
-      // Explicit Origin wins over a same-origin Fetch Metadata hint.
       await expectSameVerdict(
         guardedUrl(),
         method,
@@ -135,8 +112,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   it("matches on the Sec-Fetch-Site fallback: non-matching host and non-origin hints refuse", async () => {
     const nonOriginHints = ["same-site", "cross-site", "none", ""];
     for (const method of UNSAFE_METHODS) {
-      // Fallback asserts same-origin relative to the request host, which must
-      // itself be APP_URL: an alternate host refuses even with the hint.
       await expectSameVerdict(
         guardedUrl("alternate.test"),
         method,
@@ -145,8 +120,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         false,
         `${method} ${GUARDED_PATH} same-origin hint on alternate host`,
       );
-      // The fallback compares full origins, not hosts: a scheme or port
-      // mismatch refuses even when the hostname matches APP_URL.
       await expectSameVerdict(
         `http://two.test${GUARDED_PATH}`,
         method,
@@ -163,7 +136,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         false,
         `${method} ${GUARDED_PATH} same-origin hint on non-APP_URL port`,
       );
-      // Absent Origin with a non-same-origin hint (or no hint at all) refuses.
       await expectSameVerdict(
         guardedUrl(),
         method,
@@ -186,10 +158,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   });
 
   it("guards unsafe methods in any casing on both halves", async () => {
-    // fetch uppercases post/put/delete/get/head/options before either half
-    // sees them, so both halves see the same method and agree; patch is not
-    // normalized, so both halves uppercase before comparing and guard it.
-    // Unknown verbs agree-allow on both.
     for (const method of ["post", "Post", "put", "delete"]) {
       await expectSameVerdict(
         guardedUrl(),
@@ -210,7 +178,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         `${method} ${GUARDED_PATH} evil origin agrees allow`,
       );
     }
-    // Exact Origin admits on both: both halves guard, then admit.
     await expectSameVerdict(
       guardedUrl(),
       "patch",
@@ -257,7 +224,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
           `exempt ${method} ${path} headers=${JSON.stringify(headers)}`,
         );
       }
-      // Query strings do not move a path off its exact exemption.
       await expectSameVerdict(
         `${guardedUrl("two.test", path)}?next=1`,
         method,
@@ -295,9 +261,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   });
 
   it("decodes percent-encoded spellings identically on both halves", async () => {
-    // Both halves match exemptions against the Hono-decoded path, so encoded
-    // exempt spellings are exempt on both and encoded guarded paths are
-    // guarded on both. Exact Origin admits on both either way.
     await expectSameVerdict(
       guardedUrl("two.test", "/writ%65"),
       "POST",
@@ -340,15 +303,10 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
     // (decodeURI with a %25 pre-escape, valid-runs-only fallback), so
     // reserved, double-encoded, malformed and invalid-UTF-8 escapes agree too.
     const adversarial: Array<[string, boolean]> = [
-      // Fully-encoded and uppercase-hex spellings decode to the exemption.
       ["/%6d%63%70", true],
       ["/%6D%63%70", true],
-      // %2F is reserved: decodeURI keeps it encoded on both, so these stay
-      // guarded paths rather than becoming exemptions.
       ["/%2fmcp", false],
       ["/mcp%2f", false],
-      // The multi-segment spelling must not form /api/agent-events: %2F stays
-      // encoded on both, which pins decodeURI over decodeURIComponent.
       ["/api%2Fagent-events", false],
       // %25 survives Hono's pre-escape on both: still encoded, still guarded.
       ["/%256dcp", false],
@@ -357,7 +315,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
       ["/mcp%", false],
       ["/%A4%A2", false],
       ["/%41%zz", false],
-      // A literal plus is not an escape in a path on either half.
       ["/mc+p", false],
     ];
     for (const [path, expected] of adversarial) {
@@ -373,8 +330,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   });
 
   it("refuses the PUT-/mcp non-exemption on both halves", async () => {
-    // POST /mcp is exempt (pinned above); PUT /mcp is a guarded write: evil
-    // Origin and absent-hint requests refuse, the exact Origin admits.
     await expectSameVerdict(
       guardedUrl("two.test", "/mcp"),
       "PUT",
@@ -431,9 +386,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
   });
 
   it("parses APP_URL as an origin on both: slash, subpath, port, and scheme", async () => {
-    // docs/same-origin.md: a configured trailing slash or path is not part
-    // of the origin; scheme and port matter. The raw configured string must
-    // never be compared directly.
     for (const appUrl of ["https://two.test/", "https://two.test/base", "https://two.test:443"]) {
       await expectSameVerdict(
         guardedUrl(),
@@ -480,7 +432,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
 
   it("fails closed on invalid APP_URL on both halves in the same run", async () => {
     for (const appUrl of ["", "not a URL", "file:///two", "null"]) {
-      // Even the normally-admitting headers refuse when config is unparseable.
       await expectSameVerdict(
         guardedUrl(),
         "POST",
@@ -489,8 +440,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         false,
         `POST ${GUARDED_PATH} invalid APP_URL=${JSON.stringify(appUrl)}`,
       );
-      // A null Origin must not satisfy a non-HTTP(S) config whose URL origin
-      // is the string "null": the protocol gate fails closed first.
       await expectSameVerdict(
         guardedUrl(),
         "POST",
@@ -499,8 +448,6 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         false,
         `POST ${GUARDED_PATH} null origin invalid APP_URL=${JSON.stringify(appUrl)}`,
       );
-      // Layering stays identical too: exact exemptions bypass the guard before
-      // the config check, on both halves.
       await expectSameVerdict(
         guardedUrl("two.test", "/mcp"),
         "POST",

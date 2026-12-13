@@ -1,5 +1,3 @@
-// The island sources are standalone scripts, so the finite HTML cap is mirrored
-// as a literal in each. Pin both mirrors to the one contract constant.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_HTML_MAX_BYTES } from "../src/islands/contracts";
@@ -17,9 +15,6 @@ describe("discovery HTML byte cap mirrors", () => {
   });
 });
 
-// The body-less compatibility path buffers with text() and then bounds the
-// parse by UTF-8 bytes (not characters) against the same cap. Run each island's
-// shipped readHtml source against a response with no body stream.
 function shippedReadHtml(island: string): (response: unknown, signal: unknown) => Promise<string> {
   const source = readFileSync(`assets/islands/${island}.js`, "utf8");
   const slice = source.match(/var HTML_MAX_BYTES[\s\S]*?\n {2}\}\n/)?.[0];

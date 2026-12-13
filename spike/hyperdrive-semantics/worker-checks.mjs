@@ -1,12 +1,3 @@
-// Finite local test runner. No Cloudflare account, token, or remote proxy.
-//
-// Startup (unstable_dev -> workerd readiness) is bounded by runWithWorker's
-// wall-clock budget: a never-ready startup exits 2 without reaching the
-// readiness/cleanup block. The shell wrapper owns this process's group and
-// reaps survivors on any runner exit, on interruption, and on expiry, so a
-// hung startup cannot be orphaned: a Promise.race alone would leave the dev
-// process running.
-// Check failures exit 1 after worker.stop(); success exits 0.
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { unstable_dev } from "wrangler";
@@ -18,17 +9,14 @@ import {
 } from "./runner.ts";
 
 const STARTUP_TIMEOUT_S = Math.ceil(STARTUP_TIMEOUT_MS / 1000);
-// Keep the full one-shot run inside the shell wrapper's process-group budget.
 const SHELL_TIMEOUT_S = 600;
 
-// unstable_dev's fetch helper cannot address port 0; allocate a concrete port.
 const socket = createServer();
 await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
 const port = socket.address().port;
 await new Promise((resolve, reject) =>
   socket.close((error) => (error ? reject(error) : resolve())),
 );
-// Local driver defaults must not inherit alternate credentials or connection options.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("PG")) delete process.env[key];
 }

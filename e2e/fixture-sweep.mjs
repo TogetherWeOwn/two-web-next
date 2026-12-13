@@ -1,30 +1,14 @@
-// Backstop sweep for staging E2E event fixtures.
-//
-// A journey cancels its own fixture in `finally`, but that cleanup runs after
-// the test body and loses to anything that tears the browser contexts down
-// first: a 30 s test timeout made the cancel throw `Failed to find browser
-// context`, and the published fixture stayed live on staging. The global
-// teardown signs the moderator in fresh and cancels every fixture still live,
-// so no failure path (timeout, crash, a flaked cancel) leaves one behind.
-// Pure helpers only: no browser, safe to unit-test with node:test.
-
-/** Every events fixture a staging spec creates starts with this title prefix. */
 export const FIXTURE_TITLE_PREFIX = "Staging E2E ";
 
-/** Statuses a cancel still applies to (src/admin/routes.tsx: draft|published to cancelled). */
 export const SWEEP_STATUSES = Object.freeze(["published", "draft"]);
 
-/** Re-list after cancellations to catch fixtures that remain or arrive mid-sweep. */
 export const SWEEP_MAX_PASSES = 4;
 
-/** Bound matching admin pages per status, including rejected substring lookalikes. */
 export const SWEEP_MAX_PAGES = 20;
 
-/** Shared throttle waits are separate from useful cancellation passes. */
 export const SWEEP_MAX_THROTTLE_RETRIES = 4;
 export const SWEEP_MAX_DURATION_MS = 300_000;
 
-// Crockford ULID, as in the admin routes.
 const ROW_LINK = /<a href="\/admin\/events\/([0-9A-HJKMNP-TV-Z]{26})">([^<]*)<\/a>/g;
 
 /**

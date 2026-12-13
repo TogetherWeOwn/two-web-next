@@ -3,16 +3,6 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
-// Negative controls for the exact-origin Chromium proxy policy configured in
-// playwright.config.ts. This spec uses Playwright's own `test` (not ./fixtures),
-// so it inherits the real launch args, baseURL and https://localhost:8787
-// origin, installs no context.route, and leaves the ordinary-test route guard
-// untouched. The page, worker script and redirect come from the real local
-// Worker (/__e2e/neg/* in e2e/worker.ts, permissive CSP), so a CSP block or
-// route fixture cannot make a probe pass vacuously. Look-alike origins must die
-// at the dead proxy, and disposable loopback TCP sinks must see zero browser
-// connections. Subresource targets avoid mixed-content by never relying on it:
-// the proxy error is asserted from requestfailed, not inferred from a block.
 const origin = "https://localhost:8787";
 const PROXY_ERROR = "net::ERR_PROXY_CONNECTION_FAILED";
 const SEC = 5_000;
@@ -79,7 +69,7 @@ test.beforeAll(async () => {
   const sink4 = await startSink("127.0.0.1");
   if (!sink4) throw new Error("IPv4 loopback sink could not listen");
   v4 = sink4;
-  v6 = await startSink("::1"); // null without IPv6 loopback; see lookalikes()
+  v6 = await startSink("::1");
 });
 
 test.afterAll(async () => {
@@ -101,8 +91,6 @@ const openPage = (page: Page) => page.goto(`${origin}/__e2e/neg/page`);
 function lookalikes() {
   const v6Port = v6?.port ?? v4.port;
   return [
-    // Actual origin with one component changed. Wrong scheme on the real port
-    // is observed independently: its failure must be the proxy error.
     "http://localhost:8787/__e2e/neg/page",
     "https://127.0.0.1:8787/__e2e/neg/page",
     "https://[::1]:8787/__e2e/neg/page",
@@ -110,7 +98,6 @@ function lookalikes() {
     "https://localhost:8788/__e2e/neg/page",
     "https://localhost.invalid:8787/__e2e/neg/page",
     "https://exact-origin.invalid/neg",
-    // Wrong-port aliases that reach the live sinks if the policy leaks.
     `http://127.0.0.1:${v4.port}/neg`,
     `https://127.0.0.1:${v4.port}/neg`,
     `http://localhost:${v4.port}/neg`,
@@ -148,8 +135,6 @@ test("Kit config rejects a default-port origin but accepts a scoped port", () =>
 });
 
 test("controls: sinks live, proxy dead, exact origin loads", async ({ page }) => {
-  // Independent of the browser: plain TCP reaches each sink and nothing
-  // listens at the proxy address, so a browser refusal can only be the proxy.
   expect(await probe(v4.port, "127.0.0.1")).toBe("connected");
   await expect.poll(() => v4.connections(), { timeout: SEC }).toBe(1);
   if (v6) {
@@ -163,7 +148,6 @@ test("controls: sinks live, proxy dead, exact origin loads", async ({ page }) =>
   });
   expect(await probe(9, "127.0.0.1")).toBe("ECONNREFUSED");
   const before = sinkConnections();
-  // The configured origin is genuinely bypassed, not merely failing everywhere.
   const response = await openPage(page);
   expect(response?.ok()).toBe(true);
   expect(response?.headers()["content-security-policy"]).toContain("default-src *");
@@ -262,7 +246,6 @@ test("an executing same-origin worker cannot fetch a look-alike origin", async (
       }),
     url,
   );
-  // "started" proves the worker script executed; the fetch ran inside it.
   expect(messages).toEqual([
     { phase: "started" },
     { phase: "result", ok: false, name: "TypeError" },

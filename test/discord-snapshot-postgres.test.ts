@@ -37,7 +37,7 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
       ...databaseOptions,
       password: () => url.password,
       connect_timeout: 1,
-      idle_timeout: 0, // pre-opened sessions may wait for their race
+      idle_timeout: 0,
       connection: {
         search_path: fixture.schemaName,
         application_name: `discord-fence-${fixture.schemaName}`,
@@ -71,7 +71,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
     });
     const loserClients = Array.from({ length: 6 }, connect);
     try {
-      // Open loser sessions before the owner takes its lease, so setup never runs under it.
       for (const client of loserClients) await client`select pg_backend_pid()`;
       const a = cachedDiscordEventsSource(
         env,
@@ -285,27 +284,11 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
   it.each([true, false])(
     "fences %s completion after waiting on an unchanged row across expiry",
     async (success) => {
-      // Whole-scenario retry: a missed holder window or a transient 55P03
-      // means this attempt never exercised a completion waiting across
-      // expiry, so re-issuing only the completion would assert the
-      // expiry-alone path (covered above) and launder a deterministic
-      // lock-timeout regression. Re-running the full
-      // claim/hold/wait/complete scenario once tolerates the flake
-      // (node22-compat 2026-10-19, 1/14013: the completion's 350ms
-      // lock_timeout can fire under CI load even though the holder nominally
-      // releases ~275ms after the lease update, with serial files, so this is
-      // intra-test scheduling margin, not parallel contention) while a
-      // deterministic 55P03 still fails on the second attempt. Any other
-      // error throws immediately.
       for (let attempt = 0; attempt < 2; attempt++) {
         const lastAttempt = attempt === 1;
-        // Fresh row per attempt: beforeEach cleans the first, this cleans the retry.
         await fixture.client`delete from discord_event_snapshots`;
         const store = pgDiscordSnapshotStore(connect);
         const claim = await store.claim(key);
-        // Pre-open both sessions before arming the lease. Observe the exact
-        // waiter on the server, so a delayed JavaScript poll cannot turn a
-        // live lock wait into a post-expiry observation.
         const holderClient = connect();
         const completionClient = connect();
         try {
@@ -331,13 +314,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
             end $$`;
           const [before] =
             await fixture.client`update discord_event_snapshots set lease_expires_at = clock_timestamp() + interval '250 milliseconds' where key = ${key} returning *`;
-          // Hold the row with a single autocommit statement: the subquery's
-          // FOR UPDATE lock is held for the statement's duration and freed by
-          // the server's implicit commit after the witness loop ends. No
-          // client-sent COMMIT adds a JS scheduling hop after expiry; the
-          // store's real 350ms lock_timeout still applies.
-          // postgres.js template queries are lazy: .execute() dispatches the
-          // statement now and returns the promise awaited below.
           const released =
             holderClient`select /* discord_snapshot_fence_holder */ pg_temp.observe_snapshot_wait(s.lease_expires_at, ${completionPid}) as witnessed
           from (select lease_expires_at from discord_event_snapshots where key = ${key} for update) s`
@@ -346,8 +322,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
                 (rows) => ({ witnessed: rows[0]!.witnessed as boolean }),
                 (error: unknown) => ({ error }),
               );
-          // The helper sleeps only after FOR UPDATE has taken the tuple lock;
-          // observing PgSleep establishes holder readiness before completion.
           let holding = false;
           for (let i = 0; i < 200 && !holding; i++) {
             const [activity] = await fixture.client`select exists(
@@ -360,10 +334,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
             if (!holding) await new Promise((r) => setTimeout(r, 5));
           }
           if (!holding) {
-            // Under CI load the poll can miss the holder's ~275ms window, so
-            // this attempt never set up a wait across expiry. Surface a holder
-            // error, else retry the whole scenario once; a deterministic
-            // readiness failure still fails on the last attempt.
             const holder = await released;
             if ("error" in holder) throw holder.error;
             if (!lastAttempt) continue;
@@ -385,8 +355,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
             (completion.error as { code?: string } | undefined)?.code === "55P03" &&
             !lastAttempt
           ) {
-            // Transient flake: this attempt proved nothing, so retry the whole
-            // scenario once instead of asserting on a post-expiry completion.
             continue;
           }
           if ("error" in outcome) throw outcome.error;
@@ -436,7 +404,7 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
                     if (query.includes("pg_try_advisory_xact_lock"))
                       return (async () => {
                         entered();
-                        await gate; // Pause after the real absent SELECT, before acquiring capacity.
+                        await gate;
                         return Reflect.apply(targetTx, thisArg, args);
                       })();
                     return Reflect.apply(targetTx, thisArg, args);
@@ -639,16 +607,8 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
     await fixture.client`insert into discord_event_snapshots (key,payload,succeeded_at) values (${key}, '[]', clock_timestamp() - interval '61 seconds')`;
     const holderClient = connect();
     try {
-      // connect() is lazy, so the pid query is the handshake. Do it before
-      // dispatching the hold: the sleep below runs only after the subquery's
-      // FOR UPDATE has taken the tuple lock.
       const [backend] = await holderClient`select pg_backend_pid() as pid`;
       const holderPid: number = backend!.pid;
-      // Hold the stale row past the store's 350ms lock_timeout with a single
-      // autocommit statement (same pattern as the fence test above): the lock
-      // is held for the statement's duration and freed by the server's
-      // implicit commit when pg_sleep returns, with no client-sent COMMIT hop.
-      // postgres.js template queries are lazy: .execute() dispatches now.
       const released = holderClient`select /* discord_snapshot_claim_holder */ pg_sleep(0.9)
           from (select lease_expires_at from discord_event_snapshots where key = ${key} for update) s`
         .execute()
@@ -656,9 +616,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
           () => ({ released: true as const }),
           (error: unknown) => ({ error }),
         );
-      // Readiness waits for the holder's pg_sleep: wait_event = 'PgSleep'
-      // proves the row is held. The sleep lasts 900ms, so a 5ms poll cannot
-      // miss it; a stall past the sleep fails here instead of hanging.
       let holding = false;
       for (let i = 0; i < 200 && !holding; i++) {
         const [activity] = await fixture.client`select exists(
@@ -671,10 +628,6 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
         if (!holding) await new Promise((r) => setTimeout(r, 5));
       }
       expect(holding).toBe(true);
-      // The claimant's initial SELECT takes no row lock, so it reads the
-      // stale row through the held lock; only the admission UPDATE blocks,
-      // waits past lock_timeout, and must lose gracefully instead of
-      // throwing 55P03. Deleting the 55P03 catch must turn this test red.
       let opens = 0;
       const started = Date.now();
       const claim = await pgDiscordSnapshotStore(() => {
@@ -687,12 +640,9 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
       expect(claim.payload).toEqual([]);
       expect(claim.succeededAt).not.toBeNull();
       expect(claim.nowQueryStartedAt).toEqual(expect.any(Number));
-      // The admission UPDATE waited out the server-side lock_timeout rather
-      // than losing spuriously (same lower-bound margin as the throw pin).
       expect(elapsed).toBeGreaterThanOrEqual(DISCORD_STORE_SQL_TIMEOUT_MS - 70);
       const outcome = await released;
       if ("error" in outcome) throw outcome.error;
-      // No lease strands on the timed-out claimant: a follow-up claim wins.
       const followUp = await pgDiscordSnapshotStore(connect).claim(key);
       expect(followUp.token).toBeTruthy();
       expect(followUp.leaseExpiresAt! - followUp.now).toBeGreaterThan(

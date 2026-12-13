@@ -1,25 +1,4 @@
 // route-inventory: (none; service-level)
-// Agent-events ingress auth admission (nightly mutation E1/E2/E3/E5/E6): pins
-// `src/agent-events/ingress.ts` admission through `handleAgentEvent` against
-// an in-memory fake store.
-//
-// A weakened check must be killed here:
-// - E1 (`if (!grant)` to `if (false)`): anonymous hits stay 401.
-// - E2 (caller check to `if (false)`): a foreign agent stays 403 wrong_caller.
-// - E3 (staging-guild check to `if (false)`): a foreign guild stays 403.
-// - E5 (envelope check to `if (false)`): a keyless envelope stays 422.
-// - E6 (op allowlist to `if (false)`): an unknown op stays 403.
-// The final create test proves the fake admits a well-formed call (201), so a
-// bypass mutant that turns a 403 above into a 201 fails loudly.
-//
-// Hermetic and DB-free: in-memory fake agent-event store + stubbed fetch
-// only, no DATABASE_URL, no Discord, no database. Matches the sessions-join
-// nightly contract exactly.
-//
-// Scope guard: must not import `src/agent-events/grants.ts`,
-// `src/agent-events/shield.ts`, `src/agent-events/rate-limit.ts` or
-// `src/agent-events/idempotency.ts` directly; drive only through the public
-// `handleAgentEvent` with the fake Sql double.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
 import { makeFakeAgentDb } from "./helpers/fake-agent-ingress-db";

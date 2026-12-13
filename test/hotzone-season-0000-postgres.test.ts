@@ -9,14 +9,6 @@
 // so the clamp yields the empty range exactly where the true window holds no
 // app-reachable rows. The windows themselves stay literal (see
 // test/hotzone-season-window.test.ts); only the SQL binds move.
-//
-// Finished events keep counting (same live suite). The 10-minute close job
-// (closeFinished, src/jobs/events.ts) flips ended events from `published` to
-// `past`. Both consumers filtered `published` only, so every finished night
-// dropped out of the member board and the hotzones event count. A `past`
-// event with a `going` RSVP in the season window must count on the overall
-// board, the relative board and in the event count; `draft` and `cancelled`
-// events still never count.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { events, rsvps } from "../src/db/admin-schema";
 import { joinAttempts, users } from "../src/db/schema";
@@ -113,14 +105,11 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
       discordId: null,
       createdAt: first,
     });
-    // The true window [0000-01-01, 0001-01-01) excludes the year-1 rows, and
-    // so does the clamped empty range: both read empty without throwing.
     const zero = windowOf("0000");
     const joinsZero = await loadJoinsGrid(db, zero);
     expect(joinsZero.total).toBe(0);
     expect(joinsZero.eventCount).toBe(0);
     await expect(loadMemberRanking(db, zero, null)).resolves.toEqual([]);
-    // The neighboring bindable window still counts the same rows.
     const one = windowOf("0001");
     const joinsOne = await loadJoinsGrid(db, one);
     expect(joinsOne.total).toBe(1);

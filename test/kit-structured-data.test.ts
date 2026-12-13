@@ -1,6 +1,3 @@
-// Kit JSON-LD seam: the real web/src/lib/JsonLd.svelte, compiled with the web
-// workspace's svelte/compiler and bundled by esbuild (the harness shape of
-// kit-home-render), so each assertion runs on the bytes the page emits.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

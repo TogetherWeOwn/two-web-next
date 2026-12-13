@@ -1,24 +1,3 @@
-// Post-deploy watch: for 30 minutes after a promotion reaches 100%, probe
-// production readiness every minute and judge the promoted version's live
-// error rate every five minutes. A breach exits 1, and deploy-production.yml
-// then rolls back to the recorded pre-promote version through
-// rollback-production.yml.
-//
-// Readiness is the /up envelope bin/smoke.mjs already requires (HTTP 200,
-// db ok, zero pending migrations, healthy or degraded status) plus identity:
-// revision.version_id must be the promoted version. Three consecutive misses
-// breach, so one dropped request never rolls back a healthy release. A
-// different live version means someone else deployed or rolled back: the
-// watch stands down without a verdict on it.
-//
-// Only a breach writes breach=true to GITHUB_OUTPUT; the rollback job keys
-// on that output, so a misconfigured watch fails red without rolling back a
-// healthy release.
-//
-// The error rate reuses the gradual-promote gate (Workers analytics for the
-// promoted scriptVersion since the watch began, same 5% threshold and
-// 20-request floor). An insufficient sample passes; a query error warns and
-// does not roll back, because readiness still probes the version directly.
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runErrorRateGate } from "./gradual-promote/error-rate-gate.mjs";
@@ -36,8 +15,6 @@ export const WATCH_DEFAULTS = {
 const VERSION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_READINESS_BYTES = 16 * 1024;
 
-// One readiness probe: "ok", "superseded" (another version serves) or a
-// miss reason.
 export async function probeReadiness({ origin, versionId, fetchImpl = fetch }) {
   let response;
   let body;
@@ -58,7 +35,6 @@ export async function probeReadiness({ origin, versionId, fetchImpl = fetch }) {
         if (done) break;
         bytes += value.byteLength;
         if (bytes > MAX_READINESS_BYTES) {
-          // Cancellation must not delay or replace the miss verdict.
           void reader.cancel().catch(() => {});
           return { state: "miss", reason: "oversized /up response" };
         }
@@ -120,7 +96,6 @@ export async function watchProduction(config, deps = {}) {
     const nextRateAt = (handled + 1) * rateEveryMs;
     const nextAt = Math.min(nextProbeAt, nextRateAt, durationMs);
     if (before < nextAt) {
-      // Timers can wake early; retain the deadline and recheck eligibility.
       await sleep(Math.max(1, Math.ceil(nextAt - before)) / 1000);
       continue;
     }
@@ -146,8 +121,6 @@ export async function watchProduction(config, deps = {}) {
     const final = at >= durationMs;
     const due = final ? opportunities : Math.floor(at / rateEveryMs);
     if (due > handled) {
-      // One bounded query for the latest due slot, never a burst of backfills.
-      // Earlier slots lost to I/O latency remain unavailable evidence.
       missed += due - handled - 1;
       handled = due;
       const rate = await errorRate(

@@ -1,4 +1,3 @@
-// Decode the build-time CSS dictionary without evaluating generated code.
 const FIRST_MARKER = 0x80;
 const MAX_ENTRIES = 80;
 const MAX_CSS_LENGTH = 100_000;

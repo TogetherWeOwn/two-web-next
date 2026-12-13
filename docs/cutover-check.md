@@ -228,7 +228,7 @@ out of the repo and delete them after the run:
 
 ```sh
 npm run test:cutover
-npm run check
+make check
 ```
 
 `check` runs the selftest in the required CI job. Selftests use only loopback

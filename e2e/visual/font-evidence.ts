@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
-/** Avoid installing a screenshot mask overlay when no targets exist. */
 export async function nonemptyMask(locator: Locator) {
   return (await locator.count()) > 0 ? [locator] : undefined;
 }
 
-/** Load this exact face before registration; never rewrite styles or tokens. */
 export async function loadVisualFont(page: Page, options: { url: string; weight?: string }) {
   const family = `visual-font-${randomUUID().replaceAll("-", "")}`;
   return page.evaluate(
@@ -21,7 +19,6 @@ export async function loadVisualFont(page: Page, options: { url: string; weight?
   );
 }
 
-/** Chromium's actual glyph usage, not a computed family or fonts.check result. */
 export async function renderedPlatformFonts(page: Page, selector: string) {
   const session = await page.context().newCDPSession(page);
   try {
@@ -39,7 +36,6 @@ export async function renderedPlatformFonts(page: Page, selector: string) {
   }
 }
 
-/** CSS-pixel metrics; selectors must each identify exactly one light-DOM element. */
 export async function readCaptureGeometry(page: Page, selectors: Record<string, string>) {
   return page.evaluate((named) => {
     const metrics = (el: HTMLElement) => ({
@@ -68,7 +64,6 @@ export async function readCaptureGeometry(page: Page, selectors: Record<string, 
   }, selectors);
 }
 
-/** Viewport-only Chromium capture: no Playwright font-readiness wait. */
 export async function captureWithoutFontWait(page: Page) {
   const session = await page.context().newCDPSession(page);
   try {
@@ -82,7 +77,6 @@ export async function captureWithoutFontWait(page: Page) {
   }
 }
 
-/** Retain the first full-page capture and both measurements: no warmup or retry. */
 export async function captureWithGeometry(
   page: Page,
   selectors: Record<string, string>,
@@ -98,7 +92,6 @@ export async function captureWithGeometry(
   return { png, dimensions, before, after };
 }
 
-/** Check the first full-page PNG; a second capture is a stability control, not a retry. */
 export async function expectStablePublicPageCapture(
   page: Page,
   testInfo: TestInfo,
@@ -142,7 +135,6 @@ export async function expectStablePublicPageCapture(
   return first;
 }
 
-/** Normalize an existing display token without changing which elements use it. */
 export async function normalizeDisplayFont(
   page: Page,
   options: { url: string; weight?: string; root: string },

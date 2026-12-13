@@ -1,16 +1,5 @@
 // route-inventory: GET /join
 // route-inventory: GET /join.md
-// The join page renders the invite floor, not the raw env value: with a
-// misconfigured or hostile DISCORD_INVITE_URL (evil host, javascript:,
-// non-Discord scheme), the Hono join-invite href serves FALLBACK_INVITE and
-// the configured value leaves no trace in the HTML — the same rule /discord
-// already applies through inviteDestination. The /join.md alternate applies
-// the same floor at its route, so the markdown invite matches the page.
-// Valid configured invites pass through unchanged, so the existing
-// join-invite href pins keep passing. The Kit load cannot run in the root
-// test process (cloudflare:workers), so its boundary is pinned by reading it
-// as text, the same way test/join-kit-page.test.ts pins the Kit markup
-// contract.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

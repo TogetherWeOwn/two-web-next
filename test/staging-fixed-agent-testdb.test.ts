@@ -1,4 +1,3 @@
-// Optional direct-agent-testdb control. Never Hyperdrive or Neon evidence.
 import { expect, it, vi } from "vitest";
 import postgres from "postgres";
 import {
@@ -6,7 +5,6 @@ import {
   StagingCheckFailure,
 } from "../spike/hyperdrive-semantics/staging-checks";
 
-// Pin ALL options; no connection URL/environment override is accepted.
 const open = () =>
   postgres({
     host: "agent-testdb",
@@ -64,7 +62,6 @@ it.skipIf(!enabled)(
       });
       return sql;
     }).catch((error: unknown) => error);
-    // Independently verify deletion even if the sanitized failure contract regresses.
     expect(ownedSchema).toMatch(/^w1_staging_[a-f0-9]{32}$/);
     await expectDropped(ownedSchema);
     expect(failure).toBeInstanceOf(StagingCheckFailure);

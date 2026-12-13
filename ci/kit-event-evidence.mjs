@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 
-// Synthetic rows for the real Kit home component. The capture clock is fixed
-// at 2026-10-20 12:00 UTC by kit-home-capture.mjs.
 const baseEvent = {
   source: "canonical",
   eventKey: "game-night",
@@ -65,8 +63,6 @@ export async function assertEventEvidence(page, state, viewport) {
   );
 }
 
-// Inject only data into the reviewed home fixture; use Date objects as the
-// actual Kit loader does rather than relying on JSON string coercion.
 export function eventEvidencePage(homePage, state) {
   if (!Object.hasOwn(cases, state)) throw new Error(`Unknown event evidence state: ${state}`);
   const event = state === "discord" ? cases[state] : { ...baseEvent, ...cases[state] };

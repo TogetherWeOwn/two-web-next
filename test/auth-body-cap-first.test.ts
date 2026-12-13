@@ -1,13 +1,3 @@
-// Acceptance: POST /logout and POST /auth/qa/:identity enforce the `action`
-// body-size cap BEFORE the throttle. An oversized body is therefore a 413 even
-// when the caller presents a live session or has already spent the throttle
-// budget — and it spends zero throttle budget. Bodies at or under the cap keep
-// the current order untouched: throttle first (429 when spent), then the
-// session/revocation or QA issuance work. The QA identity/token gate still runs
-// first of all: unauthenticated probes 404 (byte-identical to under-cap
-// probes) without reaching the cap or the throttle.
-// Hermetic: in-memory session store and a counting throttle Sql double; no
-// DATABASE_URL, no sockets.
 import { describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import app from "./app";
@@ -24,9 +14,6 @@ import { createMemorySessionStore, newSessionToken, type Sql } from "../src/sess
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const QA_TOKEN = "test-only-auth-cap-first-token-32-plus";
-// One Ray ID gives every compared response the same echoed x-request-id, so
-// the full header comparison still proves byte-identical refusals (same
-// pattern as test/qa-identity-admission.test.ts).
 const RAY = "0123456789abcdef-LHR";
 const MAX = BODY_LIMIT_BYTES.action;
 const ERROR = {
@@ -140,7 +127,6 @@ describe("body-size cap precedes the throttle on POST /logout", () => {
         expect(throttle.store, `${presenter}`).not.toHaveBeenCalled();
         expect(throttle.sql, `${presenter}`).not.toHaveBeenCalled();
         expect(throttle.count(), `${presenter}`).toBe(0);
-        // A live session is not revoked by a refusal: the cap decides first.
         expect(revoke, `${presenter}`).not.toHaveBeenCalled();
         expect(get, `${presenter}`).not.toHaveBeenCalled();
         if (advertised) expect(pull, `${presenter}`).not.toHaveBeenCalled();
@@ -312,8 +298,6 @@ describe.each(Object.entries(qaResponders))("%s QA login body admission", (_owne
         expect(await res.text()).toBe(baselineBody);
         expect(res.headers.getSetCookie()).toHaveLength(0);
       }
-      // The identity/token gate refuses before the cap or the throttle: no
-      // upload pull, no throttle query, no issuance.
       for (const pull of pulls) expect(pull).not.toHaveBeenCalled();
       expect(throttle.store).not.toHaveBeenCalled();
       expect(throttle.count()).toBe(0);

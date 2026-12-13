@@ -11,14 +11,6 @@ import {
   stripHydrationMarkers as contractStrip,
 } from "./kit-section-contract.mjs";
 
-// The parity normalization exists twice by hand-synced comment:
-// ci/kit-section-contract.mjs (importable) and ci/kit-preview-e2e.mjs
-// (runs on import, so no test can import its copy directly). This file pins
-// behavioral agreement between the two copies on a fixture matrix. The e2e
-// copy is reached without executing the script by extracting its three
-// function declarations (anchored, brace-matched, fail-closed) into a scratch
-// module that is dynamically imported; if the e2e copy is renamed or
-// restructured, extraction throws instead of silently passing.
 const e2eSource = readFileSync(new URL("./kit-preview-e2e.mjs", import.meta.url), "utf8");
 
 function extractBlock(source, anchor) {
@@ -94,13 +86,8 @@ test("hydration markers: simple, nested, and splice-together agree", () => {
     "<div><!--[1--><!--[2--><p>x</p><!--]--><!--]--></div>",
     "<div><p>x</p></div>",
   );
-  // Fixed-point proof: a single global replace leaves `<!--[-->` behind
-  // (the inner removal splices a fresh marker together), so the loop must run
-  // to a fixed point.
   agreeStrip("spliced marker needs the fixed point", "<!--[" + "<!--]-->" + "-->", "");
   agreeStrip("dash-only marker", "<!--[--->", "");
-  // Only hydration markers strip: a bare Svelte empty comment survives both
-  // copies (callers remove it separately before normalizing).
   agreeStrip("bare empty comment survives", "<div><!----></div>", "<div><!----></div>");
 });
 
@@ -109,9 +96,6 @@ test("boolean attributes: bare, empty, and true agree on presence", () => {
     agree(`boolean serialization of ${input}`, input, "<input disabled>");
   }
   agree("selected true", '<option selected="true">x</option>', "<option selected>x</option>");
-  // Whitespace-lookahead proof: ="" and ="true" followed by another attribute
-  // (routine serializer output) must strip, pinning the \s alternative of
-  // (?=[\s>]) — not just the > alternative every other fixture exercises.
   agree(
     "empty/true before another attribute",
     '<span data-avatar="" aria-hidden="true" class="avatar">x</span>',
@@ -173,10 +157,6 @@ test("present section: contract and e2e pipelines agree byte-for-byte", () => {
       '<article data-event-key="kit-parity-1" hidden>Parity night &lt;&amp;> 1</article>' +
       "</div></section>",
   );
-  // Attribute-prefix + sibling proof: the real Hono archive section emits
-  // data-island before data-testid, and real pages are multi-section, so
-  // [^>]* must span leading attributes and [\s\S]*? must stop at the first
-  // closing tag — a lone testid-first section pins neither branch.
   const multiDoc =
     '<section data-island="past-events" data-testid="past-events">A</section>' +
     '<section data-testid="other">B</section>';
@@ -195,8 +175,6 @@ test("differently-testid sections: contract finds them, the fixed e2e copy throw
   assert.throws(() => e2eSectionOf(doc), /Archive section is missing/);
 });
 
-// Archive-only Ember delta: Kit raw markup is validated exactly, then the
-// glyph, label, and wrapper are removed; the residual must equal Hono's bytes.
 const hash = " svelte-q1w2e3";
 const glyphHtml = (attrs = "") =>
   `<svg class="state-glyph${hash}" viewBox="0 0 16 16" aria-hidden="true" focusable="false"${attrs}>` +

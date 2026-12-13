@@ -3,11 +3,8 @@ import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { FAQS } from "../faq-content";
 
-// Re-exported so existing importers (the Markdown alternate) keep working.
 export { FAQS };
 
-// The stamp carries both the machine date and the human label: crawlers read
-// datetime, members read words. Mirrors the /rules stamp treatment.
 export const Faq: FC<{ appUrl: string; lastReviewed: { iso: string; label: string } | null }> = ({
   appUrl,
   lastReviewed,

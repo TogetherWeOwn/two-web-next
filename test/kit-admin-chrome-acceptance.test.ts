@@ -1,36 +1,3 @@
-// Acceptance: Kit admin failures stay inside moderator chrome (K5).
-//
-// Today six Kit admin loads throw branded 503/404 failures with no
-// route-level boundary (dashboard web/src/routes/admin/+page.server.ts,
-// events list, event edit, featured list, featured edit, activity-log), so
-// they fall through to the public root +error.svelte: the guest ErrorShell
-// with "Join with Discord" and "Use the Discord invite instead", outside any
-// moderator chrome. A moderator who follows a stale edit bookmark or hits an
-// outage is bounced out of admin into member recovery. Only join-attempts
-// has an admin-scoped boundary; these six routes have none.
-//
-// Locked contract (paired Builder satisfies without editing this file):
-// - Every route below resolves an admin-scoped +error.svelte by nearest
-//   first: one web/src/routes/admin/+error.svelte covering all six (the
-//   join-attempts precedent generalized), or per-route boundaries under
-//   web/src/routes/admin/. Join-attempts keeps its own more-specific one.
-// - Each boundary renders inside AdminShell (noindex travels via it) with a
-//   "Back to the dashboard" link; edit routes also carry their list back
-//   link ("Back to events" / "Back to featured"). No public recovery
-//   anywhere: no join/invite CTAs, no OAuth hrefs, no invite URLs.
-// - Outages render the Hono-matching "Admin temporarily unavailable"
-//   heading; missing rows render "Event not found" / "Featured content not
-//   found"; anything else renders the generic "Something went wrong"
-//   fallback (same contract as the join-attempts boundary). Each status
-//   renders distinctly. The failure itself is never echoed.
-// - The boundary reads no session, database or network merely to offer
-//   recovery, and ships no client script: server-rendered links only.
-// - SSR harness constraint (same shape as the join-attempt-detail
-//   acceptance): the boundary must render under svelte/server with a
-//   stubbed $app/state exposing live status/error/url/params/route. A
-//   single admin-level boundary branches on page.route.id or page.url for
-//   its per-route back links; keep it dependency-free like the
-//   join-attempts boundary (AdminShell + $app/state only).
 // - Unchanged controls: the layout guard still bounces guests to OAuth and
 //   forbids signed non-moderators from the layout load, so refusals still
 //   serve from the root boundary (SvelteKit renders a layout failure above
@@ -40,12 +7,6 @@
 //   503s without a database (dashboard excepted: it degrades to a 200 with
 //   widgets omitted), and the hook boundary still releases error
 //   renders with their status, private no-store and no audit row.
-//
-// Hermetic: source pins, SSR renders of the real boundaries with a stubbed
-// $app/state, the framework-free hook boundary with stubbed resolve, guard
-// unit pins, and the Hono app against memory sessions (plus store spies and
-// a fail-if-touched Db double for the missing-event 404). No live database,
-// no network.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -90,17 +51,11 @@ type ListLink = { href: string; label: string };
 
 type AdminRoute = {
   id: string;
-  /** Request path for hook, guard and Hono pins. */
   path: string;
-  /** SvelteKit route id handed to the stubbed page. */
   routeId: string;
-  /** ROUTE_MANIFEST path for the hook release pins. */
   manifestPath: string;
-  /** Nearest-first boundary candidates covering this route. */
   candidates: readonly string[];
-  /** Hono-matching 404 heading, or null when the load never 404s. */
   missingHeading: string | null;
-  /** List back link, or null when the route is not an edit form. */
   listLink: ListLink | null;
 };
 
@@ -206,9 +161,6 @@ function requireBoundary(route: AdminRoute): Boundary {
   return found;
 }
 
-// Every public-recovery token the root ErrorShell can render. The href
-// pins use the closing quote so /admin/join-attempts never false-positives
-// on a "/join" prefix.
 const PUBLIC_RECOVERY_TOKENS = [
   "ErrorShell",
   "error-join",
@@ -313,8 +265,6 @@ describe("acceptance: the rendered boundaries keep moderators in admin chrome", 
       try {
         distinct.set(requireBoundary(route).path, route.id);
       } catch (error) {
-        // Stored, not thrown: each render test rethrows it so the missing
-        // boundary reads as explicit failures, never silent skips.
         resolveErrors.set(route.id, error);
       }
     }
@@ -382,8 +332,6 @@ export function renderBoundary(status, message, url, routeId) {
               namespace: "kit-admin-chrome-acceptance",
             }));
             plugin.onLoad({ filter: /.*/, namespace: "kit-admin-chrome-acceptance" }, () => ({
-              // Live getters: each render sets the stub page before rendering,
-              // so status/error/url/route follow the case under test.
               contents: `export const page = {
                 get status() { return globalThis.__kitAdminChromePage.status; },
                 get error() { return globalThis.__kitAdminChromePage.error; },
@@ -416,7 +364,6 @@ export function renderBoundary(status, message, url, routeId) {
   const renderUrl = (route: AdminRoute): string => new URL(route.path, APP_URL).href;
 
   function dashboardLinkPattern(link: ListLink): RegExp {
-    // Scoped styles may add a class after href; href and label stay exact.
     return new RegExp(`<a href="${link.href}"(?:\\s[^>]*)?>\\s*${link.label}\\s*</a>`);
   }
 
@@ -455,8 +402,6 @@ export function renderBoundary(status, message, url, routeId) {
   function expectNoLeak(rendered: { head: string; body: string }, label: string) {
     expect(rendered.body, `${label} echoes no failure`).not.toContain("canary-");
     for (const leaked of PUBLIC_RECOVERY_TOKENS) {
-      // The boundary source carries none of these; the render must not
-      // reintroduce them through the chrome either.
       if (leaked === "ErrorShell" || leaked === "FALLBACK_INVITE" || leaked === "inviteUrl")
         continue;
       expect(
@@ -631,8 +576,6 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
-    // The throttled-admin-write way back and the served support reference
-    // both survive the merge; non-admin paths keep the public recovery links.
     expect(page).toContain(
       "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
@@ -748,8 +691,6 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
   });
 });
 
-// Any property access is a store read/write the fixture must never perform
-// (the getEvent spy above is the only sanctioned store seam).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });

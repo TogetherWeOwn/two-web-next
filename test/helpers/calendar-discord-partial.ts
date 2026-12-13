@@ -2,8 +2,6 @@ import type { CalendarPageModel } from "../../src/events/page-models.server";
 import type { PublicEvent } from "../../src/events/reads";
 import { renderEventsHtml } from "../../src/kit-events-html";
 
-// Synthetic public data only. Both renderers and the shipped browser binder
-// consume these fixtures; no fixture needs a database or Discord request.
 export const PARTIAL_ORIGIN = "https://localhost:8787";
 export const PARTIAL_INVITE = "https://discord.gg/example";
 export const MISSING_DISCORD =
@@ -66,10 +64,6 @@ export function partialModel(overrides: Partial<CalendarPageModel> = {}): Calend
 export async function partialHtml(
   model = partialModel(),
   origin = PARTIAL_ORIGIN,
-  // The shipped island admits a fragment only when its auth destinations
-  // return to the requested page, matching SSR (routes-calendar always sets
-  // loginReturnTo from the request path). Pass the request path so fragment
-  // turns stay committable; the default keeps the entry-page value.
   loginReturnTo = PARTIAL_PATH,
   render: (
     data: Parameters<typeof renderEventsHtml>[0],
@@ -98,7 +92,6 @@ export async function partialHtml(
 }
 
 export function discordNotices(html: string): string[] {
-  // Extract the rendered partial notice, not the live island status.
   return [
     ...html.matchAll(
       /<(p|div|aside|section)\b[^>]*data-testid="events-partial-source"[^>]*>([\s\S]*?)<\/\1>/g,

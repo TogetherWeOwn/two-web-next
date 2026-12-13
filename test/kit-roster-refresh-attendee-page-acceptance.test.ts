@@ -1,27 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: the Kit "Refresh attendees" link reloads the roster page the
-// member is actually looking at. On ?attendees=N (N > 1) the rendered
-// refresh href keeps that page; page 1 stays the bare event path; malformed
-// or externally-flavoured values never reach the href and fall back to the
-// bare event path.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Exactly one anchor data-testid="event-attendees-refresh" with the text
-//   "Refresh attendees" renders for a member, as today.
-// - Its href is /e/<key>?attendees=<N> when the resolved attendee page is a
-//   valid N > 1, and exactly /e/<key> (no query) on page 1.
-// - The page value is the resolver's validated page, never an echo of raw
-//   search text: extra/foreign params (e.g. a next= URL) do not ride along,
-//   and malformed values (0, negative, fractional, non-numeric, unsafe
-//   arithmetic, absolute/protocol-relative URLs) resolve to page 1, exactly
-//   as the existing attendeesPaging fallback already does.
-// - Positive controls: pager hrefs (attendeesPaging + rendered prev/next)
-//   are unchanged, and guests/non-members still get no roster, no refresh
-//   link, and no attendee read at any ?attendees= value.
-//
-// Assertions read only the rendered anchor href and the pre-existing
-// attendeesPaging model, so the builder may carry the page through any
-// validated model/render channel. Hono behaviour is out of scope here.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -48,9 +25,6 @@ const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const MEMBER_ID = "100000000000000001";
 const PATH = `/e/${KEY}`;
 const pad = (n: number) => String(n).padStart(3, "0");
-// One full page plus the lookahead row, so a next page exists wherever the
-// fake store is asked: pager controls below then prove the paging surface
-// itself did not move while the refresh href is pinned.
 const ATTENDEES: EventAttendee[] = Array.from({ length: 101 }, (_, i) => ({
   id: `500000000000000${pad(i)}`,
   name: `refresh-attendee-${pad(i)}`,
@@ -143,9 +117,6 @@ async function resolveModel(
   };
 }
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same recipe as
-// test/kit-event-detail.test.ts).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -214,8 +185,6 @@ async function renderMember(search: string, store?: KitEventDetailStore) {
   return { model, html: renderDetail(model) };
 }
 
-// Every rendered refresh anchor's href, in document order. Attribute order
-// is deliberately not assumed.
 function refreshHrefs(html: string): (string | null)[] {
   const hrefs: (string | null)[] = [];
   for (const m of html.matchAll(/<a\b[^>]*>/g)) {
@@ -239,7 +208,6 @@ describe("Kit roster refresh link keeps the attendee page", () => {
     expect(hrefs).toHaveLength(1);
     expect(hrefs[0]).toBe(`${PATH}?attendees=${page}`);
     expect(attendeePageOf(hrefs[0] ?? null)).toBe(String(page));
-    // Same-origin, same event: never an absolute or protocol-relative URL.
     expect(hrefs[0]).not.toMatch(/^(?:[a-z][a-z0-9+.-]*:)?\/\//i);
   });
 
@@ -303,7 +271,7 @@ describe("Kit roster refresh link keeps the attendee page", () => {
     expect(html).toContain('data-testid="event-attendees-prev"');
     expect(html).toContain('data-testid="event-attendees-next"');
     expect(html).toContain(`href="${PATH}?attendees=3"`);
-    expect(html).not.toContain("refresh-attendee-100"); // lookahead never rendered
+    expect(html).not.toContain("refresh-attendee-100");
   });
 
   it.each([

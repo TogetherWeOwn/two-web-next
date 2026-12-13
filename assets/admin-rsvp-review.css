@@ -1,10 +1,3 @@
-/* RSVP-pause review disclosure (admin only). Served as a separate
-   stylesheet linked from the admin shells so these rules never enter the
-   inlined leaf critical-CSS bundle: the homepage LCP ratchets forbid
-   regrowing the shared inlined bytes, and only admin surfaces render
-   .rsvp-* markup. The admin shells already load stylesheets externally, so
-   no-JS rendering is unaffected. Source for public/admin-rsvp-review.css
-   (esbuild --minify via `npm run build:assets`; drift fails CI). */
 .rsvp-actions {
   flex-wrap: wrap;
   align-items: flex-start;
@@ -39,9 +32,6 @@
   min-width: 16rem;
 }
 
-/* Admin chronology cells (roster Answered, activity-log When). Admin only,
-   same as above: the shared leaf bundle must not regrow, and both admin
-   shells link this sheet externally. */
 .admin-table .admin-chronology {
   white-space: nowrap;
 }

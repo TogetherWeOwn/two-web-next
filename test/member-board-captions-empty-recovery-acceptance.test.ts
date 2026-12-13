@@ -1,36 +1,3 @@
-// Acceptance: board captions name their scope + window, and empty boards
-// recover with links instead of bare status paragraphs — identically on the
-// Hono and Kit twins.
-//
-// Locked contract (paired Builder satisfies this without editing this file):
-// - Overall captions name the scope and the 1-100 cap ("Overall", "ranks
-//   1-100" with either dash); relative captions name the scope and the window
-//   ("Around you", "<n> above and below" where n tracks RELATIVE_NEIGHBORS).
-//   Both keep the season and game labels, including the "every game" fallback.
-// - The window math is helper-driven: neither twin view
-//   (src/leaderboards/pages.tsx, web/.../members/+page.svelte) hardcodes the
-//   new window/cap literals, and both twins render byte-identical captions for
-//   the same query. Content tests fail until the copy exists; the no-literals
-//   guard plus parity force a single shared source without naming its path.
-// - Relative-empty links the overall scope for the same season/game, names the
-//   ranked path ("going to get ranked") and links events. Overall-empty links
-//   events, and clears the game filter when one is set. Assertions run on the
-//   post-form board region only, so the scope nav cannot false-pass them.
-// - Guardrail: caption and empty-state markup links boards and events only —
-//   never profile/user links, never a Discord id. MembersBoardRow already
-//   omits userId; these tests pin the rendered bytes.
-// - Unchanged controls: the viewer-row highlight still marks exactly the
-//   viewer row per scope per twin, and the Hono 400 filter page keeps its
-//   recovery actions and problem naming. (Kit 400 shell behavior is pinned by
-//   its own acceptance card, not here.)
-//
-// Hermetic only: the real Hono component plus the real Kit page compiled with
-// the web workspace's svelte/compiler (same harness as
-// test/kit-members-render.test.ts), synthetic rows, no DB or login. At the
-// pinned base the caption-content and empty-link tests fail red (generic
-// caption, zero files hold the copy, zero links in empty states) while the
-// parity, no-literals, guardrail and unchanged controls pass.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -145,8 +112,6 @@ function renderTwin(twin: Twin, query: BoardQuery, rows: BoardRow[]): string {
     season: query.season,
     scope: query.scope,
     activity: query.activity,
-    // The Kit load strips Discord ids server-side (MembersBoardRow): the page
-    // only ever sees rank + name + count + the viewer mark.
     rows: rows.map(({ userId, ...row }) => ({
       ...row,
       isViewer: userId === VIEWER_ID,
@@ -163,11 +128,6 @@ function captionText(html: string, label: string): string {
   return match![1]!.replace(/\s+/g, " ").trim();
 }
 
-/**
- * The post-form board region: everything after the filter form up to </main>.
- * The scope nav already links both scopes, so empty-state link assertions run
- * here — on the full document they would false-pass on nav links.
- */
 function boardRegion(html: string, label: string): string {
   const formEnd = html.lastIndexOf("</form>");
   expect(formEnd, `${label} keeps the filter form`).toBeGreaterThan(-1);

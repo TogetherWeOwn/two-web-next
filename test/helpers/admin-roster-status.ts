@@ -1,7 +1,3 @@
-// Independent fixture for the RSVP-answer facet. No network or database connection.
-// Real Drizzle SQL, read classification, keyed attribution, guards, Hono handler,
-// Kit load and executed Svelte SSR stay in the path. Only the mapped DB adapter
-// and framework/environment bindings are replaced. This is not a PostgreSQL proof.
 import { build } from "esbuild";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { readFileSync } from "node:fs";
@@ -100,11 +96,9 @@ export function rosterDb(options: { auditFails?: boolean; noAnswers?: boolean } 
           username: orphan ? null : `${needle} ${i}`,
           status: statuses[s]!,
           answeredAt: new Date("2026-10-01T12:00:00Z"),
-          // Synthetic display ranks only; the separate PostgreSQL suite proves FIFO.
           position: s === 1 ? i + 1 : null,
         });
       }
-    // Same names and statuses on a different event must never affect totals/subjects.
     for (let s = 0; s < 4; s++)
       answers.push({
         eventKey: "01J0000000000000000000ZZZZ",
@@ -194,7 +188,6 @@ export function rosterDb(options: { auditFails?: boolean; noAnswers?: boolean } 
       );
       if (!order) throw new Error("fixture requires deterministic roster order");
       selected = selected.sort((a, b) => {
-        // The waitlist sort is nulls-last in both directions, like the SQL.
         if (order[1]!.startsWith("position")) {
           if (a.position === null || b.position === null)
             return (
@@ -242,8 +235,6 @@ export function rosterDb(options: { auditFails?: boolean; noAnswers?: boolean } 
 }
 export type RosterFixture = ReturnType<typeof rosterDb>;
 
-// The actual Kit load is executed, not a source-text pin. Bridge the real shared
-// reads into the bundle so its AsyncLocalStorage is the request's own boundary.
 export async function compileRosterKit() {
   const webRequire = createRequire(join(root, "web/package.json"));
   const { compile } = webRequire("svelte/compiler");
@@ -258,7 +249,6 @@ export async function compileRosterKit() {
     env: 'import {state} from "bridge"; export const env=state.env;',
     kit: "export function error(status,message){throw Object.assign(new Error(message),{status});} export function redirect(status,location){throw Object.assign(new Error('redirect'),{status,location});}",
   };
-  // env is exported as an object before configure() runs, so use the fixed safe fixture.
   bridgeModules.env = `export const env=${JSON.stringify(env)};`;
   const built = await build({
     stdin: {
@@ -424,9 +414,6 @@ export async function readRoster(
 export function rosterHtml(html: string) {
   const section = html.match(/<section\b[^>]*\bid="rsvp-roster"[\s\S]*?<\/section>/)?.[0];
   if (!section) throw new Error("real route did not render the RSVP roster");
-  // Strip Svelte hydration comments by walking comment tokens: a comment
-  // ends at the first `-->`. No regex rewrite, so CodeQL
-  // incomplete-multi-character-sanitization does not apply.
   let out = "";
   let index = 0;
   while (index < section.length) {

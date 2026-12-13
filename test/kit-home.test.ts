@@ -1,6 +1,3 @@
-// Kit home port contract: GET / renders from the shared server models with
-// independently degraded panels — session-aware header, join notices, flash,
-// featured content, upcoming events and bot-owned count/rank views.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,9 +33,6 @@ describe("Kit home port: shared server models, no duplicated content", () => {
     expect(server).toContain("cachedFeatured");
     expect(server).toContain("dbFor");
     expect(server).toContain("inviteDestination");
-    // Session, notice, flash and cache policy ride the framework-free
-    // response helper (which itself calls resolveHomePageState and
-    // applyHomeFlashConsumption, pinned behaviorally below).
     expect(server).toContain("applyHomeResponsePolicy");
   });
 
@@ -59,8 +53,6 @@ describe("Kit home port: shared server models, no duplicated content", () => {
     const sentences = [...Object.values(HOME_NOTICES), ...Object.values(HOME_JOIN_RESULT_COPY)];
     for (const sentence of sentences) expect(page).not.toContain(sentence);
     for (const rank of FALLBACK_RANKS) expect(page).not.toContain(`<dt>${rank.label}</dt>`);
-    // The svelte references the shared constant by name, never the literal:
-    // no distinctive sentence may appear under the Kit route directory.
     const hits: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -84,22 +76,14 @@ describe("Kit home port: request posture", () => {
   it("stays server-rendered with no client bundle", () => {
     const server = read(serverPath);
     expect(server).toContain("csr = false");
-    // private, no-store is asserted behaviorally through
-    // applyHomeResponsePolicy below, not via substring (the load comment also
-    // contains the phrase, so a grep cannot pin the header).
   });
 
   it("delegates session, notice, flash and cache policy to the shared helper", () => {
     const server = read(serverPath);
-    // Call-site pins (with the call paren/keys) so the import line alone
-    // cannot satisfy them.
     expect(server).toContain("applyHomeResponsePolicy({");
     expect(server).toContain('noticeRaw: url.searchParams.get("n")');
     expect(server).toContain("method: request.method");
     expect(server).toContain("cookieName: JOIN_RESULT_COOKIE");
-    // The load stays a thin binding: no inline session mapping, flash
-    // resolution, consumption call or direct cache header that could drift
-    // from the helper.
     expect(server).not.toContain("resolveHomePageState({");
     expect(server).not.toContain("applyHomeFlashConsumption({");
     expect(server).not.toContain('setHeaders({ "cache-control"');
@@ -128,21 +112,14 @@ describe("Kit home port: manifest", () => {
 describe("Kit home port: header, hero and metadata chrome", () => {
   it("renders the session-aware header states", () => {
     const page = read(pagePath);
-    // Guest chrome mirrors the Hono SiteHeader default: caption plus the
-    // ordinary-login round trip, never the join journey link.
     expect(page).toContain("Welcome, guest");
     expect(page).toContain('href="/auth/discord"');
     expect(page).toContain('data-testid="signin"');
-    // Member chrome mirrors the Hono logout form with the viewer name.
     expect(page).toContain('action="/logout"');
     expect(page).toContain("Signed in");
     expect(page).toContain('class="who"');
-    // Session outage keeps the guest header while the hero offers the invite.
     expect(page).toContain("sessionUnavailable");
     expect(page).toContain("Join with an invite link");
-    // The hero gates Open Discord on membership: a bare `{:else if session}`
-    // would hand non-members the member button (the SSR render test pins the
-    // rendered output for both states).
     expect(page).toMatch(/\{\:else if session\?\.member\}/);
   });
 
@@ -187,12 +164,9 @@ describe("Kit home port: header, hero and metadata chrome", () => {
 
   it("keeps each panel independently degraded", () => {
     const page = read(pagePath);
-    // Missing snapshots hide counts; stale snapshots carry their observation time.
     expect(page).toContain("{#if countsSnapshot}");
     expect(page).toContain("countsSnapshot.observedAt");
-    // An empty ladder still names the ranks; a zero rank reads unclaimed.
     expect(page).toContain("unclaimed");
-    // Featured renders only for visible rows; an empty events read states why.
     expect(page).toContain("featured.length > 0");
     expect(page).toContain("upcomingEvents.length > 0");
     expect(page).toContain('"unavailable"');
@@ -319,8 +293,6 @@ describe("home page state: the load's session, notice and flash decisions", () =
   });
 
   it("still resolves the flash during a session outage", () => {
-    // Hono's sessionUnavailable and flash reads are independent: an outage
-    // keeps the guest header while the banner still renders.
     expect(
       resolveHomePageState({ status: "unknown", noticeRaw: "joined", flash: "added" }),
     ).toEqual({ sessionUnavailable: true, notice: "joined", joinResult: "added" });
@@ -355,8 +327,6 @@ describe("home flash consumption: Hono takeJoinResult parity", () => {
   });
 
   it("deletes even when a failure notice suppresses the banner", () => {
-    // Hono consumes before the precedence check, so a suppressed flash never
-    // repeats: consumption takes the raw flash, not the resolved banner.
     const { deleted, cookies } = harness();
     const state = resolveHomePageState({
       status: "guest",

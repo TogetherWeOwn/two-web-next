@@ -3,7 +3,6 @@ import { timeSnapshotIsStale } from "../../../lib/time-freshness-clock";
 import { isOngoing } from "../../../src/events/ongoing";
 import { structuredTime, toInstant } from "./structured-time";
 
-// Only the public schedule and its server snapshot clock belong here.
 let {
   startsAt,
   endsAt,

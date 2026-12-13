@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEventForm, parseHumanEventForm, ValidationError } from "../src/admin/validation";
 
-// parseHumanEventForm is the browser-form entry point: CRLF and lone CR in the
-// seven free-text fields become LF before the existing trim/count/store steps.
-// parseEventForm stays the raw machine parser and keeps CRLF untouched.
-
 const base = {
   title: "Game night",
   timezone: "UTC",
@@ -52,7 +48,6 @@ function outcome(run: () => unknown): unknown {
     throw e;
   }
 }
-// N code points once breaks are normalised: one separator plus filler.
 function boundaryText(characters: string[], n: number, sep: string): string {
   return `${text(characters, 1)}${sep}${text(characters, n - 2)}`;
 }

@@ -11,11 +11,6 @@ import {
   severityFor,
 } from "./crawl-utils.mjs";
 
-// Guest explorer (docs/explore-staging.md): breadth-first crawl of the staging
-// Worker at desktop and mobile widths, recording breakage as findings in
-// explore-results/findings.json (+ screenshots). Report-only: findings never
-// fail the run; the daily QA routine triages them into cards. The run fails
-// only when the explorer itself cannot work (home page not 200).
 const MAX_PAGES = 40;
 const OUT = "explore-results";
 const VIEWPORTS = [
@@ -62,14 +57,6 @@ test("explore staging as a guest", async ({ browser }) => {
       const status = response?.status() ?? 0;
       if (path === "/" && viewportName === "desktop") expect(status, "staging home").toBe(200);
       crawled.push(`${viewportName} ${path} ${status}`);
-      // General off-origin guard: some staging paths 302 off-site (for
-      // example /discord to a Discord invite). page.goto follows the
-      // redirect, so without this check the explorer would audit the foreign
-      // page and report its breakage as staging findings. Record a low
-      // off-origin finding and skip the audit when landing off staging.
-      // Only http(s) landings count as off-origin: a failed navigation
-      // leaves chrome-error://chromewebdata/ or about:blank, which falls
-      // through to the status branch (status 0, medium) below.
       let landedOrigin = "";
       try {
         landedOrigin = new URL(page.url()).origin;
@@ -109,8 +96,6 @@ test("explore staging as a guest", async ({ browser }) => {
       }
       await page.close();
     }
-    // Only staging write attempts are findings: an off-origin page (see the
-    // guard above) reports its own origin in the violation detail.
     for (const write of guard.violations)
       if (write.includes(EXPLORE_ORIGIN))
         add({ kind: "write-attempt", viewport: viewportName, path: "*", detail: write });

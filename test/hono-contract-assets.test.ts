@@ -21,9 +21,6 @@ const fontHeaders = {
   etag,
 };
 
-// These doubles supply asset outcomes, not a filesystem or ETag implementation.
-// The real CSS binding is exercised by trust-hosts-worker.test.ts. Here the
-// registered Hono fallback must delegate raw requests and preserve the result.
 const fixture = (response: Response) => {
   const fetch = vi.fn(async (_request: Request) => response);
   return { fetch, env: { ...baseEnv, ASSETS: { fetch } } };
@@ -106,8 +103,6 @@ describe("Hono static asset passthrough contracts", () => {
     "%s on a known static path never calls ASSETS",
     async (method) => {
       const { fetch, env } = fixture(new Response(bytes, { headers: fontHeaders }));
-      // Admit unsafe verbs through sameOrigin so this proves the fallback's
-      // method gate rather than stopping at an unrelated 403.
       const request = requestFor("/fonts/fixture.woff2", method, { origin: baseEnv.APP_URL });
       const res = await app.fetch(request, env);
 

@@ -22,7 +22,9 @@ import {
 } from "./store";
 import { parseFeaturedForm, ValidationError } from "./validation";
 
-export async function submitFeaturedCreate(c: Context<QueuePreviewVars>) {
+type EditorTheme = "ember" | undefined;
+
+export async function submitFeaturedCreate(c: Context<QueuePreviewVars>, theme?: EditorTheme) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
   const values = await parsedForm(c);
@@ -31,14 +33,18 @@ export async function submitFeaturedCreate(c: Context<QueuePreviewVars>) {
   try {
     input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
   } catch (err) {
-    if (err instanceof ValidationError) return featuredDraft(c, values, err.fields, 422);
+    if (err instanceof ValidationError) return featuredDraft(c, values, err.fields, 422, theme);
     throw err;
   }
   const row = await createFeatured(db, c.get("adminActor"), input);
   return c.redirect(`/admin/featured/${row.id}`, 303);
 }
 
-export async function submitFeaturedUpdate(c: Context<QueuePreviewVars>, rawId: string) {
+export async function submitFeaturedUpdate(
+  c: Context<QueuePreviewVars>,
+  rawId: string,
+  theme?: EditorTheme,
+) {
   const id = parseRecordId(rawId);
   if (id === null) return featuredNotFound(c);
   const db = await dbFor(c);
@@ -48,15 +54,16 @@ export async function submitFeaturedUpdate(c: Context<QueuePreviewVars>, rawId: 
   const values = await parsedForm(c);
   if (!values) return badRequest(c);
   const baseline = values[SAVE_BASELINE_FIELD];
-  if (!isSaveBaseline(baseline)) return refusedFeaturedSave(c, existing, values, 400);
+  if (!isSaveBaseline(baseline)) return refusedFeaturedSave(c, existing, values, 400, theme);
   if (baseline !== (await featuredSaveBaseline(existing))) {
-    return refusedFeaturedSave(c, existing, values, 409);
+    return refusedFeaturedSave(c, existing, values, 409, theme);
   }
   let input;
   try {
     input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
   } catch (err) {
-    if (err instanceof ValidationError) return featuredDraft(c, values, err.fields, 422, existing);
+    if (err instanceof ValidationError)
+      return featuredDraft(c, values, err.fields, 422, theme, existing);
     throw err;
   }
   try {
@@ -65,7 +72,7 @@ export async function submitFeaturedUpdate(c: Context<QueuePreviewVars>, rawId: 
   } catch (err) {
     if (err instanceof NotFoundError) return featuredNotFound(c);
     if (err instanceof StaleSaveError) {
-      return refusedFeaturedSave(c, err.current as FeaturedEditRow, values, 409);
+      return refusedFeaturedSave(c, err.current as FeaturedEditRow, values, 409, theme);
     }
     throw err;
   }
@@ -76,6 +83,7 @@ function refusedFeaturedSave(
   row: FeaturedEditRow,
   values: Record<string, unknown>,
   status: 400 | 409,
+  theme: EditorTheme,
 ) {
   let errors: Record<string, string> = {};
   try {
@@ -84,7 +92,7 @@ function refusedFeaturedSave(
     if (!(err instanceof ValidationError)) throw err;
     errors = err.fields;
   }
-  return featuredDraft(c, values, errors, status, row);
+  return featuredDraft(c, values, errors, status, theme, row);
 }
 
 function featuredDraft(
@@ -92,6 +100,7 @@ function featuredDraft(
   values: Record<string, unknown>,
   errors: Record<string, string>,
   status: 400 | 409 | 422,
+  theme: EditorTheme,
   row?: FeaturedEditRow,
 ) {
   c.status(status);
@@ -103,6 +112,7 @@ function featuredDraft(
       row={row}
       values={values}
       errors={errors}
+      theme={theme}
       saveRefused={status === 422 ? undefined : status === 409 ? "stale" : "unverified"}
     />,
   );

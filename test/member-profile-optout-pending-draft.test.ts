@@ -1,17 +1,3 @@
-// Acceptance: a leaderboard opt-out choice made while an older profile save
-// is still in flight must survive that save's acknowledgement, even after
-// focus moves away from the checkbox (here, to Bio) before the response
-// arrives. The acknowledgement may only advance the saved/reset baseline
-// (defaultChecked); the newer checked value stays as an unsaved draft with
-// native beforeunload protection, the editor stays open, and the draft is
-// sent only by an explicit later Save — never automatically.
-//
-// The fixture models the real form shape rendered by the profile page: a
-// hidden fallback input and a checkbox sharing name="leaderboard_opt_out"
-// (values "0"/"1"), so form.elements.leaderboard_opt_out is the same-name
-// control list a browser exposes, not a single element. It runs the shipped
-// distributed island (public/islands/member-profile.js) against deferred
-// fetch fixtures only — no browser, clock, network or live DB.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -42,9 +28,6 @@ const success = () => ({
 });
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-// Only the DOM surface used by the shipped binder, mirroring the lifecycle
-// suite's harness. Checkbox state lives in checked/defaultChecked, exactly
-// the properties native form reset and dirty detection consult.
 class Element {
   children: Element[] = [];
   parentNode: Element | null = null;
@@ -169,8 +152,6 @@ function fixture(initialOptOut: boolean) {
     el.value = el.defaultValue = value;
     return el;
   };
-  // The real same-name pair, in rendered order: hidden fallback first so an
-  // unchecked box still submits "0", then the checkbox itself.
   const optOutHidden = field("input", "leaderboard_opt_out", "0", "hidden");
   const optOut = field("input", "leaderboard_opt_out", "1", "checkbox");
   optOut.setAttribute("id", "profile-leaderboard-opt-out");
@@ -191,8 +172,6 @@ function fixture(initialOptOut: boolean) {
   const formWithElements = Object.assign(form, {
     elements: {
       ...textFields,
-      // A browser exposes same-name controls as one list entry; the island
-      // must find the checkbox inside it, never the hidden fallback.
       leaderboard_opt_out: [optOutHidden, optOut],
     } as Record<string, Element | Element[]>,
   });
@@ -214,8 +193,6 @@ function fixture(initialOptOut: boolean) {
   });
   const submittedOptOut = (index: number) =>
     JSON.parse((fetch.mock.calls[index]![1] as { body: string }).body).leaderboard_opt_out;
-  // Focus the switch and flip it, then bubble the change the way a real
-  // checkbox activation does (input/change reach form listeners).
   const toggleOptOut = (next: boolean) => {
     optOut.focus();
     optOut.checked = next;
@@ -229,7 +206,6 @@ function fixture(initialOptOut: boolean) {
   };
   const cancel = () => {
     form.dispatch("reset");
-    // Native form reset restores every control to its default.
     for (const el of Object.values(textFields)) el.value = el.defaultValue;
     optOut.checked = optOut.defaultChecked;
     optOutHidden.value = optOutHidden.defaultValue;
@@ -267,9 +243,6 @@ function fixture(initialOptOut: boolean) {
   };
 }
 
-// Start an older save (bio edit, checkbox still at its initial value), flip
-// the switch while it is pending, move focus to Bio, then deliver the older
-// acknowledgement. Returns the fixture in the post-acknowledgement state.
 async function pendingToggleThenAck(initial: boolean) {
   const f = fixture(initial);
   const newer = !initial;
@@ -328,19 +301,13 @@ describe("member-profile leaderboard opt-out draft during a pending save", () =>
     "preserves a newer $label choice after focus moves to Bio and the older save lands",
     async ({ initial }) => {
       const { f, newer } = await pendingToggleThenAck(initial);
-      // The acknowledgement advances only the saved/reset baseline.
       expect(f.optOut.defaultChecked).toBe(initial);
-      // The newer choice itself is not written back by the older response.
       expect(f.optOut.checked).toBe(newer);
-      // Focus stays where the member put it, and the editor stays open.
       expect(f.document.activeElement).toBe(f.textFields.bio);
       expect(f.form.hidden).toBe(false);
       expect(f.editControl.hidden).toBe(true);
-      // The unsaved choice keeps native departure protection.
       expect(f.departure().defaultPrevented).toBe(true);
-      // The draft is never resent on its own.
       expect(f.fetch).toHaveBeenCalledOnce();
-      // The hidden fallback is untouched throughout.
       expect(f.optOutHidden.value).toBe("0");
       expect(f.bio.textContent).toBe("Saved bio");
     },
@@ -386,7 +353,6 @@ describe("member-profile leaderboard opt-out draft during a pending save", () =>
     await flush();
     expect(f.optOut.checked).toBe(true);
     expect(f.optOut.defaultChecked).toBe(true);
-    // Existing text normalization and focus behavior remain intact.
     expect(f.textFields.bio!.value).toBe("Saved bio");
     expect(f.textFields.games_text!.value).toBe("Go\nChess");
     expect(f.document.activeElement).toBe(f.textFields.timezone);

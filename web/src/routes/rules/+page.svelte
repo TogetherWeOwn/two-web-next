@@ -5,13 +5,6 @@ import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import { RULES_INTRO } from "../../../../src/rules-content";
 import type { PageProps } from "./$types";
 
-// Markup contract of Rules (src/screens/rules.tsx): the same test ids, copy,
-// join targets and stamp treatment, so the existing E2E applies unchanged.
-// The header join action matches the Hono leaf's joinAction chrome byte for
-// byte (Welcome-guest caption plus Join with Discord for every visitor, no
-// session read); it is supplied through the static shell's accountChrome
-// slot, never by reading session state.
-//
 // Markup is compact on purpose: Svelte preserves source whitespace inside
 // text while Hono JSX collapses it, so only compact markup renders the same
 // bytes (same precedent as the archive page).

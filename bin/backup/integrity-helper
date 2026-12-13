@@ -9,8 +9,6 @@ from pathlib import Path
 
 
 def digest_file(archive):
-    # Streaming update is independent of archive size and Python 3.11 file_digest.
-    # https://docs.python.org/3/library/hashlib.html#hashlib.hash.update
     digest = hashlib.sha256()
     size = 0
     with archive.open("rb") as stream:
@@ -28,7 +26,6 @@ def expected_receipt(archive, key):
 
 
 def verify_receipt(archive, key, receipt):
-    # A receipt is tiny; bound input before parsing an untrusted remote object.
     with receipt.open("rb") as stream:
         raw = stream.read(4097)
     if len(raw) > 4096:
@@ -62,7 +59,6 @@ def main():
         else:
             verify_receipt(Path(archive), key, Path(receipt))
     except (OSError, ValueError, UnicodeError):
-        # Do not echo archive contents, parser errors, or untrusted receipt fields.
         print("integrity-helper: invalid receipt or archive bytes", file=sys.stderr)
         return 1
     return 0

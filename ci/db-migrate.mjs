@@ -29,8 +29,6 @@ export const PLANETSCALE_PRODUCTION_BRANCH_ID = "mmzi498bs6m5";
 
 const branchIdOf = (username) => username.split(".").pop() ?? "";
 
-// A production URL in the staging secret must fail closed: staging migrations
-// run automatically on every push to main with no reviewers.
 const isProductionIdentity = (url) =>
   /^[a-z0-9-]+\.pg\.psdb\.cloud$/.test(url.hostname) &&
   (url.hostname === PLANETSCALE_PRODUCTION_HOST ||
@@ -49,10 +47,6 @@ const refuse = (message) => {
 };
 
 export function migrationConfig(env, { testDatabase = false } = {}) {
-  // Single admission source: the contract owner is assertMigrationAdmission
-  // (ci/migration-admission.mjs). Re-throw as MigrationError so CLI masking
-  // in safeMigrationError keeps the specific operator-facing message.
-  // Gate before URL parsing, driver construction, or any database work.
   try {
     assertMigrationAdmission(env);
   } catch (error) {
@@ -106,9 +100,6 @@ export function migrationConnectionConfig(env, target, identity, { testDatabase 
   ) {
     refuse("Migrations require the pinned direct production PlanetScale endpoint; value withheld.");
   }
-  // Disposable test databases carry no TLS params or password; their strict
-  // hostname/principal check above is the whole gate. Live targets always
-  // need credentials and verified TLS.
   if (
     !testDatabase &&
     (!url.username ||
@@ -134,8 +125,6 @@ export async function assertProductionIdentity(connection, config, summary = () 
   if (config.target !== "production") return;
   const [actual] = await connection`select pg_catalog.current_database()::text as database,
     session_user::text as authenticated, current_user::text as effective`;
-  // Fingerprint the approved database and role, rather than putting either
-  // name in Actions step metadata. PostgreSQL identifiers cannot contain NUL.
   if (
     !actual ||
     actual.database !== config.url.pathname.slice(1) ||
@@ -202,7 +191,6 @@ function pendingAfterPrefix(applied, migrations) {
   return migrations.slice(applied.length);
 }
 
-// The readiness installer calls this under the web migration and ledger locks.
 export async function assertMigrationPrefix(client, tag) {
   const migrations = journal();
   const rows = await client`select hash, created_at from drizzle.__drizzle_migrations
@@ -318,22 +306,12 @@ export async function runMigration(mode, env = process.env, options = {}) {
     },
   });
   const plan = async (connection) => {
-    // Surface only intentional refusals as MigrationError so the operator CLI
-    // names the offending default ACL instead of masking it as withheld
-    // driver details. The refusal names grantees and privileges only, never
-    // credentials. Any other error is a driver failure: re-throw it unchanged
-    // so safeMigrationError masks it instead of echoing driver text.
     try {
       await assertRuntimeDefaultAcl(connection);
     } catch (error) {
       if (error instanceof DefaultAclRefusal) refuse(error.message);
       throw error;
     }
-    // Same surfacing rule as the default-ACL guard: a reviewed object the
-    // migrator cannot ALTER (owned by a role it does not inherit) must
-    // refuse here, named, instead of failing inside the apply transaction
-    // behind the masked driver message. plan() also runs under the apply
-    // lock before any DDL, so apply stays covered without a second call.
     try {
       await assertMigratorOwnership(connection);
     } catch (error) {
@@ -348,8 +326,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
   };
   try {
     if (mode !== "apply") {
-      // In production, a dropped connection must not resume on a new session
-      // after the identity check, even for a read-only plan or verification.
       const pending =
         config.target === "production"
           ? await client.begin("read only", async (transaction) => {
@@ -405,9 +381,6 @@ export async function runMigration(mode, env = process.env, options = {}) {
       await transaction`create table if not exists drizzle.__drizzle_migrations (
         id serial primary key, hash text not null, created_at bigint
       )`;
-      // A default ACL that fired on this bootstrap (or an older exposed
-      // ledger) must roll the whole transaction back before any migration
-      // statement runs. Surface only the intentional refusal, as in plan.
       try {
         await assertRuntimeLedgerAcl(transaction);
       } catch (error) {

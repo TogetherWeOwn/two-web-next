@@ -36,4 +36,5 @@ GAME_PRICES_ENABLED=false
 GAME_EXTRAS_ENABLED=false
 GAME_RANKS_ENABLED=false
 # Game Data API client; also needs GDA_API_URL and the GDA_API_KEY secret.
+GDA_GLOBAL_RANK_ENABLED=false
 GDA_ENABLED=false

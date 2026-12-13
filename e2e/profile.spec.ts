@@ -1,15 +1,9 @@
 import { test, expect, qaLogin } from "./fixtures";
 
-// One member login covers the edit and sign-out journeys: POST
-// /auth/qa/:identity shares the `qa-login` throttle (10/min per runner IP,
-// src/throttle.ts) across the whole sequential smoke, so each spec file spends
-// as few logins as it can. The moderator admin-link journey rides the
-// activity-log spec's moderator session instead of a second login here.
 test("QA member edits and persists their profile, then signs out", async ({ page, context }) => {
   await qaLogin(context, "qa-member");
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: "QA Member", exact: true })).toBeVisible();
-  // The real spam trap silently ignores submits within 1000 ms of SSR render.
   await page.waitForTimeout(1100);
   await page.getByLabel("Bio", { exact: true }).focus();
   await page.keyboard.press("ControlOrMeta+A");
@@ -51,7 +45,6 @@ test("QA member edits and persists their profile, then signs out", async ({ page
   );
   await page.getByTestId("profile-signout").getByRole("button", { name: "Sign out" }).click();
   await logoutRequest;
-  // The 303 lands on / as a guest; the cookie is cleared.
   await expect(page.getByTestId("signin")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   expect(

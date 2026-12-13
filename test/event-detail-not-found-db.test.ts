@@ -6,12 +6,6 @@ import { NOT_FOUND_SUGGESTIONS_TTL_MS } from "../src/not-found-suggestions";
 import app from "./app";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// DB-backed: unknown/invalid /e/:key misses render the same
-// cached guest snapshot as ordinary 404s through the real member-read
-// boundary (postgres-js statements + read classification), with one
-// suggestion fill per TTL. Needs DATABASE_URL (agent-testdb); skipped without
-// it. The hermetic sibling (event-detail-not-found-cache.test.ts) covers the
-// same sharing with proxy doubles.
 const APP_URL = "https://next.example.test";
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const T0 = Date.parse("2026-10-02T12:00:00Z");
@@ -44,7 +38,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event-detail miss suggestions (agent
 
   beforeEach(async () => {
     await fixture.reset();
-    // Same DB source every test, so jump past the TTL for a cold snapshot.
     clock += 1;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T0 + clock * (NOT_FOUND_SUGGESTIONS_TTL_MS + 1_000));

@@ -1,5 +1,3 @@
-// Independent saved-preview requirements. All dates and expected statuses are literal fixtures.
-// Canonical commands and the protected-file manifest are attached to the acceptance handoff.
 import type { FeaturedEditRow } from "../../src/admin/store-featured";
 
 export const CHECKED_AT = new Date("2034-05-20T12:00:00.123Z");
@@ -29,8 +27,6 @@ export function savedFeatured(overrides: Partial<FeaturedEditRow> = {}): Feature
   };
 }
 
-// Breaks caught: eligibility-gated card suppression; inclusive/exclusive drift;
-// draft publication winning over the saved setting; missing open-bound explanations.
 export const WINDOW_CASES = [
   {
     id: "SC01-unpublished",

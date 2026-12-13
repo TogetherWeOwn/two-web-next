@@ -42,13 +42,9 @@ async function releaseAndAdvance(
   release: () => ReturnType<typeof expireWaitlistOffer>,
 ) {
   await requireReadCommitted(tx);
-  // Acquire all allocation locks before releasing the target. This preserves
-  // event -> sorted RSVPs -> sorted offers, even when advancing past the target.
   const locked = await lockWaitlistRows(tx, eventId);
   if (!locked) return { transition: { ok: false as const, reason: "not_found" }, newOffers: [] };
   const transition = await release();
-  // Caller owns the transaction. Do not expose newOffers to members or use
-  // them for delivery until after a successful commit.
   const newOffers =
     transition.ok && !transition.replay ? await offerLockedSeats(tx, locked, "replace") : [];
   return { transition, newOffers };
@@ -57,7 +53,6 @@ async function releaseAndAdvance(
 /** Dormant helper: replay a live hold or offer a seat only to the eligible FIFO head. */
 export async function createWaitlistOffer(tx: Tx, rsvpId: number) {
   await requireReadCommitted(tx);
-  // Discover the event without locking the RSVP ahead of it.
   const [candidate] = await tx
     .select({ eventId: rsvps.eventId })
     .from(rsvps)
@@ -73,7 +68,6 @@ export async function allocateWaitlistOffers(tx: Tx, eventId: number) {
 }
 
 async function requireReadCommitted(tx: Tx) {
-  // A transaction-wide snapshot can miss a hold committed while acquiring locks.
   const [isolation] = await tx.execute<{ level: string }>(
     sql`select current_setting('transaction_isolation') as level`,
   );
@@ -115,14 +109,11 @@ async function offerLockedSeats(
 ) {
   const eventId = event.id;
   const rsvpId = target?.id;
-  // Preserve the database's microseconds across every comparison and stamp.
-  // Transaction-start now() could precede a long row-lock wait.
   const [clock] = await tx
     .select({ now: sql<string>`clock_timestamp()::text` })
     .from(events)
     .where(eq(events.id, event.id));
   const now = sql`${clock!.now}::timestamptz`;
-  // A targeted release leaves other holds reserved until separately settled.
   if (mode === "reconcile") {
     await tx
       .update(waitlistOffers)
@@ -153,8 +144,6 @@ async function offerLockedSeats(
       : event.capacity - line.filter((row) => row.status === "going").length - held.length;
   if (free !== null && free <= 0) return [];
 
-  // Decline/expiry consumes this place in line, not another chance at the
-  // head. Rejoining creates a new RSVP. Keep FIFO comparisons in Postgres.
   const fifo = tx
     .select({ id: rsvps.id })
     .from(rsvps)

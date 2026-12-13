@@ -3,7 +3,6 @@ import { type LiveDelta, type LiveState, snapshotTopics } from "./wire";
 const indexed = <R>(rows: R[], key: (row: R) => string) =>
   new Map(rows.map((row) => [key(row), row]));
 
-/** Apply the whole batch before checking dependencies. Never mutate the previous baseline. */
 export function reduceLiveState(state: LiveState, delta: LiveDelta): LiveState | null {
   const rows = {
     channels: indexed(state.channels, (row) => row.id),
@@ -31,8 +30,6 @@ export function reduceLiveState(state: LiveState, delta: LiveDelta): LiveState |
             roleIds: member.roleIds.filter((id) => id !== op.id),
           });
         }
-        // If a channel still references the deleted role, require a fresh baseline
-        // rather than guessing whether removing a deny would widen room access.
       }
       continue;
     }

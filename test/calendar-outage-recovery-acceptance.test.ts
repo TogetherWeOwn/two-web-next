@@ -1,7 +1,3 @@
-// Test Author owned: build on these fail-first tests without editing them.
-// Fixtures only: the real app has no configured DB, even with a signed session.
-// Catches the bare-text no-DB branch, lost negotiation/cache/correlation, and
-// accidental session/HTTP work while constructing the recovery response.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
@@ -60,7 +56,7 @@ async function fixture() {
   const cookie = await cookieFor(sessions, MEMBER);
   const get = vi.spyOn(sessions, "get");
   const rotate = vi.spyOn(sessions, "rotate");
-  const acquire = vi.spyOn(adminDb, "dbFor"); // Real null result; no connection configuration.
+  const acquire = vi.spyOn(adminDb, "dbFor");
   return { cookie, get, rotate, acquire, bindings: { ...ENV, SESSION_STORE: sessions } };
 }
 
@@ -97,7 +93,6 @@ function assertRecoveryDocument(html: string, invite = INVITE) {
   expect(html).not.toContain('data-island="past-events"');
 }
 
-// This expectation is literal, not computed by the response helper under test.
 const JSON_BODY = {
   error: "db_unavailable",
   message: "The service is temporarily unavailable. Try again shortly.",
@@ -114,7 +109,6 @@ describe.each(PATHS)("%s no-database document", (path) => {
       },
       f.bindings,
     );
-    // Count effects before checking the intentionally RED representation.
     expect(f.acquire).toHaveBeenCalledTimes(1);
     expect(f.get).not.toHaveBeenCalled();
     expect(f.rotate).not.toHaveBeenCalled();
@@ -179,8 +173,6 @@ describe("preservation controls", () => {
       expect(f.acquire).toHaveBeenCalledTimes(1);
       expect(f.get).not.toHaveBeenCalled();
       expect(f.rotate).not.toHaveBeenCalled();
-      // The shipped binders refuse !ok before reading or swapping any body.
-      // Neighbor binder suites exercise last-good DOM/history preservation.
     },
   );
 
@@ -236,8 +228,6 @@ describe("preservation controls", () => {
   });
 });
 
-// An HTTP 503 may contain a full branded error document. Execute the shipped
-// minified controllers and prove neither consumes that body nor commits it.
 describe.each([
   { island: "events-calendar", path: "/events", next: "/events?view=calendar&month=2026-10" },
   { island: "past-events", path: "/events/past", next: "/events/past?page=2" },

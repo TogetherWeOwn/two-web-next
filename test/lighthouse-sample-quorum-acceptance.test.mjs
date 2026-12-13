@@ -9,8 +9,6 @@ import { navigationMetadata } from "./lighthouse-navigation-fixtures.mjs";
 import { main as desktopMain } from "../ci/lighthouse-quality-run.mjs";
 import { main as mobileMain } from "../ci/lighthouse-origin-run.mjs";
 
-// Acceptance-owned: exercise the real collectors, filesystem readers and summary
-// CLI. Only LHCI/HTTP are replaced; no browser, network or database is used.
 const require = createRequire(import.meta.url);
 const mobileConfig = require("../ci/lighthouserc.cjs").ci;
 const originLib = require("../ci/lighthouse-origin-lib.cjs");
@@ -33,8 +31,6 @@ function desktopCollect(env = {}) {
   }
 }
 
-// Read the actual collection configuration, not either collector's completeness
-// helper. Independently replace/drop only the fixture event for origin runs.
 function profile(kind, deployed = false, event = true) {
   const env = deployed ? { QUALITY_ORIGIN: ORIGIN } : {};
   const collect = kind === "desktop" ? desktopCollect(env) : mobileConfig.collect;
@@ -83,8 +79,6 @@ function thin(p, count = p.quota - 1) {
   ];
 }
 function uneven(p) {
-  // The total is exactly full; a surplus for the first URL cannot buy a sample
-  // for the last URL. This catches aggregate-only admission, even on exit 0.
   return [...thin(p), report(p.urls[0], {}, p)];
 }
 
@@ -164,8 +158,6 @@ async function collect(p, attempts) {
         output: attempt.output ?? "fixture collection finished",
       };
     };
-    // Discovery is the only HTTP seam: unexpected requests fail rather than
-    // falling through to real fetch. The origin is a string fixture only.
     const fetchImpl = async (input, init) => {
       const url = new URL(input);
       expect(url.origin).toBe(ORIGIN);
@@ -211,8 +203,6 @@ function evidenceLine(text, url, actual, quota) {
 }
 
 async function withCollectionConfig(change, fn) {
-  // Test-only in-memory config variants prove the collectors consume the config
-  // rather than a second hard-coded quota or pathname-only route inventory.
   const saved = structuredClone(mobileConfig.collect);
   try {
     Object.assign(mobileConfig.collect, change);

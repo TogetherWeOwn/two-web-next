@@ -1,9 +1,3 @@
-// Implementation-owned pins for the time-from-now row. The independent
-// acceptance contract is test/event-time-from-now-acceptance.test.ts and
-// ci/event-time-from-now.test.mjs (Test Author owned, never edited here);
-// these cases pin what they do not: the instants the island reads equal the
-// visible host <time> values, the island is loaded, and the row is not
-// offered on drafts.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { EventPage } from "../src/events/pages";
@@ -71,13 +65,8 @@ describe("event time-from-now served-markup pins", () => {
     expect(row).toContain('data-ends-at="2030-01-10T22:00:00.000Z"');
     expect(html).toContain('<time datetime="2030-01-10T20:00:00.000Z">');
     expect(html).toContain('<time datetime="2030-01-10T22:00:00.000Z">');
-    // The whole row is hidden until the island binds, so no-JS shows no dead label.
     expect(html.slice(0, html.indexOf("<dt>Time from now</dt>"))).toMatch(/<div hidden="">$/);
     expect(html).toContain('<script src="/islands/event-time-from-now.js" defer="">');
-    // The reveal must not move content at any script timing: hidden detail
-    // rows keep their laid-out size via visibility reservation in the
-    // render-blocking event stylesheet (a deferred-only reveal loses the
-    // first-paint race and the quality gate records CLS on the event page).
     const theme = readFileSync("public/event-theme.css", "utf8");
     expect(theme).toContain(
       ".event-theme .event-meta div[hidden]{display:block;visibility:hidden}",
@@ -91,8 +80,6 @@ describe("event time-from-now served-markup pins", () => {
   });
 });
 
-// The shipped (minified) island runs against a minimal fake document so the
-// sentence for an exact instant triple can be asserted without a browser.
 const shipped = readFileSync("public/islands/event-time-from-now.js", "utf8");
 const MIN = 60_000;
 const NOW = Date.parse("2030-01-10T12:00:00Z");
@@ -125,7 +112,7 @@ function activate(startMs: number, endMs: number, nowMs: number) {
 describe("event time-from-now sentence boundaries (shipped bytes)", () => {
   afterEach(() => vi.useRealTimers());
   const HOUR = 60 * MIN;
-  const LIMIT = 36500 * 1440; // minutes; the island's century cap
+  const LIMIT = 36500 * 1440;
 
   it("rounds an elapsed end down and calls under a minute 'less than a minute'", () => {
     const ends = NOW - 5 * HOUR;
@@ -134,7 +121,6 @@ describe("event time-from-now sentence boundaries (shipped bytes)", () => {
     expect(activate(starts, ends, ends + 30_000)).toBe("Ended less than a minute ago.");
     expect(activate(starts, ends, ends + 59_999)).toBe("Ended less than a minute ago.");
     expect(activate(starts, ends, ends + MIN)).toBe("Ended 1 minute ago.");
-    // Floor, not round or ceil: 119s is still one minute.
     expect(activate(starts, ends, ends + 119_000)).toBe("Ended 1 minute ago.");
     expect(activate(starts, ends, ends + 2 * MIN)).toBe("Ended 2 minutes ago.");
   });
@@ -180,7 +166,6 @@ describe("event time-from-now Kit twin, no JS", () => {
         kit,
         timeFromNowServerTime,
       );
-      // A dt with no visible control would be a dead label for visitors without JS.
       expect(html).toMatch(/<div hidden(?:="")?>\s*<dt>Time from now<\/dt>/);
       const row = html.slice(html.indexOf("<dt>Time from now</dt>"));
       expect(row).toContain(`data-starts-at="${timeFromNowWindow.startsAt}"`);

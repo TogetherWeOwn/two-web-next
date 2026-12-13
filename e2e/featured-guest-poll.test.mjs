@@ -1,8 +1,3 @@
-// Guest-convergence poll budget for the staging featured journey.
-//
-// Pure helpers only (no browser): the poll must outlast the documented
-// guest-cache convergence bound, and the journey timeout must cover
-// every poll it can spend.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -29,8 +24,6 @@ function readHomeGuestCacheTtlMs() {
 }
 
 test("the convergence bound mirrors the homepage guest-cache TTL", () => {
-  // If the TTL in src/home-cache.ts changes, this bound (and the poll
-  // above it) must change with it — read it from source so drift fails.
   assert.equal(GUEST_CACHE_CONVERGENCE_BOUND_MS, readHomeGuestCacheTtlMs());
 });
 

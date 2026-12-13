@@ -10,7 +10,6 @@ export async function acquireStagingReservation(
   { verified, proposed },
   { parseLease, inMutationLane, observeAllocation, now, reservationStore },
 ) {
-  // Write exactly the copy that was parsed and matched, never a second read of the input.
   const record = { ...proposed };
   const lease = parseLease(record);
   if (
@@ -31,7 +30,6 @@ export async function acquireStagingReservation(
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) throw new Error("Invalid staging lease clock");
     if (nowMs < lease.issuedAtMs || nowMs >= lease.expiresAtMs) return "lease-inactive";
 
-    // Null expects confirmed absence. The lease lifecycle owns expiry and replacement.
     const committed = await reservationStore.compareAndSwapLease(null, record);
     return committed === true ? "acquired" : "lease-conflict";
   });

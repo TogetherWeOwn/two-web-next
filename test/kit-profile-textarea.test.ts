@@ -1,5 +1,3 @@
-// Kit profile view: the owner edit form's textareas render their exact values.
-//
 // Svelte keeps whitespace inside a <textarea> (it drops only the newline right
 // after the opening tag), so an indented {form.games_text} child becomes part
 // of the field value. Both textareas bind value as an attribute instead, which
@@ -17,8 +15,6 @@ import type { MemberView } from "../src/profiles/store";
 
 const APP_URL = "https://next.example.test";
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -45,8 +41,6 @@ const textareaBody = (html: string, name: string): string => {
     new RegExp(`<textarea\\b[^>]*\\bname="${name}"[^>]*>([\\s\\S]*?)<\\/textarea>`),
   );
   expect(match, `${name} textarea renders`).not.toBeNull();
-  // Group 1 always participates when the match succeeds; the ?? only
-  // satisfies noUncheckedIndexedAccess, it never masks a missing textarea.
   return match?.[1] ?? "";
 };
 

@@ -1,11 +1,3 @@
-// Homepage guest-cache exact-expiry + warm featured-window boundary pins.
-//
-// Hermetic and test-only: offline pg-proxy DB/Discord fixtures and a controlled
-// wall clock prove, for both cache key modes (injected ADMIN_DB object and
-// URL-keyed production path), that entries hit at TTL-1ms (+59,999ms) and miss
-// exactly at TTL (+60,000ms) with no sliding extension from intervening hits,
-// and that a warm featured base re-filters at its inclusive start / exclusive
-// end without another DB read. No production behavior change here.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -188,9 +180,6 @@ function featuredRow(
 
 describe("homepage cache TTL source", () => {
   it("uses a 60-second TTL", () => {
-    // Acceptance numbers (+59,999ms hit / +60,000ms miss) derive from this
-    // constant; the boundary tests below use TTL-1 and TTL arithmetic so an
-    // off-by-one production change fails them.
     expect(HOME_GUEST_CACHE_TTL_MS).toBe(60_000);
   });
 });
@@ -213,8 +202,6 @@ describe("homepage cache exact expiry (injected ADMIN_DB)", () => {
       const afterFirst = fix.counts();
       expect(afterFirst.eventQueries).toBeGreaterThan(0);
 
-      // Intervening hits must not extend expiry: each uses a throwing opener
-      // so any extra DB read fails the case instead of hiding a slide.
       for (const offset of [10_000, 30_000, TTL - 1]) {
         vi.setSystemTime(new Date(NOW.getTime() + offset));
         const hit = await cachedHomeUpcoming(env, throwingOpenDb, throwingDiscord, new Date());
@@ -225,8 +212,6 @@ describe("homepage cache exact expiry (injected ADMIN_DB)", () => {
         expect(fix.counts()).toEqual(afterFirst);
       }
 
-      // Exactly at TTL the entry lapses: swap the rows first so the fresh read
-      // proves itself with new model content (not the stale title).
       fix.setRows([eventRow(2)]);
       vi.setSystemTime(new Date(NOW.getTime() + TTL));
       const fresh = await cachedHomeUpcoming(env, async () => fix.db, discordSource, new Date());
@@ -358,20 +343,14 @@ describe("warm featured base window transitions", () => {
       const fix = makeFeaturedDb([featuredRow(1, "Window slot", start, end)]);
       const env = injectedEnv(fix.db);
 
-      // Store the base while the window is still scheduled: nothing visible
-      // yet, but the non-empty base must be cached (an empty-visible-list
-      // cache would hide the upcoming start).
       vi.setSystemTime(NOW);
       const scheduled = await cachedFeatured(env, async () => fix.db, new Date());
       expect(scheduled).toEqual([]);
       const storedQueries = fix.counts().featuredQueries;
       expect(storedQueries).toBeGreaterThan(0);
 
-      // Swap the table behind the cache: every later read must still serve
-      // the cached base, proving no DB read happens below.
       fix.setRows([featuredRow(9, "Other slot", null, null)]);
 
-      // Inclusive start: visible without a re-read.
       vi.setSystemTime(new Date(start.getTime()));
       const atStart = await cachedFeatured(env, async () => fix.db, new Date());
       expect(atStart).toHaveLength(1);
@@ -379,13 +358,11 @@ describe("warm featured base window transitions", () => {
       expect(atStart[0]?.body).toBe("Window slot body");
       expect(fix.counts().featuredQueries).toBe(storedQueries);
 
-      // Still visible 1ms before the exclusive end.
       vi.setSystemTime(new Date(end.getTime() - 1));
       const beforeEnd = await cachedFeatured(env, async () => fix.db, new Date());
       expect(beforeEnd.map((row) => row.title)).toEqual(["Window slot"]);
       expect(fix.counts().featuredQueries).toBe(storedQueries);
 
-      // Exclusive end: gone without a re-read (a fresh read would see Other).
       vi.setSystemTime(new Date(end.getTime()));
       const atEnd = await cachedFeatured(env, async () => fix.db, new Date());
       expect(atEnd).toEqual([]);

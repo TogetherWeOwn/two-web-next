@@ -25,11 +25,9 @@ const env: EnvWithAdminDb = {
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
   FEATURED_IMAGE_HOSTS: "images.unsplash.com",
-  // Store operations are mocked: any accidental driver call fails rather than
-  // reaching a database. This seam exists already for the admin route tests.
   ADMIN_DB: new Proxy({} as Db, {
     get: (_, key) => {
-      if (key === "then") return undefined; // Async dbFor() checks whether the fixture is a thenable.
+      if (key === "then") return undefined;
       throw new Error("fixture must not query a DB");
     },
   }),
@@ -87,7 +85,6 @@ async function post(path: string, imageUrl: string, bindings = env) {
       method: "POST",
       headers: { cookie, origin: env.APP_URL },
       body: new URLSearchParams({
-        // Edit saves carry the token of the stored row the form displayed.
         ...(path === "/featured" ? {} : { saved_baseline: await featuredSaveBaseline(existing) }),
         title: "Featured",
         image_url: imageUrl,
@@ -204,7 +201,6 @@ describe("featured create/edit image validation (local fixtures)", () => {
       expect((await post(path, url)).status).toBe(303);
       const write = path === "/featured" ? createFeatured : updateFeatured;
       expect(write).toHaveBeenCalled();
-      // createFeatured(db, actor, input); updateFeatured(db, actor, id, input, baseline).
       const input =
         path === "/featured"
           ? vi.mocked(createFeatured).mock.calls[0]![2]

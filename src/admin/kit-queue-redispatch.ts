@@ -23,7 +23,7 @@ const routes = [
     method: "POST",
     path,
     enabled: true,
-    reads: "public", // The endpoint owns its staging and session admission.
+    reads: "public",
     dynamic: {
       id: "/admin/queue/failed/[id]/redispatch",
       matches: (raw: string, decoded: string) => raw === decoded && literalPath.test(raw),
@@ -48,8 +48,6 @@ export async function fetchKitQueueRedispatch(request: Request, env: Env, reques
   const selector = literalPath.exec(pathname)?.[1];
   if (request.method !== "POST" || !selector) return new Response("404 Not Found", { status: 404 });
 
-  // The Kit endpoint runs the shared guards on the original request so the
-  // session response and streaming cap match the Hono fallback.
   const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   const refused = await queueRedispatchAdmission(c, async () => {

@@ -40,7 +40,6 @@ export function parseDatabaseUrl(value) {
       ? false
       : mode;
   return {
-    // Arrays also prevent the driver's colon splitting from mangling IPv6.
     host: [host],
     port: [port],
     username,
@@ -85,7 +84,6 @@ export async function runDbPing({
   let sql;
   let outcome = result("DB_PING_FAILED");
   try {
-    // One deadline includes lazy connection establishment and query execution.
     await bounded(async () => {
       sql = createClient({
         ...endpoint,

@@ -1,11 +1,3 @@
-// GET /join, /join/discord, /join/callback (W6).
-//
-// Join route barrel (structural split; zero behavior change). One module per
-// concern lives beside this file: shared cookies/TTLs/types/helpers in
-// ./route-shared, the landing page in ./route-page, the Discord start in
-// ./route-start, the OAuth callback in ./route-callback. Registration order
-// below matches the original file exactly. This file re-exports the historic
-// public names so existing importers keep working untouched.
 import type { Hono } from "hono";
 import type { Env } from "../env";
 import { safeRequestId } from "../http/request-log";

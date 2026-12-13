@@ -1,5 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Synthetic rows only, in an owned schema on the guarded test container.
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseEventForm, ValidationError } from "../src/admin/validation";
@@ -17,8 +16,6 @@ const state = vi.hoisted(() => ({
   schema: "",
   clients: [] as { end: () => Promise<void> }[],
 }));
-// Keep the real mounted route, driver and SQL. Only pin request connections to
-// the fixture's schema and the explicitly authorized empty test password.
 vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -50,8 +47,6 @@ const FIELDS = {
   capacity: 1,
 };
 
-// At the varchar boundary, missing keys still get a bounded receipt. Overwide
-// keys and invalid PostgreSQL text must never become a truncated event identity.
 const UNKNOWN_KEYS = [
   { label: "25 characters", key: "Z".repeat(25), auditKey: "Z".repeat(25) },
   { label: "26 characters", key: "Z".repeat(26), auditKey: "Z".repeat(26) },
@@ -170,9 +165,6 @@ describe("human/machine shared-field parity (pure)", () => {
     { label: "trailing BOM in location", field: "location", value: "Game\uFEFF" },
     { label: "zero-width space in title", field: "title", value: "\u200bGame" },
     { label: "whitespace-only title", field: "title", value: "   " },
-    // No whitespace-only location row: the machine ingress requires location
-    // while the human form leaves it optional, a deliberate pre-existing
-    // divergence outside this change (covered by the required-check test above).
     { label: "whitespace-only description", field: "description", value: "  " },
     { label: "newline in description", field: "description", value: "Line one\nLine two" },
     { label: "tab inside title", field: "title", value: "Game\tnight" },

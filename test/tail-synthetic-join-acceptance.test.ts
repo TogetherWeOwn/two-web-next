@@ -1,32 +1,3 @@
-// Acceptance contract: the Tail synthetic prober covers the /join
-// conversion path alongside the existing /, /events and /login checks.
-//
-// Pre-fix red proof: /join is never probed, so a /join-down fixture
-// stays silent — every test below that expects a /join probe or a
-// synthetic.down page for /join fails against the three-check set.
-// The guards that already hold (existing checks unchanged, off-boundary
-// runs probe /up only) pass before and after.
-//
-// Post-fix contract, all under the existing synthetic policy — no new
-// threshold, channel, retry or cadence:
-// - /join is a page check like / and /events: healthy is 200 + HTML.
-//   The healthy fixture body carries the stable anonymous marker
-//   (id="join-heading", as pinned by the deploy smoke) so a
-//   body-marker implementation satisfies this suite too; a missing
-//   marker is deliberately not pinned as a failure, because other
-//   hermetic Tail fixtures answer page checks with an empty body.
-// - One failure retries only /join after the existing delay; a second
-//   failure pages synthetic.down with check /join, muted independently
-//   of the other checks and of the failing status, re-paging only once
-//   the existing mute window expires.
-// - No state mutation: the probe is an anonymous GET with manual
-//   redirects and never requests /auth/discord — not directly, and
-//   not by following a /join redirect into the sign-in entry (that hop
-//   mints OAuth state). Nothing from a probe Location ever reaches a
-//   page payload or a delivery receipt.
-//
-// Everything is hermetic: injected fetch/sleep, a fake clock, no
-// webhook, database or network contact.
 import { describe, expect, it, vi } from "vitest";
 import { DeliveryMute, MUTE_MS, createTailWorker } from "../tail/worker";
 
@@ -44,10 +15,6 @@ type Probe = {
   throw?: unknown;
 };
 
-// Healthy synthetic answers per path. /join answers 200 + HTML whose
-// body carries the join page's stable anonymous marker, mirroring the
-// deploy. There is deliberately no /auth/discord answer: the prober
-// must never request that state-minting hop.
 const healthySynthetic = (path: string): Probe => {
   if (path === "/login") return { status: 302, location: "/auth/discord" };
   if (path === "/join")
@@ -130,8 +97,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
     const fx = fixture([{ status: 200, origin: "two-web-next" }]);
     await fx.worker.scheduled(fx.event, upEnv);
     const paths = probeGets(fx.send).map(([target]) => new URL(target).pathname);
-    // Position is not pinned; membership and counts are. The existing
-    // three checks stay probed, and /join joins them.
     expect(paths.sort()).toEqual(["/", "/events", "/join", "/login", "/up"]);
     expect(getsFor(fx.send, "/auth/discord")).toHaveLength(0);
     for (const [, init] of probeGets(fx.send)) {
@@ -223,7 +188,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
       "/join": [probe, probe],
     });
     await fx.worker.scheduled(fx.event, upEnv);
-    // The OAuth entry is never contacted, by any probe, in any run here.
     expect(getsFor(fx.send, "/auth/discord")).toHaveLength(0);
     const joinGets = getsFor(fx.send, "/join");
     expect(joinGets).toHaveLength(2);
@@ -234,7 +198,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
       event: "synthetic.down",
       check: "/join",
     });
-    // Nothing from the redirect target reaches the page or the receipt.
     expect(pages[0]![1].body as string).not.toContain("fixture-state-value");
     expect(fx.sink.mock.calls[0]![0]).not.toContain("fixture-state-value");
     expect(pages[0]![1].body as string).not.toContain(secret.split("/").pop()!);
@@ -280,8 +243,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
       timestamp: expect.any(String),
     });
 
-    // Same check, still inside the mute window, now failing as 503: the
-    // status must not split the mute identity.
     await fx.worker.scheduled(fx.event, upEnv);
     expect(getsFor(fx.send, "/join")).toHaveLength(4);
     expect(pagePosts(fx.send)).toHaveLength(1);
@@ -319,7 +280,7 @@ describe("acceptance: Tail synthetic covers /join", () => {
     const fx = fixture([{ status: 200, origin: "two-web-next" }], {
       "/join": [{ status: 500 }, { status: 500 }],
     });
-    fx.advance(60_000); // 00:01 — inside the five-minute synthetic interval.
+    fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual(["/up"]);
     expect(pagePosts(fx.send)).toHaveLength(0);

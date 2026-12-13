@@ -1,6 +1,3 @@
-// Inactive Kit Worker facade installer. Hermetic: a stub adapter in a
-// temporary directory, no build, no Wrangler.
-// Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3.
 import * as fsReal from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,8 +19,6 @@ import {
 vi.mock("cloudflare:sockets", () => ({ connect: () => expect.unreachable("Unexpected socket") }));
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class WorkerEntrypoint {} }));
 
-// Exercise the real lock state machine with fixture admission, not XFS admission.
-// Filesystem admission is independently qualified on real XFS in CI.
 vi.mock("../web/scripts/kit-lock.mjs", async (importOriginal) => {
   const { createKitLock } = await importOriginal();
   const fs = await import("node:fs");
@@ -72,13 +67,11 @@ const load = (dir) => {
   return import(/* @vite-ignore */ pathToFileURL(outfile).href);
 };
 const snapshot = (dir) => Object.fromEntries(names(dir).map((name) => [name, read(dir, name)]));
-// Rejects with `pattern` and proves the directory is unchanged.
 async function rejectsUnchanged(dir, pattern, options = {}) {
   const before = snapshot(dir);
   await expect(installWorkerFacade({ dir, ...options })).rejects.toThrow(pattern);
   expect(snapshot(dir)).toEqual(before);
 }
-// A real fs call that throws `message` when its target path ends with `suffix`.
 const failing =
   (name, suffix, message) =>
   (...args) => {
@@ -86,7 +79,6 @@ const failing =
     if (target.endsWith(suffix)) throw new Error(message);
     return name === "renameSync" ? fsReal.renameSync(...args) : fsReal.writeFileSync(...args);
   };
-// Writes only a prefix of non-empty data to `suffix`, then throws.
 const partial =
   (suffix) =>
   (path, data, ...rest) => {
@@ -136,8 +128,6 @@ describe("installWorkerFacade", () => {
       expect(alerts).not.toHaveBeenCalled();
       const background = [];
       const ctx = { waitUntil: (work) => background.push(work) };
-      // Enabled catalog jobs fail here (no Twitch credentials, no database), but
-      // they settle beside the failed reconcile and report their own diagnostics.
       const catalogEnv = {
         ...env,
         IGDB_GAMES_ENABLED: "true",
@@ -156,7 +146,6 @@ describe("installWorkerFacade", () => {
         "igdb",
         "steam-popularity",
       ];
-      // Steam store and game stats report their own outcomes outside catalogJob.
       expect(background).toHaveLength(expectedCatalogJobs.length + 2);
       await expect(Promise.all(background)).resolves.toEqual(background.map(() => undefined));
       const warnedJobs = warnings.mock.calls
@@ -299,7 +288,6 @@ describe("installWorkerFacade", () => {
     expect(error).toBeInstanceOf(AggregateError);
     expect(error.message).toMatch(/rollback failed.*injected ignore.*injected undo rename/);
     expect(error.errors.map((item) => item.message)).toContain("injected ignore");
-    // Remaining undo steps still ran: the staged file is gone.
     expect(existsSync(join(dir, STAGED))).toBe(false);
   });
 

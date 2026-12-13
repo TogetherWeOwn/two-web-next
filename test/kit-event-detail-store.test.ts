@@ -1,7 +1,3 @@
-// SvelteKit migration card 25/43: production wiring for the Kit event-detail
-// read model. The hermetic suite pins the resolver through a fake store; this
-// suite pins the real store delegates so the src/events/** function gate stays
-// green (the wiring is nine functions that would otherwise read as uncovered).
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/admin/db", () => ({ dbFor: vi.fn() }));
@@ -54,7 +50,6 @@ describe("kit event-detail production store", () => {
     await expect(store.getEventFn(db, "key")).resolves.toBe(event);
     expect(getPublicEvent).toHaveBeenCalledWith(db, "key");
 
-    // The split twin: the row alone, then its going counts.
     const row = { id: 7 } as NonNullable<Awaited<ReturnType<typeof getPublicEventRow>>>;
     vi.mocked(getPublicEventRow).mockResolvedValueOnce(row);
     await expect(store.getEventRowFn?.(db, "key")).resolves.toBe(row);
@@ -105,7 +100,6 @@ describe("kit event-detail production store", () => {
     expect(getEventForModeratorReview).toHaveBeenCalledTimes(1);
     expect(getEventForModeratorReview).toHaveBeenCalledWith(db, "review-key");
     expect(getPublicEvent).not.toHaveBeenCalled();
-    // The ordinary read stays on the filtered public lookup.
     vi.mocked(getPublicEvent).mockResolvedValueOnce(null);
     await expect(store.getEventFn(db, "plain-key")).resolves.toBeNull();
     expect(getPublicEvent).toHaveBeenCalledWith(db, "plain-key");

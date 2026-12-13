@@ -1,20 +1,12 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 
-// Browser pin for the legacy EventLiveSearchBindingTest: typing in the events
-// search box debounces into a settled ?q= read that filters the rendered DOM
-// list, and clearing the query restores it. Unit parity lives in
-// test/islands-events-live-search.test.ts; this spec proves the same binder
-// through the browser against wrangler dev + CI Postgres only. It never
-// touches staging or production: local /events reads, no QA token.
 const FIXTURE_TITLE = "E2E Community Night";
 const MISS_QUERY = "zzz-no-such-event";
 
 function watchConsole(page: Page) {
   const consoleNoise: string[] = [];
   page.on("console", (message) => {
-    // Resource-load failures are browser reports, not page logging; the pin
-    // is that the binder leaks nothing via console.error/warn.
     if (message.text().startsWith("Failed to load resource")) return;
     if (message.type() === "error" || message.type() === "warning") {
       consoleNoise.push(`${message.type()}: ${message.text()}`);

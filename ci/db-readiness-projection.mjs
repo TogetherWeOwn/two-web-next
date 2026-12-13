@@ -49,7 +49,6 @@ async function readJson(url, options, fetchImpl, maxBytes) {
     signal: AbortSignal.timeout(5_000),
   });
   if (response.status !== 200 || !response.body) {
-    // Cleanup can stall or reject. Preserve the fixed refusal without waiting for it.
     void response.body?.cancel().catch(() => undefined);
     assert.fail("Readiness traffic check unavailable");
   }
@@ -184,7 +183,6 @@ export async function runReadinessProjection(operation, env, options = {}) {
       const [{ acquired }] =
         await tx`select pg_try_advisory_xact_lock(${webMigrationLockKey}) as acquired`;
       assert.ok(acquired, "Web migration lock held");
-      // SHARE keeps non-cooperating ledger writes out while allowing readiness reads.
       await tx`lock table drizzle.__drizzle_migrations in share mode nowait`;
       await assertLedgerAndRole(tx, plan.servingRole);
       const timestamps = await assertMigrationPrefix(tx, plan.ledger);

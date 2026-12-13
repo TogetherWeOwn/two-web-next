@@ -1,23 +1,3 @@
-// Acceptance: a wedged `events.failSync` cannot stall the consumer batch.
-//
-// When a sync fails definitively, the consumer settles the attempt through
-// `events.failSync` before it stamps the ledger `failed`, releases the lock
-// and acks the carrier. Every other ledger/lock wait in the consumer is raced
-// against a short bound, but the settlement wait is not: a `failSync` that
-// never settles blocks the serial batch, so no later message is acked or
-// retried either.
-//
-// The settlement wait must race the same bound as the sibling ledger waits.
-// On expiry the message takes the existing settlement-failure path — stamp
-// `ledger.released` (bounded, best-effort), then `message.retry()` undelayed —
-// and must never ack: the attempt remains unsettled and keeps blocking future
-// revisions until a later delivery settles it. A settlement that resolves
-// after the bound must not flip the carrier to the settled path afterwards.
-// Normal and rejecting `failSync` behavior is unchanged; there is no new
-// ack path.
-//
-// Hermetic: in-memory event store, ledger, lock and bot doubles only. No
-// database, queue or network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { consume } from "../src/jobs/consumer";
 import { BotTerminalError } from "../src/jobs/types";
@@ -37,15 +17,8 @@ const IDEMPOTENCY_KEY = "11111111-1111-4111-8111-111111111111";
 const JOB_ID = "22222222-2222-4222-8222-222222222222";
 const LEASE_TOKEN = "33333333-3333-4333-8333-333333333333";
 
-// The bound the sibling ledger waits already use is ~2s. A wedged settlement
-// must give up in that class of wait: never sooner than 1.5s (a much shorter
-// give-up would abandon slow-but-healthy settlements), and the batch must
-// move on well inside a 10s window even on a loaded runner.
 const SETTLE_WINDOW_MS = 10_000;
 const MIN_BOUND_MS = 1_500;
-// A settlement that beats the bound comfortably (slow control) and one that
-// only resolves after it (late case). Real timers fire late, never early,
-// so both stay on their side of the bound under load.
 const SLOW_MS = 100;
 const LATE_MS = 3_500;
 
@@ -94,9 +67,6 @@ function carrier(over: Record<string, unknown> = {}) {
   };
 }
 
-// Reports how `p` ends, or "pending" if it has not settled within `ms`.
-// Handlers attach immediately, so a late rejection is never unhandled; a
-// wedged promise holds no timer, so abandoning it cannot pollute later tests.
 function outcomeWithin(
   p: Promise<unknown>,
   ms: number,
@@ -140,8 +110,6 @@ function setup(
     assignRole: vi.fn(),
   } as unknown as BotClient;
 
-  // Resolves when a "late" settlement finally lands, so the late test can
-  // prove the abandoned settlement changes nothing once it arrives.
   let markLateSettled: (() => void) | undefined;
   const lateSettled = new Promise<void>((resolve) => {
     markLateSettled = resolve;
@@ -263,15 +231,9 @@ describe("wedged failSync (new behavior)", () => {
       const outcome = await outcomeWithin(consume({ messages: [m] }, s.deps), SETTLE_WINDOW_MS);
       const elapsed = Date.now() - started;
 
-      // The batch must finish despite the wedge, and only after a real wait:
-      // an immediate give-up would abandon slow-but-healthy settlements.
       expect(outcome).toBe("resolved");
       expect(elapsed).toBeGreaterThanOrEqual(MIN_BOUND_MS);
-      // Settlement was attempted exactly once, for this carrier's key.
       expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
-      // Existing settlement-failure path: released is stamped with the
-      // consumer's clock before the undelayed retry; never ack while the
-      // attempt still blocks future revisions.
       expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, NOW);
       expect(m.retry).toHaveBeenCalledExactlyOnceWith();
       expect(m.ack).not.toHaveBeenCalled();
@@ -284,8 +246,6 @@ describe("wedged failSync (new behavior)", () => {
         "ledger.released",
         "message.retry",
       ]);
-      // Not a terminal failure yet: no queue.failing alert, lock stays held
-      // for the redelivery, and the attempt is not completed.
       expect(failingAlerts()).toEqual([]);
       expect(s.lock.release).not.toHaveBeenCalled();
       expect(s.completeSync).not.toHaveBeenCalled();
@@ -317,8 +277,6 @@ describe("wedged failSync (new behavior)", () => {
     );
 
     expect(outcome).toBe("resolved");
-    // The wedged carrier retries without ack; the later healthy carrier
-    // still completes and acks.
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
     expect(stuck.retry).toHaveBeenCalledExactlyOnceWith();
     expect(stuck.ack).not.toHaveBeenCalled();
@@ -336,15 +294,12 @@ describe("wedged failSync (new behavior)", () => {
 
     const outcome = await outcomeWithin(consume({ messages: [m] }, s.deps), SETTLE_WINDOW_MS);
 
-    // The consumer gave up at the bound and took the retry path.
     expect(outcome).toBe("resolved");
     expect(s.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
     expect(s.ledger.released).toHaveBeenCalledExactlyOnceWith(JOB_ID, NOW);
     expect(m.retry).toHaveBeenCalledExactlyOnceWith();
     expect(m.ack).not.toHaveBeenCalled();
 
-    // When the abandoned settlement finally lands, nothing else happens:
-    // no late ack, no failed stamp, no lock release, no second settlement.
     await s.lateSettled;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(m.ack).not.toHaveBeenCalled();

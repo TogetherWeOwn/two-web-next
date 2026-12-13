@@ -34,7 +34,6 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
   const values = await parsedForm(c);
   if (!values) return badRequest(c);
 
-  // Report errors from both parsers in one response.
   const errors: Record<string, string> = {};
   let input;
   let recurrence;
@@ -65,7 +64,6 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
 const capEventForm = requestBodyLimit<QueuePreviewVars>("form");
 const capEventAction = requestBodyLimit<QueuePreviewVars>("action");
 
-// The Kit hook has already admitted the origin and moderator.
 export async function fetchKitEventForm(
   request: Request,
   env: Env,

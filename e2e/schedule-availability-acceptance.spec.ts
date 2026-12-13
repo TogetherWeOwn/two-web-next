@@ -1,5 +1,3 @@
-// Local intercepted renderer/asset fixtures only; no database, server, auth or external fetch.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e schedule-availability-acceptance.spec.ts --workers=1
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -242,7 +240,6 @@ for (const target of ["Hono", "Kit"] as const) {
       await page.keyboard.press("Enter");
       const entry = page.locator(`a[data-cal-jump][href*="event=${KEY}"]`);
       await expect(entry).toBeVisible();
-      // Navigation and stable input prove this was an island swap, not a new document.
       expect(await search!.evaluate((node) => node.isConnected)).toBe(true);
       expect(fixture.served).toHaveLength(2);
       expect(fixture.served[1]!.island).toBe(true);

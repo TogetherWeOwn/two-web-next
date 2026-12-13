@@ -1,6 +1,3 @@
-// W15 acceptance port: legacy tests/Feature/Events/EventTimezoneTest.php,
-// EventCapacityFloorTest.php (form floor) and the fold-carrier rule (TOG-6805)
-// as pure functions against src/admin/validation.ts. Hermetic — no database.
 import { describe, expect, it } from "vitest";
 import {
   ValidationError,
@@ -25,10 +22,10 @@ describe("wall time → UTC (legacy EventTimezoneTest)", () => {
   it("stores the correct UTC instant for a local wall time on both sides of a DST boundary", () => {
     expect(wallToUtc("2026-07-15 20:00", "Europe/London").toISOString()).toBe(
       "2026-07-15T19:00:00.000Z",
-    ); // BST
+    );
     expect(wallToUtc("2026-01-15 20:00", "Europe/London").toISOString()).toBe(
       "2026-01-15T20:00:00.000Z",
-    ); // GMT
+    );
   });
 
   it("renders back as 20:00 in the event's own zone on both sides of a DST boundary", () => {
@@ -47,7 +44,6 @@ describe("wall time → UTC (legacy EventTimezoneTest)", () => {
   });
 
   it("rejects a wall time that carries its own offset (the parser only accepts naive input)", () => {
-    // TOG-6804: an offset-bearing string would silently win over the explicit zone.
     expect(errors(() => wallToUtc("2026-07-15T20:00:00+02:00", "Europe/London"))).toMatchObject({
       wall: expect.stringContaining("Not a date and time"),
     });
@@ -73,7 +69,6 @@ describe("wall time → UTC (legacy EventTimezoneTest)", () => {
   });
 
   it("resolves an autumn fold to the second (GMT) occurrence like legacy", () => {
-    // Legacy EventTimezoneTest pins 2026-10-25 01:30 -> 01:30:00 UTC (TOG-11669).
     expect(wallToUtc("2026-10-25 01:30", "Europe/London").toISOString()).toBe(
       "2026-10-25T01:30:00.000Z",
     );
@@ -134,15 +129,12 @@ describe("event form floor (legacy EventCapacityFloorTest, form rules)", () => {
         { title: "T", starts_at: wall, ends_at: "2026-10-25 03:00", timezone: "Europe/London" },
         carrier === undefined ? undefined : { startsAtUtc: carrier },
       );
-    // The carrier rides in the edit page's hidden *_utc field, and either side of
-    // the fold survives an unchanged resubmit.
     expect(form("2026-10-25T01:30:00.000Z").startsAtUtc.toISOString()).toBe(
       "2026-10-25T01:30:00.000Z",
-    ); // GMT side
+    );
     expect(form("2026-10-25T00:30:00.000Z").startsAtUtc.toISOString()).toBe(
       "2026-10-25T00:30:00.000Z",
-    ); // BST side
-    // Without a carrier (create) the fresh parse takes the second, GMT occurrence.
+    );
     expect(form().startsAtUtc.toISOString()).toBe("2026-10-25T01:30:00.000Z");
   });
 });

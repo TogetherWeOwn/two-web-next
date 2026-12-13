@@ -1,6 +1,3 @@
-// Grouped bound reads (src/db/connection.ts boundReadGroups) against real
-// Postgres. Registered inside the Postgres-gated suite in
-// test/sessions.test.ts, which already owns the DATABASE_URL gate.
 import { describe, expect, it } from "vitest";
 import { databaseOptions, installPerRequestStatementBound } from "../../src/db/connection";
 
@@ -21,7 +18,6 @@ export function groupedBoundReads(url: string) {
           ),
         ]);
         expect(mapped[0]?.[0]).toBe(1);
-        // One transaction, still bounded at 5 s.
         expect(plain[0]).toEqual({ tx: mapped[0]?.[1], bound: "5s" });
       } finally {
         await client.end({ timeout: 1 });

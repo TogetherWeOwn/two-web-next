@@ -1,7 +1,3 @@
-// Fail-open arms of the Kit events load (src/kit-events.ts): a throwing
-// session read degrades to an anonymous render and a throwing flash read
-// degrades to no banner. Hermetic: every boundary is an injected stub, no
-// database, no network, no clock asserts.
 import { describe, expect, it, vi } from "vitest";
 import { loadEventsPage } from "../src/kit-events";
 
@@ -58,7 +54,6 @@ describe("Kit events load fail-open", () => {
     });
     const data = await loadEventsPage(args);
     expect(data).toMatchObject({ member: false, moderator: false, queryTooLong: false });
-    // Anonymous, search-free and flash-free: the dispatch may share this HTML.
     expect(setHeaders).toHaveBeenCalledTimes(1);
     expect(setHeaders).toHaveBeenCalledWith(
       expect.objectContaining({ "cache-control": "public, max-age=60" }),

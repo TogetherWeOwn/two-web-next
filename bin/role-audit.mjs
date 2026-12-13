@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Deploy-time moderator role-audit (W16 pre-flip verification).
-//
-// Compares the Discord-moderator set against the app-moderator set and exits
-// non-zero on drift with a bounded report. Read-only: it reads ID lists from
-// files or flags, never touches the network or a database, never mutates
-// roles, and never reads or prints tokens or secrets.
-//
-//   node --import ./bin/ts-hook.mjs bin/role-audit.mjs --discord-file=<path> --app-file=<path> [--json]
-//   node --import ./bin/ts-hook.mjs bin/role-audit.mjs --discord-ids=<csv> --app-ids=<csv> [--json]
-//
-// Each side needs exactly one source (--*-file or --*-ids, not both, not
-// neither). Files hold either a JSON array of strings or newline/comma
-// separated IDs. Exit 0 = sets match (empty-safe), 1 = drift, 2 = usage or
-// malformed input. Output is bounded to ROLE_AUDIT_MAX_SHOWN IDs per side.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -56,7 +42,6 @@ function sourceOptions(args, side) {
   return { file: files.length ? value : undefined, ids: ids.length ? value : undefined };
 }
 
-/** Parse a file as a JSON string array, else newline/comma separated text. */
 export function parseIdFile(raw) {
   const trimmed = raw.trim();
   if (trimmed === "") return [];
@@ -99,8 +84,6 @@ function loadSide({ file, ids }, side) {
     return normalized;
   } catch (err) {
     if (err instanceof InvalidRoleAuditInputError) {
-      // Validation exceptions can quote rejected IDs. Publish only a literal
-      // side-specific refusal, never the exception text or the rejected value.
       throw new ProbeInputError(`${side}_INPUT_INVALID`);
     }
     throw err;
@@ -133,7 +116,6 @@ export async function main(
   let discord;
   let app;
   try {
-    // Refuse ambiguous sources on either side before opening any input file.
     const discordSource = sourceOptions(args, "discord");
     const appSource = sourceOptions(args, "app");
     discord = loadSide(discordSource, "DISCORD");

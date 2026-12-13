@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Revoke one Discord member's active web sessions.
-//
-//   node --import ./bin/ts-hook.mjs bin/revoke-sessions.mjs --discord-id=<snowflake> [--dry-run | --apply] [--target staging|production]
-//
-// Dry-run is the default and prints counts only. DATABASE_URL is env-only;
-// Remote URLs require --target staging or --target production;
-// production-looking URLs require exactly --target production.
-// Exit 0 on success, 2 on usage/config/refusal, 1 on driver/transaction failure.
 import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
 import {
@@ -99,7 +91,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
   let target;
   try {
-    // Node reads the live process environment at connect time, not the `env` argument.
     if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0")
       throw new OperatorCliError("E_TLS_OVERRIDE");
     target = validateRevokeEnvironment(env, parsed.target);
@@ -116,9 +107,6 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     const result = await revokeMemberSessions(sql, parsed.discordId, {
       dryRun: parsed.mode === "dry-run",
     });
-    // Counts only: never row contents, never the connection string. counts
-    // keeps one key per table; passes and stampsPerPass report the
-    // revocation-chase forensics next to it.
     const { passes, stampsPerPass, ...counts } = result;
     process.stdout.write(
       `${JSON.stringify({ ok: true, mode: parsed.mode, counts, passes, stampsPerPass })}\n`,

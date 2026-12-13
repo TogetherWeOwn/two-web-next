@@ -1,4 +1,3 @@
-// One GitHub metadata page, including job steps and their associated metadata.
 const maxBytes = 1024 * 1024;
 
 export async function readGitHubMetadataJson(body) {
@@ -22,7 +21,6 @@ export async function readGitHubMetadataJson(body) {
       size += value.byteLength;
     }
   } finally {
-    // An upstream cleanup promise must not delay a known refusal.
     if (!complete) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

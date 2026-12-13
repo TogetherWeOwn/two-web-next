@@ -4,17 +4,8 @@ import { test, expect, emptyStorageState, memberStorageState, stagingOrigin } fr
 import { homeArrivalHeading } from "./home-arrival";
 import { loginQaMember } from "./qa-login";
 
-// Join-funnel staging journey. Runs explicitly unauthenticated for the funnel
-// half (a bare newContext() would inherit the member storageState from the
-// staging config), then uses its own fresh QA member session for the profile
-// half — one login, and the authed reads happen after it, so page-view bearer
-// rotation cannot consume the session before the profile assertion.
 test.use({ storageState: emptyStorageState });
 
-// Guest funnel: the homepage join CTA and the /join one-click entry both stay
-// 200 and point at the OAuth entries. No real Discord request is sent: both
-// entries are probed with maxRedirects 0, so the 302 Location headers are
-// asserted without following them to Discord.
 test("staging join funnel answers without a session and entries redirect to Discord", async ({
   page,
   browser,
@@ -43,8 +34,6 @@ test("staging join funnel answers without a session and entries redirect to Disc
     const marker = await join.headerValue("x-two-renderer");
     expect([null, "kit"]).toContain(marker);
     const isKit = marker === "kit";
-    // The staging journey gets no selector input. Log the response's renderer
-    // separately from the candidate SHA verified by the workflow.
     console.log(`Staging /join observed renderer: ${isKit ? "kit" : "hono"} (not selector proof)`);
 
     await expect(
@@ -81,15 +70,7 @@ test("staging join funnel answers without a session and entries redirect to Disc
   }
 });
 
-// QA seam half: the stubbed sign-in lands on the member profile. No real
-// Discord request, no writes beyond the QA identity — the seam issues a
-// normal DB session through the same store and cookie as a Discord login,
-// with the synthetic QA member identity. The tested staging revision is
-// recorded as a report annotation (the runner sets GITHUB_SHA), so a result
-// names the Worker build it ran against.
 test("staging QA member session opens the member profile after the funnel", async ({ browser }) => {
-  // The config's 30s covers the login and the reads below; the login's
-  // bounded 429 waits get their own budget (qa-login-retry.mjs), one login.
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
   await loginQaMember();
   test.info().annotations.push({

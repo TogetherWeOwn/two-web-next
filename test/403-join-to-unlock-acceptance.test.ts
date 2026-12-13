@@ -1,27 +1,3 @@
-// Acceptance: the 403 names the join-to-unlock path instead of advising
-// re-sign-in. A signed-in viewer who lacks membership cannot fix a refusal by
-// signing in again — the member bit comes from the join flow — and the same
-// wrong advice hits members on moderator-only links. Both twins must tell the
-// truth for both cases with a working recovery link.
-//
-// Locked contract (paired builder must satisfy without editing this file):
-// - Hono 403 lead: no "sign in again"; names join-to-unlock (join + unlock)
-//   and keeps the moderator scoping (no false promise for moderator-only
-//   pages). Title byte-identical: "You do not have access to this".
-// - Hono 403 recovery: a working link to the unlock path with pinned testid
-//   error-join-unlock and href exactly "/join"; existing error-invite and
-//   error-home CTAs kept; no OAuth start (/auth/discord) on 403.
-// - Kit 403: byte-identical title/copy via kit-errors data with the same
-//   recovery in the Svelte shell; the 403 branch splits off from the shared
-//   429/500 invite branch; error-join-unlock appears exactly once (403 only).
-// - JSON 403 envelope byte-stable; 404/410/429 shells untouched per twin.
-// - Sessionless contract kept: no session, cookie or DB reads in any error
-//   shell; 403 renders offline with no set-cookie.
-//
-// Hermetic: local renders only, no DB, no live services. The Svelte shell is
-// pinned via source text (the root suite cannot transform Svelte); the
-// browser suite pins rendered links separately and the builder updates its
-// 403 link set there.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,8 +121,6 @@ describe("403 join-to-unlock acceptance: Kit twin", () => {
     expect(shell).toContain("kitErrorCopy");
     expect(shell).toContain(`data-testid="${UNLOCK_TESTID}"`);
     expect(shell).toContain(`href="${UNLOCK_HREF}"`);
-    // The 403 branch splits off the shared invite branch: one unlock link,
-    // rendered only for 403 — never for 429/500/others.
     expect(shell).not.toContain("code === 403 || code === 429 || code === 500");
     expect(shell.split(`data-testid="${UNLOCK_TESTID}"`)).toHaveLength(2);
     expect(shell).toContain('data-testid="error-invite"');
@@ -249,14 +223,12 @@ describe("403 join-to-unlock acceptance: sessionless error shells", () => {
       .sort();
     expect(tokens).toEqual(["no-store", "private"]);
     const pages = read("src/error-pages.tsx");
-    expect(pages).toContain("No session or cookie reads");
     expect(pages).not.toMatch(/getSignedCookie|readSession|sessionStoreFor|dbFor|fetch\(/);
   });
 
   it("Kit 403 copy and shells perform no session, cookie or DB reads", () => {
     expect(kitErrorCopy(403).title).toBe(TITLE_403);
     const data = read("src/kit-errors.ts");
-    expect(data).toContain("No session, cookie or DB");
     expect(data).not.toMatch(/getSignedCookie|readSession|sessionStoreFor|dbFor|fetch\(/);
     for (const path of ["web/src/lib/ErrorShell.svelte", "web/src/routes/+error.svelte"]) {
       const shell = read(path);

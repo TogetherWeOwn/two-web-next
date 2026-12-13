@@ -1,7 +1,3 @@
-// src/media-type.ts quote and escape handling. Request admission
-// (isJsonMediaType) and response selection (acceptsJson) share these
-// splitters; a quoted parameter value may hold `;`, `,` or an escaped `"`,
-// and none of those may end the media type or start a new Accept range.
 import { describe, expect, it } from "vitest";
 import { acceptsJson, isJsonMediaType, mediaType, splitAcceptRanges } from "../src/media-type";
 
@@ -42,8 +38,6 @@ describe("splitAcceptRanges quoted parameters", () => {
   });
 
   it("never selects JSON from inside a quoted parameter with an escaped quote", () => {
-    // Without escape handling, `\"` would close the quote and expose the
-    // smuggled ` application/json` as its own range.
     expect(acceptsJson('text/html;n="\\", application/json, x="')).toBe(false);
     expect(acceptsJson('text/html;n="\\"", application/json')).toBe(true);
   });

@@ -3,20 +3,6 @@ import AdminShell from "#lib/AdminShell.svelte";
 import { eventValidationSummary } from "../../../../../../src/admin/form-errors";
 import type { PageProps } from "./$types";
 
-// Markup contract of EventFormPage mode="edit"
-// (src/admin/pages/event-form-page.tsx + event-form-fields.tsx,
-// event-form-status.tsx, event-form-roster.tsx): the validation notice,
-// field ids/names, edit-only series note, save/cancel actions, status
-// buttons, roster search/sort/table/paging and the two progressive islands
-// are shared, so the existing admin edit E2E selectors still apply when this
-// route owns traffic. Values and field errors arrive from the load in the
-// Hono eventValues shape (retained input, per-field messages, empty on a
-// fresh GET). The edit and transition forms submit to the shared controllers
-// with or without JavaScript. The text-limit and editor islands enhance them
-// when JavaScript runs. The pause review and read-only roster arrive as escaped
-// server HTML via load data, using the same renderers as Hono. Injecting them
-// via {@html} avoids duplicating their markup in the Kit bundles. Native GET
-// roster controls need no client handlers; the parity test fails on drift.
 let { data }: PageProps = $props();
 const view = $derived(data.view);
 const values = $derived(view.values ?? {});
@@ -213,7 +199,6 @@ const editorIsland =
       background: var(--color-danger-bg);
     }
 
-    /* The :is() wrapper keeps this selector clear of the source guard against event directives. */
     :is(.editor-action):not(.primary):hover,
     .editor-status .rsvp-review :is(summary, .btn):hover {
       text-decoration-line: underline;

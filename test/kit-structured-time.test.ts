@@ -1,7 +1,3 @@
-// Structured-time `row` presentation: the pure model plus StructuredTime.svelte
-// compiled for SSR. Timestamps are test data. Mount/hydration needs a browser
-// and is not exercised here; the component has no effect, so hydration has
-// nothing to change after the server bytes.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -61,7 +57,6 @@ export const render = (props) => r(C, { props }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-// Saturday 7 November 2026, 19:30 UTC (GMT in London).
 const START = "2026-11-07T19:30:00.000Z";
 const base: RowTimeInput = { state: "upcoming", startsAt: START, zone: "Europe/London" };
 const lines = (i: RowTimeInput) => {

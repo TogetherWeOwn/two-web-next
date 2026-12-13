@@ -2,53 +2,6 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// Acceptance: a rate-limited bot add answers an honored throttle.
-//
-// The classified bot-add contract (test/guild-join-failure-classification.test.ts)
-// distinguishes Discord's 429 (`rate_limited`) from its 403 (`forbidden`),
-// and the join callback keeps the two distinct member-facing: a
-// `rate_limited` bot add answers 503 with the provider's bounded backoff as
-// `Retry-After` and copy that names the throttle, while `forbidden` and
-// every other classified failure keep the 200 blocked-copy recovery with no
-// header and the "degraded" row. A 200 would tell clients and caches
-// success, and `Retry-After` on 200 is ignored — status, header and copy
-// agree instead. The login auto-join still redirects to /?n=join_failed
-// (302): only the join callback renders the throttle page.
-//
-// Pinned contract (status, header, copy and funnel row agree):
-//   - GET /join/callback with a `rate_limited` bot add renders the 503
-//     throttle page — distinct title and message from the `forbidden`
-//     recovery — plus a `Retry-After` header carrying the provider's
-//     bounded backoff: the same admission as the exchange 429 branch
-//     (trimmed digits with an optional fraction, rounded UP, minimum 1,
-//     capped at 86400; absent, malformed or body-only values are unusable
-//     and keep the headerless 503 — never "0", never a raw provider string);
-//   - that callback records the DISTINCT attempt outcome "rate_limited"
-//     (a canonical JOIN_OUTCOMES value) instead of "degraded", whether or
-//     not the provider sent a usable backoff; the other three safe columns
-//     (source, request_id, discord_id) are unchanged;
-//   - `forbidden` and every other classified failure carry NEITHER: no
-//     `Retry-After` (even when the provider response sent one) and the
-//     attempt outcome stays "degraded";
-//   - the seam that carries the backoff is the existing BotAdd answer: a
-//     rate-limited answer may carry `retryAfter` (bounded integer seconds,
-//     the same field name as DiscordError.retryAfter / ThrottleVerdict),
-//     which finishJoin surfaces on its recoverable result only for
-//     `rate_limited` — a `retryAfter` riding on any other result is dropped;
-//   - login auto-join (GET /auth/discord/callback) gets the same header
-//     treatment: a rate-limited auto-join still signs in as a non-member to
-//     /?n=join_failed (302), now with `Retry-After`; a forbidden auto-join
-//     and every success stay headerless. Login records no attempt row, so
-//     no outcome changes there;
-//   - neither journey retries the bot add (exactly one PUT), signs the
-//     member in on a failed join-callback add, or lets a token or provider
-//     body byte reach a page, header, cookie, attempt row or log line.
-//
-// Mounted-app + seam suite with local fixtures only: the global fetch is
-// stubbed and the bot seam is stubbed where named, no live Discord, no
-// database, no credentials beyond inert fixtures. The synthetic secrets
-// are asterisk-padded on purpose so they stay grep-able without matching
-// any secret scanner.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -79,7 +32,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-/** Nothing a member or an operator can read may carry a synthetic secret. */
 const leakFree = (...surfaces: unknown[]) => {
   const text = surfaces.map((s) => JSON.stringify(s) ?? String(s)).join("\n");
   expect(text.includes(TOK), "synthetic access token on a readable surface").toBe(false);
@@ -87,7 +39,6 @@ const leakFree = (...surfaces: unknown[]) => {
   expect(text.includes(SECRET), "synthetic body secret on a readable surface").toBe(false);
 };
 
-/** The bounded backoff a BotAdd / finishJoin answer carries, when it carries one. */
 const retryAfterOf = (answer: unknown) => (answer as { retryAfter?: unknown }).retryAfter;
 
 afterEach(() => {
@@ -95,8 +46,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/guild-join-failure-classification.test.ts; anything else is a test bug.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -127,7 +76,6 @@ function fakeSql() {
 
 type PutAnswer = () => Response | Promise<Response>;
 
-/** Full Discord stub: token -> user -> PUT member (injected) -> GET roles. */
 function stubDiscord(putAnswer: PutAnswer) {
   const calls: { path: string; method: string }[] = [];
   vi.stubGlobal(
@@ -152,8 +100,6 @@ function stubDiscord(putAnswer: PutAnswer) {
 const putsOf = (calls: { path: string; method: string }[]) =>
   calls.filter((c) => c.method === "PUT" && c.path.endsWith("/members/42"));
 
-// A provider answer whose body must never be echoed or mined: it carries a
-// marker string and a body-level retry_after (77) that is NOT the header.
 const providerPut =
   (status: number, retryAfter?: string): PutAnswer =>
   async () =>
@@ -190,7 +136,6 @@ async function joinRoundTrip(e: Env, putAnswer: PutAnswer) {
   return { logs, calls, res, html: await res.text() };
 }
 
-/** The throttle recovery every rate-limited join-callback bot add must keep. */
 function expectThrottleRecovery(res: Response, html: string) {
   expect(res.status).toBe(503);
   expect(html).toContain("Discord throttled the automatic add");
@@ -204,7 +149,6 @@ function expectThrottleRecovery(res: Response, html: string) {
   expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
 }
 
-/** The blocked-copy recovery every refused join-callback bot add must keep. */
 function expectBlockedRecovery(res: Response, html: string) {
   expect(res.status).toBe(200);
   expect(html).toContain("We couldn&#39;t add you automatically");
@@ -219,7 +163,6 @@ describe("join callback: a rate-limited bot add surfaces Retry-After and a disti
     ["120", "120"],
     ["1", "1"],
     ["86400", "86400"],
-    // Fractional provider values round UP: never retry sooner than asked.
     ["2.5", "3"],
     ["0.4", "1"],
   ])(
@@ -270,7 +213,6 @@ describe("join callback: a rate-limited bot add surfaces Retry-After and a disti
       const { fake, env: e } = isolatedJoin();
       const { res, html } = await joinRoundTrip(e, providerPut(429, provider));
       expectThrottleRecovery(res, html);
-      // The body's own retry_after (77) is never mined as a substitute.
       expect(res.headers.get("retry-after")).toBeNull();
       if (provider) expect(html).not.toContain(provider);
       expect(fake.attempts).toEqual([
@@ -332,16 +274,12 @@ describe("join callback: forbidden and other failures carry neither header nor d
       forbidden.env,
       providerPut(403, "37"),
     );
-    // Status, header and copy agree per path: 503 + backoff + throttle copy
-    // for the rate-limited add, 200 + headerless blocked copy for the refusal.
     expectThrottleRecovery(limitedRes, limitedHtml);
     expectBlockedRecovery(forbiddenRes, forbiddenHtml);
     expect(limitedRes.headers.get("retry-after")).toBe("37");
     expect(forbiddenRes.headers.get("retry-after")).toBeNull();
     expect(limited.fake.attempts.map((a) => a.outcome)).toEqual(["rate_limited"]);
     expect(forbidden.fake.attempts.map((a) => a.outcome)).toEqual(["degraded"]);
-    // The two pages share the recovery shell (retry + invite anchors, support
-    // reference) but never each other's copy.
     for (const html of [limitedHtml, forbiddenHtml]) {
       expect(html).toContain('data-testid="recovery-retry"');
       expect(html).toContain('data-testid="error-support-reference"');
@@ -465,7 +403,6 @@ describe("BotAdd seam: retryAfter rides only on rate_limited, through finishJoin
 
   it("the distinct outcome is canonical: JOIN_OUTCOMES contains rate_limited exactly once", () => {
     expect(JOIN_OUTCOMES.filter((o) => o === ("rate_limited" as string))).toHaveLength(1);
-    // The pre-existing outcomes keep their meaning alongside the new one.
     for (const existing of ["added", "already_member", "error", "denied", "degraded"]) {
       expect(JOIN_OUTCOMES as readonly string[]).toContain(existing);
     }
@@ -474,8 +411,6 @@ describe("BotAdd seam: retryAfter rides only on rate_limited, through finishJoin
   it("a stubbed JOIN_DEPS.bot rate_limited answer reaches the callback response and attempt row", async () => {
     const bot: (botToken: string) => BotAdd = () => botReturning("rate_limited", "req-rl", 37);
     const { fake, create, env: e } = isolatedJoin(bot);
-    // Token + user still come from Discord; the PUT must never happen
-    // because the injected bot replaces the live call.
     const { calls, res, html } = await joinRoundTrip(e, async () => {
       throw new Error("the live PUT must not run when JOIN_DEPS.bot is injected");
     });
@@ -533,7 +468,6 @@ describe("login auto-join: a rate-limited auto join carries Retry-After on the s
 
   it.each([
     ["45", "45"],
-    // Bounded exactly like the join callback: rounded UP, capped at 86400.
     ["2.5", "3"],
   ])(
     "PUT 429 with retry-after %s: 302 /?n=join_failed + Retry-After: %s, still signed in as non-member",

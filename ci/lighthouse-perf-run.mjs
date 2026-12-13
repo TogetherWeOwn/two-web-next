@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Hardened mobile Lighthouse performance collection (`npm run lighthouse`).
-//
 // A bare `lhci autorun --config=ci/lighthouserc.cjs` has no collect retry, so
 // one transient Chrome/collect error (NO_NAVSTART, a Chrome crash) turns the
 // lighthouse job red with no budget evaluated. This runs the desktop step's
@@ -9,9 +7,6 @@
 // failed an assertion, plus `.lighthouseci/perf-collect.log` and, on failure,
 // `.lighthouseci/perf-collect-diagnosis.md`. ci/lighthouserc.cjs budgets are
 // never touched here.
-// Usage: npm run lighthouse [-- <extra lhci args>]
-// Selftest: node ci/lighthouse-perf-run.mjs --selftest (hermetic: stubbed
-// collect, the real mobile assertions, temp dirs, no network or browser).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -34,8 +29,6 @@ async function selftest() {
   const { assertions } = require("./lighthouserc.cjs").ci.assert;
   const profile = PROFILES.mobile;
 
-  // Read from the real mobile config: 8 fixture routes x 3 runs, and a stray
-  // QUALITY_ORIGIN never turns the fixture-only mobile step into a deployed run.
   const plan = expectedLhrs({ env: {}, profile });
   assert.equal(plan.expected, 8 * 3);
   assert.equal(plan.mode, "fixture");
@@ -62,9 +55,6 @@ async function selftest() {
     },
   });
 
-  // Each stub attempt saves its LHRs the way collect does, then evaluates the
-  // REAL mobile assertions over them, as `lhci assert` would, so a budget miss
-  // here is the checked-in LCP budget, not a hand-written verdict.
   const runCase = async (script) => {
     const caseDir = mkdtempSync(join(tmpdir(), "lh-perf-case-"));
     const lhciDir = join(caseDir, ".lighthouseci");
@@ -124,8 +114,6 @@ async function selftest() {
     }
   };
 
-  // Transient collect failure, then a full passing collect: one retry, green,
-  // and every attempt runs the mobile config.
   {
     const r = await runCase([
       { urls: planned.slice(0, 5), note: "NO_NAVSTART" },
@@ -136,7 +124,6 @@ async function selftest() {
     assert.deepEqual(r.configs, [profile.config, profile.config]);
     assert.equal(r.diagnosis, "");
   }
-  // Short twice: bounded at two attempts, red, COLLECT FAILURE.
   {
     const r = await runCase([
       { urls: [], note: "chrome crash" },
@@ -148,8 +135,6 @@ async function selftest() {
     assert.match(r.diagnosis, /chrome crash again/);
     assert.match(r.diagnosis, /do not\s+lower ci\/lighthouserc\.cjs/);
   }
-  // Full evidence over the real LCP budget: warn without retrying. If the
-  // first collect was short, retry only for evidence and retain the warning.
   for (const script of [
     [{ urls: planned, lcp: 2600 }],
     [

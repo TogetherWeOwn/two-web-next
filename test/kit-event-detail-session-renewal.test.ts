@@ -1,27 +1,3 @@
-// Acceptance contract: an authenticated Kit GET /e/:key read renews the
-// sliding session — the post-release twin of Hono's readSession rotation
-// (src/index.tsx: every authenticated page view mints a fresh token, deletes
-// the old row and re-stamps the 120-minute sliding expiry). The retired
-// bearer keeps a 10s immediate-predecessor grace
-// (SESSION_PREDECESSOR_GRACE_SECONDS in src/sessions.ts) that authenticates
-// the member without rotating, so only a post-grace replay finds no row.
-// The read-only bridge (src/kit-session.ts
-// resolveRequestSession) still only peeks: rotation runs in the hook core
-// after the member-read boundary releases a successful GET, at the same
-// post-response position as the auth-status probe append in
-// dispatchHookRequest. A refused, failed, throttled, redirected or fragment
-// read never burns the presented bearer — the delivered response cannot strand
-// a session it never issued.
-//
-// These tests drive the real boundaries a fix must sit behind — the real
-// session bridge (kitSessionBridge), the real detail model
-// (resolveKitEventDetail, as +page.server.ts calls it) and the real hook core
-// (dispatchHookRequest + memberReadResponse, as web/src/hooks.server.ts
-// delegates to it) — with the shipped detail entry enabled only inside this
-// test manifest. Shipped ownership stays disabled (pinned below).
-//
-// Hermetic: synthetic signed cookies, a memory session store, fake detail
-// reads, no DB/OAuth.
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import type { AccessEntry } from "../src/access-log";
@@ -138,8 +114,6 @@ type HarnessOptions = {
 
 function harness(options: HarnessOptions = {}) {
   const { variant = "published", contentType = "text/html", throttle = false } = options;
-  // Controllable clock: the store reads grace and expiry through it, so tests
-  // advance past SESSION_PREDECESSOR_GRACE_SECONDS without real waiting.
   let now = Date.now();
   const store = createMemorySessionStore(() => now);
   const advanceTime = (ms: number) => {
@@ -309,8 +283,6 @@ describe("authenticated detail reads renew the sliding session", () => {
     expect(res.headers.get("x-two-renderer")).toBe("kit");
     expect(await res.clone().text()).toContain("Sign out");
     const replacement = expectRotationCookie(res, token);
-    // The live row is retired at rotation: no status probe survives. The
-    // predecessor still authenticates inside its 10s grace, then finds no row.
     expect(await store.statusHash(await hashToken(token))).toBeNull();
     expect(await store.get(await hashToken(token))).toMatchObject({ userId: MEMBER_ID });
     advanceTime((SESSION_PREDECESSOR_GRACE_SECONDS + 1) * 1000);
@@ -341,8 +313,6 @@ describe("authenticated detail reads renew the sliding session", () => {
     expect(first.status).toBe(200);
     expect(sessionSets(first)).toHaveLength(1);
 
-    // Inside grace the retired bearer still authenticates the member, but
-    // the replay itself rotates nothing and mints no sibling.
     const immediate = await dispatchHookRequest(eventFor(`/e/${KEY}`, cookie), deps);
     expect(immediate.status).toBe(200);
     const immediateBody = await immediate.clone().text();
@@ -402,7 +372,6 @@ describe("anonymous and non-live reads never mint or rotate", () => {
       } else {
         cookie = (await mint(store, MEMBER, SECRET, new Date(Date.now() - 1000))).cookie;
       }
-      // Installed after setup: minting above is the fixture, not the read.
       const writes = spyWriters(store);
       const res = await dispatchHookRequest(eventFor(`/e/${KEY}`, cookie), deps);
       expect(res.status).toBe(200);
@@ -582,8 +551,6 @@ describe("route ownership", () => {
     const store = createMemorySessionStore();
     const env = { ...baseEnv, SESSION_SECRET: SECRET, SESSION_STORE: store } as Env;
     const { cookie, token } = await mint(store, MEMBER);
-    // The shipped manifest already enables the member board: an authenticated
-    // 200 there must leave the bearer alone.
     const deps: HookDispatchDeps = {
       appUrl: APP_URL,
       honoFetch: vi.fn(async () => new Response("hono")),

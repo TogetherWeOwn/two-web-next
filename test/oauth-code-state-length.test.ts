@@ -1,16 +1,9 @@
-// Acceptance: oversized OAuth `code`/`state` values are rejected with the
-// generic failure BEFORE any Discord exchange, on both callbacks.
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-//
 // Discord authorization codes are short opaque strings (~30 chars) and the
 // state this app issues is a UUID, so a multi-kilobyte value is never
 // legitimate. Without an inbound bound, a valid-state holder can make the
 // callback POST an arbitrarily large `code` to Discord on every hit.
-// The exact cap is the implementer's choice; this suite pins only that an
-// 8192-char value is refused pre-exchange and a normal-length code still
-// reaches the exchange. Hermetic: memory session store, stubbed fetch,
-// fake SQL — no live Discord, database, or secrets.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -94,7 +87,6 @@ async function start(env: Env, flow: Flow) {
   return { state, cookie: cookieJar(res) };
 }
 
-/** The pre-exchange generic failure surface each flow already uses. */
 async function expectGenericFailure(flow: Flow, res: Response) {
   expect(sessionCookie(res)).toBeUndefined();
   if (flow === "auth") {

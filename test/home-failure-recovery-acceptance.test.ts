@@ -1,18 +1,3 @@
-// Acceptance: homepage failure-notice retry and empty-schedule recovery.
-//
-// Failing-first contract for the sibling build: signin failure notices get a
-// retry link, and the empty/unavailable schedule card gets an in-card recovery
-// link, on both the Hono renderer and the Kit twin. Local renders only — no
-// database, no network, no app.request.
-//
-// OWNERSHIP: this file is acceptance-owned. The builder builds on this branch
-// and must never edit this file; implement in the renderers until it is green.
-//
-// Pinned testids (the builder implements exactly these):
-// - `notice-retry`: the retry link under ?n=signin_failed / ?n=signin_unavailable,
-//   href exactly `/auth/discord`.
-// - `home-events-empty-link`: the recovery link INSIDE the schedule card,
-//   href `/join` when data-state="empty", `/discord` when data-state="unavailable".
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -90,8 +75,6 @@ function anchorText(anchor: string): string {
   return stripped.replaceAll("&amp;", "&").trim();
 }
 
-// The card's own markup, depth-counted to its close so nested builder markup
-// cannot cut the scope short (and a link below the card cannot pass).
 function emptyCardScope(html: string, state: "empty" | "unavailable"): string {
   const marker = 'data-testid="home-events-empty"';
   const markerIndex = html.indexOf(marker);
@@ -116,8 +99,6 @@ function emptyCardScope(html: string, state: "empty" | "unavailable"): string {
   return scope;
 }
 
-// Kit twin: the real +page.svelte, compiled and SSR-rendered with fake load
-// data (the same harness as the Kit home render suite).
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {

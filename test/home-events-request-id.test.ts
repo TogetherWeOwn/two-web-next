@@ -1,11 +1,7 @@
-// Homepage event-read fallback correlation: the warn must join to the
-// request log by request_id while staying inside the runbook-logs contract
-// (bounded exception class only — no driver text, SQL or identities).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOME_EVENTS_DEADLINE_MS, loadHomeUpcomingMerged } from "../src/events/reads";
 
 const NOW = new Date("2030-07-04T18:00:00Z");
-// Allowlisted synthetic ULID (see .gitleaks.toml).
 const RID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const noDiscord = () => ({ upcoming: async () => [], lastReadFailed: () => false });
 

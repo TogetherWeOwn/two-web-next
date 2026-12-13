@@ -49,11 +49,9 @@ export function admitRetryDelay(candidate: unknown, fallbackSeconds: number): nu
  * behavior. Callers gate on status themselves: only a 429 carries backoff.
  */
 export function parseRetryAfterSeconds(header: string | null | undefined): number | undefined {
-  // `Number(null)` and `Number("")` are 0: an absent header must not read as backoff.
   const raw = header?.trim();
   if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return undefined;
   const n = Number(raw);
-  // Only representable numeric delays are valid; no HTTP dates or infinity.
   if (!Number.isFinite(n) || n * 1000 > 8_000_000_000_000_000) return undefined;
   const seconds = Math.ceil(n);
   if (seconds < 1) return undefined;

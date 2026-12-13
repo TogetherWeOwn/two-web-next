@@ -1,11 +1,3 @@
-// Runtime runs read/write-only (TOG-19721). Every statement below is real SQL
-// against a disposable w15_* schema on agent-testdb or the CI Postgres
-// service, issued by a throwaway non-owner, non-superuser role holding schema
-// USAGE, table DML and sequence USAGE — deliberately no CREATE. The schema
-// carries the full canonical chain (drizzle/1022 included) with no runtime
-// helper call: this proves the request path — session store, journey
-// admission, join throttle/attempts, roster upsert — works on a
-// migrate-workflow database under a least-privilege role.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,7 +27,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let roleCreated = false;
 
     beforeAll(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any driver construction.
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
       const options = {
         port: 5432,
         connect_timeout: 5,
@@ -43,10 +35,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         onnotice: () => {},
       };
       admin = postgres(url.href, { ...options, max: 1 });
-      // Canonical migrations only (drizzle/1022 owns web_sessions and
-      // web_oauth_journeys now): no migrate()/migrateJoin()/migrateRoster()
-      // call here — the tables must already exist, as on a workflow-migrated
-      // database.
       fixture = await createJobsFixture(url.href, { max: 4 });
       owner = fixture.client;
       const schema = `"${fixture.schemaName}"`;
@@ -68,7 +56,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     afterAll(async () => {
       try {
         await app?.end();
-        await fixture?.dispose(); // Drops the schema and every grant on it.
+        await fixture?.dispose();
         if (roleCreated) await admin?.unsafe(`DROP ROLE "${role}"`);
       } finally {
         await admin?.end();

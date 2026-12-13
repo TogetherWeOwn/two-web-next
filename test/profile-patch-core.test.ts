@@ -57,7 +57,6 @@ function fixture(role: Role, limited = false) {
     throttle,
   };
 
-  // Wire the audit spy to the real Hono read boundary, not to the dormant core.
   async function hono(method: string, body: unknown = VALID) {
     const sessionStore = createMemorySessionStore();
     const headers = new Headers({ accept: "application/json", "content-type": "application/json" });

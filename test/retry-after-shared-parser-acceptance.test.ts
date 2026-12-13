@@ -1,26 +1,3 @@
-// Acceptance: one shared Retry-After parser across transports.
-//
-// Three call sites read a provider 429's `retry-after` header today, each
-// with its own spelling:
-//   - the Discord OAuth error path (`src/discord.ts`, surfaced as
-//     `DiscordError.retryAfter`),
-//   - the live Discord scheduled-events reader
-//     (`src/events/discord-transients-live.ts`, surfaced as
-//     `ReadFailure.retryAfter` via `lastReadFailure()`),
-//   - the signed bot transport (`src/bot/client-transport.ts`, surfaced as
-//     `BotFailure.retryAfterSeconds`, `null` where the others use
-//     `undefined`).
-//
-// The contract under test: all three return ONE shared mapping —
-// numeric-only delta-seconds (no HTTP dates, signs, units or markup),
-// fractions rounded UP so no caller retries sooner than the provider
-// asked, values that ceil below 1 second are unusable, and
-// representable-but-absurd values cap at MAX_RETRY_DELAY_SECONDS instead
-// of echoing raw. Anything unusable is undefined (bot seam: null) so the
-// caller keeps its existing headerless/fallback behavior. Only a 429
-// carries backoff; every non-429 and headerless behavior is unchanged.
-//
-// Hermetic: stubbed fetch only, no live Discord or bot calls, no DB.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBotClient } from "../src/bot/client";
 import { DiscordError, exchangeCode } from "../src/discord";
@@ -28,15 +5,8 @@ import type { Env } from "../src/env";
 import { liveDiscordEventsSource } from "../src/events/discord-transients-live";
 import { MAX_RETRY_DELAY_SECONDS } from "../src/jobs/retry-delay";
 
-/** `null` header = the header is absent from the stubbed response. */
 type HeaderValue = string | null;
 
-/**
- * The shared mapping, normalized to `number | undefined` at every seam
- * (the bot driver converts its `null` fallback to `undefined`).
- * `999999999` is representable (well under the millisecond-safe bound)
- * but far past the cap, so it must clamp, not echo.
- */
 const MATRIX: { label: string; header: HeaderValue; expected: number | undefined }[] = [
   { label: "fraction 1.2 ceils to 2", header: "1.2", expected: 2 },
   { label: "zero is unusable", header: "0", expected: undefined },
@@ -72,7 +42,6 @@ const botOpts = {
 };
 const uuid = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 
-/** Discord OAuth seam: a 429 token exchange throws DiscordError. */
 async function discordRetryAfter(
   header: HeaderValue,
   status = 429,
@@ -92,7 +61,6 @@ async function discordRetryAfter(
   return { retryAfter: err.retryAfter, kind: err.kind, status: err.status };
 }
 
-/** Events seam: a failed live read records its failure for the caller. */
 async function eventsRetryAfter(
   header: HeaderValue,
   status = 429,
@@ -110,7 +78,6 @@ async function eventsRetryAfter(
   return { retryAfter: failure.retryAfter, status: failure.status };
 }
 
-/** Bot seam: a 429 `rate_limited` refusal carries `retryAfterSeconds`. */
 async function botRetryAfter(
   header: HeaderValue,
   status = 429,
@@ -205,7 +172,6 @@ describe("shared Retry-After parser acceptance", () => {
 
   describe("bot transport call site (BotFailure.retryAfterSeconds)", () => {
     it.each(MATRIX)("$label via header $header", async ({ header, expected }) => {
-      // The bot seam adapts the shared undefined fallback to null.
       expect(await botRetryAfter(header)).toBe(expected ?? null);
     });
 

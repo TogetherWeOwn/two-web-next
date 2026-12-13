@@ -41,7 +41,6 @@ const BASE = "https://calendar.google.com/calendar/render?action=TEMPLATE";
 const DATES = "20260715T180000Z%2F20260715T200000Z";
 
 describe("Google Calendar link compatibility vectors", () => {
-  // Literal oracles: do not compute expected bytes with the encoder under test.
   it.each([
     {
       name: "RFC3986 punctuation and space escaping",

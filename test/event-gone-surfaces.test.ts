@@ -1,13 +1,6 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:file{.+\.ics}
-// Gone-surface contract (TOG-11710): cancelled 410 copy + JSON-LD, unknown-vs-gone,
-// draft noindex across HTML/JSON/ICS, published no-signal and past noindex on the apex.
-// Ports tests/Feature/Events/EventGoneTest.php against the Next divergence set:
-// no per-event JSON show (the session-gated /events.json collection is the JSON
-// surface), past pages carry explicit noindex (docs/parity.md), and the gone page
-// uses data-testid="event-cancelled" on current markup (theme restyle owned elsewhere).
-// (agent-testdb; skipped without DATABASE_URL like test/events.test.ts).
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
@@ -88,8 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
       SESSION_STORE: store,
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
     }) as unknown as Env;
-  // Apex config silences the global staging middleware, so every robots
-  // assertion below proves a route-level signal, not middleware interference.
   const req = (path: string, init: RequestInit = {}) => app.request(path, init, bindings());
   const apex = (path: string, init: RequestInit = {}) =>
     app.request(path, init, { ...bindings(), APP_URL: "https://togetherweown.com" });
@@ -99,8 +90,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
     db = fixture.db;
   });
   afterAll(() => fixture?.dispose());
-  // View sessions rotate on every authenticated page read, so each request
-  // mints a fresh cookie.
   const auth = async (moderator: boolean, extra: RequestInit = {}) => ({
     ...extra,
     headers: { ...(extra.headers ?? {}), cookie: await cookieFor(store, moderator) },
@@ -184,9 +173,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
     const body = await unknown.text();
     expect(body).not.toContain("was cancelled");
     expect(body).not.toContain('data-testid="event-cancelled"');
-    // Contrast in the same test: the cancelled key on the same app is gone, not missing.
     expect((await req(`/e/${CANCELLED}`)).status).toBe(410);
-    // The per-event download agrees: unknown/malformed 404, cancelled downloads fine.
     expect((await req(`/events/${UNKNOWN}.ics`)).status).toBe(404);
     expect((await req("/events/nope.ics")).status).toBe(404);
     expect((await req(`/events/${CANCELLED}.ics`)).status).toBe(200);
@@ -233,8 +220,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
   });
 
   it("carries explicit past noindex on the header and the meta (Next divergence from legacy)", async () => {
-    // Legacy EventGoneTest expects no signal for past; Next deliberately
-    // noindexes past pages instead (docs/parity.md, src/events/routes.tsx).
     const res = await apex(`/e/${PAST}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");

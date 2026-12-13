@@ -35,16 +35,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     error(404, "Game not found");
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
   const isGet = request.method === "GET";
-  // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
   const { found, upcomingEventsRead } = await measureGameDetailPhase(
     request,
     "catalog",
     async () => {
       const db = await catalogDb(env);
-      // Public published rows only, issued beside the catalog read: the slug resolves
-      // the exact game name in SQL, so no round trip waits on the other. A failed
-      // read hides the section.
       const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
         logFailure("game_events_read", failure);
         return [];
@@ -80,17 +76,16 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     },
   );
   if (!found) error(404, "Game not found");
-  // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
-  // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
-  const [{ game, prices }, upcomingEvents] = await Promise.all([
+  const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
+  const [{ game, prices, blended }, upcomingEvents] = await Promise.all([
     gda
       ? measureGameDetailPhase(request, "game_data", () =>
-          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId),
+          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId, includeGlobalRank),
         )
-      : { game: local, prices: null },
+      : { game: local, prices: null, blended: null },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
@@ -118,7 +113,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     community,
     ...(ranks && {
       ranks: {
-        global: ranks.global.map(withSortHref),
+        ...(blended && { blended }),
+        global: ranks.global
+          .filter((rank) => !blended || rank.key !== "rank_igdb_popularity")
+          .map(withSortHref),
         community: ranks.community.map(withSortHref),
       },
     }),

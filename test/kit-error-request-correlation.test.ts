@@ -1,23 +1,3 @@
-// Kit error request correlation: every Kit 403/429/500/503 page shows the
-// request's support reference in Hono copy conventions, and the serving
-// response carries the same value as x-request-id.
-//
-// Failing-first acceptance. Hono renders supportReference from the request id
-// (src/error-responses.tsx) but the Kit boundary renders ErrorShell with only
-// code + invite (web/src/routes/+error.svelte), and x-request-id is set by
-// Hono middleware only (src/request-log.ts) with zero references in
-// src/route-ownership.ts. The Builder threads the validated id through the
-// Kit dispatch (header + render exposure) and the Svelte boundary (page data
-// + ErrorShell prop); these tests pin each link. Hermetic: local fixtures
-// only, no database, no network.
-//
-// The Svelte shells cannot be imported by the root suite (web/tsconfig.json
-// extends the SvelteKit-generated config), so ErrorShell is compiled with the
-// web workspace's svelte/compiler and bundled by esbuild — the same harness
-// shape as test/kit-rsvp-refusal-render.test.ts — and SSR-rendered per
-// status. The dispatch half targets dispatchHookRequest directly: the hook
-// (web/src/hooks.server.ts) is a pure env binding, so the header and the
-// render exposure must live in the tested core.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -67,10 +47,6 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 type RenderErrorShell = (code: KitErrorStatus, extra?: Record<string, string>) => string;
 
 let renderErrorShell: RenderErrorShell;
-// The reference prop the shell declares (Hono calls it supportReference).
-// Discovered from source so the render contract accepts the Hono name without
-// hard-coding it; when no such prop exists the render still runs and the
-// reference assertions below fail.
 let referenceProp = "supportReference";
 
 beforeAll(async () => {
@@ -137,9 +113,6 @@ function assertNoLeak(html: string) {
   for (const secret of SECRETS) expect(html).not.toContain(secret);
 }
 
-// A generated id is a valid ULID the production validator admits. Asserts
-// presence first so a missing header fails as an assertion, never as a
-// matcher TypeError on null.
 function expectGeneratedRequestId(header: string | null) {
   expect(header, "x-request-id is set").toBeTruthy();
   expect(header!).toMatch(ULID);
@@ -164,10 +137,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// The boundary passes a per-request reference (Hono's supportReference name,
-// or requestId/reference) into ErrorShell, bound to page data — either inline
-// or through a value derived from page data. Static strings and echoed failure
-// details fail: only page.data carries the dispatch's validated id.
 function expectThreadsPageReference(source: string, path: string) {
   const tag =
     source.match(/<ErrorShell[\s\S]*?\/>/)?.[0] ?? source.match(/<ErrorShell[\s\S]*?>/)?.[0] ?? "";
@@ -191,10 +160,6 @@ function kitRequest(path: string, headers: Record<string, string> = {}): Request
   return new Request(new URL(path, APP_URL).href, { headers: { host: HOST, ...headers } });
 }
 
-// The dispatch must expose the served id to the render before resolve runs —
-// Svelte loads read it from locals, so a header set after resolve cannot reach
-// the page. Accepts the id under any locals key (exact key is the Builder's
-// choice) or on the request resolve receives.
 function exposedToRender(seen: Seen, header: string | null): boolean {
   if (!header) return false;
   const locals = seen.locals;
@@ -216,8 +181,6 @@ async function dispatchKit(
   const event: HookEventLike = { request, url, isDataRequest, route: { id: "/about" } };
   const seen: Seen = {};
   const resolveFn = vi.fn(async (renderEvent: HookEventLike) => {
-    // Shallow snapshot: the id is a top-level string, and later dispatch steps
-    // must not be able to backfill what the render saw.
     seen.locals =
       renderEvent.locals && typeof renderEvent.locals === "object"
         ? { ...(renderEvent.locals as Record<string, unknown>) }
@@ -254,15 +217,11 @@ afterEach(() => {
 describe("Kit error shell support-reference markup", () => {
   it("ErrorShell carries the Hono support-reference block, rendered only when a reference exists", () => {
     const shell = read("web/src/lib/ErrorShell.svelte");
-    // Hono conventions (src/error-pages.tsx SupportReference): the paragraph
-    // class, the visible copy, and the code element carrying the testid.
     expect(shell).toContain("error-support-reference");
     expect(shell).toContain("Support reference");
     expect(shell).toContain("support-reference");
     expect(shell).toContain("<code");
-    // Blank-safe by construction: without a reference the block renders nothing.
     expect(shell).toMatch(/\{#if[\s\S]*error-support-reference/);
-    // Recovery still offers itself with no session, DB or network reads.
     expect(shell).not.toMatch(/dbFor|getSignedCookie|readSession|fetch\(/);
     expect(shell).not.toContain("{@html");
   });
@@ -275,8 +234,6 @@ describe("Kit error shell support-reference markup", () => {
       if (source.includes("<ErrorShell")) {
         expectThreadsPageReference(source, path);
       } else {
-        // A boundary with its own chrome (no shared shell) still owes the
-        // reference the moderator guide promises.
         expect(source, `${path} shows a support reference`).toContain("error-support-reference");
       }
     }
@@ -303,14 +260,12 @@ describe("Kit error shell rendered reference", () => {
   });
 
   it("omits the reference block blank-safe when no id exists", () => {
-    // Presence first: without the feature this whole contract is unmet.
     expect(referenceOf(renderErrorShell(500, { [referenceProp]: RAY }))).toBe(RAY);
     for (const code of ALL_STATUSES) {
       const html = renderErrorShell(code);
       expect(html, `${code} omits the block`).not.toContain("error-support-reference");
       expect(html, `${code} renders no placeholder`).not.toContain("undefined");
       assertNoLeak(html);
-      // Recovery links stay offerable with no id.
       expect(html, `${code} keeps recovery links`).toMatch(/data-testid="error-(home|retry|join)/);
     }
   });
@@ -357,7 +312,6 @@ describe("Kit dispatch x-request-id", () => {
     const header = res.headers.get("x-request-id");
     expect(header).toBe(RAY);
     expect(exposedToRender(seen, header)).toBe(true);
-    // The served shell renders exactly this value (pinned above per status).
     expect(referenceOf(renderErrorShell(code, { [referenceProp]: header! }))).toBe(header);
   });
 
@@ -409,8 +363,6 @@ describe("Kit dispatch x-request-id", () => {
         resolve: async () => new Response("must not resolve", { status: 500 }),
       },
     );
-    // Hono owns this response (its middleware sets the header in production);
-    // the Kit dispatch must neither mark nor tag it.
     expect(refused.headers.get("x-two-renderer")).toBeNull();
     expect(refused.headers.get("x-request-id")).toBeNull();
 
@@ -440,8 +392,6 @@ describe("Kit error contracts unchanged", () => {
     ).toBe("json");
     expect(negotiateKitError(new Request("https://next.example.test/about"))).toBe("html");
 
-    // Data requests follow their page (still answered by SvelteKit, never the
-    // branded shell): only the header is new, the bytes are untouched.
     const payload = '{"type":"data","nodes":[]}';
     const { res } = await dispatchKit(
       "/about/__data.json",
@@ -455,7 +405,6 @@ describe("Kit error contracts unchanged", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(await res.text()).toBe(payload);
 
-    // The HTML shell gains no JSON envelope: the reference stays page markup.
     const html = renderErrorShell(503, { [referenceProp]: RAY });
     expect(referenceOf(html)).toBe(RAY);
     expect(html).not.toContain('"request_id"');

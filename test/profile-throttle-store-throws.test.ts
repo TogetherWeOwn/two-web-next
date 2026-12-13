@@ -1,23 +1,3 @@
-// Pin: profile writes degrade to allow when the throttle store throws.
-//
-// `src/profiles/routes-admission.ts:28-30` catches any throttle-store throw and
-// admits (`{ limited: false }`); a refactor flipping that catch to deny would
-// lock members out of their own profiles on a throttle outage. This suite pins
-// the fail-open through the real admission path: no injected `deps.throttle` —
-// the request carries a `DATABASE_URL` so `admitWrite` builds its Postgres
-// throttle client, and only the `postgres` driver boundary is doubled to a
-// store whose transaction throws (hermetic; no live DB).
-//
-// What is pinned:
-// - owner PATCH proceeds (JSON 200, row saved) with a throwing store;
-// - a signed-in member targeting another member still 403s with no row change
-//   (the owner check runs after the degrade, so throttle-first order holds);
-// - the thrown store error's text never reaches console output (the degrade is
-//   silent by design, like the join funnel's `throttled()` — no message leak;
-//   no log-verbosity change here).
-//
-// Mutation check: flip the catch to deny (`{ limited: true }`) and both status
-// assertions fail (429 instead of 200 / 403).
 import { serializeSigned } from "hono/utils/cookie";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,9 +16,6 @@ const CANARY = "profile-throttle-store-down-canary-7f3a9c";
 
 const state = vi.hoisted(() => ({ urls: [] as string[] }));
 
-// Throwing throttle store at the driver boundary: every Postgres client built
-// on the write path fails its throttle transaction with the canary. Only the
-// driver is doubled; `admitWrite` and the real `checkJoinThrottle` run.
 vi.mock("postgres", () => ({
   default: (url: string) => {
     state.urls.push(url);
@@ -52,8 +29,6 @@ vi.mock("postgres", () => ({
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
-// DATABASE_URL present so admitWrite takes the real Postgres-throttle branch
-// (absent URL admits without touching a store — a different path, not this pin).
 const env: Env = {
   APP_URL,
   DISCORD_CLIENT_ID: "client-id",
@@ -104,7 +79,6 @@ async function setup() {
     { id: BOB.userId, username: "bob", avatar: null, bio: null, games: [], timezone: null },
   ]);
   const sessions = createMemorySessionStore();
-  // No `throttle` dep: the real admitWrite throttle branch runs.
   const app = profilesApp({ sessionStore: sessions, store });
   return { app, sessions, store };
 }
@@ -136,7 +110,6 @@ describe("profile writes degrade to allow when the throttle store throws", () =>
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ saved: true, message: PROFILE_COPY.saved });
     expect(await store.find(ALICE.userId)).toMatchObject({ bio: "rewritten" });
-    // The real throttle branch ran: a Postgres client was built, then threw.
     expect(state.urls).toHaveLength(1);
   });
 
@@ -150,15 +123,11 @@ describe("profile writes degrade to allow when the throttle store throws", () =>
       env,
     );
     expect(res.status).toBe(403);
-    // JSON Accept selects the machine envelope (browsers get the branded
-    // own-profile page); the bare "Forbidden" text is gone on this leg.
     expect(await res.json()).toEqual({
       error: "forbidden",
       message: "You can only edit your own profile.",
     });
     expect(await store.find(ALICE.userId)).toEqual(before);
-    // Throttle-first order: the throttle branch ran before the owner check
-    // 403 (an owner-check-first reorder would skip the store entirely).
     expect(state.urls).toHaveLength(1);
   });
 
@@ -190,8 +159,6 @@ describe("profile writes degrade to allow when the throttle store throws", () =>
         )
       ).status,
     ).toBe(403);
-    // inspect (not JSON.stringify): Error message/stack are non-enumerable,
-    // so JSON.stringify([[new Error(canary)]]) === '[[{}]]' hides the leak.
     expect(inspect(calls, { depth: 10 })).not.toContain(CANARY);
   });
 });

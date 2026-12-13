@@ -6,7 +6,6 @@ import type { MembersDirectoryView } from "./members-directory";
 type Rows = Extract<MembersDirectoryView, { audience: "member" }>["rows"];
 let { rows }: { rows: Rows } = $props();
 const ranks = ["Prospect", "Member", "Soldier", "Veteran", "Legend"] as const;
-// A7 uses the five clipped arcs of the Ember logo (Kit v0.3.1).
 const arcs = [
   "M22 4a18 18 0 0 1 12.7 5.3",
   "M37.4 13.5a18 18 0 0 1 0 17",

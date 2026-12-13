@@ -8,8 +8,6 @@ import {
 } from "./helpers/schedule-search-context-acceptance";
 
 it("keeps a highlighted native title in one layout item inside its flex link", () => {
-  // Splitting segments directly under the theme's flex anchor lays each text
-  // run/mark in a separate column. One inline wrapper preserves normal wrapping.
   const title = `${"Long community evening ".repeat(8)}NEEDLE and needle night`;
   const card = document(
     String(

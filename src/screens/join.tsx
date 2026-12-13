@@ -6,11 +6,6 @@ import type { JoinResult } from "../return-journey";
 import { canonicalUrl } from "../seo";
 import { JoinResultBanner, Layout, SiteFooter, SiteHeader } from "../page-shell";
 
-// The intro literal lives in ../home-copy (single source both renderers read);
-// this re-export keeps the existing importers (md alternate, public API,
-// pages barrel) working untouched.
-// Join carries the same share tags as home (TOG-5624): the funnel lives on
-// shared links. The intro doubles as the share description, same as legacy.
 export { JOIN_INTRO };
 
 export const Join: FC<{
@@ -18,12 +13,9 @@ export const Join: FC<{
   widgetUrl: string | null;
   widgetSnapshot?: DiscordWidgetSnapshot | null;
   next?: string | null;
-  // Already sanitized. Rides the one-click link only; never rendered as text.
   source?: string | null;
   appUrl: string;
   joinResult?: JoinResult | null;
-  // Already allowlisted by the route (JOIN_START_FAILED_NOTICE or null).
-  // Display-only: explains a failed start, never echoed into the one-click href.
   notice?: typeof JOIN_START_FAILED_NOTICE | null;
 }> = ({ inviteUrl, widgetUrl, widgetSnapshot, next, source, appUrl, joinResult, notice }) => {
   const oneClickHref =
@@ -107,11 +99,6 @@ export const Join: FC<{
                         : "No voice channels open right now."}
                     </p>
                   )}
-                  {/* Public page: aggregate presence only (count + channels). Member
-                    names stay off this logged-out, indexed page per privacy
-                    policy v2 (member names are members-only); the snapshot may
-                    still carry them server-side for a future member-gated use,
-                    but they never render here. */}
                 </section>
                 {widgetUrl ? (
                   <div class="strap">

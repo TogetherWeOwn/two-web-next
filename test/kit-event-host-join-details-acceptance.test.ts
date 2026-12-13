@@ -1,17 +1,4 @@
 // route-inventory: GET /e/:key
-// Host/join carry-over: real Hono route fixtures, the framework-free Kit
-// resolver, and the actual EventDetail.svelte SSR presentation. No database,
-// network, staging, or production data is used.
-//
-// Independent optional fields: organizer metadata survives past events;
-// joining details appear for published/draft events only. Published valid
-// public HTTP(S) URLs link out; drafts and legacy malformed URLs remain
-// escaped text. Both renderers apply the same stored-URL policy and copy.
-//
-// The resolver and Kit sections were observed failing before implementation;
-// the Hono route pins preserve existing behavior except that malformed legacy
-// URLs now fail closed as non-link text. Renderer escaping can differ
-// cosmetically, so hostile-text assertions check semantics, not byte identity.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -43,14 +30,12 @@ import type {
 import type { SuggestedEvent } from "../src/events/suggestions";
 import app from "./app";
 
-/** H4 model contract: the exact fields the carry-over adds to KitEventDetailModel. */
 interface KitEventHostJoinFields {
   organizerName: string | null;
   joinUrl: string | null;
   joinInstructions: string | null;
 }
 
-/** Resolver-model access that typechecks at base (fields absent) and after the fix. */
 type ModelWithHostJoin = KitEventDetailModel & Partial<KitEventHostJoinFields>;
 
 const APP_URL = "https://next.example.test";
@@ -66,8 +51,6 @@ const JOIN_INSTRUCTIONS = "Use the public lobby; doors open at seven.";
 const HOSTILE_ORGANIZER = 'Riley <img src=x onerror="alert(1)"> & friends';
 const HOSTILE_INSTRUCTIONS = "Lobby <b>rules</b> & rota";
 
-// Hono legs: the real detail route on a pg-proxy fixture (same shape as the
-// shipped host/join acceptance suite); no database, no network.
 function honoFixture(over: Record<string, unknown> = {}) {
   const values: Record<string, unknown> = {
     id: 1,
@@ -158,7 +141,6 @@ function honoFixture(over: Record<string, unknown> = {}) {
   };
 }
 
-// Kit legs: in-memory row + hermetic store behind the same seams the Kit load binds.
 function kitRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
   return {
     id: 7,
@@ -268,9 +250,6 @@ async function resolveOk(
   return outcome.model;
 }
 
-/** Overlay the H4 model contract onto a resolved model: the resolver legs pin
- * that the carry-over maps these itself (so the overlay matches the resolved
- * values after the fix); the presentation legs isolate the view. */
 function withHostJoin(
   model: Record<string, unknown>,
   fields: KitEventHostJoinFields,
@@ -279,7 +258,6 @@ function withHostJoin(
   return withEventDetailHtml(next) as unknown as Record<string, unknown>;
 }
 
-/** Decode the HTML entities SSR attribute/text escaping can produce (&amp; last). */
 function decodeHtml(value: string): string {
   return value
     .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) =>
@@ -293,8 +271,6 @@ function decodeHtml(value: string): string {
     .replaceAll("&amp;", "&");
 }
 
-/** The complete joining destination a member would navigate to, HTML-decoded
- * from the joining anchor's href; null when no joining anchor is rendered. */
 function joiningHref(html: string): string | null {
   const anchor = html.match(/<a\b[^>]*data-testid="event-public-join-link"[^>]*>/);
   if (!anchor) return null;
@@ -302,8 +278,6 @@ function joiningHref(html: string): string | null {
   return href ? decodeHtml(href[1]!) : null;
 }
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -312,8 +286,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (#lib/* resolves through the web alias).
 async function buildKitEventDetailBundle(): Promise<{
   renderDetail: (model: Record<string, unknown>) => string;
 }> {
@@ -464,7 +436,6 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
         join_instructions: longInstructions,
       }).request()
     ).text();
-    // Legacy malformed URLs remain visible as text, never active links.
     expect(html).toContain('data-testid="event-join-details"');
     expect(html).not.toContain('data-testid="event-public-join-link"');
     expect(html).not.toContain('href="https://"');
@@ -543,7 +514,6 @@ describe("H4 host/join acceptance: Kit presentation legs (RED at base)", () => {
   });
 
   it("detail without host/join fields renders no host or joining sections", async () => {
-    // Preservation pin, green at base: the carry-over must not add empty sections.
     const model = withHostJoin((await resolveOk({})) as unknown as Record<string, unknown>, {
       organizerName: null,
       joinUrl: null,
@@ -696,15 +666,11 @@ describe("stored joining URL policy at both render boundaries", () => {
         join_instructions: JOIN_INSTRUCTIONS,
       }).request()
     ).text();
-    // Render the resolver's actual returned model: fixture fields go to the
-    // real resolver and nothing replaces the joinUrl under test afterwards.
     const kitModel = await resolveOk({
       organizer_name: null,
       join_url: joinUrl,
       join_instructions: JOIN_INSTRUCTIONS,
     });
-    // The resolver carries the stored value through verbatim; the render
-    // boundary, not the resolver, decides whether it may be linked.
     expect((kitModel as ModelWithHostJoin).joinUrl).toBe(joinUrl);
     const kitHtml = renderDetail(kitModel as unknown as Record<string, unknown>);
     for (const html of [honoHtml, kitHtml]) {

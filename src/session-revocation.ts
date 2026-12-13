@@ -1,16 +1,8 @@
-// Operator revocation of one member's active web sessions.
 import { assertDiscordId } from "./member-erasure";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS } from "./sessions";
 
 export type SessionRevocationCounts = { web_sessions: number };
 
-/**
- * Revocation result: the stamped count plus chase forensics. `passes` is the
- * number of chase passes executed and `stampsPerPass` the sessions each pass
- * stamped, in order. On apply results `passes === stampsPerPass.length` and
- * `web_sessions === sum(stampsPerPass)` hold; dry-run returns `passes: 0`
- * with an empty array next to the counted `web_sessions`. Numbers only, never ids.
- */
 export type SessionRevocationResult = SessionRevocationCounts & {
   passes: number;
   stampsPerPass: number[];
@@ -37,7 +29,6 @@ export async function countActiveMemberSessions(
   return { web_sessions: row?.n ?? 0 };
 }
 
-/** Revoke active sessions atomically using the database clock. */
 export async function revokeMemberSessions(
   sql: SessionRevocationSql,
   discordId: string,

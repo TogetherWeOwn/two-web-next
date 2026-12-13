@@ -1,13 +1,3 @@
-// Calendar page-model server-time slice: the list-view reads (upcoming page,
-// past drawer, Discord transients) are independent, so they must start
-// together like the homepage reads (perf(home) #856). Sequential awaits sum
-// every database round trip into /events server time, which the staging
-// mobile Lighthouse budget (server-response-time <= 600 ms) measures.
-//
-// The barrier below holds all three reads pending at once: each read signals
-// when it is issued, the test waits for all three signals (no settle-timer
-// guess), proves none has resolved while the model is still pending, then
-// releases all three and asserts each read's rows land in the model shape.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it, vi } from "vitest";
@@ -135,12 +125,9 @@ describe("calendar page-model concurrent reads", () => {
       },
     );
     const db = drizzle(async (sql: string) => {
-      // PostgreSQL returns count(*) as int8 text; the proxy maps positionally.
       if (sql.startsWith("select count(*)")) return { rows: [["1"]] };
       if (sql.includes('from "rsvps"')) return { rows: [] };
       if (sql.startsWith('select "discord_event_id"')) return { rows: [] };
-      // The upcoming page orders oldest-first; the past drawer newest-first.
-      // (The select list itself names "description", so match the order key.)
       if (sql.includes('"starts_at" asc')) {
         upcomingIssued.fire();
         return upcomingRowsGate.promise;
@@ -174,11 +161,7 @@ describe("calendar page-model concurrent reads", () => {
         modelSettled = true;
       },
     );
-    // Sustained three-way barrier: every read is issued while all three stay
-    // pending. Sequential code would hold the later reads behind the first
-    // gate, so the barrier below would never complete.
     await Promise.all([upcomingIssued.promise, pastIssued.promise, discordIssued.promise]);
-    // Let an early-release mutant settle so the pending checks bite.
     for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(upcomingReleased).toBe(false);
     expect(pastReleased).toBe(false);
@@ -213,9 +196,6 @@ describe("calendar page-model read issue order", () => {
     startsAt: new Date(NOW.getTime() + 30 * 60_000),
     endsAt: null,
   };
-  // Records the order reads reach the driver. With #3227's read groups, reads
-  // issued while an earlier one is still pending can share its transaction;
-  // this verifies issue order only, not how many groups production forms.
   function recordingDb(countGate?: Promise<{ rows: unknown[][] }>) {
     const issued: string[] = [];
     const db = drizzle(async (sql: string) => {
@@ -247,7 +227,6 @@ describe("calendar page-model read issue order", () => {
       now: NOW,
     });
     for (let i = 0; i < 50 && !issued.includes("persisted"); i++) await Promise.resolve();
-    // The count is still pending: both later reads were issued behind it.
     expect(issued.indexOf("count")).toBeLessThan(issued.indexOf("rows"));
     expect(issued.indexOf("rows")).toBeLessThan(issued.indexOf("persisted"));
     releaseCount({ rows: [["0"]] });
@@ -268,7 +247,6 @@ describe("calendar page-model read issue order", () => {
       now: NOW,
     });
     expect(issued).toContain("persisted");
-    // An id persisted between the two reads would otherwise render twice.
     expect(issued.indexOf("persisted")).toBeGreaterThan(issued.lastIndexOf("rows"));
   });
 
@@ -286,7 +264,6 @@ describe("calendar page-model read issue order", () => {
       now: NOW,
     });
     for (let i = 0; i < 50; i++) await Promise.resolve();
-    // The grid's month rows are read after the lookup, so it must not run early.
     expect(issued).toContain("rows");
     expect(issued).not.toContain("persisted");
     releaseCount({ rows: [["0"]] });

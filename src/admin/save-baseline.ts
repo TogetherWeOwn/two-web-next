@@ -1,7 +1,3 @@
-// Full-form saves compare the displayed snapshot under the committing row lock.
-// Include the write version as well as content: a change followed by a revert
-// must not make an old moderator draft current again. This is a precondition,
-// not an authorization token; the existing moderator guard still owns access.
 import { sha256Hex } from "../bot/signer";
 import type { EventRow } from "./store-event-writes";
 import type { FeaturedEditRow } from "./store-featured";
@@ -19,7 +15,6 @@ export function isSaveBaseline(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
-// Legacy nonfinite dates stay repairable rather than throwing during a GET.
 function instant(value: Date | null | undefined): string | null {
   if (value == null) return null;
   return Number.isFinite(value.getTime()) ? value.toISOString() : "nonfinite";
@@ -95,8 +90,6 @@ export async function featuredSaveBaseline(row: FeaturedEditRow): Promise<string
   );
 }
 
-// Called only while holding the row lock, including featured unpublish. A
-// frozen/backwards clock cannot reissue the version of a prior saved form.
 export function nextSaveVersion(previous: Date, now = new Date()): Date {
   const time = previous.getTime();
   return new Date(Math.max(now.getTime(), Number.isFinite(time) ? time + 1 : 0));

@@ -9,6 +9,7 @@ import {
   listCatalogGames,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
+import { dealsBudgetCents } from "../../../../src/games/deals-budget";
 import { readDealsHub } from "../../../../src/games/deals-hub";
 import { gamesBrowseHref } from "../../../../src/games/routes";
 import {
@@ -25,7 +26,6 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
   const sponsored = url.searchParams.has("out");
-  // A store page stands alone: never mix it with a redirect or the directory.
   if (
     storeParam !== undefined &&
     (!store || repeatStore !== undefined || sponsored || url.searchParams.has("view"))
@@ -43,11 +43,19 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     redirect(302, offer.location, { external: [new URL(offer.location).origin] });
   }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
-  if (url.searchParams.get("view") === "games") {
+  const [view, repeatView] = url.searchParams.getAll("view");
+  if (view === "games") {
     const [pageParam = "1", repeat] = url.searchParams.getAll("page");
-    if (!gamesEnabled || repeat !== undefined || !/^[1-9][0-9]{0,7}$/.test(pageParam)) {
+    if (
+      !gamesEnabled ||
+      repeatView !== undefined ||
+      repeat !== undefined ||
+      !/^[1-9][0-9]{0,7}$/.test(pageParam)
+    ) {
       error(404, "Game catalog page not found");
     }
+    // The old directory and the index have different page sizes and sort orders.
+    if (env.GAMES_INDEX_ENABLED === "true") redirect(301, "/games");
     const page = Number(pageParam);
     const games = await listCatalogGames(await catalogDb(env), page);
     if (!games.length) {
@@ -66,19 +74,36 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
   const lowOnly = price === "low" && repeatPrice === undefined;
-  const deals = await readDealsHub(
-    env,
-    { route: "/deals", requestId: locals.requestId },
-    store,
-    request,
-    freeOnly,
-    lowOnly,
-  );
-  // Filtered views and empty store pages stay out of the index.
-  if (freeOnly || lowOnly || (store && !deals.length))
+  const [budgetParam = "", repeatBudget] = store ? [] : url.searchParams.getAll("price_max");
+  const maxUsdCents = dealsBudgetCents(budgetParam);
+  const invalidBudget =
+    repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
+  const deals = invalidBudget
+    ? []
+    : await readDealsHub(
+        env,
+        { route: "/deals", requestId: locals.requestId },
+        store,
+        request,
+        freeOnly,
+        lowOnly,
+        maxUsdCents,
+      );
+  const budget = store
+    ? null
+    : {
+        value: invalidBudget || maxUsdCents === undefined ? "" : (maxUsdCents / 100).toFixed(2),
+        invalid: invalidBudget,
+      };
+  if (
+    freeOnly ||
+    lowOnly ||
+    invalidBudget ||
+    maxUsdCents !== undefined ||
+    (store && !deals.length)
+  ) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
-  // Only the edge fill for the bare hub or one store page is stored; the edge
-  // drops any response whose own headers (cookies, robots, vary) are not public.
+  }
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null
@@ -89,6 +114,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   return {
     directory: null,
     deals,
+    budget,
     store: storeName ?? null,
     storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
@@ -98,6 +124,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: freeOnly || lowOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd:
+      freeOnly || lowOnly || invalidBudget || maxUsdCents !== undefined
+        ? null
+        : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };

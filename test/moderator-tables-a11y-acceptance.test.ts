@@ -1,8 +1,3 @@
-// Acceptance oracle for ux-spec §4a + §4c (moderator tables: named row
-// actions, labelled UTC columns). Pins the exact accessible name AND the row
-// POST target for every action — including two same-title events in each
-// actionable lifecycle state — plus the UTC header/sort labels on both twins
-// (Kit pause names arrive pre-rendered from the same builder, asserted here).
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
@@ -54,8 +49,6 @@ function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
   };
 }
 
-// Inner HTML of the POST form for one action, so the name is pinned to the
-// row it submits for — a rename that swaps two rows' targets fails here.
 function formInner(html: string, action: string): string | null {
   const m = html.match(new RegExp(`<form[^>]*action="${action}"[^>]*>([\\s\\S]*?)</form>`));
   return m ? m[1]! : null;
@@ -102,7 +95,6 @@ describe("ux-spec §4a: named row actions (no DB)", () => {
     expect(formInner(html, "/admin/events/k2/publish")).toContain(
       `aria-label="Publish Same Draft (${D2})"`,
     );
-    // A unique title takes no suffix even when its instant matches a twin's.
     expect(formInner(html, "/admin/events/k3/publish")).toContain(
       'aria-label="Publish Solo Draft"',
     );

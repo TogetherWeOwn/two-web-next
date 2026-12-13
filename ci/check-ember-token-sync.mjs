@@ -1,4 +1,3 @@
-// Exact generated adapters, independent of the tag-byte provenance check.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

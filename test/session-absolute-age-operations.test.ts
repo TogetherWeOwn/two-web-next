@@ -50,8 +50,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture?.dispose();
     });
 
-    // Seed relative to the DB clock, not the worker's clock. Sliding expiry is
-    // future for every row, so only the absolute-age clause can delete them.
     it.each([
       { clock: "ahead", callerOffset: 300 * SECOND, skewAgeOffset: 120 * SECOND },
       { clock: "behind", callerOffset: -300 * SECOND, skewAgeOffset: -120 * SECOND },
@@ -131,9 +129,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     });
 
-    // Mid-session role recheck (SESSION_ROLE_RECHECK_SECONDS): the DB clock
-    // judges its own stamps, a null stamp dates the bits from lineage start,
-    // and an applied recheck rewrites the bits and the stamp together.
     describe("mid-session role recheck", () => {
       const CADENCE = SESSION_ROLE_RECHECK_SECONDS * SECOND;
       const store = () => createPostgresSessionStore(fixture.client as unknown as Sql);
@@ -185,7 +180,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await s.roleRecheckDue!("unprivileged-stale")).toBe(false);
         expect(await s.roleRecheckDue!("expired-stale")).toBe(false);
         expect(await s.roleRecheckDue!("missing")).toBe(false);
-        // get() answers the same questions in its own statement.
         for (const hash of [
           "fresh-login",
           "legacy-stale",
@@ -223,8 +217,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await seedRecheck("raced", { createdOffset: -3600 * SECOND });
         const s = store();
         expect(await s.applyRoleRecheck!("raced", { member: true, moderator: false })).toBe(true);
-        // Fresh stamp: an older-read privileged verdict (or a late restamp)
-        // must not overwrite the landed demotion.
         expect(await s.applyRoleRecheck!("raced", { member: true, moderator: true })).toBe(false);
         expect(await s.applyRoleRecheck!("raced", null)).toBe(false);
         expect(await s.get("raced")).toMatchObject({ member: true, moderator: false });
@@ -251,24 +243,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
             expiresAt: at(3600 * SECOND),
           }),
         ).toBe(true);
-        // Stamp carried, not freshened: the successor is immediately due.
         expect(await s.roleRecheckDue!("rotate-new")).toBe(true);
 
         expect(await s.applyRoleRecheck!("rotate-new", { member: false, moderator: false })).toBe(
           true,
         );
         expect(await s.get("rotate-new")).toMatchObject({ member: false, moderator: false });
-        // The predecessor grace authorizes with the same re-derived bits.
         expect(await s.get("rotate-old")).toMatchObject({ member: false, moderator: false });
       });
 
       it("rotation with bits a recheck already changed keeps the demotion and is immediately due", async () => {
-        // The caller read the privileged row, a concurrent recheck demoted
-        // it (fresh stamp), then the caller rotates with its stale snapshot.
-        // Rotation never grants privilege: the successor carries the
-        // least-privileged combination, so the cleared bit stays cleared,
-        // and its stamp is null, so the next authorizing read re-derives
-        // instead of trusting the bits for a fresh cadence.
         const s = store();
         const row = {
           userId: MEMBER,
@@ -295,10 +279,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
 
       it("rotation carrying a demotion demotes the predecessor grace too", async () => {
-        // The caller's replacement carries a demotion the stored row does
-        // not have yet. The grace row takes the same least-privileged
-        // combination as the successor, so the old bearer cannot outrank
-        // its successor during the 10s overlap.
         const s = store();
         await seedRecheck("grace-old", { createdOffset: -3600 * SECOND });
         expect(

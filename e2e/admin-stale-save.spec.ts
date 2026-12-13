@@ -1,5 +1,3 @@
-// Real renderer/shipped-island fixtures, no external requests or SQL. The real
-// guarded route and committing-lock behavior are tested separately in Vitest.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -97,7 +95,6 @@ function fixture(kind: Kind) {
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort("blockedbyclient");
       if (url.pathname === "/auth/status") {
-        // Intercepted transport, real signed-cookie handler and revocable memory store.
         const response = await auth.request(url.href, { headers: { cookie } }, env);
         return route.fulfill({
           status: response.status,
@@ -241,8 +238,6 @@ for (const kind of ["event", "featured"] as const) {
       await winner.locator('[name="title"]').fill("New saved title");
       expect(await submit(winner, kind)).toBe(303);
       await page.goBack();
-      // Assert the unsafe restoration explicitly even if this Chromium chooses
-      // not to autofill after its no-cache intercepted navigation.
       await page.locator('[name="title"]').fill("Restored draft");
       expect(await submit(page, kind)).toBe(409);
       await expect(page.locator('[name="saved_baseline"]')).toHaveValue(original);
@@ -272,8 +267,6 @@ for (const kind of ["event", "featured"] as const) {
       expect(await submit(winner, kind)).toBe(303);
       page.on("dialog", (dialog) => dialog.accept());
       await page.reload();
-      // Record the actual post-reload state without filling or evaluating
-      // old values into the controls after reload.
       const observed = {
         title: await page.locator('[name="title"]').inputValue(),
         token: await page.locator('[name="saved_baseline"]').inputValue(),

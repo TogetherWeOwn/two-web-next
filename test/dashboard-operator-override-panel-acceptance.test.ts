@@ -1,38 +1,3 @@
-// Acceptance (parity spec slice 0b, operator override panel, view-only):
-// control-token holders see the /ops record + epoch on the dashboard;
-// everyone else is refused; no dashboard PUT path ships; the panel copy
-// states a staleness bound. Failing-first: the 200 + record + epoch +
-// staleness assertions fail until the build lands (today the route falls
-// through to the session guard: 302/303 bounces for guests, 404 for
-// moderators, 403 for non-moderators).
-// Refusal-shape and no-PUT assertions are guards: green now, must stay
-// green after the build. Owned by the Test Author: do not
-// edit this file on the build card — return incorrect tests instead.
-//
-// Contract the build implements:
-// - GET /admin/ops-overrides, session-free, registered before adminGuard
-//   (the source-evidence pattern in src/admin/routes.tsx: bearer admission
-//   in the handler, write verbs refused on the same path).
-// - Authorization: Bearer <OPS_CONTROL_TOKEN>, constant-time compare,
-//   configured token below 32 chars fails closed (bot mirror:
-//   two-bot-next wrangler/src/ops-control.ts gateOpsRequest: dark 404
-//   when unconfigured, 405 before auth, 401 on bad bearer).
-// - Bad/missing/malformed bearer with a configured token -> 401 or 403
-//   with no record bytes in the body. A moderator session without the
-//   bearer is refused too: the token, not the Discord role, admits.
-// - Unset/short OPS_CONTROL_TOKEN -> 404 dark (both precedents agree).
-// - The 200 is text/html carrying the upstream epoch digits, one override
-//   key + value, a staleness sentence with a concrete bound (e.g.
-//   "refreshes every 30 seconds; the record may be up to 30 seconds
-//   stale"), and a no-store cache-control.
-// - PUT/POST/PATCH/DELETE on the path -> 404 or 405 before any upstream
-//   contact. GET with a query string is not a 200 (exact-path gate).
-// - Upstream failure degrades honestly: 502/503, or a 200 explicitly
-//   marked stale/unavailable — never a silent current-looking record.
-//
-// The upstream stub answers only the exact configured /ops/config URL with the bot's real
-// GET /ops/config shape ({ epoch, overrides, baseline, enforcement }).
-// Run: npx vitest run test/dashboard-operator-override-panel-acceptance.test.ts
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "hono/utils/cookie";
 import { adminApp } from "../src/admin/routes";
@@ -46,12 +11,9 @@ import {
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const BOT_ORIGIN = "https://bot.example.test";
-// 36 chars: satisfies the 32-char floor the build enforces.
 const CONTROL_TOKEN = "test-ops-control-token-32-chars-min!";
 const WRONG_TOKEN = "wrong-ops-control-token-32-chars-ok!!";
 
-// Distinctive upstream record: the bot's GET /ops/config shape
-// (two-bot-next wrangler/src/ops-control.ts readConfig).
 const CANNED_EPOCH = 98741;
 const CANNED_KEY = "TWO_AUTOMOD_MENTION_LIMIT";
 const CANNED_VALUE = "ovr-acc-7";
@@ -73,7 +35,6 @@ const baseEnv: Env = {
   BOT_ENDPOINT_URL: BOT_ORIGIN,
 };
 
-/** Env with the control token configured (cast: the build adds the field). */
 function envWithToken(token: string): Env {
   return { ...baseEnv, OPS_CONTROL_TOKEN: token } as Env;
 }
@@ -104,7 +65,6 @@ async function cookieFor(
 const MOD = { userId: "100000000000000111", username: "mod", moderator: true };
 const MEMBER = { userId: "100000000000000222", username: "pleb", moderator: false };
 
-/** Upstream stub: the bot answers its record shape; anything else is a bug. */
 function stubBot(status = 200) {
   const seen: string[] = [];
   const stub = async (input: unknown) => {
@@ -119,7 +79,6 @@ function stubBot(status = 200) {
   return seen;
 }
 
-/** A refusal carries no record bytes: no value, key, or epoch digits. */
 function expectNoLeak(body: string) {
   expect(body).not.toContain(CANNED_VALUE);
   expect(body).not.toContain(CANNED_KEY);

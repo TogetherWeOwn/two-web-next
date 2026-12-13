@@ -1,11 +1,3 @@
-// Builder-owned companion to
-// test/degraded-dashboard-kit-logging-acceptance.test.mjs (which the Test
-// Author owns and this card must not edit): the real widget helpers resolve
-// undefined — not rejection — on funnel cancellations and ordinary failures,
-// so the Kit load must log the omitted section for fulfilled-undefined
-// settlements too, and each request-id candidate must be validated before
-// fallback selection. Drives the real load (esbuild bundle, like the
-// acceptance file) with a fake Db.
 import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
@@ -68,7 +60,6 @@ const RAY_X = "fedcba9876543210-CDG";
 const actor = { id: "100000000000000111", username: "mod" };
 const parent = async () => ({ actor });
 
-/** Funnel cancels through the real helper; the zero-search read stays healthy. */
 function cancellingFunnelDb() {
   let calls = 0;
   vi.stubGlobal("__kitDashboardLogDb", {
@@ -79,7 +70,6 @@ function cancellingFunnelDb() {
   });
 }
 
-/** The funnel read stays healthy; zero-search fails ordinarily through the real helper. */
 function failingZeroSearchDb() {
   let calls = 0;
   vi.stubGlobal("__kitDashboardLogDb", {
@@ -141,11 +131,6 @@ describe("degraded Kit dashboard widgets resolve undefined through the real help
   });
 
   it("an ordinary zero-search failure logs one zero-search line and omits only that widget", async () => {
-    // Real helpers, no mocks: an ordinary (non-outage, non-cancellation)
-    // error resolves undefined out of topZeroResultSearches, and the load
-    // omits the section with one correlated line carrying no error text.
-    // Promise.allSettled evaluates the funnel read first, so its transaction
-    // is always call 1 and the zero-search read is call 2.
     failingZeroSearchDb();
     const data = await load(event({ "cf-ray": RAY, "x-request-id": RAY }, RAY), {});
     expect(data.funnel).toEqual([]);

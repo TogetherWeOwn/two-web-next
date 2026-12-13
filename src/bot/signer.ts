@@ -60,10 +60,6 @@ export async function signInternalAction(
   };
 }
 
-// The bytes the legacy client puts on the wire: PHP json_encode with JSON_UNESCAPED_SLASHES |
-// JSON_UNESCAPED_UNICODE. JSON.stringify already leaves "/" and non-ASCII raw; the one difference
-// is U+2028/U+2029, which PHP still escapes (no JSON_UNESCAPED_LINE_TERMINATORS). Floats are not
-// supported: no bot action carries one.
 export function encodeCanonicalJson(payload: unknown): string {
   return JSON.stringify(payload)
     .replace(/\u2028/g, "\\u2028")

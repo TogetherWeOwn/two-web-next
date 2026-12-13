@@ -62,12 +62,6 @@ it("binds email links to the action and rejects expired, edited or foreign token
   expect(await openAlertEmailToken("j".repeat(32), "confirm", confirm)).toBeNull();
 });
 
-// Real-Postgres proof for the review finding on the first version of this
-// slice: the board-view INSERT must not run inside the member-read capture.
-// The load only queues the view; memberReadResponse records it after the
-// boundary releases a 200 (post-release hook, captures exited), exactly as
-// the Hono handler writes it after memberReadBoundary returns. With the
-// write inside the capture this drives to 503 with zero board_view_logs.
 describe.skipIf(!process.env.DATABASE_URL)(
   "Kit member board through the boundary (real Postgres)",
   () => {
@@ -429,8 +423,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
             { ...published(5, "delisted"), allowlisted: false },
           ]);
       });
-      // The shared reset keeps catalog rows, including migration seeds. Delete
-      // only this block's synthetic rows; that cascades their list rows.
       afterEach(() =>
         fixture.db.delete(games).where(or(lte(games.igdbId, 5), gte(games.igdbId, 900_000))),
       );
@@ -460,7 +452,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alerts: {},
           unpriced: [],
         });
-        // Beta has no Steam app, so delivery never prices an alert on it.
         expect(await store.set(me, 2, "wishlist")).toBe(true);
         expect((await store.read(me)).unpriced).toEqual(["beta"]);
         expect(await store.set(me, 2, "ignored")).toBe(true);
@@ -483,7 +474,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alerts: {},
           unpriced: [],
         });
-        // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
         const mine = async () =>
           (await fixture.db.select().from(memberGameLists)).filter((r) => r.memberId === me);
@@ -506,14 +496,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, email: false })).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, belowCents: 100_001 })).toBe(false);
-        // Beta has no Steam app: delivery could never price it.
         await store.set(me, 2, "wishlist");
         expect(await store.setAlert(me, "beta", alert)).toBe(false);
         expect(await store.setAlert(me, "beta", null)).toBe(true);
         await store.set(me, 2, "ignored");
         expect((await store.read(me)).alerts).toEqual({ alpha: alert });
         expect((await store.read(SUBJECT.userId)).alerts).toEqual({});
-        // Re-saving the wishlist keeps the alert; moving the game drops it.
         await store.set(me, 1, "wishlist");
         expect((await store.read(me)).alerts).toEqual({ alpha: alert });
         await store.set(me, 1, "ignored");
@@ -531,8 +519,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alertEmail: false,
           alertDiscord: false,
         });
-        // An older Worker's moves (ignored, then back) leave the columns but
-        // reset added_at, so the alert reads as stale.
         expect(await store.setAlert(me, "alpha", alert)).toBe(true);
         const alpha = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1));
         for (const list of ["ignored", "wishlist"] as const)
@@ -546,11 +532,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const [ignored] = await fixture.db.select().from(memberGameLists).where(alpha);
         expect(ignored).toMatchObject({ list: "ignored", alertBelowCents: null, alertSetAt: null });
         await store.set(me, 1, "wishlist");
-        // A refused alert save keeps the delisted entry it would have purged.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 2));
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
         expect((await store.read(me)).hidden).toEqual([entry(2, "beta")]);
-        // Clearing a delisted game's alert purges the entry, like any save.
         expect(await store.setAlert(me, "alpha", alert)).toBe(true);
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
         expect(await store.setAlert(me, "alpha", null)).toBe(true);
@@ -568,7 +552,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await lists.setAlert(me, "alpha", discord);
         await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, email: true, discord: false });
         await lists.setAlert(OUTSIDER.userId, "alpha", discord);
-        // Only alpha has a Steam app, an active Discord alert and a current member.
         const alpha = { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" };
         expect(await delivery.dueGames(40)).toEqual([alpha]);
         const quote = (cents: number, igdbId = 1, steamAppId = "440") => ({
@@ -580,7 +563,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
         expect(await delivery.dueMembers([quote(1000)], 50)).toEqual([me]);
         expect(await delivery.dueMembers([], 50)).toEqual([]);
-        // With two current members due, each send carries only its own member's alert.
         const both = { ...discord, email: true };
         await lists.setAlert(SUBJECT.userId, "alpha", both);
         expect((await delivery.dueMembers([quote(1000)], 50)).sort()).toEqual(
@@ -596,7 +578,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           steamAppId: "440",
           priceCents: 1000,
         });
-        // Membership revoked after discovery: the member is skipped without a send.
         const revoke = (member: boolean) =>
           fixture.db.update(users).set({ member }).where(eq(users.id, SUBJECT.userId));
         await revoke(false);
@@ -611,7 +592,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           discord: false,
         });
         expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
-        // A refused send, or a failure after the send that rolls back, changes nothing.
         expect(await delivery.deliver(me, [quote(1000)], async () => null)).toBeNull();
         const lost = delivery.deliver(me, [quote(1000)], async () =>
           Promise.reject(new Error("lost")),
@@ -636,17 +616,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await lists.setAlert(me, "delta", discord);
         const quotes = [quote(999), quote(999, 900_001, "570")];
         try {
-          // Another run on the same member skips it.
           await other.begin(async (tx) => {
             await tx`select pg_advisory_xact_lock(hashtextextended(${`price-alert:${me}`}, 0))`;
             expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
           });
-          // A catalog refresh in progress skips its game.
           await other.begin(async (tx) => {
             await tx`select 1 from games where igdb_id = 1 for no key update`;
             expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           });
-          // A database failure after a successful send leaves the alert active.
           const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
           const failed = delivery.deliver(me, [quote(999)], async (fired) => {
             await other`select pg_terminate_backend(${backend!.pid})`;
@@ -654,19 +631,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           await expect(failed).rejects.toThrow("Price alert store query failed");
           expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          // A Discord-only alert is cleared after its send and does not fire again.
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           await lists.setAlert(me, "alpha", discord);
-          // The member's own writes never wait on a send: an alert changed during
-          // it stays active, and only matched alerts the send names are used, even
-          // if the send edits what it was given.
           const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             await other`update member_game_lists set alert_below_cents = 1500,
               alert_set_at = clock_timestamp() where member_id = ${me} and igdb_id = 1`;
-            // The re-check before posting names only alerts still set as read.
             expect((await current()).map((f) => f.igdbId)).toEqual([900_001]);
             const gamma = { ...fired[1]! };
             fired[1]!.igdbId = 900_002;
@@ -676,15 +648,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         } finally {
           await other.end();
         }
-        // Gamma keeps its email channel; alpha keeps its new target; delta is untouched.
         expect((await lists.read(me)).alerts).toEqual({
           alpha: { ...discord, belowCents: 1500 },
           delta: discord,
           gamma: { ...discord, email: true, discord: false },
         });
         await lists.setAlert(me, "alpha", discord);
-        // A Steam app change, delisting or an older Worker's list move after
-        // discovery matches nothing.
         await fixture.db.update(games).set({ steamAppId: 731 }).where(eq(games.igdbId, 900_002));
         expect(await delivery.deliver(me, [quote(1, 900_002, "730")], async (f) => f)).toBe(0);
         const due = (await delivery.dueGames(40)).sort((a, b) => a.igdbId - b.igdbId);
@@ -712,7 +681,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await confirmFixtureEmail(SUBJECT.userId);
         expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
         expect(await lists.setAlert(memberId, "alpha", discord)).toBe(true);
-        // Simulate an email selection written by a Worker before confirmation was required.
         const seedLegacyEmailAlert = () =>
           db
             .update(memberGameLists)
@@ -794,7 +762,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await lists.read(me)).wishlist).toHaveLength(3);
         expect((await lists.read(SUBJECT.userId)).alerts).toEqual({ alpha: both });
         expect(await stopPriceAlerts(fixture.db, me)).toBe(0);
-        // A stop from another connection while delivery holds the member.
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         const other = postgres(url.href, {
           max: 1,
@@ -810,7 +777,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { igdbId: 900_002, steamAppId: "730", cents: 999 },
         ];
         try {
-          // Stopped before the final recheck: nothing is named, so nothing sends.
           await setAll();
           const early = await delivery.deliver(me, quotes, async (_f, current) => {
             expect(await stopPriceAlerts(otherDb, me)).toBe(3);
@@ -818,8 +784,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           expect(early).toBeNull();
           expect((await lists.read(me)).alerts).toEqual({});
-          // Stopped after the recheck, while the DM is in flight: it may arrive,
-          // but the stop stands and delivery's clear finds nothing left.
           await setAll();
           const late = await delivery.deliver(me, quotes, async (_f, current) => {
             const named = await current();
@@ -829,10 +793,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           expect(late).toBe(0);
           expect((await lists.read(me)).alerts).toEqual({});
-          // Delivered first: Discord is used up, then the stop clears what is left.
           await setAll();
           expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(2);
-          expect(await stopPriceAlerts(otherDb, me)).toBe(2); // alpha and gamma keep email
+          expect(await stopPriceAlerts(otherDb, me)).toBe(2);
           expect((await lists.read(me)).alerts).toEqual({});
           expect((await lists.read(me)).wishlist).toHaveLength(3);
         } finally {
@@ -872,8 +835,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await fixture.db
           .insert(memberGameLists)
           .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "wishlist" as const })));
-        // A second connection takes the last slot while holding the account
-        // lock. The store's add must wait on that lock, then see the full list.
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         const holder = postgres(url.href, {
           max: 1,
@@ -891,7 +852,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select id from users where id = ${me} for no key update`;
             await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, 'wishlist')`;
             pending = store.set(me, 2, "wishlist");
-            pending.catch(() => {}); // settled below, after the holder is released
+            pending.catch(() => {});
             for (let i = 0; ; i++) {
               const [row] = await tx<{ blocked: boolean }[]>`
                 select pg_backend_pid() = any(pg_blocking_pids(${pid})) as blocked`;
@@ -908,7 +869,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(rows).toBe(MAX_ACCOUNT_GAME_LIST_ROWS);
         expect(await store.set(me, 900_000, "ignored")).toBe(true);
         expect(await store.set(SUBJECT.userId, 2, "wishlist")).toBe(true);
-        // A delisted entry holds no slot: the add purges it in the same write.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 900_001));
         expect(await store.set(me, 2, "wishlist")).toBe(true);
         expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
@@ -948,8 +908,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const me = MEMBER.userId;
         await store.set(me, 1, "wishlist");
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
-        // The holder locks the hidden row, so the save's purge waits on it with
-        // a snapshot where game 1 is hidden; the holder relists it on release.
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         const holder = postgres(url.href, {
           max: 1,
@@ -997,7 +955,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("reads through the member-read boundary with the owner key audited", async () => {
         const store = accountGameLists(memberReadDb(fixture.db));
         await accountGameLists(fixture.db).set(MEMBER.userId, 1, "wishlist");
-        // A distinct viewer: the boundary leaves a viewer's own rows out of the receipt.
         const response = await memberReadResponse(
           { method: "GET", route: "/profile" },
           { resource: "profile", action: "view", route: "profile", viewer: MODERATOR.userId },
@@ -1020,7 +977,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       beforeAll(async () => {
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         pool = await createMemberDataFixture(url.href, { max: 2 });
-        // Match jobs: no Drizzle serializers on this raw fixture connection.
         pruneClient = postgres(url.href, {
           max: 1,
           password: () => url.password,
@@ -1045,7 +1001,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { igdbId: OTHER_GAME, slug: "review-beta" },
         ]);
       });
-      // The shared reset keeps catalog rows; remove this file's games (cascades reviews).
       afterEach(() => pool?.db.delete(games).where(gte(games.igdbId, GAME)));
       afterAll(async () => {
         await pruneClient?.end({ timeout: 1 });
@@ -1222,19 +1177,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
           false,
         ]);
         for (const actor of [SUBJECT, MODERATOR, OUTSIDER]) expect(await report(actor)).toBe(true);
-        // A repeat report answers true and keeps the first reason.
         expect(await report(SUBJECT, "review-alpha", "spam" as never)).toBe(true);
         expect(
           await pool.db.select({ reason: gameReviewReports.reason }).from(gameReviewReports),
         ).toEqual([{ reason: "abuse" }, { reason: "abuse" }, { reason: "abuse" }]);
         const [row] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
         expect(row!.status).toBe("visible");
-        // A new report outdates the revision the moderator read before it.
         expect(await store.setStatus(id, read!.updatedAt, "visible", MODERATOR.userId)).toBe(false);
-        // A decision on a different revision changes nothing and keeps the reports.
         expect(await store.setStatus(id, new Date(0), "hidden", MODERATOR.userId)).toBe(false);
         expect(await pool.db.$count(gameReviewReports)).toBe(3);
-        // While a hide holds the row, a report returns at once without recording anything.
         let release!: () => void;
         let locked!: () => void;
         const held = new Promise<void>((resolve) => (release = resolve));
@@ -1327,7 +1278,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 0 });
 
-        // A fast Worker clock cannot prune a recently recorded sign-in.
         await pool.db.update(users).set({ updatedAt: new Date() });
         await expect(stores.memberGameLists!.pruneOlderThan(new Date("2100-01-01"))).resolves.toBe(
           0,
@@ -1419,7 +1369,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const at = (ms: string) => new Date(`2030-01-01T00:00:00.${ms}Z`);
         expect(await save("review-beta", 5)).toBe(false);
         expect(await save("review-alpha", 5)).toBe(true);
-        // A visible revision read by a moderator; the edit lands in the same millisecond tick.
         const tick = sql`'2030-01-01 00:00:00.1231+00'::timestamptz`;
         const set = { status: "visible" as const, updatedAt: tick };
         const { id } = (await pool.db.update(gameReviews).set(set).returning())[0]!;
@@ -1461,7 +1410,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const [pending] = await review(MEMBER.userId, { body: "Pending text", updatedAt: at(1) });
         const [shown] = await review(SUBJECT.userId, { status: "visible", updatedAt: at(2) });
         await review(OUTSIDER.userId, { status: "hidden" });
-        await review(MODERATOR.userId, { status: "visible" }); // visible and unreported: not queued
+        await review(MODERATOR.userId, { status: "visible" });
         await pool.db.insert(gameReviewReports).values(
           [OUTSIDER, MEMBER].map(({ userId }) => ({
             reviewId: shown!.id,
@@ -1471,7 +1420,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         const read = await call();
         expect(read.headers.get("cache-control")).toBe("private, no-store");
-        // Exact rows: no author or reporter identity, only per-reason counts.
         const game = { slug: "review-alpha", name: "Alpha" };
         const queued = (
           { id, rating, body, status, updatedAt }: typeof gameReviews.$inferSelect,
@@ -1505,7 +1453,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(THROTTLE_STORE).not.toHaveBeenCalled();
         expect((await decide({ ...hide, revision: at(1).toISOString() })).status).toBe(409);
         expect((await decide(hide)).status).toBe(204);
-        expect((await decide(hide)).status).toBe(409); // the decision advanced the revision
+        expect((await decide(hide)).status).toBe(409);
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
         const audits = await pool.db
           .select()

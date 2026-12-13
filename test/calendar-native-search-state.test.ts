@@ -1,5 +1,3 @@
-// Native GET submissions through the real calendar route with synthetic read models.
-// No database, Discord, browser or staging dependencies.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
@@ -105,8 +103,6 @@ async function page(path: string) {
 }
 
 beforeEach(() => {
-  // One shared fake env serves every test while the mocks vary per test, so
-  // drop shared entries: each test asserts a fresh render contract.
   __resetAnonEventCacheForTests();
   vi.mocked(listUpcoming).mockResolvedValue({
     rows: [eventRow(1, new Date("2030-01-12T20:00:00Z"))],
@@ -149,7 +145,6 @@ describe("calendar native search state", () => {
       expect(
         submission.controls.filter((c) => c.name !== "q").every((c) => c.type === "hidden"),
       ).toBe(true);
-      // Like the shipped binder, search drops view/month even for blank input.
       const nativeState = calendarState(await page(submission.url));
       expect(nativeState).toEqual({ view: "list", month: "2030-01", past });
       const enhanced = new URLSearchParams();

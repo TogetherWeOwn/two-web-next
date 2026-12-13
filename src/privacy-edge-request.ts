@@ -6,7 +6,6 @@ const BYPASS_HEADERS = new Set(
   ),
 );
 
-// Match the original URL to reject even an empty query or an encoded alias.
 export function isCleanPrivacyDocument(request: Request, appUrl: string): boolean {
   if (
     request.method !== "GET" ||

@@ -1,6 +1,3 @@
-// Independent Test-Author contract: Builder must not edit this file or its
-// event-adjacent-preview helper/browser/read specs. Keep stable AP identifiers.
-// RED means missing destination metadata; CONTROL must pass on the base too.
 import { describe, expect, it } from "vitest";
 import {
   adjacentEvent,
@@ -10,7 +7,6 @@ import {
 } from "./helpers/event-adjacent-preview";
 
 const rails = ["event", "event-series"] as const;
-// Read text between inert SSR tokens; never rewrite markup into new tags.
 const text = (html: string): string => {
   let content = "";
   let last = 0;

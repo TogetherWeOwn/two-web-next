@@ -1,8 +1,3 @@
-// The 7x24 hot-zone grids keep a 42rem floor (public/schedule-theme.css), so a
-// 390px viewport only avoids page-level horizontal overflow when each grid
-// sits in a contained, keyboard-focusable scroll region. These pins fail if
-// either half (the markup or the CSS rule) is reverted; the browser journey in
-// e2e/kit-parity/parity.spec.ts measures the same contract on both renderers.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -13,10 +8,6 @@ const REGION = /<div\b[^>]*\bdata-hotzone-scroll\b[^>]*>/g;
 
 const regionsOf = (html: string) => html.match(REGION) ?? [];
 
-// The grid table stays bare (ci/kit-parity-gates.mjs pins a literal "<table>"),
-// so the region wraps it rather than the table carrying the attributes. The
-// shared renderer labels every caption with its UTC hour axis (visible
-// caption and region name alike), so callers pass the base caption here.
 const expectContainedGrid = (html: string, caption: string) => {
   const labelled = `${caption} (hours in UTC)`;
   const region = `<div data-hotzone-scroll="true" role="region" aria-label="${labelled}" tabindex="0">`;
@@ -81,7 +72,6 @@ describe("hot-zone grid scroll region", () => {
     expect(rule, "scoped scroll-region rule").not.toBeNull();
     expect(rule![1]).toMatch(/overflow-x:\s*auto/);
     expect(rule![1]).toMatch(/max-width:\s*100%/);
-    // Desktop presentation is unchanged: the table still carries its floor.
     expect(css).toMatch(/\.events-page table\s*\{[^{}]*min-width:\s*42rem/);
   });
 });

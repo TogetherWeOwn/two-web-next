@@ -1,19 +1,10 @@
-// Joins opt-out exclusion for the public heatmap.
-//
-// Every aggregate excludes opted-out/erased members.
-// Member ranking already filters `profiles.leaderboard_opt_out`; the joins
-// grid must do the same via its `discord_id -> profiles.user_id` link.
-// Erased members need no extra filter: erasure deletes their join_attempts
-// rows. These cases fail while loadJoinsGrid counts with no profiles join
-// and pass once opted-out discord_ids are excluded. Aggregate-only: the
-// assertions read bucket counts, never identities.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadJoinsGrid } from "../src/hotzones/aggregates";
 import type { SeasonWindow } from "../src/hotzones/season";
 import { joinAttempts, profiles } from "../src/db/schema";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-const slot = new Date("2026-09-07T20:05:00Z"); // a Monday, 20:00 UTC hour
+const slot = new Date("2026-09-07T20:05:00Z");
 const windowAll: SeasonWindow = { kind: "all", label: "all" };
 
 const OPTED_OUT = "100000000000000401";
@@ -55,7 +46,6 @@ describe.skipIf(!process.env.DATABASE_URL)("loadJoinsGrid excludes opted-out mem
       },
     ]);
     const { cells, total } = await loadJoinsGrid(db, windowAll);
-    // Monday (dow 1) 20:00 UTC holds exactly the opted-in attempt.
     expect(cells[1]![20]).toBe(1);
     expect(total).toBe(1);
   });

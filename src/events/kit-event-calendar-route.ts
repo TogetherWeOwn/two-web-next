@@ -11,7 +11,7 @@ export const KIT_EVENT_CALENDAR_ROUTE = {
   method: "GET",
   path: EVENT_CALENDAR_ROUTE,
   enabled: true,
-  reads: "public", // The shared handler resolves the session only for a draft.
+  reads: "public",
   dynamic: {
     id: "/events/[key].ics",
     matches: (raw: string, decoded: string) =>
@@ -32,8 +32,6 @@ export function kitLegacyEventCalendarKey(
   decoded: string | null,
 ): string | undefined {
   if (decoded !== null && KIT_EVENT_CALENDAR_ROUTE.dynamic.matches(raw, decoded)) return;
-  // Use the router's decoded path before decoding :file. In particular, an
-  // encoded slash cannot supply the separator after the /events mount.
   const key = legacyCalendarPath.exec(getPath(request))?.[1];
   return key === undefined ? undefined : tryDecodeURIComponent(key);
 }

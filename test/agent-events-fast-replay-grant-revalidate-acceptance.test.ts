@@ -1,58 +1,4 @@
 // route-inventory: (none; service-level)
-// Acceptance: a pre-found fast replay revalidates grant liveness after the
-// idempotency wait (agent ingress, source pin c84bbef9).
-//
-// Contract under test (each RED test names the production change that flips it):
-// - A pre-found replay blocked on idempotency acquisition revalidates grant
-//   liveness AFTER the wait and holds the grant lock through receipt/commit.
-//   Today `src/agent-events/ingress.ts` returns the pre-found replay directly
-//   after the idempotency lock, while execution and raced replays revalidate
-//   (`checkGrant`); a grant disabled, removed or expired during the wait is
-//   answered as a replayed success. The fix routes the fast path through the
-//   same final liveness check: disabled or removed grants answer
-//   403 `grant_disabled`, expiry crossing the wait answers 403 `grant_expired`.
-//   A removed grant audits with a null grant (no row to attribute), like the
-//   execution path; disabled/expired audits attribute the grant.
-// - The refusal stores no success body (the seeded evidence row is untouched:
-//   a later live retry still replays the original bytes) and writes exactly
-//   one denied audit — never a replay-success (`replayed`) audit.
-// - Final grant-lock contention stays bounded: a held grant lock settles as
-//   the existing retryable 503 `operation_busy` with the existing audited
-//   error refusal, never a hung connection or an unaudited answer. The fast
-//   path takes no operation lock: revalidation rides the grant lock only.
-// - Valid same-key replays are unchanged: no inner-budget spend, no event
-//   mutation, no bot observation, no queue work. Digest-conflict and
-//   corrupt-receipt answers keep their exact 409 `idempotency_conflict`
-//   contract (this file pins one representative of each; the full corrupt
-//   matrix lives in `test/agent-replay-corrupt.test.ts`).
-//
-// Caller's next action per outcome (stable reason codes + request_id; the
-// answers below carry no credential material — asserted secret-free):
-// - 403 grant_disabled / grant_expired: final for this grant. Do NOT retry
-//   with the same credential; have the provisioning owner issue a live grant
-//   and resubmit under a fresh idempotency key (keys are namespaced per
-//   grant, so the old key is not reusable elsewhere).
-// - 503 operation_busy: retryable load refusal. Retry with the SAME
-//   idempotency key after a short backoff; the key was not consumed.
-// - 409 idempotency_conflict: the key is spent on a different payload (or an
-//   undecodable receipt). Resubmit the corrected operation under a NEW key.
-//
-// Driven hermetically through `handleAgentEvent` against the in-memory fake
-// store: no DATABASE_URL, no Discord, no network. The idempotency wait is an
-// explicit gate, not a wall-clock race: a tagged-SQL wrapper records the
-// semantic query order and flips the post-wait grant state (disabled /
-// removed / clock-crossed expiry / held grant lock) exactly when the
-// idempotency advisory lock is acquired. Initial admission always sees a live
-// grant; only the post-wait revalidation observes the flip. Expiry crosses
-// the wait on a fake clock pinned to the exact boundary millisecond.
-// Combined precedence (e.g. disabled grant AND mismatched payload) is
-// deliberately unpinned here: CISO owns that ordering on the build.
-//
-// Scope guard (same as the sibling replay suites): drive only the public
-// `handleAgentEvent`; never import the ingress internals
-// (`src/agent-events/grants.ts`, `shield.ts`, `rate-limit.ts`,
-// `idempotency.ts`) directly. The wrapper observes SQL text through the fake
-// `Sql` double only, like the lookup counters in the pre-auth suite.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import {
@@ -117,17 +63,8 @@ function noFetch() {
 
 type TagFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
 
-/** Post-wait grant state observed only after the idempotency gate fires. */
-type AfterWait = { mode: "live" } | { mode: "disabled" } | { mode: "removed" } | { mode: "clock" }; // Expiry is driven purely by the fake clock; pass the re-read through.
+type AfterWait = { mode: "live" } | { mode: "disabled" } | { mode: "removed" } | { mode: "clock" };
 
-/**
- * Wrap the fake sql tag with an explicit idempotency-wait gate and a semantic
- * query-order recorder. Initial admission (grant lookup, replay lookup) always
- * passes through to the live grant; once the idempotency advisory lock is
- * acquired, `afterWait` governs the final grant re-read, and an armed
- * `busyGrantLock` makes the final grant acquisition throw 55P03. Every
- * statement the ingress issues is classified into `order`.
- */
 function gatedSql(
   fake: ReturnType<typeof makeFakeAgentDb>,
   hooks: {
@@ -175,7 +112,6 @@ function gatedSql(
       if (!waited || state.afterWait.mode === "live" || state.afterWait.mode === "clock")
         return through();
       if (state.afterWait.mode === "removed") return [];
-      // Disabled: keep the stored expiry sample, flip only the flag.
       const rows = (await through()) as { expires_at_ms: number | null; disabled: boolean }[];
       return rows.map((r) => ({ ...r, disabled: true }));
     }
@@ -292,14 +228,10 @@ describe("fast replays revalidate grant liveness after the idempotency wait", ()
       reason: "grant_disabled",
       requestId: answer.body.request_id,
     });
-    // The revalidation happens after the wait, on the grant lock, before the
-    // receipt — and the fast path takes no operation lock.
     expectOrdered(gate.order, "idempotency-lock", "grant-reread", "disable");
     expectOrdered(gate.order, "idempotency-lock", "grant-lock", "disable");
     expectOrdered(gate.order, "grant-lock", "audit", "disable");
     expect(gate.order).not.toContain("operation-lock");
-    // No stored success body: nothing is written to the idempotency store, and
-    // the seeded evidence survives byte-identically for a later live retry.
     expect(gate.order).not.toContain("store");
     expect(innerHitCount(fake)).toBe(innerBefore);
     expect(eff.writeBack).not.toHaveBeenCalled();
@@ -329,8 +261,6 @@ describe("fast replays revalidate grant liveness after the idempotency wait", ()
     expect(answer.body).toMatchObject({ reason: "grant_disabled" });
     expect(answer.body).not.toHaveProperty("replayed");
     expectCorrelated(answer);
-    // No grant row survives to attribute: the denial audits with a null grant,
-    // exactly like the execution path for a removed grant.
     expect(fake.audits).toHaveLength(1);
     expect(fake.audits[0]).toMatchObject({
       grantId: null,
@@ -359,8 +289,6 @@ describe("fast replays revalidate grant liveness after the idempotency wait", ()
     await seedLiveReplay(fake, body);
     const eff = effects();
 
-    // Initial admission runs live at EXPIRY - 1; the wait carries the clock
-    // onto the exact expiry boundary, which the post-wait sample must refuse.
     const gate = gatedSql(fake, {
       afterWait: { mode: "clock" },
       onWait: () => clock.mockReturnValue(EXPIRY),
@@ -405,8 +333,6 @@ describe("fast replays revalidate grant liveness after the idempotency wait", ()
     expect(answer.body).toMatchObject({ reason: "operation_busy" });
     expect(answer.body).not.toHaveProperty("replayed");
     expectCorrelated(answer);
-    // The existing load-error disposition: one audited error refusal, never a
-    // replay-success audit and never a rate denial.
     expect(fake.audits).toHaveLength(1);
     expect(fake.audits[0]).toMatchObject({
       operation: "create",
@@ -455,7 +381,6 @@ describe("fast-replay controls: valid, boundary-live, conflict and corrupt (pass
     expect(eff.writeBack).not.toHaveBeenCalled();
     expect(eff.readEvent).not.toHaveBeenCalled();
 
-    // Stable: a second identical delivery replays the same bytes again.
     const again = await handleAgentEvent(gate.sql, cfg, body, CRED, null, eff);
     expect(again.status).toBe(201);
     const { request_id: _againId, ...againRest } = again.body as Record<string, unknown>;
@@ -472,8 +397,6 @@ describe("fast-replay controls: valid, boundary-live, conflict and corrupt (pass
     const body = { op: "create", idempotency_key: key(), fields: FIELDS };
     const stored = await seedLiveReplay(fake, body);
 
-    // The clock never crosses: admission and the post-wait sample both see a
-    // live grant, so the replay is answered.
     const gate = gatedSql(fake, { afterWait: { mode: "clock" } });
     const answer = await handleAgentEvent(gate.sql, cfg, body, CRED);
 
@@ -502,7 +425,6 @@ describe("fast-replay controls: valid, boundary-live, conflict and corrupt (pass
     expect(fake.audits[0]).toMatchObject({ result: "conflict", reason: "idempotency_conflict" });
     expect(gate.order).not.toContain("store");
 
-    // The stored evidence is untouched: the original payload still replays.
     const replay = await handleAgentEvent(gate.sql, cfg, original, CRED);
     expect(replay.status).toBe(201);
     const { request_id: _ignored, ...rest } = replay.body as Record<string, unknown>;
@@ -526,7 +448,6 @@ describe("fast-replay controls: valid, boundary-live, conflict and corrupt (pass
     expect(first.status).toBe(409);
     expect(first.body).toMatchObject({ reason: "idempotency_conflict" });
     expect(first.body).not.toHaveProperty("replayed");
-    // The wedge is gone: the retry answers the same way instead of throwing.
     const second = await handleAgentEvent(gate.sql, cfg, body, CRED);
     expect(second.status).toBe(409);
     expect(second.body).toMatchObject({ reason: "idempotency_conflict" });

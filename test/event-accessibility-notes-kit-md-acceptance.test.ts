@@ -1,18 +1,5 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /e/:file{.+\.md}
-// Acceptance: accessibility notes on the Kit detail twin and the Markdown alternate.
-//
-// Hono already renders the section (src/events/pages-detail.tsx): trimmed notes,
-// `<h2 id="event-accessibility-heading">Accessibility</h2>`, after About, before
-// the join pitch. The Kit resolver/shell and the `.md` builder drop the field
-// although PublicEvent carries it. Failing-first tests pin the contract the
-// Builder implements; tests marked PIN already pass and guard regressions.
-//
-// Builder contract (Builder must not edit this file):
-// - Hono + Kit sections carry data-testid="event-accessibility".
-// - KitEventDetailModel.accessibilityNotes: string | null, trimmed, null when blank.
-// - MdEvent.accessibilityNotes?: string | null; mdEvent renders `## Accessibility`
-//   after About, before the calendar links; the feed shape is unchanged.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -52,8 +39,6 @@ const MD_HOSTILE_NOTES = `${HOSTILE_NOTES}\n[details](https://x.example)\n\`\`\`
 const ACCESSIBILITY_TESTID = "event-accessibility";
 const ACCESSIBILITY_HEADING = '<h2 id="event-accessibility-heading">Accessibility</h2>';
 
-// The Kit model gains this field; the cast keeps the suite typechecking while
-// the resolver still drops it (undefined, failing the pins below).
 type NotesModel = KitEventDetailModel & { accessibilityNotes: string | null };
 
 function row(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
@@ -134,9 +119,6 @@ async function resolveOkModel(
   return outcome.model as NotesModel;
 }
 
-// The real Kit presentation, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as the kit-event-detail
-// parity bundle).
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -210,8 +192,6 @@ async function kitGuestHtml(
   return renderDetail(model as unknown as Record<string, unknown>);
 }
 
-// The served Hono page behind a hermetic pg-proxy database (same shape as the
-// kit-event-detail live-contract fixture): one published row, guest viewer.
 async function honoGuestHtml(
   notes: string | null,
   description: string | null = "Bring a friend & a board.",
@@ -266,12 +246,9 @@ const mdRow = (o: Partial<MdEvent> = {}): MdEvent => ({
   ...o,
 });
 
-// MdEvent gains the optional field; Object.assign keeps the suite typechecking
-// while the builder still ignores it.
 const mdRowWithNotes = (notes: string | null, o: Partial<MdEvent> = {}): MdEvent =>
   Object.assign(mdRow(o), { accessibilityNotes: notes });
 
-// Byte-stability pin: the exact no-notes detail output the Builder must not move.
 const NO_NOTES_GOLDEN = `# Friday night Helldivers
 
 > Canonical page: https://togetherweown.com/e/01J0000000000000000000ABCD · Markdown alternate: https://togetherweown.com/e/01J0000000000000000000ABCD.md

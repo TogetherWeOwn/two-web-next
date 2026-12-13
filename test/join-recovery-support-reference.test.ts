@@ -1,13 +1,5 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// Acceptance: every join recovery render shows the Support reference a
-// member can quote to support, carrying the same validated request ID as
-// the response's x-request-id header (admitted Ray ID, or a generated
-// ULID; client-supplied IDs are ignored). This is the contract the 500
-// and 503 pages already meet; the join recovery page must meet it too.
-//
-// Hermetic: mounted app with in-memory stores and a stubbed Discord
-// fetch only. No database, no network, no live Discord contact.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -113,10 +105,6 @@ async function startJoin(e: Env) {
 const callback = (e: Env, query: string, headers: Record<string, string>) =>
   app.request(`/join/callback?${query}`, { headers }, e);
 
-// The visible Support reference, however the page marks it up: the error
-// pages render `Support reference: <code data-testid="...">id</code>`.
-// Accept that shape or any element immediately following the label, but
-// never a bare ID elsewhere on the page.
 function supportReference(html: string): string | null {
   return (
     html.match(/data-testid="[^"]*support-reference[^"]*"[^>]*>([^<]*)</)?.[1]?.trim() ??
@@ -133,8 +121,6 @@ async function expectRecoveryWithReference(
   expect(res.status).toBe(expected.status);
   const html = await res.text();
   expect(html).toContain(expected.title);
-  // Recovery affordances and no-JS readability are unchanged: the title,
-  // retry and invite are in the server-rendered HTML itself.
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
   expect(html).toContain("https://discord.gg/invite");

@@ -23,7 +23,6 @@ export type PublicEcho = {
   thresholdMinutes: number;
 };
 
-/** Allowlist public fields, including inside rooms; never serialize member rows or absence. */
 export function projectPublicEcho(echo: PublicEchoInput): PublicEcho {
   return {
     eventId: echo.eventId,

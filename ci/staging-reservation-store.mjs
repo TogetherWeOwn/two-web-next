@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 
-// A compact JSON record with all five reservation fields fits within this bound.
 const MAX_RECORD_LENGTH = 256;
 
 /**
@@ -43,9 +42,6 @@ export function createStagingReservationStore({ store, parseLease }) {
       });
     },
 
-    // Match all five identity fields as the lifecycle does, including the
-    // instants represented by both timestamps. null expects an empty slot or
-    // requests deletion. false means a conflict without a mutation attempt.
     async compareAndSwapLease(expected, replacement) {
       const expectedIdentity = expected === null ? null : parseLease(expected);
       let value = null;

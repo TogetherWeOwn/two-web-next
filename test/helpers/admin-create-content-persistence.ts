@@ -14,8 +14,6 @@ import { compileKitForms } from "./admin-validation-correction";
 import { cookieFor, env, MEMBER, MODERATOR } from "./member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./member-data-db";
 
-// Register under admin.test.ts's existing DB gate, with an owned schema and
-// component lifecycle. The DB-free form/validation proofs remain ungated.
 export function registerCreateContentPersistenceAcceptance() {
   describe("Kit native create persistence and public readback (disposable Postgres)", () => {
     let fixture: MemberDataFixture;
@@ -123,8 +121,6 @@ export function registerCreateContentPersistenceAcceptance() {
         expect(draft.status).toBe(403);
         expect(await draft.text()).not.toContain('data-testid="event-organizer"');
 
-        // Fixture-only publication models a later authorized publish. The create
-        // endpoint above must never publish, and no bot/write-back is invoked here.
         await fixture.db.update(events).set({ status: "published" }).where(eq(events.id, row.id));
         expect(await getPublicEvent(fixture.db, row.eventKey)).toMatchObject(expected);
         const published = await app.request(path, {}, bindings);

@@ -14,9 +14,6 @@ import {
 } from "./helpers/calendar-discord-partial";
 import { renderKitEvents } from "./helpers/calendar-game-recovery";
 
-// Read seams remove external SQL only; the model, Hono route and Kit screen
-// stay real. These implementation-owned cases supplement the independent
-// acceptance suite with empty-month and failed-empty precedence coverage.
 vi.mock("../src/events/reads", async (original) => ({
   ...(await original<typeof import("../src/events/reads")>()),
   listUpcoming: vi.fn(),
@@ -79,8 +76,6 @@ describe("partial-source empty month", () => {
   );
 
   it("warns on an empty month of a non-empty schedule instead of reading as definitively empty", async () => {
-    // One local event lives outside the requested month, so the schedule is
-    // non-empty (no empty state) while the rendered grid has no rows.
     vi.mocked(listUpcoming).mockResolvedValue({
       rows: [],
       hasMore: false,
@@ -159,8 +154,6 @@ describe("failed-empty notice precedence", () => {
           html = await response.text();
         }
 
-        // Dropping the empty-state guard renders a partial notice as well as
-        // the full error in both cases, duplicating the retry and join actions.
         expect(html.match(/data-testid="events-empty-error"/g)).toHaveLength(1);
         expect(notices(html)).toHaveLength(0);
         expect(html).not.toContain('data-testid="events-partial-source"');

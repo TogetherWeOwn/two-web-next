@@ -305,8 +305,6 @@ describe("supplemental route-level refusal pins", () => {
       expect(response.headers.get("content-type")).toContain("text/html");
       expect(await response.text()).toContain("We will be right back");
     } else {
-      // Intentional pin update: refusal correlation serves the shared
-      // JSON envelope (with request_id) instead of legacy plaintext.
       expect(response.headers.get("content-type")).toContain("application/json");
       const body = (await response.json()) as Record<string, unknown>;
       expect(body).toMatchObject({ error: "db_unavailable" });
@@ -318,9 +316,6 @@ describe("supplemental route-level refusal pins", () => {
   it.each([[undefined], ["*/*"], ["text/plain"], ["text/html;q=0, application/json;q=0"]])(
     "logout revocation failure keeps the legacy text bytes for Accept %s",
     async (accept) => {
-      // Only an explicit JSON preference gets the correlated envelope:
-      // absent, wildcard, non-JSON and all-q=0 callers keep the legacy text
-      // bytes (main #1491 pins the absent-Accept body byte-exact).
       const { response, revoke } = await logoutRequest(accept);
       expect(response.status).toBe(503);
       expect(revoke).toHaveBeenCalledOnce();

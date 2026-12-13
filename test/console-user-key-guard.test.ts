@@ -1,7 +1,3 @@
-// No console.* call under src/ logs a `user` or `userId` key: the published
-// privacy text says logs hold no Discord IDs, so warning lines carry request_id
-// instead. Raw-text scan: typescript@7 exposes only typescript/unstable/*, so
-// there is no stable compiler API to parse with.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -20,7 +16,6 @@ function srcFiles(dir = "src/"): string[] {
 const CONSOLE_CALL = /console\.(?:log|info|warn|error|debug|trace)\s*\(/g;
 const LOGGED_USER_KEY = /[{,]\s*["']?(?:user|userId)["']?\s*(?::|(?=[,}]))/;
 
-/** Text from the opening paren through its matching close, skipping strings and comments. */
 function argumentText(source: string, open: number): string {
   let depth = 0;
   let quote: string | null = null;

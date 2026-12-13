@@ -6,7 +6,6 @@ import { NOW, event } from "../fixtures/schedule-availability";
 type Node = DefaultTreeAdapterMap["node"];
 export type Element = DefaultTreeAdapterMap["element"];
 
-// Semantic alternatives leave copy/design to the Builder, but not the state.
 export const ONGOING = /\b(?:happening\s+now|ongoing|in[ -]progress)\b/i;
 export const START = new Date("2035-10-20T11:00:00.000Z");
 export const END = new Date("2035-10-20T13:00:00.000Z");
@@ -29,8 +28,6 @@ export function elements(node: Node, predicate: (element: Element) => boolean): 
 
 export const document = (html: string) => parse(html);
 
-// Ignore markup, hidden nodes and raw-text bodies: an aria-label, JSON-LD or
-// organizer description must never stand in for a visible snapshot badge.
 export function visibleText(node: Node): string {
   if ("tagName" in node) {
     if (["script", "style", "template"].includes(node.tagName)) return "";
@@ -83,8 +80,6 @@ export function clientSurface(html: string) {
   };
 }
 
-// Date only: real compiler and I/O timers must continue. No process-global
-// frozen timers leak into a later test, even when a render/assertion rejects.
 export async function at<T>(now: Date, work: () => Promise<T>): Promise<T> {
   const original = globalThis.Date;
   globalThis.Date = new Proxy(original, {

@@ -1,16 +1,3 @@
-// Worker-level pin (implementation-owned): the scheduled model:prune pass runs
-// the job_unique_locks sweep on the separate dispatch pool — one short
-// per-statement transaction per batch — never inside the flight transaction.
-// Inside the flight, the sweep's DELETE would hold row locks until the whole
-// eight-table pass commits, blocking a concurrent acquire (INSERT ..
-// ON CONFLICT) on the deleting transaction. Uses the established
-// worker-harness pattern: fake postgres driver, real cron / single-flight /
-// prune stores / scheduled handler.
-//
-// This complements the adapter-level held-open case in
-// test/prune-skip-locked.test.ts, which hand-wires a dispatch-like pool and a
-// concurrent acquire but never executes the real handleScheduled prune path:
-// deleting the worker override keeps that case green.
 import type postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -36,10 +23,6 @@ vi.mock("postgres", () => {
     state.clients.push(record);
     state.beginCounts.push(0);
     type Settings = { lock: string; statement: string };
-    // Every query records the scope that issued it: `c<n>` for pool-level
-    // calls, `c<n>/begin#<k>` for transactions, `/sp#<k>` suffixes for
-    // savepoints. The flight is client 0's first begin; the dispatch pool is
-    // client 1.
     const makeTag =
       (settings: Settings, scope: string) =>
       async (

@@ -1,19 +1,3 @@
-// A1: Organization/WebSite identities + Event JSON-LD improvements.
-//
-// Shared Hono-side builders (src/) for schema.org JSON-LD. The site graph
-// (Organization + WebSite) carries stable @id values so AI consumers can
-// join references across pages; event nodes reference the Organization via
-// organizer.@id and carry a stable @id plus eventAttendanceMode.
-//
-// Online-only note: TWO events meet on Discord, so every event node uses
-// OnlineEventAttendanceMode with a VirtualLocation. That pairing is factual,
-// not a promise of Google rich results — online-only events are not eligible
-// for Google's Event rich results, and this markup makes no such claim.
-//
-// Privacy: no Person, attendee, performer or RSVP data ever lands here.
-// Attendee names stay in the visible HTML gated by membership; JSON-LD only
-// repeats the public title, dates, venue text, description and canonical URL.
-
 import { CROSSPLAY_PATH, CROSSPLAY_TITLE } from "./crossplay";
 import { PAGE_DESCRIPTIONS, SITE_DESCRIPTION, canonicalUrl, stripTrailingSlash } from "./seo";
 import { PRODUCTION_APEX } from "./http/robots";
@@ -25,7 +9,6 @@ export const ONLINE_EVENT_ATTENDANCE_MODE = "https://schema.org/OnlineEventAtten
 
 const SITE_NAME = "Together We Own";
 
-/** Minimal public fields the Event node repeats from the visible page. */
 export interface JsonLdEventInput {
   eventKey: string;
   title: string;
@@ -33,19 +16,15 @@ export interface JsonLdEventInput {
   startsAt: Date;
   endsAt: Date;
   location: string | null;
-  // String, not the four-state union: PublicEvent.status arrives as a plain
-  // string from Drizzle, and only "cancelled" changes the node.
   status: string;
 }
 
 const baseUrl = (appUrl: string): string => stripTrailingSlash(appUrl);
 
-/** Stable Organization @id: {APP_URL}/#organization. */
 export function organizationId(appUrl: string): string {
   return `${baseUrl(appUrl)}${ORGANIZATION_ID_SUFFIX}`;
 }
 
-/** Stable WebSite @id: {APP_URL}/#website. */
 export function websiteId(appUrl: string): string {
   return `${baseUrl(appUrl)}${WEBSITE_ID_SUFFIX}`;
 }
@@ -148,10 +127,6 @@ export function plannerJsonLd(): string {
   });
 }
 
-// Escapes the characters that could close the script element or start an HTML
-// comment, the breakout class the legacy Blade block stopped with
-// JSON_HEX_TAG|HEX_APOS|HEX_AMP|HEX_QUOT. Each replacement is a valid JSON
-// string escape, and the function is idempotent: once escaped, nothing matches.
 export function escapeJsonLdText(serialized: string): string {
   return serialized
     .replace(/</g, "\\u003c")
@@ -165,12 +140,10 @@ export function safeJsonLd(value: unknown): string {
   return escapeJsonLdText(JSON.stringify(value));
 }
 
-/** Serialized site-identity graph for homepage and event pages. */
 export function siteJsonLd(appUrl: string): string {
   return safeJsonLd(buildSiteGraph(appUrl));
 }
 
-/** Serialized top-level Event block for /e/{key} pages (detail + gone). */
 export function eventJsonLd(e: JsonLdEventInput, appUrl: string): string {
   return safeJsonLd(buildEventNode(e, appUrl));
 }

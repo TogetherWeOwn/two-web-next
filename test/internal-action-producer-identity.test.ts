@@ -10,10 +10,6 @@ const ANN_KEY_1 = "11111111-1111-4111-8111-111111111111";
 const ANN_KEY_2 = "22222222-2222-4222-8222-222222222222";
 const UUID_RE = /^[0-9a-f-]{36}$/;
 
-// Fixture helper local to this file: deterministic synthetic crypto.randomUUID
-// with no global leakage (caller restores via the returned function, typically
-// in try/finally). Values are consumed in order; exhaustion throws so an
-// unexpected third mint fails loudly instead of returning undefined.
 function syntheticUuids(values: string[]) {
   const pending = [...values];
   const spy = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
@@ -60,8 +56,6 @@ describe("internal-action producer identity", () => {
       expect(first.idempotencyKey).not.toBe(second.idempotencyKey);
       expect(spy).toHaveBeenCalledTimes(2);
 
-      // Replay of the captured carrier reuses its key: handling the same body
-      // twice must not mint anything new.
       const seenKeys: string[] = [];
       const bot = {
         postAnnouncement: async (_a: unknown, key: string) => {
@@ -72,19 +66,16 @@ describe("internal-action producer identity", () => {
       await handleCallInternalAction(first, 1, bot);
       await handleCallInternalAction(first, 2, bot);
       expect(seenKeys).toEqual([ANN_KEY_1, ANN_KEY_1]);
-      // No new mints during replay of the captured carrier.
       expect(spy).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
     }
-    // No global leakage: real crypto is back and mints outside the synthetic set.
     const real = crypto.randomUUID();
     expect(real).toMatch(UUID_RE);
     expect([ANN_KEY_1, ANN_KEY_2]).not.toContain(real);
   });
 
   it("role.assign producer sends an explicit null idempotencyKey and mints nothing", async () => {
-    // Throw on any mint: role.assign must not touch crypto at all.
     const spy = syntheticCryptoFailure();
     try {
       const sent: QueueMessage[] = [];

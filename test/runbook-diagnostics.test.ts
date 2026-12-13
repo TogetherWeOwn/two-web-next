@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Offline documentation drift checks; runtime behavior has its own route fixtures.
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
 const health = runbook
   .split("## Read `/up` without mistaking liveness for readiness")[1]!
@@ -19,11 +18,6 @@ function routeRow(path: string) {
   return row!;
 }
 
-// Offline semantic guard for the run-owned full-suite contract. It flags the
-// stale shared-database instruction in either corrected passage and requires
-// the fresh run-owned contract with its canonical link and tier distinction.
-// Scoped to full-suite wording so focused isolated-schema fixtures that name
-// the shared database (restore drill, queue inspection) do not trip it.
 function contractViolations(doc: string): string[] {
   const violations: string[] = [];
   if (/Tests use `agent-testdb`, database `two_web_next`/.test(doc)) {
@@ -61,7 +55,6 @@ describe("runbook diagnostic and homepage contract", () => {
       .find((paragraph) => retired.every((path) => paragraph.includes(`\`${path}\``)));
     expect(retirement).toMatch(/retired[\s\S]*404/);
     for (const path of retired) {
-      // An outage-table row may list them, but only as ordinary 404s.
       for (const row of rows.filter((line) => line.split("|")[1]!.includes(`\`${path}\``))) {
         expect(row).toMatch(/\*\*404\*\*/);
         expect(row).not.toMatch(/\b(200|503)\b/);
@@ -169,19 +162,11 @@ describe("runbook diagnostic and homepage contract", () => {
 
   it("directs full database verification to a fresh run-owned database, not the shared one", () => {
     expect(contractViolations(runbook)).toEqual([]);
-    // Both corrected passages link the canonical setup instead of a competing recipe.
     expect(runbook).toContain("README.md#database-and-migrations");
-    // Full-suite tier requires a fresh run-owned disposable database ...
     expect(runbook).toMatch(/fresh, run-owned[\s\S]*`two_web_next_tog<[^`]+>`/);
-    // ... and explicitly refuses the shared database for that tier ...
     expect(runbook).toMatch(/never the shared\s+`two_web_next`/);
-    // ... while keeping the other tiers: fixture-only offline is limited
-    // evidence, and focused isolated-schema tests stay allowed.
     expect(runbook).toMatch(/Fixture-only `npm run check:offline` is limited evidence/);
     expect(runbook).toMatch(/focused isolated-schema tests remain\s+allowed/);
-    // The guard is scoped to the full-suite instruction: focused fixtures that
-    // name the shared database for an isolated schema (restore drill, queue
-    // inspection) remain in the document and must not trip it.
     expect(runbook).toContain("PGDATABASE=two_web_next");
   });
 
@@ -196,8 +181,6 @@ describe("runbook diagnostic and homepage contract", () => {
     expect(contractViolations(staleSafety)).not.toEqual([]);
     expect(contractViolations(staleFull)).not.toEqual([]);
     expect(contractViolations(`${staleSafety}\n${staleFull}`)).not.toEqual([]);
-    // A fixed document passes again: the guard tracks the contract, not a
-    // blocklist of the fixture strings.
     const repaired =
       "Full database verification uses a fresh, run-owned disposable " +
       "database (`two_web_next_tog<digits>`) on `agent-testdb` with the migrated " +

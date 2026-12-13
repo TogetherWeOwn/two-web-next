@@ -14,18 +14,6 @@ import { observeHotzonesRead } from "./hotzones/read-observation";
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { kitPublicReadGuard, type KitPublicReadGuard } from "./kit-past-events";
 
-// Framework-free core of the Kit hot-zone loads
-// (web/src/routes/hotzones/+page.server.ts and
-// web/src/routes/hotzones/[signal]/+page.server.ts). The SvelteKit modules
-// stay thin bindings over this helper so the root Vitest suite can pin every
-// branch without transforming SvelteKit code, mirroring src/kit-past-events.ts.
-// Behaviour preserved from the Hono handlers (src/hotzones/routes.tsx):
-// season grammar answers 400 before any read, unknown signals 404, the joins
-// aggregate answers a branded 503 on a database outage (never a Kit 500), and
-// every served board records its anonymous board view fail-open. Exactly one
-// setHeaders call per path: SvelteKit throws `header_already_set` on a
-// double-set, so the binding must not set headers again on a throw.
-
 export type HotzonesGrid = { cells: HeatGrid; total: number; eventCount: number };
 export type LoadJoinsGrid = (db: Db | null, window: SeasonWindow) => Promise<HotzonesGrid>;
 export type RecordBoardView = (
@@ -42,9 +30,6 @@ export interface HotzonesLoadArgs {
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   loadJoinsGridFn?: LoadJoinsGrid;
   recordBoardViewFn?: RecordBoardView;
-  /** Validated dispatch id: the failure alert and the board-view record
-   * both carry it (the record re-validates and omits it when invalid);
-   * absent in legacy calls. */
   requestId?: string | null;
 }
 
@@ -54,22 +39,18 @@ function branded(message: string, status: number): Error & { status: number } {
 
 const NO_STORE = "private, no-store";
 
-/** Fresh no-store headers per path: every error outcome carries explicit no-store like its Hono twin. */
 function noStoreHeaders(): Record<string, string> {
   return { "cache-control": NO_STORE };
 }
 
-/** Season grammar failure: the Kit binding maps this to error(400). */
 export function hotzonesBadSeason(): Error & { status: number } {
   return branded("Unknown season", 400);
 }
 
-/** Unknown signal segment: the Kit binding maps this to error(404). */
 export function hotzoneSignalNotFound(): Error & { status: number } {
   return branded("Not found", 404);
 }
 
-/** Branded outage marker: the Kit binding maps every throw to error(503). */
 export function hotzonesUnavailable(): Error & { status: number } {
   return branded("Hot zones temporarily unavailable", 503);
 }
@@ -86,12 +67,6 @@ function seasonOrThrow(
   return { window, label: window.kind === "all" ? "all" : window.label };
 }
 
-// A code bug (no branded status) must never look like a downstream outage:
-// emit the leak-free error.alert diagnostic before mapping to the branded
-// 503, mirroring the Hono member-read boundary (src/member-reads.ts). Branded
-// throws (400/404/503 from nested helpers) pass through with the same no-store
-// headers so the binding maps them once and exactly one setHeaders call fires
-// per path.
 function reportLoadFailure(err: unknown, args: HotzonesLoadArgs, route: string): never {
   const status = (err as { status?: unknown })?.status;
   if (typeof status === "number") {
@@ -129,14 +104,13 @@ async function record(
   db: Db | null,
   opts: { boardKey: string; scope: string; season: string; resultCount: number },
 ): Promise<void> {
-  // Fail-open, exactly as on the Hono handlers: a logging failure never
-  // blocks or breaks the board. A caller-supplied request id rides along to
-  // the record call; none supplied means none carried (no new read to mint one).
   await (args.recordBoardViewFn ?? recordBoardView)(db, opts, undefined, args.requestId).catch(
     () => {},
   );
 }
 
+// Exactly one setHeaders call per path: SvelteKit throws `header_already_set` on a
+// double-set, so the binding must not set headers again on a throw.
 export async function loadHotzonesIndexData(args: HotzonesLoadArgs): Promise<{
   season: string;
   joins: HotzonesGrid;
@@ -231,7 +205,6 @@ export async function loadHotzoneSignalData(
   };
 }
 
-/** Apply the shared public-read budget around Kit hot-zone SSR. */
 export async function dispatchHotzonesRequest(
   request: Request,
   env: Env,
@@ -239,9 +212,6 @@ export async function dispatchHotzonesRequest(
   guard: KitPublicReadGuard = kitPublicReadGuard,
   requestId?: unknown,
 ): Promise<Response> {
-  // Season grammar first, mirroring the Hono handlers: a bad season reaches
-  // the load's 400 without spending. The dispatcher handles generic signal
-  // refusals before this wrapper can charge the shared budget.
   if (!parseSeasonParam(new URL(request.url).searchParams.get("season"))) return render();
   const limited = await guard(request, env, requestId);
   return limited ?? render();

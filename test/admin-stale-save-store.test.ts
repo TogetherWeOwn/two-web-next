@@ -1,7 +1,3 @@
-// Fixture-only pins for the stale-save guard in the guarded admin stores. A
-// mocked Drizzle transaction records every call so the tests prove the
-// baseline comparison runs after the row lock (.for("update")) and before any
-// mutation, audit, cache retirement, recurrence work or write-back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
@@ -61,8 +57,6 @@ const actor = { id: "moderator-1" } as never;
 
 type Chain = Record<string, unknown>;
 
-// One fake transaction. `lockRows` is what .for("update") resolves to; the
-// recorded `calls` expose the exact order of lock, guard and writes.
 function fakeDb(lockRows: unknown[], returned: unknown[] = []) {
   const sets: Record<string, unknown>[] = [];
   const inserts: unknown[] = [];
@@ -88,7 +82,6 @@ function fakeDb(lockRows: unknown[], returned: unknown[] = []) {
       };
       chain.where = () => chain;
       chain.returning = async () => returned;
-      // Awaiting the chain without .returning() (unpublish) also resolves.
       chain.then = (resolve: (v: unknown) => void) => resolve(undefined);
       return chain;
     }),
@@ -209,7 +202,6 @@ describe("updateEvent stale-save guard", () => {
     });
     const { db, sets } = fakeDb([locked], [updated]);
     vi.useFakeTimers({ toFake: ["Date"] });
-    // A clock behind the stored version must still advance it.
     vi.setSystemTime(new Date("2029-01-01T00:00:00.000Z"));
 
     const out = await updateEvent(
@@ -271,7 +263,6 @@ const featuredInput = {
 describe("updateFeatured stale-save guard", () => {
   it("rejects a mismatched baseline after the lock and before any side effect", async () => {
     const { db, tx, sets, inserts } = fakeDb([featuredLocked()]);
-    // Same content, microsecond text drift only: the exact UTC text is hashed.
     const stale = await featuredSaveBaseline(
       featuredLocked({ startsAtText: "2030-01-01 00:00:00.000001" }),
     );

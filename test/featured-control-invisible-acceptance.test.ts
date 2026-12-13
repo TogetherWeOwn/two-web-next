@@ -1,49 +1,7 @@
-// Acceptance oracle: featured title/body/image_alt reject control, bidi and
-// invisible characters exactly like the event form.
-//
-// The event form refuses these on raw submitted text via the shared
-// containsControlCharacters oracle (src/admin/validation-shared.ts), allowing
-// tab/LF/CR and genuine emoji ZWJ sequences, with the copy "Remove control or
-// invisible characters." The featured form today rejects only NUL per field
-// (src/admin/validation-featured-form.ts, "Only NUL is rejected in this
-// slice"), so a bidi-override or zero-width payload in a featured headline
-// reaches the homepage slot while the identical payload is 422 on events.
-//
-// Contract notes for the implementer (Builder):
-// - Title, body and image_alt must reject with the EXACT event-form copy
-//   "Remove control or invisible characters.", checked on the RAW submitted
-//   text (trim hides a leading BOM). The copy is pinned literally, on both
-//   the validator and the 422 HTML, so moderator-facing wording stays single.
-// - NUL is the one wording exception: it is already rejected with
-//   field-specific copy ("Headline/Body/Alt text cannot contain NUL
-//   characters."). These tests pin NUL as rejected-with-a-non-empty-message
-//   on the offending field only, so the Builder may keep the NUL-specific
-//   copy or unify it onto the event copy without breaking this suite.
-// - A single offending field must be the ONLY error: no collateral broadening.
 // - Lone surrogates are ADMITTED, matching the oracle (containsControlCharacters
 //   returns false for them): this suite pins parity, not a new surrogate rule.
 //   They are validator-only pins: URL-encoding replaces a lone surrogate with
 //   U+FFFD before the server sees it, so no route test can deliver one.
-// - Genuine emoji ZWJ sequences, tab/LF/CR and all server-valid Unicode still
-//   pass verbatim; length caps (255/255/1000), trimming, empty-null behavior,
-//   URL/host admission and NUL rejection are unchanged.
-// - Both Hono and Kit new/edit paths enforce identically through the single
-//   shared validator. Kit forms POST to the Hono controllers (the Kit
-//   +page.server.ts files carry loads only), so the Kit proofs derive the
-//   POST destinations from the .svelte sources and post there: if Kit ever
-//   stops posting to Hono, the suite follows it instead of silently passing.
-// - Machine ingress has no featured path; its behavior is unchanged by
-//   construction (no featured branch exists in src/agent-events).
-//
-// Intentional existing-suite contract change: the Builder must update the one
-// control in test/admin-featured-nul-rejection.test.ts that pins BEL as
-// accepted in the featured body ("only NUL is rejected"). Every other NUL,
-// length and parity assertion stays green.
-//
-// Hermetic: pure validator pins (no DB), Kit-markup pins (no DB), and the real
-// adminApp create/edit handlers over an owned disposable-test-database schema
-// (skipped without DATABASE_URL). Synthetic rows only; never production or
-// staging data.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
@@ -63,8 +21,6 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// The event-form copy (src/admin/validation-event-form.ts). Pinned literally:
-// moderator-facing refusal wording stays single across forms.
 const EVENT_COPY = "Remove control or invisible characters.";
 
 // Special characters as explicit code points (never literal bytes: C0 controls
@@ -86,7 +42,6 @@ const BOM = String.fromCodePoint(0xfeff);
 const HIGH_SURROGATE = String.fromCharCode(0xd800);
 const LOW_SURROGATE = String.fromCharCode(0xdc00);
 const COMBINING_ACUTE = String.fromCodePoint(0x301);
-// Woman technologist: emoji + ZWJ + emoji (a genuine ZWJ sequence the oracle admits).
 const ZWJ_EMOJI = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
 const ASTRAL = String.fromCodePoint(0x1f600);
 
@@ -103,9 +58,6 @@ const freeTextFields = [
   { input: "image_alt", output: "imageAlt" },
 ] as const;
 
-// Representatives of every class the event form refuses, except NUL (which
-// keeps its own wording pin below). Embedded mid-word so the character itself
-// -- never trimming or length -- decides the verdict.
 const FORBIDDEN = [
   { label: "BEL U+0007", char: BEL },
   { label: "vertical tab U+000B", char: VT },
@@ -170,9 +122,6 @@ describe("featured form rejects control and invisible characters with the event 
       });
 
       it.each([
-        // trimHides marks the cases where trim() strips the BOM, so a
-        // trimmed-only check would admit them: the verdict must come from the
-        // raw submitted text. An embedded BOM survives trim either way.
         { label: "leading BOM", value: `${BOM}Game night`, trimHides: true },
         { label: "trailing BOM", value: `Game night${BOM}`, trimHides: true },
         { label: "embedded BOM", value: `Game${BOM}night`, trimHides: false },
@@ -230,9 +179,6 @@ describe("featured form rejects control and invisible characters with the event 
   });
 });
 
-// The validator must agree with the shared oracle on every sample: featured
-// cannot refuse what the event form admits, nor admit what it refuses. Lone
-// surrogates are the admit side of this pin (the oracle returns false).
 describe("featured validator agrees with the shared control oracle", () => {
   const samples = [
     ...FORBIDDEN.map(({ label, char }) => ({ label, value: forbiddenValue(char) })),
@@ -337,12 +283,6 @@ describe("featured form keeps accepting valid text (validator controls)", () => 
   });
 });
 
-// --- Kit path derivation (no DB) -------------------------------------------
-// The Kit proofs post to the destinations the Kit pages themselves name, so a
-// future Kit-only submission path cannot bypass the shared validator
-// silently. Today both Kit forms POST to the Hono controllers, which is the
-// identical-enforcement claim under test.
-
 function kitSource(rel: string): string {
   return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");
 }
@@ -390,7 +330,6 @@ function kitEditAction(id: number): string {
   return resolved;
 }
 
-/** Map a public /admin/... destination onto the adminApp test mount. */
 function appPath(publicPath: string): string {
   expect(publicPath, "Kit featured form must post under /admin").toMatch(/^\/admin\//);
   return publicPath.slice("/admin".length);
@@ -404,8 +343,6 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     it(`${mode}: the save form posts plainly to an /admin destination with no submit handler`, () => {
       const action = mode === "new" ? KIT_NEW_ACTION : kitEditAction(7);
       expect(action).toMatch(/^\/admin\/featured/);
-      // A submit handler could strip controls client-side and bypass the
-      // shared validator with a silently cleaned value.
       expect(matchLive(source, /onsubmit/)).toBeNull();
     });
   }
@@ -415,8 +352,6 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     expect(kitEditAction(7)).toBe("/admin/featured/7");
   });
 });
-
-// --- Route boundary: 422 field copy, no row, no audit, no cache retire. ------
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -469,7 +404,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await app().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -509,8 +443,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // One representative per refused class: C0 control, bidi, zero-width, BOM.
-    // NUL's route boundary already belongs to admin-featured-nul-rejection.
     const routeControls = [
       { label: "BEL", char: BEL },
       { label: "bidi override", char: BIDI_OVERRIDE },

@@ -73,7 +73,6 @@ it("stores the hub and each store page separately and serves identical documents
     "public, max-age=60, must-revalidate",
   );
 
-  // A redeploy retires every key.
   env.CF_VERSION_METADATA.id = "00000000-0000-0000-0000-000000000002";
   expect((await fetch()).headers.get("x-two-deals-cache")).toBe("MISS");
   expect(origin).toHaveBeenCalledTimes(3);

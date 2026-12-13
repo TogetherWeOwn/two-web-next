@@ -1,8 +1,4 @@
 // route-inventory: GET /openapi.json
-// The served OpenAPI document matches the response schemas: every live
-// public-API body validates against the spec's components, every spec path
-// is a registered route, and the serializer field lists are the spec's
-// required fields. Real app + agent-testdb/CI Postgres only.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -23,7 +19,6 @@ import { validatePublicSchema } from "./helpers/public-api-schema";
 
 const APP_URL = "https://next.example.test";
 
-// All-digit 26-char key, same shape as the paging pins in test/events.test.ts.
 const SPEC_KEY = "00000000000000000000000061";
 
 const root = new URL("../", import.meta.url);
@@ -64,7 +59,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
     await fixture?.dispose();
   });
 
-  // Default dispatch is the mounted Hono app, not a built Kit Worker.
   const get = async (path: string) =>
     fetchApp(
       new Request(new URL(path, APP_URL), { headers: { "cf-connecting-ip": "192.0.2.76" } }),
@@ -94,9 +88,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
   });
 
   it("keeps 429 Retry-After on the response object, not the media type (OpenAPI 3.1)", () => {
-    // Headers belong on the Response Object; the Media Type Object takes
-    // only schema/examples/encoding. A Retry-After under the media type
-    // fails OpenAPI 3.1 schema validation on every 429.
     const spec = getOpenApiDocument(APP_URL);
     const paths = spec.paths as unknown as Record<
       string,
@@ -172,8 +163,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
   });
 });
 
-// Paging is an agent-facing contract, so these consistency checks must run
-// without a database. The served OpenAPI text is the paging source of truth.
 describe("public read API: OpenAPI paging consistency (offline)", () => {
   const operation = () => getOpenApiDocument(APP_URL).paths["/api/public/events"].get;
   const parameter = (name: string) => {

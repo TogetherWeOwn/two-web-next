@@ -1,18 +1,3 @@
-// Audit-fallback sanitiser pins for the agent-ingress control-byte guard.
-//
-// Companion to test/agent-events-ingress-control-bytes.test.ts (acceptance
-// owned — do not duplicate its cases here): the two denials that run before
-// the admission guard (ingress-disabled 404 and shape-invalid 422) audit
-// sanitised `auditOp`/`auditKey` fallbacks, so a hostile value on the other
-// half of an invalid envelope must never reach the audit INSERT raw, where
-// PostgreSQL `text` would reject NUL (22021) and turn the denial into a 500.
-//
-// Scope guard: drive only through the public `handleAgentEvent` seam, like
-// the sibling ingress suites; do not import ingress/grants/shield/rate-limit/
-// idempotency internals.
-//
-// NOTE: this file must contain no raw control bytes itself. The hostile byte
-// is built with String.fromCharCode so the source stays plain ASCII.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CONFIG,
@@ -27,7 +12,6 @@ const STAGING = DEFAULT_CONFIG.stagingGuildId;
 const CRED = "cred-audit-fallback-001";
 const GRANT_ID = "grant-audit-fallback-1";
 
-// Built without escapes so this source file carries no raw control bytes.
 const NUL = String.fromCharCode(0);
 const HOSTILE_KEY = `x${NUL}y`;
 const HOSTILE_OP = `cre${NUL}ate`;
@@ -78,9 +62,6 @@ function noFetch() {
   );
 }
 
-// PostgreSQL `text` cannot carry NUL: a real bind raises 22021. The plain
-// fake accepts any string, so wrap it to reproduce that one driver behaviour
-// and to record the values offered to the audit INSERT.
 function pgTextDouble(fake: FakeAgentDb) {
   const auditValues: unknown[][] = [];
   const guard = (args: unknown[]) => {
@@ -125,9 +106,6 @@ async function setup(grant: FakeGrant | null = liveGrant(), config: IngressConfi
   return { fake, sql, auditValues, call };
 }
 
-// No value offered to (or recorded by) the audit INSERT may carry the
-// hostile bytes raw: the denial is audited sanitised, never by persisting
-// the attacker's control character.
 function expectNoControlInAudit(fake: FakeAgentDb, auditValues: unknown[][]) {
   for (const row of auditValues) {
     for (const value of row) {

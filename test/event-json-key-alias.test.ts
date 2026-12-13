@@ -1,10 +1,4 @@
 // route-inventory: GET /events.json
-// Events JSON key alias: an admitted ULID event_key in another letter case
-// resolves to the canonical stored key before lookup, so upper, lower,
-// mixed-case and percent-encoded aliases read identical data, totals and
-// ETags. Hermetic: mounted app with a memory session and a case-sensitive
-// drizzle double (strict `===` on the bound key, emulating Postgres
-// `text = text`). Removing the route normalization empties every alias case.
 import { serializeSigned } from "hono/utils/cookie";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -12,7 +6,6 @@ import app from "./app";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// Allowlisted synthetic fixture ULIDs only (see .gitleaks.toml).
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const DRAFT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAB";
 const UNKNOWN_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAC";
@@ -38,9 +31,6 @@ type FakeRow = {
   discordEventId: string | null;
 };
 
-// Bound query values: walk drizzle SQL nesting to the Param leaves. listJson
-// only ever binds the "published" status and at most one event key, so the
-// first non-status value is the key filter.
 function boundStrings(node: unknown, out: string[] = []): string[] {
   if (typeof node !== "object" || node === null) return out;
   const chunks = (node as { queryChunks?: unknown }).queryChunks;
@@ -86,7 +76,6 @@ function makeCaseSensitiveDb(rows: FakeRow[]) {
           return chain;
         },
         execute(): unknown {
-          // RSVP aggregates are out of scope here: no going rows, zero counts.
           if (chain.table !== "events") return [];
           const bound = boundStrings(chain.predicate).filter((s) => s !== "published");
           const matched = rows.filter(
@@ -189,9 +178,6 @@ describe("events.json event-key alias (hermetic)", () => {
 
   const lower = KEY.toLowerCase();
   const mixed = `${KEY.slice(0, 13).toLowerCase()}${KEY.slice(13)}`;
-  // Hand-built %XX sequences (encodeURIComponent is the identity on this
-  // alphabet), so the request line carries real percent-escapes that the
-  // framework must decode before admission and canonicalization.
   const encoded = lower.replace(/a/g, "%61").replace(/f/g, "%66");
 
   it("upper, lower and mixed-case aliases read identical data, totals and ETags", async () => {

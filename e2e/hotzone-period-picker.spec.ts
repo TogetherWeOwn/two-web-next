@@ -1,7 +1,3 @@
-// Hermetic real SSR fixtures. No app server, DB, sessions or remote analytics.
-// Run: NODE_OPTIONS=--import=tsx TZ=America/Los_Angeles npx playwright test --config=e2e hotzone-period-picker.spec.ts --workers=1
-// Normal CI also discovers this file with its existing e2e/*.spec.ts glob.
-// PERIOD_SCREENSHOT_DIR captures selected/reset/error states for visual review.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -123,8 +119,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
           const applied = new URL(page.url());
           expect(applied.pathname).toBe(path);
-          // Explicit all is still accepted by the existing grammar. Its
-          // canonical URL and reset/All anchor omit redundant query state.
           expect(applied.searchParams.get("season") ?? "all").toBe(value);
           expect([...applied.searchParams.keys()].every((key) => key === "season")).toBe(true);
           await expect(input).toHaveValue(value);

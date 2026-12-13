@@ -62,7 +62,6 @@ describe("buildFrozenEcho", () => {
   });
 
   it("records zero attendance for a synthetic final empty payload", () => {
-    // Exercise the pure transform outside the reader, which rejects final empty member lists.
     expect(
       buildFrozenEcho(
         { ...EVENT, status: "past" },

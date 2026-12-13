@@ -4,12 +4,6 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /events/:key/rsvp-pause
 // route-inventory: POST /events/:key/rsvp-reopen
-// Expired-session recovery for moderator event JSON writes (TOG-12621): a
-// presented bearer with no live row is an expired guest, not an unknown
-// guest — the gate bounces through expiredWriteBounce, so JSON callers keep
-// 401 with a recovery link (TOG-10357 profile / TOG-12399 admin precedent).
-// No-cookie guests keep the bare refusal, live non-moderators keep 403, and
-// the OAuth round trip restores a working session without a pre-armed banner.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -145,8 +139,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     });
 
-    // JSON-only routes never negotiate: a header-less fetch must not follow a
-    // 303 to a 200 page and read a dropped write as success.
     const keyedRecoveryBody = {
       error: "unauthenticated",
       request_id: expect.any(String),
@@ -199,7 +191,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         },
         body: new URLSearchParams({ title: "Unsaved edit" }).toString(),
       });
-      // Unkeyed POST keeps the listing fallback; keyed PATCH returns to the event.
       await expectJsonRecovery(res, path === "/events" ? unkeyedRecoveryBody : keyedRecoveryBody);
       expect(await rows()).toEqual(before);
       expect(sent).toEqual([]);
@@ -244,19 +235,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         expect(callback.headers.get("location")).toBe(`/e/${EVENT_KEY}`);
         jar = mergeCookies(jar, callback);
-        // A JSON bounce arms no pending notice and the landing never mints
-        // one, so the login restores nothing to flash.
         expect(
           jar.split("; ").find((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "=")),
         ).toBeUndefined();
 
-        // A fresh session after recovery edits successfully.
         const sessionCookie = jar.split("; ").find((c) => c.startsWith("__Host-two_session="))!;
         const retry = await patch(sessionCookie, { title: "Recovered edit" });
         expect(retry.status).toBe(200);
         expect(await titles()).toEqual(["Recovered edit"]);
 
-        // No banner on the return page: nothing was armed.
         const page = await req(`/e/${EVENT_KEY}`, { headers: { cookie: jar } });
         expect(page.status).toBe(200);
         expect(await page.text()).not.toContain('data-testid="auth-error"');

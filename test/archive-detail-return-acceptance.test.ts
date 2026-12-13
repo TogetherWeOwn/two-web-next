@@ -1,7 +1,5 @@
 // route-inventory: GET /events/past
 // route-inventory: GET /e/:key
-// Independent, locked acceptance. Builder consumes these files unchanged.
-// Transport names are discovered from real card hrefs, not invented here.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as access from "../src/admin/store-access";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
@@ -36,8 +34,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2030-06-15T12:00:00Z"));
   source = returnFixture();
   audited = [];
-  // Only the external audit write is faked; real reads, owner declarations,
-  // buffered rendering and the release decision remain inside the boundary.
   vi.spyOn(access, "recordAccess").mockImplementation(async (_db, entry) => {
     audited.push(entry.subjectUserIds);
     return true;
@@ -137,7 +133,6 @@ function cleanDestinations(html: string) {
   });
   expect(google!.url.search).not.toContain("attendees");
   expect(google!.url.search).not.toContain("archive");
-  // Public metadata and JSON-LD may mention the event, never the browse context.
   const head = html.slice(0, html.indexOf("</head>"));
   expect(head).not.toContain(encodeURIComponent(QUERY));
 }
@@ -200,8 +195,6 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
 
   it("opens independently in a same tab/new tab and survives a fresh document reload without referrer/storage", async () => {
     const { url } = await card(twin);
-    // Three fresh GETs, with neither Referer nor browser-side state. This also
-    // proves the link is useful with no JavaScript, not an onclick-only action.
     for (let visit = 0; visit < 3; visit++) {
       const response = await detail(twin, new URL(url.href));
       expect(response.status).toBe(200);

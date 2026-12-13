@@ -1,5 +1,3 @@
-// Consumer adapters, not a second token source: values come only from the pinned
-// kit CSS. Keep media contexts separate; the TS export has no reduced-motion layer.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -16,8 +14,6 @@ export const ARTIFACTS = [
   "web/src/error.html",
 ];
 
-// Authored consumers of the shared Hono sheets (also loaded by the Kit shell).
-// Add new consumer sheets here so token drift checks include their role reads.
 export const SCHEDULE_CONSUMERS = [
   "public/kit-events-controls.css",
   "public/kit-events-schedule.css",
@@ -33,8 +29,6 @@ export const HONO_CONSUMERS = [
   "web/src/app.css",
 ];
 
-// Value-free role selection and aliasing. Omit Discord/layout/avatar roles and
-// duplicate semantic synonyms, never a required web role or its media override.
 export const ROLES = [
   ...Array.from({ length: 5 }, (_, n) => [`g${n}`, `color-ground-${n}`]),
   ["hair1", "color-hair-1"],
@@ -137,8 +131,6 @@ export function parseKit(css) {
       if (values.has(name)) throw new Error(`duplicate kit declaration ${name}`);
       if (reduced && !name.startsWith("--two-motion-"))
         throw new Error("unknown reduced-motion role");
-      // The pinned formatter resolves references. A changed formatter needs a
-      // deliberate adapter update, not silently unresolved dependencies.
       if (/var\(|[<>]|!important/.test(value))
         throw new Error(`unresolved or unsafe kit value ${name}`);
       values.set(name, value.trim());
@@ -171,7 +163,6 @@ export function roleDeclarations(kit, roles = ROLES) {
     aliases.add(alias);
     const value = kit.base.get(`--two-${source}`);
     if (value === undefined) throw new Error(`missing kit role --two-${source}`);
-    // Preserve the measured local fallback without inventing a kit font role.
     const resolved = /^font-(display|ui)$/.test(alias)
       ? value.replace(/,/, ', "Mona Sans Fallback",')
       : value;
@@ -208,7 +199,6 @@ export function generate(root = ROOT) {
       SCHEDULE_CONSUMERS.includes(path) ? [] : roleReads(css),
     ),
   );
-  // Keep media-overridden aliases in the shared base/reduced-motion rules.
   const isSharedRole = ([alias, source]) =>
     sharedReads.has(alias) || (scheduleReads.has(alias) && kit.reduced.has(`--two-${source}`));
   const honoRoles = roles.filter(isSharedRole);
@@ -227,10 +217,6 @@ export function generate(root = ROOT) {
         return `--color-${name}:var(--theme-${prefix}${name},${fallback});`;
       })
       .join("");
-  // Keep palette/interaction roles in the facade and type scale in the shared
-  // sheet; hairlines and other roles live beside theme rules. All three sheets
-  // are already served together. Scoping keeps legacy pages unchanged and fits
-  // the original raw AND gzip ceilings without a new request or a budget increase.
   const foundation = ([alias]) =>
     /^(g\d$|t\d$|ember$|on-accent$|accent-hi$|border$|live|echo|ok|danger|warn|focus-)/.test(alias);
   const shared = ([alias]) =>
@@ -239,7 +225,6 @@ export function generate(root = ROOT) {
   const declarations = (selected) =>
     selected
       .map(([alias, , value]) => {
-        // Share equal pinned stacks, but follow either role if the kit diverges.
         return `--${alias}:${alias === "font-ui" && value === display && selected.some(([name]) => name === "font-display") ? "var(--font-display)" : value};`;
       })
       .join("");
@@ -279,8 +264,6 @@ export function generate(root = ROOT) {
     if (alias.startsWith("line-height-")) return alias.replace("line-height-", "leading-");
     return alias;
   };
-  // Compile the hero's Tailwind aliases as pinned fallbacks without expanding
-  // the shared Hono role set or overriding runtime custom properties.
   const heroAliases = new Set([
     "space-5",
     "space-8",
@@ -313,16 +296,12 @@ export function generate(root = ROOT) {
     return `var(--${alias},${value})`;
   });
   if (usedHeroAliases.size !== heroAliases.size) throw new Error("unused hero alias");
-  // Component styles can read theme variables without using Tailwind utilities.
-  // Retain those variables even when Tailwind's utility scanner cannot see them.
   const rankColors = [1, 2, 3, 4, 5, "off"]
     .map((arc) => `--two-color-rank-arc-${arc}:${get(`color-rank-arc-${arc}`)};`)
     .join("");
   const kitCss = `/* GENERATED from two-design-kit ${version}; run node ci/build-ember-tokens.mjs. */\n@theme static{${kitColors.map(([alias, source]) => `--color-lobby-${alias}:${get(source)};`).join("")}${roles.map(([alias, , value]) => `--${utility(alias)}:${value};`).join("")}${rankColors}--font-sans:var(--font-ui);}\n.base-theme{${hooks("", true)}${aliases}${declarations(roles.filter(foundation))}}\n${schedule}{${hooks("schedule-", true)}}\n`;
   const validation = transformSync(kitCss, { loader: "css", logLevel: "silent" });
   if (validation.warnings.length) throw new Error("invalid generated Kit stylesheet");
-  // The catastrophic fallback must render without fonts or stylesheet fetches.
-  // Generate its embedded roles and CSP hash together, retaining a system face.
   const fallbackStyle = `body{max-width:35rem;margin:3rem auto;padding:0 1.5rem;background:${get("color-ground-0")};color:${get("color-text-1")};font:1rem/1.6 system-ui;color-scheme:dark}a{display:inline-block;padding:.5rem;color:${get("color-ember")}}a:focus-visible{outline:${get("size-focus-width")} solid ${get("color-focus-ring")};outline-offset:${get("size-focus-offset")}}@media(forced-colors:active){a:focus-visible{outline-color:Highlight}}`;
   const fallbackHash = createHash("sha256").update(fallbackStyle).digest("base64");
   const fallbackModule = `// GENERATED from two-design-kit ${version}; run node ci/build-ember-tokens.mjs.\nexport const KIT_FALLBACK_INLINE_STYLE: string =\n  ${JSON.stringify(fallbackStyle)};\nexport const KIT_FALLBACK_STYLE_SHA256: string = "${fallbackHash}";\n`;

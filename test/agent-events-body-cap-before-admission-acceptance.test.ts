@@ -1,30 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: the agent-events body-size cap is enforced BEFORE any
-// admission DB work. An over-cap body — with unknown credentials, with no
-// credentials, and with a valid grant credential — is refused 413 without
-// opening a DB client, without running a single statement against an
-// already-bound store, and without spending shield or grant rate budget.
-// The cap also wins over an already-spent shield bucket (413, not 429),
-// because no admission query may run to discover the bucket state.
-//
-// Break this catches: the route stack admits first and bounds second, so
-// an oversized (or unauthenticated oversized) body opens a Postgres
-// client and spends shield budget before the byte cap refuses it. Size is
-// knowable from the request alone; no socket, grant lookup, hit row or
-// audit row may precede the refusal.
-//
-// Positive controls (must pass before and after): under-cap requests are
-// byte-for-byte unchanged — unknown credential 401, wrong-caller grant
-// 403, forbidden op 403 with its audit row, stored replay 201 replayed,
-// spent mutating budget 429, spent shield bucket 429 — and a body of
-// exactly the cap is admitted to the service (never 413). Each control
-// also proves the DB counters actually move, so the zero assertions in
-// the over-cap suite cannot pass vacuously.
-//
-// Hermetic and DB-free: mounted app through `fetchApp` with the in-memory
-// fake agent-event store behind a statement-counting wrapper, plus the
-// Hyperdrive-shaped env behind a mocked `postgres` module that counts
-// client opens. No DATABASE_URL, no Discord, no network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { fetchApp, requestApp } from "./helpers/fetch-app";
@@ -34,8 +8,6 @@ import { DEFAULT_CONFIG, digest } from "../src/agent-events/service";
 import { sha256Hex } from "../src/bot/signer";
 import { makeFakeAgentDb, type FakeAgentDb } from "./helpers/fake-agent-ingress-db";
 
-// Counts real `postgres()` client opens on the Hyperdrive (AGENT_DB) path.
-// Same modelling as test/body-limit-route-admission.test.ts.
 const pgFixture = vi.hoisted(() => ({
   hits: 0,
   queries: [] as string[],
@@ -120,7 +92,6 @@ function silence() {
 
 type Counter = { statements: 0; begins: 0; ends: 0 };
 
-/** Wrap the fake store so every statement/transaction/close is counted. */
 function countingSql(fake: FakeAgentDb): { sql: postgres.Sql; counter: Counter } {
   const counter: Counter = { statements: 0, begins: 0, ends: 0 };
   const inner = fake.sql as unknown as {
@@ -167,7 +138,6 @@ const hyperdriveEnv = {
   AGENT_DB: { connectionString: "postgres://fixture.invalid/never-connected" },
 } as unknown as Env;
 
-/** Endlessly-pullable upload; `advertised` also declares content-length cap+1. */
 function overCapRequest(headers: Record<string, string>, advertised: boolean) {
   const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) =>
     controller.enqueue(new Uint8Array(1024)),

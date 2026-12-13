@@ -86,8 +86,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// The unusable-config warn is rate-limited per isolate: refill the log
-// budget between cases so each single refusal warns exactly once.
 let now = Date.now();
 
 beforeEach(() => {
@@ -113,7 +111,6 @@ describe("inviteDestination", () => {
 
   it.each(invalidInvites)("falls back without logging the configured value: %s", (configured) => {
     expect(inviteDestination(configured)).toBe(FALLBACK_INVITE);
-    // Rate-limited warn, class only: the configured value never reaches the log.
     expect(console.warn).toHaveBeenCalledExactlyOnceWith("invite.config.unusable", {
       exception: "InviteConfigError",
     });

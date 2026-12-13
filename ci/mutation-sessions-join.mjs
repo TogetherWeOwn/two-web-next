@@ -1,33 +1,3 @@
-// Nightly mutation signal for the auth blast radius: `src/sessions.ts`,
-// `src/join/service.ts`, `src/join/route-start.ts` / `src/join/route-callback.ts`, RSVP write
-// admission
-// (member-denied matrix in routes-rsvp, throttle/waitlist/capacity in rsvp.ts),
-// admin write admission (`src/admin/guard.ts`, `src/admin/writeback.ts`),
-// moderator recompute (`src/roles.ts`: blank-allowlist/lookup-failure
-// fail-open, fabricated membership, name-lenient intersection), wall-time
-// admission (`src/admin/validation-wall-time.ts`: fold preference, gap
-// refusal, unknown-zone refusal), and the agent-events ingress
-// (`src/agent-events/ingress.ts` admission plus `src/agent-events/route.ts`
-// refusals).
-//
-// Each mutant weakens exactly one auth check (expired-session blindness, lost
-// revocation, throttle/review bypass, forged join outcomes, admin guard bypass,
-// refused write-back dispatched, moderator fail-open, wall-time misresolve,
-// ingress auth/replay/idempotency bypass, route refusal bypass). The runner applies
-// one mutant at a time to the working tree, runs the hermetic DB-free kill
-// suite, then restores the file byte-for-byte (hash-verified). A mutant the
-// suite fails to kill is a coverage gap, not a test failure.
-//
-// hermetic: the kill suite uses the memory session store and stubbed fetch, so
-// this runs with no DATABASE_URL, no Discord, no secrets. Postgres-store SQL
-// mutants are deliberately out of scope here; they need a live database and
-// belong in a follow-up, not in this nightly slice.
-//
-// Exit codes: 0 = report written (survivors are data, listed in the report).
-// 1 = runner infrastructure failure (unmutated suite not green, a run with no
-// verdict, stale anchor, restore mismatch).
-// 2 = usage error or missing vitest. The workflow stays non-blocking: no
-// required check reads this job, whatever it reports.
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,8 +10,6 @@ const REPORT_DIR = join(repoRoot, "artifacts", "mutation-sessions-join");
 const VITEST = join(repoRoot, "node_modules", ".bin", "vitest");
 const MUTANT_TIMEOUT_MS = 300_000;
 
-// DB-free kill suite: memory session store + stubbed fetch only. Every file
-// below passes with DATABASE_URL unset.
 const KILL_SUITE = [
   "test/safe-next-control-bytes.test.ts",
   "test/memory-session-same-token-contract.test.ts",
@@ -67,9 +35,6 @@ const KILL_SUITE = [
 
 const DB_URL_VARS = ["DATABASE_URL", "AUDIT_IMPORT_TEST_DATABASE_URL", "LEGACY_DATABASE_URL"];
 
-// One auth-check weakening each. `find` must occur exactly once in `file`;
-// when the source drifts the mutant reports STALE instead of silently
-// mutating the wrong line.
 export const MUTANTS = [
   {
     id: "S1-live-expiry-blind",
@@ -354,8 +319,6 @@ function countOccurrences(haystack, needle) {
   return haystack.split(needle).length - 1;
 }
 
-// green: every test passed. red: a test failed. error: no verdict (spawn failure,
-// timeout, signal, or an exit code vitest does not use for test failures).
 export function verdictFor({ status, signal, error }) {
   if (error || signal || status === null) return "error";
   if (status === 0) return "green";
@@ -369,7 +332,6 @@ const OUTCOME = {
   error: { status: "error", detail: "kill suite gave no verdict" },
 };
 
-// Default kill command: the hermetic suite, DB-free by construction.
 function defaultKill(suite) {
   const env = { ...process.env };
   for (const name of DB_URL_VARS) delete env[name];
@@ -397,10 +359,6 @@ export function runMutant(root, mutant, kill = defaultKill, suite = KILL_SUITE) 
   }
   const started = Date.now();
   writeFileSync(path, before.replace(mutant.find, mutant.replace));
-  // Targeted restore, never a whole-tree checkout: only this mutant's exact
-  // replacement is reversed, then the hash must match the pre-run content.
-  // Restore failures are collected, never thrown from `finally` (lint:
-  // noUnsafeFinally); the file is left intact for inspection on mismatch.
   const restore = () => {
     const mutated = readFileSync(path, "utf8");
     if (!mutated.includes(mutant.replace)) {
@@ -475,8 +433,6 @@ export function run(root, kill = defaultKill) {
     console.error(`refusing: kill-suite files are missing: ${missing.join(", ")}`);
     return 1;
   }
-  // Guard: the runner rewrites working-tree files briefly. Refuse when a
-  // target file is dirty so a mutant never stacks on uncommitted work.
   if (!process.argv.includes("--allow-dirty")) {
     try {
       const targets = [...new Set(MUTANTS.map((m) => m.file))];
@@ -501,9 +457,7 @@ export function run(root, kill = defaultKill) {
       cwd: root,
       encoding: "utf8",
     }).trim();
-  } catch {
-    // Report still names the run; the sha is informational.
-  }
+  } catch {}
   const baseline = kill(KILL_SUITE);
   if (baseline.verdict !== "green") {
     console.error(`refusing: the kill suite is ${baseline.verdict} on the unmutated tree.`);
@@ -552,7 +506,6 @@ function selftest() {
     }
   });
 
-  // End-to-end mutant cycle against a scratch tree with stub kill commands.
   check("killed mutant restores the file byte-for-byte", () => {
     const dir = join(repoRoot, "artifacts", ".mutation-selftest");
     rmSync(dir, { recursive: true, force: true });

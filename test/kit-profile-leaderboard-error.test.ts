@@ -1,10 +1,3 @@
-// Regression coverage for the #847 review gap: no test covered the
-// `leaderboard_opt_out` error branch. Both renderers (Hono ProfilePage and the
-// Svelte ProfileView) must render the failed-save state for that key exactly
-// like the other fields: a summary link into the switch control, a per-field
-// error with a stable id and aria wiring, and the submitted switch choice
-// preserved. The message below is the real validator copy from
-// src/profiles/validation.ts, so the tests pin the contract end to end.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -135,8 +128,6 @@ describe("Hono ProfilePage renders the leaderboard error", () => {
     expect(html).toContain(
       `<p id="profile-leaderboard-opt-out-error" class="error">${LEADERBOARD_ERROR}</p>`,
     );
-    // Submitted opt-out (true) keeps the switch ticked, like the other fields
-    // keep their drafts.
     expect(html).toMatch(/type="checkbox"[^>]*checked|checked[^>]*type="checkbox"/);
   });
 

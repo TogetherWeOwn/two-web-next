@@ -1,28 +1,3 @@
-// TOG-12090 (W15c): sitemap + meta-tag rows, island-independent.
-//
-// Ports the legacy two-web Pest rows that need no RSVP islands:
-//   - tests/Feature/SitemapTest.php @ e1e939a (lines 6-86):
-//       :6   "advertises the public pages as XML" — home/join/events.index
-//            present, profile/login.callback absent, XML content type.
-//       :21  "lists published event pages with lastmod, never drafts, gone
-//            or gated URLs" — one published /e/{key} row with lastmod =
-//            updated_at atom string; draft/cancelled/past excluded; every loc
-//            same-host with no /profile, /members/, /events.json, /auth/,
-//            /admin leak; the advertised page opens 200 for a guest.
-//       :75  "serves a valid sitemap with no events" — static leaves only.
-//   - tests/Feature/ShareMetaTagsTest.php @ e1e939a (lines 9-76):
-//       :28  "tags the homepage for sharing" — canonical + OG/Twitter set.
-//       :39  "tags the join page for sharing" — own canonical + intro.
-//       :50  "tags the events page for sharing" — /events canonical, title
-//            "Events — Together We Own", community description.
-//       :61  "keeps exactly one canonical per page, pointing at itself".
-//
-// Local fixtures only: pg-proxy DB (no agent-testdb), memory sessions, a
-// DISCORD_EVENTS stub. A throwing global fetch proves nothing reaches
-// Discord, a preview service or a staging/production database. The sitemap
-// rows go through the real GET /sitemap_index.xml route (dbFor reads the
-// injected ADMIN_DB); the meta rows through the real page routes.
-
 import { getTableColumns, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pg-proxy";
@@ -92,11 +67,6 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-// pg-proxy answers the queries the sitemap + /events routes issue:
-// sitemapEvents (status = published, order by starts_at), the /events
-// calendar reads (upcoming/past by ends_at, identity probes, RSVP counts)
-// and the member-data access-log write. Anything else throws, so a new
-// query shape fails loudly instead of silently returning empty rows.
 function harness(rows: EventRow[]) {
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
   const encode = (row: EventRow) =>
@@ -107,8 +77,6 @@ function harness(rows: EventRow[]) {
     if (sql.startsWith('insert into "member_data_access_logs"') || sql.startsWith("SET LOCAL"))
       return { rows: [] };
     if (sql.includes('from "events"')) {
-      // sitemapEvents filters status = published; calendar reads filter on
-      // ends_at. Honor both, then encode full rows in column order.
       let out = rows;
       if (sql.includes('"status" =') || sql.includes("= 'published'") || sql.includes("status")) {
         out =
@@ -118,7 +86,6 @@ function harness(rows: EventRow[]) {
       }
       if (/"ends_at" </.test(sql)) out = out.filter((r) => r.endsAt < new Date());
       else if (/"ends_at" >=/.test(sql)) out = out.filter((r) => r.endsAt >= new Date());
-      // The sitemap read selects a byte-admitted projection, mapped by position.
       if (isEventProjection(sql))
         return {
           rows: out.map((row) =>
@@ -147,8 +114,6 @@ function harness(rows: EventRow[]) {
 }
 
 beforeEach(() => {
-  // Even a swallowed fetch error is a test failure: nothing reaches Discord,
-  // a preview service or a staging/production database in this suite.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {
@@ -332,7 +297,6 @@ describe("Kit sitemap catalog and read admission", () => {
 
   it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
     const dialect = new PgDialect();
-    // A live catalog with no free offer. The `free` probe returns no match.
     let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
       const max = /d\.price_minor <= \$(\d+)/.exec(sql)?.[1];
       return max !== undefined && params[Number(max) - 1] === 0;
@@ -537,8 +501,6 @@ describe("Kit sitemap catalog and read admission", () => {
   });
 });
 
-// SitemapTest.php:6 — the static leaves ship as XML with the right content
-// type; auth-gated and machine URLs never appear.
 describe("sitemap static leaves (SitemapTest.php:6)", () => {
   it("advertises home, join, events.index and the leaves as XML", async () => {
     const res = await harness([]).request("/sitemap_index.xml");
@@ -579,13 +541,10 @@ describe("sitemap static leaves (SitemapTest.php:6)", () => {
     for (const leaf of ["about", "faq", "rules", "privacy"]) {
       entry(`${APP_URL}/${leaf}`, "monthly", "0.7");
     }
-    // No past archive, no feeds: the crawl set is index pages + published events.
     expect(xml).not.toContain("/events/past");
     expect(xml).not.toContain("/events.rss");
   });
 
-  // SitemapTest.php:75 — with no events the sitemap is still valid XML with
-  // the static leaves.
   it("serves a valid sitemap with no events", async () => {
     const xml = await (await harness([]).request("/sitemap_index.xml")).text();
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -596,8 +555,6 @@ describe("sitemap static leaves (SitemapTest.php:6)", () => {
   });
 });
 
-// SitemapTest.php:21 — published events are advertised with lastmod; drafts,
-// cancelled and past rows stay out; every loc is same-host.
 describe("sitemap published events (SitemapTest.php:21)", () => {
   const UPDATED = new Date("2026-09-01T00:00:00Z");
   const live = eventRow({ id: 11, title: "Live night", updatedAt: UPDATED });
@@ -642,8 +599,6 @@ describe("sitemap published events (SitemapTest.php:21)", () => {
   });
 });
 
-// ShareMetaTagsTest.php:28,39 — home and join carry their own canonical plus
-// the full OG/Twitter set; exactly one self-pointing canonical each.
 describe("share meta home + join (ShareMetaTagsTest.php:28,39,61)", () => {
   const tags = (html: string, canonical: string, title: string, description: string) => {
     for (const needle of [
@@ -688,8 +643,6 @@ describe("share meta home + join (ShareMetaTagsTest.php:28,39,61)", () => {
   });
 });
 
-// ShareMetaTagsTest.php:50,61 — the events index carries its own canonical
-// plus the full OG/Twitter set, exactly once and self-pointing.
 describe("share meta events index (ShareMetaTagsTest.php:50,61)", () => {
   it("tags the events page for sharing", async () => {
     const res = await harness([eventRow()]).request("/events");
@@ -707,8 +660,6 @@ describe("share meta events index (ShareMetaTagsTest.php:50,61)", () => {
   });
 });
 
-// The static leaves ship shareable titles/descriptions through the same
-// Layout head: one canonical each, no tag duplication.
 describe("share meta static leaves", () => {
   it.each([
     ["/about", "About — Together We Own"],

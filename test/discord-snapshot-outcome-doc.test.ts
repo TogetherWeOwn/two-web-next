@@ -6,8 +6,6 @@ import {
   SAFE_SNAPSHOT_SQLSTATES,
 } from "../src/events/discord-transients";
 
-// Offline documentation drift check; the outcome log's behavior is covered by
-// test/discord-events-cache.test.ts.
 const logs = readFileSync(new URL("../docs/runbook-logs.md", import.meta.url), "utf8");
 const section = logs.split("## Discord snapshot outcome")[1]!.split("\n## ")[0]!;
 

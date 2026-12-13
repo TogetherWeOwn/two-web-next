@@ -11,13 +11,6 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-/**
- * TOG-11227: the event page's going-count badge must mount the shipped
- * `public/islands/going-count.js` binder. The contract tests pin the pure
- * functions; this file executes the real binder source against the real SSR
- * markup so a markup/binder drift fails here instead of in the browser.
- */
-
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PATH = `/e/${KEY}`;
@@ -28,7 +21,6 @@ const binder = readFileSync(
   "utf8",
 );
 
-// Real Drizzle queries and Hono rendering; all data is local, no DB connection.
 function fixture(over: Partial<typeof events.$inferSelect> = {}, earlierEvents = 0) {
   const start = new Date("2030-01-10T20:00:00Z");
   const row: typeof events.$inferSelect = {
@@ -78,8 +70,6 @@ function fixture(over: Partial<typeof events.$inferSelect> = {}, earlierEvents =
   let going = 3;
   const db = drizzle(async (sql, params) => {
     queries.push(sql);
-    // The roster projection joins users without a group-by; the attributable
-    // going-count aggregate joins too, so it must fall through to the count arm.
     if (
       sql.includes('from "rsvps"') &&
       sql.includes('inner join "users"') &&
@@ -92,7 +82,6 @@ function fixture(over: Partial<typeof events.$inferSelect> = {}, earlierEvents =
       (sql.startsWith("select count(*)") ||
         sql.includes('order by "events"."starts_at" asc, "events"."id" asc limit'))
     ) {
-      // Model the same WHERE for the total and rows, before LIMIT/OFFSET.
       let selected = [...earlier, row];
       if (params.includes("published"))
         selected = selected.filter((event) => event.status === "published");
@@ -163,7 +152,6 @@ describe("Event page going-count SSR wiring", () => {
     expect(html).toMatch(
       /<span data-count>3 of 10 going<\/span> · <span [^>]*\bdata-spots>7 of 10 spots left<\/span><\/span><\/p>/,
     );
-    // Silent on first render: the announcement node exists but is empty.
     expect(html).toContain("data-announcement></span>");
   });
 
@@ -174,8 +162,6 @@ describe("Event page going-count SSR wiring", () => {
     expect(html).not.toContain("data-spots");
   });
 });
-
-/* ---- shipped binder, executed against the markup the page actually emits */
 
 class Node {
   attributes = new Map<string, string>();
@@ -209,7 +195,6 @@ interface PendingRequest {
 
 type Broadcast = (eventKey: string, viewerState?: string) => void;
 
-// Builds the stub mount from the real SSR HTML so attribute-name drift fails.
 function mountFromSsr(html: string) {
   const tag = html.match(/<span role="status" data-testid="event-going-count"[^>]*>/)?.[0];
   expect(tag, "SSR must emit the going-count mount span").toBeTruthy();
@@ -244,9 +229,6 @@ function browser(html: string, ...additionalHtml: string[]) {
     querySelectorAll: (selector: string) =>
       selector === '[data-island="going-count"]' ? badges.map((badge) => badge.mount) : [],
   };
-  // The merged binder restores the refreshed broadcast the rsvp-button
-  // island consumes; single-badge refreshes reach it, so the stub covers
-  // that path without asserting it here.
   const evalBinder = () =>
     runInNewContext(binder, {
       CustomEvent: class {
@@ -318,7 +300,6 @@ describe("GoingCount shipped binder over real SSR markup", () => {
     expect(b.spots?.textContent).toBe("6 of 10 spots left");
     expect(b.announcement.textContent).toContain("You're going.");
     expect(b.mount.getAttribute("data-pending-announcement")).toBeNull();
-    // A second write (here: waitlisted) refreshes again with the new outcome.
     b.broadcast(KEY, "waitlisted");
     b.requests[1]!.resolve(b.okJson([{ event_key: KEY, going_count: 10 }]));
     await b.settle();

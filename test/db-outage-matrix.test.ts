@@ -1,5 +1,3 @@
-// A configured-but-unreachable DB is not the same as a missing binding.
-// See docs/db-outage-matrix.md for the legacy bot/app-DB distinction.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres, { type Sql } from "postgres";
@@ -14,8 +12,6 @@ import { cookieFor, env, EVENT_KEY, MEMBER, MODERATOR } from "./helpers/member-d
 const clients = vi.hoisted(() => [] as Sql[]);
 const OUTAGE_URL = "postgres://outage_fixture@127.0.0.1:1/outage_fixture";
 
-// Keep the real postgres driver/socket failure. Track its per-request clients
-// so migration/read failures cannot leave reconnect timers behind after a test.
 vi.mock("postgres", async (importOriginal) => {
   const original = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -56,7 +52,6 @@ const MATRIX: Case[] = [
     route,
     status: 200,
   })),
-  // A2 machine formats are database-free leaves too: same 200, own media type.
   ...["/about.md", "/faq.md", "/rules.md", "/privacy.md", "/terms.md", "/join.md", "/llms.txt"].map(
     (route) => ({
       method: "GET",
@@ -70,7 +65,6 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/tools/timezone-planner.md", status: 200 },
   { method: "GET", route: "/discord", status: 302, location: env.DISCORD_INVITE_URL },
   { method: "GET", route: "/sitemap.xml", status: 301, location: "/sitemap_index.xml" },
-  // /version reads only the version_metadata binding, so it stays 200 with the DB down.
   ...["/sitemap_index.xml", "/robots.txt", "/.well-known/security.txt", "/version"].map(
     (route) => ({
       method: "GET",
@@ -78,25 +72,14 @@ const MATRIX: Case[] = [
       status: 200,
     }),
   ),
-  // Main #111: a failed DB ping is a readiness failure, so /up answers 503
-  // with the sanitized readiness body instead of a false healthy 200.
   { method: "GET", route: "/up", status: 503, format: "json" },
-  // One-use admission: the ordinary login start persists its journey, so with
-  // the app DB down it fails closed to the sign-in failure notice instead of
-  // sending the member through an OAuth round trip that could never be admitted.
   { method: "GET", route: "/auth/discord", status: 302, location: "/?n=signin_failed" },
   { method: "GET", route: "/auth/discord/redirect", status: 302, location: "/auth/discord" },
-  // Vanity aliases: no session, cookie or database read, so the same 302s hold during an outage.
   { method: "GET", route: "/login", status: 302, location: "/auth/discord" },
   { method: "GET", route: "/community", status: 302, location: "/" },
   { method: "GET", route: "/auth/discord/callback", status: 302, location: "/?n=signin_failed" },
-  // Stale-tab liveness probe and expired-write recovery (main #239): the
-  // probe reads no DB without a session cookie, and the recovery landing's
-  // throttle fails open, so both stay 200 during an outage.
   { method: "GET", route: "/auth/status", status: 200, format: "json" },
   { method: "GET", route: "/auth/recover", status: 200, format: "html" },
-  // Bare /members is the retired frozen 404: answered before the member gate,
-  // so no session/DB read and the same branded page with or without a binding.
   { method: "GET", route: "/members", status: 404, format: "html" },
   { method: "GET", route: "/members/", status: 404, format: "html" },
   { method: "GET", route: "/join/discord", status: 503, format: "html" },
@@ -132,8 +115,6 @@ const MATRIX: Case[] = [
     format: "html" as const,
     path: route === "/events/:file{.+\\.ics}" ? `/events/${EVENT_KEY}.ics` : undefined,
   })),
-  // A2 event machine formats share the outage: 503 in their own media type,
-  // never the branded HTML envelope, so no `format` assertion applies.
   ...["/events.md", "/e/:file{.+\\.md}"].map((route) => ({
     method: "GET",
     route,
@@ -141,9 +122,6 @@ const MATRIX: Case[] = [
     path: route === "/e/:file{.+\\.md}" ? `/e/${EVENT_KEY}.md` : undefined,
   })),
   { method: "GET", route: "/events.json", status: 503, actor: "member", format: "json" },
-  // A3 bounded public read API: refused event reads stay machine-readable
-  // (the 503 envelope, never an empty list), the counts degrade to nulls,
-  // and the database-free handoff and spec stay 200.
   { method: "GET", route: "/api/public/events", status: 503, format: "json" },
   {
     method: "GET",
@@ -155,22 +133,14 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/api/public/community", status: 200, format: "json" },
   { method: "GET", route: "/api/public/join", status: 200, format: "json" },
   { method: "GET", route: "/openapi.json", status: 200, format: "json" },
-  // B2 public MCP: the handler's DNS-rebinding policy rejects the matrix's
-  // same-origin Origin before any database read, so both methods stay 403
-  // with or without the app DB. Origin-less remote clients are unaffected.
   { method: "POST", route: "/mcp", status: 403, format: "json", body: "{}" },
   { method: "OPTIONS", route: "/mcp", status: 403, format: "json" },
-  // Main #109/#98: JSON event show. Anonymous browsers redirect to the join
-  // funnel before any DB read. The member-session outage envelope is pinned
-  // below, outside the inventory, so the route string stays unique.
   {
     method: "GET",
     route: "/events/:key",
     status: 302,
     location: `/join/discord?next=%2Fevents%2F${EVENT_KEY}`,
   },
-  // Main #120: the alert probe gate (QA disabled here) 404s before any
-  // throttle/queue/DB read, so it is outage-independent and branded.
   { method: "POST", route: "/__probe/alert", status: 404, format: "html", body: "{}" },
   { method: "POST", route: "/__probe/voice-move", status: 404, format: "json", body: "{}" },
   { method: "POST", route: "/__probe/voice-move/session", status: 404, format: "json", body: "{}" },
@@ -207,8 +177,6 @@ const MATRIX: Case[] = [
     body: '{"status":"going"}',
   },
   { method: "DELETE", route: "/events/:key/rsvp", status: 503, actor: "member", format: "json" },
-  // Main #98: the HTML form adapter reuses the JSON RSVP paths, so a member
-  // write during an outage renders the branded 503 instead of redirecting.
   {
     method: "POST",
     route: "/e/:key/rsvp",
@@ -218,7 +186,6 @@ const MATRIX: Case[] = [
     body: '{"status":"going"}',
   },
   { method: "ALL", route: "/events/:key/rsvp", status: 405 },
-  // Aggregate heatmaps read Postgres with no member rows; an outage is a 503.
   { method: "GET", route: "/hotzones", status: 503, format: "html" },
   {
     method: "GET",
@@ -269,7 +236,6 @@ const MATRIX: Case[] = [
     format: "json",
     body: '{"enabled":true}',
   },
-  // Operational admission is disabled before any session/source/audit lookup.
   { method: "GET", route: "/admin/ops-overrides", status: 404 },
   ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) => ({
     method,
@@ -279,9 +245,6 @@ const MATRIX: Case[] = [
   })),
   { method: "GET", route: "/admin/queue/failed/:id/preview", status: 404, format: "json" },
   { method: "POST", route: "/admin/queue/failed/:id/redispatch", status: 404, format: "json" },
-  // Evidence-only verifier is inert without runtime-only settings, so the
-  // outage envelope sees the DB-free disabled refusal; write verbs refuse
-  // before any middleware or source read.
   { method: "GET", route: "/admin/queue/source-evidence/:id", status: 404, format: "json" },
   ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) => ({
     method,
@@ -289,7 +252,6 @@ const MATRIX: Case[] = [
     status: 405,
     format: "json" as const,
   })),
-  // Static aliases need a valid moderator session, but no resource lookup.
   {
     method: "GET",
     route: "/admin/events/create",
@@ -318,7 +280,6 @@ const MATRIX: Case[] = [
     actor: "moderator",
     location: "/admin/featured/new",
   },
-  // Imported featured IDs must be resolved in Postgres; never guess a target.
   {
     method: "GET",
     route: "/admin/featured-contents/:id/edit",
@@ -326,7 +287,6 @@ const MATRIX: Case[] = [
     actor: "moderator",
     format: "html",
   },
-  // Empty create forms expose no member subjects and need no data read.
   ...["/admin/events/new", "/admin/featured/new"].map((route) => ({
     method: "GET",
     route,
@@ -372,16 +332,6 @@ const MATRIX: Case[] = [
   })),
 ];
 
-// ALL registrations are not all middleware: the RSVP 405 fallback is a real
-// endpoint. Pin known middleware multiplicity instead of filtering wildcards.
-// Global `*` carries eight: the outermost wire-encoding stream wrapper, the
-// pre-throttle guard, trust-hosts, same-origin, the stale-tab auth-status
-// script, the expired-write banner (main #239 added those two), the
-// flag-gated freeze banner and the flag-gated WebMCP pilot script
-// (session-free, 200 HTML on four public paths only). Profile paths carry
-// three registrations each: the session gate, the join-result consumer, and
-// the mandatory access log.
-// Profiles: session gate + keyed read boundary per path (main #145).
 const MIDDLEWARE = [
   "ALL /*",
   "ALL /*",
@@ -459,13 +409,10 @@ it("an enabled dedicated operator redispatch refuses a real source socket outage
   expect(res.status).toBe(503);
   expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
   expect(res.headers.get("cache-control")).toBe("private, no-store");
-  // The write envelope's throttle opens its own refused client before the
-  // candidate read fails; a store failure allows, never refuses.
   expect(clients).toHaveLength(2);
 });
 
 beforeEach(() => {
-  // HTTP dependencies stay local too. No real Discord/OAuth/alert traffic.
   vi.spyOn(globalThis, "fetch").mockRejectedValue(
     new Error("External HTTP is disabled in the outage matrix"),
   );
@@ -495,8 +442,6 @@ async function request(row: Case, sessionDown = false): Promise<Response> {
   if (row.actor) {
     const store = createMemorySessionStore();
     headers.set("cookie", await cookieFor(store, row.actor === "member" ? MEMBER : MODERATOR));
-    // Isolate data-handler failure from the session guard; never inject a DB,
-    // profile store or audit sink. A second matrix below removes this seam.
     if (!sessionDown) Object.assign(bindings, { SESSION_STORE: store });
   }
   if (row.body !== undefined) headers.set("content-type", row.contentType ?? "application/json");
@@ -525,8 +470,6 @@ async function assertResponse(res: Response, row: Case): Promise<void> {
       .toContain(row.format === "json" ? "application/json" : "text/html");
   if (row.format === "html" && row.status >= 400) {
     expect.soft(body).toContain("Together We Own");
-    // The home-theme header renders the brand as a logo image, not bare
-    // text; pin the branded anchor, not its contents.
     expect.soft(body).toContain('<a class="brand" href="/"');
   }
   if (row.location) {
@@ -672,9 +615,6 @@ it("enabled agent ingress retains its reason envelope without a configured bindi
   expect(clients).toHaveLength(0);
 });
 
-// Main #109: a member session on the JSON event show reaches the outage
-// envelope, not login and not a 500. Also holds when the session store itself
-// is down: the JSON refusal precedes session resolution.
 it("member event show fails closed to the outage envelope during an outage", async () => {
   for (const sessionDown of [false, true]) {
     const store = createMemorySessionStore();
@@ -744,9 +684,6 @@ it("valid login callback fails closed at admission, before any Discord call", as
     { headers: { cookie } },
     outageEnv(),
   );
-  // The journey cannot be consumed with the app DB down: the classified
-  // outage from journeys.consume (not store acquisition) reaches the shared
-  // branded 503, so the code is never exchanged and no session is minted.
   expect(fetch).not.toHaveBeenCalled();
   await assertResponse(res, {
     method: "GET",

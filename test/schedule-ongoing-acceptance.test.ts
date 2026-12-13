@@ -1,4 +1,3 @@
-// Local fixtures only. Run: env -u DATABASE_URL npx vitest run test/schedule-ongoing-acceptance.test.ts
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BOOKABLE,
@@ -25,8 +24,6 @@ import {
   visibleText,
 } from "./helpers/event-ongoing-acceptance";
 
-// Breaks caught: exclusive start, inclusive end, start-only/clock-only verdicts,
-// treating RSVP availability as clock state, or leaking draft/cancelled labels.
 const cases = [
   {
     name: "mid-event keeps two occupancy-derived seats",
@@ -121,8 +118,6 @@ const cases = [
   },
 ];
 
-// Discord's active status, not the elapsed scheduled start, is its authoritative
-// signal. Active rows may lack an announced end; a known end still wins.
 const transients = [
   {
     name: "active inside interval",

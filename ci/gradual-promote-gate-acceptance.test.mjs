@@ -1,21 +1,3 @@
-// Acceptance: gradual-promote gates against the REAL bin/smoke.mjs checker.
-//
-// The review bug this pins: the composite action's canary gates passed
-// --version-override "$WORKER_NAME=$NEW_VERSION" (unquoted), while the
-// checker only accepts the Cloudflare dictionary form
-// worker-name="<lowercase version uuid>" and exits 2 before any probe.
-// Every canary gate therefore failed, every promote rolled back, and the
-// fake-checker workflow tests stayed green. These tests extract each gate's
-// actual `run:` block from the action and execute it (bash, same retry loop,
-// same argument token) against the real checker and a loopback stub, so the
-// two halves cannot drift again.
-//
-// Local adaptations, and only these: `https://$DOMAIN` becomes
-// `http://$DOMAIN` (the loopback stub has no TLS) and `sleep 10` becomes
-// `sleep 0` (the attempt count is unchanged). The --version-override token
-// under test is never rewritten in the positive cases.
-//
-// Run: node --test ci/gradual-promote-gate-acceptance.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -30,9 +12,6 @@ const QUOTED_OVERRIDE = `${WORKER}="${NEW_VERSION}"`;
 const GATE_IDS = ["smoke-5", "smoke-50", "smoke-100-override"];
 
 const fixtures = {
-  // The /up fixture carries the candidate revision the gates pin
-  // (NEW_VERSION): the real checker requires revision.version_id to equal
-  // the override UUID, so an ignored override serving the old version fails.
   "/up": [
     200,
     "application/json",
@@ -79,8 +58,6 @@ const fixtures = {
     "application/json",
     '{"data":[],"page":1,"limit":20,"meta":{"current_page":1,"per_page":20,"total":0,"last_page":1}}',
   ],
-  // The fixed probe key exists in no database: 404 not_found like the
-  // real handler (src/public-data/routes.ts).
   [`/api/public/events/${SMOKE_PROBE_KEY}`]: [
     404,
     "application/json",
@@ -101,9 +78,6 @@ const fixtures = {
     "application/json",
     '{"openapi":"3.1.0","info":{"title":"Together We Own public read API","version":"1.0.0"},"paths":{"/api/public/events":{"get":{"responses":{"200":{"description":"ok"}}}}}}',
   ],
-  // Single-event HTML detail (GET /e/:key): the fixed probe key exists in
-  // no database, so like the real handler's notFound() the stub answers the
-  // branded missing-event page.
   [`/e/${SMOKE_PROBE_KEY}`]: [
     404,
     "text/html",
@@ -173,7 +147,6 @@ function readAction() {
   return readFileSync(url, "utf8");
 }
 
-// One gate step's `run: |` block, dedented, exactly as bash would receive it.
 function gateBlock(action, id) {
   const match = action.match(
     new RegExp(`\\n      id: ${id}\\n      shell: bash\\n      run: \\|\\n((?:        .*\\n)+)`),
@@ -185,8 +158,6 @@ function gateBlock(action, id) {
     .join("\n");
 }
 
-// Async spawn: the stub server lives in this process, so a blocking spawn
-// would starve it and every probe would time out instead of answering.
 async function run(command, args, options = {}) {
   const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], ...options });
   let stdout = "";
@@ -298,9 +269,6 @@ test("the real checker itself accepts quoted and refuses unquoted overrides", as
 });
 
 test("gate smoke-5 fails when the override is ignored and the old version answers healthy", async (t) => {
-  // Response attribution, not readiness: the stub answers every readiness
-  // assertion healthy but identifies the old version, so the extracted gate
-  // block probing the candidate UUID must fail closed.
   const action = readAction();
   const { host, requests } = await stub(t, (route, result) => {
     if (route === "/up")

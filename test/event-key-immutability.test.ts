@@ -1,9 +1,5 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-// Event-key immutability + real-SQL uniqueness (TOG-11664).
-// Ports EventKeyTest.php:31-47 (deliberate key-write refusal with
-// persisted-key immutability, SQL-enforced uniqueness). The ULID-shape and
-// ordinary-update halves live in test/events.test.ts and are not re-asserted here.
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

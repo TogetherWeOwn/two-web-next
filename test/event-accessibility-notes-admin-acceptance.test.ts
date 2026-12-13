@@ -109,7 +109,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     async function editEvent(key: string, fields: Record<string, string>) {
-      // Edit saves carry the token of the stored row the form displayed.
       const [current] = await db.select().from(events).where(eq(events.eventKey, key));
       const saved_baseline = await eventSaveBaseline(current!);
       return app().request(`/events/${key}`, form({ saved_baseline, ...fields }), liveEnv());

@@ -1,45 +1,3 @@
-// Acceptance contract: future-skew drops are accounted, not silent, and a
-// dead-batch 400 says which kind of dead it is.
-//
-// Admission policy is already settled and must not move: a batch stamped
-// beyond now plus the documented slack is dropped on the tail path and
-// rejected with 400 on the aggregator /observe wire, while merely-late
-// and one-bucket-ahead batches still count (pinned end to end in
-// tail-batch-skew.test.ts). What is missing is observability. The tail
-// path drops a skewed trace with a bare continue, so an operator cannot
-// tell "nothing happened" from "a poisoned clock is eating traffic";
-// the /observe wire answers the same bare 400 for a future-skewed batch,
-// a structurally malformed batch, and an unparseable body, so clock skew
-// is indistinguishable from payload corruption in the logs.
-//
-// The contract pinned here, on both boundaries:
-// - Tail path: each tail() invocation that drops future-skewed traces
-//   emits exactly one accounting line naming the skew drop and the
-//   number of traces dropped in that invocation (not a running total,
-//   not one line per trace). The line goes to the worker's log sink /
-//   console like the existing alert receipts — never to the webhook —
-//   and carries no trace payload data.
-// - Aggregator /observe: a future-skewed but otherwise valid batch
-//   still gets status 400, with a distinct log line naming the skew
-//   rejection; malformed payloads (structurally invalid batches and
-//   unparseable bodies alike) still get 400, with a log line naming
-//   them malformed/invalid and never claiming skew. A batch that is
-//   both malformed and future-stamped is malformed: the skew line is
-//   reserved for batches that would have counted but for their stamp.
-// - Counting semantics are unchanged everywhere: skewed counts never
-//   land, prior in-window counts survive, merely-late and
-//   one-bucket-ahead batches count exactly as before and produce no
-//   positive drop accounting.
-// - The alert/uptime runbook documents the new lines so an operator
-//   who sees one knows what it means.
-//
-// Log lines are matched semantically (a skew/drop naming plus the
-// dropped count; skew vs malformed/invalid wording), never by exact
-// string: field names and phrasing are the builder's choice. No live
-// webhook, database, or network: the Durable Object runs over fake
-// storage and the worker over mock fetch, mirroring the skew suite.
-// The aggregator's clock is the real wall clock, so its fixtures are
-// dated from Date.now().
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -69,14 +27,10 @@ const crash = (at: number, crashes = 1, script = MAIN): TraceBatch => ({
   crashes,
 });
 
-// --- log-line matching (semantic, not exact strings) ---
-
 const isSkewDropLine = (line: string) => /skew/i.test(line) && /drop/i.test(line);
 const isSkewLine = (line: string) => /skew/i.test(line);
 const isMalformedLine = (line: string) => /malformed|invalid/i.test(line) && !/skew/i.test(line);
 
-// Does this line report `n` as a dropped/skew/count figure? JSON lines
-// are read by field name; plain-text lines by the number itself.
 function reportsCount(line: string, n: number): boolean {
   try {
     const parsed: unknown = JSON.parse(line);
@@ -91,9 +45,7 @@ function reportsCount(line: string, n: number): boolean {
       walk(parsed, "");
       if (hits.length > 0) return hits.includes(n);
     }
-  } catch {
-    // Not JSON: fall through to the text check.
-  }
+  } catch {}
   return new RegExp(`\\b${n}\\b`).test(line);
 }
 
@@ -112,8 +64,6 @@ function captureConsole() {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-// --- tail-path fixture: local-fallback worker on a mutable wall clock ---
 
 function workerFixture() {
   let now = t0;
@@ -173,8 +123,6 @@ const crashTrace = (at: number) => ({
   logs: [],
 });
 
-// --- aggregator fixture: Durable Object over fake storage ---
-
 function aggregatorFixture() {
   const store = new Map<string, unknown>();
   const state = {
@@ -215,14 +163,11 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
 
-    // Drop semantics unchanged: no page, prior counts intact.
     expect(f.contents()).toHaveLength(0);
     expect(f.storedCrashes()).toBe(SPIKE_MIN_CRASHES - 1);
-    // Exactly one accounting line for the invocation, reporting 3.
     const lines = f.skewDropLines();
     expect(lines).toHaveLength(1);
     expect(reportsCount(lines[0]!, 3)).toBe(true);
-    // The accounting carries no trace payload data.
     expect(lines[0]).not.toMatch(/never-send|example\.test|private-queue/);
   });
 
@@ -238,8 +183,6 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
 
-    // The on-time crash is the fifth and pages with exact real counts:
-    // the skewed crash and skewed request contribute nothing.
     expect(f.contents()).toHaveLength(1);
     expect(f.contents()[0]).toMatchObject({
       event: "error.spike",
@@ -270,8 +213,6 @@ describe("tail path: future-skew drops are counted in one accounting line per in
   it("does not account a future-stamped trace from an untracked script as a skew drop", async () => {
     const f = workerFixture();
     await f.worker.tail([{ ...crashTrace(t0 + DAY_MS), scriptName: "some-other-worker" }], env);
-    // Untracked scripts never become batches, skewed or not: no
-    // positive drop count may be reported for them.
     for (const line of f.skewDropLines()) expect(reportsCount(line, 0)).toBe(true);
     expect(f.contents()).toHaveLength(0);
   });
@@ -283,7 +224,6 @@ describe("tail path: future-skew drops are counted in one accounting line per in
       env,
     );
     f.setNow(t0 + 60_000);
-    // Stamped a minute ago, arriving now: late, not skewed.
     await f.worker.tail([crashTrace(t0)], env);
 
     expect(f.contents()).toHaveLength(1);
@@ -320,7 +260,6 @@ describe("aggregator /observe: the dead-batch 400 distinguishes skew from malfor
     const fresh = f.logLines.slice(loggedBefore);
     expect(fresh.filter(isSkewLine).length).toBeGreaterThanOrEqual(1);
     expect(fresh.join("\n")).not.toContain(MARKER);
-    // Nothing landed and the window survives: the next on-time crash pages.
     expect(f.storedCrashes()).toBe(SPIKE_MIN_CRASHES - 1);
     const page = await f.observe(crash(now + 1_000));
     expect(page.status).toBe(200);

@@ -8,9 +8,7 @@ import type { RequestHandler } from "./$types";
 const path = "/auth/discord/callback";
 
 export const GET: RequestHandler = async ({ request, locals }) => {
-  // The Kit hook has already admitted the exact route and assigned an ID.
   const requestId = safeRequestId(locals.requestId);
-  // A failure after admission still sends the cookies the callback already cleared or set.
   const headers = new Headers();
   try {
     return await completeDiscordLogin(request, env, () => storeForEnv(env), requestId, headers);

@@ -1,9 +1,3 @@
-// Event-write leaves of the admin store (W11). Pure move out of `./store`:
-// every moderator event mutation behind the shared event-row FOR UPDATE lock
-// (create/update/publish/cancel, pause/reopen, capacity floor, recurrence
-// materialization). `./store` re-exports every name below, so all existing
-// importers keep working untouched.
-
 import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { activityLog, events } from "../db/admin-schema";
@@ -31,11 +25,9 @@ import { audit, boundModeratorWrite, dirty, NotFoundError, type Actor } from "./
 import { eventSaveBaseline, StaleSaveError } from "./save-baseline";
 
 export type EventRow = Omit<typeof events.$inferSelect, "accessibilityNotes"> & {
-  /** Optional for older in-memory row fixtures; live database rows include this nullable column. */
   accessibilityNotes?: string | null;
 };
 
-/** What the Discord write-back (W8 queue, W13 cron) must carry when it lands. */
 export type WriteBack = { eventKey: string; status: EventStatus } | null;
 
 function toEventStatus(raw: string): EventStatus {
@@ -52,10 +44,6 @@ function isBlankLocation(value: string | null | undefined): boolean {
 const DUPLICATE_TITLE_PREFIX = "Copy of ";
 const DUPLICATE_TITLE_LIMIT = 100;
 
-/**
- * The duplicate's title: "Copy of <source>", truncated by code point (never
- * UTF-16) so the whole title fits the 100-character form limit.
- */
 export function duplicateTitle(source: string): string {
   const room = DUPLICATE_TITLE_LIMIT - DUPLICATE_TITLE_PREFIX.length;
   const codes = [...source];
@@ -83,9 +71,6 @@ export async function duplicateEvent(
 ): Promise<{ row: EventRow; writeBack: WriteBack }> {
   const result: { row: EventRow } = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    // A plain read, not FOR UPDATE: there is no transition to judge against
-    // the latest committed state, and any committed version copies cleanly,
-    // so a duplicate never blocks behind an in-flight edit.
     const [source] = await tx.select().from(events).where(eq(events.eventKey, eventKey));
     if (!source) throw new NotFoundError("event");
     // PostgreSQL accepts infinite timestamps, but wall-time/ISO formatting does
@@ -94,8 +79,6 @@ export async function duplicateEvent(
     if (!Number.isFinite(source.startsAt.getTime())) fields.starts_at = "Enter a valid start time.";
     if (!Number.isFinite(source.endsAt.getTime())) fields.ends_at = "Enter a valid end time.";
     if (Object.keys(fields).length > 0) throw new ValidationError(fields);
-    // Validate the original title too: prefixing/truncation must not hide a
-    // blank title or a prohibited character beyond the copy's cutoff.
     const input = mergePatchInput(source, {});
     const [row] = await tx
       .insert(events)
@@ -127,7 +110,6 @@ export async function duplicateEvent(
     });
     return { row };
   });
-  // Committed: same retirement point as createEvent, only after success.
   retireAnonEventCaches();
   retireApiPublicEventCache();
   await retireHomeGuestCache();
@@ -140,13 +122,6 @@ export async function createEvent(
   input: EventFormInput,
   recurrence: RecurrenceInput | null = null,
 ): Promise<{ row: EventRow; writeBack: WriteBack }> {
-  // Create-as-draft, always: the form never owns the status, and a draft is
-  // never mirrored, so the write-back is a no-op by construction. A series is
-  // one transaction (no half-series): the parent (index 1) and every
-  // occurrence its rule names, all drafts.
-  // The key is minted here, never taken from input: EventFormInput carries
-  // no key field and parseEventForm refuses forged event_key/eventKey
-  // (legacy EventKeyTest immutability).
   const row = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
     const [parent] = await tx
@@ -188,8 +163,6 @@ export async function createEvent(
     });
     return parent;
   });
-  // Committed: a new event can appear on the calendar once published, so the
-  // anonymous entries retire here too (N6), never on a throw above.
   retireAnonEventCaches();
   retireApiPublicEventCache();
   await retireHomeGuestCache();
@@ -303,8 +276,6 @@ export async function updateEvent(
   const result: { row: EventRow; writeBack: WriteBack; childWriteBacks: NonNullable<WriteBack>[] } =
     await db.transaction(async (tx) => {
       await boundModeratorWrite(tx);
-      // FOR UPDATE serialises RSVP allocation and concurrent parent edits so the
-      // child shift below always sees the committed old times (no double-shift).
       const [locked] = await tx
         .select()
         .from(events)
@@ -319,7 +290,6 @@ export async function updateEvent(
       }
       return commitLockedUpdate(tx, actor, eventKey, locked, input);
     });
-  // Committed: the edit is visible to guests on the next fetch (N6).
   retireAnonEventCaches();
   retireApiPublicEventCache();
   await retireHomeGuestCache();
@@ -364,7 +334,6 @@ export function mergePatchInput(base: PatchBase, patch: Record<string, unknown>)
     capacity: base.capacity,
     ...patch,
   } as Record<string, unknown>;
-  // Match parseEventForm's zone default before deriving omitted wall times.
   const tz =
     typeof merged.timezone === "string"
       ? merged.timezone.trim() || "Europe/London"
@@ -413,15 +382,12 @@ export async function patchEvent(
       if (!locked) throw new NotFoundError("event");
       return commitLockedUpdate(tx, actor, eventKey, locked, mergePatchInput(locked, patch));
     });
-  // Committed: same retirement point as updateEvent, only after success.
   retireAnonEventCaches();
   retireApiPublicEventCache();
   await retireHomeGuestCache();
   return result;
 }
 
-// A locked write must invalidate review even within one millisecond or when
-// the worker clock moves backwards. Nonfinite imported stamps can be repaired.
 function nextUpdatedAt(row: EventRow, now = new Date()): Date {
   const previous = row.updatedAt.getTime();
   return new Date(Math.max(now.getTime(), Number.isFinite(previous) ? previous + 1 : 0));
@@ -448,8 +414,6 @@ async function commitLockedUpdate(
   if (toEventStatus(locked.status) === "published" && isBlankLocation(input.location)) {
     throw new ValidationError({ location: LOCATION_REQUIRED });
   }
-  // Closed field list: the key is addressed by, never written through,
-  // this update (EventFormInput carries no key; forged keys never parse).
   const [row] = await tx
     .update(events)
     .set({
@@ -465,7 +429,6 @@ async function commitLockedUpdate(
       join_url: input.join_url ?? null,
       join_instructions: input.join_instructions ?? null,
       capacity: input.capacity,
-      // A moderator edit must invalidate an agent's full-field stale write.
       agentVersion: locked.agentGrantId === null ? locked.agentVersion : locked.agentVersion + 1,
       updatedAt: nextUpdatedAt(locked),
     })
@@ -498,21 +461,12 @@ async function commitLockedUpdate(
   };
 }
 
-/**
- * A parent whose times moved reprograms the future: children not yet started
- * shift by the difference between their old and new scheduled instants. This
- * preserves individual deviations while keeping the weekly host-local time
- * across offset transitions. Started or finished instances keep their times.
- * Returns the write-backs the shifted mirrored children owe.
- */
 async function shiftFutureChildren(
   tx: Writer,
   actor: Actor,
   parent: EventRow,
   old: EventRow,
 ): Promise<NonNullable<WriteBack>[]> {
-  // Repairing a nonfinite parent time supplies no old instant to shift from.
-  // Preserve that child column, while still applying any finite peer delta.
   const delta = (column: "startsAt" | "endsAt") =>
     Number.isFinite(old[column].getTime()) ? parent[column].getTime() - old[column].getTime() : 0;
   if (delta("startsAt") === 0 && delta("endsAt") === 0) return [];
@@ -521,13 +475,8 @@ async function shiftFutureChildren(
     .from(events)
     .where(and(eq(events.parentEventId, parent.id), gt(events.startsAt, new Date())))
     .for("update");
-  // The query's cutoff predates any lock wait. Judge eligibility once after
-  // all child locks are held, for both validation and every reschedule effect.
   const now = Date.now();
   const children = lockedChildren.filter((child) => child.startsAt.getTime() > now);
-  // Move each child column by its own slot's old-to-new difference, so it
-  // keeps the weekly local time across clock and timezone changes. Legacy rows
-  // without a slot, or a repaired nonfinite time, keep the flat parent deltas.
   const slots =
     parent.recurrenceFrequency === "weekly" &&
     Number.isFinite(old.startsAt.getTime() + old.endsAt.getTime()) &&
@@ -543,10 +492,6 @@ async function shiftFutureChildren(
       child[column].getTime() + (from && to ? to.getTime() - from.getTime() : delta(column)),
     );
   };
-  // A parent delta must never invert (or zero) a future occurrence the
-  // moderator shortened individually: refuse the whole edit with the existing
-  // ends_at response before any child write, so the surrounding transaction
-  // rolls the parent, audit and waitlist writes back atomically.
   for (const child of children) {
     if (shift(child, "endsAt") <= shift(child, "startsAt")) {
       throw new ValidationError({
@@ -602,16 +547,12 @@ export async function transitionEvent(
 ): Promise<{ row: EventRow; writeBack: WriteBack }> {
   const result: { row: EventRow; writeBack: WriteBack } = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    // Share the ingress/RSVP row lock: judge the transition only after an
-    // earlier writer commits, so publication cannot resurrect cancellation.
     const [locked] = await tx
       .select()
       .from(events)
       .where(eq(events.eventKey, eventKey))
       .for("update");
     if (!locked) throw new NotFoundError("event");
-    // Review publication must judge the saved revision after every earlier
-    // writer commits, before any transition, audit or write-back can happen.
     if (
       to === "published" &&
       reviewedUpdatedAt !== undefined &&
@@ -628,8 +569,6 @@ export async function transitionEvent(
     ) {
       throw new ValidationError({ dates: "The saved event times cannot be read." });
     }
-    // Judge persisted dates only after the lock wait. Equality is still legal
-    // for publication (legacy's strict isPast boundary); cancellation is exempt.
     if (to === "published" && locked.endsAt.getTime() < Date.now()) {
       throw new ValidationError({
         ends_at: "An event that has already ended cannot be published. Update its dates first.",
@@ -663,7 +602,6 @@ export async function transitionEvent(
     });
     return { row, writeBack: { eventKey: row.eventKey, status: target } };
   });
-  // Committed: publish/cancel moves the row between guest views (N6).
   retireAnonEventCaches();
   retireApiPublicEventCache();
   await retireHomeGuestCache();
@@ -680,16 +618,12 @@ export async function setRsvpOpen(
 ): Promise<{ row: EventRow; writeBack: WriteBack }> {
   const result: { row: EventRow; writeBack: WriteBack } = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    // Share the RSVP writer's event lock. Check the clock after acquiring it,
-    // so a wait that crosses the end cannot reopen an expired event.
     const [locked] = await tx
       .select()
       .from(events)
       .where(eq(events.eventKey, eventKey))
       .for("update");
     if (!locked) throw new NotFoundError("event");
-    // A mirror-stamp writer can hold a waiter row past expiry. Finish that
-    // promotion-row wait too before judging whether reopening is allowed.
     if (open && !locked.rsvpOpen && locked.status === "published")
       await lockWaitlist(tx, locked.id);
     const now = clock();
@@ -712,8 +646,6 @@ export async function setRsvpOpen(
       .where(eq(events.eventKey, eventKey))
       .returning();
     if (!row) throw new Error("event RSVP toggle returned no row");
-    // Withdrawals/capacity edits leave the line frozen while paused. Reopening
-    // settles those vacancies in FIFO order before the same event sync is queued.
     if (open) await promoteWaitlist(tx, row, clock);
     await tx.insert(activityLog).values({
       logName: "default",
@@ -725,7 +657,6 @@ export async function setRsvpOpen(
     });
     return { row, writeBack: { eventKey: row.eventKey, status: "published" } };
   });
-  // Committed: pausing/reopening can settle the waitlist line (N6).
   retireAnonEventCaches();
   await retireHomeGuestCache();
   return result;

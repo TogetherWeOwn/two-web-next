@@ -5,13 +5,11 @@ export interface LifelineSchedule {
   eventKey: string;
   startsAt: number;
   endsAt: number;
-  /** Whether to show an untimed RSVP plan for this viewer. */
   rsvpOpen?: boolean;
 }
 
 type EventFact = { eventKey: string; at: number };
 
-/** Validated site projections, with epoch milliseconds and no member records. */
 export interface LifelineFacts {
   opened?: EventFact;
   viewerRsvp?: EventFact;
@@ -106,8 +104,6 @@ export function composeLifeline(
     add("echo", "Site", "Echo frozen", "recorded", echo.at, detail);
   } else plan("echo", "Site", "Echo freezes", windowEnd + grace);
 
-  // Real timestamps can move a late fact past another step. Place an untimed
-  // seat plan alongside the reminder, without giving it a displayed timestamp.
   steps.sort((a, b) => (a.at ?? reminderAt) - (b.at ?? reminderAt));
   const next = steps.find((step) => step.state === "planned" && (step.at ?? -Infinity) >= now);
   if (next) next.state = "next";

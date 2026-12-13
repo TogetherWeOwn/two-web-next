@@ -1,7 +1,3 @@
-// Local SSR fixtures only: no server, database, guild, login or remote origin.
-// Run: NODE_OPTIONS=--import=tsx npx playwright test --config=e2e event-scheduled-range.spec.ts --workers=1
-// Also discovered by the normal CI *.spec.ts glob. No opt-in or skipped tests.
-// Set SCHEDULE_SCREENSHOT_DIR to capture unmasked evidence for the builder to open.
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -46,8 +42,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           page,
         }) => {
           await page.setViewportSize(viewport);
-          // Aborting all requests also fences stylesheet/font/image URLs; only
-          // the actual local stylesheet bytes below enter the fixture document.
           await page.route("**/*", (route) => route.abort());
           const { status, html } = await renderScheduledPage(
             twin,

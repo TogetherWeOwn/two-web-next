@@ -1,65 +1,5 @@
 // route-inventory: GET /e/:key
 // route-inventory: POST /e/:key/rsvp
-// Acceptance: a member whose stored RSVP answer is `maybe` or `not_going`
-// sees that answer on the event page instead of the join CTA, on both twins.
-//
-// TEST-AUTHOR OWNED. The paired Builder builds on this branch and never edits
-// this file. Hermetic throughout: direct SSR renders, a compiled Kit
-// presentation, the shipped island binder in a VM, and route posts against
-// mocked services. No database, no network, no live probes.
-//
-// Contract pinned here (roadmap Q2, re-verified at HEAD c22993f44; source pin
-// c6b5c5b83 shows zero drift in the cited files):
-// - The write path already accepts and persists soft answers: POST accepts
-//   every RSVP_STATUSES value (src/islands/contracts-rsvp-button.ts:56 via
-//   isRsvpStatus), writeRsvp persists maybe/not_going as-is
-//   (src/events/rsvp.ts:163-164), reads return them raw
-//   (src/events/reads.ts:690-712). The bug is display-only: SSR branches
-//   only on going/waitlisted (src/events/rsvp-button.tsx:59-60,110-128,
-//   mirrored in web/src/lib/EventDetail.svelte:51-52), so a Maybe/Can't-go
-//   member sees the join CTA as if they never answered.
-// - The island binder likewise only knows going/waitlisted/withdraw: any
-//   other data-action renders the failure alert and any PUT answer outside
-//   going/waitlisted resolves to unknown-outcome
-//   (assets/islands/rsvp-button.js onAction guard + response judge).
-//
-// What the Builder must ship (asserted RED below, GREEN after the fix):
-// - A neutral `role=status` line naming the stored answer (Maybe / Can't-go
-//   wording, Builder's copy) on both twins for member soft answers on open,
-//   paused and full events — never the bare join CTA and never a
-//   seat/waitlist claim (no confirmed/position/claim/full/join-position
-//   status lines).
-// - Change/withdraw affordances reusing the existing withdraw control
-//   pattern (`button[name=status][value=withdraw]`, any testid): open events
-//   offer withdraw + a going-ward change; paused events offer withdraw only
-//   (a going submit while paused is a dead control — the write path 403s —
-//   while withdraw always converges, including from closed events); full
-//   events offer withdraw + a seat-ward change (going or waitlisted action).
-// - Sync line OMITTED for soft answers (explicit, with rationale): the sync
-//   copy describes seat-mirror state and the failure variant claims a held
-//   spot ("your spot is still held"), which is a false seat claim for an
-//   answer that holds no seat. Showing syncing/synced for soft answers would
-//   either mislead or need new copy; silence is the neutral branch. The
-//   omission assertions ride inside the RED soft-line tests (they fail on the
-//   missing line today) and constrain the Builder against adding a sync line
-//   with the new branch.
-// - No-JS: the soft-branch form posts to the shared action (attendee page
-//   preserved); the POST adapter already accepts soft statuses, pinned as a
-//   green control (write path unchanged).
-// - Island hydration preserves the soft state: no flash of join CTA, no
-//   repaint on load; withdraw/change from soft converge through the existing
-//   binder paint paths with the soft line removed.
-// - Matrix: maybe/not_going x member/guest x open/paused/closed/full on both
-//   twins. Guest and closed branches are green controls (unchanged by the
-//   fix): guests never see an answer line, closed events keep their exact
-//   closed copy with no soft line and no submits.
-//
-// Failure budget on current main (c22993f, 56 tests): 26 RED — every
-// "soft answer" Hono/Kit SSR test (16), every twin-parity soft test (2) and
-// every soft island test (8) FAILS (the SSR renders the CTA/full branch
-// instead); all 30 controls PASS. With the fix, the whole file passes
-// (proven 56/56 with a throwaway prototype, reverted). A fully-green run on
-// unfixed main is a vacuous suite — reject it.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -81,10 +21,6 @@ import type { KitEventDetailModel } from "../src/events/kit-detail";
 import type { KitRequestSession } from "../src/kit-session";
 import { dispatchRsvpSync, withdrawRsvp, writeRsvp } from "../src/events/rsvp";
 
-// Route-post controls isolate the adapter from the store: the write path is
-// out of scope (unchanged), so the services are mocked and only the adapter's
-// accept + redirect shape is asserted. SSR/Kit/island sections never touch
-// these mocks.
 vi.mock("../src/admin/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/db")>()),
   dbFor: async () => ({}) as unknown as Db,
@@ -95,8 +31,6 @@ vi.mock("../src/events/rsvp", async (importOriginal) => ({
   withdrawRsvp: vi.fn(),
   dispatchRsvpSync: async () => {},
 }));
-
-// ---------------------------------------------------------------- fixtures
 
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const APP_URL = "https://next.example.test";
@@ -211,13 +145,6 @@ const syncedMaybe: ViewerRsvp = {
   syncedToDiscordAt: new Date("2030-01-01T00:00:00Z"),
 };
 
-// ---------------------------------------------------------------- matchers
-//
-// The Builder owns the exact soft-line copy and testids. These matchers pin
-// the contract without prescribing literals: a `role=status` line naming the
-// answer, no seat/waitlist/sync status claim, submits by name/value (the
-// no-JS + island contract), never by new testids.
-
 const ENTITIES: Record<string, string> = {
   "&#39;": "'",
   "&quot;": '"',
@@ -240,17 +167,13 @@ function stripTags(s: string): string {
 }
 
 const MAYBE_LINE = /maybe/i;
-// "Can't go" or "Not going" — either naming is an honest answer line.
 const NOT_GOING_LINE = /can'?t[ -]?go|not[ -]?going/i;
-// Seat/waitlist/sync claims that must never describe a soft answer.
 const SEAT_CLAIM = /you're in|waitlist|seat|#\d+ in line|cap is|this one's full|syncing|synced/i;
 
 function statusLines(html: string): string[] {
   const out: string[] = [];
   for (const m of html.matchAll(/<p[^>]*\brole="status"[^>]*>([\s\S]*?)<\/p>/gi)) {
     const line = decode(stripTags(m[1]!).replace(/\s+/g, " ").trim());
-    // Empty live regions (the copy-link toast) carry no claim; skip them so
-    // line counts compare across twins.
     if (line.length > 0) out.push(line);
   }
   return out;
@@ -272,9 +195,6 @@ function submitValues(html: string): string[] {
 }
 
 function formAction(html: string): string | null {
-  // The RSVP form specifically: full-page renders carry other forms (the
-  // header sign-out), so anchor on the data-rsvp-form marker the island
-  // binds to, not on the first form in the document.
   const tag = html.match(/<form[^>]*\bdata-rsvp-form\b[^>]*>/i)?.[0];
   return tag?.match(/\baction="([^"]*)"/i)?.[1] ?? null;
 }
@@ -293,7 +213,6 @@ function expectNoSeatClaims(html: string): void {
       `data-testid="${id}"`,
     );
   }
-  // No status line on the page may word a seat/waitlist/sync claim for a soft answer.
   for (const line of statusLines(html)) {
     expect(line, "status line must stay neutral for a soft answer").not.toMatch(SEAT_CLAIM);
   }
@@ -304,8 +223,6 @@ function expectNoSyncLine(html: string): void {
     expect(html, `soft answers omit the sync line (${id})`).not.toContain(`data-testid="${id}"`);
   }
 }
-
-// ---------------------------------------------------------------- Hono SSR
 
 const hono = (props: Parameters<typeof RsvpButton>[0]): string => String(RsvpButton(props));
 
@@ -325,7 +242,6 @@ describe("Hono soft-answer SSR", () => {
         `expected a role=status line naming ${status}; got: ${statusLines(html)}`,
       ).not.toBeNull();
       expect(line!).not.toMatch(SEAT_CLAIM);
-      // Change/withdraw affordances on the shared no-JS form.
       expect(submitValues(html)).toContain("withdraw");
       expect(submitValues(html)).toContain("going");
       expect(submitValues(html)).not.toContain("waitlisted");
@@ -349,7 +265,6 @@ describe("Hono soft-answer SSR", () => {
         `expected a role=status line naming ${status}; got: ${statusLines(html)}`,
       ).not.toBeNull();
       expect(submitValues(html)).toContain("withdraw");
-      // A seat-ward change (join, settling to the line) — either action word.
       expect(
         submitValues(html).filter((v) => v === "going" || v === "waitlisted"),
       ).not.toHaveLength(0);
@@ -374,7 +289,6 @@ describe("Hono soft-answer SSR", () => {
         `expected a role=status line naming ${status}; got: ${statusLines(html)}`,
       ).not.toBeNull();
       expect(submitValues(html)).toContain("withdraw");
-      // Change writes are refused while paused; only withdraw converges.
       expect(submitValues(html)).not.toContain("going");
       expect(submitValues(html)).not.toContain("waitlisted");
       expectNoSyncLine(html);
@@ -434,8 +348,6 @@ describe("Hono soft-answer SSR", () => {
   );
 
   it("a soft answer never leaks through the guest branch", () => {
-    // Impossible via the routes (reads only run for members) — pinned so a
-    // future branch reorder cannot disclose another member's answer shape.
     const html = hono({ e: publicEvent(), member: false, answer: maybeAnswer, returnTo: PATH });
     expect(html).toContain("Log in with Discord");
     expect(softLine(html, "maybe")).toBeNull();
@@ -505,10 +417,6 @@ describe("Hono established branches are unchanged", () => {
   });
 });
 
-// ---------------------------------------------------------------- Kit SSR
-
-// Same SSR recipe as kit-rsvp-server-clock-acceptance.test.ts: the real
-// resolver contract plus the real compiled Svelte presentation.
 const webRequire = createRequire(new NodeURL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -730,8 +638,6 @@ describe("Kit established branches are unchanged", () => {
   });
 });
 
-// ---------------------------------------------------------------- twin parity
-
 describe("twin parity for soft answers", () => {
   it.each(["maybe", "not_going"] as const)("both twins name the %s answer", (status) => {
     const honoHtml = hono({
@@ -760,7 +666,6 @@ describe("twin parity for soft answers", () => {
       returnTo: PATH,
     });
     const kitHtml = kit({ ...kitOver, answer: notGoingAnswer });
-    // Same closed verdict, same words, no answer line on either twin.
     expect(statusLines(honoHtml)).toHaveLength(1);
     expect(statusLines(kitHtml)).toHaveLength(1);
     expect(statusLines(kitHtml)[0]).toBe(statusLines(honoHtml)[0]);
@@ -768,8 +673,6 @@ describe("twin parity for soft answers", () => {
     expect(softLine(kitHtml, "not_going")).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------- resolver chain
 
 function softStore(
   answer: ViewerRsvp | null,
@@ -862,8 +765,6 @@ describe("Kit resolver carries soft answers to the model", () => {
     },
   );
 });
-
-// ---------------------------------------------------------------- no-JS POST adapter
 
 const postStore = createMemorySessionStore();
 const postEnv = {
@@ -958,12 +859,6 @@ describe("no-JS POST adapter accepts soft answers (controls: write path unchange
   });
 });
 
-// ---------------------------------------------------------------- island hydration
-
-// Execute the shipped binder without a browser, network or database — the
-// same fixture-DOM recipe as islands-rsvp-binder.test.ts, fed with the REAL
-// SSR for soft answers so a wrong SSR fails here too (no hand-made markup
-// that could pass while the page stays broken).
 const binder = readFileSync(
   new NodeURL("../public/islands/rsvp-button.js", import.meta.url),
   "utf8",
@@ -1154,8 +1049,6 @@ describe("island hydration preserves soft answers (no CTA flash)", () => {
     "hydrating %s keeps the answer line, fires nothing",
     (status) => {
       const b = hydrate(status);
-      // The SSR string itself must carry the line — a hand-made fixture would
-      // hide a broken server render.
       expect(softLine(b.html, status)).not.toBeNull();
       const live = b.liveSoft(status);
       expect(live, "hydration must preserve the soft-answer line").not.toBeNull();

@@ -1,4 +1,3 @@
-// Calendar list view: out-of-range note, upcoming cards, pager, and the past drawer.
 import type { FC } from "hono/jsx";
 import {
   EVENTS_LIST_HEADING_SR,
@@ -32,7 +31,6 @@ import type { PublicEvent } from "./reads";
 import { CalCard } from "./pages-calendar-card";
 import type { CalRow } from "./pages-calendar-row";
 
-/** A pager turn: a real anchor so page turns work without JavaScript and the island binder upgrades them to fragment swaps. */
 const PagerTurn: FC<{ state: CalendarState; page: number; testid: string; copy: string }> = ({
   state,
   page,
@@ -44,14 +42,6 @@ const PagerTurn: FC<{ state: CalendarState; page: number; testid: string; copy: 
   </a>
 );
 
-/**
- * The past preview: bounded past cards plus the native Show/Hide turn. Both
- * views render it, so a preview opened in one view closes in the other.
- * Hide only ever closes a manually opened preview — a non-blank search
- * forces past matches open (`calendarShowingPast`), and clearing the manual
- * flag there would leave the cards up behind a control that claims to hide
- * them, so search screens offer no Hide at all.
- */
 export const PastDrawer: FC<{
   state: CalendarState;
   past: PublicEvent[];
@@ -101,7 +91,6 @@ export const PastDrawer: FC<{
   </>
 );
 
-/** The list view body; the caller gates it on the empty state and the view. */
 export const CalendarList: FC<{
   state: CalendarState;
   upcoming: CalRow[];
@@ -156,9 +145,6 @@ export const CalendarList: FC<{
     </ul>
     {totalPages > 1 || outOfRange || pageUnreadable ? (
       <nav aria-label={EVENTS_PAGER_LABEL} data-testid={EVENTS_PAGER_TESTID}>
-        {/* Boundary turns only where they land somewhere new: First from any
-            later or unavailable page, Last only before the final page. An
-            out-of-range request therefore recovers straight to page one. */}
         {state.page > 1 && (totalPages > 1 || outOfRange) ? (
           <>
             <PagerTurn
@@ -177,9 +163,6 @@ export const CalendarList: FC<{
             copy={EVENTS_PAGER_PREV_COPY}
           />
         ) : null}{" "}
-        {/* The requested page, never clamped: an unavailable page must not be
-            announced as the last valid page — the out-of-range note above
-            already says it sits outside the schedule. */}
         <span role="status" data-testid={EVENTS_PAGER_STATUS_TESTID}>
           {upcomingEventsPageStatusCopy(state.page, totalPages)}
         </span>{" "}

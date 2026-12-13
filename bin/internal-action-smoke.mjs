@@ -1,31 +1,4 @@
 #!/usr/bin/env node
-// Live-against-staging QA for the bot's internal actions (docs/parity.md §7,
-// W16 cutover rehearsal). Port of two-web `php artisan bot:internal-action-smoke`.
-//
-//   BOT_ENDPOINT_URL=<staging bot> BOT_SHARED_SECRET=<secret> BOT_KEY_ID=<key id> \
-//     node --import ./bin/ts-hook.mjs bin/internal-action-smoke.mjs \
-//       --discord-id=<snowflake> --role-key=<key> --channel-key=<throwaway> [--event-key=<key>]
-//
-// --announcement-only: for a receiver that supports announcement.post alone.
-// Runs announcement.post + the same-key retry and skips role.assign and
-// event.upsert, so only --channel-key is required:
-//   ... bin/internal-action-smoke.mjs --announcement-only --channel-key=<throwaway>
-//
-// Modes: no mode flag or --dry-run prints an effect-free plan and exits 0 — no
-// secrets needed, no fetch attempted, no queue carriers sent. The bare
-// `--apply` flag runs the existing staging effects. `--run-id=<id>` names the
-// run identity a repeated apply resumes under (same carriers, same generated
-// event key, byte-identical payloads); `--json` renders the plan, report or
-// error as one versioned JSON document. See docs/bot-probe-staging.md for
-// the staging procedure.
-//
-// Safety: an apply posts a REAL announcement to a throwaway channel and
-// creates a REAL staging event — --channel-key must name a throwaway
-// channel. The script requires valid BOT_PRODUCTION_URL and
-// BOT_ENDPOINT_URL, refuses the entire production hostname, and never
-// follows redirects. Exit codes match legacy: 0 every check passed (or a
-// plan printed), 1 a check failed, 2 misconfigured. Secrets come from the
-// environment only (never argv) and are never printed or logged.
 import { createBotClient } from "../src/bot/client.ts";
 import { BotTerminalError } from "../src/jobs/types.ts";
 import { planBotSmoke, runBotSmoke, stagingEndpoint } from "../src/probes/bot-smoke.ts";
@@ -43,8 +16,6 @@ import {
 
 const TOOL = "internal-action-smoke";
 
-// `--json` decides error rendering too, so it is pre-scanned before parsing:
-// even a run the parser refuses must still render its error as JSON.
 const wantsJson = process.argv.slice(2).includes("--json");
 const fail = (code, message) => {
   if (wantsJson) emitJson(errorDoc({ tool: TOOL, errorCode: code, message }));
@@ -79,8 +50,6 @@ try {
   fail(ERROR_CODES.INVALID_TARGET, e instanceof Error ? e.message : String(e));
 }
 
-// The effective event key: supplied, or generated — stably per run identity
-// so a repeated apply of the same plan reuses the same key.
 const eventKey = announcementOnly
   ? undefined
   : (args.eventKey ??
@@ -141,7 +110,6 @@ const bot = createBotClient({
   url,
   secret: process.env.BOT_SHARED_SECRET,
   keyId: process.env.BOT_KEY_ID,
-  // --json owns stdout: transport diagnostics go to stderr.
   stderrDiagnostics: wantsJson,
 });
 try {
@@ -154,7 +122,6 @@ let report;
 try {
   report = await runBotSmoke(bot, probeArgs);
 } catch (e) {
-  // Misconfiguration (including the production refusal) is exit 2, not a failed check.
   if (e instanceof BotTerminalError) {
     fail(ERROR_CODES.INVALID_ARGUMENTS, e.message);
   }

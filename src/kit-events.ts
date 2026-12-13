@@ -34,7 +34,6 @@ export type KitEventsGuard = (
   requestId?: unknown,
 ) => Promise<Response | null>;
 
-/** Viewer bits the Kit list load needs: the header name, member chrome, draft visibility. */
 export interface KitEventsSession {
   username: string;
   member: boolean;
@@ -65,7 +64,6 @@ function calendarInputOf(url: URL): CalendarPageInput {
   });
 }
 
-/** Rewrite a too-long render to the Hono 422 contract: notice markup, no echo. */
 function rewriteTooLong(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.delete(TOO_LONG_MARKER);
@@ -77,17 +75,6 @@ function rewriteTooLong(response: Response): Response {
   });
 }
 
-/**
- * Apply the Hono list route's guard and anonymous HTML cache around the Kit endpoint render.
- *
- * Mirrors GET /events (src/events/routes-calendar.tsx): the shared public-read
- * budget runs before any read, only a cookieless session-free search-free
- * flash-free render serves or settles shared bytes (island fragments key
- * separately), Kit data requests never settle as HTML, and a render overtaken
- * by a retire mid-flight never settles. Overlong searches skip the guard and
- * the cache like Hono (422 before admission) and rewrite to 422 on the way
- * out; the load marks them so the notice markup still renders.
- */
 export async function dispatchEventsRequest(
   request: Request,
   env: Env,
@@ -114,12 +101,7 @@ export async function dispatchEventsRequest(
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
   const edgeDocument =
     request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
-  // Any Cookie header already excludes the shared cache, and a session needs
-  // its cookie: skip the store read for cookie-bearing requests so every
-  // signed-in view avoids an extra client plus query (the load re-reads).
   const session = request.headers.has("cookie") ? null : await sessionFor(request);
-  // Island swaps keep their pending flash value like Hono: only full renders
-  // peek at it, so a fragment never eats the banner it cannot display.
   const flashed = island ? null : await journeyFor(request);
   const eligible =
     htmlRequest &&
@@ -178,10 +160,6 @@ export async function dispatchEventsRequest(
     cleanResponse.status === 200 &&
     !cleanResponse.headers.has("set-cookie")
   ) {
-    // Buffer the candidate before the final generation comparison: a retire
-    // that lands while clone().text() is in flight must stop the stale bytes
-    // from settling. The compare-and-write below is synchronous, so it stays
-    // atomic within the isolate.
     const body = await cleanResponse.clone().text();
     if (anonCacheGeneration() === generation) {
       writeAnonCache(
@@ -204,17 +182,10 @@ export async function dispatchEventsRequest(
   return cleanResponse;
 }
 
-/** Branded-outage marker: the Kit binding maps every throw to error(503). */
 export function eventsUnavailable(): Error & { status: number } {
   return Object.assign(new Error("Events temporarily unavailable"), { status: 503 });
 }
 
-// A code bug (no branded status) must never look like a downstream outage:
-// emit the leak-free error.alert diagnostic before mapping to the branded
-// 503, mirroring the Kit hot-zone boundary (src/kit-hotzones.ts). Branded
-// throws pass through with the same outage headers and no new alert, so the
-// binding maps them once. Headers and bodies are byte-stable either way:
-// the binding ignores the thrown message.
 function reportEventsLoadFailure(
   err: unknown,
   setHeaders: (headers: Record<string, string>) => void,
@@ -248,7 +219,6 @@ export interface KitEventsLoadArgs {
   island: boolean;
   request: Request;
   setHeaders: (headers: Record<string, string>) => void;
-  /** Requests one-shot cookie deletion; the endpoint commits it after rendering. */
   deleteJoinCookie: () => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   sessionForFn: (request: Request) => Promise<KitEventsSession | null>;
@@ -256,44 +226,22 @@ export interface KitEventsLoadArgs {
   modelForFn?: KitEventsModelFor;
   discordForFn: (env: Env) => DiscordEventsSource;
   now?: Date;
-  /** Optional correlation ID from the caller (validated inside the alert, omitted otherwise). */
   requestId?: string;
 }
 
 export interface KitEventsLoadData extends CalendarPageModel {
-  /** Request instant, shared by the model and the month-grid today marker. */
   now: Date;
   member: boolean;
   moderator: boolean;
-  /** Signed-in viewer for the header account area; the shell gates members. */
   session: HeaderSession | null;
   inviteUrl: string;
   appUrl: string;
   canonical: string;
-  /** Rooted path the guest sign-in link carries as ?next=. */
   loginReturnTo: string;
   joinResult: JoinResult | null;
   queryTooLong: false;
 }
 
-/**
- * Framework-free core of web/src/routes/events/+server.ts GET.
- *
- * Owns the Hono query-state contract (src/events/page-models.server.ts input
- * plus src/events/routes-calendar.tsx response policy) so the root Vitest
- * suite pins every branch without transforming SvelteKit code: overlong
- * searches return a queryTooLong flag the page renders as the Hono 422 notice
- * (never echoing the query; the dispatch rewrites the status), anonymous
- * search-free flash-free renders stay publicly cacheable for the dispatch to
- * settle, and every database failure is a branded 503 with private, no-store.
- * Exactly one setHeaders call per path, collected by the endpoint until it
- * knows whether rendering succeeded; error responses always use no-store.
- *
- * Session reads are read-only (no rotation, no revocation). Flash consumption
- * is requested only for full GET renders after a successful model read, and
- * the endpoint commits deletion only after constructing the response.
- * Fragments and failed renders leave the banner for the next full load.
- */
 export async function loadEventsPage(
   args: KitEventsLoadArgs,
 ): Promise<KitEventsLoadData | { queryTooLong: true; appUrl: string }> {
@@ -321,8 +269,6 @@ export async function loadEventsPage(
       vary,
       [TOO_LONG_MARKER]: "true",
     });
-    // The app URL rides along so the notice page keeps the Hono canonical
-    // without echoing the overlong query anywhere.
     return { queryTooLong: true as const, appUrl: env.APP_URL };
   }
 
@@ -343,9 +289,6 @@ export async function loadEventsPage(
   } catch {
     session = null;
   }
-  // Island fragment swaps must not consume the flash: the banner renders
-  // outside the swapped zones, so a fragment would eat it without displaying
-  // it — the pending value survives for the next full load.
   let joinResult: JoinResult | null = null;
   if (!island) {
     try {
@@ -371,9 +314,6 @@ export async function loadEventsPage(
     reportEventsLoadFailure(err, setHeaders, vary, requestId, method);
   }
 
-  // Request consumption after the read succeeds, like Hono's takeJoinResult.
-  // The endpoint defers the deletion until rendering succeeds as well, so a
-  // branded 503 leaves the pending flash for the next full load.
   if (joinResult && method === "GET") deleteJoinCookie();
 
   const cacheControl =

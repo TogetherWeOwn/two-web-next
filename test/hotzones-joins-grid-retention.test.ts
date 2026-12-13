@@ -1,8 +1,3 @@
-// Pins the three hot-zone behaviours added with the member-leaderboard
-// slice: the joins outcome filter, the retention note (including windows
-// that straddle the retention cutoff), and the statement timeout on the
-// aggregate reads. None of these is covered by the locked acceptance
-// files, which this file never edits.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   JOINS_GRID_STATEMENT_TIMEOUT_MS,
@@ -16,7 +11,6 @@ import { joinAttempts } from "../src/db/schema";
 import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Fixed clock from the review probe: cutoff = now - 90 days = 2026-07-15.
 const NOW = new Date("2026-10-13T00:00:00Z");
 const windowOf = (start: string, end: string): SeasonWindow => ({
   kind: "window",
@@ -115,7 +109,7 @@ describe.skipIf(!process.env.DATABASE_URL)("loadJoinsGrid counts only successful
 
   it("counts added + already_member in one slot and ignores denied/error/degraded", async () => {
     await fixture.reset();
-    const slot = new Date("2026-09-07T20:05:00Z"); // a Monday, 20:00 UTC hour
+    const slot = new Date("2026-09-07T20:05:00Z");
     const outcomes = ["added", "already_member", "denied", "error", "degraded"];
     await db.insert(joinAttempts).values(
       outcomes.map((outcome, n) => ({
@@ -149,9 +143,6 @@ describe("loadJoinsGrid bounds its reads with a statement timeout", () => {
     const executed: unknown[] = [];
     const buckets: unknown[] = [];
     const counted = [{ n: 0 }];
-    // Minimal fake transaction: where() is awaitable for the event count
-    // and carries groupBy() for the bucketed joins count. leftJoin mirrors
-    // the opt-out exclusion (join_attempts.discord_id -> profiles.user_id).
     const whereResult = Object.assign(Promise.resolve(counted), {
       groupBy: async () => buckets,
     });

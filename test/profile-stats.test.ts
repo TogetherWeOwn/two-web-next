@@ -57,8 +57,6 @@ function fixture(
   milestoneRows: Record<string, unknown>[] = milestones,
 ) {
   const execute = vi.fn().mockResolvedValueOnce(memberRows).mockResolvedValueOnce(milestoneRows);
-  // Local results still pass through Drizzle compilation/prepareQuery, so the
-  // production observer verifies the exact SQL projection in route tests.
   const session = {
     prepareQuery: (query: unknown) => ({ execute: () => execute(query) }),
   } as unknown as PgSession;
@@ -134,8 +132,6 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
   });
 
   it("caps an over-cap milestone list at the pinned cap and marks it truncated", async () => {
-    // Fixture returns rows as-is (SQL ordering happens in the real DB), so feed
-    // newest-first like the ordered query would: the probe row is the oldest.
     const rows = Array.from({ length: MEMBER_MILESTONES_CAP + 1 }, (_, i) => {
       const n = MEMBER_MILESTONES_CAP - i;
       return {
@@ -149,7 +145,6 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     const stats = await readMemberStats(db, MEMBER);
     expect(stats?.milestones).toHaveLength(MEMBER_MILESTONES_CAP);
     expect(stats?.milestonesTruncated).toBe(true);
-    // The extra oldest row proves the SQL probed past the cap.
     expect(stats?.milestones[0]?.type).toBe(`m${String(MEMBER_MILESTONES_CAP).padStart(3, "0")}`);
     expect(stats?.milestones.at(-1)?.type).toBe("m001");
     const queries = execute.mock.calls.map(

@@ -1,8 +1,3 @@
-// Kit activity-log viewer port (card 38/43): the Kit route renders the Hono
-// viewer contract — bounded subject/causer filters, newest-first paging with a
-// one-row lookahead, stable UTC instants, legacy-ID labeling, no raw
-// properties — from the same shared reads, audited by the hook's member-read
-// boundary. Hono keeps ownership until the enablement review.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -201,13 +196,6 @@ describe("loadActivityLogPage: shared filters, paging, instants, headers", () =>
 });
 
 describe("loadActivityLogPage: load failures classify and alert (acceptance)", () => {
-  // A code bug inside the load must never look like a downstream outage:
-  // an unbranded failure emits exactly one leak-free `error.alert`
-  // diagnostic (critical JSON on console.error) and still answers the
-  // branded 503. A classified database-unavailable failure (transport
-  // code or Postgres server-unavailable code) keeps the silent 503 — no
-  // over-alerting. Each silent expectation is paired after an alerting
-  // one in the same case, so a load that never alerts fails every case.
   const MARKER = "acceptance-probe-secret-marker";
   const codeBug = () => new TypeError(`${MARKER}: cannot read properties of undefined`);
   const transportDown = () =>
@@ -332,8 +320,6 @@ describe("Kit activity-log manifest: Hono-owned until the enablement review", ()
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*resource:\s*"activity_log"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*action:\s*"list"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*route:\s*"admin\.activity-log\.index"/);
-    // Off by default: flipping enabled flips ownership, and the parity
-    // ledger fails any enabled route with no executed journey covering it.
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*enabled:\s*false/);
   });
 });
@@ -367,8 +353,6 @@ describe("Kit activity-log binding: thin, shared reads, outage mapped", () => {
     expect(helper).toContain("ACTIVITY_LOG_PAGE_SIZE");
     expect(helper).toContain("dbFor");
     expect(helper).not.toMatch(/select\(|from\(|sql`/);
-    // The header comment names the never-selected column; the pin is that no
-    // code path reads it off a row.
     expect(helper).not.toMatch(/\.properties/);
   });
 
@@ -434,9 +418,6 @@ describe("Kit activity-log page: Hono markup contract, no island, no payload", (
   });
 
   it("justifies its one a11y-ignore: the scroll region stays keyboard-focusable", () => {
-    // Hono parity: the region keeps tabindex="0" so keyboard users can scroll
-    // it (axe scrollable-region-focusable requires it); the ignore carries its
-    // reason inline so it can never become a bare suppression.
     expect(page()).toContain("svelte-ignore a11y_no_noninteractive_tabindex");
     expect(page()).toContain("keyboard-focusable");
     expect(page()).toContain('tabindex="0"');

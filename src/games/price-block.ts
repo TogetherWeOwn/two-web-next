@@ -1,16 +1,11 @@
 import { GDA_HISTORY_LIMIT } from "./gda";
 
-// Game price block for /games/<slug>, built from the Game Data API's published price contract
-// (GET /v1/prices/{store}/{productId} and its /history). `saleEndsAt` and `subscriptions` are not
-// in that contract yet (game-data-api#30, #31); they stay optional until it publishes them.
-
 type GdaStatus = "priced" | "no_price" | "unavailable" | "stale";
 type GdaMoney = Record<"exponent" | "initialMinor" | "finalMinor" | "discountPercent", number> & {
   currency: string;
 };
 type GdaLow = { finalMinor: number; since: string; sinceExact: boolean } | null;
 type LowWindow = "allTime" | "months3" | "months12";
-/** One region of GET /v1/prices/{store}/{productId}. */
 export interface GdaPrice {
   region: string;
   status: GdaStatus;
@@ -18,7 +13,6 @@ export interface GdaPrice {
   lows: (Record<LowWindow, GdaLow> & { currency: string }) | null;
   provenance: { store: string; storeUrl: string };
 }
-/** One entry of GET /v1/prices/{store}/{productId}/history `changes`. */
 export interface GdaChange {
   observedAt: string;
   status: Exclude<GdaStatus, "stale">;
@@ -63,7 +57,6 @@ function endsIn(endsMs: number, now: number) {
     : relative.format(Math.floor(hours / 24), "day");
 }
 
-/** True when the two newest recorded states differ in price and the newest is under 72 h old. */
 function recentChange(history: GdaChange[] = [], now: number) {
   const [last, prev] = [...history].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const age = last ? now - Date.parse(last.observedAt) : -1;
@@ -87,7 +80,6 @@ function bestLow(inputs: GamePriceInput[], window: LowWindow, cur: string, expon
     : null;
 }
 
-/** One store's recorded prices as an SVG step path (300×80) with gaps where it had no price. */
 function chart(input: GamePriceInput, currency: string, exponent: number, now: number) {
   const points = (input.history ?? [])
     .map((c) => ({
@@ -95,7 +87,7 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
       minor: c.status === "priced" && c.price?.currency === currency ? c.price.finalMinor : null,
     }))
     .sort((a, b) => a.at - b.at)
-    .slice(-GDA_HISTORY_LIMIT); // The SVG and its caption use the same observations.
+    .slice(-GDA_HISTORY_LIMIT);
   const minors = points.flatMap((p) => (p.minor === null ? [] : [p.minor]));
   const start = points[0]?.at;
   if (start === undefined || !minors.length) return null;
@@ -122,7 +114,6 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
 
 export type GamePriceBlock = NonNullable<ReturnType<typeof gamePriceBlock>>;
 
-/** Builds the block for one region's offers; null when no store prices the game. */
 export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
   const listed = inputs.filter(({ price }) => price.status !== "unavailable");
   const offers = listed.map(({ storeName, price, saleEndsAt, history }) => {
@@ -150,7 +141,6 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
       endsIn: current && sale ? endsIn(endsMs, now) : null,
     };
   });
-  // Lows and the chart use the currency most stores price in; amounts never compare across currencies.
   const counts = new Map<string, number>();
   for (const { currency: c } of offers) if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
   const currency = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -158,7 +148,6 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
     .map((offer, i) => ({ offer, input: listed[i] }))
     .filter(({ offer }) => offer.currency === currency)
     .sort((a, b) => (a.offer.minor ?? 0) - (b.offer.minor ?? 0))[0];
-  // A fresh no-price listing can still chart its earlier recorded prices.
   const source =
     main?.input ??
     listed.find(({ price, history }) => price.status === "no_price" && history?.length);
@@ -186,7 +175,6 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
   };
 }
 
-/** Priced offers for the page's schema.org VideoGame. */
 export function priceBlockOffers(block: GamePriceBlock | null) {
   return (block?.offers ?? []).flatMap(({ store, amount, currency, href, endsAt }) =>
     amount === null || !currency ? [] : [{ store, amount, currency, href, validUntil: endsAt }],

@@ -5,7 +5,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
-// GAMES_INDEX_ENABLED is source-owned: the reviewed config opens the /games browse page.
 const liveOwned =
   /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_(?!INDEX_ENABLED$).+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
 

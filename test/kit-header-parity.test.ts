@@ -1,11 +1,3 @@
-// Kit CSP + full request-header parity.
-//
-// Security lane: hostile Host/Origin, Sec-Fetch-Site fallback, HEAD,
-// CSP shape (no unsafe-inline, /join frame exception only), static + /_app
-// admission, staging noindex vs apex indexing. The Hono app stays the source
-// of truth: every Kit assertion here mirrors a Hono behavior pinned elsewhere
-// (same-origin.test.ts, csp-policy.test.ts, trust-hosts.test.ts,
-// security-headers-builder.test.ts).
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +12,6 @@ import {
 
 const APP_URL = "https://example.com";
 const APEX_URL = "https://togetherweown.com";
-// Kit-owned view for tests: explicit override, independent of the shipped default.
 const KIT_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/events/past", enabled: true, reads: "public" },
   { method: "POST", path: "/events/past", enabled: true, reads: "public" },
@@ -98,7 +89,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "cross_origin" });
     expect(res.headers.get("cache-control")).toBe("no-store, private");
-    // Refusal leaves hardened like Hono's: marker + full security set.
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(res.headers.get("Content-Security-Policy")).toMatch(/default-src 'self'/);
     expect(d.resolve).not.toHaveBeenCalled();
@@ -153,7 +143,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     expect(refused.status).toBe(403);
     expect(dCross.resolve).not.toHaveBeenCalled();
 
-    // Explicit Origin always wins, even over a same-origin fetch-metadata hint.
     const spoofed = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
       headers: {
@@ -174,8 +163,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
   });
 
   it("refuses a cross-origin form POST with the hardened envelope, not Kit's bare 403", async () => {
-    // Kit's built-in form check is disabled in web/vite.config.ts, so a form
-    // POST reaches this gate and leaves hardened like every other refusal.
     const request = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
       headers: {
@@ -206,8 +193,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
   });
 
   it("lets a same-origin fetch-metadata form POST through once Kit's pre-check is off", async () => {
-    // Under Kit's built-in check this form POST never reached the hook even
-    // with a same-origin hint; with the check disabled the hook fallback owns it.
     const request = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
       headers: {
@@ -233,10 +218,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
       method: "POST",
       headers: { host: "example.com", origin: APP_URL },
     });
-    // Pure gate fails closed without a parseable expected origin.
     expect(isSameOriginAllowed(request, "not a url")).toBe(false);
-    // Dispatch layering: invalid config fails the trust guard first, so the
-    // request answers via Hono (production: branded 404, never Kit resolve).
     const event = { request, url: new URL(request.url), route: { id: "/events/past" } };
     const d = deps({ appUrl: "not a url", manifest: KIT_MANIFEST });
     const res = await dispatchHookRequest(event, d);
@@ -402,7 +384,6 @@ describe("Kit robots + asset admission parity", () => {
     const previewRequest = new Request("https://preview.workers.dev/events/past", {
       headers: { host: "togetherweown.com" },
     });
-    // URL host is the serving host: preview alias serving apex config stays noindex.
     const event = {
       request: previewRequest,
       url: new URL(previewRequest.url),
@@ -413,7 +394,6 @@ describe("Kit robots + asset admission parity", () => {
       manifest: KIT_GET_ONLY,
       resolve: vi.fn(async () => kitHtml()),
     });
-    // Trusted Host header but untrusted URL host routes to Hono first.
     const res = await dispatchHookRequest(event, d);
     expect(d.honoFetch).toHaveBeenCalledOnce();
     expect(d.resolve).not.toHaveBeenCalled();
@@ -425,8 +405,6 @@ describe("Kit robots + asset admission parity", () => {
       expect(resolveRouteOwner({ method: "GET", path }, KIT_GET_ONLY)).toBe("hono");
       expect(resolveRouteOwner({ method: "GET", path }, KIT_MANIFEST)).toBe("hono");
     }
-    // The reservation beats the manifest: even entries that explicitly claim
-    // an /_app route (exact plus :param patterns) still resolve to Hono.
     const claiming = [
       { method: "GET", path: "/_app/immutable/chunks/abc.js", enabled: true },
       { method: "GET", path: "/_app/:file", enabled: true },
@@ -443,7 +421,6 @@ describe("Kit robots + asset admission parity", () => {
     const { SHORT_TTL_ASSET } = await import("../ci/kit-asset-routing.mjs");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const raw = readFileSync(resolve(root, "web/_headers"), "utf8");
-    // Rule path -> ordered [name, value] pairs, in file order.
     const rules = new Map<string, Array<[string, string]>>();
     let current: Array<[string, string]> | undefined;
     for (const line of raw.split("\n")) {
@@ -470,23 +447,15 @@ describe("Kit robots + asset admission parity", () => {
       "/site.webmanifest",
     ];
     expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2", ...shortRules]);
-    // Every asset gets exactly the static subresource policy Hono emits.
     const expected = securityHeadersFor({ path: "/styles.css", method: "GET" }, "");
     expect(new Map(rules.get("/*"))).toEqual(new Map(expected));
     expect(rules.get("/*")).toHaveLength(expected.length);
-    // X-Robots-Tag is static-only (robotsTagFor covers HTML) and Kit-only:
-    // Hono never sent it on public/ files.
     expect(rules.get("/_app/*")).toEqual([["X-Robots-Tag", "noindex, nofollow"]]);
-    // Same pinned-font header and scope as Hono's withPinnedAssetCache.
     expect(rules.get("/fonts/:file.woff2")).toEqual([
       ["Cache-Control", PINNED_ASSET_CACHE_CONTROL],
     ]);
-    // Unhashed public files: a five-minute TTL and nothing else (no
-    // stale-while-revalidate, no immutable, no other header).
     for (const key of shortRules) expect(rules.get(key)).toEqual([["Cache-Control", SHORT_TTL]]);
 
-    // Resolve every public/ file against the rules the way the asset layer
-    // does (a placeholder is one path segment) and pin the exact cache split.
     const matches = (rule: string, path: string) =>
       new RegExp(`^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/:\w+/g, "[^/]+")}$`).test(
         path,
@@ -509,19 +478,14 @@ describe("Kit robots + asset admission parity", () => {
         ? [PINNED_ASSET_CACHE_CONTROL]
         : SHORT_TTL_ASSET.test(path)
           ? [SHORT_TTL]
-          : []; // /og-1200x630.png and /fonts/LICENSE.txt keep the asset default
+          : [];
       expect(cacheFor(path), path).toEqual(expectedCache);
     }
-    // A placeholder never reaches into a subdirectory, and /_app stays unchanged.
     expect(cacheFor("/a/b.css")).toEqual([]);
     expect(cacheFor("/_app/immutable/x.css")).toEqual([]);
   });
 
   it("disables Kit's pre-hook form check so the hardened gate owns every refusal", () => {
-    // Pinned as text: the root suite cannot import the Vite config through the
-    // Kit plugin. If this option is removed, Kit answers cross-origin form
-    // POSTs with its bare 403 before the hook runs (see the form refusal test
-    // above, which would still pass while production regresses).
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const config = readFileSync(resolve(root, "web/vite.config.ts"), "utf8");
     expect(config).toMatch(/trustedOrigins:\s*\[\s*['"]\*['"]\s*\]/);
@@ -551,7 +515,6 @@ describe("Kit robots + asset admission parity", () => {
     );
     expect(server).toContain("csr = false");
     const page = readFileSync(resolve(root, "web/src/routes/events/past/+page.svelte"), "utf8");
-    // External island script, never an inline bootstrap.
     expect(page).toContain('src="/islands/past-events.js"');
     expect(page).not.toContain("unsafe-inline");
   });

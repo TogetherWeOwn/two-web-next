@@ -22,8 +22,6 @@ import {
 } from "../ci/lighthouse-quality-run.mjs";
 import { navigationMetadata } from "./lighthouse-navigation-fixtures.mjs";
 
-// Fail closed even if a regression bypasses a runner's injected seams. Only the
-// explicit summary Node subprocess below is allowed; LHCI/Chrome never launch.
 let blockedSpawn;
 const blockedFetch = vi.fn(() => {
   throw new Error("Unexpected real fetch in offline acceptance");
@@ -59,15 +57,6 @@ const profiles = [
   { kind: "desktop", collect: desktopCollect },
 ];
 
-// Independent acceptance surface (v1): the existing runners gain a read-only
-// --check-fixture <directory> --format json path. Mobile keeps its origin arg;
-// desktop keeps QUALITY_ORIGIN. No collection overrides are valid in this mode.
-// JSON: schemaVersion, profile, code, complete, rows[].{url,quota,runs},
-// rejectionCounts (fixed codes, positive integer counts), next_action.
-// Required rejection codes exercised here: duplicate_navigation,
-// invalid_identity, invalid_timing, settings_mismatch. Other invalid inputs may
-// use additional bounded codes; they must never become attacker-controlled keys.
-// These are admission tests, not signatures or proof against forged LHRs.
 function report(p, url = p.collect.url[0]) {
   return {
     ...navigationMetadata(p.kind, { deployed: true }),
@@ -631,7 +620,6 @@ for (const p of profiles) {
         writeReports(dir, reports, suffix);
         writeFileSync(join(dir, "lhr-123-invalid.json"), "{broken");
         writeFileSync(join(dir, "lhr-123-4-5.json"), "{broken");
-        // A complete prior attempt is present but can never fill root quotas.
         writeReports(join(dir, "mobile-attempts", "attempt-1"), full(p));
         const before = tree(dir);
         let launches = 0;

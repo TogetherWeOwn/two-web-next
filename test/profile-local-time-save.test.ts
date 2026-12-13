@@ -1,4 +1,3 @@
-// Post-save regressions kept separate from the independent acceptance contract.
 import { mkdirSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -26,7 +25,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     async function trace<T>(phase: string, operation: () => Promise<T>): Promise<T> {
       function mark(state: string) {
         if (process.env.PROFILE_COMPARISON_DIAGNOSTICS !== "true") return;
-        // Flush before awaiting even if Vitest never finishes the case.
         writeSync(
           2,
           `[profile-save] ${JSON.stringify({
@@ -68,7 +66,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     });
 
     async function setBrowserTime(page: Page, instant: Date) {
-      // Keep Playwright's replay timestamp near browser wall time, not fixture time.
       vi.setSystemTime(vi.getRealSystemTime());
       try {
         await trace("clock-set", () => page.clock.setFixedTime(instant));
@@ -125,8 +122,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         });
         if (request.method() === "PATCH") {
           writes.push(response.status);
-          // Validation ran with Intl available; lose it before the accepted-save
-          // display update, without changing the editor's existing validation.
           if (noIntl && response.status === 200) await page.evaluate("globalThis.Intl = undefined");
         }
         let body = await response.text();

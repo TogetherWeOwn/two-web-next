@@ -19,7 +19,6 @@ const suggestions = [
   },
 ];
 
-// The same unregistered path as the pure-Hono route parity golden.
 const request = new Request(`${env.APP_URL}/parity-unregistered`, {
   headers: { "cf-ray": "0123456789abcdef" },
 });

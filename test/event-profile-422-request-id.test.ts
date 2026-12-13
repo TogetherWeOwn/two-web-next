@@ -3,15 +3,6 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 // route-inventory: POST /api/agent-events
-// Acceptance: every JSON 422 from the event writes (POST/PATCH /events) and
-// from profile saves (PATCH plus the form-override POST) carries
-// `request_id`, additively, equal to the request's log correlation id — the
-// validated id requestLog puts on the http.request line and the
-// x-request-id response header, never raw client header bytes. The field
-// must hold no secret and no member identity. Without requestLog context
-// there is no log correlation id, so the key is omitted rather than
-// fabricated (the same rule the shared 429/503 envelopes follow). HTML
-// re-renders and the agent ingress envelope are unchanged controls.
 import { serializeSigned } from "hono/utils/cookie";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,7 +23,6 @@ const OTHER_RAY = "fedcba9876543210-LHR";
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
-/** The http.request correlation ids requestLog emitted on console.log. */
 function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
   const ids: string[] = [];
   for (const [line] of log.mock.calls) {
@@ -40,9 +30,7 @@ function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
       const parsed = JSON.parse(String(line)) as { event?: string; request_id?: string };
       if (parsed.event === "http.request" && typeof parsed.request_id === "string")
         ids.push(parsed.request_id);
-    } catch {
-      // Other console.log output is not a request line.
-    }
+    } catch {}
   }
   return ids;
 }
@@ -50,10 +38,6 @@ function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
 function expectNoLeak(text: string, values: string[]) {
   for (const value of values) if (value) expect(text).not.toContain(value);
 }
-
-// ---------------------------------------------------------------------------
-// Event writes: POST /events and PATCH /events/:key (real app, disposable DB)
-// ---------------------------------------------------------------------------
 
 const EVENT_APP_URL = "https://next.example.test";
 const STORED_EVENT = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -291,10 +275,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON 422 request_id (agent-tes
   });
 });
 
-// ---------------------------------------------------------------------------
-// Profile saves: PATCH and form-override POST on /members/:user (hermetic)
-// ---------------------------------------------------------------------------
-
 const PROFILE_ID = "100000000000000001";
 const PROFILE_URL = "https://next.example.test";
 const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. Europe/London.";
@@ -336,8 +316,6 @@ async function profileSetup(logged: boolean) {
     accessLog: async () => true,
     throttle: async () => ({ limited: false }),
   });
-  // The production mount runs requestLog ahead of the profile routes; the
-  // bare profilesApp is the no-log-context control.
   let client: { request: typeof inner.request } = inner;
   if (logged) {
     const router = new Hono<{ Bindings: Env }>();
@@ -508,10 +486,6 @@ describe("profile JSON 422 request_id", () => {
     expect(save).not.toHaveBeenCalled();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Agent ingress envelope: unchanged control (it already correlates)
-// ---------------------------------------------------------------------------
 
 describe("agent ingress envelope shape (control)", () => {
   const CALLER = "agent-422-control";

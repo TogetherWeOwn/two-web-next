@@ -4,17 +4,6 @@ import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
 import { countActiveMemberSessions, revokeMemberSessions } from "../src/session-revocation";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
-// Acceptance suite: member-session revocation must converge while the
-// victim's sessions are actively rotating.
-// Pins: (1) revocation never throws with revocable sessions live and its
-// reported count is complete, (2) rotation during revocation leaves zero
-// live victim sessions while legitimate rotation still yields one live
-// successor, (3) dryRun stays read-only and unexpired-only scoping holds.
-// The races are ordered with held row locks, not sleeps-as-ordering: a
-// holder transaction locks a session row, the contenders are started in a
-// chosen order, lock waits are observed in pg_stat_activity, and only then
-// is each holder released.
-
 const url = process.env.DATABASE_URL;
 const VICTIM = "100000000000000301";
 const BYSTANDER = "100000000000000302";
@@ -81,8 +70,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
     return { locked, release, done };
   }
 
-  // Count sessions waiting on a lock held by one of the holders, directly or
-  // queued behind another waiter of theirs.
   async function lockWaiters(holderPids: number[]) {
     const rows = await fixture.client<{ pid: number; blockers: number[] }[]>`
       select pid, pg_blocking_pids(pid) as blockers from pg_stat_activity
@@ -122,8 +109,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
     let revocation: ReturnType<typeof revokeMemberSessions> | undefined;
     try {
       const holderPids = [await sourceHold.locked, await plainHold.locked];
-      // Rotation queues first for the source row; revocation starts behind it
-      // and is in flight (blocked on a held row) before either holder moves.
       rotation = store.rotate("converge-source", session("converge-successor"));
       await waitForLockWaiters(holderPids, 1);
       revocation = revokeMemberSessions(sql(), VICTIM, { dryRun: false });
@@ -131,16 +116,11 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
 
       sourceHold.release();
       await sourceHold.done;
-      // The rotation queued ahead mints its successor while revocation is
-      // still in flight against the other held row.
       expect(await rotation).toBe(true);
 
       plainHold.release();
       await plainHold.done;
 
-      // Complete count: the plain session and the successor minted mid-flight.
-      // Pass count depends on the race interleaving, so pin the count plus
-      // the pass invariants rather than an exact pass array.
       const converged = await revocation!;
       expect(converged).toMatchObject({ web_sessions: 2 });
       expect(converged.passes).toBe(converged.stampsPerPass.length);
@@ -151,7 +131,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
       expect(await store.get("converge-successor")).toBeNull();
       expect(await store.get("converge-plain")).toBeNull();
       expect(await store.get("converge-other-user")).not.toBeNull();
-      // The minted successor cannot be rotated back to life afterwards.
       expect(await store.rotate("converge-successor", session("converge-revival"))).toBe(false);
       expect(await store.get("converge-revival")).toBeNull();
     } finally {
@@ -164,14 +143,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
   }, 15_000);
 
   it("never throws under sustained rotation and leaves zero live sessions", async () => {
-    // Sustained rotation, made deterministic: rotating chains run on their
-    // own pool while a locked "gate" session stalls revocation mid-pass.
-    // Each cycle, while revocation is verifiably blocked on the current
-    // gate, the chains rotate (fresh successors the in-flight pass cannot
-    // have seen) and a fresh gate session appears; only then is the old
-    // gate released. A revocation that gives up after a bounded number of
-    // passes therefore throws with the victim still signed in, while a
-    // converging one finishes once the cycles stop.
     const CHAINS = 24;
     const CYCLES = 12;
     await Promise.all(
@@ -236,8 +207,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
         if (settled) break;
-        // Revocation is blocked mid-pass on this gate: let every chain mint
-        // at least one successor it cannot have seen, then add the next gate.
         const rotationsAtBlock = rotations;
         const spinDeadline = Date.now() + 5000;
         while (rotations < rotationsAtBlock + CHAINS && Date.now() < spinDeadline) {
@@ -258,12 +227,8 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
       stop = true;
       const finals = await Promise.all(chains);
 
-      // Never throws with revocable sessions live, and zero live at return.
       expect(outcome.ok, outcome.ok ? "" : String(outcome.error)).toBe(true);
       expect(liveAtReturn).toBe(0);
-      // No chain revives after settling, and the count is complete: every
-      // session row the revocation stamped is still present (a revoked row
-      // cannot be rotated away), so the report equals the stamped rows.
       expect(await liveCount(VICTIM)).toBe(0);
       expect(await countActiveMemberSessions(sql(), VICTIM)).toEqual({ web_sessions: 0 });
       const [stamped] = await fixture.client<
@@ -327,8 +292,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
       stampsPerPass: [],
     });
     expect(await liveCount(VICTIM)).toBe(2);
-    // Legitimate rotation still yields exactly one live successor; the
-    // predecessor keeps 10s grace outside the live count.
     expect(await store.rotate("dry-source", session("dry-successor"))).toBe(true);
     expect(await store.get("dry-source")).toMatchObject({ userId: VICTIM });
     expect(await store.get("dry-successor")).toMatchObject({ userId: VICTIM });
@@ -339,7 +302,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
       stampsPerPass: [],
     });
     expect(await liveCount(VICTIM)).toBe(2);
-    // A revoked successor grants nothing through its predecessor.
     await store.revoke("dry-successor");
     expect(await store.get("dry-source")).toBeNull();
     expect(await store.get("dry-successor")).toBeNull();
@@ -368,7 +330,6 @@ describe.skipIf(!url)("revocation converging under active rotation", () => {
       { token_hash: "scope-other", revoked: false },
       { token_hash: "scope-revoked", revoked: true },
     ]);
-    // A second run with nothing revocable live reports zero and does not throw.
     expect(await revokeMemberSessions(sql(), VICTIM, { dryRun: false })).toEqual({
       web_sessions: 0,
       passes: 1,

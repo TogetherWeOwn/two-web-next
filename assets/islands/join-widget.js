@@ -1,11 +1,7 @@
-// SSR leaves a link to Discord's widget page. Enhance it into the inline preview on request only, so /join never contacts Discord until the visitor asks.
 (() => {
   const link = document.querySelector("[data-join-widget]");
   const preview = link && link.closest(".join-preview");
   if (!link || !preview) return;
-  // The strap (copy + show-preview control) is the swap slot in both /join
-  // twins. Only it is ever hidden or restored: the presence snapshot beside
-  // it in .join-preview stays rendered before, during and after the load.
   const slot = link.closest(".strap");
   let frame = null;
   let guidance = null;
@@ -21,8 +17,6 @@
     )
       return;
     event.preventDefault();
-    // The control stays in the DOM (hidden while its frame shows), so the
-    // guard is on the load itself: repeat clicks never stack a second frame.
     if (frame) return;
     if (guidance) guidance.remove();
     frame = document.createElement("iframe");
@@ -104,8 +98,6 @@
       clearTimeout(timer);
       guide(false);
     });
-    // Append beside the snapshot and hide the strap in its place: replacing
-    // .join-preview's children here would erase the presence section.
     if (slot) slot.hidden = true;
     preview.appendChild(frame);
   });

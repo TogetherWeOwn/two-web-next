@@ -1,12 +1,3 @@
-// Acceptance-owned: consume unchanged; corrections return to the test author.
-// Run with an approved disposable DATABASE_URL:
-//   npm test -- test/jobs-postgres.test.ts
-// Registered from inside test/jobs-postgres.test.ts's DATABASE_URL-gated describe:
-// the floor guard counts any added conditional skip in a new test file, so the
-// suite reuses that existing gate instead of adding its own.
-// Removing a statement's DB budget must fail its trigger case. A JS-only race,
-// swallowed cancellation, disconnected backend, leaked SET or partial failed()
-// commit must fail the error, PID, settings or persisted-row observations.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -15,11 +6,8 @@ import { pgQueueLedger, pgUniqueLock } from "../../src/jobs/postgres";
 import { createJobsFixture, type JobsFixture } from "./jobs-db";
 import { testDatabaseUrl } from "./member-data-db";
 
-// DB-less runs skip this suite with its host describe; CI always sets
-// DATABASE_URL, so the SQL proof still runs there and cannot silently skip.
 const DB = process.env.DATABASE_URL;
 const BASE = { statement: "4s", lock: "0" };
-// Independent consumer-facing budget, not imported from the implementation.
 const MAX_BUDGET_MS = 2000;
 const AVAILABLE = new Date("2026-01-01T00:00:00.000Z");
 const RETRY_AT = new Date("2026-01-01T01:00:00.000Z");
@@ -76,7 +64,7 @@ export function registerJobsServerTimeoutsAcceptance(): void {
         throw new Error(
           "Set DATABASE_URL to the approved disposable test database before running this suite",
         );
-      const url = testDatabaseUrl(DB); // Refuse production/staging before driver construction.
+      const url = testDatabaseUrl(DB);
       fixture = await createJobsFixture(url.href);
       const options = {
         max: 1,
@@ -164,11 +152,6 @@ export function registerJobsServerTimeoutsAcceptance(): void {
     }
 
     async function trigger(table: string, event: string, stall: boolean) {
-      // NOTICE survives rollback and reports the effective settings on the very
-      // backend executing the real DML. The fixture cannot install its budget.
-      // A lock-free loop wedges execution without a wall-clock sleep; the 4s
-      // inherited watchdog keeps broken implementations finite, but cannot pass
-      // the independent <=2s budget assertions below.
       await fixture!.client.unsafe(`create function job_budget_probe() returns trigger language plpgsql as $$
       begin
         raise notice 'job-budget:%', json_build_object('pid', pg_backend_pid(),
@@ -206,8 +189,6 @@ export function registerJobsServerTimeoutsAcceptance(): void {
         const persisted = await rows();
         await trigger(table, event, true);
         const error = await rejected(invoke(operation));
-        // Before teardown: prove real cancellation, not a test-owned cancel or
-        // release, and query the exact max:1 pool that ran the stalled operation.
         const after = await snapshot(sql);
         expect(after).toEqual({ pid: before.pid, ...BASE });
         expect(await rows()).toEqual(persisted);
@@ -241,7 +222,6 @@ export function registerJobsServerTimeoutsAcceptance(): void {
         ready.resolve();
         await release.promise;
       });
-      // A setup failure rejects instead of hanging on an unsignalled rendezvous.
       await Promise.race([
         ready.promise,
         pending.then(() => {
@@ -286,8 +266,6 @@ export function registerJobsServerTimeoutsAcceptance(): void {
         const error = await rejected(
           operation === "needsSync" ? pgEventStore(sql).needsSync(id) : invoke(operation),
         );
-        // Capture every observation before releasing the holder. The inherited
-        // statement watchdog produces 57014, never the required 55P03 lock error.
         const after = await snapshot(sql);
         const unchanged = await rows();
         await gate.release();

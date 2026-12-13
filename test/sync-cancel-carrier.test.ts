@@ -1,12 +1,3 @@
-// Cancelled-row sync carriers never ask the bot to upsert (TOG-12448,
-// TOG-12758).
-//
-// Event mutations share W13's tracked `sync-event` carrier; it holds identity
-// only, and the consumer sends whatever the persisted attempt snapshot says.
-// A cancelled row snapshots `event.cancel`, which must reach `cancelEvent` and
-// never `upsertEvent`. An upsert control proves the same path still upserts.
-// Legacy in-flight W8 carriers (`action`/`dedupeKey`, no `kind`) map to the
-// same job with the producer's idempotency key unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSyncMessage } from "../src/events/sync";
 import { consume } from "../src/jobs/consumer";
@@ -164,7 +155,6 @@ describe("cancelled-row sync carrier", () => {
         eventKey: "e-cancel",
         idempotencyKey: key,
       });
-      // An inconsistent key or action stays unrecognized, like the upsert pin.
       expect(toQueueMessage({ ...w8cancel(key), dedupeKey: "another-event" })).toBeNull();
       expect(toQueueMessage({ ...w8cancel(key), action: "event.reopen" })).toBeNull();
     });
@@ -277,7 +267,6 @@ describe("cancelled-row sync carrier", () => {
       expect(m.ack).toHaveBeenCalledExactlyOnceWith();
       expect(m.retry).not.toHaveBeenCalled();
       expect(deps.upsertEvent).not.toHaveBeenCalled();
-      // `job failed` plus the one `queue.failing` alert line; no retry warn.
       expect(console.error).toHaveBeenCalledTimes(2);
       expect(console.warn).not.toHaveBeenCalled();
     });

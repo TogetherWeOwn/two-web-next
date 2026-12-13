@@ -18,7 +18,6 @@ import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../../../../src/thrott
 
 const sessionCookie = new Set([SESSION_COOKIE]);
 
-// Mirrors the Steam writes: a grace-window predecessor cookie has no status key.
 async function reviewMember(request: Request) {
   const sessionSecret = env.SESSION_SECRET;
   const wire = signedCookiePairs(request.headers.get("cookie"), sessionCookie);
@@ -39,10 +38,8 @@ async function reviewStore() {
   return gameReviewStore(db);
 }
 
-/** Reviews for /games/<slug>, or null with the flag off. */
 export async function gameReviewsFor(request: Request, slug: string) {
   if (!gameReviewsEnabled(env)) return null;
-  // A failed session read hides the private review and form but keeps the public page.
   const member = await reviewMember(request).catch(() => 503 as const);
   return reviewSection(await reviewStore(), member, slug);
 }

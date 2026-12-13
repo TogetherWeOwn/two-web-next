@@ -1,9 +1,6 @@
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
 // route-inventory: ALL /events/:key/rsvp
-// W9: RSVP PUT/DELETE, the shared 12/min budget, the one-429 shape and the FOR UPDATE races.
-// Live against agent-testdb (skipped without DATABASE_URL, like test/events.test.ts). Never point
-// this at anything but a test container.
 import { randomUUID } from "node:crypto";
 import { serializeSigned } from "hono/utils/cookie";
 import { eq } from "drizzle-orm";
@@ -14,8 +11,6 @@ import { events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import type { QueueMessage } from "../src/jobs/types";
 
-// RSVP transaction/race tests isolate dispatch; event-writeback.test.ts proves
-// the real W13 producer, ledger and unique lock with a queue double.
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: QueueMessage) => {
     await env.SYNC_EVENT_QUEUE!.send(message, { delaySeconds: 10 });
@@ -59,8 +54,6 @@ async function cookieFor(store: SessionStore, userId: string): Promise<string> {
   ).split(";")[0]!;
 }
 
-// Static containment pin: the guard this file wires below refuses non-test
-// URLs before any driver exists. Always runs, needs no database.
 describe("rsvp test containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -70,13 +63,6 @@ describe("rsvp test containment", () => {
 });
 
 describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
-  // Owned disposable schema (W15 fixture): every pool and driver below resolves
-  // unqualified names inside `w9_<uuid>`, so the deletes, raw throttle SQL and
-  // lock holders in this file can never reach the caller's tables. The guard
-  // runs before any driver exists: a non-test DATABASE_URL throws in beforeAll
-  // (and in the static containment pin above), and dispose() drops the schema.
-  // Pool width 20: race tests hold a lock transaction open while concurrent
-  // requests and the pg_stat_activity observer need their own connections.
   let fixture: MemberDataFixture;
   let client: ReturnType<typeof postgres>;
   let db: MemberDataFixture["db"];
@@ -102,7 +88,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     db = fixture.db;
   });
 
-  // Sessions rotate on each authenticated view, so every request mints a fresh cookie.
   const call = async (
     method: string,
     key: string,
@@ -164,14 +149,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     return { rows: (await rows(eventId)).length, hits: n };
   };
 
-  // Sentinel OUTSIDE the owned schema: the suite must never create, reuse or
-  // drop the shared fixed name `w9_sentinel_proof`. Setup only snapshots it
-  // (existence + rows via to_regclass, no DDL), the z_sentinel test asserts it
-  // is byte-identical at the end, and teardown never drops it. The proof the
-  // suite DOES own is a per-run UUID table: plain CREATE (no IF NOT EXISTS,
-  // so a collision fails loudly instead of reusing another run's object),
-  // dropped only when this run created it. A separate connection without the
-  // fixture search_path reaches both; the fixture pools cannot even see them.
   const ownedSentinel = `w9_sentinel_${randomUUID().replaceAll("-", "")}`;
   let sentinelAdmin!: ReturnType<typeof postgres>;
   let ownedSentinelCreated = false;
@@ -208,8 +185,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
   });
   afterAll(async () => {
     try {
-      // Only the per-run object this run created; the fixed shared name is
-      // never dropped, even if it exists.
       if (ownedSentinelCreated) await sentinelAdmin.unsafe(`DROP TABLE "${ownedSentinel}"`);
     } finally {
       await sentinelAdmin?.end();
@@ -296,7 +271,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       error: "not_found",
       request_id: expect.any(String),
     });
-    // Refused writes did not spend the budget.
     const [{ n }] =
       (await client`select count(*)::int as n from web_throttle_hits where bucket = 'rsvp-write:u1'`) as unknown as [
         { n: number },
@@ -425,8 +399,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     const bodyDecoyText = await bodyDecoy.text();
     expect(bodyDecoyText).toBe(real);
     expect(await state(ev.id)).toEqual({ rows: 0, hits: 0 });
-    // Guest on purpose: a query decoy that falls through to auth answers the
-    // real 401, which is an oracle the body decoy does not leak.
     const queryDecoy = await app.request(
       `/events/${ev.key}/rsvp?website=http%3A%2F%2Fspam.test`,
       {
@@ -453,8 +425,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
   it("honeypot: duplicate PUT query keys trip when any one value is filled", async () => {
     const ev = await seed();
     const real = await (await put(ev.key, "u1", "going")).text();
-    // Every value must be seen, in either position; a member session proves
-    // the write itself is suppressed, not just the guest path.
     for (const query of ["website=&website=spam", "website=spam&website=", "website=spam"]) {
       await db.delete(rsvps);
       await client`delete from web_throttle_hits`;
@@ -478,7 +448,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       expect(await state(ev.id), query).toEqual({ rows: 0, hits: 0 });
       expect(sent, query).toHaveLength(0);
     }
-    // A filled query decoy also traps a form body, matching the body sources.
     await db.delete(rsvps);
     await client`delete from web_throttle_hits`;
     sent.length = 0;
@@ -614,7 +583,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       request_id: limited.headers.get("x-request-id"),
     });
     expect((await call("DELETE", ev.key, "u1")).status).toBe(429);
-    // The budget is per member: someone else is unaffected.
     expect((await put(ev.key, "u2")).status).toBe(201);
   });
 
@@ -626,7 +594,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       expect((await put(b.key, "u1")).status).toBeLessThan(300);
       expect((await call("DELETE", a.key, "u1")).status).toBe(204);
     }
-    // 12 spent across two events and both verbs.
     expect((await call("DELETE", b.key, "u1")).status).toBe(429);
     expect((await put(a.key, "u1")).status).toBe(429);
   });
@@ -757,8 +724,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     expect((await put(ev.key, "u-full", "waitlisted")).status).toBe(429);
   });
 
-  // Poll pg_stat_activity until the pending request visibly waits on the lock pattern.
-  // Deterministic lock-acquire wait: replaces fixed pre-contend sleeps below.
   const waitForLock = async (pattern: string): Promise<boolean> => {
     const deadline = Date.now() + 5000;
     for (;;) {
@@ -786,9 +751,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     await acquired;
     const pending = put(ev.key, "late", "going");
     try {
-      // Lock-acquire wait: the PUT blocks on the held event row.
       expect(await waitForLock('%from "events"%for update%')).toBe(true);
-      // Time-passage stimulus: let the event end while the write stays queued; not a lock-acquire wait.
       await new Promise((r) => setTimeout(r, 1800));
     } finally {
       release();
@@ -812,9 +775,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     await acquired;
     const pending = put(ev.key, "late2", "going");
     try {
-      // Lock-acquire wait: the PUT blocks on the held member advisory lock.
       expect(await waitForLock("%pg_advisory_xact_lock%")).toBe(true);
-      // Time-passage stimulus: let the event end while the write stays queued; not a lock-acquire wait.
       await new Promise((r) => setTimeout(r, 1800));
     } finally {
       release();
@@ -840,9 +801,7 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     const pending = put(ev.key, "stamp", "going");
     let t!: Date;
     try {
-      // Lock-acquire wait: the PUT blocks on the held event row.
       expect(await waitForLock('%from "events"%for update%')).toBe(true);
-      // Time-passage stimulus: let the queued write age so the hit stamps after the wait; not a lock-acquire wait.
       await new Promise((r) => setTimeout(r, 1500));
       const [tr] = await client`select clock_timestamp() as t`;
       t = tr!.t;
@@ -871,12 +830,9 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
     const dels = Array.from({ length: 12 }, () => call("DELETE", ev.key, "dq"));
     let puts: ReturnType<typeof put>[] = [];
     try {
-      // Lock-acquire wait: at least one DELETE blocks on the held event row before the PUT burst starts.
       expect(await waitForLock('%from "events"%for update%')).toBe(true);
-      // Time-passage stimulus: let the DELETE burst queue before the PUT burst; not a lock-acquire wait.
       await new Promise((r) => setTimeout(r, 300));
       puts = Array.from({ length: 12 }, () => put(other.key, "dq"));
-      // Time-passage stimulus: let both bursts queue behind the holder before release; not a lock-acquire wait.
       await new Promise((r) => setTimeout(r, 300));
     } finally {
       release();
@@ -906,14 +862,10 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       ready();
       await held;
     });
-    // Holder-acquired signal: the UPDATE above owns the RSVP row before the contender starts.
     await acquired;
     const pending = put(ev.key, who, "maybe");
     try {
-      // Lock-acquire wait: the PUT blocks on the held RSVP row.
       expect(await waitForLock('%from "rsvps"%for update%')).toBe(true);
-      // Expiry-parking stimulus: sleep in the DB until the event ends while the
-      // write stays queued; not a lock-acquire wait.
       await client`select pg_sleep(greatest(0, extract(epoch from (ends_at - clock_timestamp())) + 0.2)) from events where id = ${ev.id}`;
     } finally {
       release();
@@ -941,17 +893,9 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       ready();
       await held;
     });
-    // Holder-acquired wait, not a contender wait: the prune below uses
-    // FOR UPDATE SKIP LOCKED (src/events/rsvp.ts pruneThrottle) so it never
-    // blocks on the held row and pg_stat_activity never shows a Lock wait;
-    // waitForLock can never become true here. Awaiting the holder's own
-    // acquisition is the deterministic replacement for the fixed sleep.
     await acquired;
     const [tb] = await client`select clock_timestamp() as t`;
     const pending = put(ev.key, who, "going");
-    // Bounded race, not an open wait: a prune that blocked on the held row
-    // could never settle before release() below. Bound: 15s guard fails the
-    // test instead of hanging if the write ever blocks on the held prune row.
     try {
       const res = await Promise.race([
         pending,
@@ -960,7 +904,6 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
         ),
       ]);
       expect(res.status).toBe(201);
-      // The locked row was skipped, not deleted from under its holder.
       const [{ n: locked }] =
         (await client`select count(*)::int as n from web_throttle_hits where bucket = 'unrelated-expired-bucket'`) as unknown as [
           { n: number },
@@ -989,14 +932,10 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       ready();
       await held;
     });
-    // Holder-acquired signal: the SELECT owns the event row before the contender starts.
     await acquired;
     const pending = put(ev.key, who, "going");
     try {
-      // Lock-acquire wait: the PUT blocks on the held event row.
       expect(await waitForLock('%from "events"%for update%')).toBe(true);
-      // Expiry-parking stimulus: sleep in the DB until the event ends while the
-      // write stays queued; not a lock-acquire wait.
       await client`select pg_sleep(greatest(0, extract(epoch from (ends_at - clock_timestamp())) + 0.2)) from events where id = ${ev.id}`;
     } finally {
       release();
@@ -1061,14 +1000,11 @@ describe.skipIf(!process.env.DATABASE_URL)("rsvp routes (agent-testdb)", () => {
       `SELECT note FROM "${ownedSentinel}" WHERE id = 1`,
     )) as unknown as { note: string }[];
     expect(orows[0]!.note).toBe("untouched");
-    // The suite did its work inside the owned schema: its tables exist there.
     const srows =
       (await sentinelAdmin`select count(*)::int as n from pg_tables where schemaname = ${fixture.schemaName} and tablename in ('events', 'rsvps', 'web_throttle_hits')`) as unknown as {
         n: number;
       }[];
     expect(srows[0]!.n).toBe(3);
-    // The fixed shared name is exactly as setup found it — never created,
-    // reused or dropped by this suite.
     expect(await fixedExists()).toBe(fixedExisted);
     if (fixedExisted) {
       const now =

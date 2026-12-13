@@ -1,4 +1,3 @@
-// Past events archive screen: paginated list of what already happened.
 import type { FC } from "hono/jsx";
 import { canonicalUrl } from "../seo";
 import {
@@ -33,8 +32,6 @@ import { fmt, ScheduleDate, ScheduleShell } from "./pages-shared";
 import { searchContext } from "./search-context";
 
 const Card: FC<{ e: PublicEvent; q: string; archive: ArchiveContext }> = ({ e, q, archive }) => {
-  // Same compact host line as the upcoming CalCard: trimmed public organizer,
-  // already on the row (no new read); blank/missing renders no node.
   const host = (e.organizer_name ?? "").trim();
   return (
     <li class="schedule-row" data-testid="event-card" data-event-key={e.eventKey}>
@@ -53,8 +50,6 @@ const Card: FC<{ e: PublicEvent; q: string; archive: ArchiveContext }> = ({ e, q
             )}
           </a>
         </h2>
-        {/* Upcoming-card shape (time · zone · location): the zone always
-            renders, the location only when the row has one. */}
         <p>
           <time datetime={e.startsAt.toISOString()}>
             {fmt(e.startsAt, effectiveZone(e.timezone))}
@@ -157,8 +152,6 @@ export const PastEventsPage: FC<{
           .
         </p>
       </div>
-      {/* Feed links live outside the binder's swapped zones (state/list/pager)
-          so fragment turns never swallow them; same helpers as the calendar. */}
       <p>
         <a href={webcalUrl(appUrl)} data-testid={EVENTS_SUBSCRIBE_TESTID}>
           {EVENTS_EMPTY_COPY.subscribe}
@@ -166,9 +159,6 @@ export const PastEventsPage: FC<{
         <a href={rssUrl(appUrl)}>RSS feed</a> <a href={feedUrl(appUrl)}>Download calendar (.ics)</a>
       </p>
       {subscriptionHelp(appUrl)}
-      {/* Plain GET navigation outside the binder's swapped zones: submitting
-          starts from page 1 with JS off, and fragment turns never swallow it.
-          Same shape as the calendar search form. */}
       <form method="get" action="/events/past" role="search">
         <label class="sr-only" for="past-events-search-input">
           Search past events

@@ -95,8 +95,6 @@ export function params(href: string) {
   return { path: url.pathname, search: Object.fromEntries(url.searchParams), hash: url.hash };
 }
 
-// SQL-boundary fixture keeps the actual Hono route and Kit loader/model/render.
-// Chronological keys are unique across three pages; decoys catch lost filters.
 export function navigationRouteFixture() {
   const rows = Array.from({ length: 45 }, (_, i) => ({
     ...gameRow(i + 1, "Chess"),

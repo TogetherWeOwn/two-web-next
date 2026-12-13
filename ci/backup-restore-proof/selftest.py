@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
-sys.dont_write_bytecode = True  # keep import caches out of the harness tree
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("proof", HERE / "run.py")
 proof = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proof)
@@ -55,7 +55,6 @@ class RefusalTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(sentinel.exists(), "database client invoked before refusal")
                     self.assertNotIn("refusal-test-marker", result.stdout + result.stderr)
-            # Prove the sentinel itself works even in the scrubbed child env.
             result = subprocess.run([sys.executable, str(HERE / "run.py")], env=env,
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
@@ -116,7 +115,6 @@ class TransportTests(unittest.TestCase):
             # The fake must emulate wrangler's missing-object diagnostic so
             # fetch_manifest initialises first use instead of refusing.
             self.assertIn("The specified key does not exist.", missing.stderr.decode())
-            # The pipeline publishes the archive with its digest receipt pair.
             receipt_key = key + ".digest.json"
             self.assertEqual(invoke("put", receipt_key, source).returncode, 0)
             self.assertEqual(invoke("get", receipt_key, downloaded).returncode, 0)

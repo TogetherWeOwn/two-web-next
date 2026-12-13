@@ -1,32 +1,3 @@
-// Acceptance: the join-attempts outcome filter must show the exact active
-// outcome in both controls (Hono JoinAttemptsPage and the Kit
-// /admin/join-attempts page), even when the outcome is not one of the
-// canonical JOIN_OUTCOMES.
-//
-// The shared query grammar preserves any nonempty outcome verbatim (no
-// trimming, no case folding; only NUL is dropped) and the shared read
-// filters by exact equality, so ?outcome=mystery_outcome and
-// ?outcome=%20added really do narrow the list. Both templates receive the
-// canonical outcomes plus the parsed query and today render only the
-// canonical options: for an unrecognized outcome no option is selected, so
-// the browser displays the first option ("All") while the list stays
-// filtered — the control lies about the active filter.
-//
-// Contract pinned here, for both renderers:
-// - exactly one option is selected, and it is the exact active outcome;
-// - an unrecognized outcome gets its own explicit option (value and label
-//   are the exact outcome, HTML-escaped), instead of a misleading "All";
-// - known outcomes and the genuinely empty filter keep today's rendering
-//   (canonical options only, "All" selected only when outcome is "");
-// - exact-filter semantics and paging retention are unchanged: parsing
-//   does not normalize the outcome and prev/next links round-trip it
-//   byte-for-byte;
-// - moderator/member gates, audit subjects and read-only posture stay as
-//   they are (guarded DB route case at the end).
-//
-// These tests are written from that contract. The unrecognized-outcome
-// cases are expected to fail until both templates render the explicit
-// option; the All/known/gate/paging controls already pass.
 import { build } from "esbuild";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -90,9 +61,6 @@ function unescapeHtml(text: string): string {
 // contain ">" (Svelte leaves it raw there), which a browser accepts.
 const ATTRS = String.raw`((?:[^>"']|"[^"]*"|'[^']*')*)`;
 
-// The outcome <select> as a browser sees it: option values, labels and the
-// one `selected` attribute, entities decoded. No selected option at all
-// means the browser displays the first option — that is the defect.
 function parseOutcomeOptions(html: string): ParsedOption[] {
   const opens = [...html.matchAll(new RegExp(`<select\\b${ATTRS}>`, "g"))];
   const open = opens.find((m) => /\bid="outcome"/.test(m[1]!));
@@ -109,21 +77,15 @@ function parseOutcomeOptions(html: string): ParsedOption[] {
   );
 }
 
-// The full control contract for one rendered page and active outcome.
 function expectOutcomeControl(html: string, outcome: string) {
   const options = parseOutcomeOptions(html);
 
-  // Canonical options are all still there exactly once, "All" for "".
   for (const canonical of ["", ...JOIN_OUTCOMES]) {
     const matches = options.filter((o) => o.value === canonical);
     expect(matches, `one option for canonical ${JSON.stringify(canonical)}`).toHaveLength(1);
     expect(matches[0]!.label).toBe(canonical === "" ? "All" : canonical);
   }
 
-  // Exactly one selected option: the exact active outcome, labelled with
-  // itself ("All" only for the genuinely empty filter). Checked first
-  // because "no option is selected, so the browser shows All" is the
-  // defect these cases exist to expose.
   const selected = options.filter((o) => o.selected);
   expect(selected, "exactly one selected option").toHaveLength(1);
   expect(selected[0]!.value).toBe(outcome);
@@ -133,20 +95,14 @@ function expectOutcomeControl(html: string, outcome: string) {
   }
 
   const recognized = outcome === "" || (JOIN_OUTCOMES as readonly string[]).includes(outcome);
-  // An unrecognized outcome adds exactly one explicit option; a known or
-  // empty outcome adds none (no duplicate canonical option).
   expect(options).toHaveLength(JOIN_OUTCOMES.length + 1 + (recognized ? 0 : 1));
 }
 
 function pagingOutcome(html: string, rel: "next" | "prev"): string | null {
   const href = html.match(new RegExp(`rel="${rel}" href="([^"]+)"`))?.[1]?.replaceAll("&amp;", "&");
-  // Present whenever these helpers are called; a missing link must fail
-  // the assertion at the call site, not silently read as "no outcome".
   expect(href, `a rel="${rel}" paging link is rendered`).toBeDefined();
   return new URL(href!, env.APP_URL).searchParams.get("outcome");
 }
-
-// --- Hono template ---------------------------------------------------------
 
 function honoHtml(outcome: string | undefined): string {
   return String(
@@ -189,8 +145,6 @@ describe("Hono join-attempts outcome control", () => {
     },
   );
 });
-
-// --- Kit template ----------------------------------------------------------
 
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
@@ -243,9 +197,6 @@ afterAll(() => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-// The data shape web/src/routes/admin/join-attempts/+page.server.ts returns:
-// canonical outcomes, the parsed query, prev/next URLs from the shared
-// joinAttemptsUrl helper.
 function kitHtml(outcome: string | undefined, page = 1): string {
   const query: JoinAttemptsQuery = parseJoinAttemptsQuery({
     outcome,
@@ -296,8 +247,6 @@ describe("Kit join-attempts outcome control", () => {
   );
 });
 
-// --- Shared query grammar: the fix must not normalize the filter -----------
-
 describe("join-attempts query grammar stays exact", () => {
   it.each([...JOIN_OUTCOMES, "", ...UNRECOGNIZED])(
     "parses outcome %j verbatim (no trim, no case folding, no allowlist)",
@@ -319,8 +268,6 @@ describe("join-attempts query grammar stays exact", () => {
   });
 });
 
-// --- Gates stay put (no DB) ------------------------------------------------
-
 describe("join-attempts gates with an unrecognized outcome (no DB)", () => {
   it("keeps anonymous and plain-member requests behind the moderator guard", async () => {
     const store = createMemorySessionStore();
@@ -331,8 +278,6 @@ describe("join-attempts gates with an unrecognized outcome (no DB)", () => {
     expect((await app.request(path, { headers: { cookie: memberCookie } }, env)).status).toBe(403);
   });
 });
-
-// --- Guarded DB route case: visible control matches exact results ----------
 
 describe.skipIf(!process.env.DATABASE_URL)(
   "join-attempts route with unrecognized outcomes (isolated agent-testdb / CI schema)",
@@ -394,7 +339,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expectOutcomeControl(first, UNKNOWN);
       expect(pagingOutcome(first, "next")).toBe(UNKNOWN);
 
-      // Audit stays scoped to the retrieved unrecognized rows.
       const firstLogs = await logs();
       expect(firstLogs).toHaveLength(1);
       expect(firstLogs[0]!.route).toBe("admin.join-attempts.index");

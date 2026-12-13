@@ -7,7 +7,6 @@ import {
 } from "../src/bot/actions";
 import { encodeCanonicalJson, signInternalAction } from "../src/bot/signer";
 
-// Local fixtures only: no bot client, environment credentials, network or database.
 const KEY_ID = "unicode-fixture";
 const SECRET = "fixture-only-unicode-signing-key-do-not-use";
 const TIMESTAMP = 1787173135;
@@ -22,8 +21,6 @@ const event = {
   description: "Fixture description",
 };
 
-// These wire strings are constructed from fixture values, never from the shipped
-// builder or encoder. Field order, unescaped Unicode and slashes are byte contracts.
 const boundaries = [
   {
     label: "announcement body",
@@ -88,8 +85,6 @@ describe.each(boundaries)("$label code-point boundary", ({ field, limit, build, 
       expect(JSON.parse(body)[field]).toBe(input);
       expect(Buffer.from(body, "utf8")).toEqual(Buffer.from(expectedBody, "utf8"));
 
-      // Independent node:crypto reference hashes the expected UTF-8 wire bytes,
-      // not the output of encodeCanonicalJson or the signer's digest helper.
       const digest = createHash("sha256").update(Buffer.from(expectedBody, "utf8")).digest("hex");
       const canonical = `POST\n/internal/actions\n${TIMESTAMP}\n${NONCE}\n${digest}`;
       const signature = createHmac("sha256", Buffer.from(SECRET, "utf8"))

@@ -1,8 +1,6 @@
 // route-inventory: GET /events.ics
 // route-inventory: GET /events.rss
 // route-inventory: GET /events/:file{.+\.ics}
-// W9 calendar feeds: byte-level fixtures pinned to two-web's EventIcs/EventRss/EventGoogleCalendar
-// output, plus route tests (agent-testdb; skipped without DATABASE_URL).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { fetchAppPath } from "./helpers/fetch-app";
@@ -171,7 +169,6 @@ describe("feed builders (byte fixtures)", () => {
       APP_URL,
       new Date("2026-07-01T12:00:00Z"),
     );
-    // Exactly one <description> remains: the channel's own.
     expect(out.match(/<description>/g)).toHaveLength(1);
     expect(out).toContain("<pubDate>Wed, 15 Jul 2026 18:00:00 +0000</pubDate></item>");
   });
@@ -186,13 +183,13 @@ describe("feed builders (byte fixtures)", () => {
     const guid = `<guid isPermaLink="true">${APP_URL}/e/${KEY}</guid>`;
     expect(summer).toContain(guid);
     expect(renamed).toContain(guid);
-    expect(summer).toContain("<pubDate>Wed, 15 Jul 2026 18:00:00 +0000</pubDate>"); // BST: 19:00 local
+    expect(summer).toContain("<pubDate>Wed, 15 Jul 2026 18:00:00 +0000</pubDate>");
     const winter = eventsRss(
       [row({ startsAt: new Date("2026-01-15T20:00:00Z") })],
       APP_URL,
       new Date("2026-07-01T12:00:00Z"),
     );
-    expect(winter).toContain("<pubDate>Thu, 15 Jan 2026 20:00:00 +0000</pubDate>"); // GMT: 20:00 local
+    expect(winter).toContain("<pubDate>Thu, 15 Jan 2026 20:00:00 +0000</pubDate>");
   });
 
   it("round-trips emoji and multibyte titles byte-for-byte (RSS escaped, ICS raw)", () => {
@@ -353,7 +350,6 @@ describe.skipIf(!process.env.DATABASE_URL)("feed routes (agent-testdb)", () => {
   let fixture: MemberDataFixture;
   let db: MemberDataFixture["db"];
   beforeAll(async () => {
-    // Replay every canonical migration into a guarded, owned schema (never public).
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     db = fixture.db;
   });
@@ -398,7 +394,6 @@ describe.skipIf(!process.env.DATABASE_URL)("feed routes (agent-testdb)", () => {
     expect(rss.headers.get("set-cookie")).toBeNull();
     const rssBody = await rss.text();
     expect(rssBody).toContain("PXB1");
-    // Cancelled rows ship marked, like the ICS collection's STATUS:CANCELLED.
     expect(rssBody).toContain("CAN1");
     expect(rssBody).toContain("<title>Cancelled: t-01J0000000000000000000CAN1</title>");
     expect(rssBody).toContain("<description>This event has been cancelled.</description>");
@@ -454,8 +449,6 @@ describe.skipIf(!process.env.DATABASE_URL)("feed routes (agent-testdb)", () => {
   ])(
     "%s drops an expired event and rotates its ETag with no write after ends_at",
     async (path, itemMarker) => {
-      // Legacy FeedExpiryValidatorTest: equality is still upcoming; advancing
-      // the clock one second invalidates the original validator without a write.
       const key = "01J0000000000000000000EXP1";
       const title = "Clock-only expiry sentinel";
       await db.insert(events).values({
@@ -468,7 +461,6 @@ describe.skipIf(!process.env.DATABASE_URL)("feed routes (agent-testdb)", () => {
       });
       const original = await db.select().from(events).where(eq(events.eventKey, key));
       expect(original).toHaveLength(1);
-      // Fake only the clock: the driver needs its real socket timers.
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         vi.setSystemTime(new Date("2026-07-15T20:00:00Z"));
@@ -501,7 +493,7 @@ describe.skipIf(!process.env.DATABASE_URL)("feed routes (agent-testdb)", () => {
         expect(refreshed.status).toBe(304);
         expect(refreshed.headers.get("etag")).toBe(etag2);
         expect(await refreshed.text()).toBe("");
-        expect((await req(`/events/${key}.ics`)).status).toBe(200); // per-event download still serves
+        expect((await req(`/events/${key}.ics`)).status).toBe(200);
         expect(await db.select().from(events).where(eq(events.eventKey, key))).toEqual(original);
       } finally {
         vi.useRealTimers();

@@ -10,7 +10,6 @@ import {
 
 let { data }: { data: { serverDirectory?: MembersDirectoryView } } = $props();
 
-// Synthetic data only. Links are never followed and no avatars are loaded.
 const WEEK = 1_000;
 const NOW = 2_000;
 const base = (n: number, extra: Partial<DirectoryFixtureMember> = {}): DirectoryFixtureMember => ({

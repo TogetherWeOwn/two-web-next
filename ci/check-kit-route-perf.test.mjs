@@ -56,7 +56,7 @@ function fixture(t) {
       css: ["_app/immutable/home.css"],
     },
     [node(3)]: { file: "_app/immutable/about.js", isEntry: true, imports: ["shared"] },
-    shared: { file: "_app/immutable/shared.js", imports: ["runtime"] }, // cycle, counted once
+    shared: { file: "_app/immutable/shared.js", imports: ["runtime"] },
     lazy: { file: "_app/immutable/lazy.js", imports: ["shared"], css: ["_app/immutable/lazy.css"] },
     error: { file: "_app/immutable/error-template.js" },
   };
@@ -147,7 +147,6 @@ for (const kind of ["js", "css"])
     f.put(`${OUTPUT}/client/${asset}`, bytes);
     const measurement = checkRoutes(f.root);
     assert.equal(measurement.exitCode, 0);
-    // The graph-backed route scope stays immutable-only; aggregate scope is all _app JS/CSS.
     assert.deepEqual(measurement.routes, before.routes);
     const value = measurement.aggregate[kind];
     assert.equal(value.rawBytes, before.aggregate[kind].rawBytes + Buffer.byteLength(bytes));
@@ -162,7 +161,6 @@ for (const kind of ["js", "css"])
     const report = { version: 1, sha: "a".repeat(40), measurement };
     const result = propose(report, base);
     assert.ok(result.changes.some((change) => change.id === "aggregate" && change.kind === kind));
-    // Apply the actual generated fragments, not independently reconstructed ceilings.
     for (const path of CLIENT_FILES) f.put(path, result.files[path]);
     f.put("ci/budgets/kit/worker.json", {
       worker: { "_worker.js": { maxRawBytes: 4096, maxGzipBytes: 4096 } },
@@ -195,7 +193,7 @@ for (const [metric, field] of [
       const f = fixture(t);
       f.budget.routes["/"][kind][field] -= 1;
       f.saveBudget();
-      f.approveBudget(); // Test the measured breach, not an unsupported policy edit.
+      f.approveBudget();
       const result = checkRoutes(f.root);
       const advisory = kind === "css" && metric !== "count";
       assert.equal(result.exitCode, advisory ? 0 : 1);
@@ -720,7 +718,6 @@ test("real Kit layout-reset output maps compact server nodes without dropping un
   put(evidencePath, JSON.stringify(evidence));
   put(`${OUTPUT}/client/_app/immutable/orphan.js`, "unaccounted");
   assert.throws(() => measureRoutes(root), /inventory mismatch/);
-  // A future Kit loader-syntax change must refuse, never guess an index.
   const serverPath = `${OUTPUT}/server/manifest-full.js`;
   const serverText = readFileSync(join(root, serverPath), "utf8");
   assert.ok(serverText.includes("__memo(() => import('./nodes/0.js'))"));

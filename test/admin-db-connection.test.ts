@@ -79,9 +79,6 @@ describe("dbFor connection wiring", () => {
       prepare: false,
       fetch_types: false,
     });
-    // The bound lives in short transactions, not the client options: drizzle
-    // receives the same client with unsafe/begin wrapped to install SET LOCAL,
-    // and a top-level statement goes out as one bound batch.
     expect(makeDb).toHaveBeenCalledWith(expect.objectContaining({ client: true }), {
       schema: expect.any(Object),
     });
@@ -124,9 +121,6 @@ describe("dbFor connection wiring", () => {
 
 describe("admin session store wiring", () => {
   it("bounds the mirror client's statements like the site builder", async () => {
-    // sessionStoreFor mirrors storeForEnv's construction, including the
-    // per-request statement bound: every statement runs in a short
-    // transaction starting with SET LOCAL statement_timeout.
     const client = Object.assign(async () => [], { unsafe: rawUnsafe, reserve: rawReserve });
     makeSql.mockReturnValueOnce(client);
     const store = await sessionStoreFor({

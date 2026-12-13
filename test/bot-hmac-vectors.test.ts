@@ -4,37 +4,6 @@ import { createBotClient } from "../src/bot/client";
 import { signInternalAction } from "../src/bot/signer";
 import { BotTerminalError } from "../src/jobs/types";
 
-// W15a: HMAC-signature verification vectors + idempotency-protocol rows.
-//
-// Two-web is the signer; the bot verifies (two-bot docs/INTERNAL_ACTIONS.md
-// §1-§2), so there is no verifier to unit-test on this side. This file pins
-// the verification contract from the outside instead: every vector below is
-// checked with an independent node:crypto reference that never touches the
-// shipped signer — the same outside-both-codebases rule the Pest originals
-// follow (openssl vectors, reference-harness vectors).
-//
-// Pest originals (legacy two-web @ e1e939a, the revision docs/parity.md pins):
-// - tests/Unit/Services/Bot/InternalActionSignerTest.php
-// - tests/Unit/Services/Bot/InternalActionSignerReferenceTest.php
-// - tests/Unit/Services/Bot/InternalActionClientTest.php
-// - tests/Unit/Services/Bot/RoleAndAnnouncementTest.php
-// Bot-side verification semantics (two-bot @ main, the implementation the
-// reference harness accepted the endpoint against):
-// - test/unit.internalauth.test.ts
-//
-// What this file deliberately does NOT cover: the bot's nonce cache, token
-// buckets and bind guard are bot runtime internals (two-bot, not Pest, not
-// two-web). Rows already ported elsewhere are not repeated here: the signing
-// vectors themselves (test/bot-signer.test.ts), client happy paths
-// (test/bot-client.test.ts), producer key minting
-// (test/internal-action-producer-identity.test.ts), no-secret logging
-// (test/bot-client-no-secret-log.test.ts) and server-side dedupe/conflict
-// (test/agent-events.test.ts).
-
-// ---------------------------------------------------------------------------
-// Independent reference: node:crypto, never the shipped signer.
-// ---------------------------------------------------------------------------
-
 const KEY_ID = "web-test";
 const NOW_MS = 1787173135_000;
 
@@ -49,11 +18,6 @@ const referenceSign = (secret: string, timestamp: string, nonce: string, body: s
     .update(referenceCanonical(timestamp, nonce, body), "utf8")
     .digest("hex")}`;
 
-// The bot's verification rule (INTERNAL_ACTIONS.md §1): recompute over the
-// received bytes and constant-time compare; a wrong signature and an unknown
-// key id are the same refusal. Lengths are compared first: timingSafeEqual
-// throws on a mismatch, which must be a refusal, never a 500
-// (two-bot test/unit.internalauth.test.ts:43-48).
 function referenceVerify(
   secrets: ReadonlyMap<string, string>,
   keyId: string,
@@ -70,10 +34,6 @@ function referenceVerify(
   return timingSafeEqual(expected, actual);
 }
 
-// Freshness half of verification: ±120 seconds on unix-second stamps
-// (INTERNAL_ACTIONS.md §1; two-bot test/unit.internalauth.test.ts:72-82).
-// Compared in milliseconds against the serving clock: the stamped second is
-// already behind `now` by the sub-second remainder.
 const SKEW_MS = 120_000;
 function referenceFresh(timestamp: string, nowMs: number): boolean {
   if (!/^\d+$/.test(timestamp)) return false;
@@ -82,10 +42,6 @@ function referenceFresh(timestamp: string, nowMs: number): boolean {
   return Math.abs(nowMs - stampedMs) <= SKEW_MS;
 }
 
-// The three known vectors, carried over unmodified:
-// - openssl event.upsert (InternalActionSignerTest.php:24-31)
-// - reference-harness role.assign (InternalActionSignerReferenceTest.php:35-37)
-// - reference-harness announcement.post (:41-43; slash + non-ASCII bytes)
 const VECTORS = [
   {
     label: "openssl event.upsert",
@@ -121,8 +77,6 @@ describe("HMAC verification vectors", () => {
   it.each(VECTORS.map((v) => ({ label: v.label, vector: v })))(
     "verifies the known-good $label vector",
     async ({ vector: v }) => {
-      // The reference reproduces the pinned signature byte for byte — this
-      // guards the reference itself — and the shipped signer agrees with it.
       expect(referenceSign(v.secret, String(v.timestamp), v.nonce, v.body)).toBe(v.signature);
       const headers = await signInternalAction(KEY_ID, v.secret, v.body, v.timestamp, v.nonce);
       expect(headers["X-TWO-Signature"]).toBe(v.signature);
@@ -139,12 +93,6 @@ describe("HMAC verification vectors", () => {
     },
   );
 
-  // Wrong-secret / tampered-body / truncated-signature / unknown-key-id, one
-  // row per vector (InternalActionSignerTest.php:65-88;
-  // InternalActionSignerReferenceTest.php:66-75;
-  // two-bot test/unit.internalauth.test.ts:33-59).
-  // Each row carries its own vector's timestamp and nonce so the tamper is
-  // the only thing that differs from a passing verification.
   const tamperRows = VECTORS.flatMap((v) => {
     const ts = String(v.timestamp);
     const row = { label: v.label, timestamp: ts, nonce: v.nonce, secret: v.secret };
@@ -178,16 +126,12 @@ describe("HMAC verification vectors", () => {
     "rejects $label with a $kind",
     ({ keyId, signature, body, secret, timestamp, nonce, goodSignature, goodBody }) => {
       const keys = new Map([[KEY_ID, secret]]);
-      // Positive control: the same timestamp and nonce verify untampered.
       expect(referenceVerify(keys, KEY_ID, goodSignature, timestamp, nonce, goodBody)).toBe(true);
       expect(referenceVerify(keys, keyId, signature, timestamp, nonce, body)).toBe(false);
     },
   );
 
   it("never confuses the key with the data (the hash_hmac argument-order row)", () => {
-    // InternalActionSignerReferenceTest.php:66-75: both orders are
-    // 71-character sha256=-prefixed hex strings and neither looks wrong.
-    // Only the vector separates them.
     const v = VECTORS[1]!;
     const canonical = referenceCanonical(String(v.timestamp), v.nonce, v.body);
     const swapped = `sha256=${createHmac("sha256", canonical).update(v.secret, "utf8").digest("hex")}`;
@@ -205,7 +149,6 @@ describe("HMAC verification vectors", () => {
   });
 
   it("emits the signature as lowercase hex behind an sha256= prefix", async () => {
-    // InternalActionSignerTest.php:58-63.
     const v = VECTORS[0]!;
     const headers = await signInternalAction(KEY_ID, v.secret, v.body, v.timestamp, v.nonce);
     expect(headers["X-TWO-Signature"]).toMatch(/^sha256=[0-9a-f]{64}$/);
@@ -213,9 +156,6 @@ describe("HMAC verification vectors", () => {
 });
 
 describe("verification freshness (expired timestamps)", () => {
-  // two-bot test/unit.internalauth.test.ts:72-82. Milliseconds instead of
-  // seconds is the mistake a caller actually makes
-  // (InternalActionSignerTest.php:46-56 pins seconds on the wire).
   it.each([
     { label: "a current timestamp", timestamp: String(NOW_MS / 1000), fresh: true },
     { label: "119s ago", timestamp: String(NOW_MS / 1000 - 119), fresh: true },
@@ -229,9 +169,6 @@ describe("verification freshness (expired timestamps)", () => {
     expect(referenceFresh(timestamp, NOW_MS)).toBe(fresh);
   });
 
-  // The ±120s edge does not move with the sub-second phase of the clock
-  // (two-bot test/unit.internalauth.test.ts:96-115): the stamped second is
-  // already behind `now`, so +120 always has slack and -120 has none.
   const second = NOW_MS / 1000;
   const edgeRows = [0, 1, 500, 999].flatMap((remainderMs) =>
     [
@@ -253,8 +190,6 @@ describe("verification freshness (expired timestamps)", () => {
   );
 
   it("stamps unix seconds (not milliseconds) and a fresh 32-hex nonce on the wire", async () => {
-    // InternalActionClientTest.php:221-229: seconds, not milliseconds — the
-    // skew window is ±120 seconds, so a millisecond stamp reads as expired.
     vi.spyOn(Date, "now").mockReturnValue(NOW_MS);
     const { client, seen } = stubClient([
       jsonResponse(200, {
@@ -271,10 +206,6 @@ describe("verification freshness (expired timestamps)", () => {
     expect(headers["X-TWO-Nonce"]).toMatch(/^[0-9a-f]{32}$/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Idempotency protocol rows (stubbed fetch: pure, no DB, no islands).
-// ---------------------------------------------------------------------------
 
 const UUID_1 = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 const UUID_2 = "2e9d2f1a-2b3c-4d5e-8f90-123456789abd";
@@ -320,10 +251,6 @@ const announcedReplay = (messageId = "m1", requestId = "r1") =>
   );
 describe("idempotency-key rows", () => {
   it("dedupes a duplicate delivery: same key, fresh nonce, replayed with the same message id", async () => {
-    // InternalActionClientTest.php:243-264 (same key, fresh nonce across
-    // attempts) + :186-193 (Idempotent-Replay header) +
-    // RoleAndAnnouncementTest.php:139-150 (the replay carries the message id,
-    // the only proof it did not post twice).
     const { client, seen } = stubClient([announced(), announcedReplay()]);
     const action = { channelKey: "c", body: "b" };
     const first = await client.postAnnouncement(action, UUID_1);
@@ -338,8 +265,6 @@ describe("idempotency-key rows", () => {
   });
 
   it("processes distinct keys as distinct operations", async () => {
-    // InternalActionClientTest.php:278-285: two key mints are two
-    // operations; a retry reuses the first key instead.
     const { client, seen } = stubClient([announced("m1"), announced("m2")]);
     const action = { channelKey: "c", body: "b" };
     const first = await client.postAnnouncement(action, UUID_1);
@@ -357,9 +282,6 @@ describe("idempotency-key rows", () => {
     { action: "event.upsert", key: "not-a-uuid" },
     { action: "event.upsert", key: "" },
   ])("refuses a malformed $action key without calling the bot", async ({ action, key }) => {
-    // InternalActionClientTest.php:287-296; RoleAndAnnouncementTest.php:130-137.
-    // A needs-key action with a malformed key is a `malformed` from the bot —
-    // better to fail here, where the message names the value.
     const { client, fetchFn } = stubClient([]);
     const call =
       action === "announcement.post"
@@ -370,7 +292,6 @@ describe("idempotency-key rows", () => {
   });
 
   it("reads updated as a distinct outcome from created", async () => {
-    // InternalActionClientTest.php:173-184.
     const { client } = stubClient([
       jsonResponse(200, {
         ok: true,
@@ -389,9 +310,6 @@ describe("idempotency-key rows", () => {
 });
 
 describe("bot error-code dataset (table-driven)", () => {
-  // InternalActionClientTest.php:303-315: all eleven codes, with in_progress
-  // and replayed sitting on the same 409 with opposite answers. The wire
-  // `retryable` flag is authoritative (INTERNAL_ACTIONS.md §2).
   const table: Array<[number, string, boolean]> = [
     [400, "malformed", false],
     [401, "unauthorized", false],
@@ -409,7 +327,6 @@ describe("bot error-code dataset (table-driven)", () => {
   it.each(table.map(([status, code, retryable]) => ({ status, code, retryable })))(
     "returns the wire retryable answer for $code ($status)",
     async ({ status, code, retryable }) => {
-      // InternalActionClientTest.php:317-329.
       const { client } = stubClient([
         jsonResponse(status, {
           ok: false,
@@ -432,8 +349,6 @@ describe("bot error-code dataset (table-driven)", () => {
   it.each(table.map(([status, code, retryable]) => ({ status, code, retryable })))(
     "falls back to the published table for $code when the bot omits the flag",
     async ({ status, code, retryable }) => {
-      // InternalActionClientTest.php:331-347: never branch on the status —
-      // the status gets 409 wrong in both directions.
       const { client } = stubClient([
         jsonResponse(status, {
           ok: false,
@@ -447,8 +362,6 @@ describe("bot error-code dataset (table-driven)", () => {
   );
 
   it("does not decide retryability from the status code (both 409s, opposite answers)", async () => {
-    // InternalActionClientTest.php:349-366: the assertion that catches a
-    // status-code implementation.
     const { client } = stubClient([
       jsonResponse(409, {
         ok: false,
@@ -466,8 +379,6 @@ describe("bot error-code dataset (table-driven)", () => {
   });
 
   it("honours the wire flag over the published table", async () => {
-    // InternalActionClientTest.php:368-378: if the running bot contradicts
-    // its own markdown, do what the running bot says.
     const { client } = stubClient([
       jsonResponse(409, {
         ok: false,
@@ -483,8 +394,6 @@ describe("bot error-code dataset (table-driven)", () => {
   });
 
   it("treats an unknown code as not retryable", async () => {
-    // InternalActionClientTest.php:380-396: the table grows; an unknown code
-    // must not crash us and must not become a retry loop.
     const { client } = stubClient([
       jsonResponse(418, {
         ok: false,
@@ -502,8 +411,6 @@ describe("bot error-code dataset (table-driven)", () => {
   });
 
   it("surfaces retry-after in seconds on a 429, and null everywhere else", async () => {
-    // InternalActionClientTest.php:414-453: the doc says seconds; an
-    // HTTP-date is legal per RFC but is not what this endpoint sends.
     const { client } = stubClient([
       jsonResponse(
         429,

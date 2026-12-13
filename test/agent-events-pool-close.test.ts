@@ -1,9 +1,3 @@
-// Regression: pool close failure in `handleAgentEvents`'s `finally`
-// resolves silently on every exit path.
-//
-// A rejecting `sql.end()` must never surface as an unhandled rejection,
-// whether admission admits, shield-refuses, throws, or downstream answers
-// 413 / 400 after admission. The route still answers normally.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -15,7 +9,6 @@ const state = vi.hoisted(() => ({
   downstreamStatus: 200,
 }));
 
-// Non-injected pool double: every statement succeeds; only `end` fails.
 vi.mock("postgres", () => ({
   default: () => {
     const sql = (async () => []) as unknown as Record<string, unknown>;

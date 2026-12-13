@@ -1,9 +1,3 @@
-// Acceptance-owned: the builder consumes this file unchanged.
-// Removing any drain's scoped lock/statement budget must fail its parked-lock
-// or sleeping-trigger case. Returning early without cancelling SQL must fail
-// the committed-sibling, restored-setting, rollback and cleanup observations.
-// The 8s observation ceiling is deliberately looser than a short DB budget;
-// it is not an assertion about a particular exported constant or SQL spelling.
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -91,8 +85,6 @@ function errorCode(result: Outcome<unknown> | undefined) {
   return result && !result.ok ? (result.error as { code?: string }).code : undefined;
 }
 
-// Each case gets a new migrated schema and private max:1 sweeper/dispatch
-// connections. The fixture guard refuses non-test URLs before construction.
 describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acceptance)", () => {
   let fixture: JobsFixture;
   let observer: postgres.Sql;
@@ -168,7 +160,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
       await release.promise;
     });
     started.push(pending);
-    // Forward setup failures; do not leave a readiness promise hanging.
     const pid = await Promise.race([
       ready.promise,
       pending.then(() => {
@@ -179,7 +170,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
   }
 
   async function sleepingDelete(table: string, onlyLastBatch = false) {
-    // Trigger code is fixture-only. No role/database defaults are changed.
     await observer.unsafe(`create function stall_delete() returns trigger language plpgsql as $$
       begin
         ${onlyLastBatch ? "if old.normalized_query <> 'stall' then return old; end if;" : ""}
@@ -254,8 +244,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
                   ? arg
                   : async (tx: postgres.TransactionSql) => {
                       const value = await arg(tx);
-                      // Distinguish the advisory-locked flight commit from a possible
-                      // per-statement dispatch transaction's earlier commit.
                       const [row] = await tx<
                         { held: boolean }[]
                       >`select exists(select 1 from pg_locks
@@ -354,9 +342,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
   afterEach(async () => {
     for (const release of releases ?? []) release();
     if (observer) {
-      // A missing application budget must fail without leaving a 30s trigger
-      // or blocked SQL orphan behind. Cancellation here never counts as proof:
-      // the settled-while-parked verdict is frozen before this cleanup runs.
       await observer`select pg_cancel_backend(pid) from pg_stat_activity
         where (application_name = ${sweepName} or application_name = ${dispatchName}
           or starts_with(application_name, ${workerPrefix})) and state = 'active'`;
@@ -400,7 +385,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
         });
         const settledWhileParked = await until(() => work.state.settled);
         const frozen = batchResult;
-        // Release/cancel only after recording the deadline verdict.
         lock?.release();
         if (!work.state.settled) await cancel(name);
         await work.pending;
@@ -447,7 +431,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
                 try {
                   return await isolateSearch(drain);
                 } catch (error) {
-                  // The savepoint has rolled back before the isolation call rejects.
                   searchFailure = { ok: false, error };
                   throw error;
                 }
@@ -529,8 +512,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
           successfulBatches.push(n);
           return n;
         };
-        // Keep the exported isolation port intact: it supplies the scoped
-        // prune callback, so observing only pruneOlderThan would miss it.
         const searchLog: PruneStores["searchLog"] = {
           ...stores.searchLog,
           pruneOlderThan: observeBatch((at) => stores.searchLog.pruneOlderThan(at)),
@@ -616,8 +597,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
       expect(witnessed).toBe(true);
       expect(settledWhileParked, "scheduled handler has no bounded cancellation").toBe(true);
       expect(work.state.result).toEqual({ ok: true, value: undefined });
-      // The scheduled handler uses its execution clock, later than fixture NOW:
-      // the fixture's cutoff-exact row is eligible by then; only fresh survives.
       expect(healthyCommitted).toBe(1);
       expect(await count(table)).toBe(table === "job_unique_locks" ? 2 : 3);
       assertPageAfterCommit();
@@ -660,7 +639,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
     const reachedGate = await until(() => !first || work.state.settled);
     expect(reachedGate).toBe(true);
     expect(work.state.settled).toBe(false);
-    // The original expired key's deletion is visible before the flight commits.
     const acquire = track(pgUniqueLock(observer).acquire("old", 300));
     const acquiredBeforeFlightEnd = await until(() => acquire.state.settled, 2000);
     const lease = acquire.state.result;
@@ -700,8 +678,6 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
     installWorkerPools();
     await scheduled();
     expect(errors).toEqual([]);
-    // Exact cutoffs use the caller-supplied NOW in the adapter/flight cases;
-    // scheduled runs use a later execution clock, so their edge rows expire.
     for (const [, table] of TABLES) expect(await count(table), table).toBe(1);
     expect(
       timeline.indexOf("flight:commit"),

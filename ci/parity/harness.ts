@@ -1,23 +1,6 @@
-// Route-parity recording harness (docs/kit-parity-gates.md, "Pure-Hono route
-// parity goldens"). Wraps a built Worker so two recordings of the same build
-// are comparable byte for byte. Test entry only: ci/parity/record.mjs
-// generates a one-line entry that imports a target Worker and this wrapper,
-// and runs it under `wrangler dev --local` against a disposable database.
-//
-// Per request it pins every input the recorder does not send itself:
-// - the JS clock is frozen at PARITY_EPOCH_MS;
-// - crypto.getRandomValues/randomUUID are reseeded from the vector id;
-// - cf-ray (so the request id) and cf-connecting-ip (so the throttle client
-//   key) are derived from the vector id and the recorder's client address;
-// - outbound fetch answers only the shared Discord fixture and refuses the
-//   rest, so no request leaves the process.
-// It reports what the response alone cannot show: the request-log route the
-// app matched (the tail alert-line label source), any error.alert route, and
-// the outbound calls the request attempted.
 import { withEnv } from "cloudflare:workers";
 import { discordFixtureResponse } from "../../e2e/discord-stub";
 
-/** 2026-07-01T12:00:00Z: a fixed instant before every real run date. */
 export const PARITY_EPOCH_MS = Date.UTC(2026, 6, 1, 12, 0, 0);
 export const VECTOR_HEADER = "x-parity-vector";
 export const CLIENT_HEADER = "x-parity-client";
@@ -41,7 +24,6 @@ class FrozenDate extends RealDate {
 }
 globalThis.Date = FrozenDate as DateConstructor;
 
-/** FNV-1a 64-bit, hex: stable ids from vector names without async crypto. */
 export function stableHex(value: string): string {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(value)) {
@@ -51,8 +33,6 @@ export function stableHex(value: string): string {
   return hash.toString(16).padStart(16, "0");
 }
 
-// mulberry32: small, deterministic, good enough for nonces and tokens that
-// only need to repeat across two recordings.
 let seed = 0;
 function nextRandom(): number {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -78,8 +58,6 @@ function seededUuid(): `${string}-${string}-${string}-${string}-${string}` {
   const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
-// Reported on the readiness probe: a runtime that refuses the override still
-// records, and the recorder fails loudly instead of trusting random bodies.
 let randomSeeded = false;
 try {
   Object.defineProperty(crypto, "getRandomValues", { value: seededRandomValues, writable: true });
@@ -139,9 +117,6 @@ export function parityWorker(inner: InnerWorker) {
       const requestId = stableHex(`ray:${vector}`);
       const capture: Capture = { requestId, route: null, alerts: [], outbound: [] };
       current = capture;
-      // Same virtual-origin translation as e2e/worker.ts: TrustHosts needs the
-      // Host header and request URL on APP_URL. The recorder sends any Origin
-      // it wants verbatim, so no Origin rewrite happens here.
       const virtual = new URL(url.pathname + url.search, env.APP_URL);
       const headers = new Headers(request.headers);
       headers.delete(VECTOR_HEADER);

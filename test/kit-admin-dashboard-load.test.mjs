@@ -1,9 +1,3 @@
-// Kit admin dashboard load wiring: the outage-to-503 decision in
-// web/src/routes/admin/+page.server.ts is behavioural, not source text.
-// resolveDashboardWidgets is unit-tested; this drives the real load with a
-// fake Db so an inverted `if (!widgets.outage)` fails here instead of
-// shipping a 500/503 swap silently.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC cannot
 // resolve the route's generated `$app/tsconfig`. Bundle the real route with
 // esbuild instead, stubbing only its framework and database-binding imports.

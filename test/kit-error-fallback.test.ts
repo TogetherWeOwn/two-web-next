@@ -1,6 +1,3 @@
-// Catastrophic failures must retain the status but never echo exception text.
-// Browser semantics, offline recovery and presentation live in the ungated
-// e2e/kit-catastrophic-fallback.spec.ts, not in source-string approximations.
 import { describe, expect, it } from "vitest";
 import {
   catastrophicTemplate,

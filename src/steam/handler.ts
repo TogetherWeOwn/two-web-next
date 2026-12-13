@@ -14,7 +14,6 @@ function signNotice(secret: string, memberId: string, notice: string, expires: s
   return hmacSha256Hex(secret, JSON.stringify(["steam-profile-notice", memberId, notice, expires]));
 }
 
-// key + "." + 13-digit expiry + "." + 64-hex MAC
 const MAX_NOTICE_LENGTH = Math.max(...Object.keys(steamNotices).map((key) => key.length)) + 79;
 
 export async function readSteamNotice(
@@ -61,7 +60,6 @@ function reply(status: number) {
   return new Response(null, { status, headers });
 }
 
-// Community preference notices return to their own profile section.
 function noticeSection(notice: SteamNotice) {
   return notice.startsWith("community_snapshots") ? "community-counts" : "steam";
 }
@@ -89,7 +87,6 @@ function startedFromProfile(request: Request, origin: string) {
   const site = headers.get("sec-fetch-site");
   if (site !== null) return site === "same-origin";
   const referrer = headers.get("referer");
-  // Credential-URL pages (the signed notice) send only the origin as Referer.
   return (
     referrer === `${origin}/profile` ||
     referrer === `${origin}/` ||
@@ -126,8 +123,6 @@ export async function handleSteamRequest(
   if (request.method !== (action === "login" || action === "callback" ? "GET" : "POST"))
     return reply(405);
   if (action === "login" && !startedFromProfile(request, origin)) return reply(403);
-  // Require an exact Origin for Steam form mutations. The kit-wide gate also
-  // rejects cross-origin requests before session resolution.
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
   if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;
@@ -156,7 +151,6 @@ export async function handleSteamRequest(
       return show(active && finished ? "linked" : "link_failed");
     }
 
-    // Keep withdrawal available even when the start/sync throttle is spent.
     if (action === "login" || action === "sync") {
       const limited = await deps.limitRequest(memberId);
       if (limited) return limited;
@@ -197,7 +191,6 @@ export async function handleSteamRequest(
     if (result === "synced" || result === "unavailable") return show(result);
     return show("sync_wait");
   } catch {
-    // Database/HTTP errors can contain identifiers or request headers.
     console.warn("Steam account request failed", { action });
     return owner ? profile(env.SESSION_SECRET, owner, failure) : reply(503);
   }

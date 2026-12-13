@@ -10,17 +10,6 @@ import { createMemoryProfileStore } from "../src/profiles/store";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// W15 (TOG-10118): the SEO/sitemap/robots/static-leaf/header acceptance net.
-// Ports the legacy two-web Pest files named in the mapping table at the
-// bottom: sitemap/robots (TOG-7071/7072), share meta (TOG-5624/6793), the
-// about/faq/rules/privacy leaves (TOG-5310/8396/5147/8609/6853), the manifest
-// half of WebManifestTest (TOG-7677; icons live in N2), and the response
-// headers (TOG-7328/6770/8729 — four static headers + CSP sink presence +
-// staging X-Robots-Tag by serving host + pinned HSTS absence; the CSP shape
-// itself belongs to TOG-10107).
-// Event share tags and /events routes belong to W8; the W8 slice extends
-// the sitemap/share tables here.
-
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 
@@ -153,8 +142,6 @@ describe("share meta (TOG-5624)", () => {
   });
 
   it("emits no double-slash canonical when APP_URL carries a trailing slash", async () => {
-    // APP_URL is an unconstrained binding; src/seo.ts canonicalUrl strips
-    // the slash so the canonical matches the sitemap and resolves 200.
     const slashed = { ...env, APP_URL: `${APP_URL}/` };
     const html = await (await app.request("/join", {}, slashed)).text();
     expect(html).toContain(`<link rel="canonical" href="${APP_URL}/join"`);
@@ -197,7 +184,6 @@ describe("share meta (TOG-5624)", () => {
         expect(html).not.toContain("untrusted.example.test");
         expect(html).not.toContain("utm_source");
         expect(html).toContain('type="application/rss+xml"');
-        // Main's TrustHosts guard now refuses an actual foreign URL before routing.
         const refused = await app.request(
           `https://untrusted.example.test${path}`,
           {},
@@ -287,7 +273,7 @@ describe("static leaves (DB-free floor)", () => {
   it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
     expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 14");
+    expect(html).toContain("Version 15");
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain('data-testid="privacy-join"');
     expect(html).toContain("<h2>How we use it</h2>");
@@ -427,10 +413,6 @@ describe("security headers per route class", () => {
   });
 
   it("serves a CSP with the report sink on HTML: documents, leaves and error pages", async () => {
-    // The CSP shape belongs to the CSP-report slice (TOG-10107): this card
-    // pins that a policy with the sink rides every document, not its exact
-    // directives, so the two cards cannot fight over one header. Admin HTML
-    // needs a DB-backed access log and is pinned by TOG-10107/TOG-10116.
     for (const path of [
       "/",
       "/about",
@@ -454,8 +436,6 @@ describe("security headers per route class", () => {
     expect(robotsTagFor("https://togetherweown.com")).toBeNull();
     expect(robotsTagFor(APP_URL)).toBe("noindex, nofollow");
     expect((await app.request("/", {}, env)).headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    // Explicit absolute URL pins apex config + apex serving host; the test
-    // helper resolves relative requests to APP_URL, never Hono's localhost.
     const apex = await app.request(
       "https://togetherweown.com/",
       {},
@@ -465,14 +445,11 @@ describe("security headers per route class", () => {
   });
 
   it("noindexes foreign-host refusals while trusted apex HTML and preview JSON keep their header policy", async () => {
-    // Unit: config-only call keeps the old verdict; a serving host refines it.
     expect(robotsTagFor("https://togetherweown.com", "togetherweown.com")).toBeNull();
     expect(robotsTagFor("https://togetherweown.com", "preview.example.test")).toBe(
       "noindex, nofollow",
     );
     expect(robotsTagFor("not-a-url", "togetherweown.com")).toBe("noindex, nofollow");
-    // W16 TrustHosts refuses aliases outside this environment's APP_URL before
-    // routing. Use the raw app so these explicit foreign authorities stay intact.
     const apex = { ...env, APP_URL: "https://togetherweown.com" };
     for (const url of [
       "https://preview.example.test/",
@@ -488,11 +465,9 @@ describe("security headers per route class", () => {
     const prod = await rawApp.request("https://togetherweown.com/", {}, apex);
     expect(prod.status).toBe(200);
     expect(prod.headers.get("X-Robots-Tag")).toBeNull();
-    // Trusted preview JSON stays untagged; the same URL with apex config is
-    // instead a branded HTML refusal and must carry the noindex header.
     const preview = { ...env, APP_URL: "https://preview.example.test" };
     const json = await requestApp("/up", {}, preview);
-    expect(json.status).toBe(503); // trusted host, but the fixture has no DB
+    expect(json.status).toBe(503);
     expect(json.headers.get("content-type")).toContain("application/json");
     expect(json.headers.get("X-Robots-Tag")).toBeNull();
     const refused = await rawApp.request("https://preview.example.test/up", {}, apex);
@@ -550,9 +525,6 @@ describe("security headers per route class", () => {
   });
 
   it("the mounted admin dispatch carries the global headers even when it fails closed", async () => {
-    // Without a DB the access log cannot record, so the mounted admin
-    // fail-closes to 503 (HEAD behavior) — but the outer-dispatch headers
-    // ride along anyway: the middleware runs before the guard refuses.
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
     const mounted = await app.request(
@@ -604,38 +576,6 @@ describe("URL freeze + no soft 404s", () => {
   });
 });
 
-// Legacy → Vitest mapping (acceptance: each legacy file below is ported or
-// explicitly handed to its owning slice; events-gated assertions wait on W8).
-//
-// | Legacy Pest file (two-web @ e1e939a)                | Ported here        |
-// |------------------------------------------------------|--------------------|
-// | tests/Feature/SitemapTest.php (static leaves half)   | sitemap describe |
-// | tests/Feature/SitemapTest.php (published /e/{key})   | W8 (events slice)|
-// | tests/Feature/RobotsTxtTest.php (route + host)       | robots tests     |
-// | tests/Feature/RobotsTxtTest.php (no static file pin) | robots tests     |
-// | tests/Feature/ShareMetaTagsTest.php (home + join)    | share meta       |
-// | tests/Feature/ShareMetaTagsTest.php (events page)    | W8               |
-// | tests/Feature/Profile/ProfileShareTagsTest.php       | profile tags     |
-// | tests/Feature/DiscordFunnelTest.php (redirect+floor) | URL freeze +     |
-// |                                                      | leaves floor     |
-// | tests/Feature/AboutPageTest.php                      | static leaves    |
-// | tests/Feature/FaqPageTest.php                        | static leaves    |
-// | tests/Feature/RulesPageTest.php                      | static leaves    |
-// | tests/Feature/PrivacyPageTest.php (page + wiring)    | static leaves    |
-// | tests/Feature/NotFoundTest.php                       | URL freeze       |
-// | tests/Feature/HomePageTest.php                       | degraded fallback|
-// | tests/Feature/LandingPageDegradedTest.php            | degraded fallback|
-// | tests/Feature/SecurityHeadersTest.php                | headers per class|
-// | tests/Feature/ContentSecurityPolicyTest.php (shape)  | TOG-10107 (sink) |
-// | tests/Feature/ContentSecurityPolicyTest.php (static) | headers per class|
-// | tests/Unit/SecurityHeadersNginxTest.php              | headers.ts pins* |
-// | tests/Unit/WebManifestTest.php                       | N2 (merged)      |
-// | tests/Feature/CriticalPathTest.php                   | dropped: Livewire|
-// |                                                      | runtime; no equiv|
-// | tests/Feature/SessionCookieFlagsTest.php             | TOG-10114 (auth) |
-// | tests/Feature/LandingPageCountsTest.php              | data slices (W8) |
-// | tests/Feature/HomeUpcomingEventsTest.php             | W8               |
-// | tests/Feature/FeaturedContentOnHomePageTest.php      | W8               |
 // * The nginx template has no Workers equivalent: the edge (Cloudflare)
 // owns HSTS there, so this card explicitly disables Hono's default HSTS
 // (strictTransportSecurity: false in src/index.tsx) and pins its absence
@@ -647,15 +587,9 @@ describe("mapping table", () => {
     const { fileURLToPath } = await import("node:url");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const src = readFileSync(resolve(root, "test/seo-headers.test.ts"), "utf8");
-    // Compare trailing-parenthetical-free names: the describe titles carry
-    // legacy origin tags, and spelling those tags here would add new
-    // internal references to a public repo (the internal-ref ratchet fails
-    // net growth). The pin still requires every section to exist.
     const titles = new Set(
       [...src.matchAll(/^describe\("([^"]+)",/gm)].map((m) => m[1]?.replace(/\s*\([^()]*\)$/, "")),
     );
-    // "Ported here" column of the legacy mapping table above, limited to the
-    // sections owned by this file; other slices assert their own sections.
     for (const section of [
       "sitemap + robots",
       "share meta",

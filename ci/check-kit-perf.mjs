@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-// Kit performance budgets: ceilings for the adapter-generated
-// Worker bundle and the Kit client assets, mirroring ci/check-bundle-budget.mjs
-// measurement semantics. Exit 0 fits or warns, 2 cannot enforce.
-//
-// Worker bundle (`_worker.js`) is content-hashed by build, so it gets exact
-// raw/gzip ceilings like the island budgets. Kit client assets under
-// `_app/immutable` carry content hashes in every filename, so per-file
-// ceilings would churn each build: they are budgeted as totals (all JS, all
-// CSS) plus a file-count cap. Overages warn during the Ember/SvelteKit migration.
-// Raising a ceiling needs an explicit
-// decision explaining the growth; never relax a budget to make CI green.
-//
-// The canonical required measurement inventory lives in
-// ci/bundle-inventory.mjs and is validated before any artifact is read: an
-// empty, missing, misspelled, substituted or extended plan is an invalid
-// plan (exit 2), never a silent drop and never a fits verdict. The missing
-// canonical Worker file is missing evidence (exit 2), not a breach.
 import {
   appendFileSync,
   mkdtempSync,
@@ -101,9 +84,6 @@ function boundLine(line) {
   return line.length > 500 ? `${line.slice(0, 497)}…` : line;
 }
 
-// Measure the Kit inventory at root without printing. Returns the exit code,
-// the bounded human lines, the canonical groups, and the fixed error object
-// for exit 2. The plan is validated before any artifact is read.
 export function measure(root = repoRoot) {
   const logs = [];
   const errors = [];
@@ -441,9 +421,6 @@ export function run(root = repoRoot, output = console) {
   return result.code;
 }
 
-// Versioned JSON measurement for agents: the canonical groups with stable
-// IDs, measured bytes when measured, and a fixed error code plus a concrete
-// next_action on exit 2. Human lines stay available for stderr.
 export function runJson(root = repoRoot) {
   const result = measure(root);
   const seen = new Set(result.groups.map((group) => group.id));
@@ -619,8 +596,6 @@ function selftest() {
     2,
     "unsupported budget section",
   );
-  // Restore a valid tree: earlier negatives left an extra budget section and
-  // an unbudgeted 100KB client chunk behind.
   rmSync(join(root, "web/.svelte-kit/output/client/_app/immutable/b.js"), { force: true });
   const fitWorker = readFileSync(join(root, "web/.svelte-kit/cloudflare/_worker.js"));
   const fitServer = readFileSync(join(root, "web/.svelte-kit/output/server/chunks/a.js"));

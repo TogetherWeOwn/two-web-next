@@ -1,7 +1,3 @@
-// Kit profile production wiring: kitProfileDeps in src/profiles/kit.ts.
-// Covers the store/stats factory that the read-model tests pin only by
-// source text. Hermetic: injected ADMIN_DB fixtures and postgres/drizzle
-// doubles, no network, no real database.
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,7 +110,6 @@ describe("kitProfileDeps stats wiring", () => {
     makeDb.mockReturnValue({ ...db, $client: { end } });
     const url = "postgres://bot.test/db";
     const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: url });
-    // No member row: the block hides instead of failing the read.
     await expect(statsFor(MEMBER)).resolves.toBeNull();
     expect(execute).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });

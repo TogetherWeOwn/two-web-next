@@ -1,27 +1,3 @@
-// Acceptance: Kit outage headers point at Discord and the generic 404 keeps search.
-//
-// Without a header override, web/src/lib/ErrorShell.svelte falls back to the
-// guest header on every Kit error status: "Sign in with Discord" pointing at
-// the ordinary sign-in (/auth/discord, a 302 to Discord; explicit join/RSVP
-// entries use /join/discord instead). On 403/429/500/503 that start is dead
-// or a loop — Hono deliberately renders those headers with an invite "Open
-// Discord" CTA instead (src/error-pages.tsx, src/page-shell.tsx cta branch).
-// The 404 search form (GET /events?q=) shipped in #1483; this suite pins it
-// together with the header so the two recovery paths stay consistent.
-//
-// Locked contract (the paired build satisfies without editing this file):
-// - 403/429/500/503 headers render the invite "Open Discord" CTA with the
-//   same href/label/testid contract as Hono's cta branch; no OAuth start
-//   (/join/discord or /auth/discord) anywhere on those pages.
-// - 400/404/410/422 headers keep the sign-in CTA exactly as today (parity pin).
-// - Kit 400/404/410 keep the event search form, markup-matching the Hono
-//   NotFoundPage and EventMissing twins; other statuses gain no form.
-// - The boundary still reads no session/DB/network; noindex intact;
-//   data-testid="signin" stays on the header CTA for every status.
-//
-// Hermetic: SSR renders of the real ErrorShell.svelte (the kit-error-shell
-// esbuild harness shape, no browser) with a fixture invite, plus source pins
-// on the shell and the root boundary. Local fixtures only, no live services.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -41,8 +17,6 @@ const { compile } = webRequire("svelte/compiler") as {
 };
 
 const INVITE = "https://discord.gg/fixture-invite";
-// Hono sends these members to the invite because the OAuth start cannot help
-// them; Kit must match. Every other Kit status keeps the sign-in header.
 const OUTAGE: KitErrorStatus[] = [403, 429, 500, 503];
 const SIGNIN: KitErrorStatus[] = [400, 404, 410, 422];
 const ALL: KitErrorStatus[] = [400, 404, 403, 410, 422, 429, 500, 503];
@@ -107,8 +81,6 @@ export function renderErrorShell(code, inviteUrl) {
     });
     rmSync(scratch, { recursive: true, force: true });
   } catch (error) {
-    // Stored, not thrown: each render test rethrows it so a broken harness
-    // reads as explicit failures, never silent skips.
     harnessError = error;
   }
 });
@@ -119,8 +91,6 @@ function requireRender(): RenderErrorShell {
   return renderErrorShell;
 }
 
-// The shell offers recovery with no session, DB or network reads: every
-// render runs with fetch refusing, and any call fails the rendering test.
 function renderShell(code: KitErrorStatus): { head: string; body: string } {
   const fetchSpy = vi.fn(() => {
     throw new Error("kit error fixtures must remain offline");
@@ -168,8 +138,6 @@ describe("acceptance: outage headers point at Discord, never the OAuth start", (
     const header = headerAccount(body, `${code}`);
     expect(header).toContain("Welcome, guest");
     const cta = signinCta(header, `${code}`);
-    // Same href/label/testid contract as Hono's cta branch
-    // (src/page-shell.tsx): the invite that works during an outage.
     expect(cta.href).toBe(INVITE);
     expect(cta.text).toBe("Open Discord");
   });
@@ -177,9 +145,6 @@ describe("acceptance: outage headers point at Discord, never the OAuth start", (
   it.each(OUTAGE)("%d header never links the OAuth start", (code) => {
     const { body } = renderShell(code);
     const header = headerAccount(body, `${code}`);
-    // Ordinary sign-in is /auth/discord (a 302 to Discord); explicit
-    // join/RSVP entries use /join/discord instead. During an outage
-    // neither can help, so neither may appear in the header.
     expect(header).not.toContain("/join/discord");
     expect(header).not.toContain("/auth/discord");
   });
@@ -206,7 +171,6 @@ describe("acceptance: Kit 404 restores the event search form", () => {
 
   it("targets the event index with a GET search", () => {
     const tag = /<form\b[^>]*>/.exec(searchForm())![0];
-    // Attribute order is the builder's choice; the contract is the twins'.
     expect(tag).toMatch(/action="\/events"/);
     expect(tag).toMatch(/method="get"/);
     expect(tag).toMatch(/role="search"/);
@@ -235,16 +199,10 @@ describe("acceptance: Kit 404 restores the event search form", () => {
   });
 
   it.each([400, 410] as const)("%d renders the same search form as 404", (code) => {
-    // The three forms are verbatim copies; 404's action/method/role/class/
-    // label/input/submit contract is pinned above, so byte equality extends
-    // that contract to 400/410.
     expect(searchForm(code)).toBe(searchForm(404));
   });
 
   it("markup-matches the Hono NotFoundPage and EventMissing twins", () => {
-    // The twins agree verbatim today; if either drifts, this test — owned
-    // with this file — flags the contract for re-examination instead of
-    // silently pinning a stale copy.
     const hono = readFileSync(join(root, "src/error-pages.tsx"), "utf8");
     const twin = readFileSync(join(root, "web/src/lib/EventMissing.svelte"), "utf8");
     const honoForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(hono)?.[0];
@@ -289,8 +247,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
   it.each(SIGNIN)("%d header keeps the sign-in CTA", (code) => {
     const { body } = renderShell(code);
     const header = headerAccount(body, `${code}`);
-    // OAuth is alive on these statuses, so the header is unchanged: the
-    // guest caption plus the ordinary sign-in link (/auth/discord).
     expect(header).toContain("Welcome, guest");
     const cta = signinCta(header, `${code}`);
     expect(cta.href).toBe("/auth/discord");
@@ -323,8 +279,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
-    // The request-id correlation prop is the only extra attribute allowed on
-    // the boundary line; anything else (a message, an error echo) fails here.
     expect(page).toMatch(
       /<ErrorShell code=\{status\} inviteUrl=\{FALLBACK_INVITE\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
     );

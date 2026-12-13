@@ -1,54 +1,3 @@
-// Acceptance contract: telemetry on throttle 429 refusals (S8).
-//
-// Acceptance-owned: the Builder builds on this branch and never edits this file.
-// Failing-first: the nine telemetry tests run RED on the base head (human-guard
-// refusals are silent today, and shield refusals warn only on the ~1% audit
-// sample) and go green when the build lands. The three controls already pass and
-// must keep passing.
-//
-// Contract for the Builder (token bucket + shed signal, following the
-// takeCspLogToken / warnCspShed precedent in src/csp-reports.ts:136-159):
-//   1. Every throttleGuard 429 — over-budget AND busy-path — takes a token from
-//      an in-memory bucket: on success
-//        console.warn("throttle.refused", { throttle, outcome: "rate_limited" })
-//      with the route name only (never the "<name>:<client>" bucket, never IP
-//      bytes, never body bytes); when the bucket is spent the refusal still
-//      answers 429 and folds into a bounded shed signal
-//        console.warn("throttle.refused.shed", { dropped })
-//      with the drop count since the previous shed emit. The warn lives in the
-//      guard (one site covers middleware + in-handler forms); checkJoinThrottle
-//      verdicts stay as they are, so direct callers (join funnel, profile
-//      writes, RSVP) keep their current silence.
-//   2. Every over-budget shield refusal takes a token the same way: on success
-//        console.warn("agent-events.shield.refused", { bucket_class, outcome })
-//      with the bucket class only (credential | anonymous, never the credential,
-//      never IP bytes, never body bytes); shed folds into
-//        console.warn("agent-events.shield.refused.shed", { dropped }).
-//      This replaces the sampled `agent-events.shield.refusal_sampled` warn; the
-//      ~1% audit-row sampling is unchanged.
-//   3. Store-failure allow-paths keep their existing warns byte-for-byte. Refusal
-//      vs store-failure telemetry is distinguishable by stable code: the dotted
-//      refusal codes above vs the two existing sentences.
-//   4. Refill is Date.now-driven (same clock as the CSP precedent). Burst/refill
-//      constants are the Builder's choice within the bounds these tests assume:
-//      full recovery inside a 1h clock jump, and a finite burst drainable inside
-//      a 300-attempt frozen-clock loop. Whether the bucket is shared or
-//      per-source is the Builder's choice; these tests reset via the clock and
-//      tolerate either.
-//   5. Warn keys stay within { throttle, outcome, bucket_class, dropped }: the
-//      console-user-key guard forbids user/userId keys, and exact-shape pins
-//      below forbid bucket/IP/body keys.
-//
-// Known fallout the Builder owns (old silence contract, not this file):
-// test/silent-fallback-throttle-acceptance.test.ts "a refused guard answers 429
-// with Retry-After and no warn" flips to warn; the verdict-level silence pins in
-// that file stay green. test/agent-events-shield-429-bounded-audit.test.ts
-// "refusal counters ..." warn pins move to the new codes. docs/runbook-logs.md
-// and docs/agent-events.md cite `agent-events.shield.refusal_sampled`; S8 wants
-// a runbook row naming the alert an agent can query.
-//
-// Hermetic: in-memory SQL doubles + fake agent-event store, no DATABASE_URL, no
-// network. Traceable probes: TEST-NET IPs, a body marker, a credential marker.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
@@ -89,7 +38,6 @@ function memorySql(opts: { count: number; wait?: number }): Sql {
   return tag as unknown as Sql;
 }
 
-/** First verdict transaction hits a held advisory lock (55P03); the prune then succeeds. */
 function busyThenHealthySql(): Sql {
   let begins = 0;
   const tag = (async (strings: TemplateStringsArray, ..._values: unknown[]) => {
@@ -112,7 +60,6 @@ function busyThenHealthySql(): Sql {
   return tag as unknown as Sql;
 }
 
-/** In-handler guard form (GET), on the real auth bucket + budget. */
 function authProbe(store: () => Promise<Sql | null>, ip = IP_V4) {
   const app = new Hono<{ Bindings: EnvWithThrottle }>();
   app.get("/probe-auth", async (c) => {
@@ -128,7 +75,6 @@ function authProbe(store: () => Promise<Sql | null>, ip = IP_V4) {
     );
 }
 
-/** Middleware form (POST), on the real write bucket + budget. */
 function writeProbe(store: () => Promise<Sql | null>) {
   const app = new Hono<{ Bindings: EnvWithThrottle }>();
   app.post("/probe-write", throttle(WRITE_BUCKET, WRITE_THROTTLE_PER_MINUTE), (c) =>
@@ -174,10 +120,6 @@ let now = Date.now();
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  // Refill any time-based refusal-telemetry bucket between independent cases,
-  // never within a flood: mirrors the CSP shed-suite clock discipline
-  // (test/csp-sink-logging-acceptance.test.ts). Fixtures are fresh per test, so
-  // the jump expires nothing under test.
   now += 3_600_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -269,7 +211,6 @@ describe("throttle 429 refusal telemetry (failing-first)", () => {
       expect(Object.keys(payload as Record<string, unknown>).sort()).toEqual(["dropped"]);
       expect((payload as { dropped: number }).dropped).toBeGreaterThanOrEqual(1);
     }
-    // Rate limiting proven: strictly fewer warns than refusals.
     expect(warn.mock.calls.length).toBeLessThan(ATTEMPTS);
     for (const [, payload] of warn.mock.calls.filter(
       (call: unknown[]) => call[0] === "throttle.refused",

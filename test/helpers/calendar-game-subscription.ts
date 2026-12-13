@@ -13,8 +13,6 @@ export const GAME_CALENDAR_ORIGIN = "https://calendar.example.test";
 export const HOSTILE_GAME = '東京 🎮;raid,back\\slash & <tag>" /?#=+%';
 export type CalendarRenderer = "hono" | "kit";
 
-// Both real page loaders/renderers consume one local SQL transport. Never
-// replace the controls or island with test-generated markup or handlers.
 export function gameSubscriptionFixture(renderer: CalendarRenderer) {
   const rows = ["Factorio", "Helldivers 2", HOSTILE_GAME].map((game, i) =>
     calendarRow({

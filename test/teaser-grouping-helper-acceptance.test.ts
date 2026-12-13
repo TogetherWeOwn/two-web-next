@@ -1,19 +1,3 @@
-// Teaser grouping helper acceptance: direct units for groupTeaserEvents.
-//
-// Owned by the teaser-grouping acceptance handoff: the paired build works
-// from this branch and never edits this file; corrections return to the
-// acceptance author. Local only: the helper module is loaded through a
-// throwaway esbuild bundle (the same scratch-bundle harness the Kit SSR
-// suites use), because the static gates forbid importing a not-yet-existing
-// module any other way. Until the builder adds
-// `src/events/teaser-groups.ts` the bundle fails to resolve and every test
-// below is RED for that reason; after it lands, these pin the buckets
-// both renderers share.
-//
-// Buckets are event-timezone calendar-day differences from `now`: tonight
-// is the same wall day (a past-start row clamps here, never drops),
-// this-week is 1-7 wall days ahead, later is 8+. Invalid zones read as
-// UTC. "This week" is a 7-day window, not a locale calendar week.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -110,7 +94,6 @@ function bucketOfStart(groups: TeaserGroup[], startsAt: Date): TeaserGroupKey {
   return hit.key;
 }
 
-/** Sealed rows prove the helper buckets from startsAt/timezone alone. */
 function sealedRow(startsAt: Date, timezone: string, title: string): TeaserInputRow {
   const target: TeaserInputRow = { startsAt, timezone, title };
   return new Proxy(target, {
@@ -210,7 +193,6 @@ describe("teaser grouping helper acceptance", () => {
   });
 
   it("follows the wall calendar across DST transitions, not hour counts", () => {
-    // Spring forward (US Eastern 2030-03-10): 23 hours apart, adjacent days.
     const springNow = new Date("2030-03-09T17:00:00Z");
     const springRow = new Date("2030-03-10T16:00:00Z");
     expect(zoneOffsetMinutes(springNow, "America/New_York")).toBe(-300);
@@ -221,7 +203,6 @@ describe("teaser grouping helper acceptance", () => {
       springNow,
     );
     expect(bucketOf(spring, "spring")).toBe("this-week");
-    // Fall back (US Eastern 2030-11-03): 24 hours apart, the same wall day.
     const fallNow = new Date("2030-11-03T04:30:00Z");
     const fallRow = new Date("2030-11-04T04:30:00Z");
     expect(zoneOffsetMinutes(fallNow, "America/New_York")).toBe(-240);

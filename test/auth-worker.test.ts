@@ -12,26 +12,18 @@ import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import { loginUrl } from "../src/islands/contracts";
 import { decodeWireBody } from "./fixtures/decode-wire-body";
 
-// Workers runtime parity: no remote binding, deployment secrets or live HTTP.
-// Discord is intercepted; unmatched network access is forbidden.
 describe("W15 auth/join in Miniflare", () => {
   let mf: Miniflare;
   const calls: { path: string; method: string; auth: string | null; body: string }[] = [];
   const unexpected: string[] = [];
-  // The /join widget health probe rides waitUntil, so it can land after the
-  // test that caused it; it is kept apart from the auth-path ledger.
   const widgetProbes: { method: string; auth: string | null; cookie: string | null }[] = [];
   let joinStatus: 201 | 204 = 201;
-  // TOG-10355: when set, the token endpoint answers with this instead of the
-  // success body — the workerd fixture for expired-grant / outage responses.
   let tokenFailure: (() => WorkerResponse) | null = null;
   const cookie = (res: { headers: { getSetCookie(): string[] } }) =>
     res.headers
       .getSetCookie()
       .map((c) => c.split(";")[0])
       .join("; ");
-  // Send the configured Host on the local HTTP socket. Miniflare's fetch/RPC
-  // bridge restores the URL but substitutes its loopback transport Host.
   const request = async (path: string, init: RequestInit = {}) => {
     const input = new Request(`${STAGING_APP_URL}${path}`, init);
     if (!input.headers.has("host")) input.headers.set("host", new URL(STAGING_APP_URL).host);
@@ -208,10 +200,6 @@ describe("W15 auth/join in Miniflare", () => {
 
   it("completes the one-click already-member join and renders the banner on the actual landing", async () => {
     joinStatus = 204;
-    // Review CHANGES (45bc0ea): assert the callback's ACTUAL redirect
-    // destination (/join is DB-free, so it renders in this fixture), not a
-    // different page. First render shows the already-member banner with the
-    // real reinvite action, then it's gone.
     const start = await request("/join/discord?source=web-homepage&next=%2Fjoin");
     const url = new URL(start.headers.get("location")!);
     expect(url.searchParams.get("redirect_uri")).toBe(`${STAGING_APP_URL}/join/callback`);
@@ -234,7 +222,6 @@ describe("W15 auth/join in Miniflare", () => {
   it("probes the public widget JSON off the /join response path as a bare GET", async () => {
     const res = await request("/join", { headers: { cookie: "__Host-two_session=member-cookie" } });
     expect(res.status).toBe(200);
-    // One probe per verdict window per isolate: an earlier /join may own it.
     await vi.waitFor(() => expect(widgetProbes.length).toBeGreaterThan(0));
     for (const probe of widgetProbes)
       expect(probe).toEqual({ method: "GET", auth: null, cookie: null });
@@ -294,17 +281,11 @@ describe("W15 auth/join in Miniflare", () => {
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
     const cleared = res.headers.getSetCookie().join("\n");
     expect(cleared).not.toContain("__Host-two_session=");
-    // A stray hit preserves the pending journey for the real hit that
-    // follows — nothing is cleared here. Only terminal (admitted) paths
-    // consume the journey, so no target sticks around after sign-in.
     expect(cleared).not.toContain("__Host-two_login_next=; Max-Age=0");
     expect(cleared).not.toContain("__Host-two_login_intended=; Max-Age=0");
     expect(calls).toHaveLength(0);
   });
 
-  // TOG-10355 worker-boundary fixtures: the classification contract holds in
-  // workerd, not only in the raw-app suite. The provider body carries a
-  // synthetic secret; it must never reach any response surface.
   const boundarySecret = "***synthetic-boundary-5e2c***";
   const grantAnswer = (status: number) => () =>
     new WorkerResponse(
@@ -370,10 +351,6 @@ describe("W15 auth/join in Miniflare", () => {
   });
 
   it("renders the cancelled recovery for an unadmitted consent denial", async () => {
-    // No state and no journey cookies: this hit cannot be admitted to any
-    // journey, but a Cancel is still a Cancel, so it renders the
-    // cancelled-consent copy — still without echoing the provider detail,
-    // spending upstream work, or clearing a pending journey's cookies.
     const res = await request("/join/callback?error=access_denied&error_description=never-echo");
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -403,9 +380,6 @@ describe("W15 auth/join in Miniflare", () => {
     expect(cleared).not.toContain("__Host-two_session=");
     expect(calls).toHaveLength(0);
 
-    // One-use control: the same denial (or a success-shaped replay) is now
-    // a spent, unadmitted hit — it keeps the cancelled copy without
-    // consuming anything new, still no upstream work and no session.
     const replay = await request(
       `/join/callback?error=access_denied&error_description=never-echo&state=${state}`,
       { headers: { cookie: jar } },

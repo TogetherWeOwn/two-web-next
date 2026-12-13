@@ -103,8 +103,6 @@ describe("content-funnel CLI safety (no database needed)", () => {
   });
 
   it("uses database-local lock domains, not names or privileged cluster metadata", async () => {
-    // Model independent servers both named postgres/public with restricted
-    // roles: catalog identity is unavailable, but advisory lock domains differ.
     const stub = (locks: Set<string>, roleDenied = false) => {
       let pinned = false;
       const sql = ((parts: TemplateStringsArray | string, ...values: unknown[]) => {
@@ -113,14 +111,14 @@ describe("content-funnel CLI safety (no database needed)", () => {
         if (query.includes("client_encoding")) pinned = true;
         if (query.startsWith("set local")) return Promise.resolve([]);
         if (query.includes("pg_try_advisory_xact_lock")) {
-          expect(pinned).toBe(true); // No identity query before encoding is pinned.
+          expect(pinned).toBe(true);
           if (roleDenied) throw Object.assign(new Error("probe denied"), { code: "42501" });
           const key = String(values[0]);
           const acquired = !locks.has(key);
           if (acquired) locks.add(key);
           return [{ acquired }];
         }
-        throw new Error("reached-table-read"); // No current_database()/pg_control_system() fallback.
+        throw new Error("reached-table-read");
       }) as unknown as postgres.Sql;
       return Object.assign(sql, {
         begin: (async (_options: string, callback: (tx: postgres.Sql) => Promise<unknown>) =>
@@ -137,7 +135,7 @@ describe("content-funnel CLI safety (no database needed)", () => {
     ).rejects.toThrow("reached-table-read");
     await expect(
       importContentFunnel({ legacy: stub(new Set(), true), target: stub(new Set()), ...opts }),
-    ).rejects.toMatchObject({ code: "42501" }); // Never fall back to ambiguous name-only identity.
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("pins the URL password and enforces read-only source and dry-run pools", () => {
@@ -170,9 +168,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let env: NodeJS.ProcessEnv;
 
     beforeEach(async () => {
-      const url = testDatabaseUrl(process.env.DATABASE_URL!); // Refuse before any driver/DDL.
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
       fixture = await createJobsFixture(url.href);
-      legacySchema = `legacy_${fixture.schemaName}`; // Own schema: concurrent import cards cannot collide.
+      legacySchema = `legacy_${fixture.schemaName}`;
       await fixture.client.unsafe(fixtureSql.replaceAll(/\blegacy\b/g, legacySchema));
       sourceCreated = true;
       env = {
@@ -183,7 +181,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       };
       const settings = connectionSettings(env, false);
       legacy = postgres(settings.legacyUrl, settings.legacyOptions);
-      // Exercise native IDs colliding with source IDs. Import must not overwrite them.
       await fixture.client`insert into featured_contents (title) values ('Native featured entry')`;
       await fixture.client`insert into join_attempts (outcome, source) values ('added', 'native')`;
       await fixture.client`insert into event_search_logs (normalized_query, result_count) values ('native search', 1)`;
@@ -241,14 +238,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await counts()).toEqual({ featured: 1, joins: 1, searches: 1 });
       const [next] = await fixture!
         .client`insert into featured_contents (title) values ('Still native') returning id`;
-      expect(next!.id).toBe(2); // A default dry-run must not call nextval().
+      expect(next!.id).toBe(2);
       await expect(
         legacy!`insert into ${legacy!(legacySchema)}.join_attempts (outcome) values ('denied')`,
       ).rejects.toMatchObject({ code: "25006" });
     });
 
     it("imports exact fields and timestamps, keeps boundary/duplicate rows, maps creator to Discord", async () => {
-      // Even a client whose session zone is not UTC must retain source UTC instants.
       await fixture!.client`set time zone 'Pacific/Auckland'`;
       const report = await run(false);
       expect(report.map((r) => r.inserted)).toEqual([2, 3, 3]);
@@ -341,11 +337,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("imports identically under hostile source and target DateStyles, with a clean replay", async () => {
-      // Ambiguous July 9 corrupts to September 7 when a DMY source feeds an MDY
-      // destination; day>12 rows abort with 22008; formatting drift marks every
-      // unchanged row for update on replay. The importer pins ISO, YMD in-txn.
-      // Explicit IDs: the fixture seeds ids 1-2 without advancing the
-      // sequence, so an id-less insert would collide with the pkey.
       await fixture!
         .client`insert into ${fixture!.client(legacySchema)}.featured_contents (id, title, starts_at, created_at)
       values (10, 'July nine', '2026-07-09 12:00:00', '2026-09-29 12:00:00'),
@@ -354,9 +345,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture!.client`set datestyle to 'SQL, MDY'`;
       const report = await run(false);
       expect(report.map((r) => r.inserted)).toEqual([4, 3, 3]);
-      // Reset to a deterministic style before reading text back: ::text output
-      // itself is DateStyle-dependent, so asserting under the hostile style
-      // would conflate the import with the assertion formatting.
       await fixture!.client`set datestyle to 'ISO, YMD'`;
       const probed = await fixture!.client`
       select title, (starts_at at time zone 'UTC')::text as at from featured_contents
@@ -377,10 +365,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("preserves non-ASCII text under hostile session encodings, with a clean replay", async () => {
-      // A LATIN1 session mis-decodes UTF8 bytes while the driver still decodes
-      // UTF8 (Café -> Caf�), and the corruption persists on commit. The
-      // importer pins UTF8 in-transaction on both sessions, so hostile
-      // session defaults on directly built connections cannot corrupt rows.
       const headline = "Café Münchner Kindl — 日本語 ☕";
       await fixture!
         .client`update ${fixture!.client(legacySchema)}.featured_contents set title = ${headline} where id = 1`;
@@ -388,8 +372,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture!.client`set client_encoding to 'LATIN1'`;
       const report = await run(false);
       expect(report.map((r) => r.inserted)).toEqual([2, 3, 3]);
-      // Read back over a normal UTF8 connection: asserting under LATIN1 would
-      // conflate the import with the assertion decoding.
       await legacy!`set client_encoding to 'UTF8'`;
       await fixture!.client`set client_encoding to 'UTF8'`;
       const [imported] = await fixture!
@@ -408,9 +390,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses live sessions that resolve to the same database and schema", async () => {
-      // The two pools share one database despite role/endpoint aliases. Probe
-      // inside the read-only source transaction before any table reads/writes.
-      // Refusal rolls back both transactions and releases their transient locks.
       for (const dryRun of [true, false]) {
         await expect(
           importContentFunnel({
@@ -496,10 +475,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("reads a fresh migrateJoin bootstrap with the viewer, before and after 1012", async () => {
-      // Databases at the drizzle/1000 shape (no legacy_id) — the shape the
-      // migrate workflow leaves before 1012, also produced by the migrateJoin()
-      // fixture helper. The viewer selects explicit columns so it stays
-      // readable there, and 1012 still applies cleanly afterwards.
       const base = testDatabaseUrl(process.env.DATABASE_URL!);
       const bootstrapSchema = `bootstrap_${fixture!.schemaName}`.slice(0, 62);
       await fixture!.client.unsafe(`CREATE SCHEMA "${bootstrapSchema}"`);
@@ -535,7 +510,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           createdAt: expect.any(Date),
         });
         expect(await joinFunnelStats(db)).toEqual({ added: 1 });
-        // 1012 still applies cleanly on a bootstrapped database.
         await bootstrap.unsafe(
           `ALTER TABLE "${bootstrapSchema}"."join_attempts" ADD COLUMN "legacy_id" text`,
         );
@@ -552,7 +526,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("the standalone CLI defaults to dry-run and requires --apply to mutate", async () => {
-      // CLI uses wall time; keep its synthetic rows independent of the test date.
       await fixture!.client`update ${fixture!.client(legacySchema)}.join_attempts
       set created_at = case when id = 1 then '2000-01-01'::timestamp else now() at time zone 'UTC' end
       where created_at is not null`;

@@ -3,7 +3,9 @@ name: test-app
 description: Run the TWO website locally and verify a change in a real browser.
 ---
 
-From the repository root, after `make setup`:
+For the Kit Game Picker and calendar journeys, use [verify-two-web](../verify-two-web/SKILL.md). It runs Chromium locally without a database.
+
+For the legacy Hono Worker, start at the repository root after `make setup`.
 
 ```sh
 cp .dev.vars.example .dev.vars   # if missing; local values only

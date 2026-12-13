@@ -1,12 +1,6 @@
 // route-inventory: GET /join
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/recover
-// Acceptance fixtures for `funnel: fix Recovery title, join invite fallback,
-// and shared result copy` (roadmap D6), owned by the acceptance card. The
-// Builder builds on this branch and never edits this file; corrections return
-// to the Test Author. Failing-first: the title, invite and single-source pins
-// below run RED against the current implementation, while the ErrorShell,
-// byte-equality and no-tsx guards already pass and must stay green.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { URL as NodeURL, fileURLToPath } from "node:url";
@@ -25,8 +19,6 @@ import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 
 const SITE_SUFFIX = "— Together We Own";
 
-// The join intro sentence, pinned verbatim: the move to home-copy.ts must not
-// rewrite a word of it (the Kit drift pins below quote the same literal).
 const JOIN_INTRO_SENTENCE = "Approve once with Discord and we will add you to the server.";
 
 const env: Env = {
@@ -107,7 +99,6 @@ async function renderHonoRecovery(model: RecoveryModel): Promise<string> {
   return res.text();
 }
 
-/** The opening tag of the Svelte component that owns the metadata props. */
 function shellTag(source: string, component = "Shell"): string {
   const start = source.indexOf(`<${component}`);
   if (start < 0) throw new Error(`expected a <${component}> invocation`);
@@ -116,18 +107,12 @@ function shellTag(source: string, component = "Shell"): string {
   return source.slice(start, end + 1);
 }
 
-/** The value of one Svelte prop inside the tag, string or expression. */
 function shellProp(tag: string, name: string): string | null {
   const quoted = new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1];
   if (quoted !== undefined) return quoted;
   return new RegExp(`${name}=\\{([^}]*)\\}`).exec(tag)?.[1] ?? null;
 }
 
-/**
- * The tab title the Kit Recovery shell would render for a model title: the
- * SiteMetadata rule (exactTitle verbatim, else `${title} — site`) applied to
- * the props Recovery.svelte passes. A pre-suffixed title prop double-suffixes.
- */
 function kitRecoveryTitleFor(modelTitle: string): string {
   const tag = shellTag(recoveryLib, "SiteMetadata");
   if (tag.includes("exactTitle")) return `${modelTitle} ${SITE_SUFFIX}`;
@@ -209,7 +194,6 @@ describe("Kit Recovery titles match Hono byte-for-byte", () => {
     expect(titleProp.includes("Together We Own") && exactProp === null).toBe(false);
     expect(titleProp === "title" || exactProp !== null).toBe(true);
     if (exactProp !== null) {
-      // An exactTitle renders verbatim, so it must carry the suffix exactly once.
       expect(exactProp.split("Together We Own").length - 1).toBe(1);
     }
   });

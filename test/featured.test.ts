@@ -30,8 +30,6 @@ const env: Env = {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  // The homepage guest cache is module state: one fixture object shared across
-  // cases would otherwise serve a previous case's featured rows here.
   __resetHomeGuestCacheForTests();
 });
 
@@ -43,7 +41,6 @@ describe("featured homepage fallback (local fixtures)", () => {
   });
 
   it("a database read failure omits the section, keeps the funnel and strict CSP", async () => {
-    // Real Drizzle query construction with a local failing transport: no connection.
     const db = drizzle.mock();
     const session = Reflect.get(db, "session") as { prepareQuery: () => unknown };
     vi.spyOn(session, "prepareQuery").mockImplementation(() => {
@@ -67,7 +64,7 @@ describe("featured homepage fallback (local fixtures)", () => {
       items: [],
       unavailable: false,
       discordFailed: false,
-    }); // only featured stalls in this test
+    });
     const session = Reflect.get(db, "session") as { transaction: () => Promise<unknown> };
     const transaction = vi.spyOn(session, "transaction").mockImplementation(
       () =>
@@ -87,7 +84,6 @@ describe("featured homepage fallback (local fixtures)", () => {
       expect(html).toContain('data-testid="join"');
       expect(html).not.toContain('data-testid="featured-content"');
       expect(vi.getTimerCount()).toBe(0);
-      // A transport error arriving after the response is still handled.
       rejectRead(new Error("late database failure"));
       await vi.advanceTimersByTimeAsync(0);
     } finally {
@@ -108,8 +104,6 @@ describe("featured homepage fallback (local fixtures)", () => {
       unavailable: false,
       discordFailed: false,
     });
-    // The homepage reads the published base through the guest cache and
-    // applies the live window per request; the open window here is always live.
     vi.spyOn(featuredReads, "listPublishedFeatured").mockResolvedValue([
       {
         id: 1,
@@ -333,7 +327,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
     ).split(";")[0]!;
     const admin = adminApp({ sessionStore: store, db: fixture.db });
     const publish = async (path: string, title: string, imageUrl: string) => {
-      // Edit saves carry the token the guarded edit GET renders right now.
       let baseline: Record<string, string> = {};
       if (path !== "/featured") {
         const page = await admin.request(path, { headers: { cookie } }, {
@@ -397,7 +390,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       "Local photo",
       `${env.APP_URL}/local.jpg`,
     );
-    expect(rejectedLocal.status).toBe(422); // New URLs need an approved public host, even on this site.
+    expect(rejectedLocal.status).toBe(422);
     const edited = await publish(
       `/featured/${row!.id}`,
       "Edited photo",
@@ -489,7 +482,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       ["body", 1000],
     ] as const;
     it.each(bounds)("skips a whole row whose %s exceeds %i characters", async (field, max) => {
-      // Multibyte values at exactly the limit count characters, not bytes or UTF-16 units.
       const exact = { é: "é".repeat(max), "😀": "😀".repeat(max) };
       const mk = (title: string, value: string) =>
         field === "title" ? { title: value } : { title, [field]: value };
@@ -507,7 +499,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
         expect(titles).not.toContain("over");
         expect(titles).not.toContain("over-multibyte");
         expect(titles).toContain("plain");
-        // The url policy may drop an unsafe stored link; the row itself stays.
         if (field !== "url") {
           const values = rows.slice(0, 2).map((row) => String(row[field]));
           expect(values).toEqual([exact["é"], exact["😀"]]);
@@ -537,11 +528,9 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       expect(status.saturated).toBe(false);
       const live = await cached(now);
       expect(live.map((row) => row.title)).toEqual(["Current"]);
-      // The public DTO carries the six display fields, never the window bounds.
       expect(Object.keys(live[0]!).sort()).toEqual(
         ["body", "id", "imageAlt", "imageUrl", "title", "url"].sort(),
       );
-      // The cached base keeps the future row: it appears once its start passes.
       expect((await cached(new Date(after.getTime() + 1))).map((row) => row.title)).toEqual([
         "Current",
         "Future",
@@ -560,7 +549,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       expect(status.saturated).toBe(true);
       expect(base.every((row) => row.title.startsWith("Future"))).toBe(true);
       expect((await cached(now)).map((row) => row.title)).toEqual(["Live beyond cap"]);
-      // A poisoned stored base would now hide the live row from a repeat request.
       expect((await cached(now)).map((row) => row.title)).toEqual(["Live beyond cap"]);
       const later = await cached(new Date(after.getTime() + 1));
       expect(later).toHaveLength(cap);

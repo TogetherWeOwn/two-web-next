@@ -5,10 +5,6 @@ import { pgEventStore } from "../src/jobs/events";
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
-// Real-SQL EventStore adapter proof (TOG-11660): the reconcile pass's row
-// selection against real Postgres, on a disposable agent-testdb/CI schema.
-// Orchestration (close-before-resync ordering) stays proved with fakes in
-// test/jobs.test.ts. No worker wiring here.
 describe.skipIf(!process.env.DATABASE_URL)("pg EventStore adapter", () => {
   let fixture: JobsFixture | undefined;
   let sql: postgres.Sql;
@@ -106,7 +102,7 @@ describe.skipIf(!process.env.DATABASE_URL)("pg EventStore adapter", () => {
         [draft.eventKey]: "draft",
         [already.eventKey]: "past",
       });
-      expect(await store.closeFinished(NOW)).toBe(0); // idempotent
+      expect(await store.closeFinished(NOW)).toBe(0);
     });
   });
 
@@ -150,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL)("pg EventStore adapter", () => {
       expect(
         audits.every((a) => a.causer_id === null && a.description === "created event Sunday Squad"),
       ).toBe(true);
-      expect(await store.materializeSeries()).toBe(0); // re-run creates nothing
+      expect(await store.materializeSeries()).toBe(0);
     });
 
     it("materializes the repeat-until boundary with native parsing in a non-UTC session", async () => {
@@ -179,14 +175,13 @@ describe.skipIf(!process.env.DATABASE_URL)("pg EventStore adapter", () => {
     it("never grows a cancelled series and never resurrects a skipped week", async () => {
       const { id } = await seedParent("cancelled-series", "cancelled");
       const live = await seedParent("live-series");
-      // Moderator cancelled instance 3 to skip a week; instance 4 was never made.
       const [third] = (await sql`insert into events
           (event_key, title, starts_at, ends_at, timezone, status, parent_event_id, recurrence_index)
         values (${key("skipped")}, 'Sunday Squad', ${seriesStarts}, ${seriesEnds}, 'Europe/London',
           'cancelled', ${live.id}, 3)
         returning event_key`) as { event_key: string }[];
       const store = pgEventStore(sql);
-      expect(await store.materializeSeries()).toBe(2); // live indexes 2 and 4 only
+      expect(await store.materializeSeries()).toBe(2);
       const kept = (await sql`select recurrence_index, status from events
         where parent_event_id = ${live.id} order by recurrence_index`) as {
         recurrence_index: number;

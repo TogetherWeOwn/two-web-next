@@ -1,5 +1,3 @@
-// Shared bits for the event screens (stays put): one formatter, two shells,
-// one date badge. Screen modules import from here; ./pages re-exports the screens.
 import type { FC, PropsWithChildren } from "hono/jsx";
 import { Layout, SiteFooter, SiteHeader } from "../pages";
 import type { HeaderSession, Session } from "../env";
@@ -13,9 +11,6 @@ const ScheduleShell: FC<
     description?: string;
     robots?: string;
     member?: boolean;
-    /** Signed-in viewer for the account area. Members keep the Discord
-        shortcut below (and gain no board link); only non-member sessions
-        reach the header, so guest renders stay byte-identical. */
     session?: Session | HeaderSession | null;
     loginReturnTo?: string | null;
     markdownAlternate?: string;

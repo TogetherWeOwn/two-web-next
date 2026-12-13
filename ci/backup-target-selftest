@@ -55,7 +55,6 @@ else:
     sys.exit(2)
 ''')
         storage.chmod(0o755)
-        # Do not inherit a real URL, credential, libpq setting or service file.
         self.env = {
             "PATH": str(fakebin) + os.pathsep + os.defpath,
             "HOME": str(self.fixture),
@@ -88,7 +87,6 @@ else:
         )
 
     def assert_refused(self, url):
-        # Each subcase must detect its own calls, even after an earlier failure.
         (self.fixture / "client.json").unlink(missing_ok=True)
         (self.fixture / "storage-calls").unlink(missing_ok=True)
         result = self.backup(url)

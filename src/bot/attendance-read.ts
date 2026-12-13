@@ -29,7 +29,6 @@ function timestamp(value: unknown): value is string {
   return Number.isFinite(time) && new Date(time).toISOString() === canonical;
 }
 
-/** Reject malformed known fields; project only v1 fields from additive replies. */
 export function parseAttendanceResult(result: unknown, eventKey: string) {
   if (!object(result) || result.v !== 1 || result.event_key !== eventKey) return null;
   const { window, threshold_minutes, peak_concurrent, final } = result;
@@ -46,7 +45,6 @@ export function parseAttendanceResult(result: unknown, eventKey: string) {
     (final && !result.members.length)
   )
     return null;
-  // The transport byte cap bounds both lists; the producer has no per-list cap.
   const rooms = new Map<string, AttendanceRoom>();
   for (const room of result.rooms) {
     if (!object(room)) return null;
@@ -81,7 +79,6 @@ export function parseAttendanceResult(result: unknown, eventKey: string) {
   };
 }
 
-// Retain only documented status/code pairs; never project provider text.
 const ERROR_STATUS = new Map<string, number>([
   ["malformed", 400],
   ["unauthorized", 401],
@@ -110,11 +107,9 @@ function parseReply(doc: unknown, status: number, eventKey: string): AttendanceR
 }
 
 function cancelBody(body: ReadableStream<Uint8Array> | ReadableStreamDefaultReader<Uint8Array>) {
-  // Do not let even a stuck cancellation extend the read deadline.
   void body.cancel().catch(() => undefined);
 }
 
-/** One keyless, signed read. No retries or redirect following. */
 export function signedAttendanceReader(
   cfg: AttendanceReadConfig,
   fetcher = fetch,
@@ -165,7 +160,6 @@ export function signedAttendanceReader(
           size += value.byteLength;
           if (size > MAX_RESPONSE_BYTES) return unavailable;
           if (value.byteLength) text += decoder.decode(value, { stream: true });
-          // Let the deadline run even if reads resolve without I/O.
           if (reads % 256 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
         return unavailable;

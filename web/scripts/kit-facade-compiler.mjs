@@ -1,5 +1,3 @@
-// Inactive compiler helper; the installer owns all filesystem changes.
-// Design credit: Rick7C2, draft #2092, eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { builtinModules } from "node:module";
@@ -10,8 +8,6 @@ const sourcePath = (name) =>
   JSON.stringify(fileURLToPath(new URL(`../../src/${name}`, import.meta.url)));
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
-// The companion name is fixed so the generated entry and adapter can be placed
-// together without rewriting either output. Adapter source is parsed, not run.
 export async function compileKitFacade(adapterSource, { productionCutover = false } = {}) {
   // esbuild does not fully validate regular-expression grammar. Node's syntax
   // check parses the original module without evaluating it or loading imports.
@@ -46,10 +42,6 @@ export async function compileKitFacade(adapterSource, { productionCutover = fals
     throw new Error("kit facade compiler: adapter must export default");
   }
 
-  // The cutover retains the Hono route surface and exports the jobs Worker's
-  // handlers. Production crons and queue consumers stay on the web Worker until
-  // docs/production-jobs-handoff.md runs, so it also runs the catalog jobs.
-  // The other facade profile intercepts live socket and ingress requests.
   const entry = productionCutover
     ? `import jobs from ${sourcePath("jobs-worker.ts")};
 import { createPrivacyEntrypoint } from ${sourcePath("privacy-edge-entrypoint.ts")};

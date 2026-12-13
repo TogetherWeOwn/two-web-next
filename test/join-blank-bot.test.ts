@@ -2,24 +2,6 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
-// TOG-12680: pin the blank-bot zero-call guarantee.
-//
-// Auth ledger (docs/w15-auth-tests.md, JoinDenialMatrix row) gap: an
-// unconfigured/missing bot token must make zero bot-credentialed outbound
-// Discord calls on both one-click join and ordinary login. Fail-closed: join
-// renders recovery (no member session); login still signs in as non-member
-// with recomputed (non-moderator) flags. No token/secret echo anywhere.
-//
-// Reading of "zero calls" pinned here: the OAuth exchange + user lookup still
-// run (login needs the identity to sign in as non-member); the guarantee is
-// zero `Bot <token>`-authenticated calls (PUT member add + GET role lookup).
-// The member stubs below answer success WITH the moderator role so any emitted
-// bot call would flip the outcome — the assertions prove none was emitted.
-//
-// Scope guard: test-only. Must not import or edit `src/join/route.ts`,
-// `src/join/service.ts`, `src/sessions.ts`, `src/index.tsx`,
-// `test/join.test.ts` or `test/auth-acceptance.test.ts` (PR #141/#314 hot).
-// Drives the mounted app (`test/app.ts`) with stubbed fetch, no live Discord.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -47,8 +29,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join.test.ts; anything else is a test bug, surfaced loudly.
 function fakeSql() {
   const sql = (async (strings: TemplateStringsArray) => {
     const head = strings[0] ?? "";
@@ -74,9 +54,6 @@ function isolated(botToken: string, inviteUrl?: string) {
   return { store, env: e };
 }
 
-// Member stubs answer success WITH the moderator role: any emitted bot call
-// would sign the join in as a member and grant moderator — the assertions
-// below prove no bot call was emitted.
 function mockDiscord() {
   const calls: { url: string; init?: RequestInit }[] = [];
   vi.stubGlobal(
@@ -96,7 +73,6 @@ function mockDiscord() {
   return calls;
 }
 
-/** Outbound calls carrying a bot credential — the guarantee pins these to zero. */
 function botCalls(calls: { url: string; init?: RequestInit }[]) {
   return calls.filter((c) => {
     const auth = (c.init?.headers as Record<string, string> | undefined)?.authorization;
@@ -104,7 +80,6 @@ function botCalls(calls: { url: string; init?: RequestInit }[]) {
   });
 }
 
-/** Capture every console.warn/error call so tests can scan the written stream. */
 function captureLogs() {
   const lines: { level: string; args: unknown[] }[] = [];
   for (const level of ["warn", "error"] as const) {

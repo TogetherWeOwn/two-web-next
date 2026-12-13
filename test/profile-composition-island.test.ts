@@ -1,27 +1,3 @@
-// Composition-limits acceptance: live counts in the shipped island binder.
-//
-// The member-profile binder refreshes the SSR hint/count nodes (see
-// test/profile-composition-hints.test.ts for the markup contract) after
-// input, explicit reset and accepted-save normalization. Rules pinned here:
-//
-// - Bio counts Unicode code points ([...value].length); emoji is 1, a
-//   combining mark is its own code point (2 for "e" + U+0301).
-// - Games mirror the server exactly: CRLF/CR/LF split, trim, blank omission,
-//   case-sensitive dedupe; raw budget counts raw code points; overlong
-//   trimmed lines are identified by 1-based line number.
-// - Typing makes zero requests, truncates nothing, adds no maxlength, sets
-//   no aria-invalid and announces nothing (no live regions change).
-// - Reset and accepted-save refresh counts from the restored/normalized
-//   values. Error cleanup (accept or reset) removes error tokens while the
-//   persistent hint+count tokens stay. Pending/rejected/late ownership,
-//   drafts and Save/Cancel semantics are unchanged.
-//
-// The fixture below mirrors post-Builder SSR (hints/counts present, count
-// nodes reused, never duplicated). Pre-Builder the shipped binder ignores
-// input for counting, so the live-count assertions fail for the intended
-// missing behavior; the server-parity controls pass today and prove the
-// battery matches the real validator. Builder must not edit this file;
-// defects return as a bounded follow-up. Local fixtures only.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -209,8 +185,6 @@ const GAMES_CASES: BatteryCase[] = [
   },
 ];
 
-// --- Test-local statement of the pinned counting rules and text format ---
-
 const parseGames = (value: string) => {
   const names: string[] = [];
   const overlong: number[] = [];
@@ -288,8 +262,6 @@ describe("battery self-check and server parity (controls: green before the Build
     }
   });
 });
-
-// --- Minimal DOM for the shipped binder (same surface as the lifecycle suites) ---
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -416,7 +388,6 @@ function fixture() {
   const form = Object.assign(node(root, "form", "profile-form"), {
     elements: {} as Record<string, Element>,
   });
-  // Post-Builder SSR order per field: hint, count, then the label.
   const field = (
     key: "bio" | "games_text" | "timezone",
     tag: "textarea" | "input",
@@ -498,8 +469,6 @@ function fixture() {
     Intl,
   });
 
-  // Real input bubbles from the control to the form; dispatch both so the
-  // test holds whatever level the binder listens on.
   const type = (key: "bio" | "games_text" | "timezone", value: string) => {
     form.elements[key]!.value = value;
     form.elements[key]!.dispatch("input");
@@ -507,8 +476,6 @@ function fixture() {
   };
   const cancel = async () => {
     form.dispatch("reset");
-    // User-initiated reset drains microtasks before restoring native defaults.
-    // Do not use flush(): its setImmediate would also let task timers run.
     await Promise.resolve();
     for (const key of ["bio", "games_text", "timezone"])
       form.elements[key]!.value = form.elements[key]!.defaultValue;

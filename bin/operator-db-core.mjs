@@ -1,26 +1,14 @@
-// Shared TLS floor for the destructive operator CLIs (erase-member and
-// revoke-sessions). Both commands delete or invalidate member data under the
-// same threat model, so they share one parse/validate/client core: the erase
-// floor. The TLS-verification override is refused on every host, a remote
-// URL without verify-full TLS is refused (never silently defaulted), and
-// remote client construction throws unless the effective TLS is verify-full.
-// Each CLI keeps its own argv parser (usage text and refusal edges differ);
-// everything that touches DATABASE_URL, TLS, or the driver lives here.
 import { parseDatabaseUrl } from "./db-ping-core.mjs";
 import { OPERATOR_ERRORS, OperatorCliError } from "./operator-cli-errors.mjs";
 
 export const LOCAL_HOSTS = new Set(["agent-testdb", "localhost", "127.0.0.1", "::1"]);
 export const TLS_OVERRIDE_REFUSAL = OPERATOR_ERRORS.E_TLS_OVERRIDE.message;
 
-// Pinned by fixture-admission IPv6 acceptance: the remote-TLS refusal text.
-// The message lives once in operator-cli-errors.mjs (E_TLS_REQUIRED); this
-// pin fails fast on drift and keeps the guard discoverable here.
 const TLS_REQUIRED_PIN = "Refusing: remote database must use sslmode=verify-full";
 if (!OPERATOR_ERRORS.E_TLS_REQUIRED.message.includes(TLS_REQUIRED_PIN)) {
   throw new Error("TLS floor message drift: E_TLS_REQUIRED must contain the pinned refusal.");
 }
 
-/** Production-looking connection strings need `--target production`. */
 export function isProductionDatabaseUrl(raw) {
   let url;
   try {
@@ -92,11 +80,6 @@ export function createOperatorClient(postgres, raw, applicationName) {
   });
 }
 
-/**
- * Lock-timeout rollback (SQLSTATE 55P03): the bounded lock budget fired and
- * the transaction rolled back, so nothing was deleted or stamped. Callers map
- * this to a distinct retry message instead of the generic failure text.
- */
 export function isLockTimeoutError(error) {
   return !!error && error.code === "55P03";
 }

@@ -1,7 +1,3 @@
-// TOG-19533: prove the 5-minute throttle-hit prune deletes expired rows while
-// a fresh row survives, on both prune paths (the join allow-path DELETE and
-// the RSVP pre-charge pruneThrottle). Every older throttle double stubbed the
-// DELETE away, so nothing proved an expired row is actually removed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { newEventKey } from "../src/admin/validation";
 import { events } from "../src/db/admin-schema";

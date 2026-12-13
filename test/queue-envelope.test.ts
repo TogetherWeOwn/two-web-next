@@ -43,8 +43,6 @@ function dependencies() {
     acquire: vi.fn(async () => leaseToken),
     release: vi.fn(async () => {}),
   };
-  // These tests isolate the envelope boundary; no bot or event implementation
-  // should be reached before validation. The real handlers remain covered in jobs.test.ts.
   return {
     bot: {} as BotClient,
     events: {} as EventStore,
@@ -152,8 +150,6 @@ describe("queue envelope batch isolation", () => {
         expect(healthy.ack).not.toHaveBeenCalled();
         expect(deps.lock.release).not.toHaveBeenCalled();
       }
-      // One fixed warning per malformed message: no attacker-controlled kind,
-      // body, action, identifiers or exception text can escape through this path.
       expect(console.warn).toHaveBeenCalledExactlyOnceWith("queue malformed message discarded");
       expect(console.error).not.toHaveBeenCalled();
     });

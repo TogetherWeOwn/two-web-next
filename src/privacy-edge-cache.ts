@@ -37,8 +37,6 @@ function isShareable(response: Response): boolean {
 
 function deliver(request: Request, response: Response, state?: "hit" | "miss"): Response {
   const result = new Response(response.body, response);
-  // Only the Cache API holds the shared document. Browsers and downstream
-  // intermediaries must consult the active Worker again after a rollback.
   result.headers.set("cache-control", "private, no-store");
   if (state) {
     result.headers.set("x-two-privacy-cache", state);
@@ -61,8 +59,6 @@ export async function renderWithPrivacyCache(
   const version = releaseFields(metadata).worker_version_id;
   if (!version) return deliver(request, await render());
 
-  // Version the full document and its headers. Put the version in the path so
-  // a zone cache policy that ignores query parameters cannot collapse keys.
   const key = new Request(`${request.url}/.edge/${version}`);
   let cache: Pick<Cache, "match" | "put">;
   let hit: Response | undefined;

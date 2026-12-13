@@ -1,25 +1,3 @@
-// Acceptance contract (acceptance-owned; the implementation change must not
-// edit this file): on the scheduled model:prune path, every started drain —
-// including the unique-lock sweep on the separate autocommit dispatch pool —
-// settles before any pool is closed, and a partially failed pass that
-// commits its healthy tables emits exactly one class-only
-// scheduled.failing page after the flight commits.
-//
-// Contract pinned here (worker level, fake postgres driver, real cron /
-// single-flight / prune stores / scheduled handler):
-// - A table failure inside the flight does not end the handler while the
-//   lock sweep is still in flight on the dispatch pool: no client `end`
-//   runs before the sweep settles, and `end` order follows settlement.
-// - A partial failure whose healthy tables commit resolves the handler
-//   (like the post-commit cap precedent) and emits exactly one redacted
-//   scheduled.failing line for model:prune carrying only the failure's
-//   exception class — never its message, SQL, table names or row data.
-// - When a cap hit and a table failure land in the same committed pass,
-//   still exactly one page: the failure class wins over
-//   PruneBatchCapError (a real error is never muted by the cap page).
-// - A healthy pass stays silent and still closes every pool (positive
-//   control). Whole-flight failures (setup/commit/unknown cron) keep the
-//   existing reject-and-page behavior pinned by the scheduled suites.
 import type postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -188,7 +166,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Never leave a gated sweep dangling into the next test.
   state.releaseLockSweep?.();
   for (const spy of spies) spy.mockRestore();
   __resetReleaseForTests();
@@ -215,8 +192,6 @@ describe("scheduled prune drain settlement before pool cleanup (acceptance)", ()
       await vi.waitFor(() => {
         expect(state.order).toContain("lock:start");
       });
-      // join_attempts has already failed inside the flight. A fail-fast pass
-      // would have rejected and closed the dispatch pool under the sweep.
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(settled, "handler settled while the lock sweep was in flight").toBe(false);
       expect(

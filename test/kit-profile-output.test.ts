@@ -1,6 +1,3 @@
-// Authenticated Kit profile output stays inside the Hono member-visible contract.
-// SSR-compiles the real Svelte view and compares its visible fields with Hono's
-// ProfilePage while checking leaderboard opt-out and viewer data stay private.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -26,8 +23,6 @@ const { compile } = webRequire("svelte/compiler") as {
 
 type RenderView = (props: Record<string, unknown>) => { html: string; head: string };
 
-// Read only the rendered head: a body tag or copied helper value cannot
-// conceal removal of either independent ProfileView share-image tag.
 function expectBrandImage(head: string) {
   const contents = (property: string) =>
     [...head.matchAll(/<meta\s+[^>]*>/g)]
@@ -184,7 +179,6 @@ describe("Kit authenticated public-member profile output", () => {
         avatar: null,
         member: true,
         moderator: true,
-        // Extra runtime data must never be projected into a profile response.
         token: "credential-canary",
       },
     };

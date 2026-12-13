@@ -1,8 +1,3 @@
-// Statement budget for the signed-in session path, against real Postgres:
-// every count below is one database round trip set (one bound statement in
-// production). A change that adds a session statement to any of these paths
-// fails here. Registered inside the Postgres-gated suite in
-// test/sessions.test.ts, which owns the disposable fixture and row cleanup.
 import { serializeSigned } from "hono/utils/cookie";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../../src/env";
@@ -25,8 +20,6 @@ import {
 } from "../../src/sessions";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-// Complete recheck config: the cadence check runs, but fresh rows are not due,
-// so no Discord call happens.
 const ENV = {
   SESSION_SECRET: SECRET,
   DISCORD_GUILD_ID: "1",
@@ -74,7 +67,6 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       const request = new Request(`https://next.example.test${path}`, { headers: { cookie } });
       return { request, url: new URL(request.url), route: { id: path }, locals: {} };
     };
-    // Counts store acquisitions, so a reader that opens its own store fails.
     let acquisitions = 0;
     const env = Object.defineProperty({ ...ENV }, "SESSION_STORE", {
       get: () => {
@@ -93,7 +85,6 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       });
       await sql`update web_sessions set roles_checked_at = now() - interval '1 hour'`;
       expect(sessionReadFacts((await store.get(tokenHash))!, tokenHash)?.roleRecheckDue).toBe(true);
-      // Facts belong to the token that was read.
       expect(sessionReadFacts(row!, "other")).toBeNull();
     });
 
@@ -161,7 +152,6 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       expect(acquisitions).toBe(1);
     });
 
-    // Drops the 1033 column for one read, then restores it.
     it("still reads a session on a schema without roles_checked_at, with no facts", async () => {
       await sql.unsafe("alter table web_sessions drop column roles_checked_at");
       try {

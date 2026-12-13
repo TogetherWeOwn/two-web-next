@@ -16,7 +16,6 @@ import { sendTokenRequest } from "../qa-request.mjs";
 import { moderatorStorageState, stagingOrigin } from "./fixtures";
 import { loginQaModerator } from "./qa-login";
 
-// Event keys of every fixture the admin list still shows as published or draft.
 async function listLiveFixtures(
   api: APIRequestContext,
   requestTimeout: () => number,
@@ -44,11 +43,6 @@ async function listLiveFixtures(
   return [...keys];
 }
 
-// Backstop for the journeys' own `finally` cleanup. That cleanup runs after the
-// test body, so a test timeout (which closes the contexts first) or a flaked
-// cancel leaves a published fixture live on staging. This sign-in is fresh
-// because every earlier session was rotated or revoked by the specs, and it
-// costs one hit of the shared 10/min `qa-login` budget.
 export default async function globalTeardown(): Promise<void> {
   requireGithubRunner();
   await loginQaModerator();
@@ -70,9 +64,6 @@ export default async function globalTeardown(): Promise<void> {
       const live = await listLiveFixtures(api, requestTimeout);
       if (live.length === 0) break;
       for (const eventKey of live) {
-        // The same-origin guard needs the explicit staging Origin; the request
-        // API sends neither Origin nor Fetch Metadata on its own. A cancel that
-        // misses is picked up again by the next pass.
         for (;;) {
           const timeout = requestTimeout();
           const response = await sendTokenRequest("staging fixture sweep cancel", undefined, () =>
@@ -91,8 +82,6 @@ export default async function globalTeardown(): Promise<void> {
           if (waitMs >= remainingTime()) {
             throw new Error("staging fixture sweep: time limit exhausted before throttle retry");
           }
-          // Retry this cancellation, even on the final pass. Waiting must not
-          // spend a useful pass, but total waits and elapsed time stay bounded.
           throttleRetries++;
           await sleep(waitMs);
         }

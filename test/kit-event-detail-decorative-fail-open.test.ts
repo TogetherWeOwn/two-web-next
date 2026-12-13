@@ -1,15 +1,3 @@
-// Acceptance (fail-first): event-detail decorative reads fail open, Kit twin.
-//
-// resolveKitEventDetail must stay ok/200 when the neighbors or related store
-// read throws, degrading only that model slice while every viewer slice stays
-// intact. Viewer reads (attendees, answer, waitlist) keep failing closed by
-// propagating the throw. Hermetic store fakes; no database, no network.
-//
-// Owned by the acceptance card; the Builder implements on this branch and
-// never edits this file. Degraded shape (Builder contract): a throwing
-// neighbors read resolves to { previous: null, next: null }; a throwing
-// related read resolves to []. Viewer reads are untouched: any throw there
-// still rejects.
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -134,9 +122,7 @@ describe("event-detail decorative fail-open (Kit twin)", () => {
     expect(outcome.status).toBe(200);
     expect(outcome.headers).toMatchObject({ "cache-control": "private, no-store", vary: "Cookie" });
     expect(seen).toHaveLength(1);
-    // Degraded slice only: null neighbors.
     expect(outcome.model.neighbors).toEqual({ previous: null, next: null });
-    // Intact slices: viewer reads and the independent related rail.
     expect(outcome.model.related.map((item) => item.key)).toEqual([NEXT_KEY]);
     expect(outcome.model.attendees).toEqual(ATTENDEES);
     expect(outcome.model.answer).toEqual(ANSWER);
@@ -156,9 +142,7 @@ describe("event-detail decorative fail-open (Kit twin)", () => {
     if (outcome.kind !== "ok") throw new Error("unreachable");
     expect(outcome.status).toBe(200);
     expect(seen).toHaveLength(1);
-    // Degraded slice only: empty related rail.
     expect(outcome.model.related).toEqual([]);
-    // Intact slices: viewer reads and the full two-sided neighbors.
     expect(outcome.model.neighbors.previous?.key).toBe(PREV_KEY);
     expect(outcome.model.neighbors.next?.key).toBe(NEXT_KEY);
     expect(outcome.model.attendees).toEqual(ATTENDEES);

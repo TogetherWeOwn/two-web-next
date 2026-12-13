@@ -1,26 +1,3 @@
-// U2 acceptance contract (not a production formatter or a second implementation).
-// U2.1: one explicit informational action on both real detail renderers.
-// U2.2: no computation/announcement until activation; label the checked-at instant.
-// U2.3: upcoming / underway / ended, including exact start/end boundaries and DST.
-// U2.4: repeat activation recomputes; no timer, read, network, storage or notification.
-// U2.5: polite announcement, keyboard activation, focus retained, no-JS/API fallback.
-// U2.6: absolute times, device-zone controls, RSVP, SEO/cache authority stay unchanged.
-// U2.7: cancelled remains gone; drafts never masquerade as upcoming published events.
-// U2.8: invalid/non-finite/reversed instants have bounded, harmless output.
-// U2.9 (Builder evidence, not proved by these assertions): design contract before
-// UI work; retain Open Lobby/Logo 1 and semantic tokens; open real-route before /
-// after desktop 1280x800 and mobile 390x844 shots plus required states on both
-// twins; run a11y, lighthouse, lighthouse:quality and CI visual gates. Disclose
-// that Hono gates do not exercise Kit. No threshold, mask, wholesale baseline,
-// budget allowance or route-ownership changes; budget decisions are separate work.
-//
-// Stable DOM hooks below are the only new presentation wiring this suite pins.
-// Copy is otherwise semantic. Rounding convention: ceil positive remaining minutes
-// (a future boundary never says zero), decompose into days/hours/minutes, omit zero
-// units. Exact boundaries switch state, not "starts in 0" / "ends in 0".
-// Elapsed sub-minute wording is free; a whole-minute elapsed fixture is literal.
-// Removing activation, using wall-clock subtraction through DST, rounding early,
-// ticking autonomously or changing RSVP from the device clock must fail these tests.
 export const timeFromNowIds = {
   button: "event-time-from-now-button",
   status: "event-time-from-now-status",
@@ -33,7 +10,6 @@ export const timeFromNowWindow = {
 } as const;
 export const timeFromNowServerTime = new Date("2030-03-01T12:00:00.000Z");
 
-// Hand-computed elapsed durations, never obtained from a production helper.
 export const timeFromNowCases = [
   {
     name: "U2.3 just before start (ceil, never zero)",

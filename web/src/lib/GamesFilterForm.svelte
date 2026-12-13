@@ -123,6 +123,12 @@ let { form }: { form: GamesFilterFormModel } = $props();
       {/each}
     </fieldset>
   {/if}
+  {#if form.deckVerified !== null}
+    <fieldset>
+      <legend>Compatibility</legend>
+      <label class="deck"><input type="checkbox" name="deck" value="verified" checked={form.deckVerified} /> Steam Deck Verified only</label>
+    </fieldset>
+  {/if}
   {#if form.subscriptions.length}
     <fieldset aria-describedby="subscriptions-scope">
       <legend>Subscription</legend>
@@ -167,6 +173,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
   .filters select { min-block-size: 3rem; max-inline-size: 100%; font: inherit; }
   .filters small { max-inline-size: 30ch; }
+  .filters .deck { min-block-size: 3rem; }
   .filters input[type="number"] {
     width: 5.5rem;
     background: var(--g0);

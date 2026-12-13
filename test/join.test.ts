@@ -28,12 +28,6 @@ import {
 } from "../src/sessions";
 import joinMigration from "../drizzle/1000_join-attempts-throttle.sql?raw";
 
-// W6 acceptance (TOG-9685): the one-click join journey. Ports two-web
-// JoinController's funnel contract: /join, /join/discord, /join/callback with
-// identify+guilds.join, a 10/min throttle, and the synchronous bot add — the
-// live member token is used once in the callback stack frame and never lands
-// in a queue table, a row or a log.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -53,9 +47,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the journey's two statements. Understands exactly
-// the queries checkJoinThrottle/recordAttempt emit; anything else is a test
-// bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -98,15 +89,12 @@ function fakeSql() {
     throw new Error(`fakeSql: unexpected statement: ${head.slice(0, 80)}`);
   }) as unknown as Sql;
   (sql as { unsafe: (q: string) => Promise<unknown> }).unsafe = async () => [];
-  // Transaction seam for atomic admission: the double is single-threaded, so
-  // run the callback against the same in-memory store.
   (sql as unknown as { begin: (run: (tx: Sql) => Promise<unknown>) => Promise<unknown> }).begin = (
     run,
   ) => run(sql);
   return { sql, throttle, attempts };
 }
 
-/** Fresh memory session store + env carrying a fake journey store, per test. */
 function isolated(deps: Partial<JoinRouteDeps> = {}) {
   const fake = fakeSql();
   const store = createMemorySessionStore();
@@ -311,9 +299,6 @@ describe("GET /join (database-free leaf)", () => {
   });
 });
 
-// W15 ports ReturnToPageTest, JoinWidgetFallbackTest, JoinDenialMatrixTest
-// and JoinCallbackFailureTest. Remaining framework-specific cases are mapped
-// explicitly in docs/w15-auth-tests.md rather than counted as passing.
 describe("W15 join landing and recovery parity", () => {
   it("forwards a safe return path from the landing page to one-click OAuth", async () => {
     const { env: e } = isolated();
@@ -338,8 +323,6 @@ describe("W15 join landing and recovery parity", () => {
     const { env: e } = isolated();
     const html = await (await app.request("/join", {}, e)).text();
     expect(html).toContain('data-testid="join-widget-load"');
-    // The island binds through this hook: removing it leaves the click
-    // un-intercepted and sends the visitor off-site, so pin it here.
     expect(html).toContain("data-join-widget");
     expect(html).toContain('referrerpolicy="no-referrer"');
     expect(html).toContain('<script src="/islands/join-widget.js" defer=""></script>');
@@ -347,8 +330,6 @@ describe("W15 join landing and recovery parity", () => {
   });
 
   it("wires the rendered preview link to the shipped island: a click builds the frame", async () => {
-    // Pins the markup-to-island contract against the real SSR HTML: the
-    // href the server renders is the src the island frames on click.
     const { env: e } = isolated();
     const html = await (await app.request("/join", {}, e)).text();
     const anchor = html.match(/<a[^>]*data-join-widget[^>]*>/)?.[0];
@@ -447,8 +428,6 @@ describe("W15 join landing and recovery parity", () => {
           `__Host-two_join_${name}=; Max-Age=0`,
         );
       }
-      // Neither an empty browser jar nor replayed original cookies can append
-      // another terminal attempt for the already consumed journey.
       await app.request("/join/callback?error=access_denied", {}, e);
       expect(fake.attempts).toHaveLength(1);
     },
@@ -526,15 +505,13 @@ describe("GET /join/discord (throttled OAuth start)", () => {
     expect(set).toContain("__Host-two_join_next=");
     const hostile = await startJoin(e, "?source=a/b&next=https://evil.test/");
     expect(hostile.res.status).toBe(302);
-    // Hostile values leave no live value: a deletion (`=; Max-Age=0`) expires
-    // stale intent from an abandoned earlier start, so match live values only.
     const hostileSet = hostile.res.headers.getSetCookie().join("\n");
     expect(hostileSet).not.toMatch(/__Host-two_join_source=[^;]/);
     expect(hostileSet).not.toMatch(/__Host-two_join_next=[^;]/);
   });
 
   it("refuses the 11th start in one minute with 429 + Retry-After", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     for (let i = 0; i < 10; i++) {
       expect((await app.request("/join/discord", {}, e)).status).toBe(302);
     }
@@ -550,29 +527,26 @@ describe("GET /join/discord (throttled OAuth start)", () => {
   });
 
   it("keys the budget per client: one client cannot spend another's", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     const as = (ip: string) => ({ headers: { "cf-connecting-ip": ip } });
     for (let i = 0; i < 10; i++) {
       expect((await app.request("/join/discord", as("203.0.113.7"), e)).status).toBe(302);
     }
-    // The attacker is refused on both routes of the funnel...
     expect((await app.request("/join/discord", as("203.0.113.7"), e)).status).toBe(429);
     expect((await app.request("/join/callback", as("203.0.113.7"), e)).status).toBe(429);
-    // ...and a client the Worker has never seen is not.
     const victim = await app.request("/join/discord", as("198.51.100.99"), e);
     expect(victim.status).toBe(302);
     expect(victim.headers.get("location")).toContain("discord.com");
     expect(
       (await app.request("/join/callback?error=access_denied", as("198.51.100.99"), e)).status,
     ).not.toBe(429);
-    // The bucket names only the client, never a site-wide key or a minute.
     expect(new Set(fake.throttle.map((r) => r.bucket))).toEqual(
       new Set(["join:203.0.113.7", "join:198.51.100.99"]),
     );
   });
 
   it("falls back to the first x-forwarded-for hop, then one anonymous bucket, like every other throttle", async () => {
-    const { fake, env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { fake, env: e } = isolated();
     await app.request(
       "/join/discord",
       { headers: { "x-forwarded-for": "192.0.2.5, 10.0.0.1" } },
@@ -669,16 +643,14 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
   });
 
   it("throttles the callback on the same per-client budget", async () => {
-    const { env: e } = isolated({ now: () => 1_791_000_000_000 });
+    const { env: e } = isolated();
     const as = (ip: string) => ({ headers: { "cf-connecting-ip": ip } });
     for (let i = 0; i < 10; i++) {
       await app.request("/join/callback?error=access_denied", as("203.0.113.7"), e);
     }
     const limited = await app.request("/join/callback?error=access_denied", as("203.0.113.7"), e);
     expect(limited.status).toBe(429);
-    // The same client is out of budget on the start route too (one bucket)...
     expect((await app.request("/join/discord", as("203.0.113.7"), e)).status).toBe(429);
-    // ...while a member returning from Discord on another address is untouched.
     const other = await app.request("/join/callback?error=access_denied", as("198.51.100.99"), e);
     expect(other.status).not.toBe(429);
   });
@@ -692,15 +664,11 @@ describe("token hygiene (W6 acceptance)", () => {
     const { state, cookie } = await startJoin(e);
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(302);
-    // Nothing the journey persisted quotes the token: the only values that
-    // reach the store are outcome, source, request_id and discord_id.
     expect(JSON.stringify(fake.attempts)).not.toContain(probe);
     expect(JSON.stringify(fake.throttle)).not.toContain(probe);
   });
 });
 
-// Live against agent-testdb in a throwaway schema. Skipped when DATABASE_URL is
-// unset (CI has no test-DB access). Never point this at anything but agent-testdb.
 describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => {
   const schemaName = `w6_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   let sql: postgres.Sql;
@@ -711,7 +679,6 @@ describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => 
     admin = postgres(process.env.DATABASE_URL!, { max: 1 });
     await admin.unsafe(`CREATE SCHEMA ${schemaName}`);
     sql = postgres(process.env.DATABASE_URL!, { max: 4, connection: { search_path: schemaName } });
-    // Canonical migration SQL is the source of truth, not the runtime DDL.
     for (const stmt of joinMigration.split("--> statement-breakpoint")) {
       if (stmt.trim()) await sql.unsafe(stmt);
     }
@@ -762,7 +729,6 @@ describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => 
     const hits = await sql<{ n: string }[]>`SELECT count(*)::text AS n FROM web_throttle_hits`;
     expect(Number(hits[0]!.n)).toBeGreaterThanOrEqual(2);
 
-    // Token hygiene against the real tables: no text column quotes the token.
     for (const table of ["join_attempts", "web_throttle_hits"] as const) {
       const cols = await sql<{ column_name: string }[]>`
         SELECT column_name FROM information_schema.columns

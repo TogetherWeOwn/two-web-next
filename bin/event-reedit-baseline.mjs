@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Read-only baseline report: share of published events that a moderator
-// re-edited within 60 minutes of publishing (Goal 4 success signal).
-// Definition, caveats and the recorded numbers live in
-// docs/event-reedit-baseline.md; keep the two in step.
-//
-//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=production [--json]
-//   DATABASE_URL=... node bin/event-reedit-baseline.mjs --target=local --end=2026-11-01T00:00:00Z --window-days=28
-//
 // Safety shape, same as the other operator CLIs: the connection string comes
 // from the environment only, never argv or logs; the shared operator guard
 // refuses a production-looking URL without --target=production and refuses
@@ -82,13 +74,6 @@ const toMs = (value) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-/**
- * Count first publishes inside [windowStart, windowEnd) and how many of
- * those events were re-edited in (publish, publish + 60min]. Publishes
- * whose 60-minute observation window extends past `observedUntil` are
- * excluded from both counts and reported as underObserved, so a run made
- * minutes after a publish never silently dilutes the share.
- */
 export function computeReeditShare(rows, { windowStart, windowEnd, observedUntil }) {
   const startMs = toMs(windowStart);
   const endMs = toMs(windowEnd);
@@ -133,7 +118,6 @@ export function computeReeditShare(rows, { windowStart, windowEnd, observedUntil
     published,
     reedited,
     underObserved,
-    // Null, never 0, when nothing was published: no denominator, no share.
     sharePercent: published === 0 ? null : Math.round((reedited / published) * 1000) / 10,
   };
 }
@@ -219,15 +203,12 @@ async function main() {
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));
-    // local targets may use the plain host check inside the shared guard;
-    // staging/production go through its TLS + target floor unchanged.
     validateOperatorEnvironment(process.env, opts.target === "local" ? undefined : opts.target);
   } catch (err) {
     const code = err && typeof err.code === "string" ? err.code : "REEDIT_BASELINE_CONFIG";
     process.stderr.write(`${code}\n`);
     return 2;
   }
-  // Discard ambient libpq settings before driver construction (see db-ping).
   for (const key of Object.keys(process.env)) if (key.startsWith("PG")) delete process.env[key];
   for (const method of ["log", "info", "warn", "error", "debug", "trace"])
     console[method] = () => {};
@@ -236,7 +217,6 @@ async function main() {
   const windowEndMs = opts.end === null ? now : toMs(opts.end);
   const windowStart = new Date(windowEndMs - opts.windowDays * 86_400_000);
   const windowEnd = new Date(windowEndMs);
-  // Edits land up to 60 minutes after the last publish in the window.
   const fetchEnd = new Date(Math.min(windowEndMs + REEDIT_WINDOW_MS, now));
   let sql;
   let code = 1;
@@ -281,8 +261,6 @@ async function main() {
     try {
       await sql.end({ timeout: 0 });
     } catch {
-      // A failed close after a printed report leaves the numbers valid but
-      // the run unhealthy: keep the report, refuse the success exit.
       process.stderr.write("REEDIT_BASELINE_CLEANUP_FAILED\n");
       code = 1;
     }

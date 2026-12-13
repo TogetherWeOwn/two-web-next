@@ -1,45 +1,3 @@
-// Duplicate an event as a new draft: failing-first acceptance (roadmap item S4).
-//
-// The rolling four-week planning cadence repeats similar events, but no
-// duplicate path exists: draft-first creation and publish/cancel are the only
-// moderator event writes. These tests drive the new duplicate action on both
-// moderator surfaces and pin the copy contract. Every test in this file FAILS
-// on the base head (no duplicate route exists) and passes only with the
-// builder change. Owned test file: the builder builds on this branch and never
-// edits this file.
-//
-// Pinned contract (binding test-author decisions for the implementation):
-// - POST /admin/events/:key/duplicate (HTML form, Hono-owned): moderator-only,
-//   same-origin gated, 303 to /admin/events/<freshKey> on success. Malformed
-//   or unknown keys answer the panel 404 ("Event not found"), mirroring the
-//   publish/cancel admission. A source whose stored fields fail the current
-//   form rules answers 422 naming the field instead of cloning corrupt rows.
-// - POST /events/:key/duplicate (JSON, Hono-owned): joins the publish/cancel
-//   family with 401/403/404 shapes, 201 { data: eventJson } on success (201,
-//   not 200: the action creates a resource), and 422 { error: "invalid",
-//   fields } on an invalid source. The action takes no body.
-// - The copy is always an unpublished draft titled "Copy of <source>", with
-//   the source's game/description/accessibility/location/organizer/joining/
-//   capacity/times/timezone, a fresh ULID key, and the duplicating moderator
-//   as creator. RSVPs, series linkage (parent/rule/index), Discord mirror
-//   state, and agent linkage are cleared; rsvpOpen resets to open.
-// - Overlong titles truncate the SOURCE part to fit 100 code points
-//   ("Copy of " + first 92 code points), counted by code point, never UTF-16.
-// - Exactly one activity-log row per duplicate, on the copy, whose
-//   description names the duplication (matches /duplicat/i) and the copy
-//   title; no write-back dispatch, no queue rows, no sibling materialization.
-// - The edit page offers "Duplicate as draft" for draft, published and
-//   cancelled sources as a plain POST form with data-testid="duplicate-event".
-//
-// Deliberately absent: // route-inventory comments (they would trip the
-// stale-reference guard before the routes exist). The builder adds the two
-// references plus test/fixtures/route-inventory.json and docs entries with
-// the implementation.
-//
-// Hermeticity: disposable schema fixture only (createMemberDataFixture);
-// write-back dispatch is mocked; no DATABASE_URL in the request env, so the
-// write throttle degrades to allow and no queue tables are touched.
-
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
@@ -125,7 +83,6 @@ registerEventRoutes(jsonApp, reader, reader);
 
 const JSON_HEADERS = { "content-type": "application/json" };
 
-/** Assert the duplicate redirect shape and return the fresh key. */
 function duplicateKey(res: Response): string {
   const location = res.headers.get("location");
   expect(location).toMatch(/^\/admin\/events\/[0-9A-HJKMNP-TV-Z]{26}$/i);
@@ -305,9 +262,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await edit.text()).toContain(copy!.title);
     });
 
-    // Mutants: carrying source.agentGrantId/proofMarker into the insert hits
-    // the migrated UNIQUE constraints; carrying agentVersion fails the read.
-    // Non-default persisted source values make every reset assertion nonvacuous.
     it.each(["HTML", "JSON"] as const)(
       "%s duplicate clears a real grant-bound source's ownership, proof and version without changing it",
       async (surface) => {
@@ -420,7 +374,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(copy!.recurrenceFrequency).toBeNull();
       expect(copy!.recurrenceCount).toBeNull();
       expect(copy!.recurrenceEndsOn).toBeNull();
-      // Exactly one row added: indexes 3 and 4 are not materialized.
       expect(await db.select().from(events)).toHaveLength(3);
       expect((await getEvent(db, child!.eventKey))!.parentEventId).toBe(parent.id);
       expect(await db.select().from(activityLog)).toHaveLength(1);
@@ -499,9 +452,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("duplicate POST is same-origin gated", async () => {
-      // Folded: the outer middleware 403s forged origins before routing, so
-      // that leg already answers on the base head. The same-origin success
-      // leg is the failing-first leg.
       const source = await seed({ status: "published" });
       const mounted = new Hono<{ Bindings: Env }>()
         .use("*", sameOrigin)
@@ -547,8 +497,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses to duplicate a source whose stored fields fail current validation (422)", async () => {
-      // Binding: the duplicate validates the copied fields against the
-      // current form rules instead of cloning corrupt rows verbatim.
       const source = await seed({ status: "published", join_url: "not a url" });
       const res = await duplicateHtml(source.eventKey, modCookie);
       expect(res.status).toBe(422);

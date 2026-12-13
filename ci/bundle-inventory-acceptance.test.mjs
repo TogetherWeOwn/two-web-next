@@ -1,39 +1,3 @@
-// Acceptance: bundle gates require the canonical artifact inventory.
-//
-// Behavioral contract (Builder implements; these tests pin it):
-// - Canonical inventory, one repo authority, checked before reading artifacts:
-//   Hono dry-run dist/worker.js; Kit _worker.js, server JS, client JS, client CSS.
-//   Artifact identity is separate from configurable numeric ceilings.
-// - Reject empty/missing/misspelled/substituted/unsupported sections or entries,
-//   noncanonical/unsafe paths, and arbitrary repo-file substitution as cannot
-//   enforce (exit 2). Supported metadata ($comment, startup) stays valid.
-//   Unknown measurement sections never silently drop work. Invalid plans fail
-//   before artifact measurement and never emit an overall fits message.
-// - Preserve hard numeric ceilings, per-file gzip/count rules, sourcemap exclusion,
-//   startup contract, missing/empty/incomplete-enumeration controls, and actual
-//   breach results. Only server gzip is advisory: warn with measured fields and
-//   bounded warnings. Exits: 0 fit or advisory, 1 hard breach, 2 invalid plan or missing
-//   evidence. Missing canonical Worker file is missing evidence (2), not breach.
-// - Versioned `--format json` (two tokens) with stable group/check IDs, measured
-//   counts/bytes when measured, fixed error.code, and concrete next_action.
-//   Human output stays bounded and compatible. Measuring is local/read-only and
-//   idempotent. `--dry-run`, if accepted, is the same read-only measurement.
-//   Unknown/wrong flags fail (2) before any subprocess or file write. Never
-//   install, rebuild, deploy, or invoke Wrangler to fill missing evidence.
-// - CLI accepts `--root <dir>` (measurement root, default repo root) for hermetic
-//   runs, plus `--format json` and the existing `--selftest`.
-//
-// Stable IDs pinned here (Builder must emit exactly these):
-//   Kit groups: kit.worker, kit.server.js, kit.client.js, kit.client.css
-//   Kit checks: kit.worker._worker.js, kit.server.js, kit.client.js, kit.client.css
-//   Worker groups: worker.bundle
-//   Worker checks: worker.bundle.dist/worker.js
-// Fixed error.code set: INVALID_PLAN, MISSING_EVIDENCE, INCOMPLETE_ENUMERATION,
-// INVALID_FLAGS. JSON error carries next_action (snake; nextAction accepted).
-//
-// Every fixture starts valid; each negative mutates one thing. No real builds,
-// no network, no Wrangler. RED tests fail on the current gates for the named
-// reason; CONTROL tests pass before and after.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -71,9 +35,7 @@ const WORKER_FITS = "main Worker bundle fits";
 function cleanup(root) {
   try {
     rmSync(root, { recursive: true, force: true });
-  } catch {
-    // Best effort; scratch is run-owned.
-  }
+  } catch {}
 }
 
 function assertCannotEnforce(result, groupRe, label) {
@@ -226,8 +188,6 @@ function checkById(parsed, id, label) {
   return found;
 }
 
-// --- Kit inventory REDs (via run API) ---------------------------------------
-
 test("RED kit: empty worker map cannot enforce (exit 2), never fits", (t) => {
   const fx = makeKitFixture({
     budgetMutate: (b) => {
@@ -378,8 +338,6 @@ test("RED kit: invalid plan is checked before file reads (no ok lines)", (t) => 
   assertCannotEnforce(result, /worker|plan|inventory/i, "invalid plan before reads");
   assertNoOkLines(result, "invalid plan before reads");
 });
-
-// --- Worker inventory REDs (via run API) ------------------------------------
 
 test("RED worker: budgets without dist/worker.js cannot enforce (2)", (t) => {
   const fx = makeWorkerFixture({
@@ -536,8 +494,6 @@ test("RED worker: invalid plan is checked before file reads (no ok lines)", (t) 
   );
   assertNoOkLines(result, "invalid plan before reads");
 });
-
-// --- Versioned JSON contract (via CLI --root --format json) ------------------
 
 test("RED kit: --format json emits versioned report with stable IDs (exit 0)", (t) => {
   const fx = makeKitFixture();
@@ -867,8 +823,6 @@ test("RED json: repeated --format json runs are byte-identical (idempotent)", (t
   assert.equal(second.stdout, first.stdout, "JSON measurement must be idempotent");
 });
 
-// --- Flags: unknown/wrong fail before writes ---------------------------------
-
 test("CONTROL kit: unknown flag fails (2) before any file write", (t) => {
   const fx = makeKitFixture();
   t.after(() => cleanup(fx.root));
@@ -1024,8 +978,6 @@ test("CONTROL --dry-run is either rejected or the same read-only measurement", (
   assert.ok(sameSnapshot(before, snapshotFs(kitFx.root)), "accepted --dry-run must not write");
 });
 
-// --- Read-only / idempotent measurement --------------------------------------
-
 test("CONTROL kit: measuring is read-only and idempotent", (t) => {
   const fx = makeKitFixture();
   t.after(() => cleanup(fx.root));
@@ -1047,8 +999,6 @@ test("CONTROL worker: measuring is read-only and idempotent", (t) => {
   assert.deepEqual(second, first, "repeated measurement must be identical");
   assert.ok(sameSnapshot(before, snapshotFs(fx.root)), "measuring must not write files");
 });
-
-// --- CONTROLs: preserved behavior --------------------------------------------
 
 test("CONTROL kit: nested assets counted, sourcemaps excluded (exit 0)", (t) => {
   const bigMap = Buffer.from("m".repeat(100_000));

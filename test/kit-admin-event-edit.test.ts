@@ -1,16 +1,3 @@
-// Kit event-edit read model: GET /admin/events/:key through
-// resolveKitEventEdit mirrors the Hono handler (src/admin/routes.tsx,
-// admin.events.edit) — the same getEvent read with a 404 on a missing key,
-// the same eventValues wall fill in the row's zone, the same bounded
-// parseRosterQuery/listRoster roster page, the same status-action admission
-// (publish only from draft, cancel from draft/published, RSVP pause/reopen
-// only on a live published event) and the same series note, with the Hono
-// 422 values/errors/draft shape carried so the Svelte page renders the
-// identical error DOM when the write slice migrates. POST
-// /admin/events/:key, the publish/cancel/RSVP-pause/RSVP-reopen siblings and
-// the guarded /admin/events/:key/edit legacy redirect stay Hono-owned, so
-// this model carries no write: UTC carriers, future recurrence propagation
-// and postcommit writeback keep one Hono authority.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
@@ -90,7 +77,6 @@ describe("resolveKitEventEdit: Hono edit-read parity", () => {
     if (outcome.kind !== "ok") return;
     expect(outcome.view.key).toBe("EVTPAST01");
     expect(outcome.view.title).toBe("Game night");
-    // 19:00Z July London is 20:00 wall; storage stays the UTC instant.
     expect(outcome.view.values).toEqual({
       saved_baseline: await eventSaveBaseline(baseRow),
       title: "Game night",
@@ -278,7 +264,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
           total: 2,
           rows: [
             { username: "early", status: "waitlisted", answeredAt, waitlistPosition: 7 },
-            // A stale rank on a non-waitlisted row must never reach the view.
             { username: "seated", status: "going", answeredAt, waitlistPosition: 3 },
           ],
         }),
@@ -356,7 +341,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
       `/admin/events/EVTPAST01?roster_sort=answered&roster_order=desc&roster_q=mod&roster_page=2#rsvp-roster`,
     );
     const status = roster.sortHeaders.find((h) => h.key === "status")!;
-    // Inactive sort flips to ascending with a page-one URL.
     expect(status.active).toBe(false);
     expect(status.url).toBe(
       `/admin/events/EVTPAST01?roster_sort=status&roster_order=asc&roster_q=mod#rsvp-roster`,
@@ -366,7 +350,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
     expect(answered.active).toBe(true);
     expect(answered.ariaSort).toBe("descending");
     expect(answered.marker).toBe(" ↓");
-    // Past-end page: no rows, working navigation, past-end copy.
     expect(roster.emptyText).toBe("No RSVPs on this page.");
   });
 
@@ -452,8 +435,6 @@ describe("resolveKitEventEdit: status actions and series note", () => {
 });
 
 describe("resolveKitEventEdit: rosterHtml is the shared EventRosterSection render", () => {
-  // The Kit page injects view.rosterHtml via {@html}; it must be byte-equal to
-  // what the Hono edit page renders for the same roster, query and total.
   const honoRoster = (
     rawQuery: Record<string, string>,
     list: { rows: KitEventEditRosterRow[]; total: number },

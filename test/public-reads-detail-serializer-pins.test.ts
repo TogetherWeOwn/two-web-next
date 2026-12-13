@@ -1,12 +1,5 @@
 // route-inventory: GET /api/public/events/:key
 // route-inventory: GET /e/:file{.+\.md}
-// Builder-owned pins: detail serializer faults stay route-native. The
-// acceptance matrix (Test Author owned, never edited here) pins the
-// collection serializer paths; these two rows pin the single-event REST and
-// Markdown detail serializer paths the same way: a corrupt row (invalid
-// instant reaching toISOString) answers the static route-native 500 envelope,
-// never branded HTML, with no row text leaked. Real app +
-// agent-testdb/CI Postgres only.
 import {
   afterAll,
   afterEach,
@@ -28,8 +21,6 @@ import type { EnvWithThrottle } from "../src/throttle";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { parseJsonLines } from "./helpers/parse-json-lines";
 
-// Serializer-fault injection only: with the flags off every read delegates to
-// the real implementation.
 const faultFlags = vi.hoisted(() => ({ restSerializerBoom: false, mdSerializerBoom: false }));
 vi.mock("../src/events/reads", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/events/reads")>();
@@ -194,7 +185,6 @@ describe.skipIf(!process.env.DATABASE_URL)("public reads detail serializer pins"
     const text = await res.text();
     expectNoLeak(text);
     expect(JSON.parse(text)).toEqual(REST_INTERNAL);
-    // Same privacy boundary as the collection pin: one alert, class only.
     const lines = alerts();
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({

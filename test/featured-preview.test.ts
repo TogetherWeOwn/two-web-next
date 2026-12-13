@@ -72,7 +72,6 @@ function inlineCode(html: string): string[] {
     const attributes = node.attrs
       .filter(({ name }) => name === "style" || name.startsWith("on"))
       .map(({ name }) => `<${node.tagName}> ${name}`);
-    // An island is allowed only as a complete external script with an empty body.
     const externalIsland =
       attr(node, "src")?.startsWith("/islands/") &&
       node.childNodes.length === 0 &&
@@ -84,7 +83,6 @@ function inlineCode(html: string): string[] {
   });
 }
 
-// Local rows only: these tests never open a database or public/staging endpoint.
 describe("featured publish-window status", () => {
   it.each(states)(
     "%s badge reports eligibility independently of the saved preview",
@@ -206,7 +204,6 @@ describe("featured SSR preview", () => {
     expect(inlineCode(html)).toEqual([]);
   });
 
-  // Intentional contract change: a saved preview is not guest homepage eligibility.
   it.each(states.filter(([status]) => status !== "live"))(
     "previews saved %s items",
     (_status, window) => {

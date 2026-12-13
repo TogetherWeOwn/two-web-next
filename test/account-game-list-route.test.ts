@@ -117,7 +117,6 @@ describe("POST /account/games", () => {
       expect(res.headers.get("location")).toBe(notSaved);
     }
     expect((await send(d, '{"game":"alpha"}', { type: "application/json" })).status).toBe(303);
-    // A valid game plus padding past the 512-byte cap, in ASCII and multibyte.
     for (const pad of ["x".repeat(600), "é".repeat(300)]) {
       const huge = await send(d, `game=alpha&list=wishlist&pad=${pad}`);
       expect(huge.headers.get("location")).toBe(notSaved);
@@ -205,8 +204,6 @@ describe("POST /account/games", () => {
   });
 });
 
-// The Kit hook serves the family only when every flag is on; otherwise the
-// request falls through to the default (Hono) 404 and never reaches the route.
 describe("Kit hook dispatch of /account/games", () => {
   it.each([
     [on, "kit"],

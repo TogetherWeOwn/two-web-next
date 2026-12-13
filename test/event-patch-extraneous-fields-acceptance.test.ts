@@ -1,13 +1,4 @@
 // route-inventory: PATCH /events/:key
-// Acceptance: a moderator PATCH on /events/:key that carries an extraneous
-// `status` or `rsvpOpen` field is refused with a JSON 422 naming the
-// extraneous field, and the stored row (plus audit log, RSVPs and queued
-// sync work) is left exactly unchanged — including any otherwise-valid
-// field sent alongside it. Presence of the field is what is refused, even
-// when its value equals the stored value. A valid `{title}` PATCH still
-// returns 200 and preserves the stored status/rsvpOpen. Error message
-// wording is intentionally not pinned; the 422 envelope and the named
-// field are the contract.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -59,8 +50,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       vi.spyOn(console, "error").mockImplementation(() => {});
       await fixture.reset();
       sent.length = 0;
-      // A published, RSVP-open fixture: the case where a silently-ignored
-      // {status:'cancelled'} or {rsvpOpen:false} misleads the moderator.
       await fixture.db.insert(events).values({
         eventKey: STORED_EVENT,
         title: "Game night",

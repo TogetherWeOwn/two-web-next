@@ -5,13 +5,6 @@ import { archiveEventHref, type ArchiveContext } from "../../../src/events/atten
 import { goingCountText } from "../../../src/islands/contracts";
 import StateGlyph from "./StateGlyph.svelte";
 
-// Same markup contract as Card in src/events/pages.tsx, including the
-// schedule-row chrome and the month/day date badge. The prop is the
-// anonymous-safe slice the past load projects (never the full row), so a
-// new rendered field fails typecheck here instead of silently widening the
-// __data.json payload. During a search the slice also carries the
-// pre-segmented title spans and the bounded description passage, never
-// the description itself; the segment authority stays server-side.
 let {
   e,
   q = "",
@@ -38,14 +31,8 @@ function dateParts(date: Date, zone: string): { month?: string; day?: string } {
     day: parts.find((p) => p.type === "day")?.value,
   };
 }
-// Time line uses the upcoming-card shape (time · zone · location), mirroring
-// Card in src/events/pages-past.tsx: zone always, location only when present.
-// (Kept here, not in the template, so the note costs zero client bytes.)
 const badge = $derived(dateParts(e.startsAt, e.timezone));
-// Same compact host line as the Hono twins: trimmed public organizer from the
-// projected row (no new read); blank/missing renders no node.
 const host = $derived((e.organizer_name ?? "").trim());
-// A stored zone Intl rejects reads as UTC, so the label matches the clock.
 const zone = $derived(effectiveZone(e.timezone));
 </script>
 

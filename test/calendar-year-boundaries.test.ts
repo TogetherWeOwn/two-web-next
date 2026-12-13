@@ -1,4 +1,3 @@
-// Calendar-year contract and real Hono /events SSR on synthetic sources only.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";

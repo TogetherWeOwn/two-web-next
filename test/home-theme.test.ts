@@ -68,9 +68,6 @@ describe("homepage theme", () => {
   it("opts the homepage into the theme without changing unthemed layouts", () => {
     const html = render();
     expect(html).toContain('<body class="base-theme homepage-theme"><a class="skip-link"');
-    // The homepage inlines the shared critical-CSS bundle and retains the
-    // Mona Sans variable preload for an early font fetch; the Arimo-metric
-    // 'Mona Sans Fallback' reduces delayed-font layout shift.
     expect(html).toContain("<style>");
     expect(html).toContain(".hero h1");
     expect(html).not.toContain('rel="stylesheet"');
@@ -124,7 +121,6 @@ describe("homepage theme", () => {
       /<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/,
     );
     expect(nav).not.toBeNull();
-    // Guests and non-members cannot open the board, so they are not offered it.
     expect(nav![1]!.includes('href="/leaderboards/members"')).toBe(viewer?.member === true);
   });
 
@@ -269,9 +265,6 @@ describe("homepage theme", () => {
   });
 
   it("keeps the responsive, focus and reduced-motion rules external and compact", () => {
-    // public/theme.css is generated and minified from assets/theme.css plus
-    // the kit role block (exactness is gated by ci/check-ember-token-sync), so
-    // served assertions are semantic. Source assertions pin the authored text.
     const css = readFileSync(new URL("../public/theme.css", import.meta.url), "utf8");
     const source = readFileSync(new URL("../assets/theme.css", import.meta.url), "utf8");
     expect(css).toContain(".base-theme :focus-visible");
@@ -279,8 +272,6 @@ describe("homepage theme", () => {
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)/);
     expect(css).not.toContain("@import");
     expect(css).not.toContain("https://");
-    // Focus ring: authored source and served sheet agree, widths come from the
-    // generated roles (2px width, 3px offset).
     expect(source).toMatch(
       /\.base-theme :focus-visible\s*\{\s*outline:\s*var\(--focus-width\) solid var\(--focus-ring\);\s*outline-offset:\s*var\(--focus-offset\);/,
     );
@@ -292,8 +283,6 @@ describe("homepage theme", () => {
     expect(tokens).toMatch(/--focus-offset:\s*3px/);
     expect(source).not.toContain("@import");
     expect(source).not.toContain("https://");
-    // Retain the original strict ceiling as an advisory, including generated kit roles.
-    // Shared type roles also ship in styles.css under its unchanged budget.
     reportThemeSize(css);
   });
 

@@ -10,10 +10,6 @@ export async function findGrant(sql: Tx, credential: string): Promise<Grant | nu
   return row ?? null;
 }
 
-// The final admission lock follows the operation/event locks, never precedes an
-// event-row wait. It holds off provisioning updates until effects commit. Time is
-// sampled after all waits, not with transaction-start now(); epoch milliseconds
-// match initial Date admission without depending on the client's timestamp decoder.
 export async function checkGrant(
   tx: Tx,
   grant: Grant,

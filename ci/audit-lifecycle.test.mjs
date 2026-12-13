@@ -9,8 +9,6 @@ import { createAuditLifecycle, stopChildProcess } from "./a11y-lifecycle.mjs";
 
 const deferred = () => Promise.withResolvers();
 
-// Runs in the a11y job after Chromium installation, not the browser-free check job.
-// A11Y_BROWSER_TESTS=true npx vitest run ci/audit-lifecycle.test.mjs
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "audit lifecycle real Chromium signal cleanup",
   () => {
@@ -132,7 +130,7 @@ for (const resourceName of ["fixture", "browser", "readiness"]) {
       },
     );
     const rejected = assert.rejects(resource, /audit cancelled/);
-    await new Promise(setImmediate); // The factory has started, but not resolved.
+    await new Promise(setImmediate);
     const stopped = lifecycle.stop();
     let finished = false;
     void stopped.then(() => {

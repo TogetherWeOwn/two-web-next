@@ -9,9 +9,6 @@ import {
   renderReport,
 } from "../bin/event-reedit-baseline.mjs";
 
-// Fixture rows mirror the shapes src/admin/store-event-writes.ts writes
-// today ({field: {before, after}}) and the imported legacy spatie shape
-// ({attributes, old}) documented in docs/data-import.md.
 const at = (iso) => iso;
 const publish = (subjectId, createdAt) => ({
   subjectType: "Event",
@@ -85,7 +82,6 @@ describe("classifyActivityRow", () => {
   });
 
   it("does not count a save that only stamped bookkeeping fields", () => {
-    // commitLockedUpdate always sets updatedAt and may bump agentVersion.
     const noop = {
       ...edit("k1", at("2026-10-02T00:20:00Z")),
       properties: {
@@ -159,8 +155,6 @@ describe("computeReeditShare", () => {
       ],
       window,
     );
-    // "before" published outside the window; "twice" counts once, and the
-    // edit follows its second publish but not its first, so it is clean.
     expect(report).toMatchObject({ published: 1, reedited: 0 });
   });
 
@@ -188,7 +182,6 @@ describe("failureLine", () => {
       failureLine(Object.assign(new Error("relation does not exist"), { code: "42P01" })),
     ).toBe("REEDIT_BASELINE_FAILED sqlstate=42P01");
     expect(failureLine(new Error("boom"))).toBe("REEDIT_BASELINE_FAILED sqlstate=UNKNOWN");
-    // A crafted code never leaks into stderr verbatim.
     expect(failureLine({ code: "42P01\nhost=db.internal" })).toBe(
       "REEDIT_BASELINE_FAILED sqlstate=UNKNOWN",
     );

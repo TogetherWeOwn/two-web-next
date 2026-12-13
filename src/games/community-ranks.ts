@@ -9,8 +9,6 @@ import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { type GameRank, readGameRanks } from "./global-ranks";
 
-// Community ranks count our own accounts, never public sources. Each rank orders
-// rounded counts, and a game below the publication floor gets no rank.
 export const COMMUNITY_RANK_SOURCES = {
   rank_community_most_wanted: {
     label: "Most wanted",
@@ -35,7 +33,6 @@ export type CommunityRank = GameRank<typeof COMMUNITY_RANK_SOURCES>;
 const MIN_PUBLIC_MEMBERS = 10;
 const COUNT_INCREMENT = 5;
 
-// Hourly. Opted-out accounts and stale or private Steam libraries never count.
 export async function refreshCommunityRanks(sql: postgres.Sql) {
   await sql.begin(async (tx) => {
     const [lock] = await tx<{ got: boolean }[]>`
@@ -104,7 +101,6 @@ export async function handleCommunityRanksScheduled(controller: ScheduledControl
   }
 }
 
-// Callers publish these only where members can manage their opt-out.
 export function readCommunityRanks(db: Db, igdbId: number): Promise<CommunityRank[]> {
   return readGameRanks(db, igdbId, "community", COMMUNITY_RANK_SOURCES);
 }

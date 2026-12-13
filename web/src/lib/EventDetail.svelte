@@ -24,8 +24,6 @@ import {
 import { listedSignUpCountText } from "../../../src/islands/contracts-going-count";
 import type { LifelineStep } from "./lifeline";
 
-// Member metadata, RSVP and roster are escaped server leaves shared with Hono.
-// Mutation ownership and native island mounts stay unchanged; this route is csr=false.
 let {
   model,
   restoredWrite = false,
@@ -35,7 +33,6 @@ let {
 }: {
   model: KitEventDetailModel;
   restoredWrite?: boolean;
-  /** Composed server presentation. */
   lifeline?: readonly LifelineStep[];
   /** Optional presentation supplied by the offline Event Detail fixture. */
   nowLine?: Snippet;
@@ -374,10 +371,8 @@ const detailIslands = $derived([
 </Shell>
 
 <style>
-  /* Add the outline's reach to the scrollport reserved by the header and seat bar. */
   .discovery-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }
 
-  /* Keep the static status labels in the detail stylesheet. */
   .event-tag {
     display: inline-flex;
     align-items: center;
@@ -430,7 +425,6 @@ const detailIslands = $derived([
   }
   .event-layout-body { grid-area: body; min-width: 0; }
   :global(.event-theme) .event-layout-body.ended :global(.event-meta > div) { padding: var(--space-2); }
-  /* Hidden comparison controls still reserve space on the live Hono page. */
   :global(.event-theme) .event-layout-body.ended :global(.event-meta > div[hidden]),
   :global(.event-theme) .event-layout-body.ended :global(.event-device-timezone:has(> button[hidden])),
   .event-layout-body :global(.event-time-comparison:has(button[hidden])) { display: none; }
@@ -457,8 +451,6 @@ const detailIslands = $derived([
   :global(.event-theme) .seat-card :global(.event-rsvp > section > a),
   :global(.event-theme) .seat-card :global(.event-rsvp button) { width: 100%; box-sizing: border-box; }
   :global(.event-theme) .event-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  /* Native B4/C5 controls: the Kit pill treatment without a client handler.
-     The outline uses the Ember control line (3:1 on every seat surface). */
   .seat-action {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
     min-height: 44px; border: 0; border-radius: var(--radius-pill); padding: 0 var(--space-5);
@@ -478,8 +470,6 @@ const detailIslands = $derived([
     .seat-action:focus-visible { outline-color: Highlight; }
   }
   .seat-open-fallback { display: none; }
-  /* C5 owns the initial availability. After an inline write the lineup badge
-     takes over, even if the inline join control later returns. */
   .event-layout :global([data-event-lineup]:has([data-seat-refresh]:not([data-seat-refresh="ready"]))) { display: none; }
   .event-layout :global([data-seat-refresh] [data-spots]:not([hidden]))::before { content: " · "; }
   .event-layout:has(:global([data-seat-refresh]:not([data-seat-refresh="initial"]))),
@@ -489,12 +479,10 @@ const detailIslands = $derived([
     .seat-open-fallback { display: inline; }
   }
   .event-seat-bar { display: none; }
-  /* Kit B4 uses the sheet elevation and keeps the full bar out of the focus viewport. */
   @media (max-width: 820px) {
     :global(html):has(.event-seat-bar) {
       --event-bar-safe: env(safe-area-inset-bottom, 0px);
       --event-bar-height: calc(max(44px, 3.5rem) + 2 * var(--space-3) + 1px + var(--event-bar-safe));
-      /* Keep the focus outline clear of the fixed bar, including at max scroll. */
       --event-bar-clearance: calc(var(--event-bar-height) + var(--space-2));
       scroll-padding-bottom: var(--event-bar-clearance);
       padding-bottom: var(--event-bar-clearance);
@@ -515,16 +503,12 @@ const detailIslands = $derived([
     .event-seat-bar p { flex: 1; margin: 0; font-size: var(--text-small); color: var(--color-t2); }
     .event-seat-bar strong { color: var(--color-t1); }
     .event-seat-bar form { flex: none; margin: 0; }
-    /* The inline island can update without navigation. Never offer a stale B4
-       snapshot beside a changed or unconfirmed answer; native B4 POSTs reload. */
     .event-layout:has(:global([data-seat-refresh]:not([data-seat-refresh="initial"]))) ~ .event-seat-bar[data-state="open"],
     .event-layout:not(:has(:global([data-testid="rsvp-going"]:enabled))) ~ .event-seat-bar[data-state="open"],
     .event-layout:not(:has(:global([data-testid="rsvp-withdraw"]:enabled))) ~ .event-seat-bar[data-state="saved"] { display: none; }
   }
-  /* Kit breakpoint.compact-max, layout.rail.seat, and layout.sticky-offset. */
   @media (min-width: 821px) {
     .event-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "head rail" "body rail"; column-gap: var(--space-9); align-items: start; }
-    /* Keep the sole scheduled end above the live RSVP action, even in two columns. */
     .event-layout.live-action { grid-template-areas: "head ." "body rail"; }
     .event-layout-rail { position: sticky; top: 92px; }
   }

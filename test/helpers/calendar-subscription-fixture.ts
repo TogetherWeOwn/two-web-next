@@ -24,8 +24,6 @@ const root = fileURLToPath(new URL("../../", import.meta.url).href);
 const webRequire = createRequire(new URL("../../web/package.json", import.meta.url).href);
 const { compile } = webRequire("svelte/compiler");
 
-// Actual Kit archive SSR (csr=false), with its real external island scripts.
-// Calendar is shared Hono HTML. No test-written controls or clipboard handlers.
 export async function subscriptionFixture() {
   const scratch = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "calendar-subscription-"),
@@ -78,8 +76,6 @@ export async function subscriptionFixture() {
       dispose: () => rmSync(scratch, { recursive: true, force: true }),
       async render(surface: Surface, appUrl = ORIGIN, query = "") {
         __resetAnonEventCacheForTests();
-        // Strict, empty read fixture. Unexpected I/O is a harness error, never
-        // a silent successful empty result. No SQL connection or live Discord.
         const db = drizzle(async (sql) => {
           if (/^select count\(\*\) from "events"/.test(sql)) return { rows: [[0]] };
           if (sql.startsWith("select ") && /from "(?:events|rsvps)"/.test(sql)) return { rows: [] };

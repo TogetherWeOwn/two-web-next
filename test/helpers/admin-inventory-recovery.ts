@@ -1,5 +1,3 @@
-// Shared acceptance transport: real Hono routes and real Kit loaders + Svelte SSR.
-// Only the database binding/framework error constructor are replaced, never readers.
 import { build } from "esbuild";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -68,9 +66,6 @@ export function inventoryRow(inventory: Inventory, id = 1) {
 
 type RecordedQuery = { sql: string; params: unknown[] };
 
-// Real Drizzle builders and the real keyed-read observer, over a fixture session.
-// Prepared-query execution returns already-mapped fixture rows, just as the
-// production session does. No SQL connection or production transport is opened.
 export function inventoryDb(inventory: Inventory, rows: unknown[] = []) {
   const queries: RecordedQuery[] = [];
   const executions: string[] = [];

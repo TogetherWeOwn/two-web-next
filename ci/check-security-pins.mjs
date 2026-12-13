@@ -1,21 +1,3 @@
-// Security-pin contracts gate: Host admission ignores forwarding headers, and
-// no Hono route outside the five inline-critical paths emits an inline
-// <style> block with its hash lifecycle intact. Executable contracts only:
-// this gate changes no admission, header or CSP behavior.
-//
-// Static half (offline, read-only, no dependencies): pins the source facts
-// the Worker suites assume — admission reads only the Host header, the
-// recorded leaf hash matches the regenerated bundle bytes, the allowlist is
-// exactly the five documented paths, and the threat-model rows point here.
-// Dynamic half: runs the two contract suites and maps each result onto its
-// stable check ID. Stdout is pure JSON (pipe it to jq); the human one-liner
-// goes to stderr. Exit 0 only when everything passes.
-//
-// The threat-model gaps rows stay the single source of truth; the IDs, codes
-// and next_action strings below are documented in
-// docs/security-pin-contracts.md.
-//
-// Usage: node ci/check-security-pins.mjs [--selftest] [--static-only]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -28,7 +10,6 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TRUST_HOSTS_PATH = "src/trust-hosts.ts";
 const HEADERS_PATH = "src/http/secure-headers.ts";
 const LEAF_MODULE_PATH = "src/leaf-critical-css.ts";
-// Same inputs, same order as ci/build-leaf-css.mjs SOURCES.
 const LEAF_SOURCES = [
   "public/styles.css",
   "public/theme-tokens.css",
@@ -39,9 +20,6 @@ const THREAT_MODEL_PATH = "docs/threat-model.md";
 
 const INLINE_CRITICAL_PATHS = ["/", "/about", "/faq", "/rules", "/privacy"];
 
-// Stable check ID -> suite describe matcher. This table is the single source
-// for the dynamic IDs (unlike the Kit payloads split truth): a renamed or
-// added describe misses every matcher and fails closed as unmapped.
 const CHECK_MATCHERS = [
   { id: "host-forward-matrix", describe: "host-admission forwarding contract" },
   { id: "style-route-sweep", describe: "inline-style route sweep" },
@@ -57,7 +35,6 @@ function stripComments(source) {
     .replace(/(^|\s)\/\/.*$/gm, "$1");
 }
 
-/** Admission must read the Host header and no other request header. */
 export function extractHeaderReads(source) {
   const code = stripComments(source);
   const reads = [];
@@ -72,11 +49,6 @@ export function checkHostSourcePin(source = file(TRUST_HOSTS_PATH)) {
     return { id: "host-source-pin", status: "fail", detail: "deliberate-ignore marker missing" };
   }
   const code = stripComments(source);
-  // Fail closed on header-access shapes the literal extractor cannot see: a
-  // raw headers.get read or any .raw access blinds the Host-only pin, as does
-  // a .header() call whose argument is not a string literal (variable,
-  // computed or template name). Each shape fails even when no literal
-  // non-Host read is visible.
   if (/\.headers\s*\.\s*get\s*\(/i.test(code)) {
     return {
       id: "host-source-pin",
@@ -100,10 +72,6 @@ export function checkHostSourcePin(source = file(TRUST_HOSTS_PATH)) {
       detail: "admission uses non-literal .header() argument (pin is blind)",
     };
   }
-  // Residual backstop: after removing every canonical .header("host") call,
-  // no header-access token may remain. Shape enumeration cannot list every
-  // spelling (bracket reads, bind aliases, destructuring), so anything left
-  // fails. The file is tiny and contains no other header token today.
   const withoutAllowedReads = code.replace(/\.header\s*\(\s*["'`]host["'`]\s*\)/gi, " ");
   if (/headers?\b/i.test(withoutAllowedReads) || /\.raw\b/i.test(withoutAllowedReads)) {
     return {
@@ -166,18 +134,11 @@ export function checkLeafLifecycleStatic(
   return { id: "leaf-lifecycle-static", status: "pass" };
 }
 
-/** The allowlist is exactly the five documented inline-critical paths. */
 export function parseAllowlist(source) {
   const block = /INLINE_CRITICAL_CSS_PATHS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(source);
   if (!block) return null;
-  // Literals and residual derive from ONE comment-stripped text: a
-  // commented-out path must not satisfy the runtime allowlist.
   const entries = stripComments(block[1]);
   const literals = [...entries.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
-  // Fail closed on non-literal Set entries: a spread, identifier,
-  // single-quoted or template-literal path would otherwise be invisible to
-  // the literal extractor while widening the runtime allowlist. Anything
-  // besides double-quoted literals, commas and whitespace rejects the pin.
   const rest = entries.replace(/"[^"]*"/g, "").replace(/[\s,]/g, "");
   if (rest.length > 0 || literals.length === 0) return null;
   return literals;
@@ -196,9 +157,6 @@ export function checkInlineAllowlist(source = file(HEADERS_PATH)) {
       detail: `allowlist is [${parsed.join(", ")}], expected [${expected.join(", ")}]`,
     };
   }
-  // Fail closed on post-definition widening: the identifier may only appear
-  // in its definition and direct .has() call sites. A cast .add(), aliasing
-  // or reassignment widens the runtime set while the literal stays exact.
   const withoutDefinition = stripComments(source)
     .replace(/INLINE_CRITICAL_CSS_PATHS[^=]*=\s*new Set\(\[[\s\S]*?\]\)/, " ")
     .replace(/INLINE_CRITICAL_CSS_PATHS\s*\.\s*has\s*\(/g, " ");
@@ -212,7 +170,6 @@ export function checkInlineAllowlist(source = file(HEADERS_PATH)) {
   return { id: "inline-allowlist", status: "pass" };
 }
 
-// Row locators use stable row text, never line numbers.
 const EVIDENCE_ROWS = [
   {
     marker: "X-Forwarded-Host` (or other forwarding headers)",
@@ -224,7 +181,6 @@ const EVIDENCE_ROWS = [
   },
 ];
 
-/** Both residual rows keep fresh pointers to these contracts. */
 export function checkThreatEvidence(model = file(THREAT_MODEL_PATH)) {
   for (const row of EVIDENCE_ROWS) {
     const line = model.split("\n").find((candidate) => candidate.includes(row.marker));
@@ -390,8 +346,6 @@ function selftest() {
     cases += 1;
     if (!cond) throw new Error(`selftest case failed: ${label}`);
   };
-  // Host source pin: only the Host read passes; any forwarding read fails;
-  // header names inside comments are not reads; zero reads is blind, not clean.
   const hostOnly =
     '// X is deliberately ignored\nc.req.header("host") // header("x-forwarded-host")\n';
   assert(checkHostSourcePin(hostOnly).status === "pass", "host-only read passes");
@@ -451,8 +405,6 @@ function selftest() {
     ).status === "fail",
     "bind-aliased header read fails",
   );
-  // Lifecycle: matching bytes pass; drifted bytes or hash fail; the input
-  // list must match the generated marker or the gate is checking the wrong files.
   assert(
     verifyBundleBytes(
       ["a", "b"],
@@ -493,7 +445,6 @@ function selftest() {
     checkLeafLifecycleStatic(["x"], "// GENERATED from other.css\nrest").status === "fail",
     "input-list skew fails",
   );
-  // Allowlist: exactly the five paths pass; any drift or unparseable set fails.
   const allowlistSource = (entries) =>
     `const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([\n${entries}\n]);`;
   assert(
@@ -545,8 +496,6 @@ function selftest() {
     "post-definition .add widening fails",
   );
   assert(checkInlineAllowlist("no set here").status === "fail", "unparseable allowlist fails");
-  // Threat evidence: both rows with both pointers pass; a missing row or a
-  // dropped pointer fails.
   const evidenceModel = (forwardRow, styleRow) => ["# model", forwardRow, styleRow, ""].join("\n");
   const forwardOk =
     "| row | X-Forwarded-Host` (or other forwarding headers) ... test/host-admission-forwarding.test.ts ... ci/check-security-pins.mjs |";
@@ -569,8 +518,6 @@ function selftest() {
     ).status === "fail",
     "dropped pointer fails",
   );
-  // Matcher: exact describes map; anything else misses; vacuous and unmapped
-  // summaries fail closed.
   assert(
     matchCheckId(CHECK_MATCHERS, ["host-admission forwarding contract"]) === "host-forward-matrix",
     "forwarding describe maps",

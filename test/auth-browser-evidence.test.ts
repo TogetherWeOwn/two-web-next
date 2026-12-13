@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI tooling has no declaration file.
 import { checkAuthBrowserEvidence } from "../ci/require-auth-browser-evidence.mjs";
 
 const OAUTH_SCREENSHOTS = [
@@ -26,7 +25,6 @@ const OAUTH_SUITE = "test:auth-signin-browser";
 
 async function loadAuthEvidenceSchema(): Promise<any> {
   try {
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     return await import("../ci/auth-evidence-schema.mjs");
   } catch (error) {
     throw new Error(
@@ -277,7 +275,6 @@ describe("auth-browser receipt schema (reject incomplete receipts)", () => {
       expect(typeof id).toBe("string");
       expect(id.length).toBeGreaterThan(0);
     }
-    // @ts-expect-error Standalone CI tooling has no declaration file.
     const again = await import("../ci/auth-evidence-schema.mjs");
     expect(again.AUTH_BROWSER_CHECK_IDS).toEqual(schema.AUTH_BROWSER_CHECK_IDS);
     expect(again.SESSION_RECOVERY_CHECK_IDS).toEqual(schema.SESSION_RECOVERY_CHECK_IDS);
@@ -503,12 +500,6 @@ describe("auth-browser receipt schema (reject incomplete receipts)", () => {
   });
 });
 
-// Filesystem faults other than a missing path must report the evidence as
-// unreadable, never as missing, and never leak the raw errno text. Symlink
-// loops (ELOOP) fault even for root, so they run in-process. Mode-bit faults
-// (EACCES) run the validator in a child: CI's check job runs as root in a
-// container, where CAP_DAC_OVERRIDE ignores mode bits, so the child drops to
-// an unprivileged uid there to make the chmod fault real.
 const UNPRIVILEGED = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 const UNREADABLE_DIR = "AUTH_BROWSER_DIR_UNREADABLE";
 const OAUTH_NEXT_ACTION = `rerun npm run ${OAUTH_SUITE}`;
@@ -535,8 +526,6 @@ function caught(fn: () => unknown): any {
   }
 }
 
-// Copies the validator and its schema into a world-readable fixture root so an
-// unprivileged child can import the exact bytes under test.
 function faultRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "auth-fault-"));
   chmodSync(root, 0o755);

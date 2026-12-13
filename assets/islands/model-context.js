@@ -1,11 +1,3 @@
-// B1 read-only WebMCP pilot (flag-gated server-side): registers the four
-// public read tools (T1–T4) on document.modelContext when the browser offers
-// it. No polyfill: when the API is absent this file returns before any fetch
-// and page behaviour is unchanged. Every tool reads the session-free,
-// published-only /api/public/* surface, so the result is identical for
-// anonymous viewers, cookie bearers and moderator sessions — no session state
-// is ever read or sent as a parameter. Framework-free on purpose: the same
-// file ports to the SvelteKit shell unchanged.
 (() => {
   var doc = typeof document !== "undefined" ? document : null;
   var nav = typeof navigator !== "undefined" ? navigator : null;
@@ -24,19 +16,6 @@
   // so they never resolve into a discarded document. A page restored from the
   // back-forward cache does not re-run this island, so register() below runs
   // again on a persisted pageshow with fresh controllers.
-  // Per-call bounds (C3): every tool invocation owns a finite deadline
-  // covering fetch plus body consumption, a bounded body mirroring
-  // API_PUBLIC_BOUNDS.maxBodyBytes (src/public-data/contracts.ts), and
-  // cleanup that settles even when abort is ignored. Failures reject with an
-  // Error carrying a stable .code, a safe .message naming the next step, and
-  // .retryAfter seconds for rate limits only; late completions are fenced and
-  // pagehide settles in-flight reads instead of stranding them. Settlement
-  // aborts the per-call controller and releases the queued entry plus its
-  // page-signal forwarder, so settled calls hold no connections or listeners.
-  // Bodies stream through the reader when one exists and fail as soon as the
-  // byte count passes the cap; without a reader the buffered text is measured
-  // in UTF-8 bytes. A 404 reads as not_found with no retry hint; other
-  // unknown statuses read as unavailable and name try-again.
   var READ_DEADLINE_MS = 10000;
   var MAX_BODY_BYTES = 32768;
   var MAX_RETRY_AFTER_S = 86400;
@@ -58,8 +37,6 @@
     return err;
   }
 
-  // Bounded Retry-After guidance: whole seconds, 1s..24h. Malformed values
-  // yield undefined and absurd values cap at 24h; never reflects raw text.
   function retryAfterSeconds(res) {
     var headers = res && res.headers;
     var raw = headers && headers.get && headers.get("retry-after");
@@ -82,9 +59,7 @@
         if (ctrl) {
           try {
             ctrl.abort();
-          } catch (_settleAbortIgnored) {
-            // Cleanup must not throw; the fence drops what follows.
-          }
+          } catch (_settleAbortIgnored) {}
         }
         if (release) release();
         if (ok) resolve(value);
@@ -102,10 +77,6 @@
       function failMissing() {
         settle(false, toolError("not_found", "No published event with that key."));
       }
-      // Cap enforcement while streaming: count wire bytes as chunks arrive and
-      // fail as soon as the cap passes, cancelling the reader so a fast large
-      // body stops downloading. Without a reader the buffered text path below
-      // measures UTF-8 bytes instead.
       function consumeCapped(res, done) {
         var body = res.body;
         var canStream =
@@ -127,9 +98,7 @@
         function cancelReader() {
           try {
             reader.cancel();
-          } catch (_cancelIgnored) {
-            // Best-effort: abort below already stopped the fetch.
-          }
+          } catch (_cancelIgnored) {}
         }
         function pump() {
           if (settled) {
@@ -175,17 +144,11 @@
       }
       try {
         ctrl = new AbortController();
-      } catch (_readAbortConstructIgnored) {
-        // ctrl stays null; the read still issues and the deadline guards it.
-      }
-      // The forwarder is named so settle can remove it: settled calls release
-      // their queue entry and listener instead of waiting for pagehide.
+      } catch (_readAbortConstructIgnored) {}
       function forwardAbort() {
         try {
           ctrl.abort();
-        } catch (_forwardAbortIgnored) {
-          // Already aborted; the settled fence drops what follows.
-        }
+        } catch (_forwardAbortIgnored) {}
       }
       var pageSignal = ctrl && pageFetches ? pageFetches.signal : null;
       pendingReads.push(failGone);
@@ -196,9 +159,7 @@
         if (pageSignal) {
           try {
             pageSignal.removeEventListener("abort", forwardAbort);
-          } catch (_releaseAbortIgnored) {
-            // Listener removal is best-effort.
-          }
+          } catch (_releaseAbortIgnored) {}
         }
       };
       var init = { headers: { accept: "application/json" }, redirect: "manual" };
@@ -231,9 +192,6 @@
     });
   }
 
-  // Mirrors parsePublicEventId in src/public-data/contracts.ts: the stored
-  // uppercase ULID, never the database row id. Junk keys fail closed here so
-  // no request leaves the page.
   var EVENT_KEY = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
   function clampInt(value, fallback, min, max) {
@@ -244,7 +202,6 @@
     return n;
   }
 
-  // T1: paged published events. Bounds mirror the API caps (20 rows max).
   function searchEvents(input) {
     var args = input && typeof input === "object" ? input : {};
     var page = clampInt(args.page, 1, 1, 1000000);
@@ -252,19 +209,16 @@
     return readJson("/api/public/events?page=" + page + "&per_page=" + perPage);
   }
 
-  // T2: one published event by key.
   function getEvent(input) {
     var key = input && typeof input.event_key === "string" ? input.event_key : "";
     if (!EVENT_KEY.test(key)) throw toolError("invalid_request", "That event key is not valid.");
     return readJson("/api/public/events/" + encodeURIComponent(key));
   }
 
-  // T3: live community snapshot (unavailable collectors read as null).
   function getCommunity() {
     return readJson("/api/public/community");
   }
 
-  // T4: join handoff (Discord invite plus intro; no member data).
   function getJoinInfo() {
     return readJson("/api/public/join");
   }
@@ -336,27 +290,18 @@
     for (var j = 0; j < registrations.length; j++) {
       try {
         registrations[j].abort();
-      } catch {
-        // Aborting twice is harmless; never break navigation cleanup.
-      }
+      } catch {}
     }
-    // Settle in-flight reads even when their fetch ignores abort: the page is
-    // going away, so every pending call fails closed with a stable code while
-    // the settled fence drops whatever the stranded fetch does next.
     while (pendingReads.length) pendingReads.pop()();
     if (pageFetches) {
       try {
         pageFetches.abort();
-      } catch {
-        // Same: cleanup must not throw.
-      }
+      } catch {}
     }
     if (!hasRegister && typeof context.clearContext === "function") {
       try {
         context.clearContext();
-      } catch {
-        // Legacy cleanup is best-effort.
-      }
+      } catch {}
     }
   }
 

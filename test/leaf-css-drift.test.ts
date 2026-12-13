@@ -131,8 +131,6 @@ describe("content-leaf inlined CSS", () => {
     expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
     expect(html).not.toContain('rel="stylesheet"');
     expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    // Content leaves render the display face through the optional content
-    // face, so it is rendered without a preload (a late swap became mobile LCP).
     expect(html).not.toContain('.woff2" as="font"');
   });
 

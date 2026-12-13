@@ -1,11 +1,3 @@
-// Acceptance: a persistence-carried retry wait that is already due (the
-// persisted next-attempt deadline is now or in the past when the consumer
-// catches the persistence failure) must never reach the queue transport as
-// `delaySeconds: 0` — the retry transport requires a positive integer (see
-// src/jobs/retry-delay.ts). The carried wait takes the configured sync-event
-// backoff fallback for that carrier attempt, the ledger release stamp stays
-// consistent with the delay actually handed to the transport, and a due
-// deadline is a delay-shape fix only: it must not become a terminal failure.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNC_EVENT, backoffFor } from "../src/jobs/constants";
 import { consume } from "../src/jobs/consumer";
@@ -72,14 +64,10 @@ describe("persistence-carried retry delay (acceptance)", () => {
       const fallback = backoffFor(SYNC_EVENT.backoffSeconds, attempts);
       expect(fallback).toBeGreaterThan(0);
       expect(m.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: fallback });
-      // A due deadline is not a terminal failure: no ack, no failure row,
-      // no lock release — the carrier stays on the retry path.
       expect(m.ack).not.toHaveBeenCalled();
       expect(deps.ledger.failed).not.toHaveBeenCalled();
       expect(deps.ledger.dequeued).not.toHaveBeenCalled();
       expect(deps.lock.release).not.toHaveBeenCalled();
-      // The ledger availability stamp must agree with the delay actually
-      // handed to the transport.
       expect(deps.ledger.reserved).toHaveBeenCalledExactlyOnceWith("job-1");
       expect(deps.ledger.released).toHaveBeenCalledExactlyOnceWith(
         "job-1",
@@ -133,7 +121,6 @@ describe("persistence-carried retry delay (acceptance)", () => {
 
     await consume({ messages: [m] }, deps);
 
-    // The fallback must not resurrect a carrier that spent its tries.
     expect(m.retry).not.toHaveBeenCalled();
     expect(m.ack).toHaveBeenCalledExactlyOnceWith();
     expect(deps.ledger.failed).toHaveBeenCalledExactlyOnceWith(

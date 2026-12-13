@@ -12,10 +12,6 @@ import {
 } from "./calendar-card-scan.fixtures";
 import { renderCalendar } from "./helpers/calendar-multiday-acceptance";
 
-// Acceptance-owned: consume unchanged with the behavior implementation.
-// Breaks caught: clock-only cross-day ends, lost end instants, unbounded prose,
-// UTF-16 truncation, hidden participation, and divergent Hono/Kit card output.
-// No new product helper/import is required for these tests to collect on base.
 function cardIn(html: string, key = EVENT_KEY): string {
   const card = html.match(
     new RegExp(`<article\\b[^>]*data-event-key="${key}"[^>]*>[\\s\\S]*?</article>`),
@@ -52,13 +48,11 @@ for (const twin of ["Hono", "Kit"] as const) {
       });
 
       it(`${fixture.name}: end date follows the host's wall day`, async () => {
-        // Viewer/page UTC must not replace a persisted event's host zone.
         const card = cardIn(await renderCalendar(twin, [event()], { view: "list", zone: "UTC" }));
         const end = endRun(card);
         expect(end).toContain(fixture.endClock);
         if (fixture.endDate) expect(end).toMatch(fixture.endDate);
         else {
-          // A same-day end stays clock-only, including DST and UTC-day crossings.
           expect(end).not.toMatch(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/i);
         }
         if (fixture.endYear) expect(end).toContain(fixture.endYear);
@@ -95,7 +89,6 @@ for (const twin of ["Hono", "Kit"] as const) {
         expect(disclosure).toMatch(/<summary\b[^>]*>[\s\S]+?<\/summary>/);
         expect(disclosure).toContain(description);
         expect(card.split(description)).toHaveLength(2);
-        // Structural participation and identity cannot disappear when collapsed.
         expect(disclosure).not.toMatch(/<h3\b|<time\b|data-testid="(?:signin|event-going-count)"/);
         expect(disclosure).not.toContain("Community lounge");
       },
@@ -191,7 +184,6 @@ for (const twin of ["Hono", "Kit"] as const) {
 }
 
 it("turns authored newlines into breaks only through schedule-theme.css", () => {
-  // Hono and Kit both serve this sheet on the list and archive pages.
   const css = readFileSync(new URL("../public/schedule-theme.css", import.meta.url), "utf8");
   expect(css).toContain(".events-page :is(.schedule-text,.archive-passage){white-space:pre-line}");
 });

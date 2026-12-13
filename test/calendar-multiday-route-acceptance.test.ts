@@ -1,5 +1,4 @@
 // route-inventory: GET /events
-// Real SQL + real mounted Hono / Kit load/render: no replacement model/read.
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";

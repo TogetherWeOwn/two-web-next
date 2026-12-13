@@ -29,7 +29,6 @@ const IP = "192.0.2.17";
 const SECRET = "event-detail-read-budget-fixture-secret";
 const DETAIL_PATH = "/events/01ARZ3NDEKTSV4RRFFQ69G5FAA";
 
-// Exercise the real admission transaction with local statement doubles only.
 function fixture(db: Db | null = null, routes: "events" | "production" = "events") {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -55,8 +54,6 @@ function fixture(db: Db | null = null, routes: "events" | "production" = "events
     },
     {
       begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-      // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-      // the advisory lock; the double passes it through.
       unsafe: async () => [],
     },
   );
@@ -148,9 +145,6 @@ describe("public event read admission", () => {
       expect(response.headers.get("retry-after")).toBe("60");
       expect(response.headers.get("cache-control")).toBe("no-store, private");
       if (path.endsWith(".rss") || path.endsWith(".ics")) {
-        // Throttled feed reads keep the non-HTML contract even for an
-        // explicit JSON Accept: plain text, never the envelope or the
-        // branded page (same branch shape as the 403/410 feed refusals).
         expect(response.headers.get("content-type")).toMatch(/text\/plain/);
         expect(await response.text()).toBe("Too many requests");
       } else {
@@ -178,7 +172,6 @@ describe("public event read admission", () => {
     expect(admitted.headers.get("content-type")).toBe("application/xml; charset=UTF-8");
     expect(f.hits).toEqual([{ bucket: `events-read:${IP}`, at: expect.any(Number) }]);
     expect(scan).toHaveBeenCalledOnce();
-    // Spend the rest through another route, then prove both GET and HEAD stop before dbFor.
     f.eventStore.mockReturnValue(null);
     for (let n = 1; n < PUBLIC_EVENT_READS_PER_MINUTE; n++) await f.request("/events");
     f.eventStore.mockReturnValue(drizzle(scan) as unknown as Db);
@@ -366,10 +359,6 @@ describe("public event read admission", () => {
     };
     const response = await f.request("/events?q=chess");
     expect(response.status).toBe(503);
-    // The guard fails open, so the limiter outage is invisible: with no
-    // database this answers the negotiated databaseUnavailable envelope
-    // (branded HTML by default), never the legacy bare-text bytes, and the
-    // driver diagnostic stays out of the response.
     expect(response.headers.get("content-type")).toContain("text/html");
     const body = await response.text();
     expect(body).toContain("We will be right back");

@@ -4,8 +4,6 @@ import AccountGameLists from "#lib/AccountGameLists.svelte";
 import SteamSettings from "#lib/SteamSettings.svelte";
 import type { PageProps } from "./$types";
 
-// One Svelte profile view for both reads: /profile passes the viewer's own
-// record, /members/:user passes the retrieved member.
 let { data }: PageProps = $props();
 </script>
 

@@ -1,14 +1,3 @@
-// Failure arms of POST /logout/everywhere that the paired acceptance suite
-// leaves unpinned (the acceptance file is owned elsewhere and never edited):
-//
-// - Member resolution (`store.get`) throwing is authoritative, like a failing
-//   sweep: 503 in the negotiated representation, no cookie clears, every
-//   session intact. A regression to `.catch(() => null)` would answer a false
-//   303 "signed out everywhere" during an outage while every row stays live.
-// - A dead bearer revokes nothing, even when it presents a signed status
-//   cookie whose lineage has a live successor. POST /logout kills that lineage
-//   on a dead bearer; this route must not, or a 303 claiming "everywhere"
-//   would leave other lineages signed in while killing exactly one.
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -238,7 +227,6 @@ describe("POST /logout/everywhere: a dead bearer revokes nothing, not even its l
     const predecessor = await mint(store, farFuture);
     const lineage = predecessor.hash;
     const successor = await mint(store, farFuture);
-    // Rotate the predecessor to a fresh token in the same lineage.
     const rotated = newSessionToken();
     const rotatedHash = await hashToken(rotated);
     expect(

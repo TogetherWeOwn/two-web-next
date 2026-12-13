@@ -1,55 +1,4 @@
 #!/usr/bin/env bash
-#
-# Failing-first acceptance suite for the retention-plan contract of
-# bin/db-backup.sh `rotate`: the preview must BE the execution plan, not a
-# sketch of it.
-#
-# Pinned contract (the implementation makes this suite green):
-#
-# - One deterministic plan: daily/weekly archives sorted ascending, newest
-#   BACKUP_KEEP_DAILY dailies + newest BACKUP_KEEP_WEEKLY weeklies kept, the
-#   rest deleted. Preview and apply compute the same plan: the apply deletes
-#   exactly the preview's delete set, nothing else.
-# - Stable archive-key IDs: manifest archive key strings. keep + delete are
-#   disjoint and cover every manifest archive. Receipt lines are never printed
-#   as keep:/delete: entries; manifest-registered receipts are deleted or
-#   retained with their archive, legacy archives without a receipt line are
-#   deleted without inventing a receipt.
-# - Validation before storage: unset or empty BACKUP_KEEP_DAILY/WEEKLY means
-#   the documented defaults (7/4). Any other value must be a canonical decimal
-#   integer (^[1-9][0-9]*$, no leading zeros, sign, whitespace or decimals)
-#   within daily 1..365 / weekly 1..52. Anything else exits 2 with usage that
-#   names the variable, before any storage call. Supported bounds are
-#   documented in docs/backup-integrity.md and the script header.
-# - Argv: repeated positional branch tokens, duplicate flags and contradictory
-#   flags (--apply with --dry-run) exit 2 with usage before any storage call.
-#   --apply and --json are rotate-only, like --dry-run already is.
-# - Safe plan/apply: bare `rotate [branch]` is a nonmutating preview (exit 0,
-#   zero object deletes, zero manifest rewrite). --dry-run is an explicit
-#   preview alias with identical output. Only --apply deletes, and only the
-#   planned targets. apply is idempotent: re-running after a partial failure
-#   converges instead of failing on already-deleted objects.
-# - JSON: --json emits one byte-stable JSON document (identical bytes across
-#   runs) with version 1, a stable code (retention.plan.preview /
-#   retention.plan.applied / retention.plan.partial_failure), mode, branch,
-#   policy {keepDaily, keepWeekly}, sorted keep[]/delete[] matching the text
-#   plan, actions[] ({op:"delete", key, receipt or null}) sorted by key, and a
-#   safe nextAction (preview names --apply; applied names check; partial names
-#   the failed keys plus a re-run/retry).
-# - Partial failure is truthful: exit non-zero, completed deletes stay deleted,
-#   the manifest is unchanged, the report names completed vs failed keys, and
-#   nothing claims rollback, restore or success.
-# - Preserved: default 7/4 policy, manifest admission before mutation, EU
-#   jurisdiction on every R2 call, no DATABASE_URL requirement for rotate.
-# - The authorized workflow caller passes --apply explicitly so a preview can
-#   never masquerade as a successful rotation.
-#
-# Hermetic: stub wrangler against a local directory, fixed fixture keys, no
-# pg_dump, no network, no database, no credentials. Every `ok:` line is one
-# passing assertion; exits non-zero on the first failure. ONLY=<section>
-# runs a single section (default_preview agreement empty exact_limit mixtures
-# json validation argv workflow docs partial guards); default ONLY=all.
-
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -130,7 +79,6 @@ reset_store() {
   : > "$CALL_LOG"
 }
 
-# seed_store <dailies> <weeklies> <daily-without-receipt-csv> <weekly-without-receipt-csv>
 seed_store() {
   local dailies="$1" weeklies="$2" no_d="${3:-}" no_w="${4:-}" i k
   : > "$T/seed-manifest.txt"
@@ -175,7 +123,6 @@ for path in sorted(root.rglob("*")):
 PY
 }
 
-# text_sets <output-file>: split delete:/keep: lines into sorted $T/sets.* files.
 text_sets() {
   grep '^delete: ' "$1" | sed 's/^delete: //' | sort > "$T/sets.delete" || true
   grep '^keep: ' "$1" | sed 's/^keep: //' | sort > "$T/sets.keep" || true
@@ -190,7 +137,6 @@ delete_ops() {
 }
 
 s_default_preview() {
-  # Bare rotate is a nonmutating preview printing the exact disjoint plan.
   reset_store
   seed_store 9 6 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -221,7 +167,6 @@ s_default_preview() {
 }
 
 s_agreement() {
-  # Apply deletes exactly the preview's delete set; manifest and objects agree.
   reset_store
   seed_store 9 6 "" ""
   "$BIN" rotate staging >"$T/preview" 2>"$T/err" || fail "preview exits 0"
@@ -260,7 +205,6 @@ PY
 }
 
 s_empty() {
-  # Empty inventory: preview and apply are zero-delete no-ops.
   reset_store
   seed_store 0 0 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -290,7 +234,6 @@ s_empty() {
 }
 
 s_exact_limit() {
-  # Exactly at the retention limit: everything kept, apply rewrites nothing.
   reset_store
   seed_store 7 4 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -320,7 +263,6 @@ s_exact_limit() {
 }
 
 s_mixtures() {
-  # Registered receipts pair with their archive; legacy archives pair with nothing.
   reset_store
   seed_store 9 6 "1,5" "2"
   "$BIN" rotate staging >"$T/preview" 2>"$T/err" || fail "mixture preview exits 0"
@@ -354,8 +296,6 @@ archives = {line for line in lines if line.endswith(".dump")}
 assert sum("-weekly-" not in key for key in archives) == 7, sorted(archives)
 assert sum("-weekly-" in key for key in archives) == 4, sorted(archives)
 receipts = {line for line in lines if line.endswith(".digest.json")}
-# One retained archive is legacy (d5; deleted legacies are d1 and w2);
-# every other retained archive keeps exactly its registered receipt.
 assert len(receipts) == 10, sorted(receipts)
 for receipt in receipts:
     assert receipt[:-len(".digest.json")] in archives, receipt
@@ -368,7 +308,6 @@ PY
 }
 
 s_json() {
-  # Byte-stable machine plan matching the text plan, for preview and apply.
   reset_store
   seed_store 9 6 "" ""
   "$BIN" rotate staging >"$T/text" 2>"$T/err" || fail "text preview exits 0"
@@ -428,7 +367,6 @@ PY
 }
 
 s_validation() {
-  # Retention counts are validated before any storage call.
   reset_store
   seed_store 9 6 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -463,7 +401,6 @@ s_validation() {
   expect_reject "weekly=-2" BACKUP_KEEP_WEEKLY "-2"
   expect_reject "weekly=53" BACKUP_KEEP_WEEKLY "53"
   expect_reject "weekly=007" BACKUP_KEEP_WEEKLY "007"
-  # Valid policies keep working: defaults, and the documented bounds edges.
   deletes_for() {
     env "$@" "$BIN" rotate staging 2>/dev/null | grep -c '^delete: ' || true
   }
@@ -478,8 +415,6 @@ s_validation() {
 }
 
 s_argv() {
-  # Duplicate or contradictory inputs are rejected before any storage call,
-  # with DATABASE_URL unset to prove flag rejection precedes connection work.
   reset_store
   seed_store 9 6 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -514,8 +449,6 @@ s_argv() {
 }
 
 s_workflow() {
-  # The authorized scheduled caller applies explicitly; a preview can never
-  # masquerade as a successful rotation.
   grep -q 'db-backup\.sh rotate "\$BRANCH" --apply' .github/workflows/db-backup.yml \
     || fail "workflow must invoke rotate with --apply"
   ok "workflow invokes rotate with --apply"
@@ -525,7 +458,6 @@ s_workflow() {
 }
 
 s_docs() {
-  # Supported policy bounds are documented; defaults are preserved.
   grep -q '1\.\.365' docs/backup-integrity.md || fail "docs must state the daily bound 1..365"
   ok "docs state the daily bound 1..365"
   grep -q '1\.\.52' docs/backup-integrity.md || fail "docs must state the weekly bound 1..52"
@@ -538,8 +470,6 @@ s_docs() {
 }
 
 s_partial() {
-  # A failed paired delete is reported truthfully: completed work stays done,
-  # the manifest is unchanged, and nothing claims rollback or success.
   reset_store
   seed_store 9 4 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -569,7 +499,6 @@ s_partial() {
   [ "$(grep -E '\.dump$' "$T/m-after" | grep -vc '\-weekly\-' || true)" = 7 ] || fail "retried manifest must hold 7 dailies"
   [ "$(grep -cE '\-weekly\-.*\.dump$' "$T/m-after" || true)" = 4 ] || fail "retried manifest must hold 4 weeklies"
   ok "retrying apply converges to 7 dailies + 4 weeklies"
-  # The same truthfulness holds for the machine-readable plan.
   reset_store
   seed_store 9 4 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -589,7 +518,6 @@ PY
   ok "partial JSON reports completed vs failed with a safe next action"
   cmp "$T/manifest-before" "$STUB_R2/$MANIFEST" || fail "partial JSON apply rewrote the manifest"
   ok "partial JSON apply leaves the manifest unchanged"
-  # Mixture partial JSON also nulls receipts for legacy deletes.
   reset_store
   seed_store 9 6 "1,5" "2"
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -616,9 +544,6 @@ PY
   ok "mixture partial JSON nulls receipts for legacy deletes only"
   cmp "$T/manifest-before" "$STUB_R2/$MANIFEST" || fail "mixture partial JSON apply rewrote the manifest"
   ok "mixture partial JSON apply leaves the manifest unchanged"
-  # Generic probe-GET failure must fail the apply (archive branch).
-  # Legacy seed: daily 2 has no registered receipt, so no receipt branch runs
-  # and the archive pin cannot be masked by the receipt branch.
   reset_store
   seed_store 9 4 "2" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -631,7 +556,6 @@ PY
   [ -f "$STUB_R2/$gd2" ] || fail "generic probe failure dropped still-existing archive $gd2"
   cmp "$T/manifest-before" "$STUB_R2/$MANIFEST" || fail "generic probe failure rewrote the manifest (archive branch)"
   ok "generic probe failure leaves the archive and manifest intact (archive branch)"
-  # Generic probe-GET failure must fail the apply (receipt branch).
   reset_store
   seed_store 9 4 "" ""
   cp "$STUB_R2/$MANIFEST" "$T/manifest-before"
@@ -647,7 +571,6 @@ PY
 }
 
 s_guards() {
-  # Guards the plan change must not weaken.
   grep -q 'BACKUP_KEEP_DAILY:=7' bin/db-backup.sh || fail "default daily retention must stay 7"
   grep -q 'BACKUP_KEEP_WEEKLY:=4' bin/db-backup.sh || fail "default weekly retention must stay 4"
   ok "default 7/4 policy is preserved"

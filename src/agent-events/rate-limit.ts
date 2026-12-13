@@ -5,7 +5,6 @@ import { ulid } from "./payload";
 import { pruneAgentEventHits } from "./prune-hits";
 import type { Answer, Grant, IngressConfig, Op } from "./types";
 
-/** One 429 shape for every throttle on this ingress (two-web TOG-6788). */
 export function throttleEnvelope(retryAfterSeconds: number, requestId: string): Answer {
   const retry = Math.max(1, retryAfterSeconds);
   return {
@@ -20,7 +19,6 @@ export function throttleEnvelope(retryAfterSeconds: number, requestId: string): 
   };
 }
 
-/** One 503 shape for inner-budget lock contention (retryable, never a denial). */
 export function busyEnvelope(requestId: string): Answer {
   return {
     status: 503,
@@ -71,19 +69,9 @@ export async function rateLimit(
     });
   } catch (err) {
     if (!isIngressBusy(err)) throw err;
-    // Inner-budget lock contention: the verdict transaction aborted with no
-    // hits inserted. Best-effort cleanup runs outside the bucket locks so a
-    // busy pass still attempts to drain expired rows, then answer retryable
-    // 503. The caller audits it once as error/operation_busy.
     await pruneAgentEventHits(sql);
     return busyEnvelope(requestId ?? ulid());
   }
-  // Expiry cleanup runs after the verdict — admitted or refused — outside the
-  // bucket advisory locks, so a prune never prolongs the admission transaction
-  // and a bucket under sustained refused load still drains. It is single-flighted
-  // and lock-time-bounded; a held row or concurrent cleanup defers to a later
-  // pass. Housekeeping must never flip a decided verdict into an admission or a
-  // 500.
   await pruneAgentEventHits(sql);
   return verdict;
 }

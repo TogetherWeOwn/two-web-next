@@ -1,17 +1,3 @@
-// Kit navigation acceptance: ordinary sign-in and discoverable member destinations.
-//
-// Test files only: the paired build consumes this branch unmodified and never
-// edits this file. Failing-first: the Kit default header currently starts the
-// join journey for ordinary Sign in, member-aware Kit pages hide the board
-// link away from the board, and detail/cancelled descendants mark Events as
-// the current page. The Hono sections below are the green control: they pin
-// the oracle behavior the Kit build must match.
-//
-// Coverage is the real href/visibility/ARIA matrix on both renderers,
-// including Unicode/query return paths. No source-text pins: every assertion
-// runs against SSR output (Svelte compiler + esbuild for Kit, Hono JSX and
-// worker requests for the oracle). No wall-clock races: renders are
-// synchronous fixtures with explicit data, no timers.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -46,8 +32,6 @@ const baseEnv = {
   SESSION_SECRET,
 } as unknown as Env;
 
-// Return destinations that must survive safe encoding: a bare schedule path,
-// a Unicode search with query punctuation, and a paged detail path.
 const SIMPLE_NEXT = "/events";
 const UNICODE_NEXT = "/events?q=café 🎮&view=calendar&month=2030-01";
 const DETAIL_NEXT = `/e/${EVENT_KEY}?attendees=2`;
@@ -118,11 +102,6 @@ const assertPrimaryOrder = (html: string, opts: { leaderboard: boolean; home?: b
     expect(nav).not.toContain('href="/leaderboards/members"');
   }
 };
-
-// ---------------------------------------------------------------------------
-// Kit SSR harness: the real Svelte pages, compiled with the web workspace's
-// own compiler and bundled by esbuild (same shape as the board render test).
-// ---------------------------------------------------------------------------
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
@@ -398,8 +377,6 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  // Every render in this suite is a local fixture: nothing reaches Discord,
-  // a preview service or a staging/production database.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {
@@ -413,10 +390,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Oracle: Hono header behavior. All green; the Kit build must match this.
-// ---------------------------------------------------------------------------
 
 describe("oracle: Hono ordinary sign-in", () => {
   it.each([
@@ -506,8 +479,6 @@ describe("oracle: Hono account overrides stay intact", () => {
       loginReturnTo: SIMPLE_NEXT,
       children: undefined,
     });
-    // Without children the default guest chrome renders; with member children
-    // the schedule shell passes Open Discord instead (pinned by integration).
     expect(html).toContain('data-testid="signin"');
   });
 
@@ -612,10 +583,6 @@ describe("oracle: Hono served schedule/detail/cancelled/board/static", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit default header: ordinary sign-in, no invented board link, intact shell.
-// ---------------------------------------------------------------------------
-
 describe("kit default header: ordinary sign-in", () => {
   it.each([[null], [SIMPLE_NEXT], [UNICODE_NEXT], [DETAIL_NEXT]] as const)(
     "signs %s through the ordinary round trip",
@@ -659,10 +626,6 @@ describe("kit default header: ordinary sign-in", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit home: member-aware board discovery with intact account chrome.
-// ---------------------------------------------------------------------------
 
 describe("kit home: board discovery", () => {
   it("exposes the board link to members away from the board", () => {
@@ -712,10 +675,6 @@ describe("kit home: board discovery", () => {
     assertPrimaryOrder(member, { home: true, leaderboard: true });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit event detail: ordinary header sign-in, member board link, location.
-// ---------------------------------------------------------------------------
 
 describe("kit event detail: header and navigation", () => {
   it("signs guests through the ordinary round trip with the page destination", () => {
@@ -810,10 +769,6 @@ describe("kit event detail: join and RSVP entry points keep the join flow", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit cancelled detail: location semantics without session or account.
-// ---------------------------------------------------------------------------
-
 describe("kit cancelled detail: sessionless location", () => {
   it("marks Events as the current location, not page", () => {
     const nav = primaryNavOf(kit.renderEventGone(baseGoneModel()));
@@ -836,10 +791,6 @@ describe("kit cancelled detail: sessionless location", () => {
     assertPrimaryOrder(html, { leaderboard: false });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit board, schedule, archive and static leaves.
-// ---------------------------------------------------------------------------
 
 describe("kit member board: own item current with member chrome", () => {
   it("marks the board current with Events unmarked", () => {

@@ -13,8 +13,6 @@ import {
   text,
 } from "./helpers/calendar-navigation-acceptance";
 
-// Missing/reversed destinations, state loss, a closable search drawer, and a
-// false current-page announcement are the breaks these independent oracles catch.
 for (const twin of ["Hono", "Kit"] as const) {
   describe(`${twin}: schedule navigation acceptance`, () => {
     it.each(["list", "calendar"] as const)(
@@ -122,8 +120,6 @@ for (const twin of ["Hono", "Kit"] as const) {
     it("does not announce the last valid page as current on an unavailable request", async () => {
       const html = await navigationHtml(twin, { page: 999 }, 7, true);
       expect(html).toContain("Page 999 is outside the schedule");
-      // Site/view navigation can legitimately be current; only the list pager
-      // must not claim that an unavailable request is the last valid page.
       const pager = elements(html, "nav").filter(
         (node) => attribute(node, "data-testid") === "events-pager",
       );

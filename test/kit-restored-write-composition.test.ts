@@ -1,6 +1,3 @@
-// Composition regression: the real root +layout.server.ts load, merged into real
-// board/profile data, reaches the real Svelte +page files through the Kit
-// dispatch. Nulling the root flag or dropping a page prop turns this red.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

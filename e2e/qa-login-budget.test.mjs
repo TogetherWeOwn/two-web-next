@@ -1,27 +1,9 @@
-// Local smoke QA-login budget guard (MAIN-RED FIX).
-//
-// POST /auth/qa/:identity shares the `qa-login` throttle
-// (AUTH_THROTTLE_PER_MINUTE per runner IP, src/throttle.ts) across the whole
-// sequential browser-smoke job, and every login call spends it — good, bad, or
-// otherwise. A Retry-After wait long enough to cross the window boundary does
-// not fit the 30 s test timeout. The browser journeys and parity share a
-// window. A 70 s workflow sleep clears it before auth-perf. This static
-// test counts login sites and fails when either window exceeds the budget.
-// The parity login is pinned exactly,
-// not just bounded, and direct, non-inline, and helper-form logins are pinned
-// to zero wherever they would spend the throttle invisibly to the census.
-
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const e2eDir = new URL(".", import.meta.url);
 
-// playwright.config.ts runs testDir ./e2e with testMatch **/*.spec.ts and
-// testIgnore **/{staging,watch,explore,kit-parity}/**, while
-// playwright.kit-parity.config.ts runs testDir ./e2e/kit-parity with
-// testIgnore: []. Each census must walk the same tree as its own runner, or
-// specs the runner executes stay invisible to the budget.
 const PLAYWRIGHT_IGNORED_DIRS = new Set(["staging", "watch", "explore", "kit-parity"]);
 const KIT_PARITY_IGNORED_DIRS = new Set();
 
@@ -69,39 +51,21 @@ function countParityLogins() {
   assert.ok(files.length > 0, "no kit-parity spec files found");
   return files.map((file) => {
     const source = readFileSync(new URL(`./${file}`, dir), "utf8");
-    // Wide match: inline paths, absolute https URLs, and template-origin
-    // `${origin}/...` forms all spend the same throttle budget, and these
-    // callsites have been refactored before — so a narrow inline-only match
-    // that sees zero logins must not read as a clean budget. Non-inline
-    // forms are additionally pinned to zero below.
     const calls = source.match(/\.post\(\s*["'`][^"'`]*\/auth\/qa\//g) ?? [];
     return { file: `kit-parity/${file}`, count: calls.length };
   });
 }
 
-// Any .post( whose first argument contains /auth/qa/, whatever precedes it:
-// inline paths, absolute https URLs, and template-origin `${origin}/...`
-// forms all spend the same throttle budget. The match stays inside the first
-// string literal so a following /auth/qa/ mention cannot false-positive.
 function countQaLoginPosts(relativePath) {
   const source = readFileSync(new URL(relativePath, e2eDir), "utf8");
   return (source.match(/\.post\(\s*["'`][^"'`]*\/auth\/qa\//g) ?? []).length;
 }
 
-// Non-inline QA URLs (absolute `https://.../auth/qa/...` or template-origin
-// `${origin}/auth/qa/...`) spend the same throttle budget while hiding which
-// bucket they hit, so they are pinned to zero across this window: keep window
-// QA logins inline. (A variable-held QA path still evades static counting —
-// treat any new post(variable) in this window as a budget question in review.)
 function countNonInlineQaLoginPosts(relativePath) {
   const source = readFileSync(new URL(relativePath, e2eDir), "utf8");
   return (source.match(/\.post\(\s*["'`](?!\/auth\/qa\/)[^"'`]*\/auth\/qa\//g) ?? []).length;
 }
 
-// The qaLogin helper is counted per journey spec above, which excludes
-// kit-parity — so a helper call in a parity file would spend the shared
-// throttle invisibly to the budget census. Parity logs in through its one counted
-// POST call site instead (the renewal session is DB-minted).
 function countQaLoginCalls(relativePath) {
   const source = readFileSync(new URL(relativePath, e2eDir), "utf8");
   return (source.match(/qaLogin\s*\(/g) ?? []).length;
@@ -114,19 +78,14 @@ function countAuthPerfLogins() {
     budget.journeys && typeof budget.journeys === "object",
     "auth-perf budget has no journeys",
   );
-  // ci/check-auth-perf.mjs mints one QA session per journey identity.
   return Object.keys(budget.journeys).length;
 }
 
 function pacingPositions() {
   const workflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
   const journeys = workflow.indexOf("name: Critical browser journeys");
-  // The read-only viewport capture also uses the parity config, before journeys.
-  // Only the login-bearing parity step must precede the pacing sleep.
   const parity = workflow.indexOf("name: Kit journey parity (Hono vs built Kit Worker)");
   const authPerf = workflow.indexOf("name: Authenticated perf budgets");
-  // Anchored to real `run:` lines so a comment mentioning the sleep cannot
-  // stand in for one. Its position determines which steps share a window.
   const sleeps = [...workflow.matchAll(/^\s*run: sleep 70\s*$/gm)].map((m) => m.index ?? -1);
   return { journeys, parity, authPerf, sleeps };
 }

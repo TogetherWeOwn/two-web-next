@@ -4,8 +4,6 @@ import type { PublicEvent } from "../../src/events/reads";
 import type { CalendarState, DiscordTransient } from "../../src/islands/contracts";
 import { renderEventsHtml } from "../../src/kit-events-html";
 
-// Hand-derived wall-day expectations, never calculated using the production
-// interval/month helpers. Calendar February 2027 has no neighbouring cells.
 export const intervalCases = [
   {
     name: "same host day",
@@ -66,8 +64,8 @@ export const intervalCases = [
   {
     name: "spring-forward from a late wall start",
     month: "2027-03",
-    start: "2027-03-14T04:30:00Z", // March 13 23:30 EST
-    end: "2027-03-16T04:00:00Z", // March 16 00:00 EDT
+    start: "2027-03-14T04:30:00Z",
+    end: "2027-03-16T04:00:00Z",
     zone: "America/New_York",
     days: ["2027-03-13", "2027-03-14", "2027-03-15"],
   },
@@ -82,8 +80,8 @@ export const intervalCases = [
   {
     name: "fall-back includes each wall day once",
     month: "2027-11",
-    start: "2027-11-07T03:30:00Z", // November 6 23:30 EDT
-    end: "2027-11-08T05:30:00Z", // November 8 00:30 EST
+    start: "2027-11-07T03:30:00Z",
+    end: "2027-11-08T05:30:00Z",
     zone: "America/New_York",
     days: ["2027-11-06", "2027-11-07", "2027-11-08"],
   },
@@ -98,8 +96,8 @@ export const intervalCases = [
   {
     name: "positive-offset host days, not UTC dates",
     month: "2027-02",
-    start: "2027-02-14T09:30:00Z", // February 14 23:30 +14
-    end: "2027-02-14T11:00:00Z", // February 15 01:00 +14
+    start: "2027-02-14T09:30:00Z",
+    end: "2027-02-14T11:00:00Z",
     zone: "Pacific/Kiritimati",
     days: ["2027-02-14", "2027-02-15"],
   },
@@ -193,7 +191,6 @@ function stripTagMarkup(fragment: string): string {
     }
     out += fragment.slice(i, open);
     const close = fragment.indexOf(">", open + 1);
-    // Mirror /<[^>]+>/g: only skip when a non-empty tag closes.
     if (close === -1 || close === open + 1) {
       out += "<";
       i = open + 1;

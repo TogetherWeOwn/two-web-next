@@ -1,44 +1,9 @@
-// Acceptance: every who's-going roster read attempt settles at its own
-// five-second deadline and is fenced once it times out or is superseded.
-//
-// Pins (from the card spec, written blind to any implementation diff):
-// - Each read attempt has independent ownership and exactly-once
-//   settlement. At the existing five-second deadline the attempt is
-//   invalidated and recovery advances whether or not abort causes a
-//   rejection; abort stays best effort (missing or throwing
-//   AbortController included).
-// - At most two reads, the existing retry delay, the same same-origin
-//   read URL/headers on every attempt, no polling and no RSVP-write
-//   replay. Exhaustion shows the existing stale/retry message.
-// - Late headers, bodies and rejections from timed-out or superseded
-//   attempts cannot change the roster, clear a newer timer, add
-//   retries or clear stale feedback. A newer RSVP broadcast supersedes
-//   every old attempt.
-// - Successful add/remove, attendee page selection, session-loss
-//   privacy and the server-rendered fallback are preserved.
-//
-// Design contract (test-only slice; no visual change): audience is a
-// signed-in member watching the roster after their own RSVP; the only
-// user-visible states exercised are the existing roster and the
-// existing "could not refresh" stale line, in local fixtures with fake
-// names. No layout, copy or styling changes are proposed here, so
-// desktop/mobile screenshot evidence belongs to the builder's PR if
-// (and only if) their implementation changes anything rendered.
-//
-// Hermetic fixture: real SSR EventPage HTML in the fake DOM below,
-// every island the page references executed from public/islands, fake
-// timers recording each delay, and fetch promises the test settles by
-// hand. The fake fetch deliberately ignores AbortSignal. Assertions
-// read only the rendered roster, surfaced stale copy, issued requests
-// and pending timer delays.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
-
-// ---------- fake DOM (extended from the islands-rsvp-binder pattern) ----------
 
 type Listener = (event: FakeEvent) => void;
 interface FakeEvent {
@@ -335,8 +300,6 @@ function parseHtml(html: string): El {
   return page;
 }
 
-// ---------- fixture ----------
-
 const EVENT_KEY = "spring-social";
 const HOST = { id: "member-host", name: "Riley Host" };
 const VIEWER = { id: "member-viewer", name: "Vera Viewer" };
@@ -454,8 +417,6 @@ function browser(opts: {
     },
     dispatchEvent: (event: { type: string; detail?: unknown }) => {
       broadcasts.push({ type: event.type, detail: event.detail });
-      // Pass the event object through intact: spreading it would drop
-      // the CustomEvent `detail` getter listeners key off.
       const ev = event as FakeEvent;
       if (typeof ev.preventDefault !== "function") ev.preventDefault = () => {};
       for (const fn of docListeners.get(event.type) ?? []) fn(ev);
@@ -535,7 +496,6 @@ function browser(opts: {
   const rsvpRoot = page.querySelector('[data-island="rsvp-button"]');
   rsvpRoot?.setAttribute("data-login-url", `/join/discord?next=%2Fe%2F${EVENT_KEY}`);
 
-  // Execute exactly the island scripts this page references, in order.
   const scriptSrcs = [...html.matchAll(/src="(\/islands\/[^"]+\.js)"/g)].map((m) => m[1]!);
   for (const src of [...new Set(scriptSrcs)])
     runInNewContext(readFileSync(new NodeURL(`../public${src}`, import.meta.url), "utf8"), context);
@@ -597,9 +557,6 @@ function browser(opts: {
     });
   };
 
-  // Answer every read from the post-write truth until the page goes
-  // quiet; in the failure case also pump all timers so bounded
-  // retries can run their course.
   const answerReads = async () => {
     for (let round = 0; round < 10; round++) {
       await settle();
@@ -637,8 +594,6 @@ function browser(opts: {
   };
 }
 
-// ---------- DOM readings (behavior-level, mechanism-agnostic) ----------
-
 function rosterNames(b: ReturnType<typeof browser>): string[] {
   const section = b.byTestId("event-attendees");
   if (!section) return [];
@@ -648,7 +603,6 @@ function rosterNames(b: ReturnType<typeof browser>): string[] {
     .map((a) => a.textContent.trim());
 }
 
-// The existing stale/retry copy, read from the rendered roster section.
 function staleShown(b: ReturnType<typeof browser>): boolean {
   return /could not refresh/i.test(b.byTestId("event-attendees")?.textContent ?? "");
 }
@@ -666,9 +620,6 @@ describe("roster read attempts settle at their deadline and stay fenced", () => 
   const fail500 = () => new Response("read failed", { status: 500 });
   const timerDelays = (b: ReturnType<typeof browser>) => b.timers.map((t) => t.delay);
 
-  // Click the viewer's own RSVP control, answer the write, and answer
-  // the going-count island's /events.json read so its timers do not
-  // pollute the roster island's timer assertions.
   async function start(opts: { abortMode?: string; search?: string; withdraw?: boolean } = {}) {
     const b = browser({
       before: opts.withdraw ? [HOST, VIEWER] : [HOST],
@@ -706,8 +657,6 @@ describe("roster read attempts settle at their deadline and stay fenced", () => 
     req!.answered = true;
     req!.resolve(response as Response);
   }
-
-  // ---------- passing controls: existing behavior to preserve ----------
 
   it("applies a first-attempt success with the existing same-origin read shape, one read, one write", async () => {
     const { b } = await start();
@@ -821,12 +770,9 @@ describe("roster read attempts settle at their deadline and stay fenced", () => 
     expect(rosterNames(b)).toEqual([HOST.name, VIEWER.name]);
   });
 
-  // ---------- RED pins: deadline settlement and per-attempt fencing ----------
-
   it("advances to the retry at five seconds even when the transport ignores abort", async () => {
     const { b } = await start();
     expect(att(b)).toHaveLength(1);
-    // Nothing settles the fetch; the fake transport ignores abort.
     b.runTimers(5000);
     await b.settle();
     expect(timerDelays(b), "deadline must schedule the existing retry delay").toContain(1000);
@@ -1023,8 +969,6 @@ describe("roster read attempts settle at their deadline and stay fenced", () => 
     expect(att(b)).toHaveLength(1);
     b.dispatch("going-count-updated", { eventKey: EVENT_KEY, viewerState: "going" });
     await b.settle();
-    // Answer any extra going-count read the second broadcast caused so
-    // only roster timers remain under assertion below.
     for (const req of b.requests.filter((r) => r.url.includes("/events.json") && !r.answered)) {
       req.answered = true;
       req.resolve(

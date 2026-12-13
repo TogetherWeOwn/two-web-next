@@ -1,11 +1,3 @@
-// Failing-first acceptance: machine docs revalidate without changing their 200 contract.
-// Test Author owned. Builder builds on this branch; corrections return to the author.
-// Run: env -u DATABASE_URL -u BOT_DATABASE_URL npx vitest run test/machine-doc-revalidation-acceptance.test.ts
-// Only the event-read boundary is replaced: real mounted routes, Markdown builders,
-// OpenAPI serialization, validator matching and robots middleware run unchanged.
-// Breaks caught: missing/constant/weak validators, hashing anything but response bytes,
-// per-route omissions, stale APP_URL/content validators, cacheable errors, lost robots
-// headers on 304, and accidental 200-body/TTL/media-type changes.
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -56,8 +48,6 @@ const EVENT: PublicEvent = {
   goingOccupancy: 3,
 };
 
-// Single source of truth: every machine-doc path occurs in this table once.
-// All Markdown entries exercise mdOk through the public app, not a test copy.
 const MACHINE_DOCS = [
   { path: "/llms.txt", mime: MARKDOWN, ttl: 3600, kind: "index" },
   { path: "/about.md", mime: MARKDOWN, ttl: 3600, kind: "static" },
@@ -72,7 +62,6 @@ const MACHINE_DOCS = [
 const INDEX = MACHINE_DOCS.find((doc) => doc.kind === "index")!;
 const EVENT_DOCS = MACHINE_DOCS.filter((doc) => doc.kind === "collection" || doc.kind === "detail");
 
-// Any unmocked database operation fails locally, rather than reaching a real DB.
 const offlineDb = new Proxy(
   {},
   {
@@ -99,7 +88,6 @@ const get = (path: string, appUrl = APP_URL, validator?: string, database = true
     env(appUrl, database),
   );
 
-// Independent byte oracle, not etagFor/matchesIfNoneMatch from production.
 const etagOf = (bytes: Uint8Array): string => `"${createHash("sha1").update(bytes).digest("hex")}"`;
 const bodyBytes = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 const cacheControl = (ttl: number) => `public, max-age=${ttl}`;
@@ -129,8 +117,6 @@ describe.each(MACHINE_DOCS)("machine-doc validator: $path", (doc) => {
     expect(res.headers.get("set-cookie")).toBeNull();
     const bytes = await bodyBytes(res);
     expect(bytes.byteLength).toBeGreaterThan(0);
-    // Baseline hashes captured on the pinned main, independently of the builders.
-    // llms.txt intentionally gains the requested single revalidation sentence.
     if (doc.kind !== "index") {
       expect(createHash("sha256").update(bytes).digest("hex")).toMatchSnapshot();
     }
@@ -227,7 +213,6 @@ describe.each(EVENT_DOCS)("dynamic Markdown validator: $path", (doc) => {
         expect(res.headers.get("content-type")).toBe(MARKDOWN);
         expect(res.headers.get("cache-control")).toBe("no-store, private");
         expect(res.headers.get("etag")).toBeNull();
-        // Preserve the existing outage response (mdUnavailable has no robots tag).
         expect(res.headers.get("x-robots-tag")).toBeNull();
         expect(await res.text()).toContain("Events temporarily unavailable");
       }
@@ -248,7 +233,6 @@ describe("Markdown refusals remain uncacheable", () => {
         const res = await get(detail.path, origin, validator);
         expect(res.status).toBe(status);
         expect(res.headers.get("content-type")).toBe(MARKDOWN);
-        // The gone notice's existing directive order differs from mdError.
         expect(res.headers.get("cache-control")).toBe(
           status === 410 ? "private, no-store" : "no-store, private",
         );
@@ -262,11 +246,6 @@ describe("Markdown refusals remain uncacheable", () => {
 
 describe("agent-facing revalidation guidance", () => {
   it("keeps the index in its current sub-3-KiB footprint", async () => {
-    // The merged index is 2288 UTF-8 bytes at APP_URL: main's reviewed MCP
-    // section alone (2158 bytes) already exceeds the former 2 KiB pin. No
-    // tracked llms-specific numeric ceiling exists; 3 KiB preserves the
-    // small-index intent with headroom for that growth plus the requested
-    // short revalidation sentence.
     const res = await get(INDEX.path);
     expect(res.status).toBe(200);
     expect((await bodyBytes(res)).byteLength).toBeLessThanOrEqual(3072);

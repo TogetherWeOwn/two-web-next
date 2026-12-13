@@ -1,22 +1,4 @@
 // route-inventory: GET /join/callback
-// TOG-12611: pin the join-blocked copy and the degraded-bot join path.
-//
-// Legacy `tests/Browser/JoinBlockedWidgetTest.php` pins the blocked-outcome
-// widget copy and CTA. Next `test/join.test.ts` proves invite fallback,
-// degradation, recovery pages and the Discord widget sandbox — but no suite
-// asserts the blocked-outcome copy stays user-visible when the bot refuses
-// the join with a still-valid session. This suite pins that path against the
-// mounted app with local fixtures only (no live Discord):
-//   - a refused bot join (403/500/throw) renders the blocked copy + fallback
-//     invite CTA with status 200 and no member session;
-//   - already-member and denied-consent keep their distinct copy;
-//   - the blocked page is distinct from outage and expired-grant copy;
-//   - no live token or secret is echoed in the rendered page.
-//
-// Scope guard: this file must not import or edit `src/join/route.ts`,
-// `src/join/service.ts`, `src/sessions.ts`, `src/index.tsx` or
-// `test/join.test.ts` (PR #141 hot). It drives them only through the mounted
-// app (`test/app.ts`) with stubbed fetch.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -41,8 +23,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the journey's two statements. Mirrors
-// test/join.test.ts; anything else is a test bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -135,16 +115,13 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    // Blocked-outcome copy (HTML-escaped apostrophe).
     expect(html).toContain("We couldn&#39;t add you automatically");
     expect(html).toContain("use the invite link below");
-    // Fallback invite CTA + retry stay user-visible.
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain('data-testid="recovery-invite"');
     expect(html).toContain("https://discord.gg/invite");
     expect(html).toContain("Join with an invite link instead");
-    // Never a member session on the degraded path.
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
   });
@@ -220,8 +197,6 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
   it("denied consent keeps its distinct copy and never echoes the provider description", async () => {
     const { fake, env: e } = isolated();
     const calls = mockDiscord();
-    // One-use admission: a denial is only recorded for an admitted journey
-    // (valid state matching the signed cookie), so start one first.
     const { state, cookie } = await startJoin(e);
     const res = await finishJoinCb(
       e,
@@ -252,7 +227,6 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).not.toContain(probe);
-    // Configured secrets never render either.
     expect(html).not.toContain("client-secret");
     expect(html).not.toContain("bot-token");
     expect(JSON.stringify(fake.attempts)).not.toContain(probe);

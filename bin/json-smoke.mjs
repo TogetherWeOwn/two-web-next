@@ -5,37 +5,14 @@ import { STAGING_ORIGIN as CANONICAL_STAGING_ORIGIN } from "../ci/operator-const
 import { isLoopbackHostname } from "../lib/loopback-hosts.mjs";
 import { safeRequestId } from "../src/http/request-log.ts";
 
-// Staging-only post-deploy probe for the session-gated event JSON contract:
-// collection paging envelope,
-// JSON show shape, cancelled 410 envelope. Authenticates through the staging
-// QA seam (POST /auth/qa/qa-member with X-TWO-QA-Auth, same-origin POST) as
-// the non-moderator qa-member identity, so drafts stay hidden and the first
-// collection row is always viewer-visible. Never probes production or unknown
-// hosts, and never logs the token, cookies or response bodies.
-//
-// Session lifecycle: after the event checks the probe also pins the QA
-// session's cookie attributes (login Set-Cookie for both the session and the
-// auth-status probe cookie), rotation on an authenticated page view (the new
-// cookie authenticates on /auth/status, and the replayed old cookie stops
-// authenticating once the bounded immediate-predecessor grace ends),
-// server-side logout revocation with both cookies cleared, and that the QA
-// bad-token 404 is indistinguishable from a missing-route 404. Failure
-// output names attributes and states only, never a token or cookie value.
-//
-
 export const STAGING_ORIGIN = CANONICAL_STAGING_ORIGIN;
 const QA_IDENTITY = "qa-member";
 const QA_HEADER = "X-TWO-QA-Auth";
 const SESSION_COOKIE = "__Host-two_session";
 const STATUS_COOKIE = "__Host-two_session_status";
-// Never a real credential: the 404-parity probe must be unable to log in.
 const BAD_TOKEN = "json-smoke-bad-token";
 const MISSING_ROUTE = "/auth/json-smoke-missing-route";
-// Well-formed Crockford key with no fixture behind it: the guest gate runs
-// before the row lookup, so this proves guest 401 without staging data.
 const ABSENT_KEY = "0".repeat(26);
-// Show row shape, asserted as a required subset (never exact order) so
-// additive fields stay deploy-safe. `id` must never leave the server.
 const REQUIRED_SHOW_KEYS = [
   "event_key",
   "title",
@@ -53,10 +30,6 @@ const REQUIRED_SHOW_KEYS = [
 ];
 const PRIVATE_KEYS = ["id", "attendees", "user_id", "session", "token"];
 
-// Canonical check order for the deploy-evidence ledger. Every PASS/SKIP/FAIL
-// line the probe prints uses one of these labels, and the deploy step replays
-// exactly these names when the probe cannot run at all (missing QA token), so
-// a skipped deploy still names each guard instead of passing silently.
 export const JSON_SMOKE_CHECKS = [
   "guest collection refusal",
   "guest show refusal",
@@ -74,11 +47,6 @@ export const JSON_SMOKE_CHECKS = [
   "QA bad-token 404 matches missing route",
 ];
 
-// The subset that guards member data: the refusals prove outsiders see
-// nothing, the paging/show/cancelled checks prove drafts stay hidden from
-// non-moderators, and the show-shape checks prove no private fields leave the
-// server. A skip here must stay loud in deploy evidence until it passes
-// (tracked follow-up: issue #531).
 export const JSON_SMOKE_EXPOSURE_GUARDS = [
   "guest collection refusal",
   "guest show refusal",
@@ -88,7 +56,6 @@ export const JSON_SMOKE_EXPOSURE_GUARDS = [
   "malformed show key",
 ];
 
-/** Ledger entries for a run that never probed: every check skipped with one reason. */
 export function skippedLedgerEntries(reason) {
   return JSON_SMOKE_CHECKS.map((check) => ({ check, status: "skip", reason }));
 }
@@ -99,10 +66,6 @@ export function skippedExposureGuards(entries) {
   return entries.filter((entry) => entry?.status === "skip" && guards.has(entry.check));
 }
 
-/** Renders a ledger file as deploy evidence: a markdown section for the step
- * summary on stdout, plus a warning annotation naming every skipped exposure
- * guard on stderr. Stdout is redirected to the summary file, so the warning
- * stays in the job log where annotations pick it up. */
 export function reportLedger(
   ledgerPath,
   heading,
@@ -129,9 +92,6 @@ export function reportLedger(
   }
 }
 
-/** Writes the ledger but never throws: a reporting failure must not fail a
- * passing probe. Returns true on success; on failure emits a warning and
- * returns false so the probe result (not the evidence write) decides the exit. */
 export function tryWriteLedgerFile(
   path,
   origin,
@@ -151,7 +111,6 @@ export function tryWriteLedgerFile(
   }
 }
 
-/** Writes the per-check pass/skip/fail ledger as JSON. Atomic for one run; the deploy step publishes it as evidence. */
 export function writeLedgerFile(path, origin, entries) {
   const passed = entries.filter((entry) => entry.status === "pass").length;
   const failed = entries.filter((entry) => entry.status === "fail").length;
@@ -200,11 +159,9 @@ const cookieNamed = (response, name) => {
   const cookies = setCookiesOf(response)
     .map(parseSetCookie)
     .filter((cookie) => cookie?.name === name);
-  // Duplicates fail the gate, but retain the last value for best-effort cleanup.
   return cookies.length ? { ...cookies.at(-1), duplicate: cookies.length > 1 } : undefined;
 };
 
-// Attribute names only: a violation list can never carry a cookie value.
 function hostCookieProblems(cookie) {
   const problems = [];
   if (cookie.duplicate) problems.push("duplicate Set-Cookie");
@@ -244,17 +201,9 @@ export function maskCloudflareRay(html) {
   return html.replace(CLOUDFLARE_PARAMS, () => "window.__CF$cv$params={r:'',t:''}");
 }
 
-// The branded 404 embeds up to three "Happening soon" event suggestions read
-// from the staging database. The two parity probes run seconds apart and can
-// land on different isolates (the suggestion cache is per-isolate, 60 s), so
-// the rows are staging data, not seam signal: normalize the section's inner
-// content (including its static links) and leave every other byte in place.
-// Only inner content is replaced — a page that drops the block, or differs
-// anywhere else, still fails.
 const NOT_FOUND_SUGGESTIONS =
   /(<section\b[^>]*data-testid="error-event-suggestions"[^>]*>)[\s\S]*?(<\/section>)/g;
 
-/** Comparison only. Staging-data suggestion rows are not QA-seam signal. */
 export function maskNotFoundSuggestions(html) {
   return html.replace(NOT_FOUND_SUGGESTIONS, (_, open, close) => `${open}${close}`);
 }
@@ -301,11 +250,6 @@ function isCancelledShow(response, body, eventKey) {
   return id !== undefined && body.request_id === id && Object.keys(body).length === 5;
 }
 
-// Product contract (src/sessions.ts SESSION_PREDECESSOR_GRACE_SECONDS): the
-// immediate predecessor may keep authenticating for at most 10s after a
-// winning rotation. The replay check polls past that window and fails closed
-// if the old cookie still authenticates once the window has ended. Tests pass
-// a short window so the loopback suite stays fast.
 export const PREDECESSOR_GRACE_MS = 10_000;
 const REPLAY_POLL_MS = 1_000;
 
@@ -380,7 +324,6 @@ export async function jsonSmoke(
       },
     });
 
-  // Guest refusals run before login and carry no cookie.
   try {
     const response = await get("/events.json");
     const body = parseBody(await response.text());
@@ -429,9 +372,6 @@ export async function jsonSmoke(
     );
   }
 
-  // Same-origin QA login: the server's cross-origin gate needs an explicit
-  // Origin, and the QA seam needs its header. The token travels in the header
-  // only, never in a URL, and is never logged.
   let cookie = null;
   let loginResponse = null;
   try {
@@ -637,8 +577,6 @@ export async function jsonSmoke(
   if (!cookie) {
     for (const [label] of authed) skip(label, "no QA session");
   } else {
-    // The show check reads the first row of the collection envelope, so the
-    // collection check returns its body and every check runs in order.
     let collection = null;
     for (const [, fn] of authed) {
       const returned = await fn(collection);
@@ -647,10 +585,6 @@ export async function jsonSmoke(
     }
   }
 
-  // Session lifecycle. Runs after the event checks because rotation and logout
-  // consume the QA session. Replays send the session cookie alone: /auth/status
-  // prefers the probe cookie, whose key is stable across rotation, so a replay
-  // that carried it would prove the live session rather than the old token.
   const call = (path, { method = "GET", session, headers = {} } = {}) =>
     fetch(new URL(path, base), {
       method,
@@ -662,8 +596,6 @@ export async function jsonSmoke(
   let current = cookie;
   let statusMutated = false;
   const cleanupSessions = new Set();
-  // A status probe must observe without changing authentication. Track unexpected
-  // bearers before reading its body, but never trust a mutating probe's verdict.
   const authenticates = async (session) => {
     const response = await call("/auth/status", {
       session,
@@ -728,16 +660,10 @@ export async function jsonSmoke(
       else pass(label);
     }
 
-    // One authenticated page view rotates the token. The predecessor stays
-    // valid only inside the bounded grace window (fixed 10s from the winning
-    // rotation, never extended by reads), so the replay verdict below polls
-    // until that window ends instead of requiring instant death.
     try {
       const page = await call("/", { session: cookie, headers: { accept: "text/html" } });
       const rotatedAt = Date.now();
       const replacement = cookieNamed(page, SESSION_COOKIE);
-      // The server may already have rotated. Cleanup must track the issued value
-      // even when reading the page or checking either status response fails.
       if (replacement?.value) current = replacement.value;
       await page.text();
       const problems = [];
@@ -755,21 +681,12 @@ export async function jsonSmoke(
         const flags = sessionCookieProblems(replacementStatus);
         if (flags.length) problems.push(`replacement status cookie violated ${flags.join(", ")}`);
       }
-      // Poll the old cookie until the grace window ends. Only a clean
-      // `authenticated: true` verdict keeps polling (that is the grace);
-      // any other verdict — outage, mutation, malformed body — still fails
-      // fast, so a broken probe cannot hide behind the window. When the
-      // rotation itself already failed (no distinct replacement), there is
-      // no grace to wait out: judge the first verdict alone.
       const graceApplies =
         page.status === 200 && !!replacement?.value && replacement.value !== cookie;
       let old = await authenticates(cookie);
       while (graceApplies && old.verdict === true) {
         const remaining = rotatedAt + predecessorGraceMs - Date.now();
         if (remaining <= 0) {
-          // The last probe may have started inside the window and returned
-          // a pre-deadline verdict after it; judge one fresh post-deadline
-          // probe instead of that stale verdict.
           old = await authenticates(cookie);
           break;
         }
@@ -793,8 +710,6 @@ export async function jsonSmoke(
       fail("session rotation replay", "HTTP responses within timeout", errorName(error));
     }
 
-    // Logout needs the correct Origin (same-origin gate) and must revoke the
-    // row server-side, not only clear the browser cookie.
     const preLogout = current;
     let logout = null;
     let logoutError = null;
@@ -852,8 +767,6 @@ export async function jsonSmoke(
       else pass("logout clears cookies");
     }
 
-    // Best-effort teardown after a broken observer. Never probe these bearers
-    // again: doing so could mint more sessions. Bound extra logout attempts.
     const pending = [...cleanupSessions];
     if (pending.length > 8)
       fail(
@@ -881,17 +794,12 @@ export async function jsonSmoke(
     }
   }
 
-  // Needs no session: a wrong token must be indistinguishable from a route
-  // that does not exist (staging-only seam, so the seam is not discoverable).
   try {
     const attempt = { method: "POST", headers: { origin: base.origin } };
     const bad = await call(`/auth/qa/${QA_IDENTITY}`, {
       ...attempt,
       headers: { ...attempt.headers, [QA_HEADER]: BAD_TOKEN },
     });
-    // Consume each body within its own request deadline, not after another fetch.
-    // Everything outside the Cloudflare ray/timestamp, dynamic suggestions,
-    // and each response's validated support reference must match verbatim.
     const badPage = comparableNotFound(bad, await bad.text());
     const missing = await call(MISSING_ROUTE, attempt);
     const missingPage = comparableNotFound(missing, await missing.text());
@@ -927,9 +835,6 @@ export async function jsonSmoke(
     );
   }
 
-  // The ledger is written on failure too: a red deploy keeps its evidence.
-  // Reporting never decides the exit: a failed evidence write warns and the
-  // probe result stands.
   if (ledgerPath) tryWriteLedgerFile(ledgerPath, base.origin, entries, { log, warn });
   log(`json-smoke: ${checks} checks, ${failures} failed, ${skipped} skipped`);
   return failures === 0;
@@ -968,16 +873,11 @@ Exit codes:
   exit 1  at least one guard failed
   exit 2  usage error: missing token, invalid base URL, or bad ledger arguments`;
   if (args.includes("--help")) {
-    // Discovery only: usage to stdout, exit 0, zero side effects — no token
-    // read, no probe, no ledger write. Checked before every other branch so
-    // --help is never parsed as a base URL, a positional, or a flag value.
     console.log(HELP);
   } else if (ledgerFlag >= 0 && !ledgerPath) {
     console.error(usage);
     process.exitCode = 2;
   } else if (rest[0] === "--skip-ledger") {
-    // No token, no network: replays every check as skipped with one reason so
-    // a deploy that cannot probe still names each guard in its evidence.
     const reason = rest[1];
     if (!reason || rest.length !== 2) {
       console.error(usage);
@@ -989,8 +889,6 @@ Exit codes:
       console.log(`json-smoke: ${entries.length} checks, 0 failed, ${entries.length} skipped`);
     }
   } else if (rest[0] === "--report-ledger") {
-    // Evidence-only: formats a ledger the probe (or --skip-ledger) wrote.
-    // Never probes, never needs a token.
     const [reportPath, heading, warnContext] = rest.slice(1);
     if (!reportPath || !heading || !warnContext || rest.length !== 4) {
       console.error(usage);

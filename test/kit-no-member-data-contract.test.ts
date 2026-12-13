@@ -2,48 +2,6 @@ import { serializeSigned } from "hono/utils/cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-// No-member-data contract on public Kit payloads (acceptance).
-//
-// Every Kit GET reachable without a member session must serve load data
-// (what SvelteKit serializes at `__data.json`, or the response body for the
-// endpoint route) free of Discord IDs/usernames, snowflakes, emails and
-// session artifacts. Detector shape follows the join-only precedent: plant
-// hostile needles in member-data fields, serialize the real load output, and
-// assert the needles (plus route-specific key shapes) are absent — with
-// aggregate-presence pins proving each test is not vacuous.
-//
-// Enumeration (public Kit GETs per docs/kit-parity-gates.md): `/`, `/events`,
-// `/events/past`, `/about`, `/faq`, `/rules`, `/privacy`, `/join`,
-// `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`.
-// Out of scope per the card: `/e/:key` (Hono-owned member-read boundary) and
-// `/auth/recover` (transient document with no Kit data response).
-//
-// Leak model notes:
-// - `events.created_by` / `featured_contents.created_by` hold the authoring
-//   moderator's Discord snowflake (Actor.id = session userId). Retention is
-//   documented policy (privacy-content authorship marks); anonymous
-//   PUBLICATION in `__data.json` is the leak this contract forbids. The
-//   column is never rendered by any public renderer (verified by grep).
-// - No email column exists anywhere by policy ("we never ask for one"), so
-//   the email needle rides the username vectors (widget members, users rows,
-//   ranking rows) to prove those vectors echo nothing email-shaped.
-// - Discord *event* ids (discordEventId, transient discordId) and the widget
-//   guild id are public by design (subscribe links, widget URL); they use
-//   fixed non-needle values and are never asserted absent.
-// - Session artifacts are pinned by bearer SHAPE (`two_` + 43 chars), not by
-//   the `two_` prefix: the privacy copy legitimately names `__Host-two_*`
-//   cookies, so a prefix scan would false-positive on `/privacy` by design.
-//
-// Base-head verdicts (2026-10-22, commit 2b18ade80; CONFIRMED by the red run
-// `npx vitest run test/kit-no-member-data-contract.test.ts`: 15 passed,
-// 2 failed, each failure on a leaked needle, never on a fixture typo):
-// - FAIL `/join`: widgetSnapshot carries member usernames/statuses (fixed by
-//   the open join-projection change; this suite pins the contract, not the fix).
-// - FAIL `/events/past`: rows carry the authorship snowflake (`createdBy`).
-// - PASS `/`, `/events`, `/about`, `/faq`, `/rules`, `/privacy`,
-//   `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`:
-//   no leak on the base head; the pins guard the boundary.
-// - PASS all negative controls (detector positive + audited reads preserved).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,6 +25,7 @@ import { PLANNER_PATH, PLANNER_VARY } from "../src/timezone-planner";
 import { renderPlannerWithEdgeCache } from "../src/timezone-planner-edge";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
+import { gdaGameId, gdaRankCredit, gdaRankResponse } from "./fixtures/gda-rank";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import type { createKitSsrRenderer } from "./helpers/kit-ssr-render";
@@ -77,21 +36,12 @@ vi.mock("postgres", () => ({
   }),
 }));
 
-// ---------------------------------------------------------------------------
-// Detector: planted needles + bearer shape + route key shapes.
-// ---------------------------------------------------------------------------
-
-/** Non-guild snowflakes: authorship marks, user ids, join-attempt identities. */
 const PROBE_SNOWFLAKE = "987654321098765432";
 const PROBE_SNOWFLAKE_2 = "876543210987654321";
 const PROBE_SNOWFLAKE_3 = "765432109876543210";
 
-/** Bidi-hostile username: RLO ... PDF plus a trailing RLM (ASCII escapes only). */
 const PROBE_USERNAME = "leak-probe-\u202Erebmem-zz9\u202C\u200F";
-/** Zalgo/CJK/emoji username (ASCII escapes only). */
 const PROBE_USERNAME_2 = "leak-probe-\u0301\uD83D\uDC80\u6F22\u5B57-qq4";
-/** Email-shaped username: no email column exists, so the email pin rides the
- * username vectors to prove they echo nothing email-shaped. */
 const PROBE_EMAIL = "leak-probe-member-zz9@example.test";
 
 const MEMBER_NEEDLES = [
@@ -103,12 +53,9 @@ const MEMBER_NEEDLES = [
   PROBE_EMAIL,
 ];
 
-/** Minted bearer shape (`two_` + 43 base64url chars); cookie-name prose never matches. */
 const SESSION_BEARER_RE = /two_[A-Za-z0-9_-]{43}/;
 const PROBE_SESSION = `two_${"z".repeat(43)}`;
 
-/** Bigint-safe serialization: event rows carry bigint revisions SvelteKit
- * serves via devalue; JSON.stringify would throw on them. */
 function serializePayload(data: unknown): string {
   return JSON.stringify(data, (_key, value: unknown) =>
     typeof value === "bigint" ? `bigint:${value.toString()}` : value,
@@ -134,11 +81,6 @@ function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] =
   }
 }
 
-// ---------------------------------------------------------------------------
-// Hostile fixtures: maximal fields, every member-data column populated.
-// ---------------------------------------------------------------------------
-
-/** Public-by-design Discord event/guild ids: fixed values, never needles. */
 const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
 const GUILD_ID = "326474832151838730";
 
@@ -147,8 +89,6 @@ const EVENT_ENDS_AT = new Date("2026-11-05T21:00:00.000Z");
 const PAST_STARTS_AT = new Date("2026-08-05T18:00:00.000Z");
 const PAST_ENDS_AT = new Date("2026-08-05T21:00:00.000Z");
 
-/** Full event row as the database returns it: `select().from(events)` keeps
- * every column, including the authorship snowflake (never rendered publicly). */
 function hostileEventRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 7,
@@ -195,8 +135,6 @@ function hostileUsers(): { id: string; username: string }[] {
   ];
 }
 
-/** Two named going rows plus one orphan going row (no users row at all):
- * named count 2, occupied count 3 — the aggregates stay honest. */
 function hostileRsvps(eventId: number): { eventId: number; userId: string; status: string }[] {
   return [
     { eventId, userId: PROBE_SNOWFLAKE, status: "going" },
@@ -205,8 +143,6 @@ function hostileRsvps(eventId: number): { eventId: number; userId: string; statu
   ];
 }
 
-/** Positional 8-column featured rows (id, title, body, url, imageUrl,
- * imageAlt, startsAt, endsAt); null bounds are always live. */
 function hostileFeatured(): unknown[][] {
   return [[11, "Hostile Featured zz9", "Hostile featured body", null, null, null, null, null]];
 }
@@ -232,7 +168,6 @@ function hostileProfiles(): { userId: string; leaderboardOptOut: boolean | null 
   ];
 }
 
-/** Display-only Discord transient: public event data, distinctive title. */
 function hostileTransient(): {
   discordId: string;
   status: "scheduled";
@@ -268,10 +203,6 @@ function hostileWidgetJson(): Record<string, unknown> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// pg-proxy fake: stored hostile rows, computed aggregates.
-// ---------------------------------------------------------------------------
-
 type FakeStored = {
   eventRows: Record<string, unknown>[];
   users: { id: string; username: string }[];
@@ -305,15 +236,11 @@ function fakeDb(stored: FakeStored): Db {
   const db = drizzle(async (sql: string) => {
     if (sql.includes("set_config")) return { rows: [] };
     if (sql.includes('from "featured_contents"')) {
-      // Same SELECT-list inspection as the home DTO suite: the published-base
-      // read selects the window bounds, the direct visible read only filters.
       const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
       const isBaseRead = selectList.includes('"starts_at"');
       return { rows: isBaseRead ? stored.featured : stored.featured.map((row) => row.slice(0, 6)) };
     }
     if (sql.includes('from "rsvps"')) {
-      // The going-count pair: the named leg joins users and drops nameless
-      // rows, the occupancy leg counts every going row.
       const namedOnly = sql.includes('"users"');
       const byEvent = new Map<number, number>();
       for (const rsvp of stored.rsvps) {
@@ -327,9 +254,6 @@ function fakeDb(stored: FakeStored): Db {
       return { rows: [...byEvent.entries()].map(([eventId, n]) => [eventId, n]) };
     }
     if (sql.includes('from "join_attempts"')) {
-      // The joins-grid aggregate: successful outcomes, opted-out profiles
-      // excluded, grouped by UTC weekday/hour (the `all` window has no
-      // date bounds, so stored dates group directly).
       const buckets = new Map<string, number>();
       for (const attempt of stored.attempts) {
         if (attempt.outcome !== "added" && attempt.outcome !== "already_member") continue;
@@ -357,10 +281,6 @@ function fakeDb(stored: FakeStored): Db {
   return db;
 }
 
-// ---------------------------------------------------------------------------
-// Bundle harness: the real route loads, only the Worker env stubbed.
-// ---------------------------------------------------------------------------
-
 const ENV_KEY = "__kitNoMemberDataContractEnv";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -382,6 +302,8 @@ type BundleLoads = {
   gameLoad: AnyLoad;
   gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   kitLogRoute: typeof import("../src/http/request-observation").kitLogRoute;
+  gameMarkdown: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
+  gameMarkdownHead: BundleLoads["gameMarkdown"];
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
@@ -437,10 +359,6 @@ function baseEnv(extra: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 beforeAll(async () => {
-  // One bundle exporting every public page load: the real serialization
-  // boundary with only the Worker env stubbed. The waitUntil/Kit
-  // implementations live here in plain TS, never in generated template
-  // strings (the generated stubs are member-access re-exports only).
   const pending: Promise<unknown>[] = [];
   (globalThis as Record<string, unknown>)[ENV_KEY] = {
     env: {},
@@ -471,11 +389,12 @@ beforeAll(async () => {
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
-        `export { observeHttpRequest, kitLogRoute } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
-        `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
+        `export { GET as gameMarkdown, HEAD as gameMarkdownHead } from ${JSON.stringify(route("web/src/routes/games/[slug].md/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
+        `export { observeHttpRequest, kitLogRoute } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
+        `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -570,10 +489,6 @@ function guestArgs(url: string): AnyLoadArgs {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Detector + fixture self-checks (prove the pins are not vacuous).
-// ---------------------------------------------------------------------------
-
 describe("no-member-data detector", () => {
   it("flags every planted needle and the bearer shape, and passes a clean payload", () => {
     const hostile = {
@@ -609,10 +524,6 @@ describe("no-member-data detector", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Public page payloads.
-// ---------------------------------------------------------------------------
-
 describe("Kit GET / anonymous payload", () => {
   it("serves hostile rows with aggregates only: no createdBy, usernames or bearers", async () => {
     const eventId = 7;
@@ -631,7 +542,6 @@ describe("Kit GET / anonymous payload", () => {
     );
     const data = await loads.homeLoad(guestArgs("https://example.test/"));
 
-    // Non-vacuous: the hostile rows flowed through with honest aggregates.
     const upcoming = data["upcomingEvents"] as Array<Record<string, unknown>>;
     const titles = upcoming.map((row) => row["title"]);
     expect(titles).toContain("Hostile Teaser Title zz9 \u6F22\u5B57");
@@ -674,7 +584,6 @@ describe("Kit GET /events/past anonymous payload", () => {
     );
     const data = await loads.pastLoad(guestArgs("https://example.test/events/past"));
 
-    // Non-vacuous: the hostile archived row rendered with honest aggregates.
     const rows = data["rows"] as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(1);
     expect(rows[0]?.["title"]).toBe("Hostile Teaser Title zz9 \u6F22\u5B57");
@@ -684,13 +593,6 @@ describe("Kit GET /events/past anonymous payload", () => {
     assertNoMemberBytes(serializePayload(data), "GET /events/past", ['"createdBy"']);
   });
 
-  // Search-only exceptions to the archive projection, pinned at the serialized
-  // real-load boundary (parsed `__data.json` bytes, not the projection helper or
-  // the rendered DOM): `titleSpans` and `passage` ride a row only for a nonblank
-  // query, and `passage` only when the row has a description. The description
-  // itself, member bytes and internal columns never appear in either mode.
-  // `organizer_name` is not a search exception: the public host display name is
-  // one of the eleven base keys on every row, in browse and search alike.
   describe("search-only payload fields", () => {
     const BASE_ROW_KEYS = [
       "eventKey",
@@ -709,8 +611,6 @@ describe("Kit GET /events/past anonymous payload", () => {
     const TEASER_DESCRIPTION =
       "The teaser reel returns. Hostile description … 💀 with maximal fields";
     const EMOJI = "😀";
-    // 200 + 1 + 6 + 1 + 300 supplementary-aware code points: far past the
-    // 318-point passage window, with the match 201 points in.
     const LONG_DESCRIPTION = `${EMOJI.repeat(200)} needle ${EMOJI.repeat(300)}`;
 
     type ArchiveRow = Record<string, unknown>;
@@ -773,7 +673,6 @@ describe("Kit GET /events/past anonymous payload", () => {
       args.setHeaders = (set) => Object.assign(headers, set);
       const data = await loads.pastLoad(args);
       const bytes = serializePayload(data);
-      // What Kit ships to the anonymous client: the parsed serialized bytes.
       return { payload: JSON.parse(bytes) as { rows: ArchiveRow[]; q: string }, bytes, headers };
     }
 
@@ -801,12 +700,10 @@ describe("Kit GET /events/past anonymous payload", () => {
           search,
         );
 
-        // Non-vacuous: four hostile rows flowed through with honest aggregates.
         expect(payload.q).toBe("");
         expect(payload.rows).toHaveLength(4);
         const first = rowByKey(payload.rows, "hostile-event-key-zz9");
         expect(first["title"]).toBe(TEASER_TITLE);
-        // The public host display name rides every base row verbatim.
         expect(first["organizer_name"]).toBe("Hostile Organizer Display");
         expect(first["goingCount"]).toBe(2);
         expect(first["goingOccupancy"]).toBe(3);
@@ -820,7 +717,6 @@ describe("Kit GET /events/past anonymous payload", () => {
         expect(bytes).not.toContain("with maximal fields");
         expect(bytes).not.toContain(LONG_DESCRIPTION.slice(0, 40));
         assertNoMemberBytes(bytes, "GET /events/past (blank q)", ['"createdBy"']);
-        // Browsing keeps its shared-cache policy (cacheable, Cookie-varied).
         expect(headers["cache-control"]).toBe("public, max-age=300");
         expect(headers["x-two-past-cacheable"]).toBe("true");
         expect(headers["vary"]).toBe("Cookie");
@@ -828,7 +724,6 @@ describe("Kit GET /events/past anonymous payload", () => {
     }
 
     it("adds titleSpans to every row and passage only to rows with a description for a normalized q", async () => {
-      // Padding, a tab and a NUL around the query are normalized away.
       const { payload, bytes, headers } = await servedArchive(
         [descriptionRow(), noDescriptionRow(), emptyDescriptionRow()],
         "?q=%20%20teaser%09%00",
@@ -851,7 +746,6 @@ describe("Kit GET /events/past anonymous payload", () => {
         { text: "teaser", match: true },
         { text: " reel returns. Hostile description … 💀 with maximal fields", match: false },
       ]);
-      // Full title and bounded excerpt keep their literal text; marks are the only addition.
       expect(withDescription["title"]).toBe(TEASER_TITLE);
       expect(withDescription["organizer_name"]).toBe("Hostile Organizer Display");
       expect(joined(withDescription["titleSpans"])).toBe(TEASER_TITLE);
@@ -878,7 +772,6 @@ describe("Kit GET /events/past anonymous payload", () => {
         ],
       ] as const) {
         const row = rowByKey(payload.rows, eventKey);
-        // A missing or empty description yields no passage key at all.
         expect(sortedKeys(row), `${eventKey} keys`).toEqual(
           [...BASE_ROW_KEYS, "titleSpans"].sort(),
         );
@@ -886,11 +779,9 @@ describe("Kit GET /events/past anonymous payload", () => {
         expect(row["titleSpans"]).toEqual(spans);
       }
 
-      // The description itself and every member/internal column stay off the wire.
       expect(bytes).not.toContain('"description"');
       expect(bytes).not.toContain('"createdBy"');
       assertNoMemberBytes(bytes, "GET /events/past (q=teaser)", ['"createdBy"']);
-      // Searching renders stay private no-store with no Vary.
       expect(headers["cache-control"]).toBe("private, no-store");
       expect(headers["x-two-past-cacheable"]).toBe("false");
       expect(headers["vary"]).toBeUndefined();
@@ -910,7 +801,6 @@ describe("Kit GET /events/past anonymous payload", () => {
       ]);
 
       const passage = row["passage"] as { text: string; match: boolean }[];
-      // Non-vacuous: the window is a strict excerpt of a description far over the cap.
       const fullPoints = Array.from(LONG_DESCRIPTION).length;
       const excerpt = joined(passage);
       expect(fullPoints).toBeGreaterThan(500);
@@ -919,11 +809,9 @@ describe("Kit GET /events/past anonymous payload", () => {
       expect(excerpt, "passage split a surrogate pair").not.toMatch(
         /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
       );
-      // Trimmed on both sides: leading and trailing ellipsis segments, unmarked.
       expect(passage[0]).toEqual({ text: "…", match: false });
       expect(passage[passage.length - 1]).toEqual({ text: "…", match: false });
       expect(passage.filter((segment) => segment.match)).toEqual([{ text: "needle", match: true }]);
-      // The full description never rides the payload.
       expect(bytes).not.toContain(LONG_DESCRIPTION);
       expect(bytes).not.toContain('"description"');
       assertNoMemberBytes(bytes, "GET /events/past (q=needle)", ['"createdBy"']);
@@ -968,7 +856,6 @@ describe("Kit GET /events anonymous payload", () => {
     });
     const rendered = await renderEventsHtml(data, {});
 
-    // Non-vacuous: the hostile row rendered into the calendar body.
     expect(rendered.body).toContain("Hostile Teaser Title zz9 \u6F22\u5B57");
 
     assertNoMemberBytes(rendered.body, "GET /events");
@@ -989,12 +876,18 @@ describe("Kit game share anonymous payload", () => {
   it("serves a published title as PNG without member fields and renders only for GET", async () => {
     const slug = "example-game";
     const path = `/games/${slug}/share.png`;
+    let game: { name: string; allowlisted: boolean } | undefined = {
+      name: "Published Game",
+      allowlisted: true,
+    };
     const execute = vi.fn(async (query: SQL) => {
       expect(new PgDialect().sqlToQuery(query)).toMatchObject({
         sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
         params: [slug],
       });
-      return [{ name: "Published Game", memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }];
+      return game?.allowlisted
+        ? [{ name: game.name, memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }]
+        : [];
     });
     const icon = new Uint8Array(readFileSync(join(root, "public/icons/icon-192.png")));
     const fetch = vi.fn(async () => new Response(icon));
@@ -1004,13 +897,15 @@ describe("Kit game share anonymous payload", () => {
         method,
         headers: { cookie: `__Host-two_session=${PROBE_SESSION}` },
       });
+    const share = (method: string) =>
+      loads.gameShare({ request: request(method), params: { slug } });
 
-    const head = await loads.gameShare({ request: request("HEAD"), params: { slug } });
+    const head = await share("HEAD");
     expect(head.status).toBe(200);
     expect(head.body).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
 
-    const png = await loads.gameShare({ request: request("GET"), params: { slug } });
+    const png = await share("GET");
     const bytes = Buffer.from(await png.arrayBuffer());
     expect(png.status).toBe(200);
     expect(png.headers.get("content-type")).toBe("image/png");
@@ -1019,6 +914,167 @@ describe("Kit game share anonymous payload", () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
     expect(execute).toHaveBeenCalledTimes(2);
     assertNoMemberBytes(bytes.toString("latin1"), path);
+
+    const warm = await share("GET");
+    expect(warm.headers.get("cache-control")).toBe("no-store");
+    expect(Buffer.from(await warm.arrayBuffer())).toEqual(bytes);
+    expect(execute).toHaveBeenCalledTimes(3);
+
+    game.name = "Renamed Game";
+    const renamed = await share("GET");
+    const renamedBytes = Buffer.from(await renamed.arrayBuffer());
+    expect(renamed.status).toBe(200);
+    expect(renamedBytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(renamedBytes.equals(bytes)).toBe(false);
+    expect(execute).toHaveBeenCalledTimes(4);
+
+    for (const unavailable of [{ name: game.name, allowlisted: false }, undefined]) {
+      game = unavailable;
+      for (const method of ["GET", "GET", "HEAD"]) {
+        const reads = execute.mock.calls.length;
+        const response = await share(method);
+        expect(response.status).toBe(404);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(execute).toHaveBeenCalledTimes(reads + 1);
+      }
+    }
+  });
+});
+
+describe("Kit game Markdown anonymous payload", () => {
+  const [fixture] = catalogPayloads;
+  const slug = "example-game";
+  const origin = "https://next.example.test";
+  const canonical = `${origin}${fixture.path}`;
+  const markdown = `${canonical}.md`;
+  const args = (request: Request, requestedSlug = slug) => ({
+    request,
+    params: { slug: requestedSlug },
+  });
+
+  it("advertises a working alternate in the game document head", async () => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const renderer = await createKitSsrRenderer("web/src/routes/games/[slug]/+page.svelte");
+    useEnv(baseEnv({ [fixture.flag]: "true", ADMIN_DB: { execute: async () => [fixture.row] } }));
+    try {
+      const data = await loads.gameLoad({ ...guestArgs(canonical), params: { slug } });
+      const html = renderer.renderPage(data);
+      const head = html.split("</head>")[0];
+      const alternate = head?.match(
+        /<link rel="alternate" type="text\/markdown"[^>]+href="([^"]+)"/,
+      );
+      expect(alternate?.[1]).toBe(`${fixture.path}.md`);
+      const response = await loads.gameMarkdown(args(new Request(new URL(alternate![1]!, origin))));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("# Example Game");
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it("serves public facts and canonical GET and HEAD from a single read even when stale", async () => {
+    const execute = vi.fn(async (_query: SQL) => [
+      {
+        ...fixture.row,
+        stale: true,
+        summary: "Players select from a roster.\n<em>\n[example](https://elsewhere.example)",
+        developers: ["Fixture Studio"],
+        publishers: ["Fixture Publisher"],
+        igdb_slug: fixture.row.details.igdbSlug,
+        session: PROBE_SESSION,
+      },
+    ]);
+    useEnv(
+      baseEnv({
+        [fixture.flag]: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://game-data.example.test",
+        GDA_API_KEY: PROBE_SESSION,
+        DEALS_HUB_ENABLED: "true",
+        GAME_REVIEWS_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    const fetch = vi.fn(() => {
+      throw new Error("unexpected upstream fetch");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const get = await loads.gameMarkdown(args(new Request(`${markdown}?ref=example`)));
+    const head = await loads.gameMarkdownHead(args(new Request(markdown, { method: "HEAD" })));
+    expect(get.status).toBe(200);
+    expect(head.status).toBe(200);
+    expect(head.headers).toEqual(get.headers);
+    expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("link")).toBe(`<${canonical}>; rel="canonical"`);
+    expect(get.headers.get("etag")).toBeTruthy();
+    expect(await head.text()).toBe("");
+    const body = await get.text();
+    for (const line of [
+      "# Example Game",
+      `Canonical: <${canonical}>`,
+      "Players select\u2060 from a roster. \\<em> \\[example\\](https://elsewhere.example)",
+      "- Platforms: PC (Microsoft Windows)",
+      "- Genres: Adventure",
+      "- Developer: Fixture Studio",
+      "- Publisher: Fixture Publisher",
+      "- First release: 2025-02-01",
+      "[View on IGDB.com](https://www.igdb.com/games/example-game--1)",
+    ])
+      expect(body).toContain(line);
+    assertNoMemberBytes(body, markdown);
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    const dialect = new PgDialect();
+    for (const [query] of execute.mock.calls) {
+      const { sql, params } = dialect.sqlToQuery(query);
+      expect(sql.trim()).toMatch(/^SELECT name, summary, platforms, genres, release_date::text/);
+      expect(sql).toMatch(/FROM games WHERE slug = \$1 AND allowlisted AND fetched_at IS NOT NULL/);
+      expect(params).toEqual([slug]);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(shared().pending).toHaveLength(0);
+  });
+
+  it("refuses malformed, unknown and unpublished game paths with noindex", async () => {
+    const execute = vi.fn(async () => []);
+    const expectRefusal = async (response: Response) => {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    };
+    useEnv(baseEnv({ ADMIN_DB: { execute } }));
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown))));
+    useEnv(baseEnv({ [fixture.flag]: "true", ADMIN_DB: { execute } }));
+    await expectRefusal(
+      await loads.gameMarkdown(args(new Request(`${origin}/games/Bad.md`), "Bad")),
+    );
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown), "mismatch")));
+    expect(execute).not.toHaveBeenCalled();
+
+    await expectRefusal(await loads.gameMarkdown(args(new Request(markdown))));
+    const head = await loads.gameMarkdownHead(args(new Request(markdown, { method: "HEAD" })));
+    await expectRefusal(head);
+    expect(await head.text()).toBe("");
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("credits IGDB when an older published row has no valid provider slug", async () => {
+    const appUrl = "https://togetherweown.com";
+    useEnv(
+      baseEnv({
+        APP_URL: appUrl,
+        [fixture.flag]: "true",
+        ADMIN_DB: { execute: async () => [{ ...fixture.row, igdb_slug: "//elsewhere.example" }] },
+      }),
+    );
+    const response = await loads.gameMarkdown(args(new Request(`${appUrl}${fixture.path}.md`)));
+    expect(response.status).toBe(200);
+    expect(response.headers.has("x-robots-tag")).toBe(false);
+    const body = await response.text();
+    expect(body).toContain("[View on IGDB.com](https://www.igdb.com)");
+    expect(body).not.toContain("elsewhere.example");
   });
 });
 
@@ -1356,7 +1412,6 @@ describe("Kit catalog anonymous payloads", () => {
       const owner = params.find((p): p is string => typeof p === "string" && p in own);
       if (!query.includes("game_reviews")) return { rows: [game!.row] };
       const ownRow = ["0f8fad5b-d9cb-469f-a165-70867728950e", 2, owner && own[owner], "pending"];
-      // The member read joins an empty visible feed (six columns) to the own review.
       if (query.includes("own_review")) {
         return { rows: [[...Array(6).fill(null), ...(owner ? ownRow : Array(4).fill(null))]] };
       }
@@ -1382,9 +1437,42 @@ describe("Kit catalog anonymous payloads", () => {
     }
     const guest = { writer: false, own: null };
     expect((await load("")).reviews).toMatchObject(guest);
-    // A failed session read keeps the public page and hides the private parts.
     const failing = { ...store, statusHash: () => Promise.reject(new Error("timeout")) };
     expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject(guest);
+  });
+
+  it("times enabled game reviews without logging review content", async () => {
+    const [game] = catalogPayloads;
+    const body = "fixture-review-body";
+    let now = 100;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const db = drizzle(async (query: string) => {
+      if (!query.includes("game_reviews")) return { rows: [game.row] };
+      now += 17;
+      return { rows: [["fixture-review-id", 4, body, "2026-12-01T00:00:00Z", 1, "4"]] };
+    });
+    useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", GAME_REVIEWS_ENABLED: "true", ADMIN_DB: db }));
+    const request = new Request("https://next.example.test/games/example-game");
+    await loads.observeHttpRequest(
+      request,
+      undefined,
+      async () => {
+        const data = await loads.gameLoad({
+          ...guestArgs(request.url),
+          request,
+          params: { slug: "example-game" },
+        });
+        expect(data.reviews).toMatchObject({ reviews: [{ body }] });
+        return new Response();
+      },
+      "/games/[slug]",
+    );
+    expect(log).toHaveBeenCalledOnce();
+    const [line] = log.mock.calls[0]!;
+    expect(JSON.parse(line).game_detail_phase_ms).toEqual({ catalog: 0, reviews: 17 });
+    expect(line).not.toContain(body);
+    expect(line).not.toContain("fixture-review-id");
   });
 
   it.each(["GET", "HEAD"])(
@@ -1484,6 +1572,7 @@ describe("Kit catalog anonymous payloads", () => {
       expect(execute).toHaveBeenCalledTimes(withProvider ? 2 : 1);
       expect(log).toHaveBeenCalledOnce();
       const [line] = log.mock.calls[0]!;
+      assertNoMemberBytes(line, url.pathname);
       const record = JSON.parse(line);
       expect(record).toMatchObject({
         event: "http.request",
@@ -1645,9 +1734,126 @@ describe("Kit catalog anonymous payloads", () => {
       const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
       expect(sql.includes("FROM game_member_stats stat")).toBe(ranksEnabled);
       expect(params.includes("rank_community_most_wanted")).toBe(members);
-      // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
+    },
+  );
+
+  it.each([
+    ["credited rank", "GET", true, true, 2],
+    ["default off", "GET", true, true, 1],
+    ["GDA off", "GET", false, true, 0],
+    ["ranks off", "GET", true, false, 1],
+    ["HEAD", "HEAD", true, true, 0],
+    ["lookup mismatch", "GET", true, true, 1],
+    ["rank mismatch", "GET", true, true, 2],
+    ["rank unavailable", "GET", true, true, 2],
+  ] as const)(
+    "GET /games/:slug keeps local rank behavior around GDA (%s)",
+    async (state, method, gdaEnabled, ranksEnabled, calls) => {
+      const [game] = catalogPayloads;
+      const at = new Date(Date.now() - 3_600_000).toISOString();
+      const ranks = [
+        { scope: "global", metric: "rank_igdb_popularity", rank: "8", observed_at: at },
+        { scope: "global", metric: "rank_steam_most_played", rank: "3", observed_at: at },
+        { scope: "global", metric: "rank_steam_peak_players", rank: "7", observed_at: at },
+        { scope: "community", metric: "rank_community_most_wanted", rank: "42", observed_at: at },
+      ];
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, offers: [], ranks }])
+        .mockResolvedValue([]);
+      const gdaKey = "fixture-customer-key";
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          data: {
+            id: gdaGameId,
+            slug: "example-game",
+            external_ids: { igdb: [state === "lookup mismatch" ? "17" : "42"] },
+          },
+        }),
+      );
+      const body = gdaRankResponse(at);
+      if (state === "rank mismatch") body.data.global.game_id = "other-game";
+      fetcher.mockResolvedValueOnce(
+        state === "rank unavailable" ? new Response(null, { status: 503 }) : Response.json(body),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: "true",
+          GAME_RANKS_ENABLED: String(ranksEnabled),
+          STEAM_LINKING_ENABLED: "true",
+          GDA_GLOBAL_RANK_ENABLED: state === "default off" ? undefined : "true",
+          GDA_ENABLED: String(gdaEnabled),
+          GDA_API_URL: "https://gda.example.test",
+          GDA_API_KEY: gdaKey,
+          ADMIN_DB: { execute },
+        }),
+      );
+      const url = "https://next.example.test/games/example-game";
+      const setHeaders = vi.fn();
+      const data = (await loads.gameLoad({
+        ...guestArgs(url),
+        request: new Request(url, { method }),
+        params: { slug: "example-game" },
+        setHeaders,
+      })) as { ranks?: { blended?: object; global: object[]; community: object[] } };
+
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual(
+        [
+          "https://gda.example.test/v1/games/external/igdb/42?view=display",
+          `https://gda.example.test/v1/games/${gdaGameId}/rank`,
+        ].slice(0, calls),
+      );
+      for (const [, init] of fetcher.mock.calls) {
+        expect(init?.headers).toMatchObject({ authorization: `Bearer ${gdaKey}` });
+      }
+      expect(execute).toHaveBeenCalledTimes(1 + Number(method === "GET"));
+      if (ranksEnabled) {
+        const steam = expect.objectContaining({
+          key: "rank_steam_most_played",
+          label: "Steam Most Played",
+          rank: 3,
+          url: "https://store.steampowered.com/charts/mostplayed",
+        });
+        const peak = expect.objectContaining({
+          key: "rank_steam_peak_players",
+          rank: 7,
+          sortHref: "/games?sort=most-played",
+        });
+        expect(data.ranks?.global).toEqual(
+          state === "credited rank"
+            ? [steam, peak]
+            : [expect.objectContaining({ key: "rank_igdb_popularity", rank: 8 }), steam, peak],
+        );
+        expect(data.ranks?.community).toEqual([
+          expect.objectContaining({
+            key: "rank_community_most_wanted",
+            tier: 100,
+            sortHref: "/games?sort=most-wanted",
+          }),
+        ]);
+        expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
+      } else {
+        expect(data).not.toHaveProperty("ranks");
+      }
+      expect(data.ranks?.blended).toEqual(
+        state === "credited rank"
+          ? {
+              rank: 12,
+              observedAt: at,
+              source: "Game Data API",
+              notice: gdaRankCredit.notice,
+            }
+          : undefined,
+      );
+      expect(data).not.toHaveProperty("igdbId");
+      const payload = serializePayload(data);
+      expect(payload).not.toContain(gdaGameId);
+      expect(payload).not.toContain(gdaKey);
+      assertNoMemberBytes(payload, "/games/example-game");
     },
   );
 
@@ -1880,7 +2086,7 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
-  it.each(["true", "false"])(
+  it.each(["false"])(
     "GET /deals?view=games preserves pagination and canonical with the index %s",
     async (index) => {
       const origin = "https://next.example.test";
@@ -1918,6 +2124,24 @@ describe("Kit catalog anonymous payloads", () => {
 
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
+
+  it("permanently redirects the legacy games directory to the enabled index without reading the catalog", async () => {
+    const execute = vi.fn();
+    useEnv(
+      baseEnv({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: "true",
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    for (const search of ["?view=games", "?view=games&page=2&ref=example"]) {
+      await expect(
+        loads.dealsLoad(guestArgs(`${storeOrigin}/deals${search}`)),
+      ).rejects.toMatchObject({ status: 301, location: "/games" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["GET", "off", "local_only", 0, 19.99, 12.5],
@@ -1971,7 +2195,6 @@ describe("Kit catalog anonymous payloads", () => {
         if (upstream === "down") {
           return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
         }
-        // One batch names every app in the page; the second app is untracked and keeps its catalog offer.
         const ids = (new URL(requestUrl).searchParams.get("ids") ?? "").split(",");
         return Response.json({
           store: "steam",
@@ -2075,15 +2298,122 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
+  it("GET /deals?price_max=0.29 renders the shared local budget with verified links and disclosure", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
+    const execute = vi.fn(async (_query: SQL) => [
+      { ...storeOffer.row, price_minor: 29, historical_low_cents: 29, is_historical_low: true },
+    ]);
+    const fetchGda = vi.fn();
+    vi.stubGlobal("fetch", fetchGda);
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "fixture",
+        ADMIN_DB: { execute },
+      }),
+    );
+    const setHeaders = vi.fn();
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?price_max=0.29`),
+      setHeaders,
+    });
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/d\.currency = 'USD' AND d\.price_minor <= \$\d+[\s\S]+LIMIT 100/);
+    expect(params).toContain(29);
+    expect(fetchGda).not.toHaveBeenCalled();
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    expect(data).toMatchObject({
+      canonical: `${storeOrigin}/deals`,
+      budget: { value: "0.29", invalid: false },
+      jsonLd: null,
+      hasAffiliateLinks: true,
+      deals: [
+        expect.objectContaining({
+          href: storeOffer.expected.deals[0].href,
+          price: "USD\u00a00.29",
+        }),
+      ],
+    });
+
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const renderer = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+    try {
+      const html = renderer.renderPage(data);
+      expect(html).toMatch(/<form[^>]+method="get"[^>]+action="\/deals"/);
+      expect(html).toMatch(/name="price_max"[^>]+value="0.29"/);
+      expect(html).toContain(`href="/deals?out=${storeOffer.row.id}&amp;source=hub"`);
+      expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
+      expect(html).toContain("We may earn a commission");
+      expect(html).toContain("Verify the current price at the store.");
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it.each(["-1", "1e2", "0.001", "1000.01", "0%0A", "0&price_max=1"])(
+    "GET /deals?price_max=%s refuses malformed or repeated budgets before reading offers",
+    async (budget) => {
+      const execute = vi.fn();
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price_max=${budget}`));
+      expect(data).toMatchObject({ budget: { value: "", invalid: true }, deals: [], jsonLd: null });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("GET /deals combines Free only with a USD ceiling and preserves it when editing the budget", async () => {
+    const execute = vi.fn(async (_query: SQL) => []);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free&price_max=0.29`));
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/d\.price_minor = 0 AND d\.currency = 'USD' AND d\.price_minor <= \$\d+/);
+    expect(params).toContain(29);
+    expect(data).toMatchObject({ freeOnly: true, budget: { value: "0.29", invalid: false } });
+
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const renderer = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+    try {
+      const html = renderer.renderPage(data);
+      expect(html).toContain('<input type="hidden" name="price" value="free"');
+      expect(html).toMatch(/href="\/deals\?price=free"[^>]*>Clear maximum price/);
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it.each([
+    ["", "", undefined],
+    ["0", "0.00", 0],
+    ["4.9", "4.90", 490],
+    ["1000.00", "1000.00", 100000],
+  ])(
+    "GET /deals?price_max=%s binds the expected cents when the ceiling is active",
+    async (budget, value, cents) => {
+      const execute = vi.fn(async (_query: SQL) => []);
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price_max=${budget}`));
+      const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      expect(data).toMatchObject({ budget: { value, invalid: false }, deals: [] });
+      if (cents === undefined) expect(text).not.toContain("d.price_minor <=");
+      else expect(params).toContain(cents);
+    },
+  );
+
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
     const execute = vi.fn(async (_query: SQL) => [
       { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
     ]);
     useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
-    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
+    const data = await loads.dealsLoad(
+      guestArgs(`${storeOrigin}/deals?store=humble&price_max=0&ref=example`),
+    );
     expect(execute).toHaveBeenCalledTimes(1);
     const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(data).toHaveProperty("budget", null);
+    expect(text).not.toContain("d.price_minor <=");
     const [, slot] = text.match(/s\.store_key = \$(\d+)/) ?? [];
     expect(params[Number(slot) - 1]).toBe("humble-bundle");
     expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
@@ -2348,7 +2678,6 @@ describe("Kit Deals Markdown anonymous payload", () => {
     product_url: `https://store.steampowered.com/app/${id}/`,
     productHosts: ["store.steampowered.com"],
   });
-  // A one-app batch body: the client asks for every distinct Steam app in a single call.
   const steamQuote = (productId: string, checkedAt: string, finalMinor: number) =>
     Response.json({
       store: "steam",
@@ -2373,7 +2702,6 @@ describe("Kit Deals Markdown anonymous payload", () => {
     GDA_API_URL: "https://gda.example.test",
     GDA_API_KEY: "fixture",
   };
-  /** A fixture clock the GDA fetch can move forward, as a slow upstream does. */
   const fixtureClock = () => {
     let now = 0;
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -2381,13 +2709,11 @@ describe("Kit Deals Markdown anonymous payload", () => {
       now = Date.parse(at);
     };
   };
-  /** Reads the HTML hub and the Markdown alternate, each starting at the same instant. */
   const renderAt = async (setClock: (at: string) => void, at: string) => {
     setClock(at);
     const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
     setClock(at);
     const body = await (await markdown("GET")).text();
-    // The Markdown alternate serves exactly the offers the HTML hub's loader returned.
     expect(body).toBe(dealsMarkdown(origin, page.deals as Parameters<typeof dealsMarkdown>[1]));
     return { page, body };
   };
@@ -2398,7 +2724,6 @@ describe("Kit Deals Markdown anonymous payload", () => {
   ])("serves a local offer through %s only until its own validUntil", async (_, flags, status) => {
     const setClock = fixtureClock();
     const offer = steam("1", "Local Offer");
-    // Once set, the failing upstream call takes until the offer's own expiry.
     let failsAt: string | undefined;
     const fetcher = vi.fn(async () => {
       if (failsAt) setClock(failsAt);
@@ -2427,7 +2752,6 @@ describe("Kit Deals Markdown anonymous payload", () => {
       game: "Later Offer",
       valid_until: "2026-11-29T13:00:00.000Z",
     };
-    // Once set, the catalog read takes until the first offer's own expiry.
     let readEndsAt: string | undefined;
     const execute = async () => {
       if (readEndsAt) setClock(readEndsAt);
@@ -2761,7 +3085,6 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$\d+::int\[\]\)[\s\S]*LIMIT/);
-    // The page filters, sorts and limits first; card offers are read only for that page.
     expect(sql.params.slice(-4)).toEqual(["Linux", [1, 2, 3], 25, 24]);
 
     const off = vi.fn().mockResolvedValue(rows);
@@ -2799,7 +3122,6 @@ describe("Kit games browse anonymous payloads", () => {
     useEnv(filtersEnv(execute));
     expect(await load()).toMatchObject(unavailable);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    // Only the verified empty selection reads the theme list; unavailable reads skip the database.
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -2866,7 +3188,7 @@ describe("Kit games browse anonymous payloads", () => {
       let now = 0;
       vi.spyOn(performance, "now").mockImplementation(() => now);
       const execute = vi.fn(async () => {
-        now = 12.5; // list and theme reads run in parallel, so both finish at 12.5 ms
+        now = 12.5;
         if (outcome === "failure") throw failure;
         return outcome === "empty" ? [] : rows;
       });
@@ -2947,6 +3269,7 @@ describe("Kit games browse anonymous payloads", () => {
     const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
     const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
     onTestFinished(cleanup);
+    const browse = `${origin}/games?sort=release`;
     const offer = { ...catalogPayloads[1].row, price_minor: 0 };
     const pageRows = rows.map((game, i) => ({
       ...game,
@@ -2961,7 +3284,7 @@ describe("Kit games browse anonymous payloads", () => {
       const execute = vi.fn().mockResolvedValueOnce(pageRows);
       if (filters) execute.mockResolvedValueOnce([]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
-      const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
+      const data = (await loads.gamesLoad(guestArgs(browse))) as {
         games: { slug: string; priceUsdCents: number | null }[];
       };
       expect(data.games.map(({ priceUsdCents }) => priceUsdCents)).toEqual([
@@ -2982,9 +3305,48 @@ describe("Kit games browse anonymous payloads", () => {
     }
     const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));
-    expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
+    expect(await loads.gamesLoad(guestArgs(browse))).toMatchObject({ games: [] });
     expect(execute).toHaveBeenCalledTimes(2);
   });
+
+  it.each([false, true])(
+    "adds available previews only to the base index (upcoming fails: %s)",
+    async (failUpcoming) => {
+      const upcoming = { ...row, name: "Upcoming game", release_date: "2027-01-03" };
+      const recent = { ...row, name: "Recent game", release_date: "2026-12-02" };
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const execute = vi
+        .fn()
+        .mockResolvedValue([])
+        .mockImplementationOnce(async () => {
+          if (failUpcoming) throw new Error(PROBE_USERNAME);
+          return [upcoming];
+        })
+        .mockResolvedValueOnce([recent])
+        .mockResolvedValueOnce(rows)
+        .mockResolvedValueOnce([]);
+      useEnv(filtersEnv(execute, false));
+      const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
+      expect(data).toMatchObject({
+        discovery: {
+          featured: null,
+          best: [],
+          lows: [],
+          free: [],
+          upcoming: failUpcoming
+            ? []
+            : [{ name: upcoming.name, releaseDate: upcoming.release_date, community: null }],
+          recent: [{ name: recent.name, releaseDate: recent.release_date, community: null }],
+        },
+      });
+      expect(warn.mock.calls).toEqual(
+        failUpcoming ? [[{ event: "games_discovery_unavailable", section: "upcoming" }]] : [],
+      );
+      assertNoMemberBytes(serializePayload(data), "/games discovery");
+      const results = await loads.gamesLoad(guestArgs(`${origin}/games?preset=upcoming`));
+      expect(results).toMatchObject({ discovery: null });
+    },
+  );
 
   it("keeps published themes with other filters on sort and page links", async () => {
     const setHeaders = vi.fn();
@@ -3083,6 +3445,66 @@ describe("Kit games browse anonymous payloads", () => {
         },
       });
       expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    }
+  });
+
+  it("keeps Steam Deck Verified on the canonical URL, sort and page links", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv({ ...filtersEnv(execute, false), GAME_EXTRAS_ENABLED: "true" });
+    const setHeaders = vi.fn();
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?page=2&ref=x&deck=verified&sort=name`),
+      setHeaders,
+    });
+    const href = "/games?deck=verified";
+    expect(data).toMatchObject({
+      canonical: `${origin}${href}&sort=name&page=2`,
+      prevHref: `${href}&sort=name`,
+      nextHref: `${href}&sort=name&page=3`,
+      filters: { deckVerified: true, active: true },
+      sorts: expect.arrayContaining([
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const queries = execute.mock.calls.map(([statement]) => new PgDialect().sqlToQuery(statement));
+    const deck = queries.filter(({ sql }) => sql.includes("game_steam_store_details"));
+    expect(deck).toHaveLength(1);
+    expect(deck[0]!.params).toContain("verified");
+  });
+
+  it("only accepts a single Verified value when Games Filters and Game Extras are on", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv({ ...filtersEnv(execute, false), GAME_EXTRAS_ENABLED: "true" });
+    for (const search of [
+      "deck=",
+      "deck=playable",
+      "deck=Verified",
+      "deck=verified&deck=verified",
+    ]) {
+      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${search}`))).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+    useEnv(filtersEnv(execute, false));
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?deck=verified`))).rejects.toMatchObject(
+      {
+        status: 404,
+      },
+    );
+    expect(execute).not.toHaveBeenCalled();
+
+    const plain = await loads.gamesLoad(guestArgs(`${origin}/games`));
+    expect(plain).toMatchObject({ filters: { deckVerified: null } });
+    useEnv({
+      ...filtersEnv(execute, false),
+      GAMES_FILTERS_ENABLED: "false",
+      GAME_EXTRAS_ENABLED: "true",
+    });
+    const filtersOff = await loads.gamesLoad(guestArgs(`${origin}/games?deck=verified`));
+    expect(filtersOff).toMatchObject({ canonical: `${origin}/games`, filters: null });
+    for (const [statement] of execute.mock.calls) {
+      expect(new PgDialect().sqlToQuery(statement).sql).not.toContain("game_steam_store_details");
     }
   });
 
@@ -3251,7 +3673,6 @@ describe("Kit games browse anonymous payloads", () => {
       });
       const [, page] = JSON.parse((rpg.data["collection"] as { jsonLd: string }).jsonLd)["@graph"];
       expect(page).toMatchObject({ name: "Role-playing games" });
-      // The genre is a bound parameter of the listing read.
       expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toContain(
         "Role-playing (RPG)",
       );
@@ -3304,7 +3725,6 @@ describe("Kit games browse anonymous payloads", () => {
       games: { rank?: string | null }[];
     };
     expect(played.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
-    // Global Top sellers needs no Community origin.
     const mirror = "https://mirror.example.test";
     const sellers = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=top-sellers`))) as {
       games: { rank?: string | null }[];
@@ -3481,7 +3901,6 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data.sorts.map((sort) => sort.value)).toEqual([
       ...["popular", "release", "name", "critic", "soonest", "price"],
     ]);
-    // The form carries the preset's effective values, never the preset itself.
     expect(data.filters).toMatchObject({ sort: "name", priceMax: "9.99", when: "upcoming" });
     expect(data.filters).not.toHaveProperty("preset");
     const current = { label: "Under $10", href: "/games?preset=under-10", current: true };
@@ -3655,13 +4074,11 @@ describe("Kit GET /join anonymous payload", () => {
       setHeaders: () => {},
     });
 
-    // Cold isolate: the probe is scheduled, never awaited — no presence yet.
     const cold = await loads.joinLoad(args());
     expect(cold["widgetSnapshot"]).toBeNull();
     expect(shared().pending).toHaveLength(1);
     await Promise.all(shared().pending);
 
-    // Anonymous follow-up: presence renders from the warmed verdict.
     const data = await loads.joinLoad(args());
     const snapshot = data["widgetSnapshot"] as Record<string, unknown> | null;
     expect(snapshot).not.toBeNull();
@@ -3691,8 +4108,6 @@ describe("Kit GET /hotzones anonymous payload", () => {
     );
     const data = await loads.hotzonesLoad(guestArgs("https://example.test/hotzones"));
 
-    // Non-vacuous: three successful retained attempts aggregate (the failed
-    // and opted-out rows drop out), plus the canned event count.
     expect(data["season"]).toBe("all");
     expect(data["joinsTotal"]).toBe(3);
     expect(data["eventCount"]).toBe(1);
@@ -3734,7 +4149,6 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
       params: { signal: "voice" },
     });
 
-    // Non-vacuous: the real seeded prior grid, never a live aggregate.
     expect(data["signal"]).toBe("voice");
     expect(data["estimated"]).toBe(true);
     expect(data["total"]).toBe(priorGrid("voice").total);
@@ -3757,10 +4171,6 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Negative controls: the detector fires, and member-gated reads stay intact.
-// ---------------------------------------------------------------------------
-
 describe("member-gated negative controls", () => {
   it("member board keeps its audited reads: hostile ranking rows still served to members", async () => {
     const ranked = [
@@ -3780,13 +4190,11 @@ describe("member-gated negative controls", () => {
       queueBoardViewFn: () => {},
     });
 
-    // The audited read is preserved: hostile member rows reach the member.
     expect(data.rows.map((row) => row.username)).toEqual([
       PROBE_USERNAME,
       PROBE_EMAIL,
       PROBE_USERNAME_2,
     ]);
-    // And the detector fires on real member data (positive control).
     expect(findMemberBytes(serializePayload(data))).toContain(PROBE_USERNAME);
   });
 

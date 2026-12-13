@@ -1,5 +1,3 @@
-// Shared plumbing for the finite W1 local control runner (TOG-9680).
-//
 // A Promise.race alone cannot terminate a hung unstable_dev/workerd startup:
 // the underlying dev process keeps running after the race settles. So startup
 // has two bounds: this module fails fast under a wall-clock budget with a
@@ -17,7 +15,6 @@ export interface Stoppable {
   stop(): Promise<void>;
 }
 
-/** Race a startup promise against a wall-clock budget. Never hangs. */
 export function withStartupTimeout<T>(
   startup: Promise<T>,
   opts?: { timeoutMs?: number; onTimeout?: () => void },
@@ -32,8 +29,6 @@ export function withStartupTimeout<T>(
         reject(new Error(`worker_startup_timeout after ${timeoutMs}ms`));
       }
     }, timeoutMs);
-    // Do NOT unref: a never-resolving startup holds no event-loop handles, so
-    // an unref'd timer would let the process exit 0 instead of firing.
   });
   return Promise.race([startup, timeout]).finally(() => clearTimeout(timer));
 }
@@ -43,12 +38,6 @@ export interface RunResult {
   error?: unknown;
 }
 
-/**
- * Start one worker, run checks, always stop the worker.
- * - startup never resolves -> { exitCode: 2 } (shell wrapper reaps the group)
- * - checks throw -> { exitCode: 1 } after worker.stop()
- * - checks pass -> { exitCode: 0 } after worker.stop()
- */
 export async function runWithWorker<W extends Stoppable>(opts: {
   startWorker: () => Promise<W>;
   runChecks: (worker: W) => Promise<void>;

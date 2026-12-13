@@ -106,7 +106,6 @@ if (planner) {
     }
   }
 
-  // Start from SSR control values so a cached page retains its rendered date.
   sync(formQuery(), false);
   form.querySelector('button[type="submit"]').hidden = true;
   for (const button of planner.querySelectorAll("[commandfor]")) button.hidden = false;

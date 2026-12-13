@@ -78,8 +78,6 @@ export function document(html: string) {
   return parse(html);
 }
 
-// The compact excerpt belongs to the native disclosure's summary. Short
-// descriptions have no disclosure, so inspect only their description paragraph.
 export function passage(card: Element): Element {
   const excerpt = elements(card, (element) =>
     (attribute(element, "class") ?? "").split(" ").includes("schedule-excerpt"),

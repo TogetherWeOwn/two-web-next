@@ -1,4 +1,3 @@
-// Dormant persistence only: no handler or queue settlement is wired to this store.
 import type postgres from "postgres";
 import { diagnosticCode } from "../bot/diagnostic-code";
 import {
@@ -25,8 +24,8 @@ const ACTOR = /^[0-9]{1,20}$/;
 const RESOLUTIONS = new Set(["confirmed", "not_applied", "superseded"]);
 
 const CHANNEL_ALIAS = /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,63}$/;
-const SEND_LEASE_SECONDS = 30; // Room for the 10s bot deadline and bounded DB settlement.
-const CARRIER_AGE_HOURS = 720; // Elapsed time: longer than queue retention, unaffected by DST.
+const SEND_LEASE_SECONDS = 30;
+const CARRIER_AGE_HOURS = 720;
 
 export function validAnnouncementIdentity(key: unknown, alias: unknown): boolean {
   return validAnnouncementKey(key) && typeof alias === "string" && CHANNEL_ALIAS.test(alias);
@@ -67,7 +66,6 @@ export type ReconciliationIntent = {
   lastStatus: number | null;
 };
 
-/** Validate again at the persistence boundary, not just at a future caller. */
 export function reconciliationIntent(input: ReconciliationIntent): ReconciliationIntent {
   if (
     typeof input.idempotencyKey !== "string" ||
@@ -137,7 +135,6 @@ export function pgReconciliationStore(sql: ReturnType<typeof postgres>) {
     const [locked] = await tx`select 1 from announcement_send_claims
       where idempotency_key = ${key}::uuid for update`;
     if (!locked) return undefined;
-    // In retryable state this timestamp is the next eligible send, not a lease.
     const [row] = await tx`update announcement_send_claims set state = ${state},
         claim_until = case when ${retryInSeconds}::int is null then claim_until
           else clock_timestamp() + make_interval(secs => ${retryInSeconds}) end
@@ -306,8 +303,6 @@ export function pgReconciliationStore(sql: ReturnType<typeof postgres>) {
           );
           return true;
         }
-        // An original redelivery can have already recorded that the claim was abandoned.
-        // Fill gaps in that unresolved intent without changing a closed success or refusal.
         await tx`update bot_reconciliation_intents i
           set last_code = coalesce(i.last_code, ${intent.lastCode}::text),
               last_status = coalesce(i.last_status, ${intent.lastStatus}::int)
@@ -321,7 +316,6 @@ export function pgReconciliationStore(sql: ReturnType<typeof postgres>) {
       });
     },
     /** Owner-only maintenance, unscheduled until integration. Never delete unresolved evidence. */
-    // Retire by lease end to cover enqueue clock skew and in-flight admission statements.
     async pruneClosedAnnouncements(): Promise<number> {
       return bounded(async (tx) => {
         const rows = await tx`delete from announcement_send_claims where idempotency_key in (

@@ -9,51 +9,6 @@ import type { QueueMessage } from "../src/jobs/types";
 import { runBotSmoke } from "../src/probes/bot-smoke";
 import { runInternalActionDrill } from "../src/probes/internal-action-drill";
 
-// Acceptance: the internal-action tools preview safely and resume the same
-// smoke or drill identity.
-//
-// OWNERSHIP: this file is owned by the acceptance handoff. The builder builds
-// on this branch and never edits this file; follow-up test corrections return
-// to the acceptance card. No production implementation lives here.
-//
-// Intended contract (failing against the current source):
-//
-// 1. Both CLIs (bin/internal-action-smoke.mjs, bin/internal-action-drill.mjs)
-//    default to an effect-free plan and require an explicit bare `--apply`
-//    for the existing staging effects. A preview needs no secrets, attempts
-//    no fetch, sends no queue carriers and exits 0; it names the plan and
-//    the `--apply` next action. `--apply` without credentials fails exit 2
-//    before any network; `--apply` with credentials attempts the run.
-// 2. `--run-id=<id>` is an optional caller-supplied run identity, validated
-//    as `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$` (1-64 chars). Malformed identities,
-//    wrong targets, missing options and contradictory flags
-//    (`--announcement-only` with full-run options, duplicates, valued
-//    booleans, space-separated values) fail exit 2 before network, queue or
-//    credential-dependent calls. The production-host refusal and the
-//    no-redirect contract keep holding in both modes.
-// 3. The same validated run identity plus the same payload clock makes a
-//    repeated apply reuse exactly the same event key (when generated),
-//    announcement/event idempotency carriers and payload bytes. Distinct
-//    identities stay distinct; role assignment keeps its natural
-//    idempotency (null carrier, no key). The drill must not mutate the
-//    global producer semantics to fit: direct dispatches still mint fresh
-//    keys.
-// 4. Agent experience: a bare `--json` emits one versioned JSON plan/report
-//    with stable check IDs, a static UPPER_SNAKE error code and safe next
-//    actions; raw exception text and secrets never appear. One canonical
-//    short staging procedure documents preview, apply, repeat-run behavior
-//    and the existing held live-proof boundary.
-// 5. The already-authorized staging caller passes explicit `--apply`; the
-//    suite distinguishes plan output from executed proof.
-//
-// Fixtures only: counting clients record calls and answer success; CLI cases
-// run the real scripts as subprocesses against a closed loopback port with
-// synthetic configuration, so any fetch a broken mode still attempts fails
-// instantly on loopback. No staging, Discord, production or external network
-// is ever contacted. `runId` is passed through a cast because the current
-// probe types do not declare it yet; the runtime ignores the extra prop,
-// which is exactly why the determinism assertions fail first.
-
 const FIXED_NOW = () => new Date("2026-10-01T00:00:00.000Z");
 const RUN_A = "smoke-repeat-1";
 const RUN_B = "smoke-repeat-2";
@@ -85,17 +40,6 @@ const VALID_DRILL = {
   roleKey: VALID_SMOKE.roleKey,
   channelKey: VALID_SMOKE.channelKey,
 };
-
-// The current probe types do not declare `runId` yet; the cast keeps the
-// suite type-clean while the runtime contract is still missing.
-const withRunId = <T extends object>(args: T, runId: string): T => ({ ...args, runId }) as T;
-
-type SmokeArgs = Parameters<typeof runBotSmoke>[1];
-type DrillArgs = Parameters<typeof runInternalActionDrill>[1];
-
-// ---------------------------------------------------------------------------
-// Counting fixtures
-// ---------------------------------------------------------------------------
 
 function countingSmokeClient() {
   const calls: string[] = [];
@@ -164,28 +108,21 @@ function countingDrillBot() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Probe determinism: the same run identity replays the same carriers/bytes
-// ---------------------------------------------------------------------------
-
 describe("smoke repeat with the same run identity reuses carriers and bytes", () => {
   it("two applies of the same plan share announcement/event carriers and payload bytes", async () => {
     const first = countingSmokeClient();
     const second = countingSmokeClient();
-    const args = withRunId<SmokeArgs>({ ...VALID_SMOKE }, RUN_A);
+    const args = { ...VALID_SMOKE, runId: RUN_A };
     const one = await runBotSmoke(first, args, FIXED_NOW);
     const two = await runBotSmoke(second, args, FIXED_NOW);
     expect(one.ok).toBe(true);
     expect(two.ok).toBe(true);
-    // Within each run the retry already reuses its key; across runs the same
-    // identity must replay the same key, not mint a fresh one.
     expect(first.announcementKeys).toHaveLength(2);
     expect(second.announcementKeys).toHaveLength(2);
     expect(first.announcementKeys[0]).toBe(first.announcementKeys[1]);
     expect(second.announcementKeys[0]).toBe(first.announcementKeys[0]);
     expect(second.announcementKeys[1]).toBe(first.announcementKeys[0]);
     expect(first.announcementKeys[0]).toMatch(UUID_RE);
-    // Event carrier and payload bytes are stable too.
     expect(first.eventKeys).toHaveLength(1);
     expect(second.eventKeys).toEqual(first.eventKeys);
     expect(first.eventKeys[0]).toMatch(UUID_RE);
@@ -196,22 +133,16 @@ describe("smoke repeat with the same run identity reuses carriers and bytes", ()
   it("distinct run identities stay distinct", async () => {
     const first = countingSmokeClient();
     const second = countingSmokeClient();
-    await runBotSmoke(first, withRunId<SmokeArgs>({ ...VALID_SMOKE }, RUN_A), FIXED_NOW);
-    await runBotSmoke(second, withRunId<SmokeArgs>({ ...VALID_SMOKE }, RUN_B), FIXED_NOW);
+    await runBotSmoke(first, { ...VALID_SMOKE, runId: RUN_A }, FIXED_NOW);
+    await runBotSmoke(second, { ...VALID_SMOKE, runId: RUN_B }, FIXED_NOW);
     expect(first.announcementKeys[0]).not.toBe(second.announcementKeys[0]);
     expect(first.eventKeys[0]).not.toBe(second.eventKeys[0]);
   });
 
   it("role assignment keeps its natural idempotency under a run identity", async () => {
     const client = countingSmokeClient();
-    const report = await runBotSmoke(
-      client,
-      withRunId<SmokeArgs>({ ...VALID_SMOKE }, RUN_A),
-      FIXED_NOW,
-    );
+    const report = await runBotSmoke(client, { ...VALID_SMOKE, runId: RUN_A }, FIXED_NOW);
     expect(report.ok).toBe(true);
-    // role.assign takes no key: the first call is the bare assignment, and the
-    // announcement/event carriers below are the only minted keys.
     expect(client.calls[0]).toBe("role.assign");
     expect(client.announcementKeys).toHaveLength(2);
     expect(client.eventKeys).toHaveLength(1);
@@ -220,20 +151,16 @@ describe("smoke repeat with the same run identity reuses carriers and bytes", ()
   it("a malformed run identity fails before the first effect", async () => {
     for (const runId of ["", "   ", OVERLONG_RUN, "has space", "has/slash", "has@at"]) {
       const client = countingSmokeClient();
-      await expect(
-        runBotSmoke(client, withRunId<SmokeArgs>({ ...VALID_SMOKE }, runId), FIXED_NOW),
-      ).rejects.toThrow(BotTerminalError);
+      await expect(runBotSmoke(client, { ...VALID_SMOKE, runId }, FIXED_NOW)).rejects.toThrow(
+        BotTerminalError,
+      );
       expect(client.calls).toEqual([]);
     }
   });
 
   it("a run identity at the 64-character cap is admitted", async () => {
     const client = countingSmokeClient();
-    const report = await runBotSmoke(
-      client,
-      withRunId<SmokeArgs>({ ...VALID_SMOKE }, AT_CAP_RUN),
-      FIXED_NOW,
-    );
+    const report = await runBotSmoke(client, { ...VALID_SMOKE, runId: AT_CAP_RUN }, FIXED_NOW);
     expect(report.ok).toBe(true);
     expect(client.calls).toHaveLength(4);
   });
@@ -252,7 +179,6 @@ describe("smoke partial-failure resume replays the announcement carrier", () => 
       ): Promise<AnnouncementResult> => {
         seenKeys.push(key);
         seenBodies.push(a.body);
-        // A stable carrier replays the original message instead of posting twice.
         const firstIndex = seenKeys.indexOf(key);
         const replayed = firstIndex !== seenKeys.length - 1;
         return {
@@ -268,14 +194,13 @@ describe("smoke partial-failure resume replays the announcement carrier", () => 
         return EVENT_OK;
       },
     };
-    const args = withRunId<SmokeArgs>({ ...VALID_SMOKE }, RUN_A);
+    const args = { ...VALID_SMOKE, runId: RUN_A };
     const one = await runBotSmoke(flaky, args, FIXED_NOW);
     expect(one.ok).toBe(false);
     const keysAfterFirst = [...seenKeys];
     const bodiesAfterFirst = [...seenBodies];
     const two = await runBotSmoke(flaky, args, FIXED_NOW);
     expect(two.ok).toBe(true);
-    // The resume posts nothing new: the same announcement key and bytes.
     expect(seenKeys.slice(keysAfterFirst.length)).toEqual(keysAfterFirst);
     expect(seenBodies.slice(bodiesAfterFirst.length)).toEqual(bodiesAfterFirst);
   });
@@ -285,7 +210,7 @@ describe("drill repeat with the same run identity reuses its carrier", () => {
   it("two applies of the same plan share the announcement carrier and body", async () => {
     const first = countingDrillBot();
     const second = countingDrillBot();
-    const args = withRunId<DrillArgs>({ ...VALID_DRILL }, DRILL_RUN_A);
+    const args = { ...VALID_DRILL, runId: DRILL_RUN_A };
     const one = await runInternalActionDrill(first as unknown as BotClient, args, FIXED_NOW);
     const two = await runInternalActionDrill(second as unknown as BotClient, args, FIXED_NOW);
     expect(one.ok).toBe(true);
@@ -301,12 +226,12 @@ describe("drill repeat with the same run identity reuses its carrier", () => {
     const second = countingDrillBot();
     await runInternalActionDrill(
       first as unknown as BotClient,
-      withRunId<DrillArgs>({ ...VALID_DRILL }, DRILL_RUN_A),
+      { ...VALID_DRILL, runId: DRILL_RUN_A },
       FIXED_NOW,
     );
     await runInternalActionDrill(
       second as unknown as BotClient,
-      withRunId<DrillArgs>({ ...VALID_DRILL }, DRILL_RUN_B),
+      { ...VALID_DRILL, runId: DRILL_RUN_B },
       FIXED_NOW,
     );
     expect(first.announcementKeys[0]).not.toBe(second.announcementKeys[0]);
@@ -316,7 +241,7 @@ describe("drill repeat with the same run identity reuses its carrier", () => {
     const bot = countingDrillBot();
     const report = await runInternalActionDrill(
       bot as unknown as BotClient,
-      withRunId<DrillArgs>({ ...VALID_DRILL }, DRILL_RUN_A),
+      { ...VALID_DRILL, runId: DRILL_RUN_A },
       FIXED_NOW,
     );
     expect(report.ok).toBe(true);
@@ -329,11 +254,7 @@ describe("drill repeat with the same run identity reuses its carrier", () => {
     for (const runId of ["", OVERLONG_RUN, "has space", "has/slash"]) {
       const bot = countingDrillBot();
       await expect(
-        runInternalActionDrill(
-          bot as unknown as BotClient,
-          withRunId<DrillArgs>({ ...VALID_DRILL }, runId),
-          FIXED_NOW,
-        ),
+        runInternalActionDrill(bot as unknown as BotClient, { ...VALID_DRILL, runId }, FIXED_NOW),
       ).rejects.toThrow(BotTerminalError);
       expect(bot.calls).toEqual([]);
     }
@@ -357,7 +278,7 @@ describe("drill partial-failure resume replays its announcement", () => {
       },
       upsertEvent: async (): Promise<EventUpsertResult> => EVENT_OK,
     };
-    const args = withRunId<DrillArgs>({ ...VALID_DRILL }, DRILL_RUN_A);
+    const args = { ...VALID_DRILL, runId: DRILL_RUN_A };
     const one = await runInternalActionDrill(flaky as unknown as BotClient, args, FIXED_NOW);
     expect(one.ok).toBe(false);
     const two = await runInternalActionDrill(flaky as unknown as BotClient, args, FIXED_NOW);
@@ -385,10 +306,6 @@ describe("global producer semantics stay untouched", () => {
     expect(keys[0]).not.toBe(keys[1]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Probe redaction: raw transport text never reaches the report
-// ---------------------------------------------------------------------------
 
 describe("probe reports redact raw exception text", () => {
   const MARKER = "fixture-marker-raw-text";
@@ -423,10 +340,6 @@ describe("probe reports redact raw exception text", () => {
     expect(JSON.stringify(report)).not.toContain(MARKER);
   });
 });
-
-// ---------------------------------------------------------------------------
-// CLI preview/apply (subprocess, synthetic configuration only)
-// ---------------------------------------------------------------------------
 
 const SECRET = "fixture-only-secret-value";
 const CLOSED_LOOPBACK_BOT = "http://127.0.0.1:1";
@@ -479,8 +392,6 @@ const DRILL_VALID = [
   `--channel-key=${VALID_DRILL.channelKey}`,
 ];
 
-// A preview succeeds without secrets and names the plan plus the explicit
-// apply next action; it never carries executed proof.
 function expectPreview(r: { code: number; out: string }): void {
   expect(r.code).toBe(0);
   expect(r.out).toMatch(/plan|preview/i);
@@ -680,10 +591,6 @@ describe("invalid inputs fail before network, queue or credentials", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Versioned JSON plan/report with stable IDs, static codes, safe next actions
-// ---------------------------------------------------------------------------
-
 type JsonCheck = { id: string; label: string; ok?: boolean; detail?: string };
 type JsonDoc = {
   version: number;
@@ -770,7 +677,6 @@ describe("versioned JSON plan and report", () => {
     expect(doc.errorCode).toMatch(CODE_RE);
     expectStableChecks(doc, 6);
     expect(JSON.stringify(doc)).not.toContain(SECRET);
-    // The same failed apply repeats the same static code.
     const again = parseJsonStdout(runCli(SMOKE, [...SMOKE_VALID, "--apply", "--json"]));
     expect(again.errorCode).toBe(doc.errorCode);
   });
@@ -793,10 +699,6 @@ describe("versioned JSON plan and report", () => {
     expect(runCli(SMOKE, [...SMOKE_VALID, "--run-id=has space", "--json"]).code).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Generated event-key stability across previews with the same run identity
-// ---------------------------------------------------------------------------
 
 describe("a generated event key is stable for the same run identity", () => {
   it("two previews with the same run identity plan the same generated key", () => {
@@ -830,10 +732,6 @@ describe("a generated event key is stable for the same run identity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Preserved transport contracts and authorized-caller wiring
-// ---------------------------------------------------------------------------
-
 describe("preserved contracts that must keep holding", () => {
   it("the signed transport never follows redirects", () => {
     const transport = readFileSync("src/bot/client-transport.ts", "utf8");
@@ -841,10 +739,6 @@ describe("preserved contracts that must keep holding", () => {
     expect(transport).toContain("not followed");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Canonical short staging procedure
-// ---------------------------------------------------------------------------
 
 describe("canonical staging procedure", () => {
   it("one short doc explains preview, apply, repeat runs and the live-proof boundary", () => {

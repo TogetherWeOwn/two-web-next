@@ -75,7 +75,6 @@ export async function authStatusScript(c: Ctx, next: Next): Promise<void> {
   )
     return;
   const html = await c.res.clone().text();
-  // Fragments have no document and must never start a second sync controller.
   c.res = new Response(
     html.includes("</body>")
       ? html.replace(

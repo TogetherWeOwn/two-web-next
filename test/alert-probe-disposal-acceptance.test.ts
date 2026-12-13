@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { ALERT_PROBE_HEADER, PROBE_FINGERPRINT, STAGING_URL, runProbe } from "../bin/alert-probe.mjs";
+import {
+  ALERT_PROBE_HEADER,
+  PROBE_FINGERPRINT,
+  STAGING_URL,
+  runProbe,
+} from "../bin/alert-probe.mjs";
 
 const at = Date.parse("2026-10-01T00:00:00Z");
 const probeId = "11111111-1111-4111-8111-111111111111";
@@ -47,9 +50,6 @@ const inputs = { token: TOKEN, receiptFile: "fixture.json", probeId };
 type DisposalMode = "resolves" | "sync-throw" | "rejects" | "never-settles";
 const modes: DisposalMode[] = ["resolves", "sync-throw", "rejects", "never-settles"];
 
-// The disposal error deliberately carries the token: no verdict, error,
-// result or diagnostic produced from it may ever surface that text.
-//
 // The cancel doubles are plain functions with a manual calls counter, never
 // vi.fn: @vitest/spy attaches its own .then(ok, err) to every Promise a mock
 // returns, which would itself handle a disposal rejection and so mask a
@@ -144,9 +144,7 @@ describe("alert probe response disposal is inert to the verdict", () => {
         receipts: [{ event: "error.alert" }, { event: "queue.failing" }],
       });
       expect(JSON.stringify(result)).not.toContain(TOKEN);
-      // Disposal is still attempted exactly once; dropping it is not inertness.
       expect(calls()).toBe(1);
-      // Exact staging target and token transport fences are retained.
       expect(send).toHaveBeenCalledWith(
         `${STAGING_URL}/__probe/alert`,
         expect.objectContaining({
@@ -246,9 +244,6 @@ describe("alert probe response disposal is inert to the verdict", () => {
 
   it("a disposal rejection that lands after the verdict is swallowed without a trace", async () => {
     let rejectCancel!: (error: Error) => void;
-    // Plain function, not vi.fn (see makeCancel): a spy would handle this
-    // late rejection itself, so the unhandled assertion below could not
-    // detect a missing rejection handler in the probe.
     let cancelCalls = 0;
     const cancel = (): Promise<never> => {
       cancelCalls += 1;
@@ -296,7 +291,6 @@ describe("alert probe response disposal is inert to the verdict", () => {
       process.off("unhandledRejection", onUnhandled);
       for (const spy of spies) spy.mockRestore();
     }
-    // The verdict was already reached while disposal was still pending.
     expect(settledBeforeRejection).toBe(true);
     expect(failure).toBeUndefined();
     expect(result?.receipts).toHaveLength(2);

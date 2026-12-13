@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Signed-cookie vectors for route parity: discover Hono and shared-writer
-// call sites under src/, but generate the reference bytes with hono/cookie
-// and a fixed fixture secret. A second renderer must produce and accept
-// the same bytes. `--write` regenerates
-// test/fixtures/parity/signed-cookies.json; the default checks it.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -16,8 +11,6 @@ export const VECTOR_SECRET = "parity-signed-cookie-vector-secret-not-a-real-key"
 const SIGN_CALL =
   /\b(?:setSignedCookie\(\s*c\s*,\s*|(?:generateSignedCookie|signedCookieHeader)\(\s*)([A-Z_][A-Z0-9_]*)/g;
 const OPTIONS = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" };
-// Representative plaintexts: what each cookie carries in production, plus one
-// value with every character class the signer must encode.
 const SAMPLES = {
   "__Host-two_session": `two_${"parityVectorSession".padEnd(43, "0")}`,
   "__Host-two_session_status": "parity-status-key-0123456789abcdef",
@@ -42,7 +35,6 @@ function sourceFiles(dir) {
   return out;
 }
 
-/** Cookie names signed anywhere under src/, resolved from their constants. */
 export function signedCookieNames(root = repo) {
   const files = sourceFiles(join(root, "src")).map((path) => ({
     path: relative(root, path).split(sep).join("/"),

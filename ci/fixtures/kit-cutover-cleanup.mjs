@@ -216,7 +216,6 @@ for (const failure of ["validation", "recording"]) {
       },
     };
 
-    // Mirror the separate always() cleanup step, including after a refusal.
     const run = async () => {
       try {
         await rehearseIsolatedCutover(runnerTemp, proofPath, ctx, options, effects);

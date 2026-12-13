@@ -1,5 +1,3 @@
-// Calendar controls: live-status lines, the view toggle + archive/feed links,
-// and the search form.
 import type { FC } from "hono/jsx";
 import {
   CALENDAR_MONTH_STATUS_TESTID,
@@ -37,10 +35,6 @@ import {
 import { feedUrl, webcalUrl } from "./feeds";
 import { subscriptionHelp } from "./subscription-help";
 
-/**
- * Live regions OUTSIDE the swapped zones (legacy TOG-5416): they must
- * announce without being re-created.
- */
 export const CalendarLiveRegions: FC<{
   state: CalendarState;
   pastCount: number;
@@ -66,8 +60,6 @@ export const CalendarLiveRegions: FC<{
     <p role="status" class="sr-only" data-testid={EVENTS_VIEW_STATUS_TESTID}>
       {eventsViewStatusCopy(state.view)}
     </p>
-    {/* Announce unreadable results here because the visible notice is in a
-        swapped zone and a search leaves focus in the input. */}
     <p role="status" class="sr-only" data-testid={EVENTS_SEARCH_STATUS_TESTID}>
       {emptyState === "error"
         ? EVENTS_EMPTY_COPY.errorTitle
@@ -99,7 +91,6 @@ export const CalendarLiveRegions: FC<{
   </>
 );
 
-/** The `head` zone: list/calendar toggle plus the archive, subscribe, feed and hot-zones links. The subscribe/download/help targets carry the committed game scope; unfiltered schedules keep the exact all-events URLs. */
 export const CalendarHead: FC<{
   state: CalendarState;
   appUrl: string;
@@ -139,9 +130,6 @@ export const CalendarHead: FC<{
   </>
 );
 
-/** The form is stable: the binder debounces input and never swaps it. The game
- * facet is a plain select in the same GET form, so keyboard and no-JS
- * filtering work through the submit button like the text search. */
 export const CalendarSearchForm: FC<{
   state: CalendarState;
   searching: boolean;
@@ -187,8 +175,6 @@ export const CalendarSearchForm: FC<{
         </a>
       ) : null}
     </span>
-    {/* Persistent visible scope hint: the input is never swapped, so this
-        association survives every fragment turn and calendar state. */}
     <p id="events-search-scope">Searches event titles and descriptions.</p>
   </form>
 );

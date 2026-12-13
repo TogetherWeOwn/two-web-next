@@ -14,7 +14,6 @@ const RAY = "abcdef0123456789-IAD";
 const PATHS = ["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"];
 const READ_FAILURE = "fixture read failure with private query values";
 
-// Exercise the real routes, aggregates, and analytics sink with local SQL fixtures.
 function fixture({
   appUrl = "https://next.example.test",
   failure = "write",
@@ -92,7 +91,6 @@ describe.each(PATHS)("%s board warning joins to http.request", (path) => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
-    // Prove the intended sink failed, not an earlier aggregate or timeout setup.
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toContain(path.slice(1));
 
@@ -103,9 +101,6 @@ describe.each(PATHS)("%s board warning joins to http.request", (path) => {
     else if (ray !== undefined) expect(requestId).not.toBe(ray);
 
     const calls = vi.mocked(console.warn).mock.calls;
-    // The null throttle store intentionally warns once per guarded request
-    // (fail-open allow); this test only owns the board-warning line, so it
-    // filters that contracted line before asserting nothing else warned.
     const unexpected = calls.filter(
       ([msg]) => msg !== BOARD_WARNING && msg !== THROTTLE_NULL_STORE_WARN,
     );

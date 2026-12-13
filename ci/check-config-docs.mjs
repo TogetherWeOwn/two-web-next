@@ -291,8 +291,6 @@ export function readTailDocKeys(text) {
         "Tail config rows need name, kind, environments, default and failure behaviour",
       );
     }
-    // Uppercase Env-style keys and lowercase service/script aliases share one
-    // table so a misspelled alias cannot hide behind the app inventory.
     const match = /^`([A-Za-z][A-Za-z0-9_-]*)`$/.exec(cells[0]);
     if (!match) throw new Error(`Invalid tail config row name: ${cells[0]} (docs/config.md)`);
     if (keys.has(match[1]))
@@ -376,7 +374,9 @@ export function checkConfigDocs() {
       "wrangler.jsonc",
       "wrangler.local.jsonc",
       "wrangler.jobs.jsonc",
+      "web/wrangler.jsonc",
       "web/wrangler.staging.jsonc",
+      "web/wrangler.production.jsonc",
     ].flatMap((file) => [...readWranglerKeys(readFileSync(resolve(root, file), "utf8"))]),
   );
   const docText = readFileSync(resolve(root, "docs/config.md"), "utf8");
@@ -389,9 +389,6 @@ export function checkConfigDocs() {
   const tailWorkerNames = readTailWorkerNames(
     readFileSync(resolve(root, "tail/wrangler.jsonc"), "utf8"),
   );
-  // Staging runs the Kit web front and jobs consumer; the root config retains
-  // the production environment and legacy Hono bindings. Include all three
-  // declarations so the Tail contract covers staging and production scripts.
   const appConfigs = ["wrangler.jsonc", "web/wrangler.staging.jsonc", "wrangler.jobs.jsonc"].map(
     (file) => readFileSync(resolve(root, file), "utf8"),
   );

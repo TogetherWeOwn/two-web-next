@@ -3,9 +3,6 @@ import { reconcileEvents } from "../src/jobs/cron";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { EventStore, UniqueLock } from "../src/jobs/types";
 
-// DB-free pins for the two Laravel-parity rules in reconcileEvents: close-finished runs before the
-// sync pass, and `resynced` counts only transport-accepted dispatches (absorbed reported separately).
-
 type Row = {
   key: string;
   status: "draft" | "published" | "past";
@@ -18,16 +15,12 @@ const hour = 3_600_000;
 const ended = new Date(NOW.getTime() - hour);
 const upcoming = new Date(NOW.getTime() + hour);
 
-/** Stateful fake mirroring the store contract: close flips published+ended to past; stale is published+unmirrored. */
 function fakeEvents(rows: Row[]): EventStore & { calls: string[]; closedAt: Date[] } {
   const calls: string[] = [];
   const closedAt: Date[] = [];
   return {
     calls,
     closedAt,
-    // Durable-store surface the counting pins never touch: neutral stubs.
-    // pendingSync must resolve null (no pending request) so every stale row
-    // dispatches under a fresh key, exactly what the resynced counts assert.
     prepareSync: async () => null,
     completeSync: async () => {},
     claimSync: async () => null,
@@ -57,7 +50,6 @@ function fakeQueue() {
   return { sent, send: async (body: unknown) => void sent.push(body as { eventKey: string }) };
 }
 
-/** In-memory lock; `held` keys model a still-queued write-back that absorbs the dispatch. */
 function fakeLock(held: string[] = []): UniqueLock & { acquired: string[] } {
   const locked = new Set(held);
   const acquired: string[] = [];

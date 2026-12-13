@@ -5,9 +5,6 @@ import type { PageProps } from "./$types";
 import "./hotzones.css";
 
 let { data }: PageProps = $props();
-// Only escaped JSX produced by renderHotzoneGrid/renderPeriodPicker in the
-// server loader enters these HTML slots; captions, every cell and the picker
-// values are escaped by the shared renderer.
 const {
   season,
   joinsHtml,
@@ -20,7 +17,6 @@ const {
   periodPickerHtml,
 } = $derived(data);
 const destination = $derived(season === "all" ? "/hotzones" : `/hotzones?season=${season}`);
-// Every signal link keeps the selected season; absent/all stays canonical.
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 

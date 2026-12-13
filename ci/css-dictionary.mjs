@@ -1,5 +1,3 @@
-// Deterministic build-time packing for generated inline stylesheets. Dictionary
-// entries contain ASCII only, so markers cannot occur inside an expansion.
 const FIRST_MARKER = 0x80;
 const MAX_ENTRIES = 80;
 const MAX_INPUT_LENGTH = 100_000;
@@ -19,7 +17,6 @@ export function packCss(css) {
   const dictionary = [];
   let visits = 0;
   while (dictionary.length < MAX_ENTRIES) {
-    // A partial scan must never affect the selected entry or truncate the CSS.
     const roundVisits = LENGTHS.reduce(
       (sum, length) => sum + Math.max(0, packed.length - length + 1),
       0,

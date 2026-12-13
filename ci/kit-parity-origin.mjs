@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Pure origin-normalization for Kit parity comparisons (no I/O, no network).
-//
-// Both e2e/kit-parity.ts (Playwright) and the node:test suite import this so
-// the webcal/https distinction is pinned without a browser runner. The Hono
-// test worker pins STAGING_APP_URL while the Kit fixture serves its own
-// origin; host strings differ by design, so both are normalized before any
-// comparison — but the feed subscribe link (webcal://) and the .ics download
-// link (https://) share the /events.ics path, so they MUST map to distinct
-// tokens. One shared placeholder would let a Kit page that emits the wrong
-// scheme compare equal (Paperclip Review 4/5 on head 1c1df2ad).
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 export const PARITY_ORIGIN = "PARITY_ORIGIN";
 export const PARITY_WEBCAL_ORIGIN = "PARITY_WEBCAL_ORIGIN";
@@ -36,7 +26,6 @@ function selftest() {
   };
   const staging = STAGING_ORIGIN;
   const kit = "http://127.0.0.1:8788";
-  // Same scheme on both sides still matches.
   check(
     "identical webcal matches",
     normalizeParityOrigins(
@@ -45,8 +34,6 @@ function selftest() {
       staging,
     ).includes(PARITY_WEBCAL_ORIGIN),
   );
-  // A Kit page that emits https for the subscribe link must NOT compare equal
-  // to a Hono page that emits webcal.
   const hono = normalizeParityOrigins(
     `<a href="webcal://next.togetherweown.com/events.ics">sub</a>`,
     kit,

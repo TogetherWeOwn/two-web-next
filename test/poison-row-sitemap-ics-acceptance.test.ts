@@ -1,24 +1,8 @@
-// Acceptance: one poison row must never empty the sitemap or 503 the ICS.
-//
-// Contract pinned here (return types stay exactly as today):
-// - `sitemapEvents(db)` still resolves to the same
-//   `{ key, status: "published", updatedAt }[]` array for valid rows, but a
-//   row whose window or `updatedAt` is not a finite JS Date is skipped
-//   instead of throwing inside the map. A database failure still rejects.
 // - `eventsIcsCollection(rows, appUrl)` still returns the calendar string,
 //   but a row whose stored revision is outside the RFC 5545 SEQUENCE range
 //   is skipped per row instead of throwing for the whole collection. Only
 //   that sequence-range failure is skippable; any other builder error
 //   still throws.
-// - Every skip is counted in a log line: at least one console call (any
-//   level) must carry the exact skipped-row count, either as a numeric
-//   field whose name mentions "skip" (e.g. `{ skipped: 2 }`) or as a
-//   number adjacent to skip wording in the message. No skip log may fire
-//   when nothing was skipped.
-// - All-valid inputs stay byte-identical, boundary SEQUENCE values are
-//   not skipped, and the RSS builder is untouched (it never reads the
-//   stored revision, so a sequence-poison row renders there unchanged).
-//
 // Hermetic only: pure builders plus a chainable fake Db for the sitemap
 // read. The fake ignores query clauses, so the guard must live in JS
 // (SQL cannot see a PostgreSQL timestamp that is finite there but
@@ -54,7 +38,6 @@ const row = (o: Partial<Row> = {}): Row =>
     ...o,
   }) as Row;
 
-// --- log capture -----------------------------------------------------------
 type LogCall = unknown[];
 function captureLogs(): LogCall[] {
   const calls: LogCall[] = [];
@@ -94,9 +77,6 @@ const expectNoSkipLogged = (calls: LogCall[]) =>
     "no skip log may fire when nothing was skipped",
   ).toEqual([]);
 
-// --- fake Db ---------------------------------------------------------------
-// Every builder method returns the same chain; awaiting it resolves the
-// scripted rows (or rejects). Survives the read gaining extra chain calls.
 function fakeDb(script: Row[] | Error): Db {
   const chain: Record<string, unknown> = new Proxy(
     {},
@@ -141,8 +121,6 @@ describe("sitemapEvents skips poison rows with a logged count", () => {
 
   it("resolves when updatedAt is outside the JS Date range", async () => {
     const logs = captureLogs();
-    // Past the JS Date ceiling: decodes to an invalid Date, same poison
-    // class a far-future PostgreSQL timestamp produces through the driver.
     const rows = [
       row({ id: 1, eventKey: KEY_A, updatedAt: new Date(8.64e15 + 1) }),
       row({ id: 2, eventKey: KEY_B }),
@@ -309,7 +287,6 @@ describe("positive controls stay byte-identical", () => {
       "<pubDate>Wed, 15 Jul 2026 18:00:00 +0000</pubDate>" +
       "<description>Bring stims.</description></item></channel></rss>";
     expect(eventsRss([row()], APP_URL, built)).toBe(expected);
-    // A sequence-poison row is an ICS-only skip: RSS output is identical.
     expect(eventsRss([row({ icsSequence: -1n })], APP_URL, built)).toBe(expected);
     expectNoSkipLogged(logs);
   });

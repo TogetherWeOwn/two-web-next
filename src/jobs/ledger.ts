@@ -34,12 +34,7 @@ export function trackingQueue(
       const availableAt = new Date(now().getTime() + (opts?.delaySeconds ?? 0) * 1000);
       const key = msg.kind === "sync-event" ? uniqueKey(msg.eventKey) : null;
       try {
-        // A lost INSERT response can hide a committed row too. No send has
-        // started on this failure path, so exact-id compensation remains safe.
         await ledger.enqueued({ jobId, kind: msg.kind, key, availableAt });
-        // A bounded successor may time out while its ledger insert is still
-        // queued. Compensate a late insert; never begin a send after expiry.
-        // An already-started send may complete late and keeps its tracked row.
         signal?.throwIfAborted();
         return await queue.send({ ...msg, jobId }, opts);
       } catch (err) {

@@ -19,8 +19,6 @@ export async function dispatchKitRecovery(
     if (outcome instanceof Response) return outcome;
 
     const response = await render(outcome);
-    // The document can supply asset headers. Only admission signs a journey
-    // cookie, and a private journey response has no cache validators.
     const headers = new Headers(response.headers);
     headers.delete("set-cookie");
     headers.delete("etag");

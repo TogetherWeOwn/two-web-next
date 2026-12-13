@@ -10,6 +10,7 @@ import {
   registerFont,
 } from "pureimage";
 import type { Env } from "../../../../src/env";
+import { exceedsByteLimit } from "../../../../src/http/length-limit";
 import { twoAccent, twoRaised, twoText } from "../../../../vendor/design-kit/tokens";
 
 const width = 1200;
@@ -19,8 +20,12 @@ const titleWidth = width - 2 * inset;
 const titleRows = 3;
 const fontFamily = "GameShareMona";
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+const maxCachedImages = 16;
+const maxCachedImageBytes = 128 * 1024;
 
 let mark: Bitmap | undefined;
+// Both brand assets are fixed for the isolate. The fresh published title selects the artwork.
+const shareImages = new Map<string, Uint8Array<ArrayBuffer>>();
 
 async function loadMark(
   assets: NonNullable<Env["ASSETS"]>,
@@ -34,7 +39,6 @@ async function loadMark(
   ]);
   if (!icon.ok) throw new Error("Game share assets unavailable");
   const bitmap = await decodePNGFromStream(Readable.from([Buffer.from(await icon.arrayBuffer())]));
-  // Register the parsed asset bytes directly so the Worker never opens a file.
   const parsedFont = parse(typeface);
   const registered = registerFont("mona-sans-semibold.ttf", fontFamily);
   registered.font = parsedFont;
@@ -72,17 +76,23 @@ function titleLines(ctx: Context, title: string) {
   return lines;
 }
 
-/** Render from the site's own assets and a title already cleared for publication. */
 export async function renderGameShareImage(
   title: string,
   assets: NonNullable<Env["ASSETS"]>,
   origin: string,
   loadFont: () => Promise<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const cached = shareImages.get(title);
+  if (cached) {
+    shareImages.delete(title);
+    shareImages.set(title, cached);
+    return cached.slice();
+  }
+
   const icon = await loadMark(assets, origin, loadFont);
   const bitmap = make(width, height);
   const ctx = bitmap.getContext("2d");
-  ctx.fillStyle = "#141117"; // Matches the existing brand icon's background.
+  ctx.fillStyle = "#141117";
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = twoRaised;
   ctx.fillRect(0, 178, width, 444);
@@ -113,5 +123,14 @@ export async function renderGameShareImage(
     }),
     { deflateLevel: 3 },
   );
-  return new Uint8Array(Buffer.concat(chunks));
+  const png = new Uint8Array(Buffer.concat(chunks));
+  // Keep completed bytes only so concurrent requests own their asset and stream work.
+  if (!exceedsByteLimit(png.byteLength, maxCachedImageBytes) && !shareImages.has(title)) {
+    shareImages.set(title, png.slice());
+    if (shareImages.size > maxCachedImages) {
+      const oldest = shareImages.keys().next();
+      if (!oldest.done) shareImages.delete(oldest.value);
+    }
+  }
+  return png;
 }

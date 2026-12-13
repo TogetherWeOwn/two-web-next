@@ -1,5 +1,3 @@
-// Exercise runtime factories (no injected stores) against an owned test schema.
-// The driver wrapper only pins search_path; all SQL goes to test containers.
 import {
   afterAll,
   afterEach,
@@ -59,7 +57,6 @@ const baseEnv: Env & { DISCORD_EVENTS: DiscordEventsSource } = {
   QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
 };
 const cookieFrom = (res: Response) => {
-  // Status liveness is not authentication; never rely on Set-Cookie ordering.
   const sessions = res.headers
     .getSetCookie()
     .filter((cookie) => cookie.startsWith("__Host-two_session="));
@@ -74,8 +71,6 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
   let remoteFetch: MockInstance<typeof fetch>;
   const upcomingKey = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
-  // Keep real per-request connections without allowing a late request's
-  // cleanup to close the next test's clients after a Vitest timeout.
   const request = (path: string, init: RequestInit = {}, bindings = env) =>
     state.clients.run(async () => app.request(path, init, bindings));
 
@@ -83,7 +78,6 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
     const url = testDatabaseUrl(process.env.DATABASE_URL!).href;
     fixture = await createMemberDataFixture(url);
     state.schema = fixture.schemaName;
-    // Deliberately omit DATABASE_URL and every store/DB injection seam.
     env = { ...baseEnv, DB: { connectionString: url } };
     await fixture.db.insert(events).values([
       {
@@ -153,9 +147,6 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
     const profile = await request("/profile", { headers: { cookie } }, env);
     expect(profile.status).toBe(200);
     expect(await profile.text()).toContain("QA Member");
-    // The profile view rotated the login bearer: later requests follow the
-    // fresh jar, and the login cookie alone now reads grace without
-    // re-stamping.
     const jar = mergeCookies(cookie, profile);
     const home = await request("/", { headers: { cookie: jar } }, env);
     expect(home.status).toBe(200);
@@ -168,8 +159,6 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
     expect((await request("/profile", { headers: { cookie: jar } }, env)).status).toBe(302);
     const live = await request("/profile", { headers: { cookie: rotated } }, env);
     expect(live.status).toBe(200);
-    // Log out with the full jar so the probe-carrying lineage is revoked,
-    // not just the presented bearer.
     const liveJar = mergeCookies(rotated, live);
     expect(
       (
@@ -190,14 +179,11 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
     expect((await request("/admin", { headers: { cookie: moderator } }, env)).status).toBe(200);
   });
 
-  // 31 serial HTTP writes each create and close real factory-owned clients.
-  // Allow coverage on the shared runner without changing any other timeout.
   it("enforces profile writes at 30/min through the binding", async ({
     signal,
     onTestFinished,
   }) => {
     const cookie = await login();
-    // Isolate this budget from other requests and the wall-clock minute boundary.
     await fixture.client`DELETE FROM web_throttle_hits`;
     const write = () =>
       request(
@@ -227,12 +213,10 @@ describe.skipIf(!process.env.DATABASE_URL)("web DB binding (test container)", ()
 
   it("enforces join starts at 10/min through the binding", async () => {
     await fixture.client`DELETE FROM web_throttle_hits`;
-    // Join's existing minute bucket gets an injected clock, not an injected store.
-    const bindings = { ...env, JOIN_DEPS: { now: () => 60_000 } } as Env;
     for (let i = 0; i < 10; i++) {
-      expect((await request("/join/discord", {}, bindings)).status).toBe(302);
+      expect((await request("/join/discord", {}, env)).status).toBe(302);
     }
-    expect((await request("/join/discord", {}, bindings)).status).toBe(429);
+    expect((await request("/join/discord", {}, env)).status).toBe(429);
   }, 30_000);
 
   it("keeps explicit configuration ahead of the binding in all login/profile factories", async () => {

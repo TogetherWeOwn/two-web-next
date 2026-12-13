@@ -5,13 +5,6 @@ import { dispatchSyncEvent, PRODUCER_TIMEOUT_MS, uniqueKey } from "../src/jobs/s
 import { BotTransportError } from "../src/jobs/types";
 import type { EventStore, QueueLedger, UniqueLock } from "../src/jobs/types";
 
-// The producer's lock-acquire and queue-send must race an
-// independent setTimeout deadline like every neighboring op. The direct cases
-// drive the dispatch with a never-settling stub, advance past the budget, and
-// assert the dispatch already rejected — so each fails while acquire/send are
-// awaited bare, and passes once they race a deadline. The reconcile case pins
-// the merged pass contract: one key's deadline rejection is isolated as a
-// single failed key and the pass still resolves.
 const PRODUCER_BUDGET_MS = 2000;
 const eventKey = "producer-deadline";
 const key = uniqueKey(eventKey);
@@ -189,8 +182,6 @@ describe("producer deadline", () => {
     await vi.advanceTimersByTimeAsync(PRODUCER_BUDGET_MS + 1000);
     expect(outcome().status).toBe("rejected");
     expect(sent).toHaveLength(0);
-    // The acquire-path hook is the worker waitUntil wiring's input: removing
-    // its exposure must fail this pin, not stay green.
     expect(late).toHaveLength(1);
     resolveAcquire("late-token");
     await vi.advanceTimersByTimeAsync(1000);
@@ -213,9 +204,6 @@ describe("producer deadline", () => {
     expect(result.status).toBe("rejected");
     expect((result as { reason: unknown }).reason).toBeInstanceOf(BotTransportError);
     expect(rows.has(key)).toBe(false);
-    // Row-without-message fails visible (phantom backlog), never silent: the
-    // tracked row stays until the already-started send settles, per the pinned
-    // successor contract. A late rejection still compensates it by exact jobId.
     expect(ledgerRows.size).toBe(1);
     rejectTransport(new Error("fixture late send failure"));
     await vi.advanceTimersByTimeAsync(0);
@@ -260,10 +248,6 @@ describe("producer deadline", () => {
     const outcome = track(reconcileEvents({ events, queue, lock }));
     await vi.advanceTimersByTimeAsync(PRODUCER_BUDGET_MS + 1000);
     const result = outcome();
-    // Poison-key isolation: the hung redispatch rejects inside dispatch at the
-    // producer bound, the pass counts it as one failed key and still resolves.
-    // The bound itself still fired — the warn carries the transport class, no
-    // lease was ever acquired, and nothing was sent.
     expect(result.status).toBe("fulfilled");
     expect((result as { value: unknown }).value).toEqual({
       closed: 0,

@@ -20,7 +20,6 @@ import { runStagingProbe } from "../spike/hyperdrive-semantics/staging-probe";
 const executor = "test-executor";
 const now = Date.now();
 function receipt(): StagingPreflight {
-  // Synthetic fixtures ONLY: deliberately not an asserted live Worker name.
   return {
     observedAt: new Date(now).toISOString(),
     principal: {

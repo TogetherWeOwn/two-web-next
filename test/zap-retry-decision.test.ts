@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { isRetryablePiiFlake } from "../ci/zap-retry-decision.mjs";
-// @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
 
 const report = (alerts: object[]) => ({ site: [{ alerts }] });

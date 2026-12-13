@@ -27,8 +27,7 @@ const facts = $derived(
     {
       label: "DLC on Steam",
       value: store.dlc.length
-        ? // The cache keeps at most MAX_DLC ids, so a full list may undercount.
-          `${numbers.format(store.dlc.length)}${store.dlc.length >= MAX_DLC ? "+" : ""} ${store.dlc.length === 1 ? "item" : "items"}`
+        ? `${numbers.format(store.dlc.length)}${store.dlc.length >= MAX_DLC ? "+" : ""} ${store.dlc.length === 1 ? "item" : "items"}`
         : "",
     },
   ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value)),
@@ -116,7 +115,6 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
     font-weight: 600;
   }
 
-  /* Requirement headings sit under their summary, so they read as labels, not page headings. */
   details h3 {
     margin-block: 0.75rem 0.25rem;
     font: inherit;

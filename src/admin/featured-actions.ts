@@ -35,7 +35,6 @@ export async function submitFeaturedAction(
 const capAction = requestBodyLimit<QueuePreviewVars>("action");
 const capEditorial = requestBodyLimit<QueuePreviewVars>("featured");
 
-// The Kit hook has already admitted the origin and moderator.
 export async function fetchKitFeaturedAction(
   request: Request,
   env: Env,
@@ -55,9 +54,9 @@ export async function fetchKitFeaturedAction(
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
-    if (form.action === "create") return await submitFeaturedCreate(c);
+    if (form.action === "create") return await submitFeaturedCreate(c, "ember");
     const rawId = pathname.split("/")[3] ?? "";
-    if (form.action === "update") return await submitFeaturedUpdate(c, rawId);
+    if (form.action === "update") return await submitFeaturedUpdate(c, rawId, "ember");
     return await submitFeaturedAction(c, rawId, form.action);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

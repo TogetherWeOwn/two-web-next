@@ -1,11 +1,9 @@
 # Configuration reference
 
-Source of truth: [`src/env.ts`](../src/env.ts), the Worker entrypoint's `JobsEnv`
-contract, [`wrangler.jsonc`](../wrangler.jsonc), and the reviewed Kit staging
-configuration [`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc). This
-is a configuration reference, not a deployment, credential-provisioning or
-operational runbook.
-Only secret **names** are documented; never copy secret values into this file,
+Use the [Worker environment types](../src/env.ts) and
+the [Wrangler configurations checked in CI](../ci/check-config-docs.mjs) as the source of truth.
+See the [operations runbook](runbook.md) for deployment and recovery.
+Document only secret **names**. Never copy secret values into this file,
 PRs, logs or command arguments.
 
 ## Environment model
@@ -102,17 +100,18 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | `BOT_ENDPOINT_URL` | Optional bot base URL (signed actions/observations and bearer-only operator read) | dev: stub only; staging: provision separately; prod: no new access implied | None | Missing/non-HTTPS URL fails read observation closed to `bot_unreachable`; redirects are refused. The jobs Worker (`JobsEnv`) uses the same three bindings to send sync/announcement/role jobs; if any is missing the job fails terminally and alerts (`queue.failing`), never acks as success. A URL that is not bare HTTPS (another scheme, embedded credentials, query or fragment, missing host, or unparseable) sends no signed request: the job sees `bot unreachable` and retries as it would for a down bot; a 3xx answer is refused, not followed. |
 | `BOT_KEY_ID` | Optional bot signing key identifier | dev/staging/prod | None | Missing ID fails observation closed; no implicit production key selection. |
 | `BOT_SHARED_SECRET` | Optional signing secret | dev: fixture value; staging/prod: separately authorized secret binding | None | Missing/invalid secret fails observation closed. Never logged or substituted; one attempt, 2.5 s deadline. |
-| `IGDB_GAMES_ENABLED` | Optional runtime flag | Kit and jobs Workers | Off | Only exact `true` admits verified game pages in Kit and enables the jobs Worker's scheduled catalog drain. Follow the [deals rollout](deals-operations.md#open-the-public-hub) to verify IGDB and refresh the catalog before enabling public routes. |
+| `IGDB_GAMES_ENABLED` | Optional runtime flag | Kit and jobs Workers | Off | Only exact `true` admits verified game pages and their `/games/<slug>.md` alternates in Kit and enables the jobs Worker's scheduled catalog drain. Follow the [deals rollout](deals-operations.md#open-the-public-hub) to verify IGDB and refresh the catalog before enabling public routes. |
 | `GAME_REVIEWS_ENABLED` | Optional runtime flag | Kit Worker | Off | Only exact `true`, with `IGDB_GAMES_ENABLED`, admits the review API at `/game-reviews/<slug>`: the public GET and HEAD read, the member writes and the no-JavaScript form at `/game-reviews/<slug>/form`, plus the moderator queue at `GET /admin/game-reviews`, verified support deletion at `POST /admin/game-reviews`, and decisions at `POST /admin/game-reviews/<id>`. The queue also needs `KIT_ROUTE_ADMIN`; confirm a moderator can read and decide on the same candidate before opening submissions. Turning it on also needs Privacy & Legal approval of a privacy policy update that discloses reviews and reports and aligns the retention of moderation `activity_log` rows, plus served, versioned Terms. This flag also enables the daily three-year prune for hidden reviews, undecided reports and review decisions. The policy and Terms must be served before switching on the flag ([approval in #3283](https://github.com/TogetherWeOwn/two-web-next/pull/3283#issuecomment-7400546652)). Requires migrations `1049` and `1054`; the 1033 compat packet keeps it off. |
 | `DEALS_HUB_ENABLED` | Optional runtime flag | Kit and jobs Workers | Off | Only exact `true` admits the deals hub in Kit or starts direct-store price refresh on the jobs Worker. Follow the [deals rollout](deals-operations.md#open-the-public-hub) to verify prices, the affiliate disclosure and the live privacy policy before enabling the hub. |
 | `GAMES_INDEX_ENABLED` | Optional runtime flag | Kit Worker | Off | Only exact `true`, together with `IGDB_GAMES_ENABLED`, admits the `/games` browse page in Kit. The shared staging and protected production catalog configs set it to `true`. |
 | `GAME_PRICES_ENABLED` | Optional runtime flag | Kit Worker | Off | With `GDA_ENABLED` also on, exact `true` allows mapped game detail GETs to show up to eight recorded US Steam price changes. The page reuses the current Steam quote and requests one history page within its existing 800 ms Game Data API budget. An absent, stale, inconsistent or failed history leaves the store offers available. |
 | `GAME_EXTRAS_ENABLED` | Optional runtime flag | Kit and jobs Workers | Off unless configured | The protected production catalog packet and staging enable this flag. Only exact `true` lets GET game pages read cached Steam store fields (requirements, languages, controller, Steam Deck, achievements, Steam Cloud, DLC, Metacritic). Pages never call Steam. The sole Worker that owns the ten-minute cron refreshes due rows for allowlisted games, at most 30 apps per run under the shared `steam_api_budget`. A Steam 429 blocks budgeted callers until its retry time. Confirm the cron owner at dispatch. Before the jobs handoff, Kit handles reads and refreshes together. After the handoff, the jobs Worker's production config enables refreshes. The live Twitch stream cache shares this flag; it has no page caller. |
 | `GAME_RANKS_ENABLED` | Optional runtime flag | Staging Kit and jobs configs, and the protected production catalog packet | Off when unset | Production catalog reads the flag from the pinned production jobs config. Only exact `true` starts the Global game rank refresh: Steam Most Played, Top Sellers and Most Wishlisted charts once a day, and hourly catalog ranks from sampled Steam players and cached IGDB popularity. Global ranks use worldwide public sources only, never member data. The same flag starts the hourly Community ranks: Most wanted and Trending (wishlists, and wishlist adds in the last 7 days), and Owned and Played this week (consented, recently synced Steam libraries). Community ranks skip opted-out accounts, order counts rounded down to 5, and rank no game below 10 accounts. On the Kit Worker the same flag shows current ranks on `/games/<slug>` and, with `GAMES_INDEX_ENABLED`, adds the `/games` sorts Most played (Global), Top sellers (Global) and Most wanted (Community). Top sellers orders by the daily Steam Top Sellers chart position; a game Steam does not chart, or whose chart row has expired or was taken for a previous Steam app, shows no rank. Community ranks appear only as Top 100, 250, 500 or 1,000, and only on the origin where Steam linking is enabled and members can manage their opt-out. Every signed-in member on that origin can opt out under Community counts on `/profile`, with or without a Steam link. |
+| `GDA_GLOBAL_RANK_ENABLED` | Optional runtime flag | Kit Worker | Off (unset) | With GDA and game ranks enabled, exact `true` lets game detail GETs request the matching game’s blended Global rank within the existing 800 ms budget. A credited snapshot up to three hours old replaces IGDB visit popularity. Otherwise the catalog ranks remain. |
 | `GDA_ENABLED` | Optional runtime flag | Kit Worker, set as a secret beside `GDA_API_KEY` so a protected secret reissue turns it on or off without a new packet; jobs Worker (`false` in `wrangler.jobs.jsonc` until the key exists) | Off | Only exact `true`, with `GDA_API_URL` and `GDA_API_KEY` set, turns on the read-only Game Data API read path. `GET /games/<slug>` serves GDA's name, genres, platforms and release date. Both `GET /games/<slug>` and `GET /deals` batch distinct Steam app IDs into one price request per supported region, within the existing 800 ms deadline. A quote replaces a catalog offer only when it was checked within the offer's validity window; it expires 72 hours after its check or when the catalog offer expires, whichever comes first. Each field and offer falls back to the catalog when GDA fails, has no usable quote or the quote has expired. After a GDA 429, subsequent page reads in the same isolate skip GDA and serve the catalog immediately. A positive `Retry-After` delay or future HTTP date sets the cooldown, capped at 60 seconds. A missing or unusable header gives a 5-second cooldown. `/deals` drops a sale when a fresh, eligible quote shows it has ended. Each page logs one `gda_read` record of mismatch labels and failure reasons. The main sitemap applies the same checks to store listings and logs `gda_sitemap_read`. `/games` uses GDA for [subscription filters](game-subscriptions.md) and logs `gda_subscription_read` page counts, timings and outcomes for uncached reads. During a rate-limit cooldown the filter reports the service as unavailable. |
 | `GDA_API_URL` | Optional https URL | Kit Worker as a secret (on production, only through the protected reissue, which requires the production Game Data API origin); jobs Worker as a secret ([jobs-handoff.md](jobs-handoff.md#price-alert-bindings)) | Unset | The Game Data API origin for this environment. Unset or non-https leaves the client off. |
 | `GDA_API_KEY` | Optional server secret | Kit Worker and jobs Worker, with the TWO web account's key for each environment | Unset | A missing key leaves the client off. Game lookups need the key of TWO web's metered `internal` account (the `display` entitlement); other plans get 403 on game lookups. Sent only as a bearer header to `GDA_API_URL`; never logged. |
-| `GAMES_FILTERS_ENABLED` | Optional runtime flag | Kit Worker | Off | Only exact `true`, with the browse page enabled, admits `/games` filter and preset parameters and the critic, soonest and price sorts. Price filters also need `DEALS_HUB_ENABLED`. The shared staging and protected production catalog configs set it to `true`. |
+| `GAMES_FILTERS_ENABLED` | Optional runtime flag | Kit Worker | Off | Only exact `true`, with the browse page enabled, admits `/games` filter and preset parameters and the critic, soonest and price sorts. Price filters also need `DEALS_HUB_ENABLED`. The `deck=verified` filter also needs `GAME_EXTRAS_ENABLED` and matches the cached Verified rating for the game's current Steam app ID. The shared staging and protected production catalog configs set it to `true`. |
 | `GAMES_COLLECTIONS_ENABLED` | Optional runtime flag | Kit Worker | Off | Only exact `true`, with `IGDB_GAMES_ENABLED`, `GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, makes the non-empty, bare first page of each indexed `/games?preset=` collection and each allowlisted IGDB `/games?genre=` genre, in its canonical encoding, indexable with its own title, description and `CollectionPage` JSON-LD. The flat sitemap lists `/games` and the non-empty indexed collections. Game pages link their catalog genres to the allowlisted genre pages. The price collections (`free`, `under-5`, `under-10`) also need `DEALS_HUB_ENABLED`. The `preorders` preset requires deals and stays browse-only. The shared staging and protected production catalog configs set this flag to `true`. |
 | `DEALS_PRODUCT_MAP` | Optional JSON product map | Jobs Worker | None | Maps verified product IDs to allowed catalog game IDs. Missing or oversized input fails enabled refresh. |
 | `IMPACT_ACCOUNT_SID` | Optional account identifier | Jobs Worker | None | Required when refreshing mapped Humble offers. Sent only to the fixed Impact API. |
@@ -365,7 +364,7 @@ Worker host guard before any asset lookup. The Kit Worker serves its files
 from the edge instead, with headers from `web/_headers`. Queue consumer names, cron expressions, the Hyperdrive resource
 ID and route configuration are deployment metadata, not additional `Env` keys.
 
-## Drift check and selftest
+## Configuration checks
 
 ```sh
 npm run config:check
@@ -373,9 +372,8 @@ npm run config:check
 
 [`ci/check-config-docs.mjs`](../ci/check-config-docs.mjs) uses the locked
 TypeScript 7 native API to resolve `Env` and `JobsEnv` properties (including
-intersections/inheritance) and parses the actual JSONC Wrangler vars/bindings
-from `wrangler.jsonc`, `wrangler.local.jsonc` and `wrangler.jobs.jsonc`,
-including named-environment overrides if added. It separately resolves Tail
+intersections/inheritance) and checks Wrangler variables and bindings for Hono,
+Kit and the jobs Worker, including named environments. It separately resolves Tail
 `TailEnv` keys from
 `tail/worker.ts`, Tail vars (names only) from `tail/wrangler.jsonc` top level
 and named environments without assuming inheritance, Tail worker service names
@@ -396,10 +394,5 @@ email and rate limits; nested JSON var data is not a declaration. It rejects:
 - Duplicate rows, blank metadata, malformed/absent inventory markers or invalid
   source/config input. Mentions in prose and commented-out bindings do not count.
 
-The companion selftest covers inherited/optional/job keys, comments, nested
-fields, JSONC strings/trailing commas, scoped Wrangler keys, synthetic Tail
-aliases, top-level/named-environment Tail config and both directions
-of drift using local fixtures only. `npm run check` includes both commands, so
-CI's `check` job executes them before Vitest. This check proves names
-and row completeness, not the semantic correctness of descriptions or live
-provider configuration; reviewers must verify those against source.
+CI checks names and row completeness. Reviewers still need to verify the
+descriptions and live provider configuration against the source.

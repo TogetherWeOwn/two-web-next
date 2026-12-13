@@ -1,4 +1,3 @@
-// Calendar event card: one list row for a persisted event or a Discord transient.
 import type { FC } from "hono/jsx";
 import {
   EVENTS_EMPTY_COPY,
@@ -34,29 +33,13 @@ import {
   rowZone,
 } from "./pages-calendar-row";
 
-// Shared by persisted and Discord cards; count code points, never UTF-16 units.
 const DESCRIPTION_LIMIT = 240;
 
-/**
- * One event card (legacy partials/event-card-anon): same markup for every
- * viewer until slice 2 lands the RSVP control — guests get the sign-in link,
- * Discord-native rows get "RSVP in Discord" and no going count (there are no
- * local answers to count). `isPast` suppresses the action area entirely.
- * Cancelled rows keep their title, schedule and badge, but never invite
- * participation: no sign-in link, and the retained answers read as existing
- * responses, never attendance or places. The availability line
- * (`rowAvailability`: "N seats left", "RSVPs paused", "Ended", "No seat
- * limit", "Discord-managed") is a server-rendered snapshot from existing row
- * data — never a reservation — so members need not open a night to learn it
- * is paused or full. Screens pass their model instant as `now`; standalone
- * callers may omit it and use the render instant, never an unbounded verdict.
- */
 export const CalCard: FC<{
   e: CalRow;
   zone: string;
   now?: Date;
   isPast: boolean;
-  /** Committed search text; omitted outside upcoming results. */
   q?: string;
   member: boolean;
   inviteUrl: string;
@@ -65,18 +48,11 @@ export const CalCard: FC<{
   const tz = effectiveZone(rowZone(e, zone));
   const transient = isTransient(e);
   const cancelled = !transient && e.status === "cancelled";
-  // The drawer context wins over row dates: a card shown under past events
-  // reads Ended even if a fixture disagrees about the instant.
   const availability = rowAvailability(e, now, isPast);
-  // Compact host line: the trimmed public organizer, already on the row (no
-  // new read). Transients carry no organizer and blank/missing renders no
-  // node, so the badge and attendance never shift for unhosted cards.
   const host = transient ? "" : (e.organizer_name ?? "").trim();
   const startDay = wallDateIso(e.startsAt, tz);
   const endDay = e.endsAt ? wallDateIso(e.endsAt, tz) : null;
   const descriptionPoints = [...(e.description ?? "")];
-  // Presentation only: never re-filter a row admitted by SQL. Segments are
-  // escaped JSX text, with an honest unmarked fallback for unlocatable spans.
   const query = isPast ? "" : (matchQuery(q) ?? "");
   const title = query ? (
     <span>
@@ -103,9 +79,6 @@ export const CalCard: FC<{
       >
         <ScheduleDate date={e.startsAt} zone={tz} />
         <div class="schedule-info">
-          {/* Cancelled rows stay listed with their badge, but their detail
-              page answers 410 — so the title is plain text, never a dead
-              anchor. Transients have no detail page either. */}
           <h3>
             {transient || e.status === "cancelled" ? (
               title
@@ -115,10 +88,6 @@ export const CalCard: FC<{
           </h3>
           {!transient && e.game ? <p>{e.game}</p> : null}
           {host !== "" ? <p data-testid={EVENT_CARD_HOST_TESTID}>Hosted by {host}</p> : null}
-          {/* The badges sit between block paragraphs; the explicit spaces keep
-              their words separated in textContent ("Galactic Cancelled Fri",
-              never "GalacticCancelledFri"). Line-edge whitespace collapses, so
-              the rendered layout is unchanged. */}
           {!transient && e.status === "draft" ? (
             <>
               {" "}
@@ -135,8 +104,6 @@ export const CalCard: FC<{
               </span>{" "}
             </>
           ) : null}
-          {/* Snapshot clock badge beside the availability line, never instead
-              of it: paused/full/seats-left stay the RSVP truth. */}
           {availability?.ongoing ? (
             <>
               {" "}
@@ -187,19 +154,6 @@ export const CalCard: FC<{
                 {cancelled
                   ? existingResponsesText(e.goingCount)
                   : goingCountText(e.goingCount, e.capacity)}
-                {/* Full marker, same node and copy as the detail lineup: one
-                  inline run, because the actions column is a grid and a
-                  sibling would stack onto its own row. The verdict reads seat
-                  occupancy, never the attributable count alone, so the card
-                  never offers a seat the write path cannot grant. Past cards
-                  stay unmarked, and cancelled cards stay unmarked too:
-                  capacity is meaningless after the end, so only the
-                  existing-responses line shows. Ended covers the drawer flag
-                  and the row dates alike (see `availability` above), so an
-                  upcoming row whose interval already elapsed reads Ended,
-                  never Full. A paused row keeps its supplemental Full marker
-                  beside the paused line: paused wins the verdict, the marker
-                  stays as capacity fact. */}
                 {!cancelled &&
                 !isPast &&
                 availability?.state !== "past" &&
@@ -213,9 +167,6 @@ export const CalCard: FC<{
                   </>
                 ) : null}
               </span>
-              {/* Availability snapshot: paused/remaining/ended/uncapped. The
-                  full state keeps the marker above, so it renders no second
-                  node; cancelled and draft rows render none at all. */}
               {!cancelled && availability && availability.state !== "full" ? (
                 <>
                   {" · "}

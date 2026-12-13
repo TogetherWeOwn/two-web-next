@@ -64,21 +64,6 @@ import { kitMcpFamily } from "#lib/server/mcp.ts";
 import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
 
-// Pure env binding: trust, ownership, decoration, the read-only session
-// bridge and the archive/list/detail/hot-zone guard branches live in the tested core
-// (src/route-ownership.ts owns the one loopback-fixture route choice; it
-// dispatches deps.pastArchive for the archive route
-// and deps.eventDetail for the detail route, pinned through
-// dispatchHookRequest), so this file carries no route, owner
-// or session logic to mutate — only env, honoFetch, resolve and the tested
-// bridges. The events-list binding adds the list's read-only session peek and
-// join-flash peek (no rotation, no consumption at the hook layer) for the
-// dispatch's shared-cache eligibility. Renewal stays route-specific: the
-// bridge never issues, rotates, revokes, or sets cookies, and the event
-// detail, home and admin reads renew only through the post-release bindings below,
-// after the member-read boundary releases a successful GET. Auth endpoints
-// own their session effects behind a default-off family binding. A missing
-// secret in the preview Worker resolves to "unknown".
 const admitCapture: Handle = ({ event, resolve }) => {
   if (typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true) {
     const refusal = captureRefusal(event.request, env);
@@ -111,8 +96,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       flag: env.KIT_ROUTE_MEMBERS_NOT_FOUND,
       render: async (path) => renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
     },
-    // End Kit's action before it starts another layout or page load. The
-    // dispatcher returns the controller's native HTTP response in its place.
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
       {
@@ -182,10 +165,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       honoOwned = true;
       return honoFetch(request);
     },
-    // Forwards the core's resolve options untouched: content-leaf renders
-    // pass transformPageChunk here (the zero-stylesheet strip), every other
-    // route passes none. The hook carries no route logic of its own — the
-    // core alone decides when the option is set.
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
@@ -214,20 +193,11 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     eventDetailRotationFor: kitDocumentRotationFor(env),
     adminRenewalFor: kitAdminRenewalFor(env),
     accessSink: kitAccessSink(env),
-    // Loopback Kit parity fixture flags only: the core turns these booleans
-    // plus a loopback appUrl into the fixture route choice, so the member
-    // board's and the live event detail's executed journeys run the Kit loads
-    // on the fixture worker. Production now serves the board from Kit too, so
-    // that flag is redundant for the entry; the detail entry stays on Hono in
-    // the shipped list and the fixture alone turns it to Kit. Flipping either
-    // entry back restores Hono.
     fixtureMemberBoard: env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true",
     fixtureEventDetail: env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true",
     fixtureJoin: env.KIT_PARITY_FIXTURE_JOIN === "true",
     fixtureAdminDashboard: env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true",
     fixtureAdminAttendance: env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true",
-    // The member board's anonymous view log, written only after the
-    // member-read boundary released a 200 (no-op for every other route).
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
   }).then((result) =>

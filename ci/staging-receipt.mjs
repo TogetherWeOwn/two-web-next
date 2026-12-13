@@ -35,7 +35,6 @@ function runLink(repository, id, attempt) {
 
 function upReadiness(status, body) {
   const { db, pending_migrations: pending, config, status: health } = body ?? {};
-  // /up allows queue-only degradation without failing database or config readiness.
   const ready = db === "ok" && pending === 0 && config === undefined;
   if (status === 200 && ready && (health === "healthy" || health === "degraded")) {
     return UP_READY;
@@ -60,7 +59,6 @@ async function readStagingUp(fetchImpl) {
   });
   const { status } = response;
   if (status !== 200 && status !== 503) {
-    // The revision reader never receives this body. Cancel it without delaying refusal.
     void response.body?.cancel().catch(() => undefined);
     throw new Error("Unexpected /up response status");
   }

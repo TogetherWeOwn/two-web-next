@@ -1,6 +1,5 @@
 import type { Tx } from "./types";
 
-/** Per-statement bounds, not a transaction-duration bound on bot observation awaits. */
 export async function setIngressDeadlines(tx: Tx, lockWaitMs: number): Promise<void> {
   const timeoutMs = Math.max(1, Math.floor(lockWaitMs));
   await tx.unsafe(`SET LOCAL lock_timeout = '${timeoutMs}ms'`);

@@ -1,28 +1,3 @@
-// Acceptance contract: queue-redispatch throw legs warn (X3 leg A).
-//
-// Acceptance-owned: the Builder builds on this branch and never edits this file.
-// Failing-first: the three "warns once" tests run RED on main (no warn is
-// emitted today) and go green when the build lands. The silence + envelope
-// controls already pass and must keep passing.
-//
-// Contract for the Builder (exact console.warn lines, each fired once):
-//   1. Audit write throws (recordAttemptOrRefuse):
-//      "Queue redispatch audit failed; refusing the dispatch."
-//      { exception: queueExceptionClass(err), failure_id: <preview.failure.id> }
-//   2. Candidate load throws:
-//      "Queue redispatch candidate load failed."
-//      { exception: queueExceptionClass(err), failure_id: <parsed id> }
-//   3. Dispatch throws:
-//      "Queue redispatch dispatch failed."
-//      { exception: queueExceptionClass(err), failure_id: <candidate.preview.failure.id> }
-// Envelopes + status codes are unchanged; the prerequisite refusal
-// (missing queue/database with no dispatch seam) stays silent, as do the
-// success, keep-refusal and unknown-id paths. Never log the exception
-// message, SQL bindings or diagnostic payloads: class + failure id only.
-//
-// Hermetic: injected REDISPATCH_DEPS + a mocked postgres tag, the same seams
-// as test/queue-redispatch-route.test.ts. The throttle seam returns a healthy
-// in-memory store so this leg stays isolated from the throttle warn leg.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,7 +52,6 @@ const keepCandidate: FailedJobReplayCandidate = {
   eventKey: "01ARZ3NDEKTSV4RRFFQ69G5FAA",
 };
 
-/** Healthy in-memory throttle store: admits everything, prunes cleanly, never warns. */
 function healthyThrottleSql(): Sql {
   const sql = Object.assign(
     async (strings: TemplateStringsArray, ..._values: unknown[]) => {

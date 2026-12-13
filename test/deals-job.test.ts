@@ -56,7 +56,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   const db = Object.assign(
     (first: unknown) => {
-      // postgres also uses the client to bind an array in the IN clause.
       if (Array.isArray(first) && !("raw" in first)) return first;
       return selectStores();
     },
@@ -82,7 +81,6 @@ function assertRecords(
 ) {
   const calls = dealsInfoCalls();
   const summary = calls.at(-1)?.[0];
-  // Anchor the store lines to the same run as the summary.
   const runId: unknown = summary?.run_id;
   expect(runId).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
   expect(calls).toEqual([

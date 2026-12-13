@@ -93,7 +93,7 @@ describe("home counts snapshot", () => {
     "",
     "invalid",
     "2026-09-29T12:00:00",
-    "2026-09-30T13:00:00+01:00", // Same instant as NOW, but not expressed in UTC.
+    "2026-09-30T13:00:00+01:00",
     new Date(NaN),
     123,
     new Date(NOW + 1),
@@ -333,7 +333,7 @@ describe("60-second isolate cache", () => {
       Array.from({ length: 8 }, () => counts.readCounts({ ...env })),
     );
     expect(replies.every((reply) => reply.memberCount === 84)).toBe(true);
-    expect(state.queries).toHaveLength(16); // Cold callers own their I/O and deadlines.
+    expect(state.queries).toHaveLength(16);
     state.live[0]!.human_member_count = "99";
     vi.setSystemTime(NOW + 59_999);
     expect((await counts.readCounts({ ...env })).memberCount).toBe(84);
@@ -366,8 +366,6 @@ describe("60-second isolate cache", () => {
         replies.push(counts.readCounts(env));
         await vi.advanceTimersByTimeAsync(150);
       }
-      // Seven cold arrivals precede the first completion; the next five reuse
-      // settled values even while later fills are still pending.
       expect(state.queries).toHaveLength(14);
       await vi.advanceTimersByTimeAsync(1000);
       const results = await Promise.all(replies);
@@ -443,7 +441,7 @@ describe("60-second isolate cache", () => {
   it.each(["constructorError", "endError"] as const)("never throws on %s", async (key) => {
     state[key] = new Error("driver failed");
     await expect(counts.readCounts(env)).resolves.toEqual(counts.UNAVAILABLE);
-    expect(warn).toHaveBeenCalledTimes(2); // Each independent view fails once.
+    expect(warn).toHaveBeenCalledTimes(2);
     await counts.readCounts(env);
     expect(warn).toHaveBeenCalledTimes(2);
   });

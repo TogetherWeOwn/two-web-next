@@ -1,29 +1,3 @@
-// Kit admin featured text-limit parity proof (acceptance suite).
-//
-// The Hono featured validator caps headline and image description at 255
-// code points server-side (src/admin/validation-featured-form.ts), counting
-// after trimming, and the backing columns are unbounded text — the
-// validator is the only cap. This proof posts through each Kit admin
-// featured path (new and edit) and records admitted-vs-divergent behavior
-// against that validator as oracle: expected field errors are computed by
-// running the same submitted fields through parseFeaturedForm, never by
-// restating the messages here.
-//
-// "Kit path" means the destination the Kit page itself names: the create
-// and edit POST targets are read out of the .svelte sources, so if the Kit
-// forms ever stop posting to the Hono controllers this suite follows them
-// to the new destination instead of silently passing against Hono. The
-// route-level harness mounts adminApp without the /admin prefix, so the
-// derived destination is stripped of that prefix before posting.
-//
-// Two kinds of divergence fail this suite:
-//   - a Kit path that admits what the oracle refuses (or persists it, or
-//     answers anything other than the oracle's 422 field error), and
-//   - a Kit path that refuses or truncates what the oracle admits —
-//     including a native maxlength on the Kit inputs, which counts UTF-16
-//     units and would cut a valid 255-code-point astral value in half
-//     before the server ever sees it.
-// Paths that pass are regression pins; paths that fail are the fix target.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
@@ -52,8 +26,6 @@ const envBase: Env = {
   SESSION_SECRET,
 };
 
-// --- Kit path derivation ---------------------------------------------------
-
 function kitSource(rel: string): string {
   return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");
 }
@@ -61,11 +33,6 @@ function kitSource(rel: string): string {
 const newSource = kitSource("../web/src/routes/admin/featured/new/+page.svelte");
 const editSource = kitSource("../web/src/routes/admin/featured/[id]/+page.svelte");
 
-// Walk the source token by token, skipping `<!--...-->` comment tokens, and
-// yield each span of live markup between them. A comment ends at the first
-// `-->`, so skipping its token ignores commented-out markup without ever
-// building a rewritten copy of the source (no replace-based stripping).
-// An unterminated comment swallows the rest of the source.
 function* liveSpans(source: string): Generator<string> {
   let index = 0;
   while (index < source.length) {
@@ -81,7 +48,6 @@ function* liveSpans(source: string): Generator<string> {
   }
 }
 
-/** First match of `pattern` in live (non-comment) markup, or null. */
 function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
   for (const span of liveSpans(source)) {
     const found = span.match(pattern);
@@ -90,7 +56,6 @@ function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
   return null;
 }
 
-/** First plain-POST form action in the Kit page (the save form). */
 function saveFormAction(source: string): string {
   const plain = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
   if (plain) return plain;
@@ -108,7 +73,6 @@ function kitEditAction(id: number): string {
   return resolved;
 }
 
-/** Map a public /admin/... destination onto the adminApp test mount. */
 function appPath(publicPath: string): string {
   expect(publicPath, "Kit featured form must post under /admin").toMatch(/^\/admin\//);
   return publicPath.slice("/admin".length);
@@ -120,9 +84,6 @@ function kitInputTag(source: string, name: string): string {
   return tag!;
 }
 
-// --- Oracle ----------------------------------------------------------------
-
-/** Field errors the Hono validator returns for the same submitted fields. */
 function oracleErrors(fields: Record<string, string>): Record<string, string> {
   try {
     parseFeaturedForm(fields);
@@ -133,12 +94,9 @@ function oracleErrors(fields: Record<string, string>): Record<string, string> {
   throw new Error("fixture error: the Hono validator admitted these fields");
 }
 
-/** The stored-value shape the Hono validator admits for these fields. */
 function oracleAdmits(fields: Record<string, string>) {
   return parseFeaturedForm(fields);
 }
-
-// --- Fixtures --------------------------------------------------------------
 
 const ascii = (count: number) => "x".repeat(count);
 const astral = (count: number) => "😀".repeat(count);
@@ -184,13 +142,10 @@ const admittingFixtures: { label: string; fields: Fields }[] = [
     fields: { title: "Game night", image_url: IMAGE_URL, image_alt: astral(255), position: "0" },
   },
   {
-    // The oracle trims before counting: 257 raw units, 255 after trim.
     label: "a headline that is 255 code points after trimming",
     fields: { title: ` ${ascii(255)} `, position: "0" },
   },
 ];
-
-// --- Kit-side non-truncation pins (no DB) -----------------------------------
 
 describe("Kit featured forms carry no native length gate", () => {
   for (const [mode, source] of [
@@ -201,8 +156,6 @@ describe("Kit featured forms carry no native length gate", () => {
       for (const name of ["title", "image_alt"]) {
         expect(kitInputTag(source, name)).not.toMatch(/\bmaxlength\s*=/i);
       }
-      // Page-wide on purpose: a native length gate anywhere on the page
-      // (not just on the two named inputs) still fails this pin.
       expect(matchLive(source, /\bmaxlength\s*=/i)).toBeNull();
     });
 
@@ -213,8 +166,6 @@ describe("Kit featured forms carry no native length gate", () => {
     });
   }
 });
-
-// --- Route-level parity proof (disposable DB only) --------------------------
 
 async function cookieFor(
   store: ReturnType<typeof createMemorySessionStore>,
@@ -248,7 +199,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let cookie = "";
     const liveEnv = () => ({ ...envBase, ADMIN_DB: db }) as Env;
     const app = () => adminApp({ sessionStore: store, db });
-    // Edit saves carry the token the guarded edit GET renders right now.
     const editToken = async (path: string): Promise<Record<string, string>> => {
       if (!/^\/featured\/\d+$/.test(path)) return {};
       const page = await app().request(path, { headers: { cookie } }, liveEnv());
@@ -314,7 +264,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const html = await res.text();
       expect(html).toContain('data-testid="form-errors"');
       expect(html).toContain(oracle[refusedKey]!);
-      // The overlong draft is handed back whole, not truncated to the cap.
       expect(html).toContain(fields[refusedKey]!);
     }
 

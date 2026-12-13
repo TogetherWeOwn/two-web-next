@@ -38,12 +38,9 @@ export function tailObjects(text, after = 0) {
     } else if (c === '"') quoted = true;
     else if (c === "{") depth++;
     else if (c === "}" && --depth === 0) {
-      // Scan from the file start for framing, but exclude even partial baseline objects.
       try {
         if (start >= after) objects.push(JSON.parse(text.slice(start, i + 1)));
-      } catch {
-        /* Ignore CLI banners. */
-      }
+      } catch {}
       start = -1;
     }
   }
@@ -98,12 +95,17 @@ export function probeReceipts(text, probeId, after = 0) {
   return receipts;
 }
 
+/**
+ * @typedef {(path: string, encoding: "utf8") => Promise<string>} ReadReceipts
+ * @param {{ baseUrl?: string, token: string, receiptFile: string, timeoutMs?: number,
+ *   probeId?: string, fetch?: typeof fetch, read?: ReadReceipts,
+ *   now?: () => number, pause?: (ms: number) => Promise<void> }} options
+ */
 export async function runProbe({
   baseUrl = STAGING_URL,
   token,
   receiptFile,
   timeoutMs = 90_000,
-  // https://nodejs.org/api/crypto.html#cryptorandomuuidoptions
   probeId = randomUUID(),
   fetch: send = fetch,
   read = readFile,
@@ -117,7 +119,7 @@ export async function runProbe({
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 300_000)
     throw new Error("Timeout must be 1–300000 ms");
   if (typeof probeId !== "string" || !PROBE_ID.test(probeId)) throw new Error("Invalid probe ID");
-  const baseline = await read(receiptFile, "utf8"); // Fail before sending if the stream is inaccessible.
+  const baseline = await read(receiptFile, "utf8");
   const since = now();
   const response = await send(`${baseUrl}/__probe/alert`, {
     method: "POST",
@@ -125,20 +127,12 @@ export async function runProbe({
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
-  // Response disposal is inert to the verdict: attempt cleanup once without
-  // letting a sync throw, a rejection (including a late one), or a
-  // never-settling cancel alter the expected status or receipt outcome.
-  // Disposal diagnostics are never surfaced; they may carry request material.
   try {
     const disposal = response.body?.cancel();
     if (disposal && typeof disposal.then === "function") {
-      disposal.then(undefined, () => {
-        // Swallow disposal rejections, including late ones.
-      });
+      disposal.then(undefined, () => {});
     }
-  } catch {
-    // Swallow synchronous disposal throws; the verdict below decides.
-  }
+  } catch {}
   if (response.status !== 500)
     throw new Error(`Probe refused or unavailable (HTTP ${response.status}); no delivery claimed`);
   while (now() - since < timeoutMs) {
@@ -197,6 +191,10 @@ export function parseAlertArgs(args) {
   return { help: false, receiptFile, dryRun };
 }
 
+/**
+ * @param {{ args?: string[], env?: NodeJS.ProcessEnv, readImpl?: ReadReceipts,
+ *   probe?: (options: { token: string, receiptFile: string }) => Promise<unknown> }} [options]
+ */
 export async function main({
   args = process.argv.slice(2),
   env = process.env,
@@ -260,7 +258,6 @@ export async function main({
     });
     console.log(JSON.stringify(result, null, 2));
   } catch {
-    // Never print fetch exceptions: they may contain request headers or credentials.
     console.error(`${FAILURE_LINE} code=delivery_failed`);
     process.exitCode = 1;
   }

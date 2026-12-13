@@ -14,12 +14,6 @@ import {
 import { QA_HEADER } from "../src/qa";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
 
-// N6 acceptance (TOG-9898): sign-in and join upsert the durable roster row
-// (legacy DiscordLoginController/JoinController updateOrCreate on the Discord
-// id). The roster payload carries username/avatar/member only — `users` has no
-// moderator column, and the flag is recomputed from Discord role IDs into the
-// session row at login.
-
 const MOD_ROLE = "1546777856984481792";
 
 const env: Env = {
@@ -39,8 +33,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the roster upsert. Understands exactly the
-// statement upsertRosterUser emits; anything else is a test bug, surfaced loudly.
 function fakeRoster() {
   const rows = new Map<
     string,
@@ -61,7 +53,6 @@ function fakeRoster() {
   return { sql, rows, statements };
 }
 
-/** Fresh memory session store + env carrying the roster seam, per test. */
 function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const roster = fakeRoster();
@@ -143,8 +134,6 @@ describe("sign-in writes the roster", () => {
       member: true,
     });
 
-    // Moderator ownership: the flag lands in the session row from the role
-    // recompute, while the roster row carries no such field.
     const signed = decodeURIComponent(
       res.headers
         .getSetCookie()
@@ -236,8 +225,6 @@ describe("staging QA seam writes the roster", () => {
   });
 });
 
-// Live against agent-testdb in a throwaway schema. Skipped when DATABASE_URL is
-// unset (CI has no test-DB access). Never point this at anything but agent-testdb.
 describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () => {
   const schemaName = `n6_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   let sql: postgres.Sql;
@@ -247,7 +234,6 @@ describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () =>
     admin = postgres(process.env.DATABASE_URL!, { max: 1 });
     await admin.unsafe(`CREATE SCHEMA ${schemaName}`);
     sql = postgres(process.env.DATABASE_URL!, { max: 4, connection: { search_path: schemaName } });
-    // Canonical migration SQL is the source of truth, not the runtime DDL.
     for (const stmt of usersMigration.split("--> statement-breakpoint")) {
       if (stmt.trim()) await sql.unsafe(stmt);
     }

@@ -13,8 +13,6 @@ const TRANSPORT_CODES = new Set([
   "CONNECTION_CLOSED",
   "CONNECTION_DESTROYED",
 ]);
-// Lock/statement cancellation is retryable too. Moderator mutations await
-// transaction rollback before propagating it to the existing outage response.
 const SERVER_UNAVAILABLE_CODES = new Set(["57P01", "57P02", "57P03", "53300", "55P03", "57014"]);
 const QUERY_CANCELLATION_CODES = new Set(["55P03", "57014"]);
 
@@ -36,8 +34,6 @@ export function isDatabaseQueryCancellation(error: unknown): boolean {
 }
 
 export function isDatabaseUnavailable(error: unknown): boolean {
-  // Bound traversal also handles cyclic causes. Syntax, constraint and ordinary
-  // programming errors deliberately remain 500s, not maintenance responses.
   let current = error;
   for (let depth = 0; depth < 8; depth++) {
     if (!(current instanceof Error)) return false;

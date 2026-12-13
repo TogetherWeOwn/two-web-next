@@ -1,22 +1,3 @@
-// Acceptance-owned: the builder consumes this file unchanged.
-//
-// Operational contract (fixed messages/fields, no per-row identities):
-// - Sitemap route: "Sitemap events read." with outcome no_binding,
-//   acquire_failed, query_failed or ok; failures carry exception: ReadFailure,
-//   success carries returned (including zero). Failed reads never claim zero
-//   eligible events. The static-only 200/cache policy is unchanged.
-// - Either SQL read at 1000 rows: "Event egress read reached capacity." with
-//   { surface: sitemap|feed, limit: 1000, returned: 1000 }. This is evidence of
-//   saturation, NOT proof of truncation or an omitted count; 999 is silent.
-// - listFeed: "listFeed skipped unrenderable rows." with { skipped }, once
-//   per nonzero omission. The existing sitemap skip warning stays singular.
-//
-// Breaks caught: silent/misclassified fallback, raw exception/row leakage,
-// off-by-one/post-filter saturation, weakened scopes/caps, unstable tied
-// membership, and silent/miscounted window omission. Real Hono handlers and
-// Drizzle query generation run over a local pg-proxy transport. The fixture
-// honors the emitted scope/order/LIMIT; it is not a PostgreSQL integration
-// proof. No ICS builder is invoked: timestamp validation is a separate slice.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
@@ -37,8 +18,6 @@ vi.mock("../src/admin/db", async (importOriginal) => {
 const NOW = new Date("2030-01-10T20:00:00Z");
 const APP_URL = "https://next.example.test";
 const READ = "Sitemap events read.";
-// DB-free route requests fail the events-read throttle open with one
-// null-store line before the read's own diagnostic.
 const THROTTLE_NULL = [
   "Throttle store unavailable; allowing the request.",
   { throttle: "events-read" },
@@ -99,10 +78,6 @@ function limitOf(query: Query): number | undefined {
   return match[2] === undefined ? Number(query.params[Number(match[1]) - 1]) : Number(match[2]);
 }
 
-// Model only the clauses this read owns, using the actual emitted SQL/binds.
-// A finite PostgreSQL year 280000 becomes an invalid JS Date on decoding;
-// it still passes the database's isfinite/upcoming predicate. Do not call
-// toISOString on that fixture before the real mapper/guard sees it.
 function fixture(input: Row[], failure?: { error: unknown }) {
   const seen: Query[] = [];
   const columns = Object.keys(getTableColumns(events)) as (keyof Row)[];
@@ -112,7 +87,6 @@ function fixture(input: Row[], failure?: { error: unknown }) {
         ? value.toISOString()
         : "280000-01-01 00:00:00+00"
       : value;
-  // Explicit egress projections are mapped by position; full reads by column.
   const encode = (event: Row, query: Query) =>
     isEventProjection(query.sql)
       ? projectEventRow(query.sql, query.params, event, encodeValue)
@@ -440,7 +414,6 @@ describe("window omission diagnostics are independent of builder timestamp/SEQUE
     ]);
     const output = await listFeed(source.db, ["published", "cancelled"], NOW);
     expect(output.map((entry) => entry.eventKey)).toEqual([key(2), key(5)]);
-    // The feed read transfers only the columns the builders render.
     const feedColumns = [
       "id",
       "eventKey",

@@ -7,11 +7,6 @@ import { sha256Hex } from "../src/bot/signer";
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Acceptance contract for the signed event.read transport: the reader must
-// settle inside its existing 2.5-second observation budget and refuse
-// oversized bodies before parsing, even when the injected transport ignores
-// the abort signal or its cleanup never settles. The byte ceiling is the
-// existing 256 KiB provider-buffer convention (src/discord-http.ts).
 const BUDGET_MS = 2_500;
 const MAX_BYTES = 262_144;
 const MARKER = "provider-body-marker-must-not-leak";
@@ -35,10 +30,6 @@ const unreachable = { unavailable: "verification_unavailable", reason: "bot_unre
 const encoder = new TextEncoder();
 const jsonBytes = (body: unknown) => encoder.encode(JSON.stringify(body));
 
-// A valid success document whose encoded JSON is exactly `totalBytes` long:
-// the padding rides in `name`, a field the reader returns verbatim, so an
-// under-ceiling document must round-trip and an over-ceiling one proves the
-// cap is applied before parsing (it would otherwise parse successfully).
 function paddedDoc(totalBytes: number) {
   const base = { ok: true, result: { ...observation, name: "" } };
   const pad = totalBytes - jsonBytes(base).byteLength;
@@ -105,15 +96,7 @@ function trackUnhandledRejections() {
 const observe = (fetcher: typeof fetch) =>
   observeDiscordEvent(local, signedEventReader(cfg, fetcher));
 
-// Signing the request is real async crypto: under fake timers a bare
-// advanceTimersByTimeAsync(BUDGET) can fire before the fetcher is ever
-// invoked, and zero-millisecond advances do not give the crypto work
-// wall-clock time. Wait (real time, zero fake milliseconds) until the
-// single attempt is on the wire, so the budget advances below measure
-// transport time only.
 async function untilFetcherCalled(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
-  // Real-time polling lets WebCrypto's worker finish even on a busy runner;
-  // a fixed number of zero-time event-loop turns can finish before signing.
   const deadline = vi.getRealSystemTime() + 2_000;
   while (fetcher.mock.calls.length === 0 && vi.getRealSystemTime() < deadline) {
     await realDelay(1);
@@ -121,38 +104,18 @@ async function untilFetcherCalled(fetcher: ReturnType<typeof vi.fn<typeof fetch>
   expect(fetcher.mock.calls.length).toBe(1);
 }
 
-// Wait (real time, zero fake milliseconds) for microtask-driven settlement;
-// on timeout the caller's own assertion reports the unsettled state.
 async function flushUntil(condition: () => boolean) {
   await vi
     .waitFor(() => expect(condition()).toBe(true), { timeout: 2_000, interval: 1 })
     .catch(() => {});
 }
 
-// Yield a few event-loop turns under the fake clock so late handlers and
-// unhandled-rejection checkpoints can run, without consuming fake budget.
 async function flushRounds(rounds = 5) {
   for (let round = 0; round < rounds; round++) await vi.advanceTimersByTimeAsync(0);
 }
 
-// A transport gate that owns its in-flight observation. If the test fails
-// before observe() settles (for example request signing stalls past
-// untilFetcherCalled on a loaded runner), the abandoned chain would otherwise
-// finish signing during a LATER test, schedule its budget timer on that
-// test's fresh fake clock, and wait forever on this gate — a stable stray
-// timer that breaks that test's getTimerCount() assertion. Observed once on
-// CI as `expected 1 to be +0` in the byte-ceiling test immediately after a
-// slow-signing failure in the preceding deadline test
-// (https://github.com/TogetherWeOwn/two-web-next/actions/runs/39148879325,
-// attempt 1). settle() forces the chain to finish inside its own test:
-// reject the gate, fire any abandoned budget timer, then await settlement.
-// The reader converts every outcome (including the abort) into a resolved
-// value, so settle() always terminates without needing further advances.
 function startGatedObservation() {
   const gate = deferred<Response>();
-  // The teardown rejection below can fire while the chain is still stuck at
-  // request signing, before it ever observes the gate: pre-handle here so
-  // the intentional rejection is never reported as unhandled.
   void gate.promise.catch(() => {});
   const fetcher = vi.fn<typeof fetch>(() => gate.promise);
   const pending = observe(fetcher);
@@ -169,7 +132,6 @@ function startGatedObservation() {
   };
 }
 
-// Every fetcher is a local stub, never the staging bot or a live guild.
 describe("signed bot event.read budget and byte ceiling", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
@@ -203,7 +165,6 @@ describe("signed bot event.read budget and byte ceiling", () => {
 
     it("returns a valid chunked observation under the ceiling byte-for-byte", async () => {
       const bytes = jsonBytes({ ok: true, result: observation });
-      // Split inside the two-byte "é" so only true byte buffering survives.
       const split = bytes.indexOf(0xc3) + 1;
       const { body } = streamBody([
         bytes.slice(0, split),
@@ -440,10 +401,6 @@ describe("signed bot event.read budget and byte ceiling", () => {
         .mockResolvedValue(new Response(JSON.stringify(doc), { status: 200 }));
       expect(await observe(fetcher)).toEqual(unreachable);
       expect(fetcher).toHaveBeenCalledOnce();
-      // Cancelling a string-backed body can leave Node-internal
-      // zero-millisecond work queued. Drain those turns without consuming
-      // the fake transport budget, so the count still catches a leaked
-      // 2.5-second deadline timer.
       await flushRounds();
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -458,9 +415,6 @@ describe("signed bot event.read budget and byte ceiling", () => {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status: 200 }));
       expect(await observe(fetcher)).toEqual(unreachable);
       expect(fetcher).toHaveBeenCalledOnce();
-      // Cancelling mid-stream can leave zero-millisecond cleanup turns
-      // queued. Drain them without consuming the fake transport budget, so
-      // the count still catches a leaked 2.5-second deadline timer.
       await flushRounds();
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -471,8 +425,6 @@ describe("signed bot event.read budget and byte ceiling", () => {
       const chunks: Uint8Array[] = [];
       for (let at = 0; at < bytes.byteLength; at += 65_536)
         chunks.push(bytes.slice(at, at + 65_536));
-      // Leave the stream open: settlement here can only come from the byte
-      // ceiling, never from end-of-body or the 2.5-second deadline.
       const { body, cancel } = streamBody(chunks, { close: false });
       const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status: 200 }));
       const result = outcome(observe(fetcher));
@@ -512,25 +464,12 @@ describe("signed bot event.read budget and byte ceiling", () => {
         await signingGate;
         return sign(...args);
       });
-      // untilFetcherCalled gives up while signing is stalled, exactly like the
-      // loaded-runner failure: the observation is abandoned before settlement.
       const gated = startGatedObservation();
-      // Test teardown settles inside the owning test's clock even though the
-      // chain is still stuck at signing: settle() waits out the stall, the
-      // rejected gate fails the chain closed, and the budget timer (if the
-      // chain ever reaches it) is fired and cleared here, not on a later clock.
       const settling = gated.settle();
       releaseSigning();
       await settling;
-      // The next test installs a fresh fake clock and must see no stray timer
-      // from the abandoned chain.
       vi.useRealTimers();
       vi.useFakeTimers();
-      // Give a still-living chain (settle() removed or broken) the chance to
-      // proceed past signing: its budget timer would then land on this clock
-      // while it waits on the never-settled gate, a stable count of 1. The
-      // fetcher call proves the chain ran; the timer it schedules just before
-      // that call is what the assertion below observes.
       const deadline = vi.getRealSystemTime() + 5_000;
       while (gated.fetcher.mock.calls.length === 0 && vi.getRealSystemTime() < deadline) {
         await realDelay(10);
@@ -540,10 +479,6 @@ describe("signed bot event.read budget and byte ceiling", () => {
   });
 });
 
-// The observation runs inside the ingress transaction, so a transport that
-// never settles would hold the grant/event locks with it. This proof uses
-// real timers against the guarded disposable test database only, with a
-// bounded wait so the suite itself can never hang on the defect.
 describe.skipIf(!process.env.DATABASE_URL)(
   "ingress read releases its locks after a failed observation (agent-testdb)",
   () => {
@@ -603,8 +538,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const fetcher = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
       const deps: IngressEffects = { readEvent: signedEventReader(cfg, fetcher) };
       const pending = call("read", { event_key }, deps);
-      // If the run ends on the defect, fixture disposal kills the pool; keep
-      // that late rejection from surfacing as an unhandled rejection.
       void pending.catch(() => {});
       const result = outcome(pending);
       const deadline = Date.now() + 8_000;
@@ -619,8 +552,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       expect(fetcher).toHaveBeenCalledOnce();
 
-      // A separate transaction must now take both the event row lock and the
-      // grant advisory lock immediately: the failed observation released them.
       const [grant] =
         await fixture.client`SELECT id FROM agent_event_grants WHERE agent_id = ${CALLER}`;
       await fixture.client.begin(async (tx) => {
@@ -630,7 +561,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(probe!.acquired).toBe(true);
       });
 
-      // Ownership checks still refuse before any bot contact.
       await fixture.client`INSERT INTO events (event_key, title, starts_at, ends_at) VALUES ('human-event', 'Human', now(), now())`;
       expect((await call("read", { event_key: "human-event" }, deps)).body.reason).toBe(
         "foreign_event",

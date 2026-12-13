@@ -1,10 +1,3 @@
-// Explicit public route slots: the one allowlist of static pages that a
-// machine-facing surface may name (sitemap entries, llms.txt links, AI tool
-// slots). A public route that is not listed is never advertised, so member,
-// admin, draft and API paths cannot reach an index or an assistant by accident.
-// Event detail (/e/:key) sits outside this list: the sitemap admits only
-// published keys (crawlableEvents in seo.ts).
-
 import { CROSSPLAY_PATH } from "./crossplay";
 import { PLANNER_PATH } from "./timezone-planner";
 
@@ -29,9 +22,6 @@ export function isPublicRouteSlot(path: string): path is PublicRoutePath {
   return Object.prototype.hasOwnProperty.call(PUBLIC_ROUTE_SLOTS, path);
 }
 
-// A tool calls one public server route and never widens it. Read-only and
-// public-only today: a sessionful route or a mutation needs a card that widens
-// this type and declares its own auth, same-origin and confirmation contract.
 export type ToolSlot = {
   name: string;
   route: PublicRoutePath;
@@ -40,7 +30,6 @@ export type ToolSlot = {
   confirmation: "none";
 };
 
-// Nothing is declared yet, so no tool reaches a page or an assistant.
 export const TOOL_SLOTS: readonly ToolSlot[] = [];
 
 export function declareToolSlot(tool: ToolSlot): ToolSlot {

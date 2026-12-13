@@ -1,9 +1,3 @@
-// Kit admin events-list load wiring: the no-db/outage-to-503 decisions in
-// web/src/routes/admin/events/+page.server.ts are behavioural, not source
-// text. buildEventListView is unit-tested; this drives the real load with a
-// fake Db so an inverted outage check or a dropped normalization fails here
-// instead of shipping a 500/503 swap or an unfiltered query silently.
-//
 // The root Vitest config does not run SvelteKit's sync hook, so Vite/OXC cannot
 // resolve the route's generated `$app/tsconfig`. Bundle the real route with
 // esbuild instead, stubbing only its framework and database-binding imports.
@@ -74,7 +68,6 @@ const parent = async () => ({ actor });
 const refused = () =>
   Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
 
-// Inventory reads install transaction-local timeouts before their SELECTs.
 function inventoryDb(db) {
   const tx = { ...db, select: vi.fn(db.select), execute: vi.fn(async () => []) };
   return { ...db, tx, transaction: vi.fn(async (fn) => fn(tx)) };
@@ -251,7 +244,6 @@ describe("Kit admin events-list load: guard and failure wiring", () => {
     expect(predicate.sql).toContain('"events"."title" ilike');
     expect(predicate.sql).toContain('"events"."game" ilike');
     expect(predicate.sql).toContain('"events"."status" =');
-    // Title and game arms bind the same escaped literal, then the status arm.
     expect(predicate.params).toEqual(["%Games%", "%Games%", "published"]);
     const goingPredicate = dialect.sqlToQuery(goingRead.where[0][0]);
     expect(goingPredicate.sql).toContain('"rsvps"."event_id" in');

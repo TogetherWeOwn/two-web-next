@@ -1,4 +1,3 @@
-// ZAP 90004: every response carries COEP credentialless, never require-corp.
 import { describe, expect, it } from "vitest";
 import app from "../src/index";
 import { securityHeadersFor } from "../src/headers";

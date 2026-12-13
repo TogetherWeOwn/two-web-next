@@ -1,4 +1,3 @@
-// Execute the checked-in Svelte SSR leaf, never a test-built imitation of its markup.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -92,7 +91,6 @@ export async function renderSavedHono(
 }
 
 export async function renderSavedKit(row: FeaturedEditRow, imageHosts?: string): Promise<string> {
-  // Any accidental query/write outside the supplied keyed read fails immediately.
   const noOtherDatabaseAccess = new Proxy({} as Db, {
     get(_target, property) {
       throw new Error(`Unexpected preview database access: ${String(property)}`);

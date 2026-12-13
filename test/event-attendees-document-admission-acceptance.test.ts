@@ -1,56 +1,9 @@
-// Acceptance: the who's-going live refresh admits only authoritative
-// documents for the page's own event before it mutates the roster.
-//
-// Pins (from the card spec, written blind to any implementation diff):
-// - An HTTP-200 document that is not an authoritative response for the
-//   requested event — an unrelated/error document, a roster-shaped
-//   document with no same-event identity, or another event's page —
-//   never replaces, inserts or erases the last-good roster. It follows
-//   the existing bounded path instead: one retry after the existing
-//   delay, then the existing stale/retry signal. Exactly two reads,
-//   no polling, no RSVP-write replay.
-// - A late or superseded invalid document changes nothing.
-// - Legitimate same-event documents keep current behavior: a populated
-//   page swaps in (and inserts on a first RSVP), an empty-roster page
-//   removes the section, and a guest page for the same event commits
-//   the same way it does today. The attendee-page query and the
-//   server-rendered fallback are preserved.
-// - Correction: when that same-event document is the authoritative
-//   guest or members-only shell (the session downgraded between the
-//   RSVP write and the fragment read), the refresh still removes every
-//   private name AND mounts the returned audience shell — exactly one
-//   shell, the visitor's own focus restored into it, no reload. The
-//   populated/empty member swaps and foreign-document refusal controls
-//   keep passing unchanged.
-// - An invalid document does not tear down the live section node, so
-//   focus living inside the roster is never dropped by a document that
-//   was not admitted.
-//
-// Design contract (test-only slice; no visual change): audience is a
-// signed-in member watching the roster after their own RSVP; the only
-// user-visible states exercised are the existing roster and the
-// existing "could not refresh" stale line, in local fixtures with fake
-// names. No layout, copy or styling changes are proposed here, so
-// desktop/mobile screenshot evidence belongs to the builder's PR if
-// (and only if) their implementation changes anything rendered.
-//
-// Hermetic fixture: real SSR EventPage HTML in the fake DOM below,
-// every island the page references executed from public/islands, fake
-// timers recording each delay, and fetch promises the test settles by
-// hand. Same-event and other-event incoming documents are real
-// EventPage renders (they carry the page's canonical URL and island
-// mounts for their own event key); unrelated documents are hand-made
-// HTML carrying no identity for this page's event. Assertions read
-// only the rendered roster, surfaced stale copy, issued requests and
-// pending timer delays.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
-
-// ---------- fake DOM (extended from the islands-rsvp-binder pattern) ----------
 
 type Listener = (event: FakeEvent) => void;
 interface FakeEvent {
@@ -347,8 +300,6 @@ function parseHtml(html: string): El {
   return page;
 }
 
-// ---------- fixture ----------
-
 const EVENT_KEY = "spring-social";
 const OTHER_KEY = "winter-social";
 const HOST = { id: "member-host", name: "Riley Host" };
@@ -432,15 +383,11 @@ function renderPage(opts: {
   );
 }
 
-// An HTTP-200 error/maintenance document: a full page, but nothing in
-// it identifies this page's event and it carries no roster section.
 const ERROR_DOCUMENT =
   "<!doctype html><html><head><title>Something went wrong</title></head>" +
   "<body><main><h1>Something went wrong</h1>" +
   "<p>Please try again later.</p></main></body></html>";
 
-// An unrelated HTTP-200 document that happens to contain a
-// roster-shaped section, but no identity for this page's event.
 const UNRELATED_ROSTER_DOCUMENT =
   "<!doctype html><html><head><title>Members</title></head><body><main>" +
   '<section aria-labelledby="event-attendees-heading" data-testid="event-attendees">' +
@@ -504,8 +451,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
     },
     dispatchEvent: (event: { type: string; detail?: unknown }) => {
       broadcasts.push({ type: event.type, detail: event.detail });
-      // Pass the event object through intact: spreading it would drop
-      // the CustomEvent `detail` getter listeners key off.
       const ev = event as FakeEvent;
       if (typeof ev.preventDefault !== "function") ev.preventDefault = () => {};
       for (const fn of docListeners.get(event.type) ?? []) fn(ev);
@@ -579,7 +524,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
   const rsvpRoot = page.querySelector('[data-island="rsvp-button"]');
   rsvpRoot?.setAttribute("data-login-url", `/join/discord?next=%2Fe%2F${EVENT_KEY}`);
 
-  // Execute exactly the island scripts this page references, in order.
   const scriptSrcs = [...html.matchAll(/src="(\/islands\/[^"]+\.js)"/g)].map((m) => m[1]!);
   for (const src of [...new Set(scriptSrcs)])
     runInNewContext(readFileSync(new NodeURL(`../public${src}`, import.meta.url), "utf8"), context);
@@ -625,8 +569,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
   };
 }
 
-// ---------- DOM readings (behavior-level, mechanism-agnostic) ----------
-
 function rosterNames(b: ReturnType<typeof browser>): string[] {
   const section = b.byTestId("event-attendees");
   if (!section) return [];
@@ -636,7 +578,6 @@ function rosterNames(b: ReturnType<typeof browser>): string[] {
     .map((a) => a.textContent.trim());
 }
 
-// The existing stale/retry copy, read from the rendered roster section.
 function staleShown(b: ReturnType<typeof browser>): boolean {
   return /could not refresh/i.test(b.byTestId("event-attendees")?.textContent ?? "");
 }
@@ -660,9 +601,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     );
   const timerDelays = (b: ReturnType<typeof browser>) => b.timers.map((t) => t.delay);
 
-  // Click the viewer's own RSVP control, answer the write, and answer
-  // the going-count island's /events.json read so its timers do not
-  // pollute the roster island's timer assertions.
   async function start(opts: { search?: string; withdraw?: boolean; before?: Attendee[] } = {}) {
     const b = browser({
       before: opts.before ?? (opts.withdraw ? [HOST, VIEWER] : [HOST]),
@@ -695,9 +633,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     req!.resolve(response);
   }
 
-  // Answer attempt `index` with an invalid document, pump the existing
-  // retry delay, and answer the retry the same way: the bounded path
-  // must then be exhausted (stale shown, exactly two reads).
   async function exhaustWith(b: ReturnType<typeof browser>, makeResponse: () => Response) {
     answer(b, 0, makeResponse());
     await b.settle();
@@ -712,8 +647,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     b.runTimers();
     await b.settle();
   }
-
-  // ---------- passing controls: legitimate same-event documents ----------
 
   it("commits a populated same-event document", async () => {
     const { b } = await start();
@@ -734,7 +667,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     answer(b, 0, sameEvent([VIEWER]));
     await b.settle();
     expect(rosterNames(b)).toEqual([VIEWER.name]);
-    // The swap consumes the empty placeholder: exactly one roster section.
     expect(b.byTestId("event-roster-empty")).toBeNull();
     expect(staleShown(b)).toBe(false);
   });
@@ -744,8 +676,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     answer(b, 0, sameEvent([], false));
     await b.settle();
     expect(b.byTestId("event-attendees"), "empty same-event roster still prunes").toBeNull();
-    // A last withdrawal swaps the list for the honest empty state, not for
-    // nothing: the placeholder arrives with the same refresh, no reload.
     expect(b.byTestId("event-roster-empty")).not.toBeNull();
     expect(att(b)).toHaveLength(1);
   });
@@ -767,19 +697,13 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     "mounts the authoritative %s shell when the session downgrades before the refresh read",
     async (_label, shellTestid, shellCopy, incoming) => {
       const { b } = await start({ withdraw: true });
-      // Focus inside the private roster while the fragment read is in
-      // flight: the swap removes that element, so focus must travel into
-      // the mounted shell instead of dropping.
       b.byTestId("event-attendees")!.querySelector("a")!.focus();
       answer(b, 0, ok(renderPage(incoming)));
       await b.settle();
-      // Private names are still removed...
       expect(b.byTestId("event-attendees"), "same-event audience page still prunes").toBeNull();
       expect(rosterNames(b)).toEqual([]);
       expect(b.page.textContent).not.toContain(HOST.name);
       expect(b.page.textContent).not.toContain(VIEWER.name);
-      // ...and the returned audience shell replaces them: exactly one,
-      // with its explanation, no stale report and no reload.
       const shells = b.page.querySelectorAll(`[data-testid="${shellTestid}"]`);
       expect(shells, "exactly one audience shell").toHaveLength(1);
       expect(shells[0]!.textContent).toMatch(shellCopy);
@@ -826,8 +750,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     expect(rosterNames(b)).toEqual([HOST.name, VIEWER.name]);
     expect(staleShown(b)).toBe(false);
   });
-
-  // ---------- RED pins: unadmitted documents keep the last-good roster ----------
 
   it("keeps the last-good roster when a 200 error document has no roster section", async () => {
     const { b } = await start();

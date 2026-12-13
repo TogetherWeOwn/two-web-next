@@ -6,13 +6,6 @@ import { createMemorySessionStore, type Sql } from "../src/sessions";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
-// Acceptance: Discord guild/user ids are charset-bound to the provider
-// snowflake charset (ASCII digits) before any credentialed call, and member
-// path segments cannot be reshaped by `/`, `?`, `#` or percent-encoded kin.
-// Positive controls use realistic 18-digit snowflakes; the length of an
-// all-digit id is deliberately unpinned (charset is the contract here), so a
-// builder may accept any digit run or a bounded snowflake length.
-// Inert fixtures only: no real OAuth grants or Discord credentials.
 const GUILD = "2".repeat(18);
 const USER = "3".repeat(18);
 const ACCESS = "fixture-access";
@@ -75,7 +68,6 @@ describe("addGuildMember id admission", () => {
     async (_label, guildId) => {
       const calls = recordingFetch(async () => new Response("{}", { status: 201 }));
       expect(await addGuildMember(guildId, USER, ACCESS, BOT)).toBe("failed");
-      // Zero requests means no Authorization header (bot or user) is ever emitted.
       expect(calls).toEqual([]);
     },
   );
@@ -128,8 +120,6 @@ describe("addGuildMember id admission", () => {
     async (status, expected) => {
       const calls = recordingFetch(async () => new Response("{}", { status }));
       expect(await addGuildMember(GUILD, USER, ACCESS, BOT)).toBe(expected);
-      // A genuine provider failure is reached exactly once: admission must not
-      // turn a valid snowflake pair into a silent local refusal.
       expect(calls.map((c) => c.url)).toEqual([MEMBER_URL]);
     },
   );
@@ -194,7 +184,6 @@ describe("fetchUser provider id admission", () => {
       const err = await fetchUser(ACCESS).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(DiscordError);
       expect(err).toMatchObject({ step: "fetch_user", kind: "provider_reject" });
-      // The only traffic is the identity read itself, on its exact URL.
       expect(calls.map((c) => c.url)).toEqual(["https://discord.com/api/v10/users/@me"]);
       expect(calls[0]!.authorization).toBe(`Bearer ${ACCESS}`);
     },
@@ -290,9 +279,6 @@ describe("sign-in route with a hostile provider id", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(false);
-    // Token exchange + identity read only: no member PUT, no role lookup, so
-    // neither the bot token nor the live access token travels on a path the
-    // hostile id could have reshaped.
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       "POST https://discord.com/api/v10/oauth2/token",
       "GET https://discord.com/api/v10/users/@me",

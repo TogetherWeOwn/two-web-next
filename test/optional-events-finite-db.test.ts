@@ -1,4 +1,3 @@
-// Finite-before-LIMIT proof on a uniquely owned synthetic schema (agent-testdb or CI service only).
 import { describe, expect, it } from "vitest";
 import { listHomeUpcoming } from "../src/events/reads";
 import { notFoundSuggestions } from "../src/events/suggestions";

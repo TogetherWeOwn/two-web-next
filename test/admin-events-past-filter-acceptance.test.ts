@@ -1,12 +1,3 @@
-// Acceptance-owned: Past finds stored-past AND published-ended nights without
-// changing stored statuses, other filters, paging, or the inventory read budget.
-// The Builder incorporates this file unchanged; corrections return to its author.
-//
-// RED cases fail until the shared admin read gains elapsed-published eligibility.
-// CONTROL cases pin behavior already present. All cases run ungated: a supplied
-// DATABASE_URL uses the guarded disposable PostgreSQL fixture; an absent URL
-// uses a local SQL fixture. Offline evidence does not replace PostgreSQL CI.
-// Run: npm test -- test/admin-events-past-filter-acceptance.test.ts
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "../src/admin/event-list";
 import { buildEventListView } from "../src/admin/kit-events";
@@ -22,8 +13,6 @@ const at = (delta: number) => new Date(NOW.getTime() + delta);
 const HOUR = 3_600_000;
 const keys = (rows: { eventKey: string }[]) => rows.map((row) => row.eventKey).sort();
 
-// Only Date is frozen: Postgres and the timeout/transaction machinery retain
-// real timers. A fixed instant distinguishes < from <= and start from end time.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -47,8 +36,6 @@ describe("admin Past filter read budget (hermetic)", () => {
       }),
     ]);
     await listEvents(transport.db, { status: "past" });
-    // Observe real Drizzle execution, not a mock listEvents implementation.
-    // The transport also throws if another SELECT is attempted.
     expect(transport.queries).toHaveLength(2);
     expect(transport.transactions).toBe(1);
     expect(transport.executions).toHaveLength(1);
@@ -56,8 +43,6 @@ describe("admin Past filter read budget (hermetic)", () => {
   });
 });
 
-// The assertions are shared by both backends; a configured database is never
-// silently replaced with local fixtures, including on connection failures.
 describe("admin Past filter (SQL fixture)", () => {
   let fixture: PastFilterFixture;
   let countedDb: Db;
@@ -78,7 +63,6 @@ describe("admin Past filter (SQL fixture)", () => {
         eventKey: "stored-past",
         title: "Stored night",
         status: "past",
-        // Explicit stored-past remains eligible even with a future end/start.
         startsAt: at(HOUR),
         endsAt: at(2 * HOUR),
       },
@@ -165,7 +149,6 @@ describe("admin Past filter (SQL fixture)", () => {
 
   it("CONTROL: the public archive excludes a published end exactly at now", async () => {
     const archive = await listPast(fixture.db, 1, NOW);
-    // Literal oracle, not an expected set computed by the admin implementation.
     expect(keys(archive.rows)).toEqual(["published-ended", "stored-past"]);
     expect(archive).toMatchObject({ totalPages: 1, hasMore: false });
   });
@@ -173,7 +156,6 @@ describe("admin Past filter (SQL fixture)", () => {
   it("RED: admin and archive share the strict end-time boundary, not a start-time cutoff", async () => {
     const rows = await list({ status: "past", q: "Published" });
     expect(keys(rows)).toEqual(["published-ended"]);
-    // Neither the exact-now row nor the already-started ongoing row is past.
     expect(rows.some((row) => row.eventKey === "published-exact-now")).toBe(false);
     expect(rows.some((row) => row.eventKey === "published-ongoing")).toBe(false);
   });
@@ -202,7 +184,6 @@ describe("admin Past filter (SQL fixture)", () => {
           endsAt: at(-HOUR),
         },
       ]);
-      // Interleaved by title: filtering after LIMIT creates short/missing pages.
       await fixture.seed([
         {
           eventKey: `decoy-${suffix}`,
@@ -220,8 +201,6 @@ describe("admin Past filter (SQL fixture)", () => {
     expect(second.map((row) => row.eventKey)).toEqual(["page-25", "page-26"]);
     expect(await list({ ...params, page: "3" })).toEqual([]);
 
-    // Admin intentionally has no count query: the total is the disjoint union
-    // of visible pages, not the first page's extra lookahead row counted twice.
     const one = buildEventListView(parseEventListQuery(params), first);
     const two = buildEventListView(parseEventListQuery({ ...params, page: "2" }), second);
     expect(one.rows).toHaveLength(EVENT_PAGE_SIZE);
@@ -246,7 +225,6 @@ describe("admin Past filter (SQL fixture)", () => {
     expect(statements.filter((sql) => /^select\b/i.test(sql)).length).toBeLessThanOrEqual(
       publishedSelects,
     );
-    // Selects include the existing timeout setup; no count/N+1 query is needed.
     expect(statements.length).toBeLessThanOrEqual(3);
   });
 });

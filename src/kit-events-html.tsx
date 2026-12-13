@@ -12,16 +12,6 @@ export interface KitEventsHtml {
   body: string;
 }
 
-/**
- * Render a calendar with the supplied adapter or the Hono fallback.
- *
- * Props mirror src/events/routes-calendar.tsx exactly: the too-long branch
- * renders the notice screen with the app URL only (never the query), and the
- * list branch carries the same state/rows/zone/now/pagination/empty-state,
- * member chrome, header session, invite URL, login return and one-shot flash. Status stays
- * 200 here: the dispatch rewrites the marked too-long render to the Hono 422
- * on the way out, exactly like the Hono handler's c.html(..., 422).
- */
 export async function renderEventsHtml(
   data: KitEventsLoadData | { queryTooLong: true; appUrl: string },
   headers: Record<string, string>,
@@ -59,8 +49,6 @@ export async function renderEventsHtml(
   );
   const body = await resolveCallback(element, HtmlEscapedCallbackPhase.Stringify, false, {});
   let html = String(body);
-  // Full successful calendar documents only: never the too-long 422 screen or
-  // an island fragment (no doctype/main). The notice leads the main landmark.
   if (restoredWrite && !data.queryTooLong && /^\s*<!doctype html>/i.test(html))
     html = html.replace(/<main\b[^>]*>/i, (open) => `${open}${RESTORED_WRITE_NOTICE}`);
   return {

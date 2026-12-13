@@ -1,5 +1,3 @@
-// Draft ICS must stamp TENTATIVE, not CONFIRMED.
-// Builder-owned regression tests (unit-level, no DB).
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import { eventIcs, eventsIcsCollection } from "../src/events/feeds";

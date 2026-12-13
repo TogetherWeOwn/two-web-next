@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 
-// Reviewed serving rights for the historical schema and the four tables added
-// through 1037. The latter receive their grants from the migrations.
 const tables = {
   "SELECT, INSERT, UPDATE, DELETE":
     "users profiles discord_event_snapshots job_unique_locks queue_jobs featured_contents rsvps join_attempts web_throttle_hits web_sessions web_oauth_journeys web_session_grace",

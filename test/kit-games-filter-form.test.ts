@@ -1,5 +1,3 @@
-// Renders the real GamesFilterForm.svelte (kit-rsvp-refusal-render harness) and
-// resubmits its controls through the loader's normaliser and parser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -64,7 +62,6 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-/** Read the Games form's nested inputs and menus, including repeated platform names. */
 function gamesInputs(html: string) {
   const form = firstForm(html);
   expect(attr(form, "method")).toBe("get");
@@ -72,7 +69,6 @@ function gamesInputs(html: string) {
   return elements(form).flatMap((element) => {
     const name = attr(element, "name");
     if (element.tagName === "select" && name && !disabled(element)) {
-      // A browser submits the selected option, or the first one when none is marked.
       const options = elements(element).filter((option) => option.tagName === "option");
       const chosen = options.find((option) => attr(option, "selected") !== undefined) ?? options[0];
       const value = chosen ? (attr(chosen, "value") ?? "") : "";
@@ -100,20 +96,25 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true, themes: string[] = [], subscriptions = true) {
-  const query = parseGamesQuery(new URLSearchParams(search), deals);
+function load(
+  search: string,
+  deals = true,
+  themes: string[] = [],
+  subscriptions = true,
+  deckAvailable = false,
+) {
+  const query = parseGamesQuery(new URLSearchParams(search), deals, deckAvailable);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort, themes, subscriptions);
+  return gamesFilterForm(query, deals, sort, themes, subscriptions, deckAvailable);
 }
 
-/** Submits edited fields the way the loader receives them, after its redirect. */
-function resubmit(fields: [string, string][], deals = true) {
+function resubmit(fields: [string, string][], deals = true, deckAvailable = false) {
   const search = new URLSearchParams(fields);
   const target = normalizeGamesSearch(search);
   const final = target ? new URL(target, "https://x.test").searchParams : search;
-  return { query: parseGamesQuery(final, deals) };
+  return { query: parseGamesQuery(final, deals, deckAvailable) };
 }
 
 const edit = (fields: [string, string][], name: string, values: string[]) => [
@@ -154,7 +155,6 @@ describe("Kit games filter form round trip", () => {
       });
       expect(execute).toHaveBeenCalledTimes(1);
       const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-      // The ceiling can apply to the selected minimum or to offers before aggregation.
       const binding = /\b(?:offer\.usd_price|d\.price_minor) <= \$(\d+)/.exec(sql)?.[1];
       if (!binding) throw new Error("Missing bound price ceiling in the Games query");
       const cap = params[Number(binding) - 1];
@@ -197,7 +197,6 @@ describe("Kit games filter form round trip", () => {
     expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
     expect(fields.some(([name]) => name === "page")).toBe(false);
-    // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
   });
@@ -366,7 +365,6 @@ describe("Kit games filter form round trip", () => {
 
   it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(gamesInputs(renderForm(load("preset=under-10"))));
-    // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
     const price = resubmit(edit(fields, "price_min", ["10.00"]));
@@ -434,7 +432,6 @@ describe("Kit games filter form round trip", () => {
   });
 });
 
-/** The rendered "Active filters" links, keyed by visible label, with decoded hrefs. */
 function removalLinks(html: string) {
   const nav = html.match(
     /<nav class="refinements[^"]*" aria-label="Active filters">([\s\S]*?)<\/nav>/,
@@ -479,11 +476,9 @@ describe("Kit games filter removal links", () => {
     const links = removalLinks(renderForm(load("preset=under-5&price_max=20&when=upcoming")));
     expect(links.get("Up to $20")).toBe("/games?preset=under-5&when=upcoming");
     expect(links.get("Upcoming")).toBe("/games?preset=under-5&price_max=20");
-    // A minimum above the restored $4.99 cap would 404, so the link drops it too.
     const conflict = removalLinks(renderForm(load("preset=under-5&price_min=10&price_max=20")));
     expect(conflict.get("Up to $20")).toBe("/games?preset=under-5");
     expect(conflict.get("From $10")).toBe("/games?preset=under-5&price_max=20");
-    // An explicit sort survives removal.
     const sorted = removalLinks(renderForm(load("preset=new&platform=Mac&sort=name")));
     expect(sorted.get("Mac")).toBe("/games?preset=new&sort=name");
   });
@@ -500,5 +495,27 @@ describe("Kit games filter removal links", () => {
       "Pre-orders",
     ]);
     expect(renderForm(load("preset=new&genre=RPG"))).not.toContain("Active filters");
+  });
+
+  it("submits and clears the Steam Deck checkbox without the deals flag", () => {
+    const form = (search: string) => gamesInputs(renderForm(load(search, false, [], false, true)));
+    expect(form("")).toContainEqual({
+      name: "deck",
+      type: "checkbox",
+      value: "verified",
+      choice: true,
+      checked: false,
+    });
+    const inputs = form("deck=verified&sort=name&page=2");
+    const fields = submitted(inputs);
+    expect(fields).toContainEqual(["deck", "verified"]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(fields).has("page")).toBe(false);
+    expect(resubmit(fields, false, true).query?.filters).toEqual({ deck: "verified" });
+    const cleared = submitted(
+      inputs.map((input) => (input.name === "deck" ? { ...input, checked: false } : input)),
+    );
+    expect(resubmit(cleared, false, true).query?.filters).toEqual({});
+    expect(gamesInputs(renderForm(load(""))).some(({ name }) => name === "deck")).toBe(false);
   });
 });

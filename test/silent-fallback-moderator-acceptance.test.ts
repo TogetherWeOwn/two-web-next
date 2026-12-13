@@ -1,24 +1,3 @@
-// Acceptance contract: transport-throw moderator degrade warns (X3 leg D).
-//
-// Acceptance-owned: the Builder builds on this branch and never edits this file.
-// Failing-first: the two transport tests run RED on main (recomputeModerator
-// swallows transport rejections in .catch(() => null) with no line) and go
-// green when the build lands. The silence + flag controls already pass and
-// must keep passing.
-//
-// Contract for the Builder (exact console.warn line, fired once per degrade):
-//   "moderator recompute lookup transport failed" { exception, guild_id }
-// Sibling-row precedent (src/roles.ts non-OK / non-JSON warns): class-only
-// exception plus guild_id, never the member user id, role list or bot
-// credential. Flag behavior is unchanged: a transport failure still degrades
-// to a non-moderator false; only the distinguishing line is new. Whether the
-// warn lives in the recomputeModerator catch or inside fetchMemberRoles is
-// the Builder's choice, but exactly one line fires per degraded lookup: this
-// file pins only the recomputeModerator contract, never the intermediate
-// fetchMemberRoles throw shape.
-//
-// Hermetic: stubbed fetch transport, synthetic snowflakes, no network, no
-// live Discord.
 import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DiscordHttpTimeoutError } from "../src/discord-http";
@@ -39,13 +18,11 @@ beforeEach(() => {
       diagnostics.push({ level, args });
     });
   }
-  // A forgotten stub must reject, never fall through to the network.
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected role lookup")));
 });
 
 afterEach(() => {
   try {
-    // format also renders Error messages/causes, unlike JSON.stringify(Error).
     const output = diagnostics.map(({ level, args }) => `${level}: ${format(...args)}`).join("\n");
     expect(output).not.toContain(BOT_TOKEN);
     expect(output).not.toContain(USER_ID);

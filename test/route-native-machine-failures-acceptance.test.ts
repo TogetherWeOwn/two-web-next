@@ -4,17 +4,6 @@
 // route-inventory: GET /e/:file{.+\.md}
 // route-inventory: POST /mcp
 // route-inventory: GET /openapi.json
-// Acceptance (failing-first, Test Author owned): public machine reads return
-// route-native machine failures instead of branded HTML. Unexpected faults on
-// the /api/public reads answer the existing allowlisted public error envelope
-// with the static internal code/message and 500; event/leaf .md faults stay
-// Markdown with static actionable guidance and 500; early /mcp oversized or
-// broken uploads answer a documented JSON-RPC error with null id and a static
-// code/message, keeping 413/400 semantics, body cancellation and the
-// body-before-admission order. Healthy DTOs, MCP tools, rate/admission
-// ordering, caps, no-store/Vary and the browser shell are preserved. Real app
-// + agent-testdb/CI Postgres only; the builder implements on this branch and
-// never edits this file.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import {
@@ -47,9 +36,6 @@ import { fetchAppPath } from "./helpers/fetch-app";
 import { parseJsonLines } from "./helpers/parse-json-lines";
 import { validatePublicSchema } from "./helpers/public-api-schema";
 
-// Serializer-fault injection only: with the flags off every read delegates to
-// the real implementation. Query faults need no mock: a fake ADMIN_DB whose
-// select() throws reaches the same rethrow path as a programming fault.
 const faultFlags = vi.hoisted(() => ({ restSerializerBoom: false, mdSerializerBoom: false }));
 vi.mock("../src/events/reads", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/events/reads")>();
@@ -139,14 +125,8 @@ const MD_DETAIL_KEY = "01J0000000000000000000PXB1";
 const BUDGET = 60;
 const MCP_MAX = BODY_LIMIT_BYTES.mcp;
 
-// All-digit 26-char keys, same shape as the api-public-events pins, so no
-// secret scanner trips.
 const key = (n: number) => String(n).padStart(26, "0");
 
-// The pinned route-native contracts. REST reuses the MCP tool's static
-// internal message so the two machine surfaces cannot drift; Markdown reuses
-// the outage bytes plus the safe next action; /mcp wraps the existing 413/400
-// messages in the JSON-RPC error shape with one static transport code.
 const REST_INTERNAL = {
   error: {
     code: "internal",
@@ -289,8 +269,6 @@ describe.skipIf(!process.env.DATABASE_URL)("route-native machine failures", () =
       status,
     } as never);
 
-  // Plain fake, not a Proxy around the real Db: memberReadDb passes
-  // non-Postgres adapters through unwrapped, so select reliably throws.
   const boomDb = (boom: Error, selectSpy?: Mock) =>
     ({
       select(...args: unknown[]) {
@@ -405,7 +383,6 @@ describe.skipIf(!process.env.DATABASE_URL)("route-native machine failures", () =
       body: async (text: string) => {
         expect(text).toBe(MD_INTERNAL_BODY);
       },
-      // URL-addressed, never negotiated: the Markdown outage helpers set no Vary.
       varyAccept: false,
       zeroHits: false,
     })),
@@ -561,7 +538,6 @@ describe.skipIf(!process.env.DATABASE_URL)("route-native machine failures", () =
       expect(res.status).toBe(500);
       expect(res.headers.get("content-type")).toContain("application/json");
       expect(await res.json()).toEqual(REST_INTERNAL);
-      // Admission still runs before the query: the faulting request burns one hit.
       expect(hits).toHaveLength(1);
       const lines = alerts();
       expect(lines).toHaveLength(1);

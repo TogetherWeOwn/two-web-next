@@ -1,7 +1,6 @@
 import { projectMembersDirectory } from "#lib/members-directory";
 import { memberDirectoryResponse } from "../../../../src/members-directory.server";
 
-// Installed only in the scratch fixture route. These are synthetic identities.
 const viewerId = "9000000001";
 const listed = {
   id: "9000000002",
@@ -38,7 +37,6 @@ export async function load({ url, setHeaders }) {
       {
         audience: "member",
         counts: { members: rows.length, attendedThisMonth: 0 },
-        // Activity and rank are required presentation values for this fixture only.
         members: rows.map((row) => ({ ...row, handle: "", rank: 1, games: [], active: true })),
         weekStartsAt: 1_000,
         snapshotAt: 2_000,

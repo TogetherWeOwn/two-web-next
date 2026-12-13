@@ -2,27 +2,6 @@ import type { Page } from "@playwright/test";
 import { expect, localOrigin, qaLogin, test } from "./fixtures";
 import { expectSavedReviewActions } from "./saved-review-actions";
 
-// Moderator admin event-list journey against local wrangler dev + disposable
-// Postgres: create two fixtures (a draft with RSVPs open by default, and a
-// second draft that is published below), prove the publish path the old
-// admin.spec pinned (draft hidden from guest with 403, published guest view
-// 200, public calendar navigation), pause the published fixture's RSVPs, then
-// prove the Status and RSVPs filters each show only matching rows through
-// the frozen filter controls (src/admin/pages/events-list.tsx): Status
-// select, RSVPs select (Open = rsvp_open=1, Paused = rsvp_open=0), Filter
-// button, events-table / events-empty testids. The run ends with the
-// event-cancel finale the old admin.spec pinned (JSON cancel, guest 410
-// notice, refused RSVP write, STATUS:CANCELLED feed) on the published
-// fixture. Guest-redirect and member-403 are unit-pinned and not re-proven
-// here. This file subsumes the create/publish/calendar/cancel journey so the
-// sequential smoke holds its 10/min shared `qa-login` throttle budget (one
-// login here, none elsewhere added): POST /auth/qa/:identity is throttled at
-// 10/min per runner IP (src/throttle.ts), so a separate create/publish spec
-// file would push the run to 11 logins and 429 the late profile journeys.
-// Fixtures are cancelled in `finally` through the request API (cancel is
-// terminal, so the journey-cancelled fixture needs no cleanup); the local
-// teardown sweep is the backstop.
-
 async function createDraft(
   page: Page,
   title: string,
@@ -43,8 +22,6 @@ async function createDraft(
   if (accessibilityNotes !== undefined)
     await page.getByLabel("Accessibility notes", { exact: true }).fill(accessibilityNotes);
   await page.getByRole("button", { name: "Create draft", exact: true }).click();
-  // Create redirects to the saved-draft review, which may carry `?saved=1`;
-  // read the key from the pathname so the query never leaks into it.
   await expect(page).toHaveURL(/\/admin\/events\/[0-9A-HJKMNP-TV-Z]{26}(?:\?saved=1)?$/);
   const eventKey = new URL(page.url()).pathname.split("/").at(-1)!;
   expect(eventKey).toBeDefined();
@@ -65,19 +42,13 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
   const publishedNotes = "Step-free entrance; a quiet room is available.";
   let draftKey: string | undefined;
   let pausedKey: string | undefined;
-  // Guest requests spend no QA-login budget: plain unauthenticated context.
   const guest = await context
     .browser()!
     .newContext({ baseURL: localOrigin, ignoreHTTPSErrors: true });
   try {
-    // 1. Two fixtures with disjoint status + RSVP states: a draft (RSVPs
-    // open by schema default) and a second draft published below.
     draftKey = await createDraft(page, draftTitle);
     pausedKey = await createDraft(page, pausedTitle, publishedNotes);
 
-    // 2. Publish path (subsumes the old create/publish spec): the draft is
-    // hidden from guests, publishing flips the status, and the published
-    // event renders for guests and on the public calendar.
     const draft = await guest.request.get(`/e/${draftKey}`, { maxRedirects: 0 });
     expect(draft.status()).toBe(403);
     const captureReview = async (state: string, reviewPage = page) => {
@@ -93,7 +64,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
         await test.info().attach(name, { path, contentType: "image/png" });
       }
     };
-    // Review always reads the saved row, even when the editor is dirty.
     const reviewLink = page.getByTestId("review-event");
     await expect(reviewLink).toHaveAttribute("href", `${localOrigin}/e/${pausedKey}?review=1`);
     await page.getByLabel("Title", { exact: true }).fill("Not saved");
@@ -131,8 +101,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(page.getByTestId("publish-reviewed-event")).toBeEnabled();
     await expect(page.getByRole("button", { name: "RSVP", exact: true })).toBeDisabled();
     await captureReview("ready");
-    // Another editor commits after review opened. The old submit must stop,
-    // show the fresh saved content, and move focus to the stale alert.
     const editor = await context.newPage();
     await editor.goto(`/admin/events/${pausedKey}`);
     await editor.getByLabel("Description", { exact: true }).fill("Updated after review opened.");
@@ -180,8 +148,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(page.getByTestId("publish-reviewed-event")).toBeDisabled();
     await captureReview("corrections");
 
-    // 3. Pause the published fixture's RSVPs from its edit screen. The
-    // Reopen control proves the paused state stuck.
     await page.goto(`/admin/events/${pausedKey}`);
     await page.getByTestId("rsvp-pause-review").locator("summary").click();
     await page.getByRole("button", { name: `Pause RSVPs for ${pausedTitle}`, exact: true }).click();
@@ -193,7 +159,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     const statusFilter = page.getByRole("combobox", { name: "Status", exact: true });
     const rowFor = (title: string) => table.locator("tbody tr", { hasText: title });
 
-    // 4. Status filter: drafts only.
     await page.goto("/admin/events");
     await statusFilter.selectOption("draft");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -202,7 +167,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(rowFor(draftTitle)).toHaveCount(1);
     await expect(rowFor(pausedTitle)).toHaveCount(0);
 
-    // 5. Status filter: published only.
     await page.goto("/admin/events");
     await statusFilter.selectOption("published");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -210,7 +174,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(rowFor(pausedTitle)).toHaveCount(1);
     await expect(rowFor(draftTitle)).toHaveCount(0);
 
-    // 6. RSVPs filter: Open shows the draft, hides the paused event.
     await page.goto("/admin/events");
     await page.getByLabel("RSVPs", { exact: true }).selectOption("1");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -218,7 +181,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(rowFor(draftTitle)).toHaveCount(1);
     await expect(rowFor(pausedTitle)).toHaveCount(0);
 
-    // 7. RSVPs filter: Paused shows the paused event, hides the draft.
     await page.goto("/admin/events");
     await page.getByLabel("RSVPs", { exact: true }).selectOption("0");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
@@ -226,24 +188,18 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(rowFor(pausedTitle)).toHaveCount(1);
     await expect(rowFor(draftTitle)).toHaveCount(0);
 
-    // 8. Cancel finale: the moderator cancels the published fixture through
-    // the JSON transition (src/events/routes-writes.ts) and the run proves
-    // the guest-visible cancellation contract on the same login — no second
-    // login spends the shared 10/min qa-login budget (src/throttle.ts).
     const cancelledKey = pausedKey!;
     const cancel = await context.request.post(`/events/${cancelledKey}/cancel`, {
       headers: { Origin: localOrigin },
     });
     expect(cancel.status()).toBe(200);
     expect(((await cancel.json()) as { data: { status: string } }).data.status).toBe("cancelled");
-    // Cancel is terminal, so the fixture needs no finally cleanup.
     pausedKey = undefined;
 
     await page.goto(`/e/${cancelledKey}?review=1`);
     await expect(page.getByTestId("publish-reviewed-event")).toHaveCount(0);
     await captureReview("cancelled");
 
-    // The guest now sees the cancelled notice (frozen testid) on the 410 page.
     const guestPage = await guest.newPage();
     const gone = await guestPage.goto(`/e/${cancelledKey}`);
     expect(gone?.status()).toBe(410);
@@ -251,7 +207,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     await expect(guestPage.getByTestId("error-support-reference")).toHaveCount(0);
     await expect(guestPage.getByTestId("event-cancelled")).toContainText("Cancelled");
 
-    // The JSON show names the cancellation.
     const show = await context.request.get(`/events/${cancelledKey}`);
     expect(show.status()).toBe(410);
     const requestId = show.headers()["x-request-id"];
@@ -264,10 +219,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
       request_id: requestId,
     });
 
-    // RSVP writes against the cancelled event are refused: the PUT answers
-    // 403 naming the cancellation (the JSON show above carries the
-    // `event_cancelled` reason; the RSVP resource names the same closure as
-    // `event_not_open` with `why: "cancelled"`).
     const rsvp = await context.request.put(`/events/${cancelledKey}/rsvp`, {
       data: { status: "going" },
       headers: { Origin: localOrigin },
@@ -275,8 +226,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     expect(rsvp.status()).toBe(403);
     expect(await rsvp.json()).toMatchObject({ reason: "event_not_open", why: "cancelled" });
 
-    // The per-event feed still downloads for a cancelled event and renders
-    // the cancellation.
     const ics = await guest.request.get(`/events/${cancelledKey}.ics`);
     expect(ics.status()).toBe(200);
     const icsBody = await ics.text();
@@ -284,9 +233,6 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     expect(icsBody).toContain(`UID:${cancelledKey}@`);
   } finally {
     await guest.close().catch(() => {});
-    // API-only cleanup: cancel is idempotent, so cleanup holds on every
-    // path out of the journey. Same-origin guard needs the explicit
-    // Origin; 303 = cancelled, 404 = already gone. Never throws.
     for (const eventKey of [draftKey, pausedKey]) {
       if (!eventKey) continue;
       try {

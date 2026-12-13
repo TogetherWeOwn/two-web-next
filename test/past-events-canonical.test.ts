@@ -1,11 +1,3 @@
-// TOG-11766: dedicated parity pins for the past archive's canonical +
-// no-RSVP-controls half.
-//
-// The PastEvents island (TOG-9841), the archive canonical origins (TOG-11558)
-// and the themed restyle (TOG-11169) each own their slice; this file pins,
-// through the real route, that every past-page state emits its canonical
-// link, never indexes, and renders zero RSVP controls or islands.
-// Test-only: a failure names a leak in PastEventsPage, it never edits pages.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
@@ -63,7 +55,6 @@ function eventRow(n: number): typeof events.$inferSelect {
   };
 }
 
-// Execute the real Drizzle selects and Hono route, but never connect to a database.
 function archive(total: number) {
   const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
   const db = drizzle(async (sql, params) => {
@@ -96,17 +87,12 @@ const islands = (html: string) => [...html.matchAll(/data-island="([^"]+)"/g)].m
 const scripts = (html: string) => [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
 const keys = (html: string) => [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]);
 
-// Extract the archive island section so forbidden-control checks ignore
-// themed header/footer chrome: SiteHeader/SiteFooter legitimately carry
-// auth/search links, buttons and forms outside the archive section.
 function archiveSection(html: string): string {
   const match = html.match(/<section[^>]*data-island="past-events"[\s\S]*?<\/section>/);
   expect(match).not.toBeNull();
   return match![0];
 }
 
-// The parity triple every past-page state must hold: its canonical (mirrored
-// by og:url, exactly one tag), never index, zero RSVP surface.
 function expectArchiveSeo(html: string, canonical: string) {
   expect(canonicals(html)).toEqual([canonical]);
   expect(ogUrls(html)).toEqual([canonical]);
@@ -116,10 +102,6 @@ function expectArchiveSeo(html: string, canonical: string) {
   for (const name of mounted) expect(name).toBe("past-events");
   expect(html).not.toMatch(/data-testid="(?:rsvp-|waitlist-|event-going-count)/);
   expect(html).not.toContain("/rsvp");
-  // Header/footer chrome is tolerated outside the archive section; the
-  // section itself carries the GET archive search form plus the native,
-  // non-submitting feed-copy action. Strip the form before asserting the
-  // copy button is the only control left and nothing else remains.
   const section = archiveSection(html);
   expect(section).not.toMatch(/data-testid="(?:rsvp-|waitlist-|event-going-count)/);
   expect(section).not.toContain("/rsvp");

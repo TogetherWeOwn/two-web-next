@@ -52,15 +52,12 @@ test("staging guard permits only the exact staging origin", () => {
 });
 
 test("default Playwright project ignores staging specs and wires a local-only teardown", () => {
-  // Staging specs need the deployed Worker (QA seam + Hyperdrive/queues) and
-  // fail under wrangler dev + CI Postgres. Only e2e-staging.yml may run them.
   const config = readFileSync(new URL("../playwright.config.ts", import.meta.url), "utf8");
   assert.match(config, /testIgnore:\s*"[^"]*staging[^"]*"/);
   assert.match(config, /globalTeardown:\s*"\.\/e2e\/local-global-teardown\.ts"/);
 
   const teardown = readFileSync(new URL("./local-global-teardown.ts", import.meta.url), "utf8");
   assert.match(teardown, /requireGithubRunner\(\)/);
-  // DB-direct backstop: disposable CI Postgres only, zero QA logins, no HTTP.
   assert.match(teardown, /requireTestDatabase\(process\.env\.DATABASE_URL\)/);
   assert.match(teardown, /sweepLocalFixturesDb\(sql\)/);
   assert.doesNotMatch(teardown, /\/auth\/qa|E2E_QA_TOKEN|request\.newContext/);
@@ -139,7 +136,6 @@ test("RSVP control upload predicate never gates browser checks or cleanup", () =
   ]) {
     assert.ok(execution.includes(`      - name: ${name}\n`), `missing execution step: ${name}`);
   }
-  // Exclude only the three verified uploads: job-level gates and every execution step stay checked.
   assert.doesNotMatch(execution, /test\/rsvp-pending-control-/);
 });
 

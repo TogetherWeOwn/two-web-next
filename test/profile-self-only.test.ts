@@ -1,14 +1,3 @@
-// UserPolicy::updateProfile parity (W7, TOG-11985): PATCH /members/:user is
-// self-only, proven at the HTTP layer against both store seams.
-// - cross-member (member or moderator) → 403 and not one row changes, even
-//   when the target has no profile row yet or does not exist;
-// - self with valid fields → saved (JSON 200, form 303) and only the owner's
-//   row moves;
-// - guest → the site auth flow (explicit write recovery: 303 for forms, 401
-//   plus the recovery link for JSON), never a 200 write;
-// - unsupported fields (user_id, username, member…) → 422, nothing written.
-// The Postgres backend runs only with DATABASE_URL (agent-testdb or CI).
-
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
@@ -84,7 +73,6 @@ type Backend = {
   seed: () => Promise<Seeded>;
 };
 
-// Alice has a profile row; Bob and the moderator are roster rows with none yet.
 const memoryBackend: Backend = {
   name: "memory store",
   async seed() {
@@ -176,7 +164,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       throttle: async () => ({ limited: false }),
     });
   });
-  // Exercise the injected profile sub-app, not the mounted app or a built Kit Worker.
   const send = (path: string, init: RequestInit) =>
     fetchApp(
       new Request(new URL(path, APP_URL), init),
@@ -192,8 +179,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
     const before = await seeded.snapshot();
     for (const who of [BOB, MOD]) {
       const cookie = await cookieFor(sessions, who);
-      // Alice has a profile row, Bob/mod's peers have none, NOBODY has no user row:
-      // the refusal is the same 403 either way (no existence oracle), never a 404.
       for (const target of [ALICE.userId, who === BOB ? MOD.userId : BOB.userId, NOBODY]) {
         for (const init of [
           jsonPatch(cookie, VALID),
@@ -202,8 +187,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
         ]) {
           const res = await send(`/members/${target}`, init);
           expect(res.status, `${who.username} → ${target} ${init.method}`).toBe(403);
-          // Negotiated refusal, same 403 either way: the JSON envelope for
-          // JSON callers, the member-aware branded page for browsers.
           const body = await res.text();
           if ((res.headers.get("content-type") ?? "").includes("application/json")) {
             expect(JSON.parse(body)).toEqual({
@@ -250,7 +233,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       games: ["Quake"],
       timezone: null,
     });
-    // Bob's save created his row without touching Alice's accepted values.
     expect(await seeded.store.find(ALICE.userId)).toMatchObject(VALID);
     expect(bobBefore).toMatchObject({ bio: null, games: [] });
   });
@@ -259,7 +241,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
     const before = await seeded.snapshot();
     const forged = "__Host-two_session=forged";
     for (const cookie of [null, forged]) {
-      // JSON callers keep a 401 carrying the same recovery link, never an OAuth redirect.
       const json = await send(`/members/${ALICE.userId}`, jsonPatch(cookie, VALID));
       expect(json.status, `${cookie ?? "no cookie"} JSON`).toBe(401);
       expect(await json.json()).toEqual({
@@ -319,7 +300,6 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       expect(html).toContain(
         "Only your bio, games, timezone and leaderboard setting can be changed.",
       );
-      // The re-rendered form keeps the draft but never echoes the unsupported key.
       expect(html).toContain("rewritten");
       expect(html).not.toContain(`name="${field}"`);
       expect(await seeded.snapshot()).toEqual(before);

@@ -57,11 +57,6 @@ import Tag from "./Tag.svelte";
 
 const PRIVACY_HELP_ID = "profile-leaderboard-privacy-help";
 
-// Markup contract of ProfilePage (src/profiles/pages.tsx): the header bar,
-// test ids and copy are shared, so the existing profile tests and islands
-// apply. Member fields render through Svelte interpolation only — never
-// {@html} — so a hostile username, bio or game name stays escaped text, like
-// the Hono JSX render. Both write owners use the same form action URL.
 let {
   member,
   stats = null,
@@ -85,11 +80,7 @@ let {
   errors?: Record<string, string> | null;
   values?: ProfileFormValues | null;
   statsDraftWarning?: boolean;
-  /** Member's displayed game strings the viewer also plays; entries exactly
-   * equal to a value render the shared marker. Absent (or empty) renders the
-   * plain list: own profile and zero-shared never mark. */
   sharedGames?: string[];
-  /** Trusted root-layout display bit for the restored-write notice. */
   restoredWrite?: boolean;
   ownerSettings?: Snippet;
 } = $props();
@@ -98,14 +89,7 @@ const img = $derived(profileAvatarSrcset(member.id, member.avatar));
 const joined = $derived(profileJoinedMonth(member.joinedAt ?? null));
 const isNewMember = $derived(profileIsNewMember(member));
 const canonical = $derived(canonicalUrl(appUrl, `/members/${member.id}`));
-// Hono Layout renders the title raw with no site suffix (pinned by the
-// seo-headers and public-route-meta suites): SiteMetadata's appended suffix
-// would change tab text and share titles, so this head replicates the Hono
-// profile head tag for tag instead.
 const title = $derived(`${member.username} — Member profile`);
-// A failed save re-renders with the submitted values, never the stored
-// record; a fresh read renders the record. Same shape as the Hono
-// ProfilePage values, so the island binder sees one form contract.
 const form: ProfileFormValues = $derived(
   values ?? {
     bio: member.bio ?? "",
@@ -114,9 +98,6 @@ const form: ProfileFormValues = $derived(
     leaderboard_opt_out: member.leaderboardOptOut ?? false,
   },
 );
-// Persisted baseline for the island: on a 422 the controls hold the rejected
-// draft while these attributes hold the stored profile, so Cancel restores
-// the record. Same contract as the Hono ProfilePage data-saved-* attrs.
 const saved: ProfileFormValues = $derived({
   bio: member.bio ?? "",
   games_text: member.games.join("\n"),
@@ -124,12 +105,7 @@ const saved: ProfileFormValues = $derived({
   leaderboard_opt_out: member.leaderboardOptOut ?? false,
 });
 const gamesError = $derived(errors?.games ?? errors?.games_text);
-// Exact-match set over the load's computed shared names: the match itself
-// (trim + case-insensitive) lives in findSharedGames, shared with the Hono
-// twin, so the view never re-derives it.
 const sharedGameSet = $derived(new Set(sharedGames ?? []));
-// Persistent composition feedback, seeded from the rendered values like the
-// Hono ProfilePage twin. The island binder refreshes these same nodes.
 const bioCount = $derived(bioCountText(codePoints(form.bio)));
 const gamesCount = $derived(gamesCountText(parseGamesText(form.games_text)));
 // A component-level <script> is Svelte's own; the island tags are markup.
@@ -159,8 +135,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/profile-theme.css" />
 </svelte:head>
-<!-- Open Lobby chrome: colours resolve through web/src/app.css semantic
-  tokens; the profile theme class matches the Hono Layout theme. -->
 <div class="base-theme profile-theme" data-theme="profile">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="bar profile-header-bar">
@@ -540,7 +514,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
     gap: var(--space-7); padding-bottom: var(--space-7);
     border-bottom: 1px solid var(--color-hair2);
   }
-  /* G1's 120 px portrait on wide screens, 72 px on compact screens. */
   .profile-theme .profile-identity .avatar {
     width: 120px; height: 120px; border-radius: var(--radius-pill); overflow: hidden;
   }
@@ -562,7 +535,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   [data-local-time-compare] { flex-basis: 100%; }
   [data-local-time-compare]:has(> button[hidden]) { display: none; }
   .profile-meta [data-local-time-compare] > :global([role="status"]) { margin-top: var(--space-3); }
-  /* Match the kit's A1 pill treatment without replacing island-owned controls. */
   .profile-theme :is(.profile-meta, .profile-editor) .btn {
     min-height: 44px; padding: 0 var(--space-5); border-radius: var(--radius-pill);
     font-size: var(--text-ui); font-weight: var(--font-weight-semibold);
@@ -601,7 +573,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   .profile-theme .profile-privacy .profile-switch {
     margin: var(--space-2) 0 0; min-height: 44px; align-items: center; justify-content: space-between;
   }
-  /* A12 treatment of the existing checkbox. Keep native keyboard and form semantics. */
   .profile-theme .profile-privacy .profile-switch input {
     appearance: none; display: grid; align-items: center; width: 44px; height: 24px;
     padding: 2px; background: var(--g3); border: 1px solid var(--t3);

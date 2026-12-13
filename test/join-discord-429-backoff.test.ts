@@ -1,6 +1,4 @@
 // route-inventory: GET /join/callback
-// Acceptance: Discord's own 429 backoff reaches the join recovery response.
-//
 // When Discord rate-limits the OAuth token exchange (or the user fetch that
 // follows it), the join callback renders the 503 throttle recovery page:
 // status, header and copy agree that the member must wait. Discord sends
@@ -9,26 +7,6 @@
 // response, so browsers and intermediaries honour the provider's wait
 // instead of hammering a rate-limited endpoint. A true outage (5xx,
 // transport) keeps the "Discord is unreachable" copy below.
-//
-// Pinned contract (status, header and copy agree):
-//   - numeric provider values are emitted as integer delta-seconds, rounded
-//     UP (never tell the client to retry sooner than the provider asked;
-//     same admission posture as src/jobs/retry-delay.ts), minimum 1;
-//   - values are ceiling-bounded at 86400 s (24 h, the largest retry delay
-//     admitted anywhere in this codebase) — a representable but absurd
-//     provider value is capped, never echoed raw;
-//   - the provider value is parsed with the same numeric-only style as
-//     src/events/discord-transients-live.ts (trimmed digits with an optional
-//     fraction, finite and representable): HTTP-dates, signs, exponents,
-//     units, empty and unrepresentable values are not usable backoff;
-//   - absent or unusable provider backoff falls back to today's behaviour:
-//     the same 503 throttle page with NO `Retry-After` header (never "0",
-//     never a raw provider string, never a value mined from the error body);
-//   - non-429 failure paths and the success path are unchanged and never
-//     gain a `Retry-After` header, even if the provider sent one.
-//
-// Mounted-app suite with local fixtures only: the global fetch is stubbed,
-// no live Discord, no database, no credentials beyond inert fixtures.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -52,9 +30,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the join journey. Mirrors
-// test/oauth-exchange-outcomes.test.ts: the throttle bucket never fills,
-// attempts record the four safe columns.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -98,7 +73,6 @@ function isolated() {
 
 type Answer = () => Response | Promise<Response>;
 
-// Stub the token exchange; any later Discord call is a test failure.
 function stubTokenExchange(answer: Answer) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -114,7 +88,6 @@ function stubTokenExchange(answer: Answer) {
   return calls;
 }
 
-// Token succeeds; the user fetch answers instead (e.g. its own 429).
 function stubTokenThenUser(userAnswer: Answer) {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -131,7 +104,6 @@ function stubTokenThenUser(userAnswer: Answer) {
   return calls;
 }
 
-// Full success stub: token -> user -> PUT member -> GET roles.
 function stubSuccess() {
   vi.stubGlobal(
     "fetch",
@@ -150,8 +122,6 @@ function stubSuccess() {
   );
 }
 
-// A provider 429 whose body must never be echoed or mined: it carries a
-// marker string and a body-level retry_after that is NOT the header value.
 const PROVIDER_MARKER = "provider-marker-do-not-echo";
 const rateLimited = (retryAfter?: string) =>
   new Response(JSON.stringify({ message: PROVIDER_MARKER, retry_after: 77, global: true }), {
@@ -169,8 +139,6 @@ async function joinCallback(e: Env) {
   );
 }
 
-// The recovery page every throttled (429) case below must keep, verbatim:
-// 503 + copy that names the throttle and the wait, never "unreachable".
 async function expectThrottleRecovery(res: Response) {
   expect(res.status).toBe(503);
   const html = await res.text();
@@ -188,7 +156,6 @@ async function expectThrottleRecovery(res: Response) {
   return html;
 }
 
-// The recovery page every true-outage case below must keep, verbatim.
 async function expectUnreachableRecovery(res: Response) {
   expect(res.status).toBe(503);
   const html = await res.text();
@@ -214,7 +181,6 @@ describe("Discord 429 backoff reaches the join recovery response", () => {
     ["120", "120"],
     ["1", "1"],
     ["86400", "86400"],
-    // Fractional provider values round UP: never retry sooner than asked.
     ["2.5", "3"],
     ["0.4", "1"],
   ])(
@@ -267,7 +233,6 @@ describe("absent or unusable provider backoff falls back to today's response", (
     stubTokenExchange(() => rateLimited());
     const res = await joinCallback(e);
     await expectThrottleRecovery(res);
-    // The body's own retry_after (77) is never mined as a substitute.
     expect(res.headers.get("retry-after")).toBeNull();
     const requestId = res.headers.get("x-request-id");
     expect(fake.attempts).toEqual([{ outcome: "error", source: null, requestId, discordId: null }]);

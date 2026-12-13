@@ -1,11 +1,3 @@
-// GET /leaderboards/members: the member-gated, seasonal member leaderboard.
-//
-// Order on every layer: the shared member gate (guest → 302 /auth/discord,
-// non-member → 403), then query validation (400 before any read), then the
-// ranking read. Reads run inside the member-read boundary, so the access log
-// records the members whose counts were read; the anonymous board-view log is written after
-// the boundary releases the response and is fail-open. Same ranking read the
-// Kit load calls, per web/src/routes/events/past/ precedent.
 import { dbFor } from "../admin/db";
 import { databaseUnavailable } from "../errors";
 import { parseSeasonParam } from "../hotzones/season";
@@ -32,8 +24,6 @@ export function registerMemberLeaderboardRoutes(
   { sinkFor }: Pick<ProfileStores, "sinkFor">,
 ) {
   const render = async (c: Ctx) => {
-    // The gate set the viewer with no database read; the refusal page needs
-    // it for the signed-in header, still before any read or log write.
     const viewer = c.get("viewer");
     const session = { ...viewer, avatar: null };
     const refused = (problem: string) =>
@@ -50,8 +40,6 @@ export function registerMemberLeaderboardRoutes(
     if (!activity.ok) return refused(activity.message);
     const db = await dbFor(c);
     const ranked = await loadMemberRanking(db, window, activity.game, scope.scope, viewer.id);
-    // The relative read already returns its SQL-numbered window (BoardRow):
-    // only the overall ranking still needs numbering from the full list.
     const rows =
       scope.scope === "relative"
         ? (ranked as BoardRow[])
@@ -95,8 +83,6 @@ export function registerMemberLeaderboardRoutes(
       next,
       databaseUnavailable,
     );
-    // After the boundary, outside its capture: the log insert is not a member
-    // read and must neither run inside the capture nor be refused by it.
     const view = c.get("boardView");
     if (!view || c.res.status !== 200) return;
     const { db, ...entry } = view;

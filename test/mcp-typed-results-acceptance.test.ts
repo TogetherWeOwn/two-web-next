@@ -5,13 +5,6 @@
 // route-inventory: GET /api/public/events/:key
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
-// C4 acceptance (Test Author owned, failing-first): MCP tools advertise a
-// typed output schema for every successful result through tools/list, and
-// /llms.txt discovers the read-only machine surface (/mcp, /openapi.json and
-// one short repo machine-interface guide). The Builder implements against
-// this file and never edits it; follow-up test corrections return to the
-// acceptance card. Real app + agent-testdb/CI Postgres for the tools suite;
-// the discovery suite is DB-free.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
@@ -39,13 +32,9 @@ import { fetchAppPath } from "./helpers/fetch-app";
 
 const APP_URL = "https://next.example.test";
 const INVITE_URL = "https://discord.gg/test-invite-handoff";
-/** The one short repo machine-interface guide /llms.txt points agents at. */
 const GUIDE_PATH = "docs/machine-interface.md";
-/** The guide's runnable offline contract check (a package.json script). */
 const CONTRACT_CHECK = "npm run check:machine-contract";
 
-// All-digit 26-char keys, same shape as the mcp-public pins, so no secret
-// scanner trips.
 const key = (n: number) => String(n).padStart(26, "0");
 
 const guideFile = () => fileURLToPath(new URL(`../${GUIDE_PATH}`, import.meta.url));
@@ -57,7 +46,6 @@ const readGuide = (): string => {
   return readFileSync(guideFile(), "utf8");
 };
 
-/** Absolute same-origin link paths advertised in a discovery body. */
 const appPaths = (body: string): string[] =>
   [...body.matchAll(/https?:\/\/[^\s)>\]"']+/g)]
     .map((match) => match[0].replace(/[.,;:]+$/, ""))
@@ -214,13 +202,6 @@ function matchesType(value: unknown, type: string): boolean {
   }
 }
 
-/**
- * Minimal conformance check against an advertised output schema: the same
- * subset test/helpers/public-api-schema.ts covers (type, required,
- * properties, items, enum) plus the const/anyOf/oneOf spellings zod emits,
- * so the assertion pins the contract, not the derivation. Unknown keywords
- * ($schema, formats, descriptions, bounds, additionalProperties) are ignored.
- */
 function validateAdvertised(value: unknown, schema: JsonSchemaLike, path = "$"): string[] {
   const problems: string[] = [];
   if (schema.const !== undefined) {
@@ -265,7 +246,6 @@ function validateAdvertised(value: unknown, schema: JsonSchemaLike, path = "$"):
   return problems;
 }
 
-/** A property accepts null through a type array or a union branch. */
 const allowsNull = (schema: JsonSchemaLike | undefined): boolean => {
   if (!schema) return false;
   const types = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : [];
@@ -480,7 +460,6 @@ describe.skipIf(!process.env.DATABASE_URL)("C4 typed results: advertised output 
     const joinSchema = outputSchemaFor(tools, "get_join");
     expect(sorted(joinSchema.required)).toEqual(sorted([...JOIN_HANDOFF_FIELDS]));
     expect(sorted(joinSchema.required)).toEqual(sorted(components.JoinHandoff?.required));
-    // Unknown counts read as null, never 0 by default.
     for (const field of [
       "going_count",
       "going_occupancy",
@@ -494,7 +473,6 @@ describe.skipIf(!process.env.DATABASE_URL)("C4 typed results: advertised output 
     for (const field of ["member_count", "online_count"]) {
       expect(allowsNull(communitySchema.properties?.[field]), `get_community.${field}`).toBe(true);
     }
-    // Published-only rows: the status pins the one public status.
     const statusSchema = eventSchema.properties?.["status"];
     expect(
       statusSchema?.enum?.includes("published") || statusSchema?.const === "published",
@@ -565,7 +543,6 @@ describe.skipIf(!process.env.DATABASE_URL)("C4 typed results: advertised output 
     const structured = result["structuredContent"] as PublicApiEventCollectionDto;
     expect(structured.data).toHaveLength(1);
     expect(structured.data[0]!.description!.endsWith("…")).toBe(true);
-    // The whole tool result (both copies), not one DTO copy, fits the cap.
     expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThanOrEqual(
       API_PUBLIC_BOUNDS.maxBodyBytes,
     );
@@ -586,7 +563,6 @@ describe.skipIf(!process.env.DATABASE_URL)("C4 typed results: advertised output 
       env,
     );
     expect(structured).toEqual(await rest.json());
-    // Unknown keys keep the failure shape: isError, no success content.
     const missing = toolResult(await callTool("get_event", { event_key: key(12) }, 4));
     expect(missing["isError"]).toBe(true);
     expect(missing["structuredContent"]).toBeUndefined();
@@ -594,7 +570,6 @@ describe.skipIf(!process.env.DATABASE_URL)("C4 typed results: advertised output 
     expect(JSON.parse(missingText)).toEqual({
       error: { code: "not_found", message: expect.any(String) },
     });
-    // Rejected keys never reflect and never validate as successes either.
     const bad = toolResult(
       await callTool("get_event", { event_key: "01j00000000000000000000001" }, 5),
     );

@@ -1,11 +1,3 @@
-// Acceptance: the 429 page shows the same support reference the 500/503
-// pages show, and the shared 429/503 JSON envelopes carry the validated
-// request_id. The reference is always the requestLog-validated ID behind
-// x-request-id (an admitted Ray ID or a generated ULID); a client-supplied
-// x-request-id header is input, never the reference. Scope is the shared
-// helpers (rateLimitExceeded / databaseUnavailable) reached through the
-// throttle middleware and the registered error handlers. Hermetic: local
-// fixtures only, no database, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
@@ -54,21 +46,16 @@ function fakeStore() {
   (
     sql as unknown as { begin: (run: (tx: unknown) => Promise<unknown>) => Promise<unknown> }
   ).begin = (run) => run(sql);
-  // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before the
-  // advisory lock (as in test/join.test.ts); the double passes it through.
   (sql as unknown as { unsafe: (q: string) => Promise<unknown> }).unsafe = async () => [];
   return { sql, hits };
 }
 
-/** One allowed POST, then the throttled one with the caller's headers. */
 async function throttled(headers: Record<string, string>, withLog = true): Promise<Response> {
   const app = new Hono<{ Bindings: Env }>();
   if (withLog) app.use("*", requestLog);
   app.post("/x", throttle("t", 1), (c) => c.body(null, 204));
   const { sql } = fakeStore();
   const bindings = { ...env, THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle;
-  // Same headers on both requests: the client key (and so the bucket) is
-  // derived from them, so the warm-up hit must land in the same bucket.
   expect((await app.request("/x", { method: "POST", headers }, bindings)).status).toBe(204);
   return app.request(`/x${SECRET_QUERY}`, { method: "POST", headers }, bindings);
 }

@@ -1,11 +1,3 @@
-// Featured edit/delete outcomes: the Hono POST /admin/featured/:id and
-// POST /admin/featured/:id/delete controllers stay the single write
-// authorities while the Kit GET /admin/featured/:id form migrates. These pins
-// prove valid edits 303, invalid image/window/headline 422s with preserved
-// values, delete 303s, missing/stale IDs 404, the legacy-id alias mapping
-// with query dropped, no-JS plain-POST behavior, guard denial and the
-// error visuals all survive the slice with server validation unchanged
-// (parseFeaturedForm + updateFeatured/deleteFeatured, transactional + audited).
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -110,7 +102,6 @@ describe("featured edit/delete guard pins (memory store, no DB)", () => {
       { headers: { cookie } },
       env,
     );
-    // Without a database the alias cannot resolve: the shared 503 outage.
     expect(res.status).toBe(503);
   });
 });
@@ -128,7 +119,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured edit/delete outcomes (agent
     headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields),
   });
-  // The saved_baseline the guarded edit GET renders right now.
   const tokenFor = async (path: string): Promise<string> => {
     const res = await app().request(path, { headers: { cookie } }, liveEnv());
     expect(res.status).toBe(200);
@@ -263,7 +253,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured edit/delete outcomes (agent
     expect(
       await db.select().from(featuredContents).where(eq(featuredContents.id, id)),
     ).toHaveLength(0);
-    // Stale repeat: the edit form and both writes 404 once the row is gone.
     expect(
       await app().request(`/featured/${id}`, { headers: { cookie } }, liveEnv()),
     ).toMatchObject({ status: 404 });
@@ -289,7 +278,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured edit/delete outcomes (agent
     );
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe(`/admin/featured/${imported!.id}`);
-    // The native numeric ID is never an alias: it 404s instead of aliasing.
     expect(
       await app().request(
         `/featured-contents/${nativeRow!.id}/edit`,

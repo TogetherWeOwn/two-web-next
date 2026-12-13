@@ -6,7 +6,6 @@ export interface StatusRumBindings {
   STATUS_RUM_SITE_TOKEN?: string;
 }
 
-/** Apply at the public response boundary, after the status renderer's cache. */
 export function withStatusRum(
   request: Request,
   response: Response,
@@ -25,12 +24,9 @@ export function withStatusRum(
     return response;
   }
 
-  // The beacon can report the page path. Admit only the public status homepage.
   const { hostname, pathname, search } = new URL(request.url);
   if (hostname !== env.STATUS_RUM_HOSTNAME || pathname !== "/" || search) return response;
 
-  // Neither variant may be reused by an intermediary or the browser. The
-  // renderer can still share its original HTML before this boundary.
   const outgoing = new Response(response.body, response);
   outgoing.headers.set("Cache-Control", "private, no-store, no-transform");
   outgoing.headers.set("CDN-Cache-Control", "no-store");

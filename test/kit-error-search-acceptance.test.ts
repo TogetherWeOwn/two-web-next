@@ -1,20 +1,3 @@
-// Failing-first acceptance: static events-search form in the Kit error shell.
-//
-// T6 from the roadmap (M193): Hono's generic 404 ships an events-search form
-// but Kit's ErrorShell 404 and 400/410 blocks offer links only. The exact form
-// already exists on Kit (web/src/lib/EventMissing.svelte) and the shell
-// contract allows static recovery (no loader/session/db reads).
-//
-// Test files only: the sibling build card builds on this branch and never
-// edits this file. The form-presence tests below fail on current code (the
-// shell has no form) and pass once the build adds the static form to the 404
-// and 400/410 blocks. Controls pin what must not change: status-specific
-// copy/titles byte-stable from src/kit-errors.ts, suggestions stay Hono-only,
-// no reads, catastrophic shell and Kit 400 recovery UX unchanged.
-//
-// Hermetic: SSR renders via the web workspace's own svelte/compiler + esbuild
-// (same shape as test/kit-event-states.test.ts), local fixtures only. No
-// browser, no network, no session, no database.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -23,7 +6,6 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { kitErrorCopy, type KitErrorStatus } from "../src/kit-errors";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import app from "./app";
 
@@ -117,8 +99,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The shell offers recovery with no session, DB or network reads: rendering
-// must succeed with fetch refusing every call, and never invoke it.
 function renderOffline(code: KitErrorStatus): string {
   const fetchSpy = vi.fn(() => {
     throw new Error("kit error search fixtures must remain offline");
@@ -138,15 +118,11 @@ function formOf(html: string): string {
   return normalizeSection(match[0].replace(/<!---->/g, ""));
 }
 
-// Same markup/testids as EventMissing.svelte:61-76 — the contract the build
-// copies into the shell. Each assert names the member-visible behavior it pins.
 function expectSearchForm(html: string, code: KitErrorStatus): void {
-  // No-JS submit reaches GET /events with the query as `q`.
   expect(html, `${code} form action`).toContain('action="/events"');
   expect(html, `${code} form method`).toContain('method="get"');
   expect(html, `${code} form role`).toContain('role="search"');
   expect(html, `${code} form class`).toContain('class="error-events-search"');
-  // Labelled search input, same accessible name as the Hono twin.
   expect(html, `${code} label`).toContain('<label for="error-events-search">Search events</label>');
   expect(html, `${code} input id`).toContain('id="error-events-search"');
   expect(html, `${code} input name`).toContain('name="q"');
@@ -154,7 +130,6 @@ function expectSearchForm(html: string, code: KitErrorStatus): void {
   expect(html, `${code} input placeholder`).toContain('placeholder="Search events…"');
   expect(html, `${code} input autocomplete`).toContain('autocomplete="off"');
   expect(html, `${code} input testid`).toContain('data-testid="error-events-search"');
-  // Submit button with the same name.
   expect(html, `${code} submit testid`).toContain('data-testid="error-events-search-submit"');
   expect(html, `${code} submit label`).toContain(">Search events</button>");
 }
@@ -172,8 +147,6 @@ describe("Kit error shell search form (failing-first)", () => {
 
   it("no-JS submit from the Kit 404 form reaches /events?q=…", async () => {
     const html = renderOffline(404);
-    // Extract the form contract a no-JS browser would follow: action, method,
-    // and the query input name. Fails while the shell has no form.
     const action = html.match(/<form[^>]*action="([^"]+)"/)?.[1];
     const method = html.match(/<form[^>]*method="([^"]+)"/i)?.[1]?.toLowerCase();
     const inputName =
@@ -182,8 +155,6 @@ describe("Kit error shell search form (failing-first)", () => {
     expect(action).toBe("/events");
     expect(method).toBe("get");
     expect(inputName).toBe("q");
-    // The target honors the submit: GET /events?q=… answers the listing
-    // against an empty-calendar fixture (no live database, no Discord).
     const { drizzle } = await import("drizzle-orm/pg-proxy");
     const db = drizzle(async () => ({ rows: [] }));
     Object.assign(db, {
@@ -218,7 +189,6 @@ describe("Kit error shell copy stays byte-stable", () => {
     const shell = readFileSync(join(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     expect(shell).toContain("kitErrorCopy");
     expect(shell).toContain("../../../src/kit-errors");
-    // Never duplicates the strings: every title lives in the module, not the shell.
     for (const code of [400, 404, 410] as const) {
       expect(shell).not.toContain(kitErrorCopy(code).title);
       expect(shell).not.toContain(kitErrorCopy(code).lead);

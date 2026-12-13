@@ -24,10 +24,8 @@ let {
 } = $props();
 const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);
-// Own keys only: a slug such as "constructor" must not read Object.prototype.
 const alertFor = (slug: string) =>
   Object.hasOwn(lists.alerts, slug) ? lists.alerts[slug] : undefined;
-// Up to the $1000 server cap, with at most two decimal places.
 const PRICE = "\\d{1,3}(\\.\\d{1,2})?|1000(\\.0{1,2})?";
 const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([

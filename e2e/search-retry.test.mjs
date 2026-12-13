@@ -1,7 +1,3 @@
-// Bounded retry-until-miss schedule for the staging events search journey.
-//
-// Pure helpers only (no browser): the schedule is finite, grows, and the
-// failure message names the cause without leaking anything.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

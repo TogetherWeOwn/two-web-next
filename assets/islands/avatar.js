@@ -1,4 +1,3 @@
-// Shared profile/attendee avatar fallback. External listeners keep CSP unchanged.
 (function () {
   document.querySelectorAll("[data-avatar]").forEach(function (root) {
     var image = root.querySelector("img");
@@ -11,7 +10,6 @@
     }
 
     image.addEventListener("error", fallback);
-    // Cached failures can finish before this deferred script attaches its listener.
     if (image.complete && image.naturalWidth === 0) fallback();
   });
 })();

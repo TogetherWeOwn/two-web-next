@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone probe tooling has no declaration file.
-// biome-ignore format: single-line import keeps the @ts-expect-error above attached to TS7016 (wrapping detaches it)
-import { ALERT_PROBE_HEADER, PROBE_FINGERPRINT, STAGING_URL, main, probeReceipts, runProbe, tailObjects } from "../bin/alert-probe.mjs";
+import {
+  ALERT_PROBE_HEADER,
+  PROBE_FINGERPRINT,
+  STAGING_URL,
+  main,
+  probeReceipts,
+  runProbe,
+  tailObjects,
+} from "../bin/alert-probe.mjs";
 
 const at = Date.parse("2026-10-01T00:00:00Z");
 const probeId = "11111111-1111-4111-8111-111111111111";
@@ -274,13 +280,11 @@ describe("alert-probe CLI exit codes (offline main)", () => {
   });
 
   it("pins exact stable codes for usage, missing inputs, and dry-run success", async () => {
-    // usage
     await main({ args: ["--unknown"], env: { QA_AUTH_TOKEN: TOKEN } });
     expect(process.exitCode).toBe(2);
     expect(logged(errorSpy)).toContain("code=usage");
     expect(logged(errorSpy)).toMatch(/Usage:/);
 
-    // real missing token
     errorSpy.mockClear();
     process.exitCode = undefined;
     await main({
@@ -291,7 +295,6 @@ describe("alert-probe CLI exit codes (offline main)", () => {
     expect(process.exitCode).toBe(2);
     expect(logged(errorSpy)).toContain("code=missing_token");
 
-    // real unreadable receipt
     errorSpy.mockClear();
     process.exitCode = undefined;
     await main({
@@ -304,7 +307,6 @@ describe("alert-probe CLI exit codes (offline main)", () => {
     expect(process.exitCode).toBe(2);
     expect(logged(errorSpy)).toContain("code=unreadable_receipt");
 
-    // dry-run missing token
     errorSpy.mockClear();
     process.exitCode = undefined;
     await main({
@@ -315,7 +317,6 @@ describe("alert-probe CLI exit codes (offline main)", () => {
     expect(process.exitCode).toBe(2);
     expect(logged(errorSpy)).toContain("code=missing_token");
 
-    // dry-run unreadable receipt
     errorSpy.mockClear();
     process.exitCode = undefined;
     await main({
@@ -328,7 +329,6 @@ describe("alert-probe CLI exit codes (offline main)", () => {
     expect(process.exitCode).toBe(2);
     expect(logged(errorSpy)).toContain("code=unreadable_receipt");
 
-    // dry-run success pins exact JSON shape
     errorSpy.mockClear();
     logSpy.mockClear();
     process.exitCode = undefined;

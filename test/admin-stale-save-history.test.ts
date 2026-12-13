@@ -44,10 +44,6 @@ function loadIslands(
   const history = {
     state,
     replaceState: vi.fn((next: unknown, url: unknown) => {
-      // The Web IDL requires the second string argument: a one-argument
-      // replaceState throws in a browser and the island fails closed.
-      // Emulate it so the VM suite cannot stay green while the shipped
-      // island is broken in a browser.
       if (url !== "")
         throw new TypeError(
           "Failed to execute 'replaceState': parameters 1 is not of type 'string'.",
@@ -89,7 +85,6 @@ function loadIslands(
 describe.each(["assets", "public"])("%s moderator draft history token binding", (directory) => {
   const load = (token: string, state: unknown = null, unavailable = false) =>
     loadIslands(directory, token, state, unavailable);
-  // A genuine user edit: the browser sets the value, then fires input/change.
   function userEdit(islands: ReturnType<typeof loadIslands>, field: string, value: string) {
     islands.values.set(field, value);
     islands.formListeners.get("input")!(new Event("input"));
@@ -184,9 +179,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
       const original = loadIslands(directory, A, null, false, "", pathname);
       userEdit(original, field, draft);
       const freshValue = field === "title" ? "Saved title" : field === "capacity" ? "8" : "0";
-      // Restoration at initialization: the browser hands the old draft to the
-      // reload before the island runs. Injected restoration is adversarial
-      // simulation, not native reproduction.
       const restoredAtInit = loadIslands(
         directory,
         B,
@@ -201,8 +193,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
       restoredAtInit.formListeners.get("submit")!(new Event("submit", { cancelable: true }));
       expect(restoredAtInit.baseline.value).toBe(A);
       expect(restoredAtInit.values.get(field)).toBe(draft);
-      // Restoration after pageshow, and immediately before submit: same entry,
-      // fresh values at init, old values reappear with no user input events.
       for (const timing of ["pageshow", "submit"] as const) {
         const late = loadIslands(directory, B, original.history.state, false, "reload", pathname, {
           [field]: freshValue,
@@ -240,8 +230,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
     });
     const reloaded = loadIslands(directory, B, original.history.state, false, "reload");
     expect(reloaded.baseline.value).toBe(B);
-    // No input/change fires for native restoration: the submit must bind the
-    // returned fields to the entry's original token, not the adopted fresh B.
     reloaded.values.set("title", "Restored old draft");
     reloaded.formListeners.get("submit")!(new Event("submit", { cancelable: true }));
     expect(reloaded.baseline.value).toBe(A);
@@ -263,12 +251,6 @@ describe.each(["assets", "public"])("%s moderator draft history token binding", 
   });
 
   it("pins the conditional late-restoration plus later edit of another control case", () => {
-    // Conditional gap, not a demonstrated native overwrite: native
-    // restoration is unproven. If one control is silently restored before
-    // the user edits a different control, the genuine edit clears the
-    // adopted-token guard and the combined fields submit under the adopted
-    // fresh token. This documents the current behavior for Security; it is
-    // not a safety proof.
     const original = load(A);
     const reloaded = loadIslands(directory, B, original.history.state, false, "reload");
     expect(reloaded.baseline.value).toBe(B);

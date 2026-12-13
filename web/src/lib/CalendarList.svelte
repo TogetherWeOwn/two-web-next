@@ -27,9 +27,6 @@ import CalendarCard from "./CalendarCard.svelte";
 import CalendarPastDrawer from "./CalendarPastDrawer.svelte";
 import type { CalendarListProps } from "./calendar-list";
 
-// Mirrors CalendarList in src/events/pages-calendar-list.tsx. The caller gates
-// it on the empty state and the view. Page turns are real anchors, so they work
-// without JavaScript and the island binder can still upgrade them to fragment swaps.
 let {
   state,
   zone,
@@ -57,8 +54,6 @@ const days = $derived.by(() => {
   return groups;
 });
 
-// First from any later or unavailable page; an out-of-range request therefore
-// recovers straight to page one. Previous clamps only out of range.
 const previousPage = $derived(outOfRange ? Math.min(state.page - 1, totalPages) : state.page - 1);
 </script>
 
@@ -83,7 +78,6 @@ const previousPage = $derived(outOfRange ? Math.min(state.page - 1, totalPages) 
     <nav aria-label={EVENTS_PAGER_LABEL} data-testid={EVENTS_PAGER_TESTID}>
       {#if state.page > 1}<a href={calendarUrl({ ...state, page: 1 })} data-testid={EVENTS_PAGER_FIRST_TESTID}>{EVENTS_PAGER_FIRST_COPY}</a>{" "}{/if}
       {#if state.page > 1}<a href={calendarUrl({ ...state, page: previousPage })} data-testid={EVENTS_PAGER_PREV_TESTID}>{EVENTS_PAGER_PREV_COPY}</a>{/if}{" "}
-      <!-- The requested page, never clamped: an unavailable page must not be announced as the last valid page. -->
       <span role="status" data-testid={EVENTS_PAGER_STATUS_TESTID}>{upcomingEventsPageStatusCopy(state.page, totalPages)}</span>{" "}
       {#if state.page < totalPages}<a href={calendarUrl({ ...state, page: state.page + 1 })} data-testid={EVENTS_PAGER_NEXT_TESTID}>{EVENTS_PAGER_NEXT_COPY}</a>{/if}
       {#if totalPages > 1 && state.page < totalPages}{" "}<a href={calendarUrl({ ...state, page: totalPages })} data-testid={EVENTS_PAGER_LAST_TESTID}>{EVENTS_PAGER_LAST_COPY}</a>{/if}

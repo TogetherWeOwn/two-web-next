@@ -1,20 +1,5 @@
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /join/callback
-// TOG-12617: pin OAuth exchange outcome copy — expired grant vs outage vs replay.
-//
-// Ports no new product behaviour. Mounted-app suite (local fixtures, no live
-// Discord) pinning the three user-visible exchange outcomes end to end on both
-// the ordinary login journey (`/auth/discord/callback`) and the one-click join
-// journey (`/join/callback`):
-//   1. expired/spent grant (400 + invalid_grant) -> expired copy with a
-//      fresh-start CTA, never the outage copy;
-//   2. provider outage/timeout (5xx with an invalid_grant body, or a transport
-//      throw) -> outage copy, never the expired copy (status governs);
-//   3. replayed code/state after a successful exchange -> refused before a
-//      second exchange with no duplicate success side effects.
-//
-// Scope guard: drives the mounted app only. No src edits; no imports from the
-// hot modules beyond the memory session store test seam.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -38,8 +23,6 @@ const cookiesFrom = (res: Response) =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-// In-memory Sql double for the join journey. Mirrors test/join.test.ts: the
-// throttle bucket never fills, attempts record the four safe columns.
 function fakeSql() {
   const attempts: {
     outcome: string;
@@ -80,11 +63,9 @@ function isolated() {
   return { store, fake, create, env: e };
 }
 
-// 400 + invalid_grant: the approval was spent, replayed or timed out.
 const expiredGrant = () =>
   new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
 
-// 503 + invalid_grant body: status governs — still an outage, never expired.
 const outageGrant = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 503 });
 
 function stubTokenExchange(answer: () => Response | Promise<Response>) {
@@ -102,7 +83,6 @@ function stubTokenExchange(answer: () => Response | Promise<Response>) {
   return calls;
 }
 
-// Full success stub: token -> user -> PUT member -> GET roles.
 function stubSuccess() {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -272,8 +252,6 @@ describe("replayed code/state refused before a second exchange", () => {
     expect(create).toHaveBeenCalledTimes(1);
     const exchanges = calls.length;
 
-    // The browser honoured the state-cookie deletion, so the replay arrives
-    // without state: refused as generic failure before any second exchange.
     const replay = await app.request(`/auth/discord/callback?code=abc&state=${state}`, {}, e);
     expect(replay.status).toBe(302);
     expect(replay.headers.get("location")).toBe("/?n=signin_failed");
@@ -302,8 +280,6 @@ describe("replayed code/state refused before a second exchange", () => {
     const exchanges = calls.length;
     expect(exchanges).toBeGreaterThan(1);
 
-    // Same consumed state without the single-use cookie: the expired-link page,
-    // never a second exchange and never a second session.
     const replay = await app.request(`/join/callback?code=abc&state=${state}`, {}, e);
     expect(replay.status).toBe(200);
     const html = await replay.text();
@@ -313,8 +289,6 @@ describe("replayed code/state refused before a second exchange", () => {
     expect(html).not.toContain("Discord is unreachable");
     expect(calls).toHaveLength(exchanges);
     expect(create).toHaveBeenCalledTimes(1);
-    // The replay is logged as an error row, not a duplicate success: still
-    // exactly one added/already_member row and no new session.
     expect(
       fake.attempts.filter((a) => a.outcome === "added" || a.outcome === "already_member"),
     ).toHaveLength(1);

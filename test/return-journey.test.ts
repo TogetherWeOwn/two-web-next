@@ -1,12 +1,3 @@
-// Direct unit pins for the login/join/event-CTA return journey.
-//
-// src/return-journey.ts carries the OAuth round-trip state on short-lived
-// signed cookies: an explicit ?next= (login_next), the gate-recorded intended
-// page (url.intended), and the one-shot join_result flash. The full-stack
-// journeys ride through test/login-return.test.ts and the safeNext guard
-// itself is pinned in test/join.test.ts and
-// test/safe-next-control-bytes.test.ts; this file pins the module directly
-// with local fixtures only — no database, no Discord, no staging.
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
@@ -36,8 +27,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// Minimal cookie jar: later Set-Cookie wins, Max-Age=0 deletes — mirrors what
-// a real browser sends back.
 type Jar = Record<string, string>;
 const jarFrom = (res: Response, into: Jar = {}): Jar => {
   for (const c of res.headers.getSetCookie()) {
@@ -123,8 +112,6 @@ describe("guarded next allowlist (login/join/event-CTA returns)", () => {
 });
 
 describe("safeNext control-byte rejection (Location-header safety)", () => {
-  // A surviving value lands in the callback's Location header, where
-  // Headers.set throws on control bytes and turns a login into a 500.
   it.each(["%00", "%01", "%1F", "%7F"])("percent-encoded control %s is rejected", (encoded) => {
     expect(safeNext(`/events${decodeURIComponent(encoded)}`)).toBeNull();
   });
@@ -146,14 +133,14 @@ describe("return destination byte bound (multibyte next)", () => {
   // percent-encodes every byte of a multibyte character, so a CJK character
   // costs 9 cookie characters and 512 of them would serialize past the
   // browser's 4096-byte per-cookie cap (silently dropped).
-  const CJK = "\u4e2d"; // 3 UTF-8 bytes, 1 UTF-16 unit
-  const EMOJI = "\u{1f600}"; // 4 UTF-8 bytes, 2 UTF-16 units
+  const CJK = "\u4e2d";
+  const EMOJI = "\u{1f600}";
   const COOKIE_CAP_BYTES = 4096;
   const utf8Bytes = (s: string) => new TextEncoder().encode(s).byteLength;
-  const CJK_AT_BOUND = `/${CJK.repeat(170)}a`; // 512 bytes
-  const CJK_JUST_OVER = `${CJK_AT_BOUND}a`; // 513 bytes
-  const CJK_512_UNITS = `/${CJK.repeat(511)}`; // 1534 bytes
-  const EMOJI_512_UNITS = `/${EMOJI.repeat(255)}a`; // 1022 bytes
+  const CJK_AT_BOUND = `/${CJK.repeat(170)}a`;
+  const CJK_JUST_OVER = `${CJK_AT_BOUND}a`;
+  const CJK_512_UNITS = `/${CJK.repeat(511)}`;
+  const EMOJI_512_UNITS = `/${EMOJI.repeat(255)}a`;
 
   it("accepts a multibyte destination at exactly 512 UTF-8 bytes", () => {
     expect(utf8Bytes(CJK_AT_BOUND)).toBe(512);

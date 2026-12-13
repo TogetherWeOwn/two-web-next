@@ -1,10 +1,4 @@
 // route-inventory: GET /rules
-// Kit parity slice.
-// The Kit house-rules page (web/src/routes/rules/) renders the same content
-// contract as the Hono leaf (src/screens/rules.tsx): the five rules from the
-// shared source (src/rules-content.ts), the valid stamp shown, an invalid or
-// missing date hidden, and the exact public URL/canonical/cache contract with
-// no session or database behavior.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,7 +6,6 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { RULES, rulesPageData } from "../src/rules-content";
@@ -33,7 +26,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// Valid, invalid and missing date fixtures: the acceptance net for the stamp.
 const FIXTURES = [
   { name: "valid", raw: "2026-09-01", iso: "2026-09-01", label: "1 September 2026" },
   { name: "invalid", raw: "someday", iso: null, label: null },
@@ -49,8 +41,6 @@ const RULE_NAMES = [
   "Moderators have the last word",
 ];
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -59,9 +49,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit page, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as ci/kit-preview-e2e.mjs:
-// #lib/* resolves through the web alias, relative src/* through the worktree).
 async function buildKitRulesBundle(): Promise<{
   renderPage: (data: ReturnType<typeof rulesPageData>) => string;
   applicationModules: string[];
@@ -124,8 +111,6 @@ export function renderPage(data) {
   }
 }
 
-// Compare the content section at the stable aria-labelledby anchor. Svelte's
-// empty snippet markers have no Hono counterpart.
 function contentSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-labelledby="rules-heading"[\s\S]*?<\/section>/);
   if (!match) throw new Error("rules content section is missing");
@@ -239,14 +224,11 @@ describe("Kit /rules parity with Hono", () => {
     expect(html.match(/<li class="card">/g)).toHaveLength(5);
     expect(html).toContain('data-testid="rules-join"');
     expect(html).toContain('href="/join"');
-    // Community-information nav: exactly the House-rules link is current.
     expect(html).toContain('aria-label="Community information"');
     expect(html).toContain('<a href="/rules" aria-current="page">House rules</a>');
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    // Header join action matches the Hono leaf's joinAction chrome byte for
-    // byte for every visitor, without a session read.
     expect(html).toContain(
       '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
     );
@@ -259,9 +241,6 @@ describe("Kit /rules parity with Hono", () => {
   });
 
   it("keeps the markdown-alternate discovery both renderers share", async () => {
-    // The Hono leaf always emits /rules.md via the Leaf chrome (page-shell);
-    // the Kit page must too, or enabling it regresses machine discovery.
-    // Attribute-wise: Svelte SSR owns void-element serialization, not us.
     const kit = renderPage(rulesPageData(APP_URL, "2026-09-01"));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/rules.md"']) {
       expect(kit).toContain(token);
@@ -286,18 +265,10 @@ describe("Kit /rules parity with Hono", () => {
     );
     expect(raw).toContain("export const csr = false");
     expect(raw).toContain('"public, max-age=3600"');
-    // Comments describe the no-session/no-database contract in prose, so the
-    // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
-    // The load takes only setHeaders: a second destructured property
-    // (cookies, locals, request, parent) would be a session/cookie read even
-    // under a name the token list above does not know.
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
-    // The stamp is the only config-driven behavior: dropping RULES_LAST_UPDATED
-    // (or APP_URL) must fail this pin rather than silently hide the date.
     expect(code).toMatch(/rulesPageData\(env\.APP_URL,\s*env\.RULES_LAST_UPDATED\)/);
   });
 });

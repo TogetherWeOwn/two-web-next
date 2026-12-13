@@ -8,7 +8,6 @@ import type { RequestHandler } from "./$types";
 const path = "/join/discord";
 
 export const GET: RequestHandler = async ({ request, locals }) => {
-  // The Kit hook has already admitted the exact route and assigned an ID.
   const requestId = safeRequestId(locals.requestId);
   try {
     return await startDiscordJoin(request, env, () => storeForEnv(env), requestId);

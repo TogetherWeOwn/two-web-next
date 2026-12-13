@@ -1,5 +1,3 @@
-// Builder-owned regression: removing a standalone stale retry must not lose
-// focus, or steal focus that moved away while the read was pending.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -109,8 +107,6 @@ function fixture(populated = false) {
       createElement: () => new Node(),
       addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
     },
-    // Incoming documents are already-parsed boundary doubles. The existing
-    // admission suite separately covers real SSR HTML and identity parsing.
     DOMParser: class {
       parseFromString(html: string) {
         const fresh = html === "populated" ? roster() : null;
@@ -168,7 +164,6 @@ function fixture(populated = false) {
 }
 
 describe("attendee recovery focus ownership", () => {
-  // Removing the handoff makes this fail: activeElement becomes body.
   it("hands a focused standalone retry to main after authoritative empty success", async () => {
     const b = fixture();
     (await b.stale()).click();
@@ -179,7 +174,6 @@ describe("attendee recovery focus ownership", () => {
     expect(b.requests).toHaveLength(3);
   });
 
-  // An unconditional handoff would steal the member's new focus target.
   it("does not steal focus moved outside the note while retry is pending", async () => {
     const b = fixture();
     (await b.stale()).click();

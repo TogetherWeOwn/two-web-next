@@ -210,7 +210,6 @@ describe("shared Discord snapshots", () => {
       expect(await h.request()).toEqual({ rows: [row()], failed: false, epoch: 1_000_000 });
       expect(h.calls()).toBe(1);
     } finally {
-      // The refresh completes inside its lease but after the old snapshot expires.
       h.advance(2_001);
       release();
     }

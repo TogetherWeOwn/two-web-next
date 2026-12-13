@@ -1,4 +1,3 @@
-// Acceptance-owned child-only safety fence. No report or production behavior here.
 const fs = require("node:fs");
 const { syncBuiltinESMExports } = require("node:module");
 

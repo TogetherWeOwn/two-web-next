@@ -1,11 +1,3 @@
-// Kit admin list legs alert before they rethrow. The two list loads own
-// their store read directly in the server binding (the inventory suite
-// documents why: cloudflare:workers imports keep them out of the root
-// suite), so these are source pins on the alert-before-rethrow call shape,
-// not behavioral probes. The identical call shape's fire/silent behavior is
-// covered behaviorally by
-// test/kit-admin-read-code-bug-alerts-acceptance.test.ts (the five resolver
-// legs) and test/alerts.test.ts (mute dedupe, class-only, leak-free).
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,11 +22,9 @@ describe("Kit admin list legs alert before they rethrow (source pins)", () => {
   it.each(LEGS)("$route: a code bug alerts with the stable route before the rethrow", (leg) => {
     const source = read(leg.load);
     expect(source).toContain('} from "../../../../../src/alerts"');
-    // Exact call shape: class-only metadata, no request/trace identifiers.
     const call = `alertRequestError(err, { method: "GET", route: "${leg.route}" })`;
     expect(source).toContain(call);
     expect(call).not.toMatch(/request_id|requestId|subject|cookie/);
-    // Order: outage maps first, then the diagnostic, then the rethrow.
     const outageAt = source.indexOf("isDatabaseUnavailable(err)");
     const alertAt = source.indexOf(call);
     const rethrowAt = source.indexOf("throw err;");

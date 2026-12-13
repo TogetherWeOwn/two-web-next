@@ -1,66 +1,16 @@
 // route-inventory: GET /up
-// Acceptance (test files only) for the SESSION_SECRET strength gate.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// Oracle: the existing readiness refusal seam. `GET /up` already answers 503
-// with a `config` key when a required Worker secret is absent or empty, and
-// `configReadiness` is the unit seam behind it. A weak SESSION_SECRET must
-// refuse the same way; a valid one must leave the ready body byte-shape
-// unchanged. This file pins only that observable behaviour, never a helper
-// name, a new `config` token, or log wording beyond naming the requirement.
-//
-// Strength contract pinned here (the documented local-example minimum,
-// "32+ random bytes", taken as the floor):
-// - length at least 32, counted on the value as configured. Every boundary
-//   fixture below is ASCII, so a character count and a UTF-8 byte count
-//   agree; multibyte boundary counting is deliberately unpinned.
-// - no leading or trailing whitespace: a whitespace-padded value is refused
-//   as configured, never trimmed and silently accepted. Whitespace inside
-//   the value is deliberately unpinned.
-// - low-entropy-but-long values (for example one repeated character) are
-//   deliberately unpinned in either direction: length is the documented
-//   floor for randomly generated secrets, and no entropy estimator is
-//   required by this contract.
-//
-// Refusal contract:
-// - HTTP 503, `status: "degraded"`, a non-empty string `config` key, and the
-//   database/queue measurements untouched (`db: "ok"` on the healthy
-//   fixture), so the configuration fault is the isolated cause.
-// - the response body names neither the secret nor its value (the existing
-//   /up leak rule), sets no cookie, and stays `cache-control: no-store`.
-// - the server-side log (warn or error) names SESSION_SECRET and the
-//   requirement it failed, and never contains the planted value.
-//
-// Scope guard: the gate is SESSION_SECRET only. The Discord secrets in the
-// base fixture are short ("client-secret", "bot-token", as in test/up.test.ts)
-// and every valid case below proves they must not trip readiness. Signing
-// behaviour itself is unchanged and out of scope; valid cases prove only
-// that readiness still admits dev-shaped and rotation-shaped secrets
-// (documented generation shapes: base64 of 32 or 48 random bytes, hex of
-// 32 random bytes, and the long-standing 42-character test fixture).
-//
-// All fixtures are synthetic and patterned; no real secret is read.
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { configReadiness } from "../src/up";
 import app from "./app";
 import { healthSql } from "./helpers/up";
 
-// 32 distinct ASCII characters: the exact-length boundary fixture. Distinct
-// characters keep the case valid under a length floor alone.
 const EXACT_32 = "0123456789abcdefghijklmnopqrstuv";
 const BELOW_31 = EXACT_32.slice(0, 31);
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-// `openssl rand -base64 48` shape: 64 base64 characters, no padding.
 const ROTATION_BASE64_48_BYTES = BASE64_ALPHABET;
-// `openssl rand -base64 32` shape: 43 base64 characters plus "=" padding.
 const ROTATION_BASE64_32_BYTES = `${BASE64_ALPHABET.slice(0, 43)}=`;
-// `openssl rand -hex 32` shape: 64 lowercase hex characters.
 const ROTATION_HEX_32_BYTES = "0123456789abcdef".repeat(4);
-// Planted sentinels: distinctive substrings that must never appear in a
-// response body or a server-side log line.
 const PLANTED_SHORT = "PLANTED9x";
 const PLANTED_PADDED_CORE = `PLANTED-CORE-${EXACT_32.slice(0, 23)}`;
 
@@ -79,7 +29,6 @@ const baseEnv: Env = {
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "326474832151838730",
   DISCORD_INVITE_URL: "https://discord.gg/invite",
-  // Deliberately short: the strength gate must not reach these secrets.
   DISCORD_CLIENT_SECRET: "client-secret",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
@@ -140,19 +89,15 @@ describe("SESSION_SECRET strength gate: weak secrets refuse /up readiness", () =
       expect(res.status).toBe(503);
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect(res.headers.getSetCookie()).toEqual([]);
-      // The configuration fault is the isolated cause: DB and queue stay ready.
       expect(body.status).toBe("degraded");
       expect(body.db).toBe("ok");
       expect(body.pending_migrations).toBe(0);
       expect(typeof body.config).toBe("string");
       expect(body.config as string).not.toBe("");
       expect(body.queue).toMatchObject({ status: "healthy", pending: 3, failed: 2 });
-      // The public body names neither the secret nor its value.
       expect(text).not.toContain(secret.trim());
       expect(text).not.toContain("SESSION_SECRET");
       expect(text).not.toContain("PLANTED");
-      // Server-side only: the log names the secret and the requirement it
-      // failed, and never carries the planted value.
       expect(logs.calls()).toBeGreaterThan(0);
       expect(logs.text()).toContain("SESSION_SECRET");
       expect(logs.text()).toMatch(REQUIREMENT_WORDS);
@@ -197,7 +142,6 @@ describe("SESSION_SECRET strength gate: valid and rotation-shaped secrets stay r
     const { res, text, body, logs } = await upWith(secret);
     try {
       expect(res.status).toBe(200);
-      // A ready Worker carries the additive migration ledger signal, with no `config` key.
       expect(Object.keys(body).sort()).toEqual([
         "db",
         "migration_ledger",
@@ -233,7 +177,6 @@ describe("SESSION_SECRET strength gate: configReadiness unit seam", () => {
       expect(readiness).not.toEqual({});
       expect(typeof readiness.config).toBe("string");
       expect(readiness.config).not.toBe("");
-      // The readiness object carries a fixed token, never the value.
       expect(JSON.stringify(readiness)).not.toContain(secret.trim());
       expect(logs.text()).not.toContain(secret.trim());
       expect(logs.text()).not.toContain("PLANTED");

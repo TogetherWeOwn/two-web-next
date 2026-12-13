@@ -1,16 +1,3 @@
-// In-memory Sql double for the agent-events ingress nightly mutants.
-//
-// Covers exactly the statements `admitAgentEvent` / `processAgentEvent` issue
-// on the denial paths and the draft-create happy path: the outer shield and
-// inner rate limiter (`agent_event_hits`), grant lookup, replay lookup,
-// audit inserts, the in-transaction `checkGrant` re-read, the create quota
-// check and the create/event-key inserts. Anything else throws loudly so a
-// test that strays onto an unmodelled path (read/update/publish/cancel) fails
-// instead of silently passing.
-//
-// DB-free by construction: no DATABASE_URL, no Discord, no network. Time is
-// real (Date.now) and digests use the real `sha256Hex`, so the double agrees
-// with production on identity while storing nothing outside the test.
 import type postgres from "postgres";
 import { sha256Hex } from "../../src/bot/signer";
 
@@ -42,12 +29,9 @@ export type FakeAgentDb = {
   }[];
   hits: { bucket: string; at: number }[];
   addGrant: (credential: string, grant: FakeGrant) => Promise<void>;
-  /** Delete a grant by id, modelling provisioning removal between lookups. */
   removeGrantById: (grantId: string) => void;
   seedReplay: (grantId: string, key: string, row: FakeReplayRow) => void;
-  /** Spend a rate bucket past every configured budget (shield buckets untouched). */
   prespend: (bucket: string, n?: number) => void;
-  /** First replay lookup misses, later ones hit: models a concurrent store. */
   armRace: (grantId: string, key: string, row: FakeReplayRow) => void;
 };
 
@@ -176,9 +160,6 @@ export function makeFakeAgentDb(): FakeAgentDb {
     throw new Error(`fakeAgentDb: unexpected statement: ${head.slice(0, 100)}`);
   }) as unknown as postgres.Sql;
 
-  // Attach the transaction seams through `unknown` fields (same pattern as
-  // `test/helpers/throttle-tx-double.ts`) so the postgres.js `Sql` type never
-  // constrains the double.
   (run as unknown as { unsafe?: unknown }).unsafe = async () => [];
   (run as unknown as { end?: unknown }).end = async () => {};
   (run as unknown as { begin?: unknown }).begin = async (fn: (tx: unknown) => Promise<unknown>) =>

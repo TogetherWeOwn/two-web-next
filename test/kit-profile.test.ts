@@ -1,12 +1,3 @@
-// Kit profile-read port contract: GET /profile and GET /members/:user
-// through one Svelte view/model, Hono-owned until the edit-parity
-// enablement review.
-//
-// Hermetic: memory session/store doubles, no database, no network. The
-// member-gate order mirrors src/profiles/routes-gate.ts (member bit before
-// any store read) and the audit order mirrors src/profiles/routes-reads.tsx
-// (the retrieved subject — never the requested id — is declared before any
-// output is released).
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,7 +193,6 @@ describe("Kit profile model: reads declare the retrieved subject", () => {
       isOwner: false,
       isModerator: false,
       joinResult: null,
-      // Bob stores no games, so nothing of Alice's list is shared with him.
       sharedGames: [],
     });
   });
@@ -324,7 +314,6 @@ describe("Kit profile routes: server posture", () => {
       expect(server).toContain("kitProfileDeps");
       expect(server).not.toContain("createMemoryProfileStore");
     }
-    // /profile resolves the viewer's own id; the member route resolves the param.
     expect(profileServer()).toContain("locals.session?.userId");
     expect(memberServer()).toContain("params.user");
   });
@@ -376,14 +365,11 @@ describe("Kit profile view: single-source Hono parity", () => {
     expect(page).toMatch(
       /import\s*\{[^}]*\bMEMBER_PROFILE_ISLAND\b[^}]*\}\s*from\s*["']\.\.\/\.\.\/\.\.\/src\/islands\/contracts["']/,
     );
-    // The owner editor needs the shared island value, not a computed-key spelling.
-    // kit-profile-form.test.ts separately pins the emitted data-island mount.
     const editor =
       page.match(/<section\b[^>]*data-testid=\{PROFILE_EDIT_TESTID\}[^>]*>/)?.[0] ?? "";
     expect(editor).toMatch(
       /\sdata-island\s*=\s*\{\s*MEMBER_PROFILE_ISLAND\s*\}|\{\s*\.\.\.\s*\{\s*\[\s*MOUNT_ATTR\s*\]\s*:\s*MEMBER_PROFILE_ISLAND\s*\}\s*\}/,
     );
-    // Both renderers share the dependency-free presentation source.
     for (const name of ["PROFILE_FIELD_IDS", "profileInitials", "PROFILE_SHARE_DESCRIPTION"]) {
       expect(page, name).toContain(name);
     }

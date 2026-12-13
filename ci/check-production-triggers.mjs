@@ -1,5 +1,3 @@
-// Production trigger drift probe (partial-success detection).
-//
 // Promoting a Worker Version never applies cron schedules or queue consumers,
 // so a green version promotion can still leave production partially deployed:
 // the new code serves traffic while the triggers point at the wrong script,
@@ -19,13 +17,6 @@
 // them atomically — only schedules and consumers have a partial-success
 // mode, and only those are probed (the producer pins live in the config
 // tests).
-//
-// Exit codes: 0 no drift, 1 drift found (partial success), 2 unreadable input
-// or live state (fail closed). Before the one-time production jobs transfer
-// (docs/production-jobs-handoff.md) the probe reports exactly the transitional
-// diff — consumers and crons still on the web Worker, none on the jobs
-// Worker — which the transfer's step-0 record asserts and the post-transfer
-// read-back must clear.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -51,9 +42,6 @@ function expectedSettings(consumer) {
   };
 }
 
-// Parse the reviewed configs into the expected live topology. Every field the
-// probe asserts is pinned literally here; an unexpected config shape fails
-// closed instead of probing against a half-read expectation.
 export function readExpectedTopology({ webConfig, jobsConfig }) {
   const fail = (reason) => {
     throw new Error(`Could not derive expected production triggers: ${reason}`);
@@ -69,6 +57,7 @@ export function readExpectedTopology({ webConfig, jobsConfig }) {
   if ((web.queues?.consumers ?? []).length !== 0) fail("web env.production must consume no queue");
   const consumers = jobs.queues?.consumers ?? [];
   if (consumers.length === 0) fail("jobs env.production must consume at least one queue");
+  /** @type {Record<string, { consumerScript: string, settings: ReturnType<typeof expectedSettings> }>} */
   const queues = {};
   for (const consumer of consumers) {
     if (typeof consumer?.queue !== "string" || !consumer.queue)
@@ -109,7 +98,6 @@ async function getJson({ accountId, token, path, fetchImpl }) {
     }
     text += decoder.decode();
   } catch (error) {
-    // Cancellation must not delay or replace the probe failure.
     void reader.cancel().catch(() => undefined);
     throw error;
   } finally {
@@ -124,11 +112,10 @@ async function getJson({ accountId, token, path, fetchImpl }) {
   return { status: response.status, data };
 }
 
-// Read-only live trigger state. `schedules[script]` is the sorted cron list,
-// [] when the script holds no schedules, or null when the script has no
-// schedules endpoint (not deployed). `consumers[queue]` is the live consumer
-// list, or null when the queue itself is missing. Anything else unreadable
-// throws: an unreadable probe never reports clean.
+/**
+ * @param {{ accountId: string, token: string, expected: ReturnType<typeof readExpectedTopology>,
+ *   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>, includeDeliveryState?: boolean }} options
+ */
 export async function fetchLiveState({
   accountId,
   token,
@@ -137,6 +124,9 @@ export async function fetchLiveState({
   includeDeliveryState = false,
 }) {
   if (!accountId || !token) throw new Error("CF_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required");
+  /** @type {{ schedules: Record<string, string[] | null>,
+   * consumers: Record<string, { script: string | null, settings: ReturnType<typeof expectedSettings> }[] | null>,
+   * deliveryPaused?: Record<string, boolean> }} */
   const live = { schedules: {}, consumers: {} };
   for (const script of Object.keys(expected.scripts)) {
     const { status, data } = await getJson({
@@ -170,8 +160,6 @@ export async function fetchLiveState({
   if (queueData?.success !== true || !Array.isArray(queueData.result)) {
     throw new Error(`queue list unreadable: ${JSON.stringify(queueData?.errors ?? queueData)}`);
   }
-  // One bounded page must cover the account: a truncated list could miss a
-  // production queue and misreport it as missing live.
   const total = queueData.result_info?.total_count;
   if (Number.isInteger(total) && queueData.result.length < total) {
     throw new Error(`queue list truncated: ${queueData.result.length} of ${total} read`);
@@ -214,11 +202,6 @@ export async function fetchLiveState({
   return live;
 }
 
-// Pure drift detection: every divergence between the reviewed expectation and
-// the live read-back becomes one human-readable line. Empty means the live
-// triggers exactly match the reviewed topology. Extra live settings outside
-// the three pinned consumer fields are ignored; a missing queue, a missing
-// script endpoint, a wrong owner, a doubled consumer or a stale cron all fail.
 export function detectTriggerDrift(expected, live) {
   const drift = [];
   for (const [script, want] of Object.entries(expected.scripts)) {
@@ -262,6 +245,7 @@ function repoRoot() {
   return dirname(dirname(fileURLToPath(import.meta.url)));
 }
 
+/** @param {{ env?: NodeJS.ProcessEnv, fetchImpl?: (url: string, init: RequestInit) => Promise<Response>, root?: string }} [options] */
 export async function main({ env = process.env, fetchImpl = fetch, root = repoRoot() } = {}) {
   const webConfig = readWranglerConfig(readFileSync(join(root, "wrangler.jsonc"), "utf8"));
   const jobsConfig = readWranglerConfig(readFileSync(join(root, "wrangler.jobs.jsonc"), "utf8"));

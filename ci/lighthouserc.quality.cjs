@@ -1,8 +1,3 @@
-// Web quality gate (owner request 2026-10-10): Lighthouse category scores on the same fixture worker and
-// routes as ci/lighthouserc.cjs (which keeps the mobile performance metrics). Desktop preset, 3 runs, median.
-// Minimum scores live in ci/quality-budget.json so a loosening is a visible, reviewed diff.
-// QUALITY_ORIGIN=<allowlisted origin> measures a deployed site instead (staging after every deploy, nightly drift):
-// the fixture event-detail route is dropped, since the fixture event key exists only on the fixture worker.
 const base = require("./lighthouserc.cjs").ci;
 const budget = require("./quality-budget.json");
 const { requireAllowedOrigin } = require("./lighthouse-origin-lib.cjs");
@@ -42,11 +37,7 @@ module.exports = {
         preset: "desktop",
         chromeFlags: "--no-sandbox --disable-dev-shm-usage",
         onlyCategories: Object.keys(budget.categories),
-        // is-crawlable: the fixture worker and staging send X-Robots-Tag noindex by design (src/headers.ts,
-        // test/events.test.ts); production indexability is covered by those unit tests, not by this gate.
         skipAudits: ["uses-http2", "canonical", "is-crawlable"],
-        // Bot detection is not user-facing and stops loading; the deprecations
-        // audit stays strict for every other script.
         ...(deployed ? { blockedUrlPatterns: ["*/cdn-cgi/challenge-platform/*"] } : {}),
       },
     },

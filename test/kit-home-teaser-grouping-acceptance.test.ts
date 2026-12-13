@@ -1,19 +1,3 @@
-// Kit home teaser grouping acceptance (Tonight / This week / Later).
-//
-// Owned by the teaser-grouping acceptance handoff: the paired build works
-// from this branch and never edits this file; corrections return to the
-// acceptance author. Local fixtures only: the real +page.svelte, compiled
-// with the web workspace's svelte/compiler and bundled by esbuild (the same
-// harness as the Kit home SSR suite), rendered with fake load data and a
-// frozen clock — no live fetch, no timer leak.
-//
-// The Kit page groups with the same shared helper the Hono screen uses
-// (`src/events/teaser-groups.ts`, `groupTeaserEvents(rows, now)`): same
-// event-timezone day buckets, same order, same headings and testids, pinned
-// here through matching boundary renders on both renderers. Direct helper
-// units live in the companion helper-acceptance file. Most tests below are
-// RED until the builder lands; the empty/unavailable controls stay green
-// throughout.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -177,7 +161,6 @@ const GROUP_LABELS: Record<TeaserGroupKey, string> = {
   later: "Later",
 };
 
-/** The group block for `key`, cut at the next group block or "See all events". */
 function groupSlice(html: string, key: TeaserGroupKey): string {
   const start = html.indexOf(`data-testid="${GROUP_TESTIDS[key]}"`);
   if (start === -1) throw new Error(`missing group block for ${key}`);
@@ -205,7 +188,6 @@ function teaserCardCount(html: string): number {
   return (html.slice(listAt, seeAll).match(/<li class="card(?:\s[^"]*)?"/g) ?? []).length;
 }
 
-/** The one card linking `eventKey` inside the group for `key`. */
 function groupTeaserRow(html: string, key: TeaserGroupKey, eventKey: string): string {
   const slice = groupSlice(html, key);
   const hit = [...slice.matchAll(/<li class="card(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/li>/g)].find(

@@ -5,7 +5,6 @@ import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { Layout } from "../src/pages";
 import { FONT_PINS } from "./helpers/font-pins";
 
-// Content leaves use the existing brand font without a preload or late swap.
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 const rulesOf = (css: string): Array<{ selector: string; body: string }> =>
@@ -14,8 +13,6 @@ const rulesOf = (css: string): Array<{ selector: string; body: string }> =>
     body: rule.slice(rule.indexOf("{") + 1, -1),
   }));
 
-// A display rule paints through the shared hook; the token definition itself
-// (--font-display: ...) is a custom property, not a font declaration.
 const isDisplayBody = (body: string): boolean =>
   body
     .split(";")
@@ -29,7 +26,6 @@ const guardsOf = (css: string): string[] =>
     .filter((rule) => rule.selector.includes(":not(.content-theme)"))
     .map((rule) => rule.selector);
 
-// Counted per target: the minifier merges targets sharing a declaration.
 const displayTargets = (css: string): string[] =>
   displayRules(css).flatMap((rule) =>
     rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim()),
@@ -53,8 +49,6 @@ function fontFaces(css: string): FontFace[] {
 function inspectWebfontRules(css: string) {
   const offenders: string[] = [];
   let inspected = 0;
-  // Definitions alone never paint text. Inspect actual font declarations,
-  // including variable references, without counting custom-property values.
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+{[^{}]*}/g) ?? [];
   for (const rule of rules) {
     const selector = rule.slice(0, rule.indexOf("{")).trim();
@@ -166,9 +160,6 @@ describe("content leaves use the optional display face", () => {
   });
 
   it("routes every stylesheet display reference through the shared token", () => {
-    // A literal 'Mona Sans' family outside @font-face blocks and token values
-    // would fetch the swap face on the content pages and bring back the late
-    // swap; literal families may only appear in those two places.
     const declarations = rulesOf(LEAF_CRITICAL_CSS).flatMap((rule) =>
       /^@font-face/.test(rule.selector)
         ? []

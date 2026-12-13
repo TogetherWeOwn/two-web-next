@@ -1,5 +1,3 @@
-// Generate exact RFC 5892 joining contexts from the pinned Unicode UCD.
-// Run: node ci/generate-joining-types.mjs [--check]
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -20,9 +18,6 @@ for (const line of data.toString("utf8").split("\n")) {
     type: match[3],
   });
 }
-// Sorted, merged ranges as base-36 "gap,length" pairs: the gap counts from
-// the code point after the previous range. Far smaller than regex source in
-// the Kit server bundle; src/admin/validation-shared.ts decodes it once.
 function encodedRanges(types) {
   const ranges = [];
   for (const { start, end } of entries

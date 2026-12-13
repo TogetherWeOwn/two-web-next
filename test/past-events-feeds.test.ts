@@ -1,6 +1,3 @@
-// TOG-12215: the past-events archive exposes the same Subscribe (webcal),
-// RSS and ICS affordances as the calendar page. The /events/past route never
-// reads the session, so guest and member HTML must be identical.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -61,8 +58,6 @@ function eventRow(n: number): typeof events.$inferSelect {
   };
 }
 
-// Same pg-proxy archive as islands-past-events.test.ts: real Drizzle selects and
-// Hono route, never a database connection.
 function archive(total: number, appUrl = APP_URL) {
   const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
   const db = drizzle(async (sql, params) => {
@@ -124,8 +119,6 @@ describe("past-events feed affordances", () => {
       ]);
       expect(html).toContain(`<a href="${base}/events.rss">RSS feed</a>`);
       expect(html).toContain(`<a href="${base}/events.ics">Download calendar (.ics)</a>`);
-      // Outside the binder's swapped zones: never swallowed by page turns, and
-      // never intercepted (the binder only handles a[data-archive-page]).
       expect(html.indexOf(`data-testid="${EVENTS_SUBSCRIBE_TESTID}"`)).toBeLessThan(
         html.indexOf("data-archive-state"),
       );

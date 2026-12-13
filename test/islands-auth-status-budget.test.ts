@@ -83,7 +83,6 @@ function browser() {
     }
     return found;
   }
-  // Fires timers in due order and lets promise callbacks run after each one.
   async function advance(ms: number) {
     const target = now + ms;
     for (let due = nextDue(target); due; due = nextDue(target)) {

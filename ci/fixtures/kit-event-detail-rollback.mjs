@@ -3,7 +3,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
 
-// Match ISOLATED_CUTOVER_ORIGIN so the installed Worker uses the shipped profile.
 const appUrl = "https://two-web-kit-cutover-proof-1-1.event-detail-fixture.workers.dev";
 
 async function inPhase(reportPhase, phase, run) {
@@ -13,7 +12,6 @@ async function inPhase(reportPhase, phase, run) {
     reportPhase(phase, "complete");
     return result;
   } catch {
-    // Lower-level failures can include a request URL, response body, or Worker output.
     throw new Error(`Event detail rollback phase failed: ${phase}`);
   }
 }
@@ -36,12 +34,10 @@ export async function assertEventDetailRollback({
   fetchPage = fetch,
 }) {
   async function startProfile(name, { main, assets }, vars) {
-    // The two profile names and each phase are fixed at the call sites.
     const reportPhase = (phase, state) =>
       console.log(`[event-detail-rollback] ${name} ${phase} ${state}`);
     const instance = await inPhase(reportPhase, "launch", async () => {
       const entry = join(scratch, `${name}.mjs`);
-      // Both Workers see the same HTTPS authority. All requests arrive on loopback.
       await writeFile(
         entry,
         `import worker from ${JSON.stringify(main)};
@@ -82,7 +78,6 @@ export default {
     startProfile("hono-event-detail-rollback", hono, {}),
   ];
   const [ember, rollback] = await Promise.all(profiles).catch(async (error) => {
-    // Preserve the first failure and drain both startups before shared teardown.
     await Promise.allSettled(profiles);
     throw error;
   });

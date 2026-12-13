@@ -1,13 +1,3 @@
-// Builder-owned supplement: newly integrated boundaries retain correlation.
-//
-// Main added admin, hotzones and member-board boundaries after this slice's
-// every-boundary pin. Render each with the id set and unset so dropping the
-// page-data binding cannot silently lose the served reference. The admin
-// case also retains the moderator recovery link.
-//
-// Hermetic: an SSR render of the real admin boundary with a stubbed
-// $app/state (the acceptance harness shape, plus page.data). No live
-// database, no network.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";

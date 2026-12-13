@@ -1,4 +1,3 @@
-// Independent local fixture for the native-share acceptance contract. No behavior implementation.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -65,8 +64,6 @@ function eventRow(status: string, title: string): typeof events.$inferSelect {
   };
 }
 
-// Compile only the existing CSR-disabled presentations. Do not inject a new
-// controller, hydrate the component, or synthesize a Share control in the fixture.
 let renderers: Promise<Record<string, (model: unknown) => string>> | undefined;
 function kitRenderers() {
   renderers ??= (async () => {
@@ -194,7 +191,6 @@ export async function nativeShareFixture(
         };
       return { rows: [] };
     });
-    // Preserve the real audit recorder; pg-proxy needs a local transaction seam.
     Object.assign(db, {
       transaction: async (run: (tx: Db) => Promise<unknown>) => run(db as unknown as Db),
     });
@@ -266,7 +262,6 @@ export async function nativeShareFixture(
 }
 
 export function nativeShareButtonMarkup(html: string) {
-  // Recognize SSR controls, not sanitize HTML. Chromium checks the actual accessible name.
   const text = (markup: string) =>
     Array.from(markup.matchAll(/<!--[\s\S]*?-->|<[^>]*>|([^<]+)/g), (match) => match[1] ?? "")
       .join("")

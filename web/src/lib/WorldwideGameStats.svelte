@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { GdaGlobalRank } from "../../../src/games/gda";
 import type { GlobalRank } from "../../../src/games/global-ranks";
 import { type GameDetails, IGDB_POPULARITY_LABELS } from "../../../src/games/igdb-details";
 import type { SteamPopularity } from "../../../src/games/worldwide-popularity";
@@ -7,10 +8,12 @@ let {
   steam,
   igdb,
   ranks = [],
+  blended,
 }: {
   steam: SteamPopularity | null;
   igdb: GameDetails | null;
   ranks?: (GlobalRank & { sortHref?: string })[];
+  blended?: GdaGlobalRank;
 } = $props();
 const numbers = new Intl.NumberFormat("en");
 const scores = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
@@ -30,13 +33,20 @@ const peaks = $derived([
 ]);
 </script>
 
-{#if ranks.length || played || reviews || igdb?.popularity?.length || igdb?.critics || igdb?.players}
+{#if blended || ranks.length || played || reviews || igdb?.popularity?.length || igdb?.critics || igdb?.players}
   <section aria-labelledby="game-worldwide">
     <h2 id="game-worldwide">Global</h2>
 
-    {#if ranks.length}
+    {#if blended || ranks.length}
       <h3>Ranks</h3>
       <dl class="global-facts">
+        {#if blended}
+          <div>
+            <dt>Blended popularity</dt>
+            <dd>#{numbers.format(blended.rank)} · {blended.source}</dd>
+            <dd>As of <time datetime={blended.observedAt}>{checked.format(new Date(blended.observedAt))} UTC</time></dd>
+          </div>
+        {/if}
         {#each ranks as rank (rank.key)}
           <div>
             <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
@@ -45,6 +55,9 @@ const peaks = $derived([
           </div>
         {/each}
       </dl>
+      {#if blended}
+        <p>Blended from Steam player samples and IGDB popularity ranks. {blended.notice}</p>
+      {/if}
     {/if}
 
     {#if played || reviews}

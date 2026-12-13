@@ -28,8 +28,6 @@ type SyntheticEvent = {
   preventDefault?: () => void;
 };
 
-// A per-test DOM surface, executing the shipped binder without routes, network,
-// a database or browser globals. Imports clone children, rather than moving them.
 class Element {
   childNodes: Content[] = [];
   hidden = false;

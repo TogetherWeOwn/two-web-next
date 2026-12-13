@@ -1,39 +1,5 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-// Acceptance (test files only): selected seasons survive navigation, and
-// voice/games grids are labeled as the season-independent seeded estimates
-// they are.
-//
-// Contract lock-in (Test Author). The Builder implements against this file;
-// nothing here may change to make an implementation pass.
-//
-// - Links: every existing index nav, section-heading, signal-switch and back
-//   link carries the selected `?season=` on Hono and Kit; absent/all stays
-//   canonical with no query outside the picker. The native period-picker form
-//   and its This month / This quarter shortcut anchors are exempt from the
-//   page-wide and every-href scans: those scans run on markup outside the
-//   `#hotzone-period-heading` picker section (reconciled 2026-10-21; every
-//   nav/heading/switch/back pin stays semantically intact).
-// - Honesty: voice/games descriptions and grid captions name season-independent
-//   seeded estimates (estimate + season-independent + seeded); joins labels
-//   keep `for season <label>`. The deterministic prior cells and totals do
-//   not move.
-// - Windows: pure date coverage lives in test/hotzone-season-window.test.ts.
-// - No aggregation, opt-out, throttle, telemetry, privacy or cache changes.
-//
-// Intentional contract replacement: test/hotzones-grid-scroll-region.test.ts
-// pins the misleading `Estimated {voice,games} activity for season all`
-// captions. The Builder updates those two caption strings to the honest
-// wording (keeping the scroll-region structure and the joins captions);
-// this file is the new caption contract.
-//
-// How this fails before the Builder lands: every selected-season link case
-// fails (hrefs are bare `/hotzones/<signal>`), every voice/games honesty
-// case fails (captions say `for season <label>`, descriptions lack
-// season-independent/seeded), and the Kit loader source still carries the
-// misleading caption templates. Absent/all canonical cases, joins labels,
-// prior snapshots, cache headers and grammar controls stay green.
-// Hermetic doubles only: no live DB, no network.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -117,9 +83,6 @@ beforeAll(async () => {
     `<style data-kit-imported-css>${kitCss}</style>${kit.renderKit(signal, data)}`;
 });
 
-// Available-reads Hono fixture: joins grids render genuine-empty through a
-// hermetic fake Db (no live DB, no network), priors render seeded, board-view
-// writes no-op inside the fake transaction, throttle double admits one read.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -148,11 +111,6 @@ function fixture() {
       unsafe: async () => [],
     },
   );
-  // Hermetic genuine-empty joins double: no bucket rows, zero events, so the
-  // joins section renders its table with the selected-season label
-  // (available=true) instead of the null-DB outage line. Mirrors the minimal
-  // fake transaction in test/hotzones-joins-grid-retention.test.ts, plus the
-  // insert seam recordBoardView uses.
   const whereResult = Object.assign(Promise.resolve([{ n: 0 }]), {
     groupBy: async () => [],
   });
@@ -185,11 +143,6 @@ function fixture() {
 const hotzoneHrefs = (html: string) =>
   [...html.matchAll(/href="(\/hotzones[^"]*)"/g)].map((m) => m[1]!);
 
-// The native period picker (GET form + server-derived This month / This
-// quarter shortcuts) lives in its own labelled section; its shortcut anchors
-// necessarily carry `?season=` state that differs from the committed season.
-// Continuity pins the existing nav, heading, switch and back links outside
-// that section, so every scan below runs on picker-stripped markup.
 const stripPeriodPicker = (html: string) =>
   html.replace(
     /<section\b[^>]*aria-labelledby="hotzone-period-heading"[^>]*>[\s\S]*?<\/section>/g,
@@ -205,8 +158,6 @@ const paragraphs = (html: string) => [...html.matchAll(/<p>([^<]+)<\/p>/g)].map(
 
 const gridCells = (html: string) => [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => m[1]!);
 
-// Honest estimate copy names all three: estimate, season-independent, seeded.
-// It never claims `for season <label>` the way the joins labels do.
 function expectHonestEstimate(copy: string, label: string) {
   expect(copy, `${label} names estimates`).toMatch(/estimat/i);
   expect(copy, `${label} names season-independence`).toMatch(/season-independent/i);
@@ -245,7 +196,6 @@ describe("hot-zone season continuity (Hono index links)", () => {
     const html = await res.text();
     for (const signal of SIGNALS) {
       const href = `/hotzones/${signal}?season=${season}`;
-      // Nav link plus section-heading link: the seasoned href appears twice.
       expect(html.split(`href="${href}"`).length - 1, href).toBe(2);
     }
     for (const href of continuityHrefs(html)) {
@@ -411,7 +361,6 @@ describe("hot-zone honest estimates (Kit render + loader)", () => {
     const gamesPara = paragraphs(html).find((p) => /games/i.test(p));
     expectHonestEstimate(voicePara!, `Kit voice description ${season}`);
     expectHonestEstimate(gamesPara!, `Kit games description ${season}`);
-    // Joins intro keeps its selected-season label.
     expect(html).toContain(`for season ${season}`);
   });
 

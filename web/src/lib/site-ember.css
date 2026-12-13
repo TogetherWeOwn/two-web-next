@@ -1,5 +1,3 @@
-/* The root layout and the standalone Events document share these treatments.
- * Content leaves use Ember colors from their inlined palette roles. */
 .base-theme:has(> :is([data-kit-site-header], .profile-header-bar)) {
   --ember-cta: linear-gradient(135deg, var(--accent-hi), var(--brand));
   background-color: var(--color-page);
@@ -33,7 +31,6 @@
   }
 }
 
-/* Apply the Ember controls to Kit headers without changing the shared leaf sheet. */
 .base-theme [data-kit-site-header][id="menu-sheet"] {
   .main-nav a[aria-current] {
     text-decoration: underline 2px var(--ember);

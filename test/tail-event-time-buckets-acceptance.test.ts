@@ -1,32 +1,3 @@
-// Acceptance contract: one Tail invocation preserves event-time buckets.
-//
-// A single tail() invocation can carry same-script traces whose
-// eventTimestamp values are minutes apart. Those traces must be coalesced
-// by script AND by the existing 30-second event-time bucket — never by
-// script alone with the merged batch re-stamped at the newest trace time —
-// and the resulting buckets must be fed to the spike tracker in
-// chronological order, whatever order the traces arrived in. Otherwise
-// four crashes at t0 plus one crash six minutes later collapse into a
-// five-crash "spike" at the newer time, even though no rolling
-// five-minute window ever contained five crashes, and the page's counts
-// and build attribution blame a window that never existed.
-//
-// The contract in one line: the verdicts, retained buckets and build
-// attribution of one mixed-age invocation are exactly what feeding the
-// same traces bucket-by-bucket in event-time order would produce.
-// Thresholds, cooldowns, pending/retry settlement and the redacted alert
-// shape are unchanged; provenance stays per counted bucket, so a build
-// whose counts have already expired out of the window neither counts
-// toward a later spike nor pollutes its build_sha.
-//
-// These tests drive the real createTailWorker.tail with hermetic
-// fixtures (fake clock, fake webhook fetch, real AggregateTracker on the
-// local path, real AlertAggregator over fake storage on the Durable
-// Object path): no live webhook, Durable Object service, database, or
-// network. Fixture clocks sit at the newest trace time, as a real
-// invocation's wall clock would, so the old traces are merely late
-// arrivals — not future-skew cases. Non-fetch crash traces contribute no
-// requests/errors, so only the crash gate can fire in the crash sequences.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -41,8 +12,6 @@ import {
 
 const t0 = Date.parse("2026-10-01T00:00:00Z");
 const BUCKET_MS = 30_000;
-// Six minutes after t0: one full bucket past the five-minute spike window
-// plus its edge, so counts at t0 are unambiguously expired as of T.
 const T = t0 + SPIKE_WINDOW_MS + 60_000;
 const MAIN = "two-web-next";
 const JOBS = "two-web-jobs";
@@ -79,8 +48,6 @@ const fetchTrace = (status: number, at: number, tag: string = shaA) => ({
 const crashes = (n: number, at: number, tag: string = shaA, scriptName: string = MAIN): Trace[] =>
   Array.from({ length: n }, () => crashTrace(at, tag, scriptName));
 
-// Local-path worker: no ALERT_AGGREGATOR binding, so the per-isolate
-// tracker decides. The clock starts at the newest trace time.
 function localFixture(nowStart = T) {
   let now = nowStart;
   const send = vi.fn(async () => new Response(null, { status: 200 }));
@@ -265,10 +232,6 @@ describe("mixed-age traces in one invocation keep their event-time buckets (loca
   });
 });
 
-// Durable Object path: the real AlertAggregator over fake storage behind a
-// fake namespace binding. Observe calls are recorded so the coalescing
-// itself is observable: one observe per distinct (script, event-time
-// bucket), fed oldest bucket first, whatever the trace order was.
 function aggregatorFixture() {
   let now = T;
   const store = new Map<string, unknown>();
@@ -341,14 +304,11 @@ describe("mixed-age traces in one invocation keep their event-time buckets (aggr
       f.aggEnv as never,
     );
     expect(f.contents()).toEqual([]);
-    // Coalesced by bucket (not per trace, not one merged batch) and fed
-    // chronologically despite the reversed input.
     expect(f.observed).toHaveLength(2);
     expect(f.observed.map((b) => Math.floor(b.at / BUCKET_MS) * BUCKET_MS)).toEqual([t0, T]);
     expect(f.observed.map((b) => b.crashes)).toEqual([SPIKE_MIN_CRASHES - 1, 1]);
     expect(f.storedBuckets()).toEqual([{ at: T, requests: 0, errors: 0, crashes: 1 }]);
 
-    // The surviving new crash counts toward a genuine later spike.
     f.setNow(T + BUCKET_MS);
     await f.worker.tail(crashes(SPIKE_MIN_CRASHES - 1, T + BUCKET_MS), f.aggEnv as never);
     expect(f.contents()).toHaveLength(1);

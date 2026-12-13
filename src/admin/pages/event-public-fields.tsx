@@ -1,12 +1,9 @@
-// Shared escaped fields for Hono and the server-only Kit editor. Keep one
-// renderer for these optional values so the two stacks cannot omit them.
 import type { FC } from "hono/jsx";
 import { eventTextHasLineBreak, textareaInitialText } from "../event-text";
 import { Field, val } from "./shell";
 
 type Props = { values: Record<string, unknown>; errors: Record<string, string> };
 
-// Return a native element so Field can attach its hint and error attributes.
 export function eventTextControl(
   id: string,
   name: string,

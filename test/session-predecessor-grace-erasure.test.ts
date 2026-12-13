@@ -1,5 +1,3 @@
-// Session grace duplicates member identity outside web_sessions. Erasure must
-// delete those rows, not merely make their bearer unusable via successor revoke.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eraseMember } from "../src/member-erasure";
 import {
@@ -82,8 +80,6 @@ describe.skipIf(!url)("member erasure includes session predecessor grace", () =>
         dryRun: false,
       },
     );
-    // Physical deletion is required even when a dangling predecessor would
-    // already be refused because its successor no longer exists.
     expect(await rowsFor(MEMBER_A)).toEqual({ grace: 0, sessions: 0 });
     const erased = chains.get(MEMBER_A)!;
     expect(await store.get(erased.predecessor)).toBeNull();

@@ -1,27 +1,3 @@
-// Acceptance contract: error.spike omits misleading mixed-build attribution.
-//
-// The aggregate spike alarm sums every counted trace in the rolling
-// window, regardless of which deploy produced it. Its optional build_sha
-// must therefore be honest about the whole counted window, not about the
-// newest batch: build_sha is emitted only when every counted observation
-// in the window (every retained bucket contributing requests, errors or
-// crashes to the alert totals) carries the same validated 40-hex SHA.
-// A window mixing two validated builds, or containing any counted
-// observation with unknown attribution (no valid version tag and no
-// valid release log pair, an invalid tag, or a restored legacy bucket
-// written before provenance existed), pages with no build_sha at all
-// rather than assigning every failure to the latest build.
-//
-// The alarm itself does not change: thresholds, counts, error rate,
-// timing, pending/retry and cooldown stay script-wide and are never
-// split by version, the alert shape gains no new field, SHA validation
-// and redaction are unchanged, per-trace fingerprint summaries keep
-// their own trace's build_sha, and provenance state stays bounded (no
-// unbounded list of SHAs) and expires with the buckets it describes.
-//
-// These tests are hermetic: the real AggregateTracker, AlertAggregator
-// over fake storage, and createTailWorker with a fake webhook fetch.
-// No Durable Object service, webhook, database, or network is touched.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -107,7 +83,6 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
 
   it("errors from build A plus errors from build B page once, script-wide, with no build_sha", () => {
     const tracker = new AggregateTracker(() => t0);
-    // Neither build reaches the floor alone: the budget is not split.
     expect(tracker.observe(errBatch(t0, SPIKE_MIN_ERRORS - 2, shaA))).toBeNull();
     const alert = tracker.observe(errBatch(t0 + BUCKET_MS, 2, shaB));
     expect(alert).toEqual(spikeShape({ timestamp: new Date(t0 + BUCKET_MS).toISOString() }));
@@ -129,8 +104,6 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
     expect(tracker.observe(errBatch(t0, SPIKE_MIN_ERRORS - 1, shaA))).toBeNull();
     expect(tracker.observe(okBatch(t0 + BUCKET_MS, 1, shaB))).toBeNull();
     const alert = tracker.observe(errBatch(t0 + 2 * BUCKET_MS, 1, shaA));
-    // The healthy B request is part of the counted totals, so the window
-    // is mixed even though every error came from A and A triggered.
     expect(alert).toEqual(
       spikeShape({
         requests: SPIKE_MIN_ERRORS + 1,
@@ -193,8 +166,6 @@ describe("mixed-build windows page without build_sha (tracker, separate batches)
   it("positive control: healthy traffic from another build still dilutes the script-wide rate", () => {
     const tracker = new AggregateTracker(() => t0);
     expect(tracker.observe(okBatch(t0, SPIKE_MIN_ERRORS * 4, shaB))).toBeNull();
-    // 5 errors in 25 counted requests is below the rate gate, whichever
-    // build produced which share.
     expect(tracker.observe(errBatch(t0 + BUCKET_MS, SPIKE_MIN_ERRORS, shaA))).toBeNull();
   });
 
@@ -276,8 +247,6 @@ describe("restored state: legacy buckets are unknown, new provenance round-trips
       JSON.parse(JSON.stringify({ [MAIN]: { buckets: legacyBuckets, cooldownUntil: 0 } })),
     );
     const alert = tracker.observe(errBatch(t0 + BUCKET_MS, 1, shaA));
-    // Counts survive the upgrade exactly; only the claim about which
-    // build produced them is withheld.
     expect(alert).toMatchObject({ requests: SPIKE_MIN_ERRORS, errors: SPIKE_MIN_ERRORS });
     expect(alert).not.toHaveProperty("build_sha");
   });
@@ -339,8 +308,6 @@ describe("restored state: legacy buckets are unknown, new provenance round-trips
     const buckets = snapshot[MAIN]?.buckets ?? [];
     expect(buckets.length).toBeLessThanOrEqual(40);
     expect(buckets.reduce((n, b) => n + b.requests, 0)).toBe(120);
-    // No unbounded SHA collection: stored 40-hex values are bounded by
-    // the retained bucket count, however many builds were seen.
     const stored = new Set(JSON.stringify(snapshot).match(/[0-9a-f]{40}/g) ?? []);
     expect(stored.size).toBeLessThanOrEqual(40);
   });
@@ -518,7 +485,6 @@ describe("one tail invocation merging same-script traces", () => {
     return { worker, sink, contents };
   }
 
-  // tag: undefined defaults to build A; null omits the version tag entirely.
   const fetchTrace = (
     status: number,
     opts: {

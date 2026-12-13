@@ -19,7 +19,6 @@ export function inspectAnalyticsHtml(html, documentUrl, prepareReplay = false) {
     if (node.tagName === "script") counts.scripts++;
     if (node.tagName === "script" && url && isBeaconScript(url)) {
       counts.beacons++;
-      // The original integrity hash pins the vendor bytes. Replay uses fake bytes.
       if (prepareReplay) node.attrs = node.attrs.filter(({ name }) => name !== "integrity");
     } else if (
       attributes.has("data-cf-beacon") ||

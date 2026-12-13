@@ -10,13 +10,6 @@ import {
 } from "../../../../../src/admin/table-list";
 import type { PageProps } from "./$types";
 
-// Markup contract of ActivityLogPage (src/admin/pages/activity-log.tsx): the
-// heading, the search field labels, the table testids, the scroll-region
-// wiring, the empty copy and the paging testids are shared, so the existing
-// admin E2E selectors still apply when this route owns traffic. Instants
-// arrive as exact ISO strings (or null for unusable timestamps) from the
-// load. The shared adapter labels valid instants in UTC, like Hono. No
-// island: the search is a plain GET form, so the no-JS viewer keeps working.
 let { data }: PageProps = $props();
 const { rows, query, hasNext } = $derived(data);
 const emptyText = $derived(activityLogEmptyText(query as ActivityLogQuery));
@@ -117,7 +110,6 @@ const subjectOf = (row: {
     font: var(--text-small) / var(--leading-body) var(--font-ui);
   }
 
-  /* Anchor to this page's section without changing the shared HTML contract. */
   section :global {
     h1 {
       margin-block: 0 var(--space-3);
@@ -198,7 +190,6 @@ const subjectOf = (row: {
     }
 
     .admin-table td:first-child:not([colspan]) {
-      /* Wrap long IDs without letting this column shrink to individual digits. */
       min-inline-size: min(25vw, 18ch);
       max-inline-size: 25vw;
       overflow-wrap: break-word;

@@ -1,6 +1,4 @@
 // route-inventory: GET /auth/recover
-// Exercise the Kit recovery dispatch, the Hono rollback and the existing
-// callback outcomes. The installed Worker fixture renders the Kit document.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { Hono } from "hono";
@@ -30,9 +28,6 @@ const env: Env = {
   DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
 };
 
-// In-memory Sql double for the journey's two statements (throttle window +
-// join_attempts insert), mirroring test/join.test.ts. Anything else is a test
-// bug, surfaced loudly.
 function fakeSql() {
   const throttle: { bucket: string; at: number }[] = [];
   const attempts: {
@@ -197,9 +192,6 @@ afterEach(() => {
 });
 
 function expectRecoveryShell(html: string) {
-  // The shared shell every renderer must carry: heading, message lead, retry
-  // button and invite fallback with stable testids, no inline scripts (the
-  // recovery pages ship no JavaScript, so no-JS holds byte-for-byte).
   expect(html).toContain('id="recovery-heading"');
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
@@ -254,9 +246,6 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 
   it("cookies set before the injected render survive on the finished response", async () => {
-    // The recoveryLanding refactor risk: the two signed journey cookies are
-    // written before renderHtmlOutcome buffers the body. If buffering dropped
-    // context headers, the one-use journey would silently break.
     const f = new Hono<{ Bindings: Env }>();
     const { setSignedCookie } = await import("hono/cookie");
     f.get("/recover", async (c) => {
@@ -302,8 +291,6 @@ describe("recovery outcomes through the injected renderer", () => {
     expectRecoveryShell(html);
     const set = res.headers.getSetCookie();
     expect(set.some((c) => c.startsWith("__Host-two_login_intended="))).toBe(true);
-    // The landing never mints the pending notice: only a genuine
-    // expired-write bounce arms it.
     expect(set.some((c) => c.startsWith("__Host-two_expired_write="))).toBe(false);
   });
 
@@ -553,8 +540,6 @@ describe("recovery outcomes through the injected renderer", () => {
     expect(first.status).toBe(302);
     const exchanges = calls.length;
     expect(fake.attempts).toHaveLength(1);
-    // Replay with the same one-use state: the journey is consumed, so this is
-    // an expired recovery render, never a second token exchange.
     const replay = await app.request(
       `/join/callback?code=abc&state=${state}`,
       { headers: { cookie } },
@@ -590,12 +575,6 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 });
 
-// The Kit load + page are thin bindings over the shared RecoveryModel shape
-// (cloudflare:workers + SvelteKit imports stay out of the root test process);
-// these source pins guard the markup contract the same way
-// test/discord-widget-snapshot.test.ts pins the shipped island by reading it
-// as text. Every shell/testid/URL acceptance item is named here, so deleting
-// one fails this file first.
 describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => {
   const lib = readFileSync(new NodeURL("../web/src/lib/Recovery.svelte", import.meta.url), "utf8");
   const page = readFileSync(
@@ -623,9 +602,6 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
     ]) {
       expect(lib, `missing ${needle}`).toContain(needle);
     }
-    // The tab-title site suffix rides SiteMetadata's derivation: a bare model
-    // title through SiteMetadata, suffixed once like the Hono RecoveryShell — never
-    // a pre-suffixed title prop (which double-suffixed).
     expect(lib).toContain("title={title}");
     expect(lib).toContain('import EmberShell from "#lib/EmberShell.svelte"');
     expect(lib).toContain("<EmberShell accountChrome={guestChrome} menuFallbackOnly>");
@@ -633,8 +609,6 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
     expect(lib).not.toContain("{@html");
     expect(lib).not.toContain("<script src");
     expect(lib).not.toContain("<iframe");
-    // The shell renders display copy only: no session, database or network
-    // reads merely to offer recovery (same posture as the Hono RecoveryShell).
     expect(lib).not.toMatch(/getSignedCookie|readSession|dbFor|ADMIN_DB|SESSION_STORE|fetch\(/);
   });
 
@@ -646,11 +620,6 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
   });
 
   it("the page binds the whole RecoveryModel, no canonical divergence", () => {
-    // The Hono Recovery ships no canonical link (transient outcome page, like
-    // the branded error shells' posture): the Kit page mirrors that absence
-    // instead of inventing metadata Hono never sends.
-    // Guest chrome (Welcome caption + Join button) lives in the shared
-    // Recovery shell, pinned above; the page only binds the model to it.
     for (const needle of [
       "Recovery",
       "title",

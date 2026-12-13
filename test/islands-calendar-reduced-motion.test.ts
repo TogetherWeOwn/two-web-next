@@ -1,18 +1,3 @@
-// TOG-12615: pin reduced-motion loader behavior on the events calendar island.
-//
-// Legacy CalendarReducedMotionLoaderTest pins the same invariant on the blade
-// surface: with reduced motion preferred the loading shimmer/animation is
-// suppressed while results still render, and month navigation stays operable.
-// Next pins only the theme-level `prefers-reduced-motion` rule in
-// test/home-theme.test.ts — nothing asserts the calendar island honors it.
-//
-// Fixtures only, no DB/network/browser. SSR pins the motion-safe loader markup
-// (hidden by default, no shimmer/animation hooks) and real month links; the
-// shipped binder is executed in a VM under both matchMedia states to prove
-// month navigation issues one GET and settles with results in both.
-//
-// Hot files stay untouched (open theme PRs): src/events/pages.tsx,
-// public/islands/events-calendar.js, src/index.tsx, public/theme.css.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -108,14 +93,10 @@ function loaderHtml(html: string): string {
   return match![0]!;
 }
 
-/* ------------------------------------------------------------------ SSR pin */
-
 describe("calendar reduced-motion loader SSR", () => {
   it("renders results with a motion-safe loader: hidden, static copy, no animation hooks", async () => {
     for (const view of ["list", "calendar"] as const) {
       const html = await render(view);
-      // Results still render under either motion preference (SSR is motion-agnostic).
-      // List shows the full card; the month grid shows the truncated day link.
       if (view === "list") {
         expect(html).toContain("Reduced motion game night");
         expect(html).toContain('data-event-key="reduced-motion-night"');
@@ -127,25 +108,20 @@ describe("calendar reduced-motion loader SSR", () => {
       expect(html).toContain(`data-testid="${EVENTS_CONTENT_TESTID}"`);
 
       const loader = loaderHtml(html);
-      // Hidden by default; revealed only via the `hidden` attribute (no CSS animation).
       expect(loader).toContain("hidden");
       expect(loader).toContain(EVENTS_LOADING_COPY);
       const placeholders = loader.match(/aria-hidden="true"/g) ?? [];
       expect(placeholders).toHaveLength(EVENTS_LOADING_ROWS);
-      // No shimmer/animation hooks on the loader: no classes, no inline motion styles.
       expect(loader).not.toMatch(/class\s*=/i);
       expect(loader).not.toMatch(/style\s*=/i);
       expect(loader).not.toMatch(
         /shimmer|animate|animation|transition|keyframe|spin|pulse|fade|slide/i,
       );
-      // No inline event handlers anywhere on the island surface.
       expect(html).not.toMatch(/\son(?:click|keydown|mousedown|touchstart)=/i);
     }
   });
 
   it("keeps the no-preference loader byte-identical (existing loader unchanged)", async () => {
-    // SSR emits one loader for both motion preferences; the no-preference
-    // baseline must not drift (copy, placeholder count, hidden default).
     const list = loaderHtml(await render("list"));
     const calendar = loaderHtml(await render("calendar"));
     expect(list).toBe(calendar);
@@ -153,8 +129,6 @@ describe("calendar reduced-motion loader SSR", () => {
   });
 
   it("gates motion in CSS and ships no loader shimmer", () => {
-    // The only motion rule stays gated: transitions run under no-preference,
-    // so reduced-motion gets none. No calendar loader keyframes/shimmer exist to gate.
     expect(themeCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)/);
     expect(themeCss).not.toContain("@keyframes");
     expect(themeCss).not.toMatch(/shimmer/i);
@@ -173,7 +147,6 @@ describe("calendar reduced-motion loader SSR", () => {
         expect(html).toContain(`aria-label="${CALENDAR_NEXT_LABEL}"`);
         expect(html).toContain(`month=${prevMonth}`);
         expect(html).toContain(`month=${nextMonth}`);
-        // Real anchors, operable without JavaScript: no disabled/aria-disabled, no JS-only hooks.
         const navLinks = html.match(/<a\b[^>]*aria-label="(Previous|Next) month"[^>]*>/g) ?? [];
         expect(navLinks).toHaveLength(2);
         for (const link of navLinks) {
@@ -182,7 +155,6 @@ describe("calendar reduced-motion loader SSR", () => {
           expect(link).not.toMatch(/\son\w+=|data-cal-jump/);
         }
       } else {
-        // List view reaches the month grid through the real calendar toggle.
         expect(html).toContain('data-testid="events-view-calendar"');
         expect(html).toContain(`view=calendar`);
         expect(html).toContain(`month=${MONTH}`);
@@ -190,8 +162,6 @@ describe("calendar reduced-motion loader SSR", () => {
     },
   );
 });
-
-/* ------------------------------------------------------- binder operability */
 
 const NAMES = ["head", "actions", "miss", "content"];
 const LIVE_IDS = [
@@ -396,7 +366,6 @@ describe("calendar month navigation under reduced motion", () => {
       const nextMonth = addCalendarMonth(MONTH, 1);
       expect(b.clickMonth(nextMonth)).toBe(true);
       expect(b.requests).toHaveLength(1);
-      // Loading is exposed through hidden/aria-busy only — no animation classes.
       expect(b.skeleton.hidden).toBe(false);
       expect(b.root.getAttribute("aria-busy")).toBe("true");
       expect(b.skeleton.getAttribute("class")).toBeNull();

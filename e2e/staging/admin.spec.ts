@@ -10,32 +10,20 @@ import { loginQaModerator } from "./qa-login";
 
 test.use({ storageState: moderatorStorageState });
 
-// Fresh moderator session per file: event pages rotate the bearer on read,
-// so a stored token is single-use across files. Moderator only — one login.
 test.beforeAll(async () => {
-  // Hook timeout: the config's 30s covers the login itself; its bounded 429
-  // waits get their own budget (qa-login-retry.mjs), one login here.
   test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
   await loginQaModerator();
 });
 
-// The next test creates a fresh context from disk; keep its bearer current.
 test.afterEach(async ({ context }) => {
   await persistRotatedStorageState(context, moderatorStorageState);
 });
 
-// Moderator staging journey. This spec NEVER publishes: the fixture is
-// cancelled from draft, so no sync-event carrier is enqueued (only
-// published/cancelled statuses enqueue, per src/events/sync.ts). The guest
-// sees 403 on the draft, 410 after cancellation.
 test("staging moderator creates a draft then cancels it without publishing", async ({
   page,
   browser,
 }) => {
   let eventKey: string | undefined;
-  // Explicitly empty: a bare newContext() inherits this file's moderator
-  // storageState from the staging config, which would both void the 403
-  // expectation and rotate (kill) the stored moderator bearer.
   const guest = await browser.newContext({ storageState: emptyStorageState });
   try {
     await page.goto("/admin/events");
@@ -53,7 +41,6 @@ test("staging moderator creates a draft then cancels it without publishing", asy
     await page.getByLabel("Location", { exact: true }).fill("Staging lounge");
     await page.getByLabel("Capacity (empty = unlimited)").fill("");
     await page.getByRole("button", { name: "Create draft", exact: true }).click();
-    // Saved drafts stay on the editor with a review link; the query is not part of the key.
     await expect(page).toHaveURL(/\/admin\/events\/[0-9A-HJKMNP-TV-Z]{26}\?saved=1$/);
     eventKey = new URL(page.url()).pathname.split("/").at(-1);
     expect(eventKey).toBeDefined();
@@ -99,8 +86,6 @@ test("staging moderator creates a draft then cancels it without publishing", asy
   }
 });
 
-// Read-only: a moderator's profile shell links to /admin,
-// and the link lands on the guarded dashboard.
 test("staging moderator reaches the admin panel from their profile header", async ({ page }) => {
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: "QA Moderator", exact: true })).toBeVisible();

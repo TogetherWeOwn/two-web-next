@@ -9,8 +9,6 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const requireWeb = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = requireWeb("svelte/compiler");
 
-// Compile a trusted Svelte fixture without starting a server. The client bundle
-// hydrates the server-rendered body inside #fixture.
 export async function compileKitFixture({ fixture, props, ssrOnly = false }) {
   let css = "";
   async function bundle(generate, contents) {
@@ -47,7 +45,6 @@ export async function compileKitFixture({ fixture, props, ssrOnly = false }) {
     `data:text/javascript;base64,${Buffer.from(ssr).toString("base64")}`
   );
   if (ssrOnly) return { renderFixture, css };
-  // Hydrate from the same JSON projection rendered by SSR.
   const fixtureProps = JSON.stringify(props ?? {});
   const { body, head } = renderFixture(JSON.parse(fixtureProps));
   const js = await bundle(
@@ -57,7 +54,6 @@ export async function compileKitFixture({ fixture, props, ssrOnly = false }) {
   return { body, head, css, js };
 }
 
-// The caller owns the returned server and must close it, including on assertion failures.
 export async function serveKitFixture({ fixture, styles = "", bodyClass = "", routes = {} }) {
   const { body, head, css, js } = await compileKitFixture({ fixture });
   return listenOnLoopback((request, response) => {

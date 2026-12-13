@@ -1,32 +1,4 @@
 // route-inventory: POST /api/agent-events
-// Acceptance: NUL/control bytes in the agent-ingress `op` and
-// `idempotency_key` are refused with 422 at admission, before any audit
-// INSERT, so a hostile envelope never turns a denial into a 500.
-//
-// Premise (from the paired build card, not from reading the ingress body):
-// admission currently accepts any string `op` and any non-empty
-// `idempotency_key` up to its length cap, and denial paths audit those raw
-// values. PostgreSQL `text` rejects U+0000 (SQLSTATE 22021), so the audit
-// INSERT itself throws on a NUL-bearing envelope — an unhandled 500 where
-// every sibling refusal is an audited 4xx.
-//
-// The production change that makes the RED tests pass: an admission guard
-// rejects an `op` or `idempotency_key` containing a control character
-// (U+0000–U+001F non-whitespace representatives and U+007F are sampled
-// here) with the existing envelope refusal shape — status 422, reason
-// `validation_failed` — before auth, grant, replay, rate-limit and audit
-// handling. Sanitising (stripping the byte and proceeding) must fail
-// these tests, as must auditing the raw hostile value.
-//
-// Hermetic and DB-free: the in-memory fake store is wrapped in a
-// PostgreSQL-text double that raises 22021 when any bound string value
-// contains U+0000, exactly as a real `text` bind would, and records every
-// value offered to the audit INSERT. No DATABASE_URL, no Discord, no
-// network (fetch is stubbed to throw).
-//
-// Scope guard: drive only through the public `handleAgentEvent` seam and
-// the mounted app (`test/app.ts`), like the sibling ingress suites; do
-// not import ingress/grants/shield/rate-limit/idempotency internals.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -71,9 +43,6 @@ const liveGrant = (overrides: Partial<FakeGrant> = {}): FakeGrant => ({
   ...overrides,
 });
 
-// Representative control characters: NUL plus non-whitespace C0 controls
-// and DEL. Tab/LF/CR are deliberately not pinned either way for these
-// machine fields.
 const CONTROL_CASES = [
   { label: "NUL U+0000", ch: "\u0000" },
   { label: "SOH U+0001", ch: "\u0001" },
@@ -97,9 +66,6 @@ function noFetch() {
   );
 }
 
-// PostgreSQL `text` cannot carry U+0000: a real bind raises 22021. The
-// plain fake accepts any string, so wrap it to reproduce that one driver
-// behaviour and to record the values offered to the audit INSERT.
 function pgTextDouble(fake: FakeAgentDb) {
   const auditValues: unknown[][] = [];
   const guard = (args: unknown[]) => {
@@ -144,9 +110,6 @@ async function setup(grant: FakeGrant | null = liveGrant()) {
   return { fake, sql, auditValues, call };
 }
 
-// No value offered to (or recorded by) the audit INSERT may carry the
-// hostile bytes raw: the refusal is audited sanitised or not audited,
-// never by persisting the attacker's control character.
 function expectNoControlInAudit(fake: FakeAgentDb, auditValues: unknown[][]) {
   for (const row of auditValues) {
     for (const value of row) {
@@ -167,7 +130,6 @@ function expectAdmission422(a: Answer) {
     request_id: expect.any(String),
   });
   expect(a.body).not.toHaveProperty("replayed");
-  // No credential material is echoed in the refusal.
   expect(JSON.stringify(a.body)).not.toContain(CRED);
 }
 
@@ -267,9 +229,6 @@ describe("control bytes in op (admission)", () => {
 });
 
 describe("hostile envelopes across the deny paths", () => {
-  // Every setup below would otherwise land on a different denial (or on
-  // success); the admission guard must answer 422 first on each, and none
-  // may surface as a 500 from the audit INSERT.
   const denySetups: Array<{
     label: string;
     grant: FakeGrant | null;

@@ -1,28 +1,5 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
-// Failing-first acceptance: visible calendar search scope + past-card
-// zone/location (roadmap S3).
-//
-// Owned by the Test Author; the Builder builds on this branch and never edits
-// this file. Hermetic pg-proxy fixtures + the compiled Kit archive binding:
-// no DATABASE_URL, no network. RED tests fail on the base HEAD (no hint
-// association, past cards carry a bare time); CONTROL tests pass before and
-// after, proving the fixtures are live and the preserved contract holds.
-//
-// Builder contract:
-// - Hono calendar search: add a persistent VISIBLE scope hint and tie it to
-//   the search input with aria-describedby. The hint id and exact copy are
-//   the Builder's choice, except the hint text must name the searched scope:
-//   titles and descriptions. Label, placeholder, testids, debounce and the
-//   island binder stay unchanged; the hint renders in every calendar state
-//   (plain, searching, month grid). Kit has no schedule-index search page,
-//   so the hint half is Hono-only.
-// - Past cards on both twins: extend the time line to the upcoming-card
-//   shape (time · zone · location) using the row's timezone/location. The
-//   zone label and location strings must render identically on both twins
-//   for shared fixtures. A missing location renders cleanly: no dangling or
-//   doubled separators, no empty spans. Time formatting itself is not pinned
-//   here — only the zone/location facts and their order (zone, then location).
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,9 +88,6 @@ function calendarRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-// Compact calendar read fixture (same dispatch shape as the island calendar
-// suite): past vs upcoming by the boundary operator, LIKE term honored,
-// counts answered from the filtered set. Search logging is mocked above.
 function calendarFixture(up: EventRow[], past: EventRow[]) {
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
   const encode = (row: EventRow) =>
@@ -172,21 +146,18 @@ const stripTags = (html: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-// The search input tag, wherever the screen renders it.
 function searchInput(html: string): string {
   const match = html.match(new RegExp(`<input\\b[^>]*data-testid="${EVENTS_SEARCH_TESTID}"[^>]*>`));
   expect(match, "calendar search input is rendered").not.toBeNull();
   return match![0];
 }
 
-// The ids the search input points at via aria-describedby (may be several).
 function describedIds(input: string): string[] {
   const match = input.match(/\baria-describedby="([^"]+)"/);
   expect(match, "search input carries aria-describedby").not.toBeNull();
   return match![1]!.split(/\s+/).filter((id) => id.length > 0);
 }
 
-// Inner markup of the element with the given id (first match wins).
 function elementById(html: string, id: string): { attrs: string; inner: string } | null {
   const match = html.match(
     new RegExp(`<([a-zA-Z][a-zA-Z0-9]*)\\b([^>]*\\bid="${id}"[^>]*)>([\\s\\S]*?)</\\1>`),
@@ -195,14 +166,12 @@ function elementById(html: string, id: string): { attrs: string; inner: string }
   return { attrs: match[2]!, inner: match[3]! };
 }
 
-// The <li> card block for one event key (same root on both twins).
 function cardBlock(html: string, key: string): string {
   const anchor = html.indexOf(`data-event-key="${key}"`);
   expect(anchor, `card for ${key} is rendered`).toBeGreaterThan(-1);
   return html.slice(html.lastIndexOf("<li", anchor), html.indexOf("</li>", anchor));
 }
 
-// First paragraph of the card: the time line on both twins today.
 function timeParagraph(card: string): string {
   const match = card.match(/<p>([\s\S]*?)<\/p>/);
   expect(match, "card carries a time paragraph").not.toBeNull();
@@ -384,8 +353,6 @@ describe("CONTROL: preserved calendar + archive contract", () => {
   });
 
   it("keeps the month grid, fragment zones and live regions", async () => {
-    // One row inside the requested wall month: an empty schedule renders the
-    // never-empty state instead of the grid.
     const upcoming = [calendarRow({ startsAt: new Date("2030-03-10T19:00:00Z") })];
     const { request } = calendarFixture(upcoming, []);
     const html = await (await request("/events?view=calendar&month=2030-03")).text();

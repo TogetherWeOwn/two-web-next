@@ -1,4 +1,3 @@
-// Manual W16 gate. CI runs only cutover-check-selftest.mjs, never these live probes.
 import { execFile } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -14,8 +13,6 @@ export const ORIGIN_HEADER = "x-two-origin";
 export const NEXT_IDENTITY = "two-web-next";
 const freezeFile = new URL("../docs/url-freeze.md", import.meta.url);
 
-// Patterns have representative GETs, not an assertion about every possible key.
-// No cookies, OAuth codes, POSTs or redirect-following: these are guest probes.
 export const URL_CASES = [
   { frozen: "/", path: "/", status: 200, html: true, indexable: true },
   { frozen: "/discord", path: "/discord", status: 302, redirect: "invite" },
@@ -38,7 +35,6 @@ export const URL_CASES = [
     redirect: "/auth/discord",
     noStore: true,
   },
-  // Post-cutover vanity aliases: sign-in entry and lobby front (DB-free 302s).
   { frozen: "/login", path: "/login", status: 302, redirect: "/auth/discord", noStore: true },
   { frozen: "/community", path: "/community", status: 302, redirect: "/", noStore: true },
   {
@@ -58,14 +54,10 @@ export const URL_CASES = [
   { frozen: "/members/{user}", path: "/members/{user}", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin/events", status: 302, redirect: "/auth/discord" },
-  // Legacy Filament bookmarks run behind the moderator guard: guests 302 to
-  // OAuth (moderators 301 to the canonical target after the guard). The JSON
-  // show 401 above (TOG-11155) pins the session-gated contract.
   { frozen: "/admin/*", path: "/admin/events/{key}/edit", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin/featured-contents", status: 302, redirect: "/auth/discord" },
   ...["/health", "/healthz", "/db-ping"].map((path) => ({ frozen: path, path, status: 404 })),
   { frozen: "/up", path: "/up", status: 200 },
-  // Retired URLs from legacy ci/live-seo-probe.mjs plus PHP/Livewire endpoints.
   ...[
     "/about-us/",
     "/news/",
@@ -84,8 +76,6 @@ export const URL_CASES = [
 export function uncoveredFrozenPaths(markdown) {
   const paths = [...markdown.matchAll(/^\|\s*([^|]+)\|/gm)]
     .flatMap((match) => [...match[1].matchAll(/`([^`]+)`/g)].map((token) => token[1]))
-    // Mounted method/middleware inventory is checked by route-inventory.test.ts,
-    // not a frozen guest-GET contract (and must never trigger write probes).
     .filter((path) => !/^(?:ALL|GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\s+\//.test(path));
   return [...new Set(paths)].filter((path) => !URL_CASES.some((row) => row.frozen === path));
 }
@@ -191,7 +181,7 @@ export async function curlRequest(url, addresses, { connectTo, caFile, timeout =
         "--resolve",
         `${parsed.hostname}:${port}:${addresses.map((ip) => (isIP(ip) === 6 ? `[${ip}]` : ip)).join(",")}`,
       );
-    if (caFile) args.push("--cacert", caFile); // local TLS fixture seam, not a CLI flag
+    if (caFile) args.push("--cacert", caFile);
     args.push("--url", url);
     const { stdout } = await exec("curl", args, {
       timeout: (timeout + 2) * 1000,
@@ -205,7 +195,6 @@ export async function curlRequest(url, addresses, { connectTo, caFile, timeout =
       if (colon < 0) continue;
       const key = line.slice(0, colon).toLowerCase();
       const value = line.slice(colon + 1).trim();
-      // Preserve header boundaries: a crawler scope lasts only within that field.
       if (key === "x-robots-tag") (headers[key] ??= []).push(value);
       else headers[key] = headers[key] ? `${headers[key]}, ${value}` : value;
     }
@@ -279,7 +268,6 @@ function tags(html, name) {
     return attrs;
   });
 }
-// One pass only: &amp;quot; is the literal &quot;, not a quote.
 export const xmlText = (value) =>
   value.replace(
     /&(amp|quot|apos|lt|gt);/g,
@@ -413,7 +401,6 @@ export async function runChecks(
   const probe = async (url) => {
     const ips = addresses.get(new URL(url).hostname);
     const results = [];
-    // Include a failed measurement when DNS is absent; never silently skip it.
     for (const ip of ips?.length ? ips : [null]) {
       const key = `${url}\0${ip}`;
       if (!cache.has(key)) {
@@ -523,8 +510,6 @@ export async function runChecks(
         .filter((path) => !robotsAllows(groups, crawler, path))
         .map((path) => `${crawler}:${path}`),
     );
-    // Preview headers need to be crawlable to be seen; after, public pages must
-    // be crawlable by generic and supported search crawlers, not unrelated bots.
     record(
       "robots-after-crawlable",
       options.phase === "before" || blocked.length === 0,
@@ -555,9 +540,7 @@ export async function runChecks(
         let location;
         try {
           location = new URL(response.headers.location, url);
-        } catch {
-          /* fails below */
-        }
+        } catch {}
         let ok = false;
         if (row.redirect === "invite") {
           ok =

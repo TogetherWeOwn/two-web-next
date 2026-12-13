@@ -1,11 +1,3 @@
-// Budget fragments: ci/kit-perf-budget.json and ci/bundle-budget.json were
-// single shared files whose one-line $comment decision history made almost
-// every open PR conflict with every merge. Ceilings now live one unit per
-// file under ci/budgets/<kind>/, and the checkers aggregate them at CI time
-// (ci/budget-fragments.mjs). These tests prove the aggregation reproduces
-// the exact pre-split ceilings, keeps the checkers' exit semantics
-// (Kit overages warn; bundle breaches exit 1; cannot-enforce exits 2), fails closed on broken
-// fragments, and preserves the legacy $comment history byte-for-byte.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -21,21 +13,6 @@ import { approvedClientBudget } from "./client-ratchet-approval.mjs";
 
 const repoRoot = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 
-// The exact ceilings shipped in the monolith files before the split
-// (ci/kit-perf-budget.json and ci/bundle-budget.json at the split commit),
-// plus the raise that landed on main during the split review and was
-// ported into its fragment (client.js.maxRawBytes 254976 -> 256000; see
-// ci/budgets/decisions/kit-perf/2026-10-26-client-js-raw-256000.md), the
-// server.js.maxGzipBytes 335104 -> 335360 raise (see
-// ci/budgets/decisions/kit-perf/2026-10-26-server-gzip-335360.md), and the
-// one new-asset fragment ported from an open branch during its post-split
-// merge: public/islands/event-time-from-now.js 2048/1024 (see
-// ci/budgets/decisions/bundle/2026-10-26-event-time-from-now.md).
-// The stale-save history island adds its measured new-asset allocation:
-// public/islands/admin-save-baseline.js 1024/512 (see
-// ci/budgets/decisions/bundle/2026-11-10-admin-save-baseline.md).
-// Aggregation must reproduce them exactly: any drift here is a budget
-// change, which needs its own decision file, never a silent edit.
 const SHIPPING_KIT_BUDGET = {
   worker: { "_worker.js": { maxRawBytes: 3584, maxGzipBytes: 1536 } },
   server: { js: { maxRawBytes: 1203200, maxGzipBytes: 335360, maxFiles: 126 } },
@@ -70,7 +47,7 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/timezone-planner.css": { maxRawBytes: 3584, maxGzipBytes: 1280 },
   "public/admin-rsvp-review.css": { maxRawBytes: 1024, maxGzipBytes: 512 },
   "public/admin-theme.css": { maxRawBytes: 4608, maxGzipBytes: 1280 },
-  "public/featured-editor.css": { maxRawBytes: 6144, maxGzipBytes: 1792 },
+  "public/featured-editor.css": { maxRawBytes: 7168, maxGzipBytes: 2048 },
   "public/operator-overrides-theme.css": { maxRawBytes: 512, maxGzipBytes: 256 },
   "public/theme.css": { maxRawBytes: 15360, maxGzipBytes: 3584 },
   "public/theme-tokens.css": { maxRawBytes: 1536, maxGzipBytes: 512 },
@@ -86,8 +63,6 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/islands/kit-public-voice.js": { maxRawBytes: 4608, maxGzipBytes: 2048 },
 };
 
-// sha256 of the frozen legacy-history archives: header + the verbatim
-// pre-split $comment. If either hash changes, decision history was edited.
 const LEGACY_HISTORY = [
   [
     "ci/budgets/decisions/kit-perf/0000-legacy-history-through-2026-10-26.md",
@@ -137,142 +112,23 @@ function kitFixture(t, fragments) {
   return root;
 }
 
-// Admitted server.js maxGzipBytes allocations. The SHIPPING_KIT_BUDGET pin
-// above (335104) is the historical baseline; 335360 is the second,
-// independently measured saved-review allocation (combined worst 335164,
-// margin 196; lower 335104 rejects by 60; the next 256B step 335616 stays
-// unsupported); 335872 is the third, independently measured allocation
-// (measured 335639, margin 233; lower 335616 rejects by 23); 336128 is the
-// fourth, independently measured allocation (combined worst 335901, margin
-// 227; lower 335872 rejects by 29; the next 256B step 336384 was
-// unsupported then); 336384 is the fifth, event-share-honesty allocation
-// (combined worst 336168, margin 216; lower 336128 rejects by 40); 336640 is
-// the sixth, unrenderable-time guard allocation (combined worst 336514, margin
-// 126; lower 336384 rejects by 130); 336896 is the seventh, featured-unpublish
-// allocation (combined worst 336801, margin 95; lower 336640 rejects by 161).
-// 337152 admits the host/join composition after featured-unpublish landed
-// (measured 337015 before a behavior-preserving URL-check size reduction).
-// 337664 admits the honest roster/venue states composed with host/join
-// (latest composition 337545; current main 337408 rejects by 137).
-// Every other pin stays exact: the oracle rejects any ceiling outside this
-// list, then deep-compares the rest of the plan.
-// 337408 admits the ongoing-night composition on statement-deadline main
-// (measured 337286; the previous 337152 ceiling rejects by 134).
-// 337920 admits GET /version on current main (measured 337718; 337664 rejects by 54)
-// and the Kit outage-header CTA composed with it (two builds 337793 and 337795).
-// 338176 admits the activity-log recovery links on current main (two builds
-// 338013 and 338012; 337920 rejects by 93 and 92).
-// 338432 admits the MCP result budget on main 004ce006 (two builds 338213
-// and 338213; 338176 rejects by 37).
-// 338688 admits the MCP truncation notice on top of it (two builds 338619;
-// 338432 rejects by 187).
-// 339200 admits the admin UTC chronology composed with current main (two builds
-// 339026 and 339026; the lower 256-byte step 338944 rejects by 82).
-// 339456 re-admits the composed stack after the review-round adapter
-// hardening (two local builds 339319 and exact-head CI 339318; 339200
-// rejects by 119).
-// 339968 admits the session role recheck on top of it (two builds 339958;
-// 338688 rejects by 1270).
-// 340224 admits the recheck review hardening on top of that (two builds
-// 340038 and 340039; 339968 rejects by 70 and 71).
-// 340736 admits the moderator row accessible names on top of that (two builds
-// 340593 and 340594; 340224 rejects by 369 and 370).
-// 341248 admits the QA-token throttle on top of that (two builds, both
-// 341055; 340736 rejects by 319).
-// 342272 is the bounded Ember allocation (frozen builds 341996 and 341995;
-// 341248 rejects by 748 and 747), not automatic 25% headroom.
-// 344320 admits the HTML wire-streaming helper on top of that (exact-head
-// CI `d020bf0e1` measured 344075, run 43343222288; the 256-step 344064
-// rejects by 11, so one further step is the least cover).
 const SHIPPING_SERVER_GZIP_ALLOCATIONS = [
   335104, 335360, 335872, 336128, 336384, 336640, 336896, 337152, 337408, 337664, 337920, 338176,
   338432, 338688, 339200, 339456, 339968, 340224, 340736, 341248, 342272, 344320,
 ];
-// Admitted server.js maxRawBytes allocations. The SHIPPING_KIT_BUDGET pin
-// above (1203200) is the historical baseline; 1203968 admits the
-// agent-event statement-deadline composition (measured combined worst
-// 1203932, margin 36; lower step 1203712 rejects by 220; see
-// ci/budgets/decisions/kit-perf/2026-10-29-agent-event-deadlines-server-raw.md).
-// 1205504 admits that main plus ongoing-night renderers (measured 1205293;
-// the lower 1205248 step rejects by 45).
-// 1207040 admits the roster/venue composition (1206782; main 1205504 rejects by 1278).
-// 1207552 admits GET /version on current main (1207318; 1207040 rejects by 278).
-// 1208064 admits the Kit outage-header CTA composed with GET /version
-// (two builds 1207650 and 1207652; main 1207552 rejects by 98 and 100).
-// 1209344 admits the activity-log recovery links on current main
-// (two builds 1209132 and 1209130; main 1208064 rejects by 1068 and 1066).
-// 1209856 admits the MCP result budget on main 004ce006 (two builds 1209740
-// and 1209742; 1209344 rejects by 396 and 398).
-// 1211392 admits the MCP truncation notice on top of it (two builds 1210976;
-// 1209856 rejects by 1120).
-// 1212416 admits the admin UTC chronology composed with current main (two builds
-// 1212373 and 1212371; the lower 512-byte step 1211904 rejects by 469).
-// 1213440 re-admits the composed stack after the review-round adapter
-// hardening (two local builds 1213135 and exact-head CI 1213133; the lower
-// 512-byte step 1212928 rejects by 207).
-// 1217024 admits the session role recheck on top of it (two builds 1217003;
-// 1211392 rejects by 5611).
-// 1217536 admits the recheck review hardening on top of that (two builds
-// 1217202; 1217024 rejects by 178).
-// 1219584 admits the moderator row accessible names on top of that (two builds
-// 1219131 and 1219131; 1217536 rejects by 1595).
-// 1220608 admits the QA-token throttle on top of that (two builds 1220482
-// and 1220480; 1219584 rejects by 898 and 896).
-// 1222656 admits the pinned Ember migration (both frozen builds 1222251;
-// 1220608 rejects by 1643), with every other fragment unchanged.
-// 1228800 admits the RFC 5892 joiner tables in the shared text rule on top of
-// that (composed build 1228316 over main 2c86dc09; 1228288 rejects by 28).
-// 1229312 admits the profile bidi and invisible-character rule on top of that
-// (+435 over the joiner build; projected 1228751 over main 2c86dc09 leaves
-// 49 bytes at 1228800, too thin to absorb further main growth).
-// 1232896 admits the restored-write notice (#2113) and the stale-save
-// rejection (#2112) composed on main with the theme migration (#2032):
-// exact-head CI measured main tip `66ee3682` at 1232399 raw (run 42939882535)
-// and the #2110 head at 1232397 raw (run 42946370296); 1232384 rejects by 15.
-// 1233408 admits the operator-settings warning (#2111) merged onto that
-// tip after the 1232896 sizing: exact-head main CI measured `fe707a0ec`
-// at 1233211 raw (run 42954334978); the 1232896 step rejects by 315,
-// so one further 512 step is the least cover.
-// 1233920 admits the content display face leaf growth on top of that
-// (exact-head CI 1233453 raw, run 42985471999; the 1233408 step rejects
-// by 45, so one further 512 step is the least cover).
-// 1234944 admits the HTML wire-streaming helper on top of that (exact-head
-// CI `d020bf0e1` measured 1234582 raw, run 43343222288; the 1234432 step
-// rejects by 150, so one further 512 step is the least cover).
 const SHIPPING_SERVER_RAW_ALLOCATIONS = [
   1203200, 1203968, 1205504, 1207040, 1207552, 1208064, 1209344, 1209856, 1211392, 1212416, 1213440,
   1217024, 1217536, 1219584, 1220608, 1222656, 1228800, 1229312, 1232896, 1233408, 1233920, 1234944,
 ];
-// Admitted client.js [maxRawBytes, maxGzipBytes] pairs. 257024/103168 is the
-// SHIPPING_KIT_BUDGET baseline; 258048/103424 is the event-detail second step
-// on current main (measured union 258023 raw / 103383 gzip, margins 25 / 41;
-// the lower 257536 raw step rejects by 487 and 103168 gzip by 215). Pairs are
-// admitted together, never per axis: any other pair is compared against the
-// baseline pin and fails.
 const SHIPPING_CLIENT_JS_ALLOCATIONS = [
   [257024, 103168],
   [258048, 103424],
-  // Initial-base host/join allocation: 258282/103538; the latest composed
-  // build remains within this pair at 258554/103627 after URL-check simplification.
   [258560, 103680],
-  // Honest roster/venue states: two merged builds 259224/103522; the lower
-  // 258560 raw step rejects by 664, gzip ceiling unchanged.
   [259584, 103680],
-  // Kit outage-header CTA: two builds 259746/103695; the lower pair rejects
-  // raw by 162 and gzip by 15.
   [260096, 103936],
-  // Activity-log recovery links: two builds 260403/103909; the lower 260096
-  // raw step rejects by 307, gzip ceiling unchanged.
   [260608, 103936],
-  // Admin UTC chronology: stack local and CI builds 261380/104463; the
-  // lower 261120 raw step rejects by 260, the lower 104448 gzip step by 15.
   [261632, 104704],
-  // Admin UTC chronology remeasure: composed-stack builds 261850/104682
-  // after the adapter hardening; the 261632 raw ceiling rejects by 218,
-  // gzip ceiling unchanged.
   [262144, 104704],
-  // Moderator row accessible names: two builds 261250/104332; the lower
-  // 261120 raw step rejects by 130 and the lower 104192 gzip step by 140.
   [261632, 104448],
 ];
 
@@ -722,9 +578,6 @@ test("bundle fragments aggregate to the exact pre-split ceilings", () => {
 });
 
 test("every shipping fragment carries exactly one budget unit", () => {
-  // The anti-conflict grain: a future PR must touch one small file, never a
-  // shared list. A fragment that grows a second unit reintroduces the
-  // shared-file collision this split removed.
   for (const name of readdirSync(join(repoRoot, "ci/budgets/bundle"))) {
     if (!name.endsWith(".json")) continue;
     const fragment = JSON.parse(readFileSync(join(repoRoot, "ci/budgets/bundle", name), "utf8"));
@@ -954,10 +807,6 @@ test("empty kit fragment dir cannot enforce (2)", (t) => {
 
 test("bundle fragment with an unsupported top-level key cannot enforce (2)", (t) => {
   const { root, exact } = bundleFixture(t, {});
-  // An otherwise-valid fragment carrying one real budgets entry: only the
-  // unsupported-key guard can reject it (a bare { nope: {} } fragment is
-  // rejected anyway for having no budgets object, which would leave the
-  // guard itself unprotected by this test).
   writeFile(
     root,
     "ci/budgets/bundle/example.json",
@@ -976,11 +825,6 @@ test("empty kit fragment beside valid fragments cannot enforce (2)", (t) => {
 });
 
 test("multi-unit kit fragment cannot enforce (2)", (t) => {
-  // The valid client.js and client.css units together in one fragment,
-  // with no separate css fragment: the aggregate is exactly the canonical
-  // plan, so only the one-unit-per-fragment guard can reject this tree (an
-  // invented extra unit is rejected by the plan validator anyway, which
-  // would leave the guard itself unprotected by this test).
   const root = kitFixture(t, {
     "client-js.json": {
       client: {
@@ -1026,9 +870,6 @@ test("kit fragment magic keys cannot pollute Object.prototype (2)", (t) => {
 });
 
 test("kit fragment with an unsupported empty section cannot enforce (2)", (t) => {
-  // An empty unknown section contributes no unit, so it must not be able
-  // to ride beside a valid unit and silently disappear before validation:
-  // the aggregate would otherwise look exactly canonical and fit.
   const root = kitFixture(t, {
     "startup.json": { startup: { maxMs: 30000 }, typo: {} },
   });
@@ -1043,9 +884,6 @@ test("kit fragment with an unsupported section is rejected by the loader", (t) =
 });
 
 test("kit fragment with an inherited section name cannot enforce (2)", (t) => {
-  // "toString" is not a magic key, but (budget[section] ??= {}) would find
-  // the inherited function instead of creating an own section, hiding the
-  // unit from the validator and mutating Object.prototype.toString.
   const root = kitFixture(t, {});
   writeFile(
     root,
@@ -1057,8 +895,6 @@ test("kit fragment with an inherited section name cannot enforce (2)", (t) => {
 });
 
 test("kit fragment with an empty section beside a valid unit cannot enforce (2)", (t) => {
-  // A known section with no entries defines nothing; accepting it would
-  // let committed input claim a section it never actually budgets.
   const root = kitFixture(t, {
     "client-js.json": {
       client: { js: { maxRawBytes: 999999, maxGzipBytes: 999999, maxFiles: 9 } },

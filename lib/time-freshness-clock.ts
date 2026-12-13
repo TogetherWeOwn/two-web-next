@@ -39,14 +39,12 @@ export function timeStaleAt(
 export interface SnapshotClock {
   asOf: number;
   responseStart: number;
-  /** Trusted upper bound in ms on the snapshot's age at responseStart, or null if unknown. */
   snapshotAgeAtResponseStart: number | null;
   hydrationWall: number;
   hydrationMonotonic: number;
   previousNow: number;
 }
 
-/** Compute the conservative snapshot clock, or NaN when either clock is unreliable. */
 export function snapshotNow(clock: SnapshotClock, wall: number, monotonic: number): number {
   const {
     asOf,
@@ -79,7 +77,6 @@ export function snapshotNow(clock: SnapshotClock, wall: number, monotonic: numbe
   );
 }
 
-/** A bad client clock can only withdraw claims, never extend their lifetime. */
 export function timeSnapshotIsStale(staleAt: number, now: number): boolean {
   return !Number.isFinite(staleAt) || !Number.isFinite(now) || now >= staleAt;
 }

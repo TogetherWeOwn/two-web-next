@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Compare a route-parity recording against a baseline (docs/kit-parity-gates.md,
-// "Pure-Hono route parity goldens").
-//
-//   node ci/parity/compare.mjs --baseline <dir> --candidate <dir>
-//   PARITY_DATABASE_URL=... node --import tsx ci/parity/compare.mjs \
-//     --baseline test/fixtures/parity/hono-<sha> --config web/wrangler.staging.jsonc
-//
-// With --config the candidate is recorded first, from any Worker config.
-// Differences listed in the approved-exceptions table of
-// docs/kit-parity-gates.md are reported but do not fail; everything else does.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,7 +12,6 @@ export const EXCEPTIONS_DOC = "docs/kit-parity-gates.md";
 const START = "<!-- route-parity-exceptions:start -->";
 const END = "<!-- route-parity-exceptions:end -->";
 
-/** Rows of the approved-exceptions table: `| \`file#vector\` | \`field\` | reason |`. */
 export function parseExceptions(markdown) {
   const start = markdown.indexOf(START);
   const end = markdown.indexOf(END);
@@ -82,7 +71,6 @@ export function loadRecording(dir) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Field-level differences between two vector responses. */
 export function diffResponse(baseline, candidate) {
   const diffs = [];
   for (const field of [

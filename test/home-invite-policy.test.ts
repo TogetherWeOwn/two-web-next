@@ -45,8 +45,6 @@ const destinations = [
   },
 ];
 
-// The unusable-config warn is rate-limited per isolate: refill the log
-// budget between cases so each refusal warns exactly once.
 let now = Date.now();
 
 beforeEach(() => {

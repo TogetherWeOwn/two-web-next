@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { hashToken, SESSION_TTL_SECONDS, type Sql } from "../../src/sessions";
 
-// Shared by the CLI's real-clock and controlled-skew SQL proofs, never app auth.
 export async function verifyCaptureSession(
   sql: Sql,
   token: string,

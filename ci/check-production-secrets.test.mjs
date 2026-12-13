@@ -84,8 +84,6 @@ for (const stub of [
 }
 
 test("extra fields that resemble values are ignored and never surface", () => {
-  // If wrangler ever added value-bearing fields, they must not leak into
-  // results, errors or CLI output. Fixture values are fake and never real.
   const stub = JSON.stringify([
     { name: "SESSION_SECRET", value: "fixture-fake-value-aaa" },
     { name: "DISCORD_CLIENT_SECRET", secret: "fixture-fake-value-bbb" },
@@ -407,10 +405,6 @@ test("rollback-version CLI keeps child stdout and stderr out of both parent stre
   assertNoChildCanary(result, stdoutCanary, stderrCanary);
 });
 
-// Child-stream boundary: the fake wrangler's stdout/stderr are untrusted
-// input. Only validated required names and locally constructed diagnostics
-// may reach the preflight's own stdout/stderr, on every outcome. Canaries
-// are synthetic strings, never real values.
 function assertNoChildCanary(result, ...canaries) {
   for (const canary of canaries) {
     assert.ok(
@@ -515,9 +509,6 @@ test("rollback target-version secrets preflight runs before wrangler rollback", 
     credentials < targetSecrets && targetSecrets < rollback,
     "order must be credentials check, rollback target-version secrets preflight, rollback",
   );
-  // The rollback deploys the recorded version's own bindings, never the
-  // dispatch SHA: latest-listing, moderator-config and dry-run build checks
-  // validate the wrong artifact and must never gate the emergency path.
   assert.ok(
     !workflow.includes("run: npm run check:worker-moderators-production"),
     "rollback must not gate on the dispatch SHA moderator config",
@@ -573,26 +564,9 @@ test("required-secrets preflight uses production-only credentials", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// Production secrets are Environment-scoped.
-//
-// A job can only read an Environment secret when it names the Environment, and
-// GitHub's `secrets` context falls through to repo-level secrets, so a job
-// that reads a PRODUCTION_* secret without binding the protected `production`
-// Environment skips its required reviewers and main-only branch policy. Every
-// reference is counted as written (comments included, since interpolation also
-// runs inside shell comments), so a mention fails closed rather than being
-// guessed at.
-// ---------------------------------------------------------------------------
-
 const PRODUCTION_SECRET = /\bsecrets\s*(?:\.\s*|\[\s*['"])PRODUCTION_/i;
-// `inputs.target` (or `inputs.environment`) selects the Environment; the
-// secret is mapped only when it is exactly `production`, so a staging or
-// scheduled run never receives it.
 const GUARDED_PRODUCTION_SECRET =
   /\binputs\.(?:target|environment)\s*==\s*'production'\s*&&\s*secrets\s*\.\s*PRODUCTION_/i;
-// `inputs.target` or `inputs.environment` alone, or with a literal fallback
-// for scheduled runs.
 const TARGET_ENVIRONMENT =
   /^\$\{\{\s*\(?\s*inputs\.(target|environment)\s*(?:\|\|\s*'[A-Za-z-]+'\s*)?\)?\s*\}\}$/;
 
@@ -603,8 +577,6 @@ function stripQuotes(value) {
     .replace(/^(['"])(.*)\1$/, "$2");
 }
 
-// Splits a workflow into the lines outside `jobs:` and one entry per job. The
-// repo's workflows are block-style YAML with two-space indentation.
 function splitWorkflow(text) {
   const outside = [];
   const jobs = [];
@@ -623,8 +595,6 @@ function splitWorkflow(text) {
   return { outside, jobs };
 }
 
-// The raw job-level `environment:` value: a name, an expression, or the
-// `name:` of the block / flow-mapping form. Undefined when none is declared.
 function jobEnvironment(lines) {
   const at = lines.findIndex((line) => /^ {4}environment:/.test(line));
   if (at < 0) return undefined;
@@ -668,8 +638,6 @@ function delegatesToRollback(lines, environment) {
   );
 }
 
-// Permit only the exact Boolean scope checks in the database preflights. Inspect the
-// exact YAML value and keep scanning the rest of the job for secret references.
 function checksDatabaseSecretScope(file, lines) {
   const source = lines.join("\n");
   const document = parseDocument(source);
@@ -722,7 +690,6 @@ export function productionSecretEnvironmentViolations(text, file) {
       if (id === "preflight" && checksDatabaseSecretScope(file, lines)) continue;
       violations.push(`${file}: job ${id} reads a PRODUCTION_* secret without an environment`);
     } else if (/^production$/i.test(environment)) {
-      // Bound to the protected Environment on every run.
     } else if (TARGET_ENVIRONMENT.test(environment)) {
       for (const line of referencing) {
         if (!GUARDED_PRODUCTION_SECRET.test(line)) {
@@ -767,7 +734,6 @@ test("every job that reads a PRODUCTION_* secret binds the production environmen
       );
     }
   }
-  // The scan is only meaningful if it sees the workflows that carry the secrets.
   for (const expected of [
     "deploy-production.yml",
     "rollback-production.yml",
@@ -976,7 +942,6 @@ test("db-backup selects its environment from the dispatch target, staging by def
   const { jobs } = splitWorkflow(readFileSync(new URL("db-backup.yml", WORKFLOWS), "utf8"));
   const backup = jobs.find((job) => job.id === "backup");
   assert.ok(backup, "expected a backup job");
-  // Scheduled runs carry no inputs, so they fall back to staging.
   assert.equal(jobEnvironment(backup.lines), "${{ inputs.target || 'staging' }}");
 });
 
@@ -1010,19 +975,8 @@ test("db-backup opts into S3 separately per target and never falls back to stagi
   }
 });
 
-// ---------------------------------------------------------------------------
-// Backup docs pin to the implementation.
-//
-// docs/db-migrations.md "Backups" and the db-backup.yml header must state the
-// real schedule (staging nightly; production manual dispatch only) and the real
-// R2 key layout from bin/db-backup.sh prefix() / manifest_key(). No workflow
-// or script behavior changes here.
-// ---------------------------------------------------------------------------
-
 test("db-backup schedule dumps staging; production is manual dispatch only", () => {
   const workflow = readFileSync(new URL("db-backup.yml", WORKFLOWS), "utf8");
-  // The 03:17Z schedule carries no inputs, so `inputs.target || 'staging'`
-  // resolves to staging; production needs a manual dispatch with a target.
   assert.ok(workflow.includes("17 3 * * *"), "expected the 03:17Z cron in db-backup.yml");
   assert.ok(
     workflow.includes("environment: ${{ inputs.target || 'staging' }}"),
@@ -1070,9 +1024,6 @@ test("db-backup schedule dumps staging; production is manual dispatch only", () 
     backups.includes("`production` Environment"),
     "Backups section must name the production Environment gate",
   );
-  // The promote-weekly + rotate step runs on scheduled runs only, so the
-  // docs must scope 7+4 retention to scheduled runs and say a production
-  // dispatch only backs up and checks.
   assert.ok(
     workflow.includes("github.event.schedule != ''"),
     "promote-weekly + rotate must run on scheduled runs only",
@@ -1135,7 +1086,6 @@ test("backup docs name the real R2 key layout from prefix() / manifest_key()", (
   );
 });
 
-// Fixtures mirror the shapes that matter; none contain a real value.
 const FIXTURE_HEAD = `name: fixture
 on:
   workflow_dispatch:
@@ -1203,7 +1153,6 @@ jobs:
           X: \${{ secrets['production_database_url'] }}
         run: true
 `;
-  // Secret names are case-insensitive, so a lowercase spelling is still a read.
   assert.equal(productionSecretEnvironmentViolations(bracket, "fixture.yml").length, 1);
   const bracketUpper = bracket.replace("production_database_url", "PRODUCTION_DATABASE_URL");
   assert.equal(productionSecretEnvironmentViolations(bracketUpper, "fixture.yml").length, 1);
@@ -1243,11 +1192,8 @@ test("target-selected environment requires every mapping to be guarded on inputs
   assert.deepEqual(productionSecretEnvironmentViolations(guarded, "fixture.yml"), []);
   const unguarded = guarded.replace("inputs.target == 'production' && ", "");
   assert.equal(productionSecretEnvironmentViolations(unguarded, "fixture.yml").length, 1);
-  // A guard on something other than the input that selects the Environment
-  // does not count: it could be true while the job is bound to staging.
   const wrongGuard = guarded.replace("inputs.target == 'production'", "env.TARGET == 'production'");
   assert.equal(productionSecretEnvironmentViolations(wrongGuard, "fixture.yml").length, 1);
-  // An expression that cannot be shown to select production is rejected.
   const opaque = guarded.replace("inputs.target || 'staging'", "vars.ENVIRONMENT_NAME");
   assert.equal(productionSecretEnvironmentViolations(opaque, "fixture.yml").length, 1);
 });
@@ -1274,8 +1220,6 @@ ${withBlock}
     const untrusted = pinned.replace("38581ef492f5c972969f5dfada396a9f0e2ee989", ref);
     assert.equal(productionSecretEnvironmentViolations(untrusted, "fixture.yml").length, 1);
   }
-  // The exemption is pinned to the rollback callee: the same shape against
-  // any other local workflow still fails closed.
   const otherCallee = production.replace("rollback-production.yml", "release.yml");
   assert.equal(productionSecretEnvironmentViolations(otherCallee, "fixture.yml").length, 1);
   const staging = caller("      environment: staging\n      version_id: abc");
@@ -1300,31 +1244,8 @@ test("script data cannot stand in for a production delegation", () => {
   assert.equal(productionSecretEnvironmentViolations(text, "fixture.yml").length, 1);
 });
 
-// ---------------------------------------------------------------------------
-// Staging Cloudflare and R2 S3 secrets are Environment-scoped too.
-//
-// The unprefixed CLOUDFLARE_* and R2_* credential names belong to
-// the `staging` Environment, the same way the PRODUCTION_* names belong to
-// `production`. A job that reads them without binding an Environment falls
-// through to repository scope and skips the Environment's main-only branch
-// policy, so every reference must come from a job bound to `staging` — or,
-// for a target-selected Environment, from a mapping that hands production
-// runs the PRODUCTION_* pair behind the inputs.target guard and hands the
-// staging name only to non-production runs. The staging branch must carry
-// its own `inputs.target != 'production'` guard: in a bare
-// `prod && secret || staging-secret` chain an empty production secret is
-// falsy, so a production run would silently fall back to the staging name.
-// Comments count as written, as above.
-// ---------------------------------------------------------------------------
-
 const STAGING_CLOUDFLARE_SECRET =
   /\bsecrets\s*(?:\.\s*|\[\s*['"])(?:CLOUDFLARE_(?:API_TOKEN|ACCOUNT_ID)|R2_(?:ACCOUNT_ID|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY))\b/i;
-// The production name is taken only under the same input that selects the
-// production Environment, and the staging name only under the inverse
-// guard, so an empty production secret resolves to '' (a loud downstream
-// auth failure), never to the staging credential. Both `inputs.target`
-// (db-backup, deploy) and `inputs.environment` (rollback-production)
-// select the Environment.
 const TARGET_GUARDED_STAGING_CLOUDFLARE =
   /\binputs\.(target|environment)\s*==\s*'production'\s*&&\s*secrets\s*\.\s*PRODUCTION_(CLOUDFLARE_(?:API_TOKEN|ACCOUNT_ID)|R2_(?:ACCOUNT_ID|S3_ACCESS_KEY_ID|S3_SECRET_ACCESS_KEY))\s*\|\|\s*inputs\.\1\s*!=\s*'production'\s*&&\s*secrets\s*\.\s*\2\s*\|\|\s*''/i;
 
@@ -1353,10 +1274,7 @@ export function stagingCloudflareEnvironmentViolations(text, file) {
         `${file}: job ${id} reads a staging Cloudflare secret without an environment`,
       );
     } else if (environment === undefined) {
-      // Staging-pinned local reusable call: pass-through only, the callee's
-      // own jobs are gated independently.
     } else if (/^staging$/i.test(environment)) {
-      // Bound to the staging Environment on every run.
     } else if (selector !== undefined) {
       for (const line of referencing) {
         if (TARGET_GUARDED_STAGING_CLOUDFLARE.exec(line)?.[1] !== selector) {
@@ -1385,8 +1303,6 @@ test("every job that reads a staging Cloudflare secret binds the staging environ
     if (STAGING_CLOUDFLARE_SECRET.test(text)) referencing.push(file);
     violations.push(...stagingCloudflareEnvironmentViolations(text, file));
   }
-  // Composite actions cannot bind an Environment: the environment-bound
-  // caller passes the credentials in as inputs, never a direct read.
   const ACTIONS = new URL("../.github/actions/", import.meta.url);
   for (const entry of readdirSync(ACTIONS, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -1398,7 +1314,6 @@ test("every job that reads a staging Cloudflare secret binds the staging environ
       );
     }
   }
-  // The scan is only meaningful if it sees the workflows that carry the secrets.
   for (const expected of [
     "deploy.yml",
     "gradual-promote-proof.yml",
@@ -1541,7 +1456,6 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
       .replaceAll("secrets.CLOUDFLARE_", "secrets.PRODUCTION_CLOUDFLARE_");
     assert.equal(productionSecretEnvironmentViolations(invalid, "fixture.yml").length, 1, value);
   }
-  // A remote callee's `environment` input has unknown semantics: fail closed.
   const remote = pinned.replace(
     "uses: ./.github/workflows/rollback-production.yml",
     "uses: octo-org/octo-repo/.github/workflows/rollback.yml@main",
@@ -1549,7 +1463,6 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
   assert.deepEqual(stagingCloudflareEnvironmentViolations(remote, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // An expression-driven pin cannot be shown to select staging: fail closed.
   const expression = pinned.replace(
     "environment: staging",
     "environment: ${{ inputs.environment }}",
@@ -1557,12 +1470,10 @@ test("staging-pinned reusable caller passes staging secrets through without a jo
   assert.deepEqual(stagingCloudflareEnvironmentViolations(expression, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // A production pin is not a staging leg: fail closed.
   const production = pinned.replace("environment: staging", "environment: production");
   assert.deepEqual(stagingCloudflareEnvironmentViolations(production, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
   ]);
-  // No pin at all: fail closed.
   const unpinned = pinned.replace("      environment: staging\n", "");
   assert.deepEqual(stagingCloudflareEnvironmentViolations(unpinned, "fixture.yml"), [
     "fixture.yml: job rollback reads a staging Cloudflare secret without an environment",
@@ -1621,7 +1532,6 @@ jobs:
           X: \${{ secrets['cloudflare_api_token'] }}
         run: true
 `;
-  // Secret names are case-insensitive, so a lowercase spelling is still a read.
   assert.equal(stagingCloudflareEnvironmentViolations(bracket, "fixture.yml").length, 1);
 });
 
@@ -1642,31 +1552,22 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
     "",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(unguarded, "fixture.yml").length, 1);
-  // A bare `prod && secret || staging-secret` chain is a violation: an empty
-  // production secret is falsy, so a production run would fall back to the
-  // staging credential instead of resolving to ''.
   const bareFallback = guarded.replace(
     "|| inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN || ''",
     "|| secrets.CLOUDFLARE_API_TOKEN",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(bareFallback, "fixture.yml").length, 1);
-  // The guard must pair each staging name with its own PRODUCTION_* twin.
   const mismatched = guarded.replace(
     "secrets.PRODUCTION_CLOUDFLARE_API_TOKEN || inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN",
     "secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID || inputs.target != 'production' && secrets.CLOUDFLARE_API_TOKEN",
   );
   assert.equal(stagingCloudflareEnvironmentViolations(mismatched, "fixture.yml").length, 1);
-  // Both credential branches must use the exact input that binds the Environment.
   const mixedSelectors = guarded.replace("inputs.target !=", "inputs.environment !=");
   assert.equal(stagingCloudflareEnvironmentViolations(mixedSelectors, "fixture.yml").length, 1);
   const wrongSelector = mixedSelectors.replace("inputs.target ==", "inputs.environment ==");
   assert.equal(stagingCloudflareEnvironmentViolations(wrongSelector, "fixture.yml").length, 1);
-  // An expression that cannot be shown to select staging is rejected.
   const opaque = guarded.replace("inputs.target || 'staging'", "vars.ENVIRONMENT_NAME");
   assert.equal(stagingCloudflareEnvironmentViolations(opaque, "fixture.yml").length, 1);
-  // `inputs.environment` selects the Environment the same way `inputs.target`
-  // does (rollback-production.yml names its input `environment`), so its
-  // guarded mapping passes and its unguarded mapping fails.
   const envGuarded = guarded
     .replaceAll("inputs.target", "inputs.environment")
     .replace(
@@ -1680,24 +1581,6 @@ test("target-selected environment requires the PRODUCTION_* guard for staging Cl
   );
   assert.equal(stagingCloudflareEnvironmentViolations(envUnguarded, "fixture.yml").length, 1);
 });
-
-// ---------------------------------------------------------------------------
-// Production secret set pins to Env.
-//
-// REQUIRED_PRODUCTION_SECRETS must equal the required (non-optional) secret
-// fields of `Env` in src/env.ts. "Secret" here means the name carries
-// SECRET or TOKEN: today that is DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN and
-// SESSION_SECRET. Public required config (APP_URL, DISCORD_CLIENT_ID,
-// DISCORD_GUILD_ID, DISCORD_INVITE_URL) never matches and stays out.
-// Optional SECRET/TOKEN fields (QA_AUTH_TOKEN, SOURCE_EVIDENCE_VERIFIER_TOKEN,
-// BOT_SHARED_SECRET via AgentEventsEnv) stay out until made required.
-// BOT_ENDPOINT_URL, BOT_KEY_ID and BOT_SHARED_SECRET are read from Env by the
-// deployed web/jobs paths, but they stay optional there and every reader
-// fails closed when they are missing — so they stay out of the required set,
-// covered by the same-change note in check-production-secrets.mjs pinned
-// below. If any of them is ever made required, it joins the gate set in the
-// same change.
-// ---------------------------------------------------------------------------
 
 const ENV_SECRET_NAME = /(SECRET|TOKEN)/;
 
@@ -1780,11 +1663,6 @@ function extractTypeBlock(source, typeName) {
   return extractTypeBlockRange(source, typeName).block;
 }
 
-// Env must stay `AgentEventsEnv & {...};` on one line, and AgentEventsEnv
-// must stay `= {...};`. A new intersection half before the body (or Omit<...>)
-// or after it (`} & PayEnv`) would otherwise pass silently while Env requires
-// names the gate never checks, which is exactly the drift this pin exists to
-// catch.
 function assertClosedWithSemicolon(source, typeName) {
   const { end } = extractTypeBlockRange(source, typeName);
   const tail = stripCommentsAndStrings(source.slice(end + 1)).trimStart();
@@ -1813,8 +1691,6 @@ function assertEnvIntersectionShape(source) {
   assertClosedWithSemicolon(source, "Env");
 }
 
-// Blank comments and string literals (braces included) so field matching
-// never reads comment text like `// OLD_TOKEN: removed` or a `"..."` value.
 function stripCommentsAndStrings(text) {
   let out = "";
   let i = 0;
@@ -1879,8 +1755,6 @@ function stripCommentsAndStrings(text) {
   return out;
 }
 
-// Fields at the top level of a stripped type body only (brace depth 1), so a
-// required key inside a nested object literal never counts as an Env secret.
 function topLevelFields(stripped) {
   const depthAt = new Array(stripped.length);
   let depth = 0;
@@ -1900,8 +1774,6 @@ function topLevelFields(stripped) {
 }
 
 export function requiredEnvSecretNames(source) {
-  // Env is `AgentEventsEnv & {...}`: both halves contribute required keys.
-  // JobsEnv is deliberately out of scope: it belongs to the jobs Worker.
   assertEnvIntersectionShape(source);
   const blocks = [extractTypeBlock(source, "AgentEventsEnv"), extractTypeBlock(source, "Env")];
   const names = new Set();

@@ -1,9 +1,4 @@
 // route-inventory: GET /e/:key
-// SvelteKit migration card 24/43: the /e/:key cancelled410 and missing404
-// presentations share the sessionless models in src/kit-event-states.ts. The
-// full detail family stays Hono-owned until the read/RSVP companions
-// complete, so this suite pins the classifier, the header contract and the
-// compiled Svelte presentations — never a live Kit route.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,7 +9,6 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { build } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
-// @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { events } from "../src/db/admin-schema";
@@ -30,7 +24,6 @@ const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
-// A cancelled row with an upcoming same-game sibling for alternatives.
 function cancelledRow(): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
@@ -89,9 +82,6 @@ const SUGGESTIONS: SuggestedEvent[] = [
   },
 ];
 
-// Hermetic store: in-memory fakes behind the same seams the future Kit load
-// will bind to the real reads. No session, cookie or viewer flows through
-// any seam — the presentations are viewer-independent by construction.
 function fakeStore(
   over: Partial<{
     event: PublicEvent | null;
@@ -149,8 +139,6 @@ async function resolve(
 
 describe("event-state route ownership", () => {
   it("keeps the /e/:key family on Hono: the detail entry stays disabled", () => {
-    // Card 25/43 adds the disabled member-read entry for the live detail; the
-    // renderer decision stays Hono until the RSVP companion passes.
     const entry = ROUTE_MANIFEST.find(
       (candidate) => candidate.method === "GET" && candidate.path === "/e/:key",
     );
@@ -167,7 +155,6 @@ describe("event-state canonical redirect", () => {
     const dbForFn = vi.fn(store.dbForFn);
     const { outcome, seen } = await resolve(KEY.toLowerCase(), { ...store, dbForFn }, "?tab=about");
     expect(outcome).toEqual({ kind: "redirect", location: `/e/${KEY}?tab=about` });
-    // Canonicalization precedes every read: no database handle is opened.
     expect(dbForFn).not.toHaveBeenCalled();
     expect(seen).toHaveLength(1);
   });
@@ -301,9 +288,6 @@ describe("event-state safety rails", () => {
   });
 });
 
-// The served Hono contract this port mirrors. Real app requests through a
-// disposable pg-proxy fixture: the Kit presentations must agree with these
-// answers when the route is eventually enabled.
 function honoFixture(queryError?: Error) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
@@ -311,8 +295,6 @@ function honoFixture(queryError?: Error) {
     if (queryError && sql.includes('"event_key" =')) throw queryError;
     if (sql.includes('from "rsvps"'))
       return sql.includes("count(*)") ? { rows: [[row.id, 3]] } : { rows: [] };
-    // Only the fixture key resolves: any other key is an unknown row, and
-    // every other read (suggestions, neighbors) finds nothing.
     if (sql.includes('"event_key" =')) {
       if (!Array.isArray(params) || !params.includes(KEY)) return { rows: [] };
       return {
@@ -369,8 +351,6 @@ describe("served Hono /e/:key contract under port", () => {
     expect(member.status).toBe(410);
     const guestHtml = await guest.text();
     const memberHtml = await member.text();
-    // The cancelled page renders before any session read: the member answer
-    // is byte-identical to the guest answer.
     expect(memberHtml).toBe(guestHtml);
     expect(guest.headers.get("cache-control")).toBe("private, no-store");
     expect(guest.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -401,8 +381,6 @@ describe("served Hono /e/:key contract under port", () => {
   });
 });
 
-// svelte lives in the web workspace only; the root workspace never sees its
-// types, so the compiler is typed structurally.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -411,9 +389,6 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-// The real Kit presentations, SSR-compiled with the web workspace's own
-// svelte/compiler and bundled by esbuild (same shape as the rules parity
-// bundle: #lib/* resolves through the web alias).
 async function buildKitEventStatesBundle(): Promise<{
   renderGone: (model: Record<string, unknown>) => string;
   renderMissing: (model: Record<string, unknown>) => string;
@@ -541,7 +516,6 @@ describe("Kit cancelled presentation", () => {
   });
 
   it("keeps the served Hono hero core and the upcoming recovery link", async () => {
-    // Kit puts recovery links below the cancellation record and facts.
     const source = honoFixture();
     const honoHtml = await (await source.request()).text();
     const { store } = fakeStore();
@@ -595,9 +569,6 @@ describe("Kit missing presentation", () => {
     const missing = await source.request(undefined, "/e/01ARZ3NDEKTSV4RRFFQ69G5FA9");
     expect(missing.status).toBe(404);
     const honoHtml = await missing.text();
-    // The Hono 404 for an unknown row carries no suggestions in this
-    // fixture (the suggestion query finds no rows); the Kit empty model
-    // must agree with exactly that section.
     const { store } = fakeStore({ event: null, suggestions: [] });
     const { outcome } = await resolve(KEY, store);
     if (outcome.kind !== "missing") throw new Error("unreachable");
@@ -628,8 +599,6 @@ describe("Kit event seat action palette", () => {
   };
 
   it("keeps the control line and focus ring at 3:1 on every seat surface", () => {
-    // Themed pages resolve --color-border through --color-lobby-line unless a
-    // theme overrides --theme-border; no Kit stylesheet sets that override.
     expect(theme).toContain("--color-border:var(--theme-border,var(--color-lobby-line))");
     expect(theme).not.toMatch(/--theme-border:/);
     for (const surface of ["color-g1", "color-g2", "color-g3"]) {
@@ -658,7 +627,6 @@ describe("Kit event seat action palette", () => {
     const focus = `${selector}:focus-visible { outline: var(--focus-width) solid`;
     const focusAt = style.indexOf(`${focus} var(--color-focus-ring);`);
     expect(focusAt).toBeGreaterThan(-1);
-    // The forced-colors focus colour must follow the base focus rule to win.
     const forcedAt = style.lastIndexOf("@media (forced-colors: active)");
     expect(forcedAt).toBeGreaterThan(focusAt);
     const forced = style.slice(forcedAt, style.indexOf("\n  }", forcedAt));

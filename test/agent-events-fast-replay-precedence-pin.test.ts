@@ -1,14 +1,4 @@
 // route-inventory: (none; service-level)
-// Pin: on the fast-replay path, post-wait admission wins over replay
-// semantics. A grant that dies during the idempotency wait is refused 403
-// even when the stored receipt would otherwise answer 409 (digest conflict
-// or corrupt body) — the same admission-wins ordering the raced path
-// already pins. The acceptance suite deliberately leaves this corner
-// unpinned; this file owns the CISO decision so a future reorder of the
-// revalidation and the receipt cannot flip it silently.
-//
-// Scope guard (same as the sibling replay suites): drive only the public
-// `handleAgentEvent`; never import the ingress internals directly.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import {
@@ -62,12 +52,6 @@ afterEach(() => {
 
 type TagFn = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
 
-/**
- * Minimal idempotency-wait gate: initial admission always sees the live
- * grant; once the idempotency advisory lock is acquired, the final grant
- * re-read observes the flipped state. No order recorder — this file pins
- * verdicts only; the acceptance suite pins the query order.
- */
 function gatedSql(
   fake: ReturnType<typeof makeFakeAgentDb>,
   hooks: { disableAfterWait?: boolean; onWait?: () => void } = {},

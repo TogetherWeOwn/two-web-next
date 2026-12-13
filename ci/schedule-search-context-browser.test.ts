@@ -1,5 +1,3 @@
-// Standalone, unconditional Chromium acceptance. Builder owns browser-CI
-// registration and UI evidence; corrections to this oracle return to its author.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
@@ -234,8 +232,6 @@ for (const twin of GAME_TWINS) {
 
     it("a superseded response body cannot install stale highlights after the newer query commits", async () => {
       const { page, requests } = await openJourney(twin);
-      // Hold only the end of the network body stream (the shipped binder reads it). Ignore abort for this one fetch
-      // so the real shipped binder must reject a late successful response.
       await page.evaluate(`(() => {
         const native = window.fetch.bind(window);
         let held = false;
@@ -267,8 +263,6 @@ for (const twin of GAME_TWINS) {
       expect.soft(committed[0]?.titleMarks).toEqual(["snacks"]);
       expect.soft(committed[0]?.passageMarks).toEqual(["snacks"]);
       await page.evaluate("window.__releaseScheduleBody()");
-      // Drain the released text promise and the binder's continuation, without
-      // sleeping or changing timers in application code.
       await page.evaluate(
         "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
       );

@@ -1,7 +1,3 @@
-// Saved-content contract, intentionally RED on the visibility-gated baseline.
-// Run: npx vitest run test/featured-saved-content-acceptance.test.ts
-// Requirements SC01-SC11: windows; SC12: draft isolation; SC13: admission;
-// SC14: card semantics; SC15: no effects; CONTROL: preserved valid behavior.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeaturedFormPage } from "../src/admin/pages/featured-form";
 import { currentlyVisible } from "../src/featured-status";
@@ -19,7 +15,6 @@ import {
   savedValues,
 } from "./helpers/featured-saved-content-render";
 
-// Scope every negative-content assertion away from controls, which must keep the raw draft.
 function inspection(html: string): string {
   const start = html.search(/<section\b[^>]*data-testid="featured-preview"/);
   if (start < 0) throw new Error("Expected the existing edit-screen preview panel");
@@ -59,7 +54,6 @@ for (const [twin, render] of [
       it(`${fixture.id}: inspect the saved card even when ${fixture.status}`, async () => {
         const row = savedFeatured(fixture.row);
         const panel = inspection(await render(row));
-        // A saved card remains inspectable in every state, not just live.
         expect(card(panel), "Saved content must use the public card presentation").not.toBe("");
         expect(text(card(panel))).toContain(SAVED_TITLE);
         expect(text(card(panel))).toContain(SAVED_BODY);

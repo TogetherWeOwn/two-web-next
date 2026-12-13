@@ -4,11 +4,6 @@ import { fetchEventRead } from "./read-request";
 import { readEventSession } from "./read-session";
 import { eventDetailJson } from "./routes-json";
 
-/**
- * Candidate for an already matched event-detail JSON request. The dispatcher
- * owns route selection, decoded keys, ordered ingress, logging and global
- * headers. The shared handler owns the single events-read admission charge.
- */
 export async function fetchKitEventDetailJson(
   request: Request,
   env: Env,

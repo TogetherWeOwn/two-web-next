@@ -1,15 +1,3 @@
-// Kit event-edit page contract: the Svelte port of EventFormPage mode="edit"
-// (src/admin/pages/event-form-page.tsx + event-form-fields.tsx,
-// event-form-status.tsx, event-form-roster.tsx) keeps the Hono panel's no-JS
-// behaviour and progressive islands, so flipping the manifest entry cannot
-// silently drop a field, a transition button, a roster control or an island.
-// The edit and transition forms keep their existing no-JS URLs and use the
-// shared controller in both serving modes. The legacy edit URL stays a
-// guarded Hono redirect. There is deliberately no
-// event delete anywhere on this resource, and the Svelte port adds none.
-//
-// Source wiring and shared rendered HTML pin the exact selectors the admin edit
-// E2E suite drives; the compiled-page correction suite covers their composition.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -41,8 +29,6 @@ const rosterRow: KitEventEditRosterRow = {
   answeredAt: new Date("2026-06-01T12:00:00.000Z"),
 };
 
-// The roster is server-rendered by the resolver (shared Hono EventRosterSection),
-// so its markup contract is asserted on the real rosterHtml, not the .svelte text.
 async function rosterHtmlFor(
   rawQuery: Record<string, string>,
   list: { rows: KitEventEditRosterRow[]; total: number },
@@ -130,8 +116,6 @@ describe("Kit event-edit page contract", () => {
 
   it("shows the series-move note instead of the create-only recurrence fieldset", () => {
     expect(source).toContain('data-testid="series-info"');
-    // The exact Hono sentence lives in the load's seriesNote (pinned by the
-    // resolver suite); the page only places it.
     expect(source).toContain("{view.seriesNote}");
     expect(source).not.toContain('name="recurrence_frequency"');
     expect(source).not.toContain('name="recurrence_count"');
@@ -175,9 +159,6 @@ describe("Kit event-edit page contract", () => {
     expect(source).toContain("/cancel");
     expect(source).toContain('data-testid="cancel-event"');
     expect(source).toContain("Cancel event");
-    // Pause renders through pre-rendered server HTML ({@html}): the action
-    // and copy live in the load data, never as literals here (client gzip
-    // ceiling). Reopen stays an inlined one-click form.
     expect(source).toContain('view.rsvpAction === "rsvp-pause"');
     expect(source).toContain("{@html view.pauseReviewHtml");
     expect(source).not.toMatch(/action=\{[^}]*rsvp-pause/);
@@ -192,9 +173,6 @@ describe("Kit event-edit page contract", () => {
 
   it("injects the shared server-rendered roster instead of a duplicate Svelte section", () => {
     expect(source).toContain("{@html view.rosterHtml}");
-    // The roster markup lives only in the shared Hono EventRosterSection; a
-    // second hand-written copy in the client bundle is the duplication this
-    // contract refuses.
     expect(source).not.toContain("formatAdminTime");
     expect(source).not.toContain("roster.entries");
     expect(source).not.toContain('data-testid="rsvp-roster"');

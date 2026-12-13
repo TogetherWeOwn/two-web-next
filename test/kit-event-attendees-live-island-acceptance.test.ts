@@ -1,34 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: the SvelteKit event detail must mount the existing
-// attendees-live island exactly as the Hono page does
-// (src/events/pages-detail.tsx): the who's-going section carries
-// data-island="attendees-live" and the page emits one deferred
-// /islands/attendees-live.js script tag, unconditionally (the Hono tag
-// sits outside the roster conditional, so a first RSVP on an empty
-// roster can still create the section). Zero island-logic changes are
-// required: the shipped island already refreshes the roster from the
-// non-rotating fragment read on the going-count-updated broadcast and
-// surfaces a stale/retry signal when that read fails.
-//
-// Hermetic fixture contract (no browser, network or database):
-// - The real Kit EventDetail presentation is SSR-compiled with the web
-//   workspace's svelte/compiler (same bundle shape as
-//   kit-event-detail.test.ts) from a model resolved through
-//   resolveKitEventDetail with in-memory store fakes.
-// - For the live-refresh pins the rendered HTML is parsed into the fake
-//   DOM below and every island script the page itself references is
-//   executed from public/islands, in page order (same harness as
-//   event-attendees-live-refresh.test.ts, driven by Kit HTML instead
-//   of Hono HTML). The member's own RSVP is driven by clicking the
-//   shipped controls; writes are answered with the existing success
-//   contract and every later read from one post-write server truth:
-//   /events.json returns the aggregate row, JSON reads return the
-//   attendee list, and any other GET returns the Kit page re-rendered
-//   with the post-write roster. In the failure case every read is 500
-//   and timers are pumped so bounded retries can run.
-// - Assertions read only the rendered DOM / HTML: the mount attribute,
-//   script tags, roster names, heading + badge counts, reload count,
-//   the fragment request header, and a newly surfaced stale signal.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -43,8 +13,6 @@ import type { Env } from "../src/env";
 import type { KitRequestSession } from "../src/kit-session";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import type { EventAttendee, PublicEvent, ViewerRsvp } from "../src/events/reads";
-
-// ---------- Kit model + SSR render (from kit-event-detail.test.ts) ----------
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -219,8 +187,6 @@ async function kitHtml(opts: {
 }
 
 const goingAnswer: ViewerRsvp = { status: "going", syncedToDiscordAt: null };
-
-// ---------- fake DOM (from event-attendees-live-refresh.test.ts) ----------
 
 type Listener = (event: FakeEvent) => void;
 interface FakeEvent {
@@ -523,8 +489,6 @@ function walk(root: El, visit: (el: El) => void) {
   for (const child of root.children) walk(child, visit);
 }
 
-// ---------- browser fixture over Kit HTML ----------
-
 interface PendingRequest {
   url: string;
   init: RequestInit;
@@ -593,8 +557,6 @@ async function browser(opts: {
     },
     dispatchEvent: (event: { type: string; detail?: unknown }) => {
       broadcasts.push({ type: event.type, detail: event.detail });
-      // Pass the event object through intact: spreading it would drop
-      // the CustomEvent `detail` getter listeners key off.
       const ev = event as FakeEvent;
       if (typeof ev.preventDefault !== "function") ev.preventDefault = () => {};
       for (const fn of docListeners.get(event.type) ?? []) fn(ev);
@@ -665,7 +627,6 @@ async function browser(opts: {
     notifyDocument("focusin", target);
   };
 
-  // Execute exactly the island scripts this page references, in order.
   const scriptSrcs = [...html.matchAll(/src="(\/islands\/[^"]+\.js)"/g)].map((m) => m[1]!);
   for (const src of [...new Set(scriptSrcs)])
     runInNewContext(readFileSync(new NodeURL(`../public${src}`, import.meta.url), "utf8"), context);
@@ -813,10 +774,6 @@ function snapshotPage(b: Browser): Map<El, NodeSnap> {
   return snap;
 }
 
-// A stale/retry signal counts only if it newly surfaced after the write:
-// a node outside the RSVP button island whose own text now carries
-// stale/retry copy and which was added, reworded, or unhidden. The SSR
-// "shown at page load. Refresh attendees." line does not count.
 function hasSurfacedStaleSignal(b: Browser, before: Map<El, NodeSnap>): boolean {
   const rsvpRoot = b.page.querySelector('[data-island="rsvp-button"]');
   let found = false;
@@ -836,8 +793,6 @@ function hasSurfacedStaleSignal(b: Browser, before: Map<El, NodeSnap>): boolean 
   });
   return found;
 }
-
-// ---------- static mount pins ----------
 
 const MOUNT = 'data-island="attendees-live"';
 const SCRIPT_SRC = "/islands/attendees-live.js";
@@ -882,9 +837,6 @@ describe("Kit event detail attendees-live mount", () => {
   });
 
   it("emits the script but no mount when a member roster is empty on page one", async () => {
-    // Hono parity: the script tag is unconditional so the member's
-    // first RSVP can create the section live; the mount exists only
-    // on a rendered section.
     const html = await kitHtml({ attendees: [] });
     expect(html).not.toContain('data-testid="event-attendees"');
     expect(html).not.toContain(MOUNT);
@@ -910,8 +862,6 @@ describe("Kit event detail attendees-live mount", () => {
   });
 });
 
-// ---------- live-refresh pins over Kit HTML ----------
-
 describe("Kit who's-going roster live refresh", () => {
   it("adds the member to the roster after their own going RSVP, badge and roster in agreement, no reload", async () => {
     const b = await browser({
@@ -932,7 +882,6 @@ describe("Kit who's-going roster live refresh", () => {
     expect(rosterNames(b)).toContain(VIEWER.name);
     expect(rosterNames(b)).toContain(HOST.name);
     expectRosterBadgeAgreement(b, 2);
-    // The refresh goes through the non-rotating fragment read.
     const fragment = b.requests.find(
       (r) => r.url === `/e/${KEY}` || r.url.startsWith(`/e/${KEY}?`),
     );
@@ -978,7 +927,6 @@ describe("Kit who's-going roster live refresh", () => {
 
     expect(b.reloads()).toBe(0);
     expect(rosterNames(b)).toEqual([VIEWER.name]);
-    // The swap consumes the empty placeholder: exactly one roster section.
     expect(b.byTestId("event-roster-empty")).toBeNull();
     expectRosterBadgeAgreement(b, 1);
   });
@@ -994,14 +942,11 @@ describe("Kit who's-going roster live refresh", () => {
     b.byTestId("rsvp-withdraw")!.click();
     const write = await b.answerWrite();
     expect(write.init.method).toBe("DELETE");
-    // A keyboard user may focus the old roster's refresh link while the
-    // fragment read is in flight. The empty section must keep their place.
     b.byTestId("event-attendees")!.querySelector("a")!.focus();
     await b.answerReads();
 
     expect(b.reloads()).toBe(0);
     expect(b.byTestId("event-attendees")).toBeNull();
-    // The honest empty state arrives with the same refresh, not on reload.
     expect(b.byTestId("event-roster-empty")).not.toBeNull();
     const heading = b.byTestId("event-roster-empty")!.querySelector("#event-roster-heading")!;
     expect(heading.focused).toBe(true);
@@ -1051,11 +996,6 @@ describe("Kit who's-going roster live refresh", () => {
   ])(
     "mounts the authoritative %s shell when the session downgrades before the refresh read",
     async (_label, shellTestid, shellCopy, downgradedSession) => {
-      // Correction (shared-island parity): the RSVP write succeeds as a
-      // member, but the fragment read answers the authoritative Kit page
-      // for the downgraded audience. The refresh must remove every
-      // private name AND mount the returned shell — exactly one, focus
-      // restored into it, no reload.
       const downgradedHtml = await kitHtml({
         attendees: [],
         answer: null,
@@ -1072,7 +1012,6 @@ describe("Kit who's-going roster live refresh", () => {
       b.byTestId("rsvp-withdraw")!.click();
       const write = await b.answerWrite();
       expect(write.init.method).toBe("DELETE");
-      // Focus inside the private roster while the read is in flight.
       b.byTestId("event-attendees")!.querySelector("a")!.focus();
       await b.answerReads();
 

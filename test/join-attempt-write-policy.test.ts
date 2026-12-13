@@ -3,17 +3,6 @@
 // route-inventory: GET /join
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-// TOG-11764: JoinAttemptPolicy — join_attempts writes stay controller-direct.
-//
-// Parity §9: writes are denied; the join funnel controller writes direct.
-// Parity §5: the admin viewer is read-only (done TOG-10826). This file pins
-// the write path the read tests cannot: the admin surface exposes zero write
-// routes for join_attempts, and every funnel row flows through the single
-// controller insert (recordAttempt in src/join/service.ts, called only from
-// src/join/route.ts). The deleters are the W13 retention prune (age-only,
-// src/jobs/postgres.ts) and the TOG-12548 member-erasure operator command
-// (subject-scoped `where discord_id`, src/member-erasure.ts). Test-only: the
-// policy holds, so no product change ships here.
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -92,7 +81,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   it("exactly two deleters: the age-only retention prune and the subject-scoped member erasure", () => {
     const deleters = filesMatching(/delete from join_attempts/);
     expect(deleters).toEqual(["src/jobs/postgres.ts", "src/member-erasure.ts"]);
-    // The erasure delete is subject-scoped (one member's rows), never age-based.
     expect(read("src/member-erasure.ts")).toMatch(/delete from join_attempts where discord_id = /);
   });
 
@@ -101,9 +89,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   });
 
   it("recordAttempt is defined once and called only from the join callback route", () => {
-    // recordAttempt\( matches the definition plus call sites; the import,
-    // comments and docs carry no paren and stay out of this pin. route.ts is
-    // a re-export barrel; the five callback calls live in route-callback.ts.
     expect(filesMatching(/recordAttempt\(/)).toEqual([
       "src/join/route-callback.ts",
       "src/join/service.ts",
@@ -126,8 +111,6 @@ describe("join-attempt write policy: single controller insert (DB-free source al
   });
 
   it("the admin write store never touches join attempts", () => {
-    // store.ts is a re-export barrel; the bodies live in the leaves, so the
-    // pin must scan every store module (globbed so future leaves stay covered).
     const stores = srcFiles().filter((path) => /^src\/admin\/store.*\.ts$/.test(path));
     expect(stores).toEqual([
       "src/admin/store-access.ts",
@@ -161,8 +144,6 @@ describe.skipIf(!process.env.DATABASE_URL)("join-attempt write policy (agent-tes
     await fixture.reset();
     sessions = createMemorySessionStore();
     cookie = await cookieFor(sessions, MODERATOR);
-    // Keyed member reads fail closed on non-owner keys: seed the users row
-    // and use a valid Discord-shaped owner id, like the sibling suites.
     await fixture.db.insert(users).values({
       id: SUBJECT.userId,
       username: SUBJECT.username,

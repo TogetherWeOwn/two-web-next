@@ -1,38 +1,3 @@
-// Acceptance: the env-configured Discord guild id (`DISCORD_GUILD_ID`) is
-// charset-admitted before it can shape the bot-credentialed
-// guild-scheduled-events request in the live transient reader.
-//
-// Contract pinned here (derived from the feature spec, not from any
-// implementation):
-// - `admitDiscordGuildId(value)` and `DiscordGuildIdConfigError` are
-//   exported from `src/events/discord-transients-live` (the module that
-//   builds the credentialed URL; re-exports from elsewhere are fine).
-// - Admission accepts ASCII digits only, bounded at 20 characters (the
-//   snowflake bound already used for Discord ids elsewhere in this repo:
-//   20 digits pass, 21 refuse). The value is tested as-is: no trimming,
-//   coercion or percent-decoding, so padded, whitespace-bearing, newline-
-//   bearing, empty, overlong, non-digit and non-string values all refuse.
-//   Leading-zero handling is deliberately unpinned.
-// - Refusal throws the named configuration error: an instance of
-//   `DiscordGuildIdConfigError` whose `name` is that string and whose
-//   message names `DISCORD_GUILD_ID`. The message must not echo the
-//   refused value or any credential, so a hostile value cannot ride the
-//   error into a log line.
-// - Through `liveDiscordEventsSource`, a bad guild id surfaces that same
-//   named error (at source construction or on the first `upcoming()`
-//   call — either seam is acceptable) and fires zero fetches: no
-//   `Bot`-credentialed request is ever emitted. Swallowing the refusal
-//   into the generic failed-read empty list does not satisfy this.
-// - A good guild id fetches exactly
-//   `https://discord.com/api/v10/guilds/<encodeURIComponent(id)>/scheduled-events`
-//   with the bot authorization header. Admitted ids are digits, which
-//   path-encode to themselves, so the exact-URL assertion is the encoding
-//   pin available at this seam.
-// - Existing valid-id behaviour is unchanged: a 2xx payload maps to
-//   transients with `lastReadFailed()` false, and a non-2xx answer stays
-//   the failed-read fallback (empty list, `lastReadFailed()` true).
-//
-// Hermetic: stubbed fetch only — no live Discord calls, no database.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import * as live from "../src/events/discord-transients-live";
@@ -41,9 +6,6 @@ import { liveDiscordEventsSource } from "../src/events/discord-transients-live";
 type AdmitGuildId = (value: unknown) => string;
 type GuildConfigErrorCtor = new (...args: never[]) => Error;
 
-// Accessed through the module namespace so this suite compiles and each
-// case fails individually while the helper does not exist yet, instead of
-// collapsing into a single import error.
 const moduleExports = live as unknown as Record<string, unknown>;
 const admitDiscordGuildId = moduleExports.admitDiscordGuildId as AdmitGuildId | undefined;
 const DiscordGuildIdConfigError = moduleExports.DiscordGuildIdConfigError as
@@ -203,7 +165,6 @@ describe("liveDiscordEventsSource guild admission", () => {
       thrown = err;
     }
     expectNamedConfigError(thrown);
-    // Zero requests: no Bot authorization header is ever emitted.
     expect(calls).toEqual([]);
   });
 

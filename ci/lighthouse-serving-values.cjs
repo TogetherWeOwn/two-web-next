@@ -1,8 +1,3 @@
-// Value validators shared by the main-document-timing audit (which reads response
-// headers) and the summary (which re-validates the stored audit details), so the
-// two cannot disagree about what a Server-Timing value may contain. Dependency-free
-// on purpose: Lighthouse loads the audit, and this must not pull the lhci config in.
-
 // One Server-Timing metric: a token name with optional `dur=<number>` and
 // `desc=<token|quoted-string>` params. The quoted set allows `?`, `&`, `=`, `/`,
 // `:` and `+` (valid in descriptions such as "?proto=TCP&rtt=20") but never `|`,

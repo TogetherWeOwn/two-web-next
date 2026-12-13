@@ -3,8 +3,6 @@ import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Proves the buffer/refusal contract in workerd, not Postgres persistence or
-// the mounted app's role matrix. The real-row assertions live in the DB suite.
 describe("member buffered response contract in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {

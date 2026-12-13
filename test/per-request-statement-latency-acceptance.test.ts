@@ -1,34 +1,3 @@
-// Acceptance: bounded per-request statement latency (F7).
-//
-// The session store, throttle store, roster client and `dbFor` must cancel a
-// stuck Postgres statement server-side instead of wedging the request. A hung
-// session lookup hangs every authenticated page render; a hung throttle or
-// roster write withholds sign-in; a hung `dbFor` read wedges public pages.
-// The bound is per statement (Postgres `statement_timeout`), never a
-// whole-request deadline, and never global pool/role settings: fresh
-// per-request `max:1` clients carry the bound (or tx paths use `set_config`)
-// while pooled/shared session settings stay untouched.
-//
-// Behavioral, not a literal pin: every live contention case parks a real stall
-// — an `ACCESS EXCLUSIVE` table lock for SELECT paths, a `pg_sleep` trigger
-// for INSERT paths — proves the contender reached it in `pg_stat_activity`
-// (observable rendezvous, never sleeps), then requires the contender to settle
-// bounded while the stall is still parked. An unbounded wait loses the
-// test-side detection race and fails as the wrong outcome. `pg_sleep`
-// discriminates `statement_timeout` from `lock_timeout`: a lock timeout alone
-// cannot cancel an executing statement, so the trigger cases fail until the
-// statement bound lands. SELECT paths cannot carry INSERT triggers, so the
-// `dbFor` SELECT bound is proven with a table lock instead — `statement_timeout`
-// cancels lock waits too (57014), which is exactly the wedged-render outcome.
-//
-// Honest outcomes per store: session and `dbFor` failures render the existing
-// branded 503 outage envelope with no driver detail; throttle fails open to
-// allow and roster warns-and-continues sign-in (both established contracts),
-// each bounded and leaking nothing. Rollback/absent-write is confirmed while
-// still parked, and a later healthy call succeeds after release.
-//
-// Live against the guarded test database in a throwaway schema. Skipped when
-// DATABASE_URL is unset. Never point this at production or staging.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
@@ -61,10 +30,6 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 
-// Observe production construction without replacing SQL execution. Only
-// route/store-created clients are redirected into this test's schema while
-// enabled; all driver limits survive. Fixture and holder pools are created
-// with this disabled and keep their explicit configuration.
 const runtime = vi.hoisted(() => ({
   enabled: false,
   schema: "",
@@ -99,16 +64,9 @@ vi.mock("postgres", async (original) => {
   };
 });
 
-// Test-side unbounded-wait detector, not a production deadline. Any finite
-// server-enforced bound the builder chooses (existing conventions are
-// 400ms..5s) settles well inside this. An unbounded wait loses this race and
-// fails as the wrong outcome.
 const SETTLE_DEADLINE_MS = 15_000;
-// Longer than the detector: without a bound the contender is still asleep
-// when the race fires. Cancelled in cleanup so RED runs never wait this out.
 const SLEEP_SECONDS = 20;
 const BRANDED_OUTAGE_MARK = "We will be right back";
-// Driver-shaped strings that must never reach a response body.
 const LEAK_PATTERNS = [
   /private query details/,
   /Failed query/,
@@ -198,10 +156,6 @@ async function expectBrandedOutage(res: Response): Promise<string> {
 
 describe("per-request statement bound leaves pooled settings untouched (offline)", () => {
   it("keeps bounds off the shared client options, never global settings", () => {
-    // Fresh per-request clients carry the bound via the builder's helper
-    // (SET on the owned client or set_config in tx paths). Global
-    // databaseOptions must not carry statement_timeout or lock_timeout:
-    // those would bound every pooled read, not just per-request work.
     expect(databaseOptions).not.toHaveProperty("statement_timeout");
     expect(databaseOptions).not.toHaveProperty("lock_timeout");
   });
@@ -236,8 +190,6 @@ describe("per-request cancellation classification (offline)", () => {
 
 describe("per-request honest outage shape (offline, fake stores)", () => {
   it("maps a wrapped session cancellation to the branded 503 on /events", async () => {
-    // Memory-backed cookie mint only; the route injects its own throwing
-    // SESSION_STORE below, so this store never serves a request.
     const cookie = await cookieFor(createMemorySessionStore(), MEMBER);
     const res = await testApp.request("/events", { headers: { cookie } }, {
       ...baseEnv,
@@ -286,17 +238,11 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
 
   beforeAll(async () => {
     runtime.enabled = false;
-    // Holders park locks while contenders, observers and assertion queries
-    // each need a connection on the fixture pool.
     fixture = await createMemberDataFixture(raw!, { max: 8 });
-    // Belt-and-braces alongside the fixture migrations; all idempotent.
     const sql = fixture.client as unknown as Sql;
     await migrateSessions(sql);
     await migrateJoin(sql);
     await migrateRoster(sql);
-    // Session seeding on a distinct production-shaped pool (prepare:false):
-    // the fixture pool prepares statements, which cannot bind the session
-    // store's Date parameters.
     const url = testDatabaseUrl(raw!);
     seedPool = postgres(url.href, {
       max: 1,
@@ -472,7 +418,6 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
         () => {},
       );
     }
-    // Later healthy read succeeds after contention releases.
     runtime.enabled = true;
     runtime.schema = fixture.schemaName;
     runtime.name = `${fixture.schemaName}_session`;
@@ -510,7 +455,6 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
       if (!outcome.settled) throw new Error("unbounded session create wait");
       expect("error" in outcome).toBe(true);
       const error = (outcome as { error: unknown }).error;
-      // Executing statements cancel with 57014; a lock timeout alone cannot.
       expect(codesInChain(error)).toContain("57014");
       expect(isDatabaseUnavailable(error)).toBe(true);
       const rows =

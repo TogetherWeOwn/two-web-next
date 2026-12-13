@@ -1,6 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance-owned: the paired builder consumes this file unchanged.
-// Kit-only alternatives must not change the served Hono 410 response.
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -202,12 +200,6 @@ async function honoGone() {
   } as unknown as Env);
 }
 
-// Visible-text extractor that never builds a rewritten copy of the markup: walk
-// angle-bracket tags and keep only the text runs between them. Exactly
-// equivalent to stripping /<[^>]+>/g (unterminated "<..." and empty "<>" are
-// kept literally), but CodeQL does not read it as an incomplete sanitizer
-// (cf. the token-walking skip in
-// test/kit-join-attempt-detail-pairing-acceptance.test.mjs).
 function textContent(inner: string): string {
   let out = "";
   let index = 0;
@@ -251,13 +243,11 @@ describe("Kit gone alternatives acceptance", () => {
   let html: string;
 
   beforeAll(async () => {
-    // No fixture may fall through to a network dependency.
     vi.stubGlobal("fetch", () => {
       throw new Error("unexpected fixture network request");
     });
     render = await buildPresentations();
     model = await goneModel();
-    // A complete renderer input isolates presentation defects from mapping defects.
     html = render.gone({
       ...model,
       related: model.related.map((alternative, index) => ({
@@ -338,7 +328,6 @@ describe("Kit gone alternatives acceptance", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const bytes = new Uint8Array(await response.arrayBuffer());
-    // Pin the full response, including the shared footer copy.
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
       "dddd8e2dcb57c9cca1e77b792109f39898d2f158cf2fe9bad5755230914ecc73",
     );

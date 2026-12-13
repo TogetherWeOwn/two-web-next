@@ -43,9 +43,6 @@ function firstCard(q: string, row = scheduleSearchEvent()) {
   return testId(render(q, [row]), "event-card")[0]!;
 }
 
-// Breaks caught: lost query plumbing; first-240-only clipping; regex/wildcard
-// interpretation; unsafe HTML insertion; presentation re-filtering SQL rows.
-// Expectations below are literal, not computed with searchContext itself.
 describe("upcoming schedule literal match explanations", () => {
   it("marks each locatable title match without truncating the native detail link", () => {
     const title = `${"A long evening ".repeat(10)}NEEDLE, needle and friends`;
