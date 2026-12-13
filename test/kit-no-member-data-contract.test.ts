@@ -3138,10 +3138,10 @@ describe("Kit games browse anonymous payloads", () => {
       expect(sql.includes("game_deals")).toBe(deals);
       expect(serializePayload(data)).not.toContain(offer.product_url);
       const links = elements(parse(renderPage(data))).filter(
-        (node) => node.tagName === "a" && attr(node, "href")?.endsWith("#game-deals"),
+        (node) => node.tagName === "a" && attr(node, "href")?.endsWith("#game-prices"),
       );
       expect(links.map((link) => attr(link, "href"))).toEqual(
-        deals ? ["/games/game-0#game-deals"] : [],
+        deals ? ["/games/game-0#game-prices"] : [],
       );
       if (deals) expect(textOf(links[0]!)).toContain("From USD\u00a00.00");
     }
@@ -3149,6 +3149,54 @@ describe("Kit games browse anonymous payloads", () => {
     useEnv(filtersEnv(execute));
     expect(await loads.gamesLoad(guestArgs(browse))).toMatchObject({ games: [] });
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("links the lowest verified USD card price to the matching detail table", async ({
+    onTestFinished,
+  }) => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const index = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    onTestFinished(index.cleanup);
+    const detail = await createKitSsrRenderer("web/src/routes/games/[slug]/+page.svelte");
+    onTestFinished(detail.cleanup);
+    const [game, deal] = catalogPayloads;
+    const offers = [
+      deal.row,
+      {
+        ...deal.row,
+        id: "c99c96fe-964e-47d9-946f-bc707eb3e2bb",
+        name: "Steam",
+        storeKey: "steam",
+        network: "steam",
+        linkMethod: "none",
+        productHosts: ["store.steampowered.com"],
+        product_url: "https://store.steampowered.com/app/620/",
+        price_minor: 899,
+      },
+      { ...deal.row, product_url: "https://invalid.example/game", price_minor: 1 },
+    ];
+    const { slug, game: name } = deal.row;
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ ...row, slug, name, card_offers: offers }])
+      .mockResolvedValueOnce([{ ...game.row, offers }])
+      .mockResolvedValue([]);
+    useEnv({ ...filtersEnv(execute), GAMES_FILTERS_ENABLED: "false" });
+    const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
+    const link = elements(parse(index.renderPage(data))).find(
+      (el) => el.tagName === "a" && textOf(el).startsWith("From "),
+    );
+    expect(textOf(link!)).toContain("From USD\u00a08.99");
+    expect(attr(link!, "href")).toBe(`${game.path}#game-prices`);
+    const page = await loads.gameLoad({ ...guestArgs(`${origin}${game.path}`), params: { slug } });
+    const nodes = elements(parse(detail.renderPage(page)));
+    expect(nodes.some((el) => attr(el, "id") === "game-prices")).toBe(true);
+    const table = nodes.find(
+      (el) => el.tagName === "table" && attr(el, "aria-labelledby") === "game-prices",
+    );
+    expect(textOf(table!)).toContain("USD\u00a019.99");
+    expect(textOf(table!)).toContain("USD\u00a08.99");
+    expect(textOf(table!)).not.toContain("USD\u00a00.01");
   });
 
   it.each([false, true])(
