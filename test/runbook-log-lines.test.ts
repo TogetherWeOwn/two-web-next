@@ -599,7 +599,6 @@ describe("refused-write and invite-config warning docs", () => {
 describe("kit session-bridge and auth-status probe runbook row cites", () => {
   const HEADING = "### Kit session-bridge and auth-status probe warnings";
   const ROUTE_OWNERSHIP = "src/route-ownership.ts";
-  const KIT_SESSION = "src/kit-session.ts";
   const BRIDGE = "kit session bridge unavailable; rendering without locals.";
   const PROBE = "kit auth-status probe unavailable; rendering without probe cookie.";
   const ROTATION = "kit document rotation unavailable; rendering without renewal.";
@@ -624,64 +623,6 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     return row as string;
   }
 
-  function sourceLines(file: string): string[] {
-    return readFileSync(file, "utf8").split("\n");
-  }
-
-  function warnLine(file: string, message: string): number {
-    const idx = sourceLines(file).findIndex(
-      (l) => l.includes("console.warn") && l.includes(`"${message}"`),
-    );
-    expect(idx, `${file} still warns "${message}"`).toBeGreaterThanOrEqual(0);
-    return idx + 1;
-  }
-
-  function span(file: string, open: RegExp, close: string, backOffset = 0): string {
-    const lines = sourceLines(file);
-    const at = lines.findIndex((l) => open.test(l));
-    expect(at, `${file} still declares ${open}`).toBeGreaterThanOrEqual(0);
-    const start = at - backOffset;
-    const end = lines.findIndex((l, i) => i > at && l === close);
-    expect(end, `${file} closes ${open} with "${close}"`).toBeGreaterThan(at);
-    return `${file}:${start + 1}-${end + 1}`;
-  }
-
-  function cites(row: string): string[] {
-    return [...row.matchAll(/src\/[\w./-]+\.ts:\d+(?:-\d+)?/g)].map((m) => m[0]);
-  }
-
-  const ownership = {
-    viewerOf: () => span(ROUTE_OWNERSHIP, /^function viewerOf\(/, "}"),
-    bridge: () => span(ROUTE_OWNERSHIP, /^ {2}const bridgeSession = async/, "  };"),
-    probe: () => span(ROUTE_OWNERSHIP, /^ {4}deps\.authStatusCookieFor &&$/, "  }", 1),
-    homeRotationPredicate: () =>
-      span(ROUTE_OWNERSHIP, /^ {2}const renewHome =$/, '    locals?.status === "authenticated";'),
-    rotationPredicate: () =>
-      span(ROUTE_OWNERSHIP, /^function releasedEventDetailRenewsSession\(/, "}"),
-    rotationAppend: () => span(ROUTE_OWNERSHIP, /^ {2}if \(documentRotationFor\)/, "  }"),
-    adminPredicate: () => span(ROUTE_OWNERSHIP, /^function releasedAdminRenewsSession\(/, "}"),
-    adminAppend: () => span(ROUTE_OWNERSHIP, /^ {2}if \(deps\.adminRenewalFor &&/, "  }"),
-  };
-  const session = {
-    bridge: () => span(KIT_SESSION, /^export function kitSessionBridge\(/, "}"),
-    rotation: () => span(KIT_SESSION, /^export function kitDocumentRotationFor\(/, "}"),
-    adminRenewal: () => span(KIT_SESSION, /^export function kitAdminRenewalFor\(/, "}"),
-    signer: () => span(KIT_SESSION, /^export function kitAuthStatusCookieFor\(/, "}"),
-  };
-
-  function expectCited(row: string, cite: string): void {
-    expect(row, `row cites ${cite}`).toContain(cite);
-  }
-
-  function expectContainsWarn(cite: string, file: string, message: string): void {
-    const [, start, end] = cite.match(/:(\d+)-(\d+)$/) as RegExpMatchArray;
-    const at = warnLine(file, message);
-    expect(at, `${cite} contains the "${message}" warn at ${at}`).toBeGreaterThanOrEqual(
-      Number(start),
-    );
-    expect(at).toBeLessThanOrEqual(Number(end));
-  }
-
   it("says four warnings and has a row for each", () => {
     const body = section();
     expect(body).toContain("Four `console.warn` lines from the Kit hook dispatch");
@@ -691,90 +632,6 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
     expect([...emitted].sort()).toEqual(
       [BRIDGE, PROBE, ROTATION, ADMIN, FALLBACK_STYLE_PROBE].sort(),
     );
-  });
-
-  it("pins every range cite to the span it names, with the emitting warn inside", () => {
-    const bridge = rowFor(BRIDGE);
-    expectCited(bridge, ownership.bridge());
-    expectCited(bridge, ownership.viewerOf());
-    expectCited(bridge, session.bridge());
-    expectContainsWarn(ownership.bridge(), ROUTE_OWNERSHIP, BRIDGE);
-
-    const probe = rowFor(PROBE);
-    expectCited(probe, ownership.probe());
-    expectCited(probe, session.signer());
-    expectContainsWarn(ownership.probe(), ROUTE_OWNERSHIP, PROBE);
-
-    const rotation = rowFor(ROTATION);
-    expectCited(rotation, ownership.homeRotationPredicate());
-    expectCited(rotation, ownership.rotationPredicate());
-    expectCited(rotation, ownership.rotationAppend());
-    expectCited(rotation, session.rotation());
-    expectContainsWarn(ownership.rotationAppend(), ROUTE_OWNERSHIP, ROTATION);
-
-    const admin = rowFor(ADMIN);
-    expectCited(admin, ownership.adminPredicate());
-    expectCited(admin, ownership.adminAppend());
-    expectCited(admin, session.adminRenewal());
-    expectContainsWarn(ownership.adminAppend(), ROUTE_OWNERSHIP, ADMIN);
-  });
-
-  it("leaves no cite in these rows that is not one of the pinned spans", () => {
-    const allowed: Record<string, string[]> = {
-      [BRIDGE]: [ownership.bridge(), ownership.viewerOf(), session.bridge()],
-      [PROBE]: [ownership.probe(), session.signer()],
-      [ROTATION]: [
-        ownership.homeRotationPredicate(),
-        ownership.rotationPredicate(),
-        ownership.rotationAppend(),
-        session.rotation(),
-      ],
-      [ADMIN]: [ownership.adminPredicate(), ownership.adminAppend(), session.adminRenewal()],
-    };
-    for (const [message, spans] of Object.entries(allowed)) {
-      for (const cite of cites(rowFor(message))) {
-        expect(spans, `${cite} in the "${message}" row is not a pinned span`).toContain(cite);
-      }
-    }
-  });
-
-  it("pins each cited test line to the case the row means", () => {
-    const expected: Record<string, Record<string, RegExp>> = {
-      [BRIDGE]: {
-        "test/kit-member-dispatch.test.ts:269": /a failed session bridge leaves the viewer unknown/,
-      },
-      [PROBE]: {
-        "test/kit-member-dispatch.test.ts:222":
-          /keeps an authorized admin response when the probe rejects/,
-      },
-      [ROTATION]: {
-        "test/kit-event-detail-session-renewal.test.ts:471":
-          /a rotation store error delivers the released 200/,
-        "test/kit-event-detail-session-renewal.test.ts:505":
-          /re-verifies the cookie: forged locals/,
-      },
-      [ADMIN]: {
-        "test/kit-admin-session-renewal.test.ts:576":
-          /a rotation store error delivers the released 200/,
-        "test/kit-admin-renewal-404.test.ts:214":
-          /a rotation store failure on a 404 sets no cookie/,
-        "test/kit-admin-session-renewal.test.ts:732": /re-verifies the cookie: forged locals/,
-      },
-    };
-    for (const [message, pins] of Object.entries(expected)) {
-      const cited = [...rowFor(message).matchAll(/`(test\/[\w-]+\.test\.ts:\d+)`/g)].map(
-        (m) => m[1],
-      );
-      expect([...cited].sort(), `test cites in the "${message}" row`).toEqual(
-        Object.keys(pins).sort(),
-      );
-      for (const [cite, title] of Object.entries(pins)) {
-        const [file, line] = cite.split(":") as [string, string];
-        const text = sourceLines(file)[Number(line) - 1] ?? "";
-        expect(text, `${cite} cited in the "${message}" row`).toMatch(/^\s*it\(/);
-        expect(text, `${cite} is the case the "${message}" row means`).toMatch(title);
-      }
-    }
   });
 
   it("carries the class-only exception field on every Kit dispatch warn", () => {

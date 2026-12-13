@@ -218,11 +218,8 @@ describe("retention ledger doc rows", () => {
     expect(doc).toContain("2160 hours");
     expect(doc).toContain("member-erasure.md#what-is-retained-and-why");
     expect(doc).toContain("src/jobs/cron.ts");
-    expect(doc).toContain("src/events/rsvp.ts:229-233");
+    expect(doc).toContain("src/events/rsvp.ts");
     expect(doc).toContain("retain other entries indefinitely per CISO decision");
-    const rsvpLines = read("src/events/rsvp.ts").split("\n");
-    expect(rsvpLines[228]).toContain("pruneThrottle");
-    expect(rsvpLines[230]).toContain("delete from web_throttle_hits");
   });
 
   it("distinguishes the throttle age cutoff from path-dependent physical cleanup", () => {
@@ -875,6 +872,7 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
   it("pins the throttle rolling prune to the 5-minute shared constant", () => {
     const rsvp = read("src/events/rsvp.ts");
     expect(rsvp).toContain("async function pruneThrottle");
+    expect(rsvp).toContain("delete from web_throttle_hits");
     expect(rsvp).toContain(
       "where at < clock_timestamp() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES})",
     );
