@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
 import { POLICY_VERSION } from "../src/privacy.ts";
+import { detachPrivacy } from "./privacy-edge-detach.mjs";
 import { verifyActivation, verifyPrivacy, verifyServing } from "./privacy-edge-smoke.mjs";
 
 test("attach requires the sole serving version and the dispatched main commit", async () => {
@@ -109,6 +110,17 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   assert.deepEqual(select("deploy"), deploy);
   const detach = "Detach the privacy route for rollback";
   assert.deepEqual(select("privacy-edge-detach"), [detach]);
+  assert.deepEqual(
+    job.steps
+      .find((step) => step.name === detach)
+      .run.trim()
+      .split("\n"),
+    [
+      "node ci/production-deploy-gate.mjs --credentials",
+      "node ci/privacy-edge-detach.mjs",
+      "node ci/privacy-edge-smoke.mjs detached",
+    ],
+  );
   assert.deepEqual(select("privacy-edge-attach"), [
     "Check privacy activation safeguards",
     "Verify the serving Kit release before attaching",
@@ -186,4 +198,46 @@ test("activation respects holds, environment protection and exact main CI", asyn
   );
   await assert.rejects(verifyActivation(env, github({ ...check, conclusion: "skipped" })));
   await assert.rejects(verifyActivation(env, github({ ...check, head_sha: "other" })));
+});
+
+test("detach targets only the privacy Worker and accepts only recognized absence", async () => {
+  const account = "a".repeat(32);
+  const env = { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: "fixture" };
+  const config = JSON.parse(
+    readFileSync(new URL("../edge/wrangler.privacy.jsonc", import.meta.url), "utf8"),
+  );
+  const detach = (response) =>
+    detachPrivacy(env, async (url, options) => {
+      assert.equal(
+        url,
+        `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${config.name}`,
+      );
+      assert.equal(options.method, "DELETE");
+      assert.equal(options.redirect, "error");
+      return response;
+    });
+  const failure = (status, ...errors) => Response.json({ success: false, errors }, { status });
+  const missing = { code: 10007 };
+  assert.match(await detach(new Response(null, { status: 204 })), /deleted/);
+  assert.match(await detach(failure(404, missing)), /already absent/);
+  assert.match(await detach(failure(404, { message: "Route not found" })), /already absent/);
+  for (const status of [401, 403, 429, 500, 503]) {
+    await assert.rejects(detach(failure(status, missing)), new RegExp(`HTTP ${status}`));
+  }
+  for (const response of [
+    failure(404, { code: 99999, message: "Route not found" }),
+    failure(404, missing, { code: 99999 }),
+    failure(404, { message: "Account not found" }),
+    failure(200, missing),
+    new Response("Not Found", { status: 404 }),
+    new Response("not JSON"),
+  ]) {
+    await assert.rejects(detach(response), /deletion failed/);
+  }
+  await assert.rejects(
+    detachPrivacy(env, async () => {
+      throw new Error("offline");
+    }),
+    /offline/,
+  );
 });
