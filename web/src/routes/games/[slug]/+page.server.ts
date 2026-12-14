@@ -14,7 +14,14 @@ import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import { readGroupFeed } from "../../../../../src/games/group-feed";
 import { groupOpening } from "../../../../../src/games/group-opening";
-import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
+import { guestCookie } from "../../../../../src/games/guest-games-route";
+import {
+  gameOfferHref,
+  isSameDeal,
+  isSameOffer,
+  offerInUrl,
+  offerKey,
+} from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
@@ -132,6 +139,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const community = membersVisible ? game.community : null;
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   const indexEnabled = env.GAMES_INDEX_ENABLED === "true";
+  const guest =
+    accountGameListsEnabled(env) &&
+    (await guestCookie(request, env.SESSION_SECRET)).list.read().games;
+  const guestKeys = new Set(guest ? guest.map(offerKey) : []);
+  const savedKey = url.searchParams.get("saved");
+  const savable = asked && offer && gameId && offer.state !== "not_listed";
   const withSortHref = <Rank extends { key: string }>(rank: Rank) => ({
     ...rank,
     sortHref: indexEnabled ? rankSortHrefs.get(rank.key) : undefined,
@@ -184,6 +197,25 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     catalogTitle: local.name,
     prices: listedPrices,
     ...(asked && { selectedOffer: { offer, withheld, group } }),
+    ...(guest && {
+      guest: {
+        games: guest,
+        persisted: !savedKey || guestKeys.has(savedKey),
+        returnTo: asked ? gameOfferHref(slug, asked) : `/games/${slug}`,
+        saved: !!asked && guestKeys.has(offerKey(asked)),
+        save:
+          savable && !guestKeys.has(offerKey(asked))
+            ? {
+                gameId,
+                offer: offerKey(asked),
+                region: asked.region,
+                name,
+                edition: offer.edition ?? "",
+                platform: offer.platform ?? "",
+              }
+            : null,
+      },
+    }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,

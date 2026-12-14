@@ -3,6 +3,7 @@ import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
 import GroupOpening from "#lib/GroupOpening.svelte";
+import GuestGameList from "#lib/GuestGameList.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import SelectedOffer from "#lib/SelectedOffer.svelte";
@@ -10,6 +11,7 @@ import Shell from "#lib/Shell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
+import { GUEST_GAMES_PATH } from "../../../../../src/games/guest-games";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
 import { IGDB_IMAGE_PATH } from "../../../../../src/games/igdb-images";
 import { GAME_SHARE_IMAGE_SUFFIX } from "../../../../../src/games/routes";
@@ -184,6 +186,18 @@ const hasFacts = $derived(
 
   {#if data.selectedOffer}
     <SelectedOffer name={data.name} slug={data.slug} offer={data.selectedOffer.offer} />
+    {#if data.guest?.save}
+      <form method="post" action={GUEST_GAMES_PATH} class="guest-save">
+        <input type="hidden" name="intent" value="save" />
+        <input type="hidden" name="game" value={data.slug} />
+        {#each Object.entries(data.guest.save) as [name, value] (name)}
+          <input type="hidden" {name} {value} />
+        {/each}
+        <button type="submit" class="btn">Save this edition in this browser</button>
+      </form>
+    {:else if data.guest?.saved}
+      <p class="guest-save">This edition is saved in this browser.</p>
+    {/if}
     <GroupOpening name={data.name} group={data.selectedOffer.group} />
   {/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
@@ -203,6 +217,9 @@ const hasFacts = $derived(
     </section>
   {/if}
 
+  {#if data.guest && (data.guest.games.length || !data.guest.persisted)}
+    <GuestGameList games={data.guest.games} persisted={data.guest.persisted} returnTo={data.guest.returnTo} />
+  {/if}
   {#if data.wishlistEnabled}
     <p><a href="/profile#account-games">{data.priceAlertsEnabled ? "Manage wishlist and price alerts" : "Manage your wishlist"}</a></p>
   {/if}
@@ -403,6 +420,7 @@ const hasFacts = $derived(
 {/snippet}
 
 <style>
+  .guest-save { margin-block: 0 1rem; }
   .game-hero, .game-sidebar section {
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.75rem;

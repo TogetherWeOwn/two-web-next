@@ -9,10 +9,11 @@ import { readSteamNotice } from "../../../../src/steam/handler";
 import { steamLinkingOrigin, steamNotices } from "../../../../src/steam/routes";
 import { steamStore } from "../../../../src/steam/store";
 import { ownerGamesFor } from "../../../../src/games/owner-games";
+import { ownerGuestGames } from "../../../../src/games/guest-games-route";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders }) => {
+export const load: PageServerLoad = async ({ locals, url, cookies, request, setHeaders }) => {
   const { storeFor, statsFor, sessionSecret, overlapSelfStats } = kitProfileDeps(env);
   const outcome = await resolveKitProfile(
     {
@@ -64,6 +65,7 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
   }
   const games = outcome.isOwner ? await ownerGamesFor(env, outcome.member.id, url) : undefined;
   if (games === null) error(503, "Member data is temporarily unavailable.");
+  const guest = games && (await ownerGuestGames(request, env.SESSION_SECRET, games, url));
   return {
     games,
     member: outcome.member,
@@ -74,5 +76,6 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
     joinResult: outcome.joinResult,
     sharedGames: outcome.sharedGames,
     steam,
+    ...(guest && { guest }),
   };
 };
