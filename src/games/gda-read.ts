@@ -74,6 +74,10 @@ function quote<D extends Deal>(
 ): [string, Served<D, Deal> | null] {
   const parity = compareSteamPrice(deal, remote, region)[0] ?? "match";
   const entry = remote.prices[0];
+  // A named offer with no current price is off /deals. GDA never prices a free game, so
+  // `no_price` says nothing about a stored zero.
+  if (salesOnly && entry && entry.status !== "priced" && parity !== "free_no_price")
+    return [parity, null];
   if (entry?.status !== "priced" || entry.price.currency !== deal.currency) return [parity, deal];
   const { exponent, initialMinor, finalMinor } = entry.price;
   const format = currencyFormat(deal.currency);
@@ -225,7 +229,7 @@ async function readGamePriceBlock(
   return gamePriceBlock([input], Date.now());
 }
 
-/** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
+/** /deals: Steam offers priced by GDA where it can, minus ended and unpriced ones. Never throws. */
 export async function gdaDeals<D extends Deal>(
   client: GdaClient,
   deals: readonly D[],

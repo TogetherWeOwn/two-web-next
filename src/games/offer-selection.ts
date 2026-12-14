@@ -134,8 +134,7 @@ export function selectedOffer(
     productId: selection.productId,
     region: selection.region,
     edition: label?.edition ? title(label.edition) : null,
-    // Steam sells PC games only, so an unlabelled Steam offer still has a platform.
-    platform: label ? platformName(label.platform) : selection.store === "steam" ? "PC" : null,
+    platform: label ? platformName(label.platform) : null,
   };
   const matches = parsed.data.data.offers.filter(
     (entry) =>
@@ -147,6 +146,8 @@ export function selectedOffer(
   if (!entry || matches.length > 1) {
     return { ...base, state: "not_listed", price: null, checkedAt: null };
   }
+  // Steam sells PC games only, so a listed, unlabelled Steam offer still has a platform.
+  if (selection.store === "steam") base.platform ??= "PC";
   // A check time that is not a date would break the page's "Checked" line, so only the time is dropped.
   const checkedAt =
     entry.checkedAt && !Number.isNaN(Date.parse(entry.checkedAt)) ? entry.checkedAt : null;
