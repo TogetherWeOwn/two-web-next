@@ -14,6 +14,7 @@ import { offerKey } from "../src/games/offer-selection";
 import { dispatchHookRequest } from "../src/route-ownership";
 import examples from "./fixtures/two/examples.json";
 import { htmlText as text } from "./helpers/html-text";
+import { withA1Identity } from "./helpers/a1-identity";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
@@ -33,7 +34,6 @@ const recorded = new Map(
     .map((line) => JSON.parse(line) as { path: string; body: unknown })
     .map(({ path, body }) => [path, body]),
 );
-const labels = examples.match.map((s) => [offerKey(s), s] as const);
 const games = examples.games.map((game, i) => ({ ...game, igdbId: 9001 + i }));
 const caseOf = (name: string) => {
   const s = examples.match.find((m) => m.case === name);
@@ -54,7 +54,7 @@ async function gameDataApi(input: string | URL | Request): Promise<Response> {
     });
   }
   const body = recorded.get(`${url.pathname}${url.search}`);
-  return body ? Response.json(body) : new Response(null, { status: 404 });
+  return body ? Response.json(withA1Identity(body)) : new Response(null, { status: 404 });
 }
 
 const db = drizzle(async (sql: string, params: unknown[]) => {
@@ -128,10 +128,7 @@ function simulatedAccount(members: string[]) {
 type Sim = ReturnType<typeof simulatedAccount>;
 type Load = (event: unknown) => Promise<Record<string, unknown>>;
 type Post = (event: { request: Request }) => Promise<Response>;
-const seams: { env: Record<string, unknown>; labels: typeof labels; sim?: Sim } = {
-  env: {},
-  labels,
-};
+const seams: { env: Record<string, unknown>; sim?: Sim } = { env: {} };
 let loadGame: Load;
 let loadProfile: Load;
 let post: Post;
@@ -157,7 +154,6 @@ beforeAll(async () => {
       `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); };
        export const redirect = (status, location) => { throw Object.assign(new Error(location), { status, location }); };`,
     ],
-    [/\/offer-labels$/, `export const OFFER_LABELS = new Map(globalThis.${KEY}.labels);`],
     [
       /\/src\/steam\/routes$/,
       "export const steamLinkingOrigin = () => null; export const steamNotices = {};",
