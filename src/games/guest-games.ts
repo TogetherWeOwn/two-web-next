@@ -12,6 +12,8 @@ export type GuestGame = OfferSelection & {
 export type GuestGameList = { games: readonly GuestGame[]; persisted: boolean };
 
 export const GUEST_GAMES_KEY = "two.guest-games.v1";
+export const GUEST_GAMES_PATH = "/saved-games";
+export const GUEST_COPY_DECLINED = "/profile?guest-copy=no#saved-games";
 const saved = z.array(
   z.object({
     gameId: z.string(),

@@ -55,6 +55,7 @@ import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
+import { kitGuestGamesFamily } from "../../src/games/guest-games-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
@@ -106,6 +107,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitGamePickerFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES),
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
+      kitGuestGamesFamily(env),
       kitAlertStopFamily(env),
       {
         flag: env.KIT_ROUTE_AUTH,
