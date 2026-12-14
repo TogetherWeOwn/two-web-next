@@ -12,6 +12,8 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
+import { readGroupFeed } from "../../../../../src/games/group-feed";
+import { groupOpening } from "../../../../../src/games/group-opening";
 import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
@@ -82,7 +84,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
   const asked = offerInUrl(url);
-  const [{ game, prices, blended, offer }, upcomingEvents] = await Promise.all([
+  const [{ game, prices, blended, offer, gameId }, upcomingEvents] = await Promise.all([
     gda
       ? measureGameDetailPhase(request, "game_data", () =>
           gdaGamePage(
@@ -96,10 +98,14 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
             asked,
           ),
         )
-      : { game: local, prices: null, blended: null, offer: null },
+      : { game: local, prices: null, blended: null, offer: null, gameId: undefined },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
+  const group =
+    offer && gameId
+      ? groupOpening(await readGroupFeed(gameId).catch(() => null), gameId, offer, new Date())
+      : ({ state: "none" } as const);
   const about = [
     genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
     details?.developers.length && `${name} was developed by ${list.format(details.developers)}.`,
@@ -177,7 +183,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     canonical,
     catalogTitle: local.name,
     prices: listedPrices,
-    ...(asked && { selectedOffer: { offer, withheld } }),
+    ...(asked && { selectedOffer: { offer, withheld, group } }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,
