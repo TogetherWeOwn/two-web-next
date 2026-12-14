@@ -16,7 +16,7 @@ const priceText = $derived(
       : offer.state === "priced"
         ? offer.price
         : offer.state === "missing"
-          ? "Price unavailable"
+          ? "Unavailable"
           : offer.state === "expired"
             ? "No current price. The last offer has expired."
             : `This store offer is not listed for ${name}.`,
@@ -28,8 +28,8 @@ const current = $derived(offer?.state === "free" || offer?.state === "priced");
   <h2 id="selected-offer">Selected offer</h2>
   {#if offer}
     <dl>
-      <div><dt>Edition</dt><dd>{offer.edition ?? "Unknown edition"}</dd></div>
-      <div><dt>Platform</dt><dd>{offer.platform ?? "Unknown platform"}</dd></div>
+      <div><dt>Edition</dt><dd>{offer.edition ?? "Not specified"}</dd></div>
+      <div><dt>Platform</dt><dd>{offer.platform ?? "Not specified"}</dd></div>
       <div><dt>Store</dt><dd>{offer.store.charAt(0).toUpperCase() + offer.store.slice(1)} · {offer.region.toUpperCase()}</dd></div>
       <div><dt>Price</dt><dd data-state={offer.state}>{priceText}</dd></div>
     </dl>

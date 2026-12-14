@@ -176,7 +176,7 @@ describe("GDA read path", () => {
     await vi.advanceTimersByTimeAsync(799);
     expect(settled).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledWith({ game: page, prices: null, blended: null });
+    expect(settled).toHaveBeenCalledWith({ game: page, prices: null, blended: null, offer: null });
     await served;
     expect(fetcher).toHaveBeenCalledTimes(2);
   });

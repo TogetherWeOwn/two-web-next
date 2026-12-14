@@ -80,6 +80,7 @@ export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
   gameGlobalRank(gameId: string, remainingMs: number): Promise<GdaResult<GdaGlobalRank | null>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
+  gamePrices(gameId: string, region: string, remainingMs: number): Promise<GdaResult<unknown>>;
   steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
   subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult>;
@@ -494,6 +495,19 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
         : { ok: false, reason: "invalid" },
+    // Every store's offers for one game. `selectedOffer` parses the body.
+    gamePrices: async (gameId, region, remainingMs) => {
+      if (!GAME_ID.test(gameId) || !(GDA_REGIONS as readonly string[]).includes(region)) {
+        return { ok: false, reason: "invalid" };
+      }
+      if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };
+      return get(
+        `/v1/games/${gameId}/prices?region=${region}`,
+        isObject,
+        undefined,
+        Math.min(timeoutMs, remainingMs),
+      );
+    },
     steamUsHistory: async (appId, remainingMs) => {
       if (!STEAM_APP_ID.test(appId)) return { ok: false, reason: "invalid" };
       if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };

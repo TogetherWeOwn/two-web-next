@@ -4,6 +4,7 @@ import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
+import SelectedOffer from "#lib/SelectedOffer.svelte";
 import Shell from "#lib/Shell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
@@ -180,14 +181,19 @@ const hasFacts = $derived(
     <h1 class="wrap-anywhere">{data.name}</h1>
   </header>
 
+  {#if data.selectedOffer}
+    <SelectedOffer name={data.name} slug={data.slug} offer={data.selectedOffer.offer} />
+  {/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
   {#if data.prices || (data.dealsEnabled && data.deals.length)}
     <GamePriceBlock block={data.prices} deals={data.dealsEnabled ? data.deals : []} />
     {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
+  {:else if data.selectedOffer?.withheld}
+    {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
   {:else if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
-      <p>There are no verified offers for this game right now.</p>
+      <p>There are no {data.selectedOffer ? "other " : ""}verified offers for this game right now.</p>
       {#if data.steamFallbackUrl}
         <p class="wrap-anywhere"><a href={data.steamFallbackUrl} rel="noreferrer">{data.name} on Steam</a></p>
       {/if}

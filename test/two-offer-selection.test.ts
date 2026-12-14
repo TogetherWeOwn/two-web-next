@@ -104,7 +104,7 @@ function save(route: string, name: string, html: string) {
 const expected: Record<string, { price: RegExp; never: RegExp } | undefined> = {
   A: { price: /Price Free now/, never: /USD/ },
   B: { price: /Price USD 24\.00/, never: /Free|USD 0\.00/ },
-  C: { price: /Price Price unavailable/, never: /Free|USD|PC/ },
+  C: { price: /Price Unavailable/, never: /Free|USD|PC/ },
   D: { price: /Price No current price\. The last offer has expired\./, never: /Free|USD|15/ },
   E: { price: /Price USD 9\.00/, never: /Free|24\.00/ },
 };

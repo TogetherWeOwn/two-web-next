@@ -12,6 +12,7 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
+import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
@@ -80,12 +81,22 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
-  const [{ game, prices, blended }, upcomingEvents] = await Promise.all([
+  const asked = offerInUrl(url);
+  const [{ game, prices, blended, offer }, upcomingEvents] = await Promise.all([
     gda
       ? measureGameDetailPhase(request, "game_data", () =>
-          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId, includeGlobalRank),
+          gdaGamePage(
+            gda,
+            local,
+            igdbId,
+            slug,
+            priceAppId,
+            locals.requestId,
+            includeGlobalRank,
+            asked,
+          ),
         )
-      : { game: local, prices: null, blended: null },
+      : { game: local, prices: null, blended: null, offer: null },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
@@ -98,6 +109,17 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     .join(" ");
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  // Beside a selected offer, another offer's price would read as that offer's price.
+  const listedDeals = asked ? deals.filter((deal) => isSameDeal(asked, deal)) : deals;
+  const listedPrices =
+    asked &&
+    !(
+      prices &&
+      isSameOffer(asked, { store: "steam", productId: String(steamAppId), region: prices.region })
+    )
+      ? null
+      : prices;
+  const withheld = listedDeals.length < deals.length || listedPrices !== prices;
   const gamesPath =
     env.GAMES_INDEX_ENABLED === "true" ? "/games" : dealsEnabled ? "/deals?view=games" : null;
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
@@ -150,10 +172,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
           note: crossplay.note,
         }
       : { href: CROSSPLAY_PATH },
-    hasAffiliateLinks: deals.some((deal) => deal.sponsored),
+    deals: listedDeals,
+    hasAffiliateLinks: listedDeals.some((deal) => deal.sponsored),
     canonical,
     catalogTitle: local.name,
-    prices,
+    prices: listedPrices,
+    ...(asked && { selectedOffer: { offer, withheld } }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,

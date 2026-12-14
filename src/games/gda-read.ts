@@ -12,6 +12,13 @@ import {
   type GdaSteamPrices,
 } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
+import { OFFER_LABELS } from "./offer-labels";
+import {
+  dealSteamId,
+  type OfferSelection,
+  type SelectedOffer,
+  selectedOffer,
+} from "./offer-selection";
 import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
 
 export const GDA_READ_TIMEOUT_MS = 800;
@@ -99,12 +106,6 @@ function quote<D extends Deal>(
     percentOff: sale ? percentOff : null,
   };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
-}
-
-function dealSteamId(deal: Deal) {
-  return deal.store.toLowerCase() === "steam"
-    ? steamAppId(networkDestination(deal.href) ?? deal.href)
-    : null;
 }
 
 async function readDeals<D extends Deal>(
@@ -312,10 +313,12 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   priceBlockAppId: number | null = null,
   requestId?: string,
   includeGlobalRank = false,
+  asked: Omit<OfferSelection, "gameId"> | null = null,
 ): Promise<{
   game: Served<G, Game>;
   prices: GamePriceBlock | null;
   blended: GdaGlobalRank | null;
+  offer: SelectedOffer | null;
 }> {
   try {
     const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
@@ -326,13 +329,22 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
           result.ok ? client.gameGlobalRank(result.data.id, deadline - performance.now()) : null,
         )
       : null;
-    const [remote, ranked, { deals, tally }, prices] = await Promise.all([
+    const offer =
+      asked &&
+      lookup.then(async (result) => {
+        if (!result.ok) return null;
+        const gameId = result.data.id;
+        const body = await client.gamePrices(gameId, asked.region, deadline - performance.now());
+        return body.ok ? selectedOffer(body.data, { gameId, ...asked }, OFFER_LABELS) : null;
+      });
+    const [remote, ranked, { deals, tally }, prices, selected] = await Promise.all([
       lookup,
       rank,
       readDeals(client, local.deals),
       /^[1-9][0-9]{0,9}$/.test(appId)
         ? readGamePriceBlock(client, appId, local.deals, deadline)
         : null,
+      offer,
     ]);
     log(
       "/games/:slug",
@@ -345,8 +357,9 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
       game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals },
       prices,
       blended: ranked?.ok ? ranked.data : null,
+      offer: selected,
     };
   } catch {
-    return { game: local, prices: null, blended: null };
+    return { game: local, prices: null, blended: null, offer: null };
   }
 }
