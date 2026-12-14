@@ -9,6 +9,7 @@ import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { offerKey } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";
 import { htmlText } from "./helpers/html-text";
 import { attr, elements } from "./helpers/kit-edit-controls";
@@ -632,5 +633,101 @@ describe("/games/[slug] hands an eligible visitor to B1's group", () => {
     const { section } = await groupPage("/games/drift-vale", feeds.open);
     expect(section).toBe("");
     expect(asked).toEqual([]);
+  });
+});
+
+describe("/games/[slug] on Friday, after Tuesday's Drift Vale group closed", () => {
+  // Alex saved Tuesday's PC page; every Friday visit reopens that same link.
+  const tuesdayLink = offerPath("drift-vale", found(examples.match[0], "A"));
+  const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
+  const jo = found(friday.cases["jo-open"].visits[0]?.groups[0], "Jo's group");
+  type Case = keyof typeof friday.cases;
+
+  /** One visit at `at`: Tuesday's closed group, the private and namesake decoys, then `groups`. */
+  async function fridayPage(at: string, groups: unknown[], view?: string) {
+    vi.setSystemTime(new Date(at));
+    groupFeed = async () => ({ data: [friday.tuesday, ...friday.decoys, ...groups] });
+    const { html } = await gamePage(tuesdayLink, view);
+    const section = /<section class="group-opening[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    return { html, section, shown: text(section) };
+  }
+  const caseVisit = (name: Case, index = 0) => {
+    const step = found(friday.cases[name].visits[index], `${name} visit ${index}`);
+    return fridayPage(step.at, step.groups, `w3-${name}-${index}`);
+  };
+  /** Nothing on a Friday page may name a player, Tuesday's group, a private group or the namesake. */
+  const discloses = (html: string) =>
+    /Alex|\bJo\b|\bSam\b|Tuesday run|lfg-w3|invite-only|namesake|9000000000000000(40|41|42)/.exec(
+      html,
+    )?.[0];
+  const none = "Players for Drift Vale No open group is listed for Drift Vale.";
+
+  it.each([
+    ["jo-open", "Drift Vale Friday run", "3 of 4", "900000000000000050"],
+    ["sam-open", "Drift Vale late crew", "2 of 3", "900000000000000060"],
+  ] as const)(
+    "%s: the next group for the same game, whoever plays",
+    async (name, title, open, post) => {
+      const { html, section, shown } = await caseVisit(name);
+      expect(shown).toContain(`Players for Drift Vale ${title}`);
+      expect(shown).toContain("a PC group for Drift Vale");
+      expect(shown).toContain(`${open} places open`);
+      expect(hrefs(section)).toEqual([
+        `https://discord.com/channels/900000000000000001/900000000000000002/${post}`,
+      ]);
+      expect(discloses(html)).toBeUndefined();
+    },
+  );
+
+  it("the group fills after Alex opens the page: the next visit offers no place", async () => {
+    const first = await caseVisit("fills", 0);
+    expect(first.shown).toContain("1 of 2 places open");
+    expect(first.shown).toContain("The site holds no place.");
+    const next = await caseVisit("fills", 1);
+    expect(next.shown).toContain("Drift Vale Friday run (PC) is full");
+    expect(next.html).not.toContain("discord.com/channels");
+    expect(discloses(first.html + next.html)).toBeUndefined();
+  });
+
+  it.each(["tuesday-link", "cancelled"] as const)(
+    "%s: no next group, no place, no next step",
+    async (name) => {
+      const { html, shown } = await caseVisit(name);
+      expect(shown).toBe(none);
+      expect(html).not.toContain("discord.com/channels");
+      expect(discloses(html)).toBeUndefined();
+    },
+  );
+
+  it("the private group alone renders the page of a game without a group", async () => {
+    const at = "2026-12-11T18:00:00.000Z";
+    vi.setSystemTime(new Date(at));
+    groupFeed = async () => ({ data: friday.decoys });
+    const hidden = (await gamePage(tuesdayLink)).html;
+    groupFeed = NO_GROUPS;
+    expect(hidden).toBe((await gamePage(tuesdayLink)).html);
+  });
+
+  it.each([
+    [
+      "Tuesday's post left open after its start",
+      { ...friday.tuesday, status: "open", taken: 1, checkedAt: "2026-12-11T17:59:00.000Z" },
+    ],
+    [
+      "a listing checked 15 minutes and 1 second ago",
+      { ...jo, checkedAt: "2026-12-11T17:44:59.000Z" },
+    ],
+    ["a listing checked after the visit", { ...jo, checkedAt: "2026-12-11T18:00:01.000Z" }],
+  ])("a stale link or listing promises nothing: %s", async (_, stale) => {
+    const { html, shown } = await fridayPage("2026-12-11T18:00:00.000Z", [stale]);
+    expect(shown).toBe(none);
+    expect(html).not.toContain("discord.com/channels");
+  });
+
+  it("skips a stale listing for the next fresh one", async () => {
+    const stale = { ...jo, checkedAt: "2026-12-11T17:40:00.000Z" };
+    const later = { ...jo, title: "Drift Vale later run", startsAt: "2026-12-11T22:00:00.000Z" };
+    const { shown } = await fridayPage("2026-12-11T18:00:00.000Z", [stale, later]);
+    expect(shown).toContain("Players for Drift Vale Drift Vale later run");
   });
 });
