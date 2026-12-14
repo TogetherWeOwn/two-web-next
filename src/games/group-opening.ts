@@ -24,7 +24,14 @@ const listing = z.object({
 const groupFeed = z.object({ data: z.array(listing) });
 
 type Listing = z.infer<typeof listing>;
-type Shown = Pick<Listing, "title" | "startsAt" | "checkedAt"> & { platform: string };
+type Shown = Pick<Listing, "id" | "title" | "startsAt" | "checkedAt"> & { platform: string };
+
+/**
+ * How long a listing's seat count stands after the feed last checked it. An older check, or a
+ * group whose start has passed, promises nothing, so a saved link or a cached view cannot offer
+ * a place in a group that has since filled, closed or already started.
+ */
+export const LISTING_FRESH_MS = 15 * 60 * 1000;
 
 /** A private group and a game without a group look the same, so the page never discloses one. */
 export type GroupOpening =
@@ -35,11 +42,13 @@ export type GroupOpening =
 /**
  * The group for the visitor's selected offer: the same game and the offer's platform.
  * Seats come only from the host's places and joins, never from online or member counts.
+ * Only a listing that has not started and was checked within LISTING_FRESH_MS of `now` counts.
  */
 export function groupOpening(
   feed: unknown,
   gameId: string,
   offer: SelectedOffer | null,
+  now: Date,
 ): GroupOpening {
   const parsed = groupFeed.safeParse(feed);
   if (!parsed.success || !offer?.platform || offer.state === "not_listed") return { state: "none" };
@@ -50,12 +59,15 @@ export function groupOpening(
         platformName(group.platform) === offer.platform &&
         group.visibility === "public" &&
         group.hostApproved &&
-        group.status === "open",
+        group.status === "open" &&
+        Date.parse(group.startsAt) > now.getTime() &&
+        now.getTime() - Date.parse(group.checkedAt) <= LISTING_FRESH_MS,
     )
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const group = offered.find((g) => g.taken < g.places) ?? offered[0];
   if (!group) return { state: "none" };
   const shown = {
+    id: group.id,
     title: group.title,
     startsAt: group.startsAt,
     checkedAt: group.checkedAt,

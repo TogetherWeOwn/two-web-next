@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type GroupOpening, groupOpening } from "../src/games/group-opening";
+import { type GroupOpening, groupOpening, LISTING_FRESH_MS } from "../src/games/group-opening";
 import { offerFromUrl, offerKey, selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
@@ -20,6 +21,8 @@ const WEB = "https://web.example.test";
 // B1's outsider /lfg-find link for lfg-b1-night.
 const B1_DESTINATION =
   "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000020";
+// W2's page visits happen just after B1's joins were checked.
+const W2_NOW = new Date("2026-12-01T12:05:00.000Z");
 
 const labels = new Map(examples.match.map((s) => [offerKey(s), s]));
 const gameBySlug = new Map(examples.games.map((game) => [game.slug, game]));
@@ -42,13 +45,13 @@ const caseUrl = (name: string) => {
 };
 
 /** A game page visit: the path picks the game, the query one of its offers, the feed its groups. */
-function visit(url: string, feed: unknown) {
+function visit(url: string, feed: unknown, now = W2_NOW) {
   const parsed = new URL(url, WEB);
   const game = found(gameBySlug.get(parsed.pathname.replace(/^\/games\//, "")), url);
   const selection = found(offerFromUrl(parsed, game.id) ?? undefined, url);
   const prices = recorded.find((r) => r.path === `/v1/games/${game.id}/prices?region=us`)?.body;
   const offer = selectedOffer(prices, selection, labels);
-  return { game, offer, group: groupOpening(feed, game.id, offer) };
+  return { game, offer, group: groupOpening(feed, game.id, offer, now) };
 }
 
 let renderOffer: (props: Record<string, unknown>) => string;
@@ -56,9 +59,11 @@ let renderGroup: (props: Record<string, unknown>) => string;
 const cleanups: Array<() => void> = [];
 const views = process.env.W2_VIEWS_DIR;
 const sums: string[] = [];
+const returnViews = process.env.W3_VIEWS_DIR;
+const returnSums: string[] = [];
 
-async function page(url: string, feed: unknown) {
-  const { game, offer, group } = visit(url, feed);
+async function page(url: string, feed: unknown, now = W2_NOW) {
+  const { game, offer, group } = visit(url, feed, now);
   const html =
     renderOffer({ name: game.name, slug: game.slug, offer }) +
     renderGroup({ name: game.name, group });
@@ -76,6 +81,7 @@ beforeAll(async () => {
 afterAll(() => {
   for (const cleanup of cleanups) cleanup();
   if (views) writeFileSync(join(views, "SHA256SUMS"), sums.join(""));
+  if (returnViews) writeFileSync(join(returnViews, "SHA256SUMS"), returnSums.join(""));
 });
 
 const text = (html: string) =>
@@ -86,17 +92,19 @@ const text = (html: string) =>
     .replace(/ ([.,:)])/g, "$1")
     .trim();
 
-function save(state: State, html: string, expected: string, group: GroupOpening, shown: string) {
-  if (!views) return;
-  mkdirSync(views, { recursive: true });
-  const actual = JSON.stringify({ expected, group, shown }, null, 2);
+function writeView(dir: string, into: string[], name: string, html: string, record: unknown) {
+  mkdirSync(dir, { recursive: true });
   for (const [file, body] of [
-    [`${state}.html`, html],
-    [`${state}.json`, actual],
+    [`${name}.html`, html],
+    [`${name}.json`, JSON.stringify(record, null, 2)],
   ] as const) {
-    writeFileSync(join(views, file), body);
-    sums.push(`${createHash("sha256").update(body).digest("hex")}  ${file}\n`);
+    writeFileSync(join(dir, file), body);
+    into.push(`${createHash("sha256").update(body).digest("hex")}  ${file}\n`);
   }
+}
+
+function save(state: State, html: string, expected: string, group: GroupOpening, shown: string) {
+  if (views) writeView(views, sums, state, html, { expected, group, shown });
 }
 
 it("uses A2's recorded responses unchanged", () => {
@@ -193,5 +201,171 @@ describe("offers no opening the host did not approve", () => {
     expect(visit(at, { data: [], ...counts }).group).toEqual({ state: "none" });
     const { places: _, taken: __, ...noSeats } = base;
     expect(visit(at, { data: [{ ...noSeats, ...counts }] }).group).toEqual({ state: "none" });
+  });
+});
+
+describe("W3 Friday return to Drift Vale after Tuesday's group closed", () => {
+  // Alex saved the PC game page on Tuesday; every Friday visit reopens that same link.
+  const tuesdayLink = caseUrl("A");
+  const tuesday = friday.tuesday;
+  type Case = keyof typeof friday.cases;
+
+  /** Each case starts from its own feed: Tuesday's closed group, the decoys, then the case's groups. */
+  async function returnVisit(name: Case, index = 0) {
+    const step = found(friday.cases[name].visits[index], `${name} visit ${index}`);
+    const feed = { data: [tuesday, ...friday.decoys, ...step.groups] };
+    const now = new Date(step.at);
+    const result = await page(tuesdayLink, feed, now);
+    return { ...result, now };
+  }
+
+  function promise(group: GroupOpening) {
+    if (group.state === "open")
+      return `${group.open} of ${group.places} places open, link to ${group.destination}`;
+    if (group.state === "full") return "full, no place promised, no link";
+    return "no group listed, no place promised";
+  }
+
+  function saveReturn(
+    name: string,
+    story: string,
+    expected: string,
+    visited: Awaited<ReturnType<typeof returnVisit>>,
+  ) {
+    if (!returnViews) return;
+    const { group, html, shown, now } = visited;
+    writeView(returnViews, returnSums, name, html, {
+      story,
+      url: tuesdayLink,
+      at: now.toISOString(),
+      displayedGame: html.match(/Players for ([^<]+)<\/h2>/)?.[1] ?? null,
+      groupId: group.state === "none" ? null : group.id,
+      expected,
+      actual: promise(group),
+      group,
+      shown,
+    });
+  }
+
+  /** Nothing a Friday page shows may name a player, Tuesday's group, a private group or another game. */
+  function discloses(html: string) {
+    return /Alex|Jo\b|Sam|Tuesday run|lfg-w3-tue|invite-only|namesake|9000000000000000(40|41|42)/.exec(
+      html,
+    )?.[0];
+  }
+
+  it("Jo has a new open group: the current game and a working link", async () => {
+    const visited = await returnVisit("jo-open");
+    const expected = "Drift Vale, lfg-w3-fri-jo, 3 of 4 places open, link to its Discord post";
+    saveReturn("jo-open", friday.cases["jo-open"].story, expected, visited);
+    expect(visited.group).toMatchObject({
+      state: "open",
+      id: "lfg-w3-fri-jo",
+      open: 3,
+      destination:
+        "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050",
+    });
+    expect(visited.shown).toContain(
+      "Players for Drift Vale Drift Vale Friday run: a PC group for Drift Vale",
+    );
+    expect(visited.html).toContain(
+      'href="https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050"',
+    );
+    expect(discloses(visited.html)).toBeUndefined();
+  });
+
+  it("Sam has a new open group: the same game although the players differ", async () => {
+    const visited = await returnVisit("sam-open");
+    const expected = "Drift Vale, lfg-w3-fri-sam, 2 of 3 places open, link to its Discord post";
+    saveReturn("sam-open", friday.cases["sam-open"].story, expected, visited);
+    expect(visited.group).toMatchObject({
+      state: "open",
+      id: "lfg-w3-fri-sam",
+      open: 2,
+      places: 3,
+    });
+    expect(visited.shown).toContain("Drift Vale late crew: a PC group for Drift Vale");
+    expect(discloses(visited.html)).toBeUndefined();
+  });
+
+  it("the group fills after Alex opens the page: the next visit shows it full", async () => {
+    const first = await returnVisit("fills", 0);
+    const next = await returnVisit("fills", 1);
+    saveReturn(
+      "fills-first",
+      friday.cases.fills.story,
+      "Drift Vale, lfg-w3-fri-jo, 1 of 2 open, no place held",
+      first,
+    );
+    saveReturn(
+      "fills-next",
+      friday.cases.fills.story,
+      "Drift Vale, lfg-w3-fri-jo, full, no link",
+      next,
+    );
+    expect(first.group).toMatchObject({ state: "open", id: "lfg-w3-fri-jo", open: 1 });
+    expect(first.shown).toContain(
+      "The site holds no place. Discord confirms or refuses your place",
+    );
+    expect(next.group).toMatchObject({ state: "full", id: "lfg-w3-fri-jo" });
+    expect(next.html).not.toContain("discord.com/channels");
+    expect(discloses(first.html + next.html)).toBeUndefined();
+  });
+
+  it("Alex reopens Tuesday's link: no promise of an open place", async () => {
+    const visited = await returnVisit("tuesday-link");
+    saveReturn(
+      "tuesday-link",
+      friday.cases["tuesday-link"].story,
+      "Drift Vale, no group, no place promised",
+      visited,
+    );
+    expect(visited.group).toEqual({ state: "none" });
+    expect(visited.shown).toBe("Players for Drift Vale No open group is listed for Drift Vale.");
+    expect(discloses(visited.html)).toBeUndefined();
+  });
+
+  it("Friday's only session is cancelled: no available group", async () => {
+    const visited = await returnVisit("cancelled");
+    saveReturn(
+      "cancelled",
+      friday.cases.cancelled.story,
+      "Drift Vale, no group, no place promised (P2a open)",
+      visited,
+    );
+    expect(visited.group).toEqual({ state: "none" });
+    expect(visited.html).not.toContain("discord.com/channels");
+    expect(discloses(visited.html)).toBeUndefined();
+  });
+});
+
+describe("W3 freshness: a stale link or listing promises no place", () => {
+  const at = caseUrl("A");
+  const now = new Date("2026-12-11T18:00:00.000Z");
+  const jo = found(friday.cases["jo-open"].visits[0]?.groups[0], "Jo's listing");
+  const ms = (offset: number) => new Date(now.getTime() + offset).toISOString();
+
+  it("Tuesday's link with Tuesday's group still marked open after it started", () => {
+    const leftOpen = { ...friday.tuesday, status: "open", taken: 1, checkedAt: ms(-60_000) };
+    expect(visit(at, { data: [leftOpen] }, now).group).toEqual({ state: "none" });
+  });
+
+  it.each([
+    ["checked exactly at the limit", ms(-LISTING_FRESH_MS), ms(3_600_000), "open"],
+    ["checked just past the limit", ms(-LISTING_FRESH_MS - 1), ms(3_600_000), "none"],
+    ["starting this instant", ms(-60_000), ms(0), "none"],
+    ["starting a moment from now", ms(-60_000), ms(1), "open"],
+    ["with an unreadable check time", "soon", ms(3_600_000), "none"],
+  ])("a listing %s", (_, checkedAt, startsAt, state) => {
+    expect(visit(at, { data: [{ ...jo, checkedAt, startsAt }] }, now).group.state).toBe(state);
+  });
+
+  it("skips a stale listing for the next fresh one", () => {
+    const stale = { ...jo, id: "lfg-w3-stale", checkedAt: ms(-LISTING_FRESH_MS - 1) };
+    const later = { ...jo, startsAt: ms(7_200_000) };
+    expect(visit(at, { data: [stale, later] }, now).group).toMatchObject({
+      state: "open",
+      id: "lfg-w3-fri-jo",
+    });
   });
 });
