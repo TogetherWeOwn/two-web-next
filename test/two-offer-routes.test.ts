@@ -7,10 +7,11 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { offerKey } from "../src/games/offer-selection";
+import { gameOfferHref } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";
+import { withA1Identity } from "./helpers/a1-identity";
 import { htmlText } from "./helpers/html-text";
 import { attr, elements } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
@@ -33,9 +34,6 @@ const recorded = new Map(
     .map(({ path, body }) => [path, body]),
 );
 
-// The examples are the label source here; production has no checked labels yet.
-const labels = [...examples.match, examples.alert].map((s) => [offerKey(s), s] as const);
-
 function found<T>(value: T | undefined, what: string): T {
   if (value === undefined) throw new Error(`missing ${what}`);
   return value;
@@ -55,6 +53,8 @@ const usd = (minor: number) => `USD ${(minor / 100).toFixed(2)}`;
 let alertUpdate = examples.alert.updates[1]!;
 /** Set to make the API name the alert app without a current price, as A2 captured it. */
 let unpriced: "no_price" | "unavailable" | "stale" | null = null;
+/** Off to answer as Game Data API did before it named an offer's edition and platform. */
+let named = true;
 const steamQuote = (appId: string) => {
   if (unpriced && appId === examples.alert.productId) {
     const checked = examples.alert.updates[1]!.observedAt;
@@ -96,10 +96,11 @@ async function gameDataApi(input: string | URL | Request): Promise<Response> {
       data: { id, slug, external_ids: { igdb: [String(igdbId)] }, display: { name } },
     });
   }
-  if (recorded.has(path)) return Response.json(recorded.get(path));
+  const prices = (body: unknown) => Response.json(named ? withA1Identity(body) : body);
+  if (recorded.has(path)) return prices(recorded.get(path));
   if (path === `/v1/games/${kestrel.id}/prices?region=us`) {
     const { store, productId } = examples.alert;
-    return Response.json({
+    return prices({
       data: { id: kestrel.id, offers: [{ store, productId, ...steamQuote(productId) }] },
     });
   }
@@ -203,7 +204,6 @@ beforeAll(async () => {
   env = {};
   (globalThis as Record<string, unknown>)[ENV_KEY] = {
     env,
-    labels,
     groups: (gameId: string) => groupFeed(gameId),
   };
   const scratch = mkdtempSync(join(tmpdir(), "two-offer-routes-"));
@@ -220,7 +220,6 @@ beforeAll(async () => {
       `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); };
        export const redirect = error;`,
     ],
-    [/\/offer-labels$/, `export const OFFER_LABELS = new Map(globalThis.${ENV_KEY}.labels);`],
     [/\/group-feed$/, `export const readGroupFeed = (id) => globalThis.${ENV_KEY}.groups(id);`],
   ];
   await build({
@@ -275,6 +274,7 @@ beforeEach(() => {
   steamAppId = null;
   alertUpdate = examples.alert.updates[1]!;
   unpriced = null;
+  named = true;
   listedDeals = dealRows;
   groupFeed = NO_GROUPS;
   for (const key of Object.keys(env)) delete env[key];
@@ -355,6 +355,59 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
     expect(requested).toContain(`/v1/games/${s.gameId}/prices?region=us`);
     expect(html).toContain(`href="/join?source=seo_game_${game.slug}"`);
     expect(text(html)).toContain("There are no other verified offers for this game right now.");
+    const linked = await gamePage(gameOfferHref(game.slug, s), `case-${s.case}-linked`);
+    expect(linked.shown).toBe(shown);
+  });
+
+  /** Case B's page when Game Data API answers with these offers, for this game. */
+  async function caseB(offers: (b: object) => object[], gameId?: string) {
+    const b = found(examples.match[1], "B");
+    const path = `/v1/games/${b.gameId}/prices?region=us`;
+    const { data } = recorded.get(path) as { data: { offers: { productId: string }[] } };
+    const offer = found(
+      data.offers.find((o) => o.productId === b.productId),
+      "B's recorded offer",
+    );
+    const body = { data: { id: gameId ?? b.gameId, offers: offers(offer) } };
+    vi.stubGlobal("fetch", async (input: string | URL | Request) =>
+      String(input).endsWith(path) ? Response.json(body) : gameDataApi(input),
+    );
+    return (await gamePage(offerPath("drift-vale", b))).shown;
+  }
+
+  it.each([
+    ["no fields, as before", {}],
+    ["null fields", { edition: null, platform: null }],
+    ["values outside A1", { edition: "ultimate", platform: "switch" }],
+    ["values that are not strings", { edition: 1, platform: ["pc"] }],
+  ])("names no identity for %s, and keeps the price", async (_, fields) => {
+    expect(await caseB((offer) => [{ ...offer, ...fields }])).toContain(
+      "Edition Not specified Platform Not specified Store Xbox · US Price USD 24.00",
+    );
+  });
+
+  it.each([
+    ["edition", { edition: "deluxe" }, "Edition Deluxe Platform Not specified"],
+    ["platform", { platform: "console" }, "Edition Not specified Platform Console"],
+  ])("names the %s alone", async (_, fields, expected) => {
+    expect(await caseB((offer) => [{ ...offer, ...fields }])).toContain(expected);
+  });
+
+  it("reads identity only from the offer in the asked region", async () => {
+    const shown = await caseB((offer) => [
+      { ...offer, region: "de", edition: "standard", platform: "console" },
+      { ...offer, edition: "deluxe", platform: "pc" },
+    ]);
+    expect(shown).toContain("Edition Deluxe Platform PC Store Xbox · US");
+  });
+
+  it("reads nothing from another game's answer", async () => {
+    const shown = await caseB(
+      (offer) => [{ ...offer, edition: "deluxe", platform: "pc" }],
+      found(examples.games[1], "namesake").id,
+    );
+    expect(shown).toContain("Selected offer Price unavailable");
+    expect(shown).not.toMatch(/Deluxe|PC|USD/);
   });
 
   it("keeps each namesake's offers on its own page", async () => {
@@ -371,6 +424,7 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
       ["drift-vale-2", a],
     ] as const) {
       const { shown } = await gamePage(offerPath(slug, offer));
+      expect(shown).toContain("Edition Not specified Platform Not specified");
       expect(shown).toContain("This store offer is not listed for Drift Vale.");
       expect(shown).not.toMatch(/USD|Free now/);
     }
@@ -388,6 +442,12 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
       );
     },
   );
+
+  it("calls a listed Steam offer PC when the API names no platform", async () => {
+    named = false;
+    const { shown } = await gamePage(offerPath(kestrel.slug, examples.alert));
+    expect(shown).toContain("Edition Not specified Platform PC Store Steam · US Price USD 20.00");
+  });
 
   it("shows no price for the app the API does not track", async () => {
     const { shown } = await gamePage(offerPath(kestrel.slug, examples.missingAppId), "untracked");
