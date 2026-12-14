@@ -13,6 +13,8 @@ export type GuestGameList = { games: readonly GuestGame[]; persisted: boolean };
 
 export const GUEST_GAMES_KEY = "two.guest-games.v1";
 export const GUEST_GAMES_PATH = "/saved-games";
+/** Where sign-in returns a visitor with saved games: the copy offer on their profile. */
+export const GUEST_COPY_OFFER = "/profile#saved-games";
 export const GUEST_COPY_DECLINED = "/profile?guest-copy=no#saved-games";
 const saved = z.array(
   z.object({

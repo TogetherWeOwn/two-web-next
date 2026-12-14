@@ -11,7 +11,7 @@ import Shell from "#lib/Shell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
-import { GUEST_GAMES_PATH } from "../../../../../src/games/guest-games";
+import { GUEST_COPY_OFFER, GUEST_GAMES_PATH } from "../../../../../src/games/guest-games";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
 import { IGDB_IMAGE_PATH } from "../../../../../src/games/igdb-images";
 import { GAME_SHARE_IMAGE_SUFFIX } from "../../../../../src/games/routes";
@@ -167,6 +167,7 @@ const hasFacts = $derived(
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
 <Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
+  loginReturnTo={data.guest?.games.length ? GUEST_COPY_OFFER : null}
   description={data.search.description}
   shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}

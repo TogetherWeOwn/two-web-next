@@ -7,11 +7,18 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Context } from "hono";
+import { startDiscordLogin } from "../src/auth/discord-login";
+import { completeDiscordLogin } from "../src/auth/routes";
+import { signOut } from "../src/auth/sign-out";
+import type { Env } from "../src/env";
 import type { AccountGameLists, GameListKind } from "../src/games/account-lists";
 import type { GuestCopyAccount } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
+import { resolveRequestSession } from "../src/kit-session";
 import { dispatchHookRequest } from "../src/route-ownership";
+import { createMemorySessionStore, type SessionStore } from "../src/sessions";
 import examples from "./fixtures/two/examples.json";
 import { htmlText as text } from "./helpers/html-text";
 import { withA1Identity } from "./helpers/a1-identity";
@@ -128,7 +135,7 @@ function simulatedAccount(members: string[]) {
 type Sim = ReturnType<typeof simulatedAccount>;
 type Load = (event: unknown) => Promise<Record<string, unknown>>;
 type Post = (event: { request: Request }) => Promise<Response>;
-const seams: { env: Record<string, unknown>; sim?: Sim } = { env: {} };
+const seams: { env: Record<string, unknown>; sim?: Sim; sessions?: SessionStore } = { env: {} };
 let loadGame: Load;
 let loadProfile: Load;
 let post: Post;
@@ -177,8 +184,14 @@ beforeAll(async () => {
     ],
     [
       /account-member\.ts$/,
-      `export const accountMember = async (request) =>
-         (request.headers.get("cookie") ?? "").includes("${SESSION}=member") ? "${MEMBER}" : 401;
+      `import { resolveRequestSession } from ${real("src/kit-session.ts")};
+       export const accountMember = async (request) => {
+         if ((request.headers.get("cookie") ?? "").includes("${SESSION}=member")) return "${MEMBER}";
+         const { sessions, env } = globalThis.${KEY};
+         const auth = await resolveRequestSession(request,
+           { sessionSecret: env.SESSION_SECRET, store: sessions, roleRecheck: null });
+         return auth.session?.member ? auth.session.userId : 401;
+       };
        export const accountGameStore = async () => globalThis.${KEY}.sim.account;`,
     ],
   ];
@@ -245,6 +258,7 @@ beforeEach(() => {
   for (const key of Object.keys(seams.env)) delete seams.env[key];
   Object.assign(seams.env, ON);
   seams.sim = simulatedAccount([MEMBER]);
+  seams.sessions = createMemorySessionStore();
 });
 
 afterAll(() => {
@@ -338,6 +352,79 @@ async function profilePage(browser: Browser, path = "/profile") {
     return { html: "", redirect: location ?? null };
   }
 }
+
+/** /profile as the Kit hook resolves it from the browser's real session cookie. */
+async function signedInProfile(browser: Browser, path: string) {
+  const url = new URL(path, WEB);
+  const request = new Request(url, { headers: browser.headers() });
+  const auth = await resolveRequestSession(request, {
+    sessionSecret: String(seams.env.SESSION_SECRET),
+    store: sessions(),
+    roleRecheck: null,
+  });
+  const data = await loadProfile({
+    locals: { ...auth, joinResult: null },
+    url,
+    cookies: { set: () => undefined },
+    request,
+    setHeaders: () => undefined,
+  });
+  return renderProfile(data);
+}
+
+const sessions = () => {
+  if (!seams.sessions) throw new Error("no session store");
+  return seams.sessions;
+};
+
+/** A simulated Discord that signs in the synthetic member; nothing leaves the process. */
+async function discord(input: string | URL | Request, init?: RequestInit) {
+  const url = String(input instanceof Request ? input.url : input);
+  if (url.endsWith("/oauth2/token")) return Response.json({ access_token: "synthetic-token" });
+  if (url.endsWith("/users/@me"))
+    return Response.json({ id: MEMBER, username: "synthetic-w5", global_name: null, avatar: null });
+  if (init?.method === "PUT") return new Response(null, { status: 204 });
+  return Response.json({ roles: [], joined_at: "2026-01-01T00:00:00Z" });
+}
+
+/** Follow a sign-in link through the real start and callback handlers; returns the landing. */
+async function signInThrough(browser: Browser, href: string) {
+  const env = {
+    ...seams.env,
+    DISCORD_CLIENT_ID: "synthetic-client",
+    DISCORD_CLIENT_SECRET: "synthetic-client-secret",
+    DISCORD_GUILD_ID: "100000000000000900",
+    DISCORD_INVITE_URL: "https://discord.invalid/synthetic",
+    DISCORD_BOT_TOKEN: "synthetic-bot",
+  } as unknown as Env;
+  vi.stubGlobal("fetch", discord);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const start = await startDiscordLogin(
+      new Request(new URL(href, WEB), { headers: browser.headers() }),
+      env,
+      async () => sessions(),
+    );
+    browser.take(start);
+    const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+    const callback = await completeDiscordLogin(
+      new Request(`${WEB}/auth/discord/callback?code=synthetic&state=${state}`, {
+        headers: browser.headers(),
+      }),
+      env,
+      async () => sessions(),
+      "r1",
+      new Headers(),
+    );
+    browser.take(callback);
+    return callback.headers.get("location") ?? "";
+  } finally {
+    vi.stubGlobal("fetch", gameDataApi);
+  }
+}
+
+const signInLink = (html: string) =>
+  /<a[^>]*href="([^"]+)"[^>]*data-testid="signin"/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
 
 /** Submit the rendered form whose button reads `button`, as the browser would. */
 async function submit(browser: Browser, html: string, button: string, checked: string[] = []) {
@@ -584,6 +671,134 @@ describe("copying the guest list to a simulated account on /profile", () => {
     const refused = await submit(visitor, offered.html, "Copy chosen games", chosen);
     expect(refused.status).toBe(401);
     expect(sim().state()).toEqual(before);
+  });
+});
+
+describe("signing in from a game page with games saved in this browser", () => {
+  const sim = () => {
+    if (!seams.sim) throw new Error("no simulated account");
+    return seams.sim;
+  };
+  const chosen = [A, B, E].map(offerKey);
+
+  /** A guest saves three editions, then uses the game page's own sign-in link. */
+  async function signInFromGame(run: string) {
+    const browser = new Browser();
+    for (const edition of [A, B, E]) await saveFrom(browser, edition);
+    const page = await gamePage(browser, B.path);
+    const href = signInLink(page.html);
+    const landing = await signInThrough(browser, href);
+    const offered = await signedInProfile(browser, landing);
+    save(`sign-in/${run}-1-game-page.html`, page.html);
+    save(`sign-in/${run}-2-landing.html`, offered);
+    expect({ href, landing }).toEqual({
+      href: "/auth/discord?next=%2Fprofile%23saved-games",
+      landing: "/profile#saved-games",
+    });
+    expect(browser.jar.has(SESSION)).toBe(true);
+    expect(savedSection(offered)).toContain("Copy to your account?");
+    const boxes = /<section id="saved-games"[\s\S]*?<\/section>/.exec(offered)?.[0] ?? "";
+    expect(boxes.match(/type="checkbox"/g)).toHaveLength(3);
+    expect(boxes).not.toMatch(/<input[^>]*checked/);
+    expect(sim().calls).toEqual([]);
+    return { browser, offered, href, landing };
+  }
+
+  it("copies one of each chosen game when the offer is accepted twice", async () => {
+    sim().add(MEMBER, "kestrel-run", "ignored");
+    const before = sim().state();
+    const { browser, offered, href, landing } = await signInFromGame("accept");
+    expect(sim().state()).toEqual(before);
+    const run1 = await submit(browser, offered, "Copy chosen games", chosen);
+    expect(run1.headers.get("location")).toBe("/profile#account-games");
+    const afterRun1 = sim().state();
+    const run2 = await submit(browser.restart(), offered, "Copy chosen games", chosen);
+    expect(run2.headers.get("location")).toBe("/profile#account-games");
+    const afterRun2 = sim().state();
+    expect(afterRun2).toEqual(afterRun1);
+    expect(afterRun2.rows).toEqual([
+      { memberId: MEMBER, igdbId: 9001, list: "wishlist" },
+      { memberId: MEMBER, igdbId: 9002, list: "wishlist" },
+      { memberId: MEMBER, igdbId: 9003, list: "ignored" },
+    ]);
+    expect(afterRun2.users).toEqual(before.users);
+    expect(sim().calls.filter(([op]) => op === "set")).toEqual([
+      ["set", MEMBER, 9001, "wishlist"],
+      ["set", MEMBER, 9002, "wishlist"],
+    ]);
+    const after = await signedInProfile(browser, "/profile#account-games");
+    save("sign-in/accept-3-after.html", after);
+    expect(savedSection(after)).not.toContain("Copy to your account?");
+    save(
+      "sign-in/accept-twice.json",
+      `${JSON.stringify({ href, landing, chosen, before, afterRun1, afterRun2, calls: sim().calls }, null, 2)}\n`,
+    );
+  });
+
+  it("changes nothing when the offer is refused", async () => {
+    sim().add(MEMBER, "kestrel-run", "wishlist");
+    const before = sim().state();
+    const { browser, offered, href, landing } = await signInFromGame("refuse");
+    const jar = new Map(browser.jar);
+    const notNow = /<a[^>]*href="([^"]+)"[^>]*>Not now<\/a>/.exec(offered)?.[1] ?? "";
+    const declined = await signedInProfile(browser, notNow);
+    save("sign-in/refuse-3-declined.html", declined);
+    expect(savedSection(declined)).not.toContain("Copy to your account?");
+    expect(savedSection(declined)).toContain("Drift Vale Deluxe · PC");
+    expect(
+      (await submit(browser, offered, "Copy chosen games", [])).headers.getSetCookie(),
+    ).toEqual([]);
+    expect(sim().state()).toEqual(before);
+    expect(sim().calls).toEqual([]);
+    expect(browser.jar).toEqual(jar);
+    save(
+      "sign-in/refusal.json",
+      `${JSON.stringify({ href, landing, notNow, before, after: sim().state(), calls: sim().calls }, null, 2)}\n`,
+    );
+  });
+
+  it("hides account-only games after a real sign-out and keeps only this browser's list", async () => {
+    const { browser, offered } = await signInFromGame("sign-out");
+    await submit(browser, offered, "Copy chosen games", [offerKey(A)]);
+    sim().add(MEMBER, "kestrel-run", "wishlist");
+    const signedIn = await signedInProfile(browser, "/profile#account-games");
+    save("sign-in/sign-out-3-signed-in.html", signedIn);
+    expect(text(signedIn)).toContain("Kestrel Run");
+
+    const request = new Request(`${WEB}/logout`, {
+      method: "POST",
+      headers: browser.headers({ origin: WEB }),
+    });
+    browser.take(
+      await signOut(new Context(request, { env: seams.env as unknown as Env }), async () =>
+        sessions(),
+      ),
+    );
+    expect(browser.jar.has(SESSION)).toBe(false);
+    expect((await profilePage(browser)).redirect).toMatch(/^\/auth\//);
+    const page = await gamePage(browser, B.path);
+    save("sign-in/sign-out-4-game-page.html", page.html);
+    expect(text(page.html)).not.toContain("Kestrel Run");
+    expect(savedSection(page.html)).not.toContain("Copy to your account?");
+    expect(savedSection(page.html)).toContain("Drift Vale Standard · PC");
+    const before = sim().state();
+    expect((await submit(browser, offered, "Copy chosen games", chosen)).status).toBe(401);
+    expect(sim().state()).toEqual(before);
+    save("sign-in/sign-out.json", `${JSON.stringify({ before, after: sim().state() }, null, 2)}\n`);
+  });
+
+  it("keeps the ordinary sign-in link with nothing saved, and with the flag off", async () => {
+    const empty = await gamePage(new Browser(), A.path);
+    expect(signInLink(empty.html)).toBe("/auth/discord");
+    const browser = new Browser();
+    await saveFrom(browser, A);
+    delete seams.env.ACCOUNT_GAME_LISTS_ENABLED;
+    const off = await gamePage(browser, A.path);
+    save("sign-in/flag-off-game-page.html", off.html);
+    expect(signInLink(off.html)).toBe("/auth/discord");
+    expect(text(off.html)).not.toContain("Saved in this browser");
+    expect(await signInThrough(browser, signInLink(off.html))).toBe("/?n=already_member");
+    expect(sim().calls).toEqual([]);
   });
 });
 
