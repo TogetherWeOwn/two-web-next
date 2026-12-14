@@ -1,0 +1,54 @@
+{
+  "about": "Simulated group feed for W2. Every id, title and time is synthetic. The open and full states replay B1's lfg-b1-night after its first and second join; gameId, platform, visibility and hostApproved are what the bot post would need to carry. No member data.",
+  "states": {
+    "open": [
+      {
+        "id": "lfg-b1-night",
+        "gameId": "a1000000-0000-4000-8000-000000000001",
+        "platform": "pc",
+        "title": "Drift Vale PC night",
+        "startsAt": "2026-12-04T20:00:00.000Z",
+        "visibility": "public",
+        "hostApproved": true,
+        "status": "open",
+        "places": 2,
+        "taken": 1,
+        "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000020",
+        "checkedAt": "2026-12-01T12:01:00.000Z"
+      }
+    ],
+    "full": [
+      {
+        "id": "lfg-b1-night",
+        "gameId": "a1000000-0000-4000-8000-000000000001",
+        "platform": "pc",
+        "title": "Drift Vale PC night",
+        "startsAt": "2026-12-04T20:00:00.000Z",
+        "visibility": "public",
+        "hostApproved": true,
+        "status": "open",
+        "places": 2,
+        "taken": 2,
+        "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000020",
+        "checkedAt": "2026-12-01T12:02:00.000Z"
+      }
+    ],
+    "private": [
+      {
+        "id": "lfg-w2-quiet",
+        "gameId": "a1000000-0000-4000-8000-000000000001",
+        "platform": "pc",
+        "title": "Drift Vale quiet run",
+        "startsAt": "2026-12-04T21:00:00.000Z",
+        "visibility": "private",
+        "hostApproved": true,
+        "status": "open",
+        "places": 4,
+        "taken": 1,
+        "destination": "https://discord.com/channels/900000000000000001/900000000000000003/900000000000000030",
+        "checkedAt": "2026-12-01T12:00:00.000Z"
+      }
+    ],
+    "none": []
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "about": "Simulated group feeds for W3's Friday return visits to Drift Vale (PC). Tuesday's lfg-w3-tue group closed after two joins. Every id, title and time is synthetic; the feed carries no players, so no case can name a former teammate. Each case lists the feed the page reads on each visit, in order, at the visit's time.",
+  "tuesday": {
+    "id": "lfg-w3-tue",
+    "gameId": "a1000000-0000-4000-8000-000000000001",
+    "platform": "pc",
+    "title": "Drift Vale Tuesday run",
+    "startsAt": "2026-12-08T20:00:00.000Z",
+    "visibility": "public",
+    "hostApproved": true,
+    "status": "closed",
+    "places": 2,
+    "taken": 2,
+    "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000040",
+    "checkedAt": "2026-12-08T19:30:00.000Z"
+  },
+  "decoys": [
+    {
+      "id": "lfg-w3-fri-private",
+      "gameId": "a1000000-0000-4000-8000-000000000001",
+      "platform": "pc",
+      "title": "Drift Vale invite-only warmup",
+      "startsAt": "2026-12-11T19:00:00.000Z",
+      "visibility": "private",
+      "hostApproved": true,
+      "status": "open",
+      "places": 4,
+      "taken": 1,
+      "destination": "https://discord.com/channels/900000000000000001/900000000000000003/900000000000000041",
+      "checkedAt": "2026-12-11T17:55:00.000Z"
+    },
+    {
+      "id": "lfg-w3-fri-namesake",
+      "gameId": "a1000000-0000-4000-8000-000000000002",
+      "platform": "pc",
+      "title": "Drift Vale (namesake) Friday",
+      "startsAt": "2026-12-11T19:00:00.000Z",
+      "visibility": "public",
+      "hostApproved": true,
+      "status": "open",
+      "places": 4,
+      "taken": 1,
+      "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000042",
+      "checkedAt": "2026-12-11T17:55:00.000Z"
+    }
+  ],
+  "cases": {
+    "jo-open": {
+      "story": "Jo has a new open group",
+      "visits": [
+        {
+          "at": "2026-12-11T18:00:00.000Z",
+          "groups": [
+            {
+              "id": "lfg-w3-fri-jo",
+              "gameId": "a1000000-0000-4000-8000-000000000001",
+              "platform": "pc",
+              "title": "Drift Vale Friday run",
+              "startsAt": "2026-12-11T20:00:00.000Z",
+              "visibility": "public",
+              "hostApproved": true,
+              "status": "open",
+              "places": 4,
+              "taken": 1,
+              "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050",
+              "checkedAt": "2026-12-11T17:55:00.000Z"
+            }
+          ]
+        }
+      ]
+    },
+    "sam-open": {
+      "story": "Sam has a new open group",
+      "visits": [
+        {
+          "at": "2026-12-11T18:00:00.000Z",
+          "groups": [
+            {
+              "id": "lfg-w3-fri-sam",
+              "gameId": "a1000000-0000-4000-8000-000000000001",
+              "platform": "pc",
+              "title": "Drift Vale late crew",
+              "startsAt": "2026-12-11T21:00:00.000Z",
+              "visibility": "public",
+              "hostApproved": true,
+              "status": "open",
+              "places": 3,
+              "taken": 1,
+              "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000060",
+              "checkedAt": "2026-12-11T17:55:00.000Z"
+            }
+          ]
+        }
+      ]
+    },
+    "fills": {
+      "story": "The group fills after Alex opens the page",
+      "visits": [
+        {
+          "at": "2026-12-11T18:00:00.000Z",
+          "groups": [
+            {
+              "id": "lfg-w3-fri-jo",
+              "gameId": "a1000000-0000-4000-8000-000000000001",
+              "platform": "pc",
+              "title": "Drift Vale Friday run",
+              "startsAt": "2026-12-11T20:00:00.000Z",
+              "visibility": "public",
+              "hostApproved": true,
+              "status": "open",
+              "places": 2,
+              "taken": 1,
+              "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050",
+              "checkedAt": "2026-12-11T17:55:00.000Z"
+            }
+          ]
+        },
+        {
+          "at": "2026-12-11T18:05:00.000Z",
+          "groups": [
+            {
+              "id": "lfg-w3-fri-jo",
+              "gameId": "a1000000-0000-4000-8000-000000000001",
+              "platform": "pc",
+              "title": "Drift Vale Friday run",
+              "startsAt": "2026-12-11T20:00:00.000Z",
+              "visibility": "public",
+              "hostApproved": true,
+              "status": "open",
+              "places": 2,
+              "taken": 2,
+              "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050",
+              "checkedAt": "2026-12-11T18:03:00.000Z"
+            }
+          ]
+        }
+      ]
+    },
+    "tuesday-link": {
+      "story": "Alex reopens Tuesday's link",
+      "visits": [{ "at": "2026-12-11T18:00:00.000Z", "groups": [] }]
+    },
+    "cancelled": {
+      "story": "Friday's only session is cancelled",
+      "visits": [
+        {
+          "at": "2026-12-11T18:00:00.000Z",
+          "groups": [
+            {
+              "id": "lfg-w3-fri-jo",
+              "gameId": "a1000000-0000-4000-8000-000000000001",
+              "platform": "pc",
+              "title": "Drift Vale Friday run",
+              "startsAt": "2026-12-11T20:00:00.000Z",
+              "visibility": "public",
+              "hostApproved": true,
+              "status": "closed",
+              "places": 4,
+              "taken": 1,
+              "destination": "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000050",
+              "checkedAt": "2026-12-11T17:58:00.000Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
