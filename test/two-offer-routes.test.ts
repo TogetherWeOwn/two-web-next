@@ -1,0 +1,394 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { drizzle } from "drizzle-orm/pg-proxy";
+import { build } from "esbuild";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { offerKey } from "../src/games/offer-selection";
+import examples from "./fixtures/two/examples.json";
+import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
+
+const ENV_KEY = "__twoOfferRoutes";
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const WEB = "https://web.example.test";
+const API = "https://gda.example.test";
+const NOON = new Date("2026-12-01T12:00:00.000Z");
+
+// Game Data API responses recorded by A2 at noon UTC for Drift Vale (A-D) and its namesake (E).
+const recorded = new Map(
+  readFileSync(join(root, "test/fixtures/two/a2-noon-prices.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { path: string; body: unknown })
+    .map(({ path, body }) => [path, body]),
+);
+
+// The examples are the label source here; production has no checked labels yet.
+const labels = [...examples.match, examples.alert].map((s) => [offerKey(s), s] as const);
+
+function found<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`missing ${what}`);
+  return value;
+}
+const games = examples.games.map((game, i) => ({ ...game, igdbId: i + 1 }));
+const gameById = (id: string) =>
+  found(
+    games.find((g) => g.id === id),
+    id,
+  );
+const kestrel = gameById(examples.alert.gameId);
+const platformName: Record<string, string> = { pc: "PC", console: "Console" };
+const editionName: Record<string, string> = { standard: "Standard", deluxe: "Deluxe" };
+const usd = (minor: number) => `USD ${(minor / 100).toFixed(2)}`;
+
+/** The Steam quote the alert example is on; each test picks one of its two updates. */
+let alertUpdate = examples.alert.updates[1]!;
+const steamQuote = (appId: string) => {
+  const quoted = appId === examples.alert.productId;
+  const { observedAt, quote } = quoted
+    ? alertUpdate
+    : { observedAt: NOON.toISOString(), quote: { initialMinor: 1000, finalMinor: 500 } };
+  return {
+    region: "us",
+    status: "priced" as const,
+    price: {
+      currency: "USD",
+      exponent: 2,
+      initialMinor: quote.initialMinor,
+      finalMinor: quote.finalMinor,
+    },
+    checkedAt: observedAt,
+    changedAt: observedAt,
+  };
+};
+
+let requested: string[] = [];
+
+/** A local Game Data API. Anything it does not serve is a 404, as for an untracked app. */
+async function gameDataApi(input: string | URL | Request): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input);
+  const path = `${url.pathname}${url.search}`;
+  requested.push(path);
+  const lookup = /^\/v1\/games\/external\/igdb\/(\d+)$/.exec(url.pathname)?.[1];
+  const game = games.find((g) => String(g.igdbId) === lookup);
+  if (game) {
+    const { id, slug, name, igdbId } = game;
+    return Response.json({
+      data: { id, slug, external_ids: { igdb: [String(igdbId)] }, display: { name } },
+    });
+  }
+  if (recorded.has(path)) return Response.json(recorded.get(path));
+  if (path === `/v1/games/${kestrel.id}/prices?region=us`) {
+    const { store, productId } = examples.alert;
+    return Response.json({
+      data: { id: kestrel.id, offers: [{ store, productId, ...steamQuote(productId) }] },
+    });
+  }
+  if (url.pathname === "/v1/prices/steam") {
+    const items = url.searchParams
+      .get("ids")!
+      .split(",")
+      .map((productId) => ({ store: "steam", productId, prices: [steamQuote(productId)] }));
+    return Response.json({ store: "steam", region: "us", items });
+  }
+  return new Response(null, { status: 404 });
+}
+
+/** One synthetic catalog deal row, as the /deals query returns it. */
+function dealRow(slug: string, name: string, store: "steam" | "humble-bundle", product: string) {
+  const steam = store === "steam";
+  return {
+    id: `d0000000-0000-4000-8000-0000000000${product.slice(-2)}`,
+    game: name,
+    slug,
+    cover_url: null,
+    name: steam ? "Steam" : "Humble Bundle",
+    storeKey: store,
+    network: steam ? "steam" : "humble",
+    enabled: true,
+    affiliateTag: "two-store",
+    utmTemplate: null,
+    linkMethod: steam ? "none" : "param",
+    paramName: steam ? null : "partner",
+    linkTemplate: null,
+    productHosts: ["store.steampowered.com", "www.humblebundle.com"],
+    product_url: steam
+      ? `https://store.steampowered.com/app/${product}/`
+      : `https://www.humblebundle.com/store/${product}`,
+    affiliate_url: null,
+    currency: "USD",
+    price_minor: 2400,
+    historical_low_cents: null,
+    is_historical_low: false,
+    observed_at: "2026-12-01T08:00:00.000Z",
+    valid_until: "2026-12-02T08:00:00.000Z",
+  };
+}
+const dealRows = [
+  dealRow(kestrel.slug, kestrel.name, "steam", examples.alert.productId),
+  dealRow("drift-vale", "Drift Vale", "steam", "9900011"),
+  dealRow("drift-vale-2", "Drift Vale", "steam", "9900012"),
+  dealRow(kestrel.slug, kestrel.name, "humble-bundle", "kestrel-run-13"),
+];
+
+const db = drizzle(async (sql: string, params: unknown[]) => {
+  if (sql.includes("CROSS JOIN LATERAL")) return { rows: dealRows };
+  const game = games.find((g) => params.includes(g.slug));
+  if (!game || !sql.includes("cover_url")) return { rows: [] };
+  const row = {
+    igdb_id: game.igdbId,
+    name: game.name,
+    summary: null,
+    cover_url: null,
+    platforms: [],
+    genres: [],
+    release_date: null,
+    stale: false,
+    details: null,
+    related: [],
+  };
+  return { rows: [row] };
+});
+
+type Load = (event: unknown) => Promise<Record<string, unknown>>;
+let loadGame: Load;
+let loadDeals: Load;
+let renderGame: RenderPage;
+let renderDeals: RenderPage;
+const cleanups: Array<() => void> = [];
+let env: Record<string, unknown>;
+const views = process.env.A2R_VIEWS_DIR;
+const sums: string[] = [];
+
+beforeAll(async () => {
+  env = {};
+  (globalThis as Record<string, unknown>)[ENV_KEY] = { env, labels };
+  const scratch = mkdtempSync(join(tmpdir(), "two-offer-routes-"));
+  cleanups.push(() => rmSync(scratch, { recursive: true, force: true }));
+  const outfile = join(scratch, "loads.mjs");
+  const route = (path: string) => JSON.stringify(join(root, "web/src/routes", path));
+  const stubs: [RegExp, string][] = [
+    [
+      /^cloudflare:workers$/,
+      `export const env = globalThis.${ENV_KEY}.env; export const waitUntil = () => {};`,
+    ],
+    [
+      /^@sveltejs\/kit$/,
+      `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); };
+       export const redirect = error;`,
+    ],
+    [/\/offer-labels$/, `export const OFFER_LABELS = new Map(globalThis.${ENV_KEY}.labels);`],
+  ];
+  await build({
+    stdin: {
+      contents: `export { load as game } from ${route("games/[slug]/+page.server.ts")};
+        export { load as deals } from ${route("deals/+page.server.ts")};`,
+      resolveDir: root,
+      loader: "ts",
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    outfile,
+    logLevel: "warning",
+    absWorkingDir: root,
+    nodePaths: [join(root, "node_modules")],
+    banner: {
+      js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+    },
+    plugins: [
+      {
+        name: "two-offer-routes-stubs",
+        setup(plugin) {
+          for (const [filter, contents] of stubs) {
+            plugin.onResolve({ filter }, () => ({ path: filter.source, namespace: "stub" }));
+            plugin.onLoad({ filter: /.*/, namespace: "stub" }, ({ path }) =>
+              path === filter.source ? { contents, loader: "js" } : undefined,
+            );
+          }
+        },
+      },
+    ],
+  });
+  const loads = (await import(pathToFileURL(outfile).href)) as { game: Load; deals: Load };
+  [loadGame, loadDeals] = [loads.game, loads.deals];
+  const gamePage = await createKitSsrRenderer("web/src/routes/games/[slug]/+page.svelte", {
+    css: "injected",
+  });
+  const dealsPage = await createKitSsrRenderer("web/src/routes/deals/+page.svelte", {
+    css: "injected",
+  });
+  cleanups.push(gamePage.cleanup, dealsPage.cleanup);
+  [renderGame, renderDeals] = [gamePage.renderPage, dealsPage.renderPage];
+}, 120_000);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  vi.stubGlobal("fetch", gameDataApi);
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  requested = [];
+  alertUpdate = examples.alert.updates[1]!;
+  for (const key of Object.keys(env)) delete env[key];
+  Object.assign(env, {
+    APP_URL: WEB,
+    IGDB_GAMES_ENABLED: "true",
+    DEALS_HUB_ENABLED: "true",
+    GDA_ENABLED: "true",
+    GDA_API_URL: API,
+    GDA_API_KEY: "synthetic-key",
+    ADMIN_DB: db,
+  });
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const cleanup of cleanups) cleanup();
+  delete (globalThis as Record<string, unknown>)[ENV_KEY];
+  if (views) writeFileSync(join(views, "SHA256SUMS"), sums.join(""));
+});
+
+const text = (html: string) =>
+  html
+    .replace(/<!--.*?-->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Run a route's load and render its page, as one visit. */
+async function visit(load: Load, render: RenderPage, path: string, slug?: string) {
+  const url = new URL(path, WEB);
+  const data = await load({
+    params: { slug },
+    url,
+    locals: { requestId: "r1" },
+    request: new Request(url),
+    setHeaders: () => undefined,
+    isDataRequest: false,
+  });
+  return render(data);
+}
+
+function save(name: string, html: string) {
+  if (!views) return;
+  mkdirSync(views, { recursive: true });
+  writeFileSync(join(views, `${name}.html`), html);
+  sums.push(`${createHash("sha256").update(html).digest("hex")}  ${name}.html\n`);
+}
+
+/** The game page a path opens, and the text of its selected offer section. */
+async function gamePage(path: string, view?: string) {
+  const slug = new URL(path, WEB).pathname.replace(/^\/games\//, "");
+  const html = await visit(loadGame, renderGame, path, slug);
+  if (view) save(view, html);
+  const section = /<section class="selected-offer[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+  return { html, heading: /<h1[^>]*>(.*?)<\/h1>/.exec(html)?.[1], shown: text(section) };
+}
+
+const offerPath = (slug: string, offer: { store: string; productId: string }) =>
+  `/games/${slug}?offer=${offer.store}:${offer.productId}&region=us`;
+
+describe("/games/[slug] shows the offer Game Data API quotes", () => {
+  const priceText: Record<string, (minor: number | null) => string> = {
+    free: () => "Free now",
+    priced: (minor) => usd(found(minor ?? undefined, "price")),
+    missing: () => "Price unavailable",
+    expired: () => "No current price. The last offer has expired.",
+  };
+
+  it.each(examples.match)("case $case", async (s) => {
+    const game = gameById(s.gameId);
+    const { heading, shown, html } = await gamePage(offerPath(game.slug, s), `case-${s.case}`);
+    const price = found(priceText[s.expected.state], s.expected.state)(s.expected.finalMinor);
+    expect(heading).toBe(game.name);
+    expect(shown).toContain(
+      `Edition ${editionName[s.edition]} Platform ${platformName[s.platform]} Store Xbox · US Price ${price}`,
+    );
+    expect(html).toContain(`data-state="${s.expected.state}"`);
+    const current = s.expected.state === "free" || s.expected.state === "priced";
+    expect(shown.includes("Checked Dec 1, 2026, 12:00 PM UTC")).toBe(current);
+    expect(requested).toContain(`/v1/games/${s.gameId}/prices?region=us`);
+    expect(html).toContain(`href="/join?source=seo_game_${game.slug}"`);
+  });
+
+  it("keeps each namesake's offers on its own page", async () => {
+    const e = found(
+      examples.match.find((s) => s.case === "E"),
+      "E",
+    );
+    const a = found(
+      examples.match.find((s) => s.case === "A"),
+      "A",
+    );
+    for (const [slug, offer] of [
+      ["drift-vale", e],
+      ["drift-vale-2", a],
+    ] as const) {
+      const { shown } = await gamePage(offerPath(slug, offer));
+      expect(shown).toContain("This store offer is not listed for Drift Vale.");
+      expect(shown).not.toMatch(/USD|Free now/);
+    }
+  });
+
+  it.each(examples.alert.updates)(
+    "Steam alert quote at $observedAt: PC, no edition",
+    async (update) => {
+      alertUpdate = update;
+      const view = `alert-${update.quote.finalMinor}`;
+      const { heading, shown } = await gamePage(offerPath(kestrel.slug, examples.alert), view);
+      expect(heading).toBe("Kestrel Run");
+      expect(shown).toContain(
+        `Edition Not specified Platform PC Store Steam · US Price ${usd(update.expected.finalMinor)}`,
+      );
+    },
+  );
+
+  it("shows no price for the app the API does not track", async () => {
+    const { shown } = await gamePage(offerPath(kestrel.slug, examples.missingAppId), "untracked");
+    expect(shown).toContain("Edition Not specified Platform PC Store Steam · US");
+    expect(shown).toContain("This store offer is not listed for Kestrel Run.");
+    expect(shown).not.toContain("USD");
+  });
+
+  it("adds nothing to a page whose link names no offer", async () => {
+    const { shown } = await gamePage("/games/drift-vale");
+    expect(shown).toBe("");
+    expect(requested).not.toContain(`/v1/games/${examples.match[0]!.gameId}/prices?region=us`);
+  });
+
+  it("says the price is unavailable when Game Data API is off", async () => {
+    env.GDA_ENABLED = "false";
+    const { shown } = await gamePage(offerPath(kestrel.slug, examples.alert));
+    expect(shown).toContain("Selected offer Price unavailable");
+    expect(requested).toEqual([]);
+  });
+});
+
+describe("/deals carries a Steam offer to the game page", () => {
+  const cardLinks = (html: string) =>
+    [...html.matchAll(/<h2[^>]*>(?:<!--.*?-->)*<a href="([^"]*)"/g)].map((m) =>
+      m[1]!.replaceAll("&amp;", "&"),
+    );
+
+  it("links the alert example, and the page shows the price the card showed", async () => {
+    const html = await visit(loadDeals, renderDeals, "/deals");
+    save("deals", html);
+    const link = found(cardLinks(html)[0], "Kestrel Run link");
+    expect(link).toBe("/games/kestrel-run?offer=steam%3A9900001&region=us");
+    expect(text(html)).toContain("USD 20.00");
+    const { shown } = await gamePage(link, "via-deals");
+    expect(shown).toContain("Edition Not specified Platform PC Store Steam · US Price USD 20.00");
+  });
+
+  it("links each namesake to its own offer, and leaves other stores' links plain", async () => {
+    const links = cardLinks(await visit(loadDeals, renderDeals, "/deals"));
+    expect(links.slice(1)).toEqual([
+      "/games/drift-vale?offer=steam%3A9900011&region=us",
+      "/games/drift-vale-2?offer=steam%3A9900012&region=us",
+      "/games/kestrel-run",
+    ]);
+  });
+});

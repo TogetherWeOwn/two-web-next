@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { networkDestination } from "./affiliate";
+import { REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
 /** One store offer of one game, as `GET /v1/games/{gameId}/prices?region=…` names it. */
 export type OfferSelection = { gameId: string; store: string; productId: string; region: string };
 /** The API carries no edition or platform, so the caller supplies them per store offer. */
-export type OfferLabels = { edition: string; platform: string };
+export type OfferLabels = { edition: string | null; platform: string };
 export type OfferState = "free" | "priced" | "missing" | "expired";
 
 export type SelectedOffer = {
@@ -51,7 +53,7 @@ export const offerKey = ({ store, productId }: Pick<OfferSelection, "store" | "p
   `${store}:${productId}`;
 
 /** Link to a game page that keeps the visitor's store offer, so a deal never loses its edition. */
-export function gameOfferHref(slug: string, selection: OfferSelection) {
+export function gameOfferHref(slug: string, selection: Omit<OfferSelection, "gameId">) {
   const params = new URLSearchParams({
     [OFFER_PARAM]: offerKey(selection),
     region: selection.region,
@@ -59,12 +61,39 @@ export function gameOfferHref(slug: string, selection: OfferSelection) {
   return `/games/${slug}?${params}`;
 }
 
-/** The page's own game decides the game; the URL can only name one of its offers. */
-export function offerFromUrl(url: URL, gameId: string): OfferSelection | null {
+/** The Steam app a store offer sells, or null for any other store. */
+export function dealSteamId(deal: { store: string; href: string }) {
+  return deal.store.toLowerCase() === "steam"
+    ? steamAppId(networkDestination(deal.href) ?? deal.href)
+    : null;
+}
+
+/** A deal's game page, carrying the offer when Game Data API can name it, which today is Steam. */
+export function dealGameHref(deal: {
+  slug: string;
+  store: string;
+  href: string;
+  currency: string;
+}) {
+  const productId = dealSteamId(deal);
+  const region = REGION_BY_CURRENCY[deal.currency];
+  return productId && region
+    ? gameOfferHref(deal.slug, { store: "steam", productId, region })
+    : `/games/${deal.slug}`;
+}
+
+/** The store offer a URL asks for, before the page knows which game it is showing. */
+export function offerInUrl(url: URL): Omit<OfferSelection, "gameId"> | null {
   const [key, repeat] = url.searchParams.getAll(OFFER_PARAM);
   const region = url.searchParams.get("region");
   const [, store, productId] = (repeat === undefined && key?.match(/^([a-z]+):([\w-]+)$/)) || [];
-  return store && productId && region ? { gameId, store, productId, region } : null;
+  return store && productId && region ? { store, productId, region } : null;
+}
+
+/** The page's own game decides the game; the URL can only name one of its offers. */
+export function offerFromUrl(url: URL, gameId: string): OfferSelection | null {
+  const asked = offerInUrl(url);
+  return asked && { gameId, ...asked };
 }
 
 /**
@@ -83,8 +112,9 @@ export function selectedOffer(
     store: selection.store,
     productId: selection.productId,
     region: selection.region,
-    edition: label ? title(label.edition) : null,
-    platform: label ? platformName(label.platform) : null,
+    edition: label?.edition ? title(label.edition) : null,
+    // Steam sells PC games only, so an unlabelled Steam offer still has a platform.
+    platform: label ? platformName(label.platform) : selection.store === "steam" ? "PC" : null,
   };
   const matches = parsed.data.data.offers.filter(
     (entry) =>

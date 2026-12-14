@@ -12,6 +12,7 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
+import { offerInUrl } from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
@@ -80,12 +81,22 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
-  const [{ game, prices, blended }, upcomingEvents] = await Promise.all([
+  const asked = offerInUrl(url);
+  const [{ game, prices, blended, offer }, upcomingEvents] = await Promise.all([
     gda
       ? measureGameDetailPhase(request, "game_data", () =>
-          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId, includeGlobalRank),
+          gdaGamePage(
+            gda,
+            local,
+            igdbId,
+            slug,
+            priceAppId,
+            locals.requestId,
+            includeGlobalRank,
+            asked,
+          ),
         )
-      : { game: local, prices: null, blended: null },
+      : { game: local, prices: null, blended: null, offer: null },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
@@ -154,6 +165,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     canonical,
     catalogTitle: local.name,
     prices,
+    ...(asked && { selectedOffer: { offer } }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,

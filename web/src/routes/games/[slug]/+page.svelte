@@ -4,6 +4,7 @@ import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
+import SelectedOffer from "#lib/SelectedOffer.svelte";
 import Shell from "#lib/Shell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
@@ -180,6 +181,9 @@ const hasFacts = $derived(
     <h1 class="wrap-anywhere">{data.name}</h1>
   </header>
 
+  {#if data.selectedOffer}
+    <SelectedOffer name={data.name} slug={data.slug} offer={data.selectedOffer.offer} />
+  {/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
   {#if data.prices || (data.dealsEnabled && data.deals.length)}
     <GamePriceBlock block={data.prices} deals={data.dealsEnabled ? data.deals : []} />

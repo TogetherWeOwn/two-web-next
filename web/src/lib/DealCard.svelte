@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { CatalogDeal } from "../../../src/games/catalog";
+import { dealGameHref } from "../../../src/games/offer-selection";
 
 let {
   deal,
@@ -28,7 +29,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   {/if}
   {#if showGame}
     <h2>
-      {#if linkGame}<a href={`/games/${deal.slug}`}>{deal.game}</a>{:else}{deal.game}{/if}
+      {#if linkGame}<a href={dealGameHref(deal)}>{deal.game}</a>{:else}{deal.game}{/if}
     </h2>
     <p>{deal.store}</p>
   {:else}
