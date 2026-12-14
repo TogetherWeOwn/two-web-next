@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { games } from "../db/catalog-schema";
 import {
@@ -9,6 +9,7 @@ import {
   users,
 } from "../db/schema";
 import { keyedMemberRead } from "../member-reads";
+import type { GdaClient } from "./gda";
 
 export const GAME_LIST_KINDS = ["wishlist", "ignored"] as const;
 export type GameListKind = (typeof GAME_LIST_KINDS)[number];
@@ -43,6 +44,31 @@ export function isPriceAlert(value: PriceAlert): boolean {
   return (
     Number.isSafeInteger(cents) && cents >= 0 && cents <= MAX_ALERT_CENTS && (email || discord)
   );
+}
+
+/** Whether Game Data API tracks the US Steam price of `appId`; unknown counts as no. */
+export async function alertTracked(gda: GdaClient | null, appId: string | undefined) {
+  if (!gda || !appId) return false;
+  const result = await gda.steamPrices(appId, "us").catch(() => null);
+  return result?.ok === true;
+}
+
+/**
+ * Lists an alert game whose Steam app Game Data API does not track with the unpriced
+ * games, so no alert it cannot deliver reads as active. A failed check keeps the lists.
+ */
+export async function withUntrackedUnpriced(
+  lists: AccountGameLists,
+  steamApps: ReadonlyMap<string, string>,
+  gda: GdaClient | null,
+): Promise<AccountGameLists> {
+  if (!gda || steamApps.size === 0) return lists;
+  const result = await gda.steamPricesBatch([...steamApps.values()], "us").catch(() => null);
+  if (!result?.ok) return lists;
+  const untracked = [...steamApps]
+    .filter(([slug, appId]) => result.data.get(appId) === null && !lists.unpriced.includes(slug))
+    .map(([slug]) => slug);
+  return untracked.length ? { ...lists, unpriced: [...lists.unpriced, ...untracked] } : lists;
 }
 
 export function isIgdbId(value: unknown): value is number {
@@ -125,6 +151,16 @@ export function accountGameLists(db: Db) {
           ),
         ),
       };
+    },
+
+    /** Each published game's Steam app ID, by slug, for the slugs that have one. */
+    async steamApps(slugs: string[]): Promise<Map<string, string>> {
+      if (slugs.length === 0) return new Map();
+      const rows = await db
+        .select({ slug: games.slug, appId: games.steamAppId })
+        .from(games)
+        .where(and(inArray(games.slug, slugs), published, isNotNull(games.steamAppId)));
+      return new Map(rows.flatMap(({ slug, appId }) => (appId ? [[slug, String(appId)]] : [])));
     },
 
     async find(slug: string): Promise<number | null> {

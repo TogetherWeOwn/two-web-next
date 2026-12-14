@@ -16,7 +16,8 @@ const stubs: [RegExp, string][] = [
   [/src\/admin\/db$/, "export const dbFor = (...a) => globalThis.accountGamesSeams.dbFor(...a);"],
   [
     /src\/games\/account-lists$/,
-    "export const accountGameLists = () => globalThis.accountGamesSeams;",
+    `export const accountGameLists = () => globalThis.accountGamesSeams;
+    export const alertTracked = (...a) => globalThis.accountGamesSeams.alertTracked(...a);`,
   ],
   [
     /src\/games\/alert-email$/,
@@ -85,6 +86,8 @@ beforeEach(() => {
       session: { member: false, userId: "1234567890" },
     })),
     ipGuard: vi.fn(async () => undefined),
+    steamApps: vi.fn(async (slugs: string[]) => new Map(slugs.map((slug) => [slug, "10"]))),
+    alertTracked: vi.fn(async () => true),
   };
 });
 
@@ -150,6 +153,29 @@ it("rejects an email channel without relay admission and delegates confirmed-con
   expect((await submit("game=alpha&alert=5&channel=discord")).headers.get("location")).toBe(
     "/profile#account-games",
   );
+});
+
+it("saves no alert on a Steam app Game Data API does not track, and clears one without asking", async () => {
+  const s = seams.accountGamesSeams;
+  s.session = vi.fn(async () => ({
+    status: "authenticated",
+    session: { member: true, userId: "1234567890" },
+  }));
+  s.dbFor = vi.fn(async () => ({}));
+  s.setAlert = vi.fn(async () => true);
+  s.alertTracked = vi.fn(async () => false);
+  const submit = (body: string) => POST({ request: post(body) });
+  expect((await submit("game=alpha&alert=5&channel=discord")).headers.get("location")).toContain(
+    "games=not-saved",
+  );
+  expect(s.steamApps).toHaveBeenCalledWith(["alpha"]);
+  expect(s.alertTracked).toHaveBeenCalledWith(null, "10");
+  expect(s.setAlert).not.toHaveBeenCalled();
+  expect((await submit("game=alpha&alert=off")).headers.get("location")).toBe(
+    "/profile#account-games",
+  );
+  expect(s.alertTracked).toHaveBeenCalledOnce();
+  expect(s.setAlert).toHaveBeenCalledWith("1234567890", "alpha", null);
 });
 
 it("refuses a throttled request before resolving the session", async () => {

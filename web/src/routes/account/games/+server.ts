@@ -2,13 +2,14 @@ import { env } from "cloudflare:workers";
 import { Context } from "hono";
 import { dbFor } from "../../../../../src/admin/db";
 import { rateLimitExceeded } from "../../../../../src/errors";
-import { accountGameLists } from "../../../../../src/games/account-lists";
+import { accountGameLists, alertTracked } from "../../../../../src/games/account-lists";
 import { handleAccountGameList } from "../../../../../src/games/account-list-route";
 import { alertEmailStore, alertEmailTablePresent } from "../../../../../src/games/alert-email";
 import {
   alertEmailEnabled,
   sendAlertEmailConfirmation,
 } from "../../../../../src/games/alert-email-mail";
+import { gdaReadClient } from "../../../../../src/games/gda-read";
 import { checkWebThrottle } from "../../../../../src/http/throttle";
 import { storeForEnv } from "../../../../../src/http/session";
 import { signedCookiePairs, verifySignedCookie } from "../../../../../src/http/signed-cookie";
@@ -61,7 +62,10 @@ export const POST: RequestHandler = ({ request }) => {
     remove: async (memberId, slug) => (await store()).remove(memberId, slug),
     setAlert: async (memberId, slug, alert) => {
       if (alert?.email && !alertEmailEnabled(env)) return false;
-      return (await store()).setAlert(memberId, slug, alert);
+      const lists = await store();
+      const appId = alert ? (await lists.steamApps([slug])).get(slug) : undefined;
+      if (alert && !(await alertTracked(gdaReadClient(env), appId))) return false;
+      return lists.setAlert(memberId, slug, alert);
     },
     changeEmail: async (memberId, address) => {
       const secret = env.ALERT_STOP_SECRET;

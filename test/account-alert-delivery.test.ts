@@ -55,7 +55,7 @@ describe("price alert matching", () => {
   it("names only each game, its price, its store link and the stop link, within Discord's limit", () => {
     const one = alertMessage([{ ...fired(1), name: "Hades II" }], STOP)?.content;
     expect(one).toBe(
-      `- Hades II: $19.99 on Steam <https://store.steampowered.com/app/10/>\nStop price alerts: <${STOP}>`,
+      `- Hades II: $19.99 on Steam <https://store.steampowered.com/app/10/?cc=us>\nStop price alerts: <${STOP}>`,
     );
     const long = { ...fired(1), name: "N".repeat(200), steamAppId: "9".repeat(19) };
     const many = alertMessage(Array(30).fill(long), STOP);

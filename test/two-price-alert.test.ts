@@ -3,7 +3,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleAccountGameList } from "../src/games/account-list-route";
-import { type AccountGameLists, isPriceAlert, type PriceAlert } from "../src/games/account-lists";
+import {
+  type AccountGameLists,
+  alertTracked,
+  isPriceAlert,
+  type PriceAlert,
+  withUntrackedUnpriced,
+} from "../src/games/account-lists";
 import type { alertDeliveryStore, Fired, Quote } from "../src/games/alert-delivery";
 import {
   alertDeliveryDue,
@@ -11,7 +17,7 @@ import {
   discordDm,
   hourlyPriceAlerts,
 } from "../src/games/alert-send";
-import { gdaClient } from "../src/games/gda";
+import { type GdaClient, gdaClient } from "../src/games/gda";
 import { selectedOffer } from "../src/games/offer-selection";
 import recorded from "./fixtures/two/price-alert-responses.json";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
@@ -55,10 +61,10 @@ const CATALOG = [KESTREL, HARBOR, UNLISTED, UNTRACKED];
 
 /**
  * One synthetic member's account, held to the contract of `accountGameLists` and
- * `alertDeliveryStore`: an alert needs a wishlist entry on a game with a Steam app ID,
- * fires when the quote is at or below it, and is used once it is sent.
+ * `alertDeliveryStore`, with the Kit route's Game Data API check: an alert needs a wishlist
+ * entry on a game whose Steam app Game Data API tracks, fires when the quote is at or below it, and is used once it is sent.
  */
-function account() {
+function account(gda: GdaClient | null = recordedGda(NOON).gda) {
   const saved = new Map<string, PriceAlert | null>();
   const bySlug = (slug: string) => CATALOG.find((g) => g.slug === slug);
   const lists = {
@@ -73,6 +79,7 @@ function account() {
     setAlert: async (_member: string, slug: string, alert: PriceAlert | null) => {
       if (!saved.has(slug)) return alert === null;
       if (alert && (!isPriceAlert(alert) || !bySlug(slug)?.steamAppId)) return false;
+      if (alert && !(await alertTracked(gda, bySlug(slug)?.steamAppId ?? undefined))) return false;
       saved.set(slug, alert);
       return true;
     },
@@ -122,6 +129,14 @@ function account() {
       unpriced: wishlist.filter((g) => !g.steamAppId).map((g) => g.slug),
     };
   };
+  /** An alert an older Worker saved before alerts were checked with Game Data API. */
+  const seed = (slug: string, alert: PriceAlert) => void saved.set(slug, alert);
+  const profile = (read: GdaClient | null = gda) => {
+    const apps = CATALOG.flatMap((g) =>
+      g.steamAppId && saved.get(g.slug) ? [[g.slug, g.steamAppId] as const] : [],
+    );
+    return withUntrackedUnpriced(view(), new Map(apps), read);
+  };
   const post = async (body: string, principal: string | number = MEMBER) => {
     const request = new Request(`${WEB}/account/games`, {
       method: "POST",
@@ -135,18 +150,37 @@ function account() {
     });
     return response.headers.get("location") ?? response.status;
   };
-  return { post, store, view };
+  return { post, profile, seed, store, view };
 }
 
-/** Game Data API that answers only with A2's recorded responses for one moment. */
+const recordedAt = (at: string, path: string) =>
+  recorded.find((r) => r.at === at && r.path === path);
+
+/**
+ * Game Data API that answers only with A2's recorded responses for one moment. A2 recorded
+ * no batch call, so a batch reply is built from the recorded reply for each app.
+ */
 function recordedGda(at: string) {
   const requests: string[] = [];
   const fetcher = async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     const path = url.pathname + url.search;
     requests.push(path);
-    const hit = recorded.find((r) => r.at === at && r.path === path);
-    if (url.origin !== GDA || !hit) throw new Error(`unrecorded request ${path}`);
+    if (url.origin !== GDA) throw new Error(`unrecorded request ${path}`);
+    const ids =
+      url.pathname === "/v1/prices/steam" ? url.searchParams.get("ids")?.split(",") : null;
+    if (ids) {
+      const items = ids.map((id) => {
+        const hit = recordedAt(at, `/v1/prices/steam/${id}?region=us`);
+        if (!hit) throw new Error(`unrecorded request ${path}`);
+        return hit.status === 200
+          ? hit.body
+          : { store: "steam", productId: id, prices: null, error: "not_tracked" };
+      });
+      return Response.json({ store: "steam", region: "us", items });
+    }
+    const hit = recordedAt(at, path);
+    if (!hit) throw new Error(`unrecorded request ${path}`);
     return Response.json(hit.body, { status: hit.status });
   };
   const gda = gdaClient({ GDA_ENABLED: "true", GDA_API_URL: GDA, GDA_API_KEY: "k" }, { fetcher });
@@ -324,7 +358,7 @@ describe("W4 price alert for a synthetic member", () => {
     });
     expect([target, quote?.finalMinor, quote?.currency]).toEqual(["$20.00", 2000, "USD"]);
     expect(noon.notifications).toEqual([
-      `- Kestrel Run: $20.00 on Steam <https://store.steampowered.com/app/9900001/>\nStop price alerts: <${WEB}/alerts/stop?t=stop>`,
+      `- Kestrel Run: $20.00 on Steam <https://store.steampowered.com/app/9900001/?cc=us>\nStop price alerts: <${WEB}/alerts/stop?t=stop>`,
     ]);
     expect(noon.requests).toEqual(["/v1/prices/steam/9900001?region=us"]);
     save("5-after-notification", lists(member.view()));
@@ -377,14 +411,64 @@ describe("W4 price alert for a synthetic member", () => {
     expect(noon.requests).toEqual([]);
   });
 
-  it("sends nothing for Steam app 9900002, which Game Data API does not track", async () => {
-    const member = account();
+  it("refuses an alert on Steam app 9900002, which Game Data API does not track", async () => {
+    const { gda, requests } = recordedGda(NOON);
+    const member = account(gda);
     await member.post("game=ember-ward&list=wishlist");
-    await member.post("game=ember-ward&alert=20&channel=discord");
+    expect(await member.post("game=ember-ward&alert=20&channel=discord")).toBe(
+      "/profile?games=not-saved#account-games",
+    );
+    expect(requests).toEqual(["/v1/prices/steam/9900002?region=us"]);
+    const html = lists(await member.profile());
+    save("8-untracked-9900002-refused", html);
+    expect(text(html)).toContain("Ember Ward Remove No Discord price alert.");
+    expect(text(html)).not.toContain("Discord DM when");
     const noon = await run(member.store, NOON);
-    expect(noon.requests).toEqual(["/v1/prices/steam/9900002?region=us"]);
-    expect(noon.tally).toMatchObject({ games: 1, priced: 0, members: 0 });
     expect(noon.notifications).toEqual([]);
+    expect(noon.requests).toEqual([]);
+  });
+
+  it("refuses to save an alert while Game Data API cannot confirm the Steam app", async () => {
+    const offline = account(recordedGda("2026-12-02T00:00:00.000Z").gda);
+    await offline.post("game=kestrel-run&list=wishlist");
+    expect(await offline.post("game=kestrel-run&alert=20&channel=discord")).toBe(
+      "/profile?games=not-saved#account-games",
+    );
+    const unconfigured = account(null);
+    await unconfigured.post("game=kestrel-run&list=wishlist");
+    expect(await unconfigured.post("game=kestrel-run&alert=20&channel=discord")).toBe(
+      "/profile?games=not-saved#account-games",
+    );
+    expect(offline.view().alerts).toEqual({});
+    expect(unconfigured.view().alerts).toEqual({});
+  });
+
+  it("lists an earlier alert on untracked app 9900002 as unpriced, clearable and never sent", async () => {
+    const { gda, requests } = recordedGda(NOON);
+    const member = account(gda);
+    await member.post("game=kestrel-run&list=wishlist");
+    await member.post("game=ember-ward&list=wishlist");
+    await member.post("game=kestrel-run&alert=20&channel=discord");
+    member.seed("ember-ward", { belowCents: 2000, email: false, discord: true });
+    requests.length = 0;
+    const html = lists(await member.profile());
+    save("9-untracked-9900002-earlier-alert", html);
+    expect(requests).toEqual(["/v1/prices/steam?ids=9900001,9900002&region=us"]);
+    expect(text(html)).toContain(
+      "Ember Ward Remove Price alerts require a linked Steam listing. Turn off alert",
+    );
+    expect(text(html)).toContain("Kestrel Run Remove Discord DM when the US Steam price is $20.00");
+    expect(text(html)).not.toContain("Ember Ward Remove Discord DM when");
+    expect(html).not.toContain('aria-label="Save alert for Ember Ward"');
+    expect(html).toContain('aria-label="Turn off alert for Ember Ward"');
+    const noon = await run(member.store, NOON);
+    expect(noon.notifications).toHaveLength(1);
+    expect(noon.notifications[0]).not.toContain("Ember Ward");
+
+    const unread = lists(await member.profile(recordedGda("2026-12-02T00:00:00.000Z").gda));
+    expect(text(unread)).toContain(
+      "Ember Ward Remove Discord DM when the US Steam price is $20.00",
+    );
   });
 
   it("sends nothing and asks no one while price alert delivery is off", async () => {
