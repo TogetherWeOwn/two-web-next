@@ -29,7 +29,8 @@ type Shown = Pick<Listing, "id" | "title" | "startsAt" | "checkedAt"> & { platfo
 /**
  * How long a listing's seat count stands after the feed last checked it. An older check, or a
  * group whose start has passed, promises nothing, so a saved link or a cached view cannot offer
- * a place in a group that has since filled, closed or already started.
+ * a place in a group that has since filled, closed or already started. A check later than the
+ * visit has no known age, so it also promises nothing: no clock skew is allowed.
  */
 export const LISTING_FRESH_MS = 15 * 60 * 1000;
 
@@ -53,17 +54,24 @@ export function groupOpening(
   const parsed = groupFeed.safeParse(feed);
   if (!parsed.success || !offer?.platform || offer.state === "not_listed") return { state: "none" };
   const offered = parsed.data.data
+    .map((group) => ({
+      group,
+      starts: Date.parse(group.startsAt),
+      age: now.getTime() - Date.parse(group.checkedAt),
+    }))
     .filter(
-      (group) =>
+      ({ group, starts, age }) =>
         group.gameId === gameId &&
         platformName(group.platform) === offer.platform &&
         group.visibility === "public" &&
         group.hostApproved &&
         group.status === "open" &&
-        Date.parse(group.startsAt) > now.getTime() &&
-        now.getTime() - Date.parse(group.checkedAt) <= LISTING_FRESH_MS,
+        starts > now.getTime() &&
+        age >= 0 &&
+        age <= LISTING_FRESH_MS,
     )
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    .sort((a, b) => a.starts - b.starts)
+    .map(({ group }) => group);
   const group = offered.find((g) => g.taken < g.places) ?? offered[0];
   if (!group) return { state: "none" };
   const shown = {

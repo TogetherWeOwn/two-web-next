@@ -96,7 +96,9 @@ export function selectedOffer(
   if (!entry || matches.length > 1) {
     return { ...base, state: "not_listed", price: null, checkedAt: null };
   }
-  const checkedAt = entry.checkedAt ?? null;
+  // A check time that is not a date would break the page's "Checked" line, so only the time is dropped.
+  const checkedAt =
+    entry.checkedAt && !Number.isNaN(Date.parse(entry.checkedAt)) ? entry.checkedAt : null;
   if (entry.status === "stale") return { ...base, state: "expired", price: null, checkedAt };
   if (entry.status !== "priced") return { ...base, state: "missing", price: null, checkedAt };
   const { currency, exponent, finalMinor } = entry.price;

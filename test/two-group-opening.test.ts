@@ -348,11 +348,18 @@ describe("W3 freshness: a stale link or listing promises no place", () => {
   it.each([
     ["checked exactly at the limit", ms(-LISTING_FRESH_MS), ms(3_600_000), "open"],
     ["checked just past the limit", ms(-LISTING_FRESH_MS - 1), ms(3_600_000), "none"],
+    ["checked this instant", ms(0), ms(3_600_000), "open"],
+    ["checked a moment from now", ms(1), ms(3_600_000), "none"],
     ["starting this instant", ms(-60_000), ms(0), "none"],
     ["starting a moment from now", ms(-60_000), ms(1), "open"],
     ["with an unreadable check time", "soon", ms(3_600_000), "none"],
   ])("a listing %s", (_, checkedAt, startsAt, state) => {
     expect(visit(at, { data: [{ ...jo, checkedAt, startsAt }] }, now).group.state).toBe(state);
+  });
+
+  it("picks the earliest start by instant, whatever the offset", () => {
+    const earlier = { ...jo, id: "lfg-w3-offset", startsAt: "2026-12-11T21:00:00+02:00" };
+    expect(visit(at, { data: [jo, earlier] }, now).group).toMatchObject({ id: "lfg-w3-offset" });
   });
 
   it("skips a stale listing for the next fresh one", () => {
