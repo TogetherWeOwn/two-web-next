@@ -65,6 +65,9 @@ const steamQuote = (appId: string) => {
 };
 
 let requested: string[] = [];
+/** The store offers the catalog lists on every game page, and the game's own Steam app. */
+let catalogOffers: ReturnType<typeof dealRow>[] = [];
+let steamAppId: number | null = null;
 
 /** A local Game Data API. Anything it does not serve is a 404, as for an untracked app. */
 async function gameDataApi(input: string | URL | Request): Promise<Response> {
@@ -85,6 +88,23 @@ async function gameDataApi(input: string | URL | Request): Promise<Response> {
     return Response.json({
       data: { id: kestrel.id, offers: [{ store, productId, ...steamQuote(productId) }] },
     });
+  }
+  const single = /^\/v1\/prices\/steam\/(\d+)(\/history)?$/.exec(url.pathname);
+  if (single) {
+    const [, productId, history] = single;
+    const quote = steamQuote(productId!);
+    const { changedAt: observedAt, status, price } = quote;
+    return Response.json(
+      history
+        ? {
+            store: "steam",
+            productId,
+            region: "us",
+            next: null,
+            changes: [{ observedAt, status, price, provenance: { store: "steam" } }],
+          }
+        : { store: "steam", productId, prices: [quote] },
+    );
   }
   if (url.pathname === "/v1/prices/steam") {
     const items = url.searchParams
@@ -148,6 +168,8 @@ const db = drizzle(async (sql: string, params: unknown[]) => {
     stale: false,
     details: null,
     related: [],
+    offers: catalogOffers,
+    steam_app_id: steamAppId,
   };
   return { rows: [row] };
 });
@@ -229,6 +251,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", gameDataApi);
   vi.spyOn(console, "info").mockImplementation(() => {});
   requested = [];
+  catalogOffers = [];
+  steamAppId = null;
   alertUpdate = examples.alert.updates[1]!;
   for (const key of Object.keys(env)) delete env[key];
   Object.assign(env, {
@@ -295,7 +319,7 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
   const priceText: Record<string, (minor: number | null) => string> = {
     free: () => "Free now",
     priced: (minor) => usd(found(minor ?? undefined, "price")),
-    missing: () => "Price unavailable",
+    missing: () => "Unavailable",
     expired: () => "No current price. The last offer has expired.",
   };
 
@@ -391,5 +415,122 @@ describe("/deals carries a Steam offer to the game page", () => {
       "/games/drift-vale-2?offer=steam%3A9900012&region=us",
       "/games/kestrel-run",
     ]);
+  });
+});
+
+describe("lists a store price beside the selected offer only for that offer", () => {
+  const appId = examples.alert.productId;
+  const otherApp = "9900099";
+  const listed = (product: string, minor: number, currency = "USD") => ({
+    ...dealRow(kestrel.slug, kestrel.name, "steam", product),
+    price_minor: minor,
+    currency,
+  });
+  const kestrelPath = offerPath(kestrel.slug, examples.alert);
+  const app = (id: string) => `href="https://store.steampowered.com/app/${id}/"`;
+
+  /** Every store price the page shows outside the selected offer section. */
+  async function beside(path: string) {
+    const { html, shown } = await gamePage(path);
+    const main = /<main[\s\S]*<\/main>/.exec(html)![0];
+    const rest = main.replace(/<section class="selected-offer[\s\S]*?<\/section>/, "");
+    return { html: rest, shown, prices: text(rest).match(/[A-Z]{3} [\d.]+/g) };
+  }
+
+  /** The API's per-game read answers this way; its other reads stay as they are. */
+  const perGameRead = (answer: () => Response) =>
+    vi.stubGlobal("fetch", async (input: string | URL | Request) =>
+      String(input).includes(`/v1/games/${kestrel.id}/prices`) ? answer() : gameDataApi(input),
+    );
+
+  it("1: keeps the same offer's stored price when the API is off", async () => {
+    env.GDA_ENABLED = "false";
+    catalogOffers = [listed(appId, 2400)];
+    const { html, shown, prices } = await beside(kestrelPath);
+    expect(shown).toContain("Selected offer Price unavailable");
+    expect(prices).toEqual(["USD 24.00"]);
+    expect(html).toContain(app(appId));
+  });
+
+  it("2: keeps the same offer's price when the per-game read fails", async () => {
+    perGameRead(() => new Response(null, { status: 503 }));
+    catalogOffers = [listed(appId, 2400)];
+    const { shown, prices } = await beside(kestrelPath);
+    expect(shown).toContain("Selected offer Price unavailable");
+    expect(prices).toEqual(["USD 20.00"]);
+  });
+
+  // Unresolved: the two reads disagree. Today the page shows both answers.
+  it("3: keeps the same offer's batch price when the per-game read has none", async () => {
+    const { store, productId } = examples.alert;
+    const offers = [{ store, productId, region: "us", status: "no_price", price: null }];
+    perGameRead(() => Response.json({ data: { id: kestrel.id, offers } }));
+    catalogOffers = [listed(appId, 2400)];
+    const { shown, prices } = await beside(kestrelPath);
+    expect(shown).toContain("Store Steam · US");
+    expect(shown).not.toContain("USD");
+    expect(prices).toEqual(["USD 20.00"]);
+  });
+
+  it("4: leaves out another app's price", async () => {
+    env.GDA_ENABLED = "false";
+    catalogOffers = [listed(otherApp, 3900)];
+    const { html, prices } = await beside(kestrelPath);
+    expect(prices).toBeNull();
+    expect(html).not.toContain(app(otherApp));
+    expect(text(html)).not.toContain("verified offers for this game");
+    expect(html).toContain('href="/deals"');
+  });
+
+  it("5: lists only the selected app when the game has two", async () => {
+    env.GDA_ENABLED = "false";
+    catalogOffers = [listed(otherApp, 3900), listed(appId, 2400)];
+    const { html, prices } = await beside(kestrelPath);
+    expect(prices).toEqual(["USD 24.00"]);
+    expect(html).not.toContain(app(otherApp));
+  });
+
+  it("6: leaves a Steam price off an Xbox offer", async () => {
+    catalogOffers = [listed(otherApp, 1100)];
+    const c = found(
+      examples.match.find((s) => s.case === "C"),
+      "C",
+    );
+    const { html, prices } = await beside(offerPath(gameById(c.gameId).slug, c));
+    expect(prices).toBeNull();
+    expect(html).not.toContain(app(otherApp));
+  });
+
+  it("leaves out the same app's price in another region", async () => {
+    env.GDA_ENABLED = "false";
+    catalogOffers = [listed(appId, 2200, "EUR")];
+    expect((await beside(kestrelPath)).prices).toBeNull();
+  });
+
+  it.each([
+    [examples.alert.productId, ["USD 20.00"]],
+    ["9900099", []],
+  ])("shows the Steam price block of app %s only for that app", async (blockApp, expected) => {
+    env.GAME_PRICES_ENABLED = "true";
+    steamAppId = Number(blockApp);
+    const { prices } = await beside(kestrelPath);
+    expect([...new Set(prices ?? [])]).toEqual(expected);
+  });
+
+  it("lists every offer on a link that names none", async () => {
+    env.GDA_ENABLED = "false";
+    catalogOffers = [listed(otherApp, 3900), listed(appId, 2400)];
+    const { prices } = await beside(`/games/${kestrel.slug}`);
+    expect(prices).toEqual(["USD 39.00", "USD 24.00"]);
+  });
+
+  it("never labels the price row twice", async () => {
+    const c = found(
+      examples.match.find((s) => s.case === "C"),
+      "C",
+    );
+    const { shown } = await beside(offerPath(gameById(c.gameId).slug, c));
+    expect(shown).toContain("Price Unavailable");
+    expect(shown).not.toContain("Price Price");
   });
 });

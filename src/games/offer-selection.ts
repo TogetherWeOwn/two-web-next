@@ -68,18 +68,39 @@ export function dealSteamId(deal: { store: string; href: string }) {
     : null;
 }
 
-/** A deal's game page, carrying the offer when Game Data API can name it, which today is Steam. */
+/** The offer a listed deal is, when Game Data API can name it, which today is Steam. */
+function dealOffer(deal: { store: string; href: string; currency: string }) {
+  const productId = dealSteamId(deal);
+  const region = REGION_BY_CURRENCY[deal.currency];
+  return productId && region ? { store: "steam", productId, region } : null;
+}
+
+export function isSameOffer(
+  asked: Omit<OfferSelection, "gameId">,
+  listed: Omit<OfferSelection, "gameId"> | null,
+) {
+  return (
+    listed !== null &&
+    asked.store === listed.store &&
+    asked.productId === listed.productId &&
+    asked.region === listed.region
+  );
+}
+
+export const isSameDeal = (
+  asked: Omit<OfferSelection, "gameId">,
+  deal: { store: string; href: string; currency: string },
+) => isSameOffer(asked, dealOffer(deal));
+
+/** A deal's game page, carrying the offer when it can be named. */
 export function dealGameHref(deal: {
   slug: string;
   store: string;
   href: string;
   currency: string;
 }) {
-  const productId = dealSteamId(deal);
-  const region = REGION_BY_CURRENCY[deal.currency];
-  return productId && region
-    ? gameOfferHref(deal.slug, { store: "steam", productId, region })
-    : `/games/${deal.slug}`;
+  const offer = dealOffer(deal);
+  return offer ? gameOfferHref(deal.slug, offer) : `/games/${deal.slug}`;
 }
 
 /** The store offer a URL asks for, before the page knows which game it is showing. */

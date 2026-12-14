@@ -12,7 +12,7 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
-import { offerInUrl } from "../../../../../src/games/offer-selection";
+import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
@@ -109,6 +109,17 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     .join(" ");
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  // Beside a selected offer, another offer's price would read as that offer's price.
+  const listedDeals = asked ? deals.filter((deal) => isSameDeal(asked, deal)) : deals;
+  const listedPrices =
+    asked &&
+    !(
+      prices &&
+      isSameOffer(asked, { store: "steam", productId: String(steamAppId), region: prices.region })
+    )
+      ? null
+      : prices;
+  const withheld = listedDeals.length < deals.length || listedPrices !== prices;
   const gamesPath =
     env.GAMES_INDEX_ENABLED === "true" ? "/games" : dealsEnabled ? "/deals?view=games" : null;
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
@@ -161,11 +172,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
           note: crossplay.note,
         }
       : { href: CROSSPLAY_PATH },
-    hasAffiliateLinks: deals.some((deal) => deal.sponsored),
+    deals: listedDeals,
+    hasAffiliateLinks: listedDeals.some((deal) => deal.sponsored),
     canonical,
     catalogTitle: local.name,
-    prices,
-    ...(asked && { selectedOffer: { offer } }),
+    prices: listedPrices,
+    ...(asked && { selectedOffer: { offer, withheld } }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,

@@ -188,6 +188,8 @@ const hasFacts = $derived(
   {#if data.prices || (data.dealsEnabled && data.deals.length)}
     <GamePriceBlock block={data.prices} deals={data.dealsEnabled ? data.deals : []} />
     {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
+  {:else if data.selectedOffer?.withheld}
+    {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
   {:else if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>

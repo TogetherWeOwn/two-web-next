@@ -16,7 +16,7 @@ const priceText = $derived(
       : offer.state === "priced"
         ? offer.price
         : offer.state === "missing"
-          ? "Price unavailable"
+          ? "Unavailable"
           : offer.state === "expired"
             ? "No current price. The last offer has expired."
             : `This store offer is not listed for ${name}.`,
