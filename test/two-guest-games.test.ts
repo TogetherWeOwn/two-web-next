@@ -11,6 +11,7 @@ import {
 } from "../src/games/guest-games";
 import { offerKey, selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 // W5: a visitor keeps editions in this browser only; an account gets them only on request.
@@ -23,12 +24,7 @@ function save(file: string, body: string) {
   saved.push(`${createHash("sha256").update(body).digest("hex")}  ${file}\n`);
 }
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const text = htmlText;
 
 /** A1 case A or B as the game page would save it: W1's selected offer, keyed by offerKey. */
 function edition(name: "A" | "B" | "E"): GuestGame {
