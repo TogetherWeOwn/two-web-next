@@ -20,6 +20,7 @@ import {
 import { type GdaClient, gdaClient } from "../src/games/gda";
 import { selectedOffer } from "../src/games/offer-selection";
 import recorded from "./fixtures/two/price-alert-responses.json";
+import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 // A2's recorded Game Data API responses for the invented US Steam example, copied verbatim.
@@ -238,12 +239,7 @@ let cleanup: (() => void)[] = [];
 let external: ReturnType<typeof vi.fn>;
 let caseName = "";
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const text = htmlText;
 
 function save(name: string, html: string) {
   if (!views) return;

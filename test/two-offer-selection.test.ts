@@ -11,6 +11,7 @@ import {
   selectedOffer,
 } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 // Game Data API's shared TWO examples (A1), copied byte for byte.
@@ -88,12 +89,7 @@ afterAll(() => {
   if (views) writeFileSync(join(views, "SHA256SUMS"), Object.values(saved).join(""));
 });
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const text = htmlText;
 
 function save(route: string, name: string, html: string) {
   if (!views) return;
