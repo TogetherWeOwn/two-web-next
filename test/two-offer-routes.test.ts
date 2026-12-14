@@ -8,6 +8,7 @@ import { build } from "esbuild";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { offerKey } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 const ENV_KEY = "__twoOfferRoutes";
@@ -275,12 +276,7 @@ afterAll(() => {
   if (views) writeFileSync(join(views, "SHA256SUMS"), sums.join(""));
 });
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+const text = htmlText;
 
 /** Run a route's load and render its page, as one visit. */
 async function visit(load: Load, render: RenderPage, path: string, slug?: string) {
