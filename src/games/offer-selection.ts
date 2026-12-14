@@ -45,6 +45,7 @@ const gamePrices = z.object({
 const OFFER_PARAM = "offer";
 const PLATFORMS: Record<string, string> = { pc: "PC", console: "Console" };
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+export const platformName = (platform: string) => PLATFORMS[platform] ?? title(platform);
 
 export const offerKey = ({ store, productId }: Pick<OfferSelection, "store" | "productId">) =>
   `${store}:${productId}`;
@@ -83,7 +84,7 @@ export function selectedOffer(
     productId: selection.productId,
     region: selection.region,
     edition: label ? title(label.edition) : null,
-    platform: label ? (PLATFORMS[label.platform] ?? title(label.platform)) : null,
+    platform: label ? platformName(label.platform) : null,
   };
   const matches = parsed.data.data.offers.filter(
     (entry) =>
