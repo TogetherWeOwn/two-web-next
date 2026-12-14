@@ -312,6 +312,7 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
     expect(shown.includes("Checked Dec 1, 2026, 12:00 PM UTC")).toBe(current);
     expect(requested).toContain(`/v1/games/${s.gameId}/prices?region=us`);
     expect(html).toContain(`href="/join?source=seo_game_${game.slug}"`);
+    expect(text(html)).toContain("There are no other verified offers for this game right now.");
   });
 
   it("keeps each namesake's offers on its own page", async () => {

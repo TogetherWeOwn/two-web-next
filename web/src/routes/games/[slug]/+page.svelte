@@ -191,7 +191,7 @@ const hasFacts = $derived(
   {:else if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
-      <p>There are no verified offers for this game right now.</p>
+      <p>There are no {data.selectedOffer ? "other " : ""}verified offers for this game right now.</p>
       {#if data.steamFallbackUrl}
         <p class="wrap-anywhere"><a href={data.steamFallbackUrl} rel="noreferrer">{data.name} on Steam</a></p>
       {/if}
