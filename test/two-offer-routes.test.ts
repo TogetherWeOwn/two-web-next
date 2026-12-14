@@ -53,7 +53,13 @@ const usd = (minor: number) => `USD ${(minor / 100).toFixed(2)}`;
 
 /** The Steam quote the alert example is on; each test picks one of its two updates. */
 let alertUpdate = examples.alert.updates[1]!;
+/** Set to make the API name the alert app without a current price, as A2 captured it. */
+let unpriced: "no_price" | "unavailable" | "stale" | null = null;
 const steamQuote = (appId: string) => {
+  if (unpriced && appId === examples.alert.productId) {
+    const checked = examples.alert.updates[1]!.observedAt;
+    return { region: "us", status: unpriced, price: null, checkedAt: checked, changedAt: checked };
+  }
   const quoted = appId === examples.alert.productId;
   const { observedAt, quote } = quoted
     ? alertUpdate
@@ -160,9 +166,10 @@ const dealRows = [
   dealRow("drift-vale-2", "Drift Vale", "steam", "9900012"),
   dealRow(kestrel.slug, kestrel.name, "humble-bundle", "kestrel-run-13"),
 ];
+let listedDeals = dealRows;
 
 const db = drizzle(async (sql: string, params: unknown[]) => {
-  if (sql.includes("CROSS JOIN LATERAL")) return { rows: dealRows };
+  if (sql.includes("CROSS JOIN LATERAL")) return { rows: listedDeals };
   const game = games.find((g) => params.includes(g.slug));
   if (!game || !sql.includes("cover_url")) return { rows: [] };
   const row = {
@@ -267,6 +274,8 @@ beforeEach(() => {
   catalogOffers = [];
   steamAppId = null;
   alertUpdate = examples.alert.updates[1]!;
+  unpriced = null;
+  listedDeals = dealRows;
   groupFeed = NO_GROUPS;
   for (const key of Object.keys(env)) delete env[key];
   Object.assign(env, {
@@ -382,7 +391,7 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
 
   it("shows no price for the app the API does not track", async () => {
     const { shown } = await gamePage(offerPath(kestrel.slug, examples.missingAppId), "untracked");
-    expect(shown).toContain("Edition Not specified Platform PC Store Steam · US");
+    expect(shown).toContain("Edition Not specified Platform Not specified Store Steam · US");
     expect(shown).toContain("This store offer is not listed for Kestrel Run.");
     expect(shown).not.toContain("USD");
   });
@@ -426,6 +435,46 @@ describe("/deals carries a Steam offer to the game page", () => {
       "/games/drift-vale-2?offer=steam%3A9900012&region=us",
       "/games/kestrel-run",
     ]);
+  });
+
+  describe("when the stored Kestrel Run deal outlives its quote", () => {
+    const offerLink = "/games/kestrel-run?offer=steam%3A9900001&region=us";
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-12-04T12:00:00.001Z"));
+      listedDeals = [{ ...dealRows[0]!, valid_until: "2027-01-01T08:00:00.000Z" }];
+    });
+
+    it.each(["stale", "no_price", "unavailable"] as const)(
+      "drops the card when the API says %s",
+      async (status) => {
+        unpriced = status;
+        const html = await visit(loadDeals, renderDeals, "/deals");
+        save(`deals-${status}`, html);
+        expect(cardLinks(html)).toEqual([]);
+        expect(text(html)).not.toContain("USD 24.00");
+        const { shown } = await gamePage(offerLink);
+        expect(shown).not.toContain("USD");
+      },
+    );
+
+    it.each([
+      ["fails", () => new Response(null, { status: 503 })],
+      [
+        "does not track the app",
+        () =>
+          Response.json({
+            store: "steam",
+            region: "us",
+            items: [{ store: "steam", productId: examples.alert.productId, prices: null }],
+          }),
+      ],
+    ])("keeps the stored card when the price read %s", async (_, answer) => {
+      vi.stubGlobal("fetch", async () => answer());
+      const html = await visit(loadDeals, renderDeals, "/deals");
+      expect(cardLinks(html)).toEqual([offerLink]);
+      expect(text(html)).toContain("USD 24.00");
+    });
   });
 });
 
