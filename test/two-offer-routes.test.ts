@@ -5,10 +5,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
+import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { offerKey } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import { htmlText } from "./helpers/html-text";
+import { attr, elements } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 const ENV_KEY = "__twoOfferRoutes";
@@ -389,10 +391,12 @@ describe("/games/[slug] shows the offer Game Data API quotes", () => {
 });
 
 describe("/deals carries a Steam offer to the game page", () => {
+  /** The game link in each deal card's heading, in page order. */
   const cardLinks = (html: string) =>
-    [...html.matchAll(/<h2[^>]*>(?:<!--.*?-->)*<a href="([^"]*)"/g)].map((m) =>
-      m[1]!.replaceAll("&amp;", "&"),
-    );
+    elements(parse(html))
+      .filter((element) => element.tagName === "h2")
+      .flatMap((heading) => elements(heading).filter((element) => element.tagName === "a"))
+      .map((link) => found(attr(link, "href"), "card href"));
 
   it("links the alert example, and the page shows the price the card showed", async () => {
     const html = await visit(loadDeals, renderDeals, "/deals");
