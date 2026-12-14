@@ -1,15 +1,19 @@
 import { dbFor } from "../admin/db";
 import type { Env } from "../env";
 import { accountGameListsEnabled, accountPriceAlertsEnabled } from "./account-list-route";
-import { accountGameLists } from "./account-lists";
+import { accountGameLists, withUntrackedUnpriced } from "./account-lists";
 import { alertEmailStore } from "./alert-email";
 import { alertEmailEnabled } from "./alert-email-mail";
+import { gdaReadClient } from "./gda-read";
 
 export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
   if (!accountGameListsEnabled(env)) return undefined;
   const db = await dbFor({ env });
   if (!db) return null;
-  const lists = await accountGameLists(db).read(memberId);
+  const store = accountGameLists(db);
+  const read = await store.read(memberId);
+  const steamApps = await store.steamApps(Object.keys(read.alerts));
+  const lists = await withUntrackedUnpriced(read, steamApps, gdaReadClient(env));
   const emailStatus = await alertEmailStore(db).status(memberId);
   return {
     lists,

@@ -6,7 +6,8 @@ import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 vi.mock("../src/admin/db", () => ({ dbFor: vi.fn(async () => ({})) }));
 vi.mock(import("../src/games/account-lists"), async (original) => ({
   ...(await original()),
-  accountGameLists: () => ({ read: async () => lists([]) }) as never,
+  accountGameLists: () =>
+    ({ read: async () => lists([]), steamApps: async () => new Map() }) as never,
 }));
 const emailStatus = vi.hoisted(() => vi.fn(async () => "off"));
 vi.mock(import("../src/games/alert-email"), async (original) => ({

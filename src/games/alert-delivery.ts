@@ -182,7 +182,7 @@ export function alertMessage(fired: Fired[], stopUrl: string) {
   const lines: string[] = [];
   const shown: Fired[] = [];
   for (const f of fired) {
-    const store = `https://store.steampowered.com/app/${f.steamAppId}/`;
+    const store = `https://store.steampowered.com/app/${f.steamAppId}/?cc=us`;
     const line = `- ${discordTitle(f.name)}: ${usd(f.priceCents)} on Steam <${store}>`;
     if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
     lines.push(line);
