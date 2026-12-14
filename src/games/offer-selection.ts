@@ -45,6 +45,7 @@ const gamePrices = z.object({
 const OFFER_PARAM = "offer";
 const PLATFORMS: Record<string, string> = { pc: "PC", console: "Console" };
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+export const platformName = (platform: string) => PLATFORMS[platform] ?? title(platform);
 
 export const offerKey = ({ store, productId }: Pick<OfferSelection, "store" | "productId">) =>
   `${store}:${productId}`;
@@ -83,7 +84,7 @@ export function selectedOffer(
     productId: selection.productId,
     region: selection.region,
     edition: label ? title(label.edition) : null,
-    platform: label ? (PLATFORMS[label.platform] ?? title(label.platform)) : null,
+    platform: label ? platformName(label.platform) : null,
   };
   const matches = parsed.data.data.offers.filter(
     (entry) =>
@@ -95,7 +96,9 @@ export function selectedOffer(
   if (!entry || matches.length > 1) {
     return { ...base, state: "not_listed", price: null, checkedAt: null };
   }
-  const checkedAt = entry.checkedAt ?? null;
+  // A check time that is not a date would break the page's "Checked" line, so only the time is dropped.
+  const checkedAt =
+    entry.checkedAt && !Number.isNaN(Date.parse(entry.checkedAt)) ? entry.checkedAt : null;
   if (entry.status === "stale") return { ...base, state: "expired", price: null, checkedAt };
   if (entry.status !== "priced") return { ...base, state: "missing", price: null, checkedAt };
   const { currency, exponent, finalMinor } = entry.price;

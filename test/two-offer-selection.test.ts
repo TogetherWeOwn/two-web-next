@@ -61,6 +61,7 @@ async function api(url: string): Promise<unknown> {
 }
 
 let render: (url: string) => Promise<string>;
+let renderOffer: (props: Record<string, unknown>) => string;
 let cleanup = () => {};
 const views = process.env.W1_VIEWS_DIR;
 const saved: Record<string, string> = {};
@@ -78,6 +79,7 @@ async function visit(url: string) {
 beforeAll(async () => {
   const renderer = await createKitSsrRenderer("web/src/lib/SelectedOffer.svelte");
   cleanup = renderer.cleanup;
+  renderOffer = (props) => renderer.renderPage({}, props);
   render = async (url) => {
     const { game, offer } = await visit(url);
     return renderer.renderPage({}, { name: game.name, slug: game.slug, offer });
@@ -162,6 +164,18 @@ describe("Drift Vale A-E at one US store at noon UTC", () => {
       platform: null,
       state: "missing",
     });
+  });
+
+  it("keeps the offer but drops a check time that is not a date", async () => {
+    const b = example("B");
+    const served = JSON.stringify(await api(`/v1/games/${b.gameId}/prices?region=us`));
+    const body: unknown = JSON.parse(served.replaceAll(b.expected.checkedAt, "soon"));
+    expect(JSON.stringify(body)).toContain('"checkedAt":"soon"');
+    const offer = selectedOffer(body, b, labels);
+    expect(offer).toMatchObject({ state: "priced", checkedAt: null });
+    const shown = text(renderOffer({ name: "Drift Vale", slug: "drift-vale", offer }));
+    expect(shown).toContain("USD 24.00");
+    expect(shown).not.toContain("Checked");
   });
 
   it.each([
