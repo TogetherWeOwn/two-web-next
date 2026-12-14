@@ -1,0 +1,221 @@
+[
+  {
+    "label": "steam lookup",
+    "path": "/v1/games/external/steam/9900001",
+    "at": "2026-12-01T09:00:00.000Z",
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "a1000000-0000-4000-8000-000000000003",
+        "slug": "kestrel-run",
+        "external_ids": {
+          "steam": ["9900001"]
+        }
+      }
+    }
+  },
+  {
+    "label": "steam 12:00",
+    "path": "/v1/games/a1000000-0000-4000-8000-000000000003/prices?region=us",
+    "at": "2026-12-01T12:00:00.000Z",
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "a1000000-0000-4000-8000-000000000003",
+        "offers": [
+          {
+            "store": "steam",
+            "storeName": "Steam",
+            "productId": "9900001",
+            "storeUrl": "https://store.steampowered.com/app/9900001/?cc=us",
+            "region": "us",
+            "status": "priced",
+            "price": {
+              "currency": "USD",
+              "exponent": 2,
+              "initialMinor": 2400,
+              "finalMinor": 2000,
+              "discountPercent": 17
+            },
+            "changedAt": "2026-12-01T12:00:00.000Z",
+            "checkedAt": "2026-12-01T12:00:00.000Z",
+            "fetched_at": "2026-12-01T12:00:00.000Z",
+            "checked_ago_seconds": 0,
+            "lows": {
+              "currency": "USD",
+              "trackedSince": "2026-12-01T09:00:00.000Z",
+              "allTime": null,
+              "months12": {
+                "finalMinor": 2000,
+                "since": "2026-12-01T12:00:00.000Z",
+                "sinceExact": true
+              },
+              "months3": {
+                "finalMinor": 2000,
+                "since": "2026-12-01T12:00:00.000Z",
+                "sinceExact": true
+              }
+            },
+            "provenance": {
+              "store": "steam",
+              "storeUrl": "https://store.steampowered.com/app/9900001/?cc=us",
+              "route": "store_api",
+              "fetchStep": "direct",
+              "fetchedAt": "2026-12-01T12:00:00.000Z",
+              "apiSellable": true,
+              "sourceRef": "two-examples"
+            }
+          }
+        ],
+        "summary": [
+          {
+            "region": "us",
+            "currency": "USD",
+            "exponent": 2,
+            "lowest": {
+              "store": "steam",
+              "productId": "9900001",
+              "finalMinor": 2000,
+              "initialMinor": 2400,
+              "discountPercent": 17,
+              "fetched_at": "2026-12-01T12:00:00.000Z",
+              "checked_ago_seconds": 0
+            },
+            "historicalLow": null
+          }
+        ],
+        "region": "us"
+      }
+    }
+  },
+  {
+    "label": "steam offer 09:00",
+    "path": "/v1/prices/steam/9900001?region=us",
+    "at": "2026-12-01T09:00:00.000Z",
+    "status": 200,
+    "body": {
+      "store": "steam",
+      "productId": "9900001",
+      "prices": [
+        {
+          "region": "us",
+          "status": "priced",
+          "price": {
+            "currency": "USD",
+            "exponent": 2,
+            "initialMinor": 2400,
+            "finalMinor": 2400,
+            "discountPercent": 0
+          },
+          "changedAt": "2026-12-01T09:00:00.000Z",
+          "checkedAt": "2026-12-01T09:00:00.000Z",
+          "fetched_at": "2026-12-01T09:00:00.000Z",
+          "checked_ago_seconds": 0,
+          "lows": {
+            "currency": "USD",
+            "trackedSince": "2026-12-01T09:00:00.000Z",
+            "allTime": null,
+            "months12": {
+              "finalMinor": 2400,
+              "since": "2026-12-01T09:00:00.000Z",
+              "sinceExact": true
+            },
+            "months3": {
+              "finalMinor": 2400,
+              "since": "2026-12-01T09:00:00.000Z",
+              "sinceExact": true
+            }
+          },
+          "provenance": {
+            "store": "steam",
+            "storeUrl": "https://store.steampowered.com/app/9900001/?cc=us",
+            "route": "store_api",
+            "fetchStep": "direct",
+            "fetchedAt": "2026-12-01T09:00:00.000Z",
+            "apiSellable": true,
+            "sourceRef": "two-examples"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "label": "steam offer 12:00",
+    "path": "/v1/prices/steam/9900001?region=us",
+    "at": "2026-12-01T12:00:00.000Z",
+    "status": 200,
+    "body": {
+      "store": "steam",
+      "productId": "9900001",
+      "prices": [
+        {
+          "region": "us",
+          "status": "priced",
+          "price": {
+            "currency": "USD",
+            "exponent": 2,
+            "initialMinor": 2400,
+            "finalMinor": 2000,
+            "discountPercent": 17
+          },
+          "changedAt": "2026-12-01T12:00:00.000Z",
+          "checkedAt": "2026-12-01T12:00:00.000Z",
+          "fetched_at": "2026-12-01T12:00:00.000Z",
+          "checked_ago_seconds": 0,
+          "lows": {
+            "currency": "USD",
+            "trackedSince": "2026-12-01T09:00:00.000Z",
+            "allTime": null,
+            "months12": {
+              "finalMinor": 2000,
+              "since": "2026-12-01T12:00:00.000Z",
+              "sinceExact": true
+            },
+            "months3": {
+              "finalMinor": 2000,
+              "since": "2026-12-01T12:00:00.000Z",
+              "sinceExact": true
+            }
+          },
+          "provenance": {
+            "store": "steam",
+            "storeUrl": "https://store.steampowered.com/app/9900001/?cc=us",
+            "route": "store_api",
+            "fetchStep": "direct",
+            "fetchedAt": "2026-12-01T12:00:00.000Z",
+            "apiSellable": true,
+            "sourceRef": "two-examples"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "label": "missing lookup",
+    "path": "/v1/games/external/steam/9900002",
+    "at": "2026-12-01T12:00:00.000Z",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "game_not_found",
+        "message": "Game not found",
+        "referenceId": "ea2d5ad3-5c84-40a4-b306-f90139bd48c8",
+        "help": "https://fd480f4e-2ea6-421c-8b2f-14246020438e.test/docs#error-game_not_found"
+      }
+    }
+  },
+  {
+    "label": "missing price",
+    "path": "/v1/prices/steam/9900002?region=us",
+    "at": "2026-12-01T12:00:00.000Z",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_tracked",
+        "message": "No steam prices are tracked for 9900002",
+        "referenceId": "be8b2798-7094-453f-9e20-906a8cc756cf",
+        "help": "https://7d8da98c-b047-494a-8f50-2eb20aa60ae5.test/docs#error-not_tracked"
+      }
+    }
+  }
+]
