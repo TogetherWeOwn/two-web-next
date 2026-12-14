@@ -19,9 +19,7 @@ export function withA1Identity(body: unknown) {
       offers: data.offers.map((offer) => {
         const a1 = offers.find(
           (s) =>
-            s.gameId === data.id &&
-            offerKey(s) === offerKey(offer) &&
-            s.region === offer.region,
+            s.gameId === data.id && offerKey(s) === offerKey(offer) && s.region === offer.region,
         );
         return a1 ? { ...offer, edition: a1.edition, platform: a1.platform } : offer;
       }),

@@ -4,8 +4,6 @@ import { REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
 /** One store offer of one game, as `GET /v1/games/{gameId}/prices?region=…` names it. */
 export type OfferSelection = { gameId: string; store: string; productId: string; region: string };
-/** The API carries no edition or platform, so the caller supplies them per store offer. */
-export type OfferLabels = { edition: string | null; platform: string };
 export type OfferState = "free" | "priced" | "missing" | "expired";
 
 export type SelectedOffer = {
@@ -38,6 +36,9 @@ const gamePrices = z.object({
           productId: z.string(),
           region: z.string(),
           checkedAt: z.string().nullish(),
+          // Optional, and a value outside this list is unknown: it never costs the price.
+          edition: z.enum(["standard", "deluxe"]).nullish().catch(null),
+          platform: z.enum(["pc", "console"]).nullish().catch(null),
         })
         .and(offer),
     ),
@@ -121,21 +122,9 @@ export function offerFromUrl(url: URL, gameId: string): OfferSelection | null {
  * The visitor's offer from one game's prices, matched by store and product, never by name.
  * The game-wide lowest price spans editions, so it is never read here.
  */
-export function selectedOffer(
-  body: unknown,
-  selection: OfferSelection,
-  labels: ReadonlyMap<string, OfferLabels>,
-): SelectedOffer | null {
+export function selectedOffer(body: unknown, selection: OfferSelection): SelectedOffer | null {
   const parsed = gamePrices.safeParse(body);
   if (!parsed.success || parsed.data.data.id !== selection.gameId) return null;
-  const label = labels.get(offerKey(selection));
-  const base = {
-    store: selection.store,
-    productId: selection.productId,
-    region: selection.region,
-    edition: label?.edition ? title(label.edition) : null,
-    platform: label ? platformName(label.platform) : null,
-  };
   const matches = parsed.data.data.offers.filter(
     (entry) =>
       entry.store === selection.store &&
@@ -143,11 +132,28 @@ export function selectedOffer(
       entry.region === selection.region,
   );
   const [entry] = matches;
+  const asked = {
+    store: selection.store,
+    productId: selection.productId,
+    region: selection.region,
+  };
   if (!entry || matches.length > 1) {
-    return { ...base, state: "not_listed", price: null, checkedAt: null };
+    return {
+      ...asked,
+      edition: null,
+      platform: null,
+      state: "not_listed",
+      price: null,
+      checkedAt: null,
+    };
   }
-  // Steam sells PC games only, so a listed, unlabelled Steam offer still has a platform.
-  if (selection.store === "steam") base.platform ??= "PC";
+  // Steam sells PC games only, so a listed Steam offer has a platform even when unnamed.
+  const platform = entry.platform ?? (selection.store === "steam" ? "pc" : null);
+  const base = {
+    ...asked,
+    edition: entry.edition ? title(entry.edition) : null,
+    platform: platform && platformName(platform),
+  };
   // A check time that is not a date would break the page's "Checked" line, so only the time is dropped.
   const checkedAt =
     entry.checkedAt && !Number.isNaN(Date.parse(entry.checkedAt)) ? entry.checkedAt : null;

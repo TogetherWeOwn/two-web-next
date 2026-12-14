@@ -259,16 +259,12 @@ beforeAll(async () => {
       {
         name: KESTREL.name,
         slug: KESTREL.slug,
-        offer: selectedOffer(
-          body,
-          {
-            gameId: "a1000000-0000-4000-8000-000000000003",
-            store: "steam",
-            productId: "9900001",
-            region: "us",
-          },
-          new Map(),
-        ),
+        offer: selectedOffer(body, {
+          gameId: "a1000000-0000-4000-8000-000000000003",
+          store: "steam",
+          productId: "9900001",
+          region: "us",
+        }),
       },
     );
 });

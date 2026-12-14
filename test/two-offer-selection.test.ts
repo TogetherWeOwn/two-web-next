@@ -7,7 +7,6 @@ import {
   gameOfferHref,
   type OfferSelection,
   offerFromUrl,
-  offerKey,
   selectedOffer,
 } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
@@ -23,7 +22,6 @@ const API = "https://gda.example.test";
 type Case = (typeof examples.match)[number];
 const gameById = new Map(examples.games.map((game) => [game.id, game]));
 const gameBySlug = new Map(examples.games.map((game) => [game.slug, game]));
-const labels = new Map(examples.match.map((s) => [offerKey(s), s]));
 function found<T>(value: T | undefined, what: string): T {
   if (value === undefined) throw new Error(`missing ${what}`);
   return value;
@@ -48,6 +46,8 @@ async function api(url: string): Promise<unknown> {
       store: s.store,
       productId: s.productId,
       region: s.region,
+      edition: s.edition,
+      platform: s.platform,
       status: s.expected.status,
       price:
         s.expected.finalMinor === null
@@ -73,7 +73,7 @@ async function visit(url: string) {
   const selection = offerFromUrl(parsed, game.id);
   if (!selection) throw new Error(`no offer in ${url}`);
   const body = await api(`/v1/games/${game.id}/prices?region=${selection.region}`);
-  return { game, offer: selectedOffer(body, selection, labels) };
+  return { game, offer: selectedOffer(body, selection) };
 }
 
 beforeAll(async () => {
@@ -157,9 +157,13 @@ describe("Drift Vale A-E at one US store at noon UTC", () => {
       "not listed",
     );
     const other = await api(`/v1/games/${namesake}/prices?region=us`);
-    expect(selectedOffer(other, c, labels)).toBeNull();
-    const body = await api(`/v1/games/${c.gameId}/prices?region=us`);
-    expect(selectedOffer(body, c, new Map())).toMatchObject({
+    expect(selectedOffer(other, c)).toBeNull();
+    // Game Data API's answer before it named an offer's edition and platform.
+    const served = JSON.stringify(await api(`/v1/games/${c.gameId}/prices?region=us`));
+    const legacy: unknown = JSON.parse(served, (key, value) =>
+      key === "edition" || key === "platform" ? undefined : value,
+    );
+    expect(selectedOffer(legacy, c)).toMatchObject({
       edition: null,
       platform: null,
       state: "missing",
@@ -171,7 +175,7 @@ describe("Drift Vale A-E at one US store at noon UTC", () => {
     const served = JSON.stringify(await api(`/v1/games/${b.gameId}/prices?region=us`));
     const body: unknown = JSON.parse(served.replaceAll(b.expected.checkedAt, "soon"));
     expect(JSON.stringify(body)).toContain('"checkedAt":"soon"');
-    const offer = selectedOffer(body, b, labels);
+    const offer = selectedOffer(body, b);
     expect(offer).toMatchObject({ state: "priced", checkedAt: null });
     const shown = text(renderOffer({ name: "Drift Vale", slug: "drift-vale", offer }));
     expect(shown).toContain("USD 24.00");
