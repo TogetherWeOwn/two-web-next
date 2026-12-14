@@ -8,6 +8,7 @@ import { offerFromUrl, offerKey, selectedOffer } from "../src/games/offer-select
 import examples from "./fixtures/two/examples.json";
 import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";
+import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 // Game Data API responses recorded by A2 at noon UTC: Drift Vale (cases A-D), then its namesake (E).
@@ -84,13 +85,7 @@ afterAll(() => {
   if (returnViews) writeFileSync(join(returnViews, "SHA256SUMS"), returnSums.join(""));
 });
 
-const text = (html: string) =>
-  html
-    .replace(/<!--.*?-->/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/ ([.,:)])/g, "$1")
-    .trim();
+const text = (html: string) => htmlText(html).replace(/ ([.,:)])/g, "$1");
 
 function writeView(dir: string, into: string[], name: string, html: string, record: unknown) {
   mkdirSync(dir, { recursive: true });
