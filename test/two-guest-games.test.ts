@@ -37,7 +37,7 @@ function edition(name: "A" | "B" | "E"): GuestGame {
       offers: [{ ...s, status: "priced", price: { currency: "USD", exponent: 2, finalMinor: 0 } }],
     },
   };
-  const offer = selectedOffer(body, s, new Map([[offerKey(s), s]]));
+  const offer = selectedOffer(body, s);
   return {
     gameId: s.gameId,
     store: s.store,

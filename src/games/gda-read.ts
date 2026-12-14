@@ -12,7 +12,6 @@ import {
   type GdaSteamPrices,
 } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
-import { OFFER_LABELS } from "./offer-labels";
 import {
   dealSteamId,
   type OfferSelection,
@@ -341,7 +340,7 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
         if (!result.ok) return null;
         const gameId = result.data.id;
         const body = await client.gamePrices(gameId, asked.region, deadline - performance.now());
-        return body.ok ? selectedOffer(body.data, { gameId, ...asked }, OFFER_LABELS) : null;
+        return body.ok ? selectedOffer(body.data, { gameId, ...asked }) : null;
       });
     const [remote, ranked, { deals, tally }, prices, selected] = await Promise.all([
       lookup,

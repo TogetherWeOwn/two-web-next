@@ -4,10 +4,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type GroupOpening, groupOpening, LISTING_FRESH_MS } from "../src/games/group-opening";
-import { offerFromUrl, offerKey, selectedOffer } from "../src/games/offer-selection";
+import { offerFromUrl, selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";
+import { withA1Identity } from "./helpers/a1-identity";
 import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
@@ -25,7 +26,6 @@ const B1_DESTINATION =
 // W2's page visits happen just after B1's joins were checked.
 const W2_NOW = new Date("2026-12-01T12:05:00.000Z");
 
-const labels = new Map(examples.match.map((s) => [offerKey(s), s]));
 const gameBySlug = new Map(examples.games.map((game) => [game.slug, game]));
 type State = keyof typeof groups.states;
 
@@ -51,7 +51,7 @@ function visit(url: string, feed: unknown, now = W2_NOW) {
   const game = found(gameBySlug.get(parsed.pathname.replace(/^\/games\//, "")), url);
   const selection = found(offerFromUrl(parsed, game.id) ?? undefined, url);
   const prices = recorded.find((r) => r.path === `/v1/games/${game.id}/prices?region=us`)?.body;
-  const offer = selectedOffer(prices, selection, labels);
+  const offer = selectedOffer(withA1Identity(prices), selection);
   return { game, offer, group: groupOpening(feed, game.id, offer, now) };
 }
 
