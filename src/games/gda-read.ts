@@ -319,6 +319,8 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   prices: GamePriceBlock | null;
   blended: GdaGlobalRank | null;
   offer: SelectedOffer | null;
+  /** Game Data API's id for the game, once it names one. */
+  gameId?: string;
 }> {
   try {
     const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
@@ -358,6 +360,7 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
       prices,
       blended: ranked?.ok ? ranked.data : null,
       offer: selected,
+      ...(remote.ok && { gameId: remote.data.id }),
     };
   } catch {
     return { game: local, prices: null, blended: null, offer: null };

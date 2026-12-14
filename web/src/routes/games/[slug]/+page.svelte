@@ -2,6 +2,7 @@
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
+import GroupOpening from "#lib/GroupOpening.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import SelectedOffer from "#lib/SelectedOffer.svelte";
@@ -183,6 +184,7 @@ const hasFacts = $derived(
 
   {#if data.selectedOffer}
     <SelectedOffer name={data.name} slug={data.slug} offer={data.selectedOffer.offer} />
+    <GroupOpening name={data.name} group={data.selectedOffer.group} />
   {/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
   {#if data.prices || (data.dealsEnabled && data.deals.length)}

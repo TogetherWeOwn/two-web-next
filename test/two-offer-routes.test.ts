@@ -9,6 +9,7 @@ import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { offerKey } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
+import groups from "./fixtures/two/groups.json";
 import { htmlText } from "./helpers/html-text";
 import { attr, elements } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
@@ -18,6 +19,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = "https://web.example.test";
 const API = "https://gda.example.test";
 const NOON = new Date("2026-12-01T12:00:00.000Z");
+const NO_GROUPS = async () => ({ data: [] });
+/** The group feed the game page reads, by Game Data API game id; tests swap in B1's cases. */
+let groupFeed: (gameId: string) => Promise<unknown> = NO_GROUPS;
 
 // Game Data API responses recorded by A2 at noon UTC for Drift Vale (A-D) and its namesake (E).
 const recorded = new Map(
@@ -189,7 +193,11 @@ const sums: string[] = [];
 
 beforeAll(async () => {
   env = {};
-  (globalThis as Record<string, unknown>)[ENV_KEY] = { env, labels };
+  (globalThis as Record<string, unknown>)[ENV_KEY] = {
+    env,
+    labels,
+    groups: (gameId: string) => groupFeed(gameId),
+  };
   const scratch = mkdtempSync(join(tmpdir(), "two-offer-routes-"));
   cleanups.push(() => rmSync(scratch, { recursive: true, force: true }));
   const outfile = join(scratch, "loads.mjs");
@@ -205,6 +213,7 @@ beforeAll(async () => {
        export const redirect = error;`,
     ],
     [/\/offer-labels$/, `export const OFFER_LABELS = new Map(globalThis.${ENV_KEY}.labels);`],
+    [/\/group-feed$/, `export const readGroupFeed = (id) => globalThis.${ENV_KEY}.groups(id);`],
   ];
   await build({
     stdin: {
@@ -257,6 +266,7 @@ beforeEach(() => {
   catalogOffers = [];
   steamAppId = null;
   alertUpdate = examples.alert.updates[1]!;
+  groupFeed = NO_GROUPS;
   for (const key of Object.keys(env)) delete env[key];
   Object.assign(env, {
     APP_URL: WEB,
@@ -532,5 +542,95 @@ describe("lists a store price beside the selected offer only for that offer", ()
     const { shown } = await beside(offerPath(gameById(c.gameId).slug, c));
     expect(shown).toContain("Price Unavailable");
     expect(shown).not.toContain("Price Price");
+  });
+});
+
+describe("/games/[slug] hands an eligible visitor to B1's group", () => {
+  // B1's outsider /lfg-find link for lfg-b1-night.
+  const destination =
+    "https://discord.com/channels/900000000000000001/900000000000000002/900000000000000020";
+  const caseA = offerPath("drift-vale", found(examples.match[0], "A"));
+  const feeds: Record<string, unknown> = {
+    open: { data: groups.states.open },
+    full: { data: groups.states.full },
+    private: { data: groups.states.private },
+    none: { data: groups.states.none },
+  };
+  let asked: string[] = [];
+  const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href);
+  const withFeed = (feed: unknown) => {
+    groupFeed = async (gameId) => {
+      asked.push(gameId);
+      return feed;
+    };
+  };
+  /** The game page with this feed, and the text of its group section. */
+  async function groupPage(path: string, feed: unknown, view?: string) {
+    withFeed(feed);
+    const { html } = await gamePage(path, view);
+    const section = /<section class="group-opening[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    return { html, section, shown: text(section) };
+  }
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date("2026-12-01T12:05:00.000Z"));
+    asked = [];
+  });
+
+  it("open: names the game and terms before sign-in and links B1's Discord post", async () => {
+    const { section, shown } = await groupPage(caseA, feeds.open, "w2-open");
+    expect(asked).toEqual([examples.games[0]!.id]);
+    expect(shown).toContain("Players for Drift Vale Drift Vale PC night");
+    expect(shown).toContain("a PC group for Drift Vale, starting Dec 4, 2026, 8:00 PM UTC");
+    expect(shown).toContain("1 of 2 places open as of Dec 1, 2026, 12:01 PM UTC");
+    expect(shown).toContain("The site holds no place.");
+    expect(shown).toContain("Joining needs a Discord account and membership in the TWO server.");
+    expect(hrefs(section)).toEqual([destination]);
+  });
+
+  it("full: offers no place and links no group", async () => {
+    const { html, shown } = await groupPage(caseA, feeds.full, "w2-full");
+    expect(shown).toContain("Drift Vale PC night (PC) is full");
+    expect(shown).toContain("No place is open.");
+    expect(html).not.toContain("discord.com/channels");
+  });
+
+  it("private: the page is the page of a game without a group", async () => {
+    const hidden = await groupPage(caseA, feeds.private, "w2-private");
+    const none = await groupPage(caseA, feeds.none, "w2-none");
+    expect(hidden.html).toBe(none.html);
+    expect(hidden.html).not.toMatch(/quiet run|lfg-w2-quiet|900000000000000030/);
+  });
+
+  it("no group: promises no opening and offers no next step of its own", async () => {
+    const { html, section, shown } = await groupPage(caseA, feeds.none);
+    expect(shown).toBe("Players for Drift Vale No open group is listed for Drift Vale.");
+    expect(hrefs(section)).toEqual([]);
+    expect(html).not.toContain("discord.com/channels");
+  });
+
+  it.each([
+    ["the namesake (E), also on PC", offerPath("drift-vale-2", found(examples.match[4], "E"))],
+    ["the namesake's offer on Drift Vale's page", offerPath("drift-vale", examples.match[4]!)],
+    ["Drift Vale on console (C)", offerPath("drift-vale", found(examples.match[2], "C"))],
+  ])("rejects B1's PC group for %s", async (_, path) => {
+    const { html, shown } = await groupPage(path, feeds.open);
+    expect(shown).toMatch(/^Players for Drift Vale No open group is listed for Drift Vale\.$/);
+    expect(html).not.toContain("discord.com/channels");
+  });
+
+  it("lists no group from counts or a failing feed", async () => {
+    const counts = { data: [], memberCount: 900, onlineCount: 42, presenceCount: 42 };
+    expect((await groupPage(caseA, counts)).shown).toContain("No open group is listed");
+    groupFeed = async () => {
+      throw new Error("feed down");
+    };
+    expect(text((await gamePage(caseA)).html)).toContain("No open group is listed");
+  });
+
+  it("adds no group section to a page whose link names no offer", async () => {
+    const { section } = await groupPage("/games/drift-vale", feeds.open);
+    expect(section).toBe("");
+    expect(asked).toEqual([]);
   });
 });
