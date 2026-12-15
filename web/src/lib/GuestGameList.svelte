@@ -69,7 +69,7 @@ const label = (game: GuestGame) =>
   li form { margin: 0; }
   .btn { min-block-size: 3rem; }
   .notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
-  fieldset { margin: 0 0 1rem; border: 1px solid var(--line); }
+  fieldset { margin: 0 0 1rem; background: var(--paper); border: 1px solid var(--line); }
   fieldset label { display: flex; align-items: center; gap: 0.5rem; min-block-size: 3rem; }
   input[type="checkbox"] { accent-color: var(--brand); }
 </style>
