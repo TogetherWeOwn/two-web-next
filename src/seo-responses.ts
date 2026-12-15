@@ -14,11 +14,12 @@ import { hasGamesIndexMatch } from "./games/browse";
 import { GAMES_PRESETS } from "./games/browse-filters";
 import {
   GAMES_GENRE_PAGES,
+  gamesCollectionsOn,
   gamesGenreHref,
   indexedGamesCollections,
 } from "./games/collection-pages";
 import { gdaDeals, gdaReadClient } from "./games/gda-read";
-import { catalogNotFound, gameSlugFromPath } from "./games/routes";
+import { catalogNotFound, gameSlugFromPath, gamesBrowseHref } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
   buildRobots,
@@ -209,9 +210,10 @@ export async function sitemapResponse(
         ? catalogGameSitemapUrls(env.APP_URL, await listVerifiedGameSlugs(db, 1))
         : [];
       if (games.length) {
-        if (env.DEALS_HUB_ENABLED === "true" && env.GAMES_INDEX_ENABLED !== "true") {
+        const directory = gamesBrowseHref(env);
+        if (directory && !gamesCollectionsOn(env)) {
           urls.push({
-            loc: canonicalUrl(env.APP_URL, "/deals?view=games"),
+            loc: canonicalUrl(env.APP_URL, directory),
             changefreq: "weekly",
             priority: "0.6",
           });

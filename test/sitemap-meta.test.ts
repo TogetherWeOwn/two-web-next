@@ -295,7 +295,7 @@ describe("Kit sitemap catalog and read admission", () => {
     }
   });
 
-  it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
+  it("lists the canonical directory and only enabled, non-empty collections", async () => {
     const dialect = new PgDialect();
     let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
       const max = /d\.price_minor <= \$(\d+)/.exec(sql)?.[1];
@@ -327,8 +327,11 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(response?.status).toBe(200);
       return response?.text();
     };
+    const directories = (xml: string | undefined) =>
+      xml?.match(/<loc>[^<]+\/(?:games|deals\?view=games)<\/loc>/g) ?? [];
+    const games = [`<loc>${APP_URL}/games</loc>`];
     const withDeals = await xmlFor({ DEALS_HUB_ENABLED: "true" });
-    expect(withDeals).toContain(`<loc>${APP_URL}/games</loc>`);
+    expect(directories(withDeals)).toEqual(games);
     expect(withDeals).not.toContain("/deals?view=games");
     for (const preset of ["new", "upcoming", "under-5", "under-10", "acclaimed"]) {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
@@ -342,24 +345,38 @@ describe("Kit sitemap catalog and read admission", () => {
     }
     probe.mockClear();
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
+    expect(directories(noDeals)).toEqual(games);
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
     expect(probe).toHaveBeenCalledTimes(4);
     expect(probe.mock.calls.some(([{ sql }]) => sql.includes("game_deals"))).toBe(false);
     probe.mockClear();
-    for (const off of [
-      "GAMES_COLLECTIONS_ENABLED",
-      "GAMES_FILTERS_ENABLED",
-      "GAMES_INDEX_ENABLED",
-    ]) {
-      const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
-      expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
+    const legacy = [`<loc>${APP_URL}/deals?view=games</loc>`];
+    for (const [off, deals, expected] of [
+      ["GAMES_COLLECTIONS_ENABLED", "true", games],
+      ["GAMES_COLLECTIONS_ENABLED", "false", games],
+      ["GAMES_FILTERS_ENABLED", "true", games],
+      ["GAMES_FILTERS_ENABLED", "false", games],
+      ["GAMES_INDEX_ENABLED", "true", legacy],
+      ["GAMES_INDEX_ENABLED", "false", []],
+    ] as const) {
+      const xml = await xmlFor({ DEALS_HUB_ENABLED: deals, [off]: "false" });
+      expect(xml).not.toContain("?preset=");
+      expect(directories(xml)).toEqual(expected);
     }
     expect(probe).not.toHaveBeenCalled();
     empty = () => true;
-    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(
+      /\/games(?:<|\?preset)|\/deals\?view=games/,
+    );
+    execute.mockResolvedValue([]);
+    const fallback = { DEALS_HUB_ENABLED: "true", GAMES_COLLECTIONS_ENABLED: "false" };
+    expect(directories(await xmlFor(fallback))).toEqual([]);
     execute.mockRejectedValue(new Error("read failed"));
-    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
+    expect(directories(await xmlFor(fallback))).toEqual([]);
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(
+      /\/games(?:<|\?preset)|\/deals\?view=games/,
+    );
   });
 
   it("lists non-empty genre pages with one published-catalog read when collections are on", async () => {
@@ -422,12 +439,20 @@ describe("Kit sitemap catalog and read admission", () => {
   });
 
   it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([{ total: 1001 }])
-      .mockResolvedValueOnce([{ slug: "first-game" }])
-      .mockResolvedValueOnce([{ slug: "last-game" }])
-      .mockResolvedValueOnce([]);
+    const dialect = new PgDialect();
+    const slugs = Array.from({ length: 4001 }, (_, i) => `game-${String(i + 1).padStart(4, "0")}`);
+    const execute = vi.fn(async (statement: SQL) => {
+      const { sql, params } = dialect.sqlToQuery(statement);
+      if (sql.includes("count(*)")) return [{ total: slugs.length }];
+      expect(sql.replace(/\s+/g, " ").trim()).toBe(
+        "SELECT slug FROM games WHERE allowlisted AND fetched_at IS NOT NULL ORDER BY slug LIMIT $1 OFFSET $2",
+      );
+      const [limit, offset] = params;
+      if (typeof limit !== "number" || typeof offset !== "number") {
+        throw new Error("Expected numeric sitemap limit and offset parameters");
+      }
+      return slugs.slice(offset, offset + limit).map((slug) => ({ slug }));
+    });
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -463,15 +488,33 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(index?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const xml = await index?.text();
     expect(xml).toContain("<sitemapindex");
-    for (const child of ["/sitemap_index.xml?catalog=1", "/sitemap_index.xml?catalog=2"]) {
-      expect(xml).toContain(`<loc>${APP_URL}${child}</loc>`);
-    }
-    expect(xml).not.toContain("/sitemap_index.xml?catalog=3");
-    expect(await (await get("/sitemap_index.xml?catalog=1"))?.text()).toContain(
-      "/games/first-game",
+    const locations = (body: string) => [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locations(xml ?? "")).toEqual(
+      [1, 2, 3, 4, 5].map((page) => `${APP_URL}${path}?catalog=${page}`),
     );
-    expect(await (await get("/sitemap_index.xml?catalog=2"))?.text()).toContain("/games/last-game");
-    expect((await get("/sitemap_index.xml?catalog=3"))?.status).toBe(404);
+    for (const [page, start, end] of [
+      [1, 0, 1000],
+      [4, 3000, 4000],
+      [5, 4000, 4001],
+    ]) {
+      const child = await get(`${path}?catalog=${page}`);
+      expect(child?.status).toBe(200);
+      expect(child?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(locations((await child?.text()) ?? "")).toEqual(
+        slugs.slice(start, end).map((slug) => `${APP_URL}/games/${slug}`),
+      );
+    }
+    const empty = await get(`${path}?catalog=6`);
+    expect(empty?.status).toBe(404);
+    expect(empty?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(empty?.headers.get("cache-control")).toBe("no-store");
+    expect(execute.mock.calls.map(([statement]) => dialect.sqlToQuery(statement).params)).toEqual([
+      [],
+      [1000, 0],
+      [1000, 3000],
+      [1000, 4000],
+      [1000, 5000],
+    ]);
   });
 
   it("refuses an exhausted budget before acquiring either sitemap query", async () => {
