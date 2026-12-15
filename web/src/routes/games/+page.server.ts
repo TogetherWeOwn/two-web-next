@@ -131,6 +131,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     games,
     sort,
     page,
+    titleSearch: query && gamesTitleSearch(sort, query),
     preset: query?.preset ?? null,
     rank: Object.hasOwn(GAMES_RANK_SORTS, sort) ? rankSortSource(sort as GamesRankSort) : null,
     sorts: sorts.map((value) => ({
@@ -142,7 +143,6 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    titleSearch: query && gamesTitleSearch(sort, query),
     filters: query ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services) : null,
     clearSubscriptionHref:
       subscriptionUnavailable && query

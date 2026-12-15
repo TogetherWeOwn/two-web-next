@@ -59,7 +59,6 @@ const RANGE_INPUTS = {
   critic: yearInput,
 };
 
-/** Cleans title search and blank fields, canonicalises numbers and orders ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when", "genre", "tag"];
   // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
@@ -107,7 +106,6 @@ export function gamesIndexHref(sort: string, page = 1, query?: GamesQuery) {
   return search ? `/games?${search}` : "/games";
 }
 
-/** The title search form: it keeps every other param and the sort, and can clear its own query. */
 export function gamesTitleSearch(sort: string, query: GamesQuery) {
   const params = new URLSearchParams(query.params.filter(([name]) => name !== "q"));
   if (sort !== defaultGamesSort(query)) params.set("sort", sort);
@@ -116,7 +114,7 @@ export function gamesTitleSearch(sort: string, query: GamesQuery) {
   return {
     value: title ?? "",
     maxLength: GAMES_TITLE_QUERY_MAX,
-    hidden: [...params] as [string, string][],
+    hidden: [...params],
     clearHref: title ? (search ? `/games?${search}` : "/games") : null,
   };
 }
@@ -161,6 +159,7 @@ export function gamesFilterForm(
   subscriptionsOn: boolean,
 ) {
   const f = query.filters;
+  const hidden: [string, string][] = f.q ? [["q", f.q]] : [];
   const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const [genre = "", ...otherGenres] = f.genre ?? [];
@@ -223,7 +222,13 @@ export function gamesFilterForm(
           checked: f.subscription?.some((selected) => selected === name) ?? false,
         }))
       : [],
-    hidden: (f.q === undefined ? [] : [["q", f.q]]) as [string, string][],
+    hidden,
+    clearHref:
+      query.params.length > hidden.length
+        ? f.q
+          ? `/games?${new URLSearchParams(hidden)}`
+          : "/games"
+        : null,
     active: query.params.length > 0,
     removals: refinementRemovals(query, deals, sort),
   };

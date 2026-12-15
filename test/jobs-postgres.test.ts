@@ -2334,6 +2334,29 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("matches literal title substrings case-insensitively within published filtered games", async () => {
+    const term = "%_\\Q";
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, platforms)
+      values (9000085, 'title-search-pc', true, ${`Title Search ${term} PC`}, now(), now() + interval '1 day', '{PC}'),
+        (9000086, 'title-search-mac', true, ${`Title Search ${term} Mac`}, now(), now() + interval '1 day', '{Mac}'),
+        (9000087, 'title-search-hidden', false, ${`Title Search ${term} Hidden`}, now(), now() + interval '1 day', '{PC}'),
+        (9000088, 'title-search-percent', true, ${"Title Search X_\\Q"}, now(), now() + interval '1 day', '{PC}'),
+        (9000089, 'title-search-underscore', true, ${"Title Search %X\\Q"}, now(), now() + interval '1 day', '{PC}'),
+        (9000090, 'title-search-backslash', true, 'Title Search %_Q', now(), now() + interval '1 day', '{PC}')`;
+    try {
+      const slugs = async (filters: GamesFilters) =>
+        (
+          await listGamesIndex(fixture!.db, { sort: "name", page: 1, community: false, filters })
+        ).games.map(({ slug }) => slug);
+      const q = `sEaRcH ${term}`;
+      expect(await slugs({ q })).toEqual(["title-search-mac", "title-search-pc"]);
+      expect(await slugs({ q, platform: ["PC"] })).toEqual(["title-search-pc"]);
+      expect(await slugs({ q, platform: ["Linux"] })).toEqual([]);
+    } finally {
+      await sql`delete from games where igdb_id between 9000085 and 9000090`;
+    }
+  });
+
   it("applies the critic floor with platform and sort before paginating", async () => {
     const platform = "Critic fixture PC";
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, platforms, details)
@@ -2374,29 +2397,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
     } finally {
       await sql`delete from games where igdb_id between 9000101 and 9000128`;
-    }
-  });
-
-  it("matches literal title substrings case-insensitively within published filtered games", async () => {
-    const term = "%_\\Q";
-    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, platforms)
-      values (9000085, 'title-search-pc', true, ${`Title Search ${term} PC`}, now(), now() + interval '1 day', '{PC}'),
-        (9000086, 'title-search-mac', true, ${`Title Search ${term} Mac`}, now(), now() + interval '1 day', '{Mac}'),
-        (9000087, 'title-search-hidden', false, ${`Title Search ${term} Hidden`}, now(), now() + interval '1 day', '{PC}'),
-        (9000088, 'title-search-percent', true, ${"Title Search X_\\Q"}, now(), now() + interval '1 day', '{PC}'),
-        (9000089, 'title-search-underscore', true, ${"Title Search %X\\Q"}, now(), now() + interval '1 day', '{PC}'),
-        (9000090, 'title-search-backslash', true, 'Title Search %_Q', now(), now() + interval '1 day', '{PC}')`;
-    try {
-      const slugs = async (filters: GamesFilters) =>
-        (
-          await listGamesIndex(fixture!.db, { sort: "name", page: 1, community: false, filters })
-        ).games.map(({ slug }) => slug);
-      const q = `sEaRcH ${term}`;
-      expect(await slugs({ q })).toEqual(["title-search-mac", "title-search-pc"]);
-      expect(await slugs({ q, platform: ["PC"] })).toEqual(["title-search-pc"]);
-      expect(await slugs({ q, platform: ["Linux"] })).toEqual([]);
-    } finally {
-      await sql`delete from games where igdb_id between 9000085 and 9000090`;
     }
   });
 

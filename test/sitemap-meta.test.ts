@@ -365,6 +365,7 @@ describe("Kit sitemap catalog and read admission", () => {
     };
     const withDeals = await xmlFor({ DEALS_HUB_ENABLED: "true" });
     expect(withDeals).toContain(`<loc>${APP_URL}/games</loc>`);
+    expect(withDeals).not.toContain("/deals?view=games");
     for (const preset of ["new", "upcoming", "under-5", "under-10", "acclaimed"]) {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }

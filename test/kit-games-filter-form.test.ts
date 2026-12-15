@@ -462,6 +462,8 @@ describe("Kit games filter form round trip", () => {
       ]);
       expect(search).toContain('href="/games?platform=Mac"');
       expect(html).toContain("No games match your search.");
+      expect(html).toContain(`href="/games?${new URLSearchParams({ q })}">Clear filters`);
+      expect(renderForm(load("q=Moon"))).not.toContain("Clear filters");
       expect(resubmit(submitted(gamesInputs(renderForm(filters)))).query?.filters).toEqual({
         q,
         platform: ["Mac"],

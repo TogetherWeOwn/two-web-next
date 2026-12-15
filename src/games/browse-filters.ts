@@ -6,8 +6,8 @@ import { type SubscriptionService, subscriptionService } from "./subscription-se
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
-export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
 export const GAMES_TITLE_QUERY_MAX = 80;
+export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
 
 export type GamesFilters = {
   q?: string;

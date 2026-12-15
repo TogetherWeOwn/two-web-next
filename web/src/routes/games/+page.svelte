@@ -25,7 +25,6 @@ const usd = new Intl.NumberFormat("en", {
   description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>{data.collection?.title ?? "Games"}</h1>
-  {#if data.collection}<p>{data.collection.description}</p>{/if}
   {#if data.titleSearch}
     {@const search = data.titleSearch}
     <search class="title-search" aria-label="Game titles">
@@ -41,6 +40,7 @@ const usd = new Intl.NumberFormat("en", {
       </form>
     </search>
   {/if}
+  {#if data.collection}<p>{data.collection.description}</p>{/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}

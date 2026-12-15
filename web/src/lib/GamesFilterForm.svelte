@@ -136,7 +136,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
   {/if}
   <p class="actions">
     <button type="submit" class="btn">Apply filters</button>
-    {#if form.active}<a href="/games">Clear filters</a>{/if}
+    {#if form.clearHref}<a href={form.clearHref}>Clear filters</a>{/if}
   </p>
 </form>
 
