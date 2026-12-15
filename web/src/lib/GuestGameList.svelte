@@ -18,8 +18,21 @@ let {
   returnTo?: string;
 } = $props();
 
-const label = (game: GuestGame) =>
+const edition = (game: GuestGame) =>
   [game.edition ?? "Unknown edition", game.platform ?? "Unknown platform"].join(" · ");
+
+/** Edition and platform, plus the game page, or the store and product, for games that read alike. */
+const label = (game: GuestGame) => {
+  const alike = games.filter(
+    (other) => other.name === game.name && edition(other) === edition(game),
+  );
+  if (alike.length < 2) return edition(game);
+  const sharesPage = alike.some((other) => other !== game && other.slug === game.slug);
+  const store = game.store.charAt(0).toUpperCase() + game.store.slice(1);
+  return [edition(game), sharesPage ? `${store} ${game.productId}` : `/games/${game.slug}`].join(
+    " · ",
+  );
+};
 </script>
 
 <section id="saved-games" class="guest-games" aria-labelledby="guest-games-heading">
