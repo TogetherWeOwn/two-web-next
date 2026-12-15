@@ -10,6 +10,9 @@ const read = (file: string): string => readFileSync(resolve(root, file), "utf8")
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 const DELETED_CATEGORIES = "your member record, profile, RSVPs, sign-in sessions and join attempts";
+/** Version 16 adds the last sign-in date; every v3 category stays, in order. */
+const DELETED_CATEGORIES_V16 =
+  "your member record, profile, RSVPs, sign-in sessions, last sign-in date and join attempts";
 
 function deletionSection(markdown: string): string {
   const start = markdown.indexOf("## Deletion");
@@ -20,9 +23,9 @@ function deletionSection(markdown: string): string {
 }
 
 describe("deletion-exception inventory", () => {
-  it("keeps the five deleted row categories unchanged from v3", () => {
+  it("keeps the five deleted row categories from v3 and adds only the last sign-in date", () => {
     expect(flat(read("content/privacy-policy-v3.md"))).toContain(DELETED_CATEGORIES);
-    expect(flat(POLICY_MARKDOWN)).toContain(DELETED_CATEGORIES);
+    expect(flat(POLICY_MARKDOWN)).toContain(DELETED_CATEGORIES_V16);
     expect(flat(POLICY_MARKDOWN)).toContain("Signing in again later starts a fresh record.");
   });
 
