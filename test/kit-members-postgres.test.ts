@@ -15,6 +15,7 @@ import {
   gameReviewReports,
   gameReviews,
   memberAlertEmails,
+  memberGameEditions,
   memberGameLists,
   memberSteamGames,
   memberSteamLinkRequests,
@@ -34,6 +35,7 @@ import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
+import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
 import { pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
@@ -1239,7 +1241,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
       });
 
-      it("prunes inactive wishlists and stale alerts after twelve UTC calendar months", async () => {
+      it("prunes inactive wishlists, editions and stale alerts after twelve UTC calendar months", async () => {
         const now = new Date("2024-02-29T04:00:00Z");
         const edge = new Date("2023-02-28T04:00:00Z");
         const old = new Date(edge.getTime() - 1);
@@ -1267,10 +1269,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { ...row, ...alert, list: "ignored", memberId: OUTSIDER.userId },
           { ...row, ...alert, memberId: staleRoster },
         ]);
+        const edition = {
+          igdbId: OTHER_GAME,
+          store: "steam",
+          productId: "41",
+          region: "us",
+          addedAt: old,
+        };
+        const protectedOwners = [MODERATOR.userId, SUBJECT.userId, staleRoster];
+        await pool.db
+          .insert(memberGameEditions)
+          .values([
+            { ...edition, memberId: MEMBER.userId },
+            { ...edition, memberId: MEMBER.userId, region: "gb", addedAt: edge },
+            ...protectedOwners.map((memberId) => ({ ...edition, memberId })),
+          ]);
         expect(await pruneModelTables(pgPruneStores(pruneClient), now)).not.toHaveProperty(
           "memberGameLists",
         );
         expect(await pool.db.$count(memberGameLists)).toBe(5);
+        expect(await pool.db.$count(memberGameEditions)).toBe(5);
         const ids = [MEMBER.userId, MODERATOR.userId, SUBJECT.userId, OUTSIDER.userId, staleRoster];
         await pool.db.insert(memberAlertEmails).values(
           ids.map((memberId) => ({
@@ -1282,9 +1300,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         const stores = pgPruneStores(pruneClient, { accountRetention: true });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
-          memberGameLists: 2,
+          memberGameLists: 3,
           memberAlertEmails: 2,
         });
+        const editions = await pool.db.select().from(memberGameEditions);
+        expect(editions).toHaveLength(4);
+        expect(editions).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ memberId: MEMBER.userId, region: "gb" }),
+            ...protectedOwners.map((memberId) =>
+              expect.objectContaining({ memberId, region: "us" }),
+            ),
+          ]),
+        );
         const addresses = await pool.db
           .select({ memberId: memberAlertEmails.memberId })
           .from(memberAlertEmails);
@@ -1315,6 +1343,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
           0,
         );
         await pruneClient`delete from web_sessions where token_hash = 'retention-fixture'`;
+      });
+
+      it("shares the batch limit with saved editions even for a member without a wishlist", async () => {
+        const cutoff = new Date("2023-02-28T04:00:00Z");
+        const old = new Date(cutoff.getTime() - 1);
+        await pool.db.update(users).set({ updatedAt: old });
+        await pool.db.insert(memberGameLists).values({
+          memberId: SUBJECT.userId,
+          igdbId: GAME,
+          list: "wishlist",
+          addedAt: old,
+        });
+        await pruneClient`insert into member_game_editions
+          (member_id, igdb_id, store, product_id, region, added_at)
+          select ${MEMBER.userId}, ${GAME}, 'steam', n::text, 'us', ${old}
+          from generate_series(1, ${PRUNE_DELETE_BATCH_SIZE}::int) as n`;
+        const store = pgPruneStores(pruneClient, { accountRetention: true }).memberGameLists;
+        if (!store) throw new Error("Missing account retention store");
+        expect(await store.pruneOlderThan(cutoff)).toBe(PRUNE_DELETE_BATCH_SIZE);
+        expect(await pool.db.$count(memberGameLists)).toBe(0);
+        expect(await pool.db.$count(memberGameEditions)).toBe(1);
+        expect(await store.pruneOlderThan(cutoff)).toBe(1);
+        expect(await pool.db.$count(memberGameEditions)).toBe(0);
+        expect(await store.pruneOlderThan(cutoff)).toBe(0);
       });
 
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {
