@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import postgres from "postgres";
 import { Context } from "hono";
 import { startDiscordLogin } from "../src/auth/discord-login";
 import { completeDiscordLogin } from "../src/auth/routes";
@@ -18,12 +19,15 @@ import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
 import { resolveRequestSession } from "../src/kit-session";
 import { dispatchHookRequest } from "../src/route-ownership";
-import { createMemorySessionStore, type SessionStore } from "../src/sessions";
+import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
+import { WRITE_THROTTLE_PER_MINUTE } from "../src/throttle";
 import examples from "./fixtures/two/examples.json";
 import { htmlText as text } from "./helpers/html-text";
 import { withA1Identity } from "./helpers/a1-identity";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
+import { authTestDatabaseUrl } from "./helpers/auth-test-db";
+import { withThrottleTx } from "./helpers/throttle-tx-double";
 
 // W5 on the real routes: a visitor saves editions in this browser's cookie, and an account
 // gets them only when its member accepts the copy on /profile.
@@ -136,7 +140,13 @@ function simulatedAccount(members: string[]) {
 type Sim = ReturnType<typeof simulatedAccount>;
 type Load = (event: unknown) => Promise<Record<string, unknown>>;
 type Post = (event: { request: Request }) => Promise<Response>;
-const seams: { env: Record<string, unknown>; sim?: Sim; sessions?: SessionStore } = { env: {} };
+const seams: {
+  env: Record<string, unknown>;
+  sim?: Sim;
+  sessions?: SessionStore;
+  /** Times a request asked who the member is. */
+  lookups: number;
+} = { env: {}, lookups: 0 };
 let loadGame: Load;
 let loadProfile: Load;
 let post: Post;
@@ -187,6 +197,7 @@ beforeAll(async () => {
       /account-member\.ts$/,
       `import { resolveRequestSession } from ${real("src/kit-session.ts")};
        export const accountMember = async (request) => {
+         globalThis.${KEY}.lookups++;
          if ((request.headers.get("cookie") ?? "").includes("${SESSION}=member")) return "${MEMBER}";
          const { sessions, env } = globalThis.${KEY};
          const auth = await resolveRequestSession(request,
@@ -1039,5 +1050,367 @@ describe("Kit hook dispatch of /saved-games", () => {
   it("is registered in the production Kit hook", () => {
     const hook = readFileSync(join(root, "web/src/hooks.server.ts"), "utf8");
     expect(hook).toContain("      kitGuestGamesFamily(env),\n");
+  });
+});
+
+/** `web_throttle_hits` as the per-client form budget writes it: a bucket and a time, nothing else. */
+function throttleCounter() {
+  const rows: { bucket: string; at: number }[] = [];
+  let now = 0;
+  let fault: "throw" | "busy" | "prune" | null = null;
+  const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const query = strings.join("?");
+    if (query.includes("SELECT count(*)")) {
+      if (fault === "throw") throw new Error("synthetic throttle store outage");
+      if (fault === "busy")
+        throw Object.assign(new Error("synthetic lock timeout"), { code: "55P03" });
+      const live = rows.filter((r) => r.bucket === values[0] && r.at > now - 60_000);
+      const oldest = Math.min(...live.map((r) => r.at));
+      return [
+        { n: live.length, wait: live.length ? Math.ceil((oldest + 60_000 - now) / 1000) : 1 },
+      ];
+    }
+    if (query.includes("INSERT INTO web_throttle_hits"))
+      rows.push({ bucket: String(values[0]), at: now });
+    if (query.includes("DELETE FROM web_throttle_hits")) {
+      if (fault === "prune") throw new Error("synthetic cleanup failure");
+      const cutoff = now - Number(values[0]) * 60_000;
+      rows.splice(0, rows.length, ...rows.filter((r) => r.at >= cutoff));
+    }
+    return [];
+  };
+  return {
+    rows,
+    store: async () => withThrottleTx(sql as unknown as Sql),
+    wait: (seconds: number) => {
+      now += seconds * 1000;
+    },
+    fail: (next: typeof fault) => {
+      fault = next;
+    },
+  };
+}
+
+/** The same request as `address` sends it; documentation-range addresses only. */
+const from = (address: string, request: Request) => {
+  const headers = new Headers(request.headers);
+  headers.set("cf-connecting-ip", address);
+  return new Request(request, { headers });
+};
+
+async function sendFrom(address: string, browser: Browser, html: string, button: string) {
+  const response = await post({ request: from(address, formRequest(browser, html, button)) });
+  browser.take(response);
+  return response;
+}
+
+/** Everything the code under test writes to the console while `run` runs. */
+async function logsOf(run: () => Promise<void>) {
+  const lines: string[] = [];
+  const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+    vi.spyOn(console, level).mockImplementation((...args) => {
+      lines.push(JSON.stringify(args.map((a) => (a instanceof Error ? a.message : a))));
+    }),
+  );
+  try {
+    await run();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  return lines;
+}
+
+/** Nothing that names the person, their address, their browser or their games. */
+const PERSONAL = [
+  /192\.0\.2\./,
+  /198\.51\.100\./,
+  /2001:db8/i,
+  new RegExp(MEMBER),
+  /__Host-/,
+  /9NDRIFTVALE/,
+  /drift-vale/i,
+  /synthetic-w5/,
+];
+
+describe("saving and removing spend the site's per-client form budget", () => {
+  let counter: ReturnType<typeof throttleCounter>;
+  const account = () => {
+    if (!seams.sim) throw new Error("no simulated account");
+    return seams.sim;
+  };
+  beforeEach(() => {
+    counter = throttleCounter();
+    seams.env.THROTTLE_STORE = counter.store;
+    seams.lookups = 0;
+  });
+  const savedGames = () => counter.rows.filter((r) => r.bucket.startsWith("saved-games:"));
+
+  /** Spend one address's whole budget with saves the list already has. */
+  async function spend(
+    address: string,
+    browser: Browser,
+    html: string,
+    times = WRITE_THROTTLE_PER_MINUTE,
+  ) {
+    for (let i = 0; i < times; i++)
+      expect((await sendFrom(address, browser, html, SAVE)).status, `save ${i + 1}`).toBe(303);
+  }
+
+  it("shares one budget across save and remove, signed in or not, and refuses with a wait, changing and logging nothing", async () => {
+    const address = "198.51.100.50";
+    const people = [new Browser(), new Browser().signIn()];
+    const page = await gamePage(new Browser(), A.path);
+    // Each person toggles edition A: save, remove, save, ... until the address has spent 30.
+    for (let i = 0; i < WRITE_THROTTLE_PER_MINUTE; i++) {
+      const person = people[i % 2]!;
+      const listed = person.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA");
+      const html = listed ? (await gamePage(person, A.path)).html : page.html;
+      const response = await sendFrom(address, person, html, listed ? "Remove" : SAVE);
+      expect(response.status, `request ${i + 1}`).toBe(303);
+    }
+    expect(savedGames().map((r) => r.bucket)).toEqual(
+      Array(WRITE_THROTTLE_PER_MINUTE).fill(`saved-games:${address}`),
+    );
+    const [visitor, member] = people as [Browser, Browser];
+    const jars = people.map((p) => new Map(p.jar));
+    const [state, calls] = [account().state(), account().calls.length];
+    const [visitorPage, memberPage] = [
+      await gamePage(visitor, A.path),
+      await gamePage(member, B.path),
+    ];
+    const refused: Response[] = [];
+    const logs = await logsOf(async () => {
+      refused.push(await sendFrom(address, visitor, visitorPage.html, "Remove"));
+      refused.push(await sendFrom(address, member, memberPage.html, SAVE));
+    });
+    for (const response of refused) {
+      expect(response.status).toBe(429);
+      expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(text(await response.text())).toContain("Wait a moment and try again");
+    }
+    expect(people.map((p) => p.jar)).toEqual(jars);
+    expect(account().state()).toEqual(state);
+    expect(account().calls.length).toBe(calls);
+    expect(seams.lookups, "save and remove never ask who the member is").toBe(0);
+    expect(savedGames()).toHaveLength(WRITE_THROTTLE_PER_MINUTE);
+    expect(logs.filter((line) => PERSONAL.some((p) => p.test(line)))).toEqual([]);
+  });
+
+  it("keeps serving other addresses, shares one budget per address, and recovers after the window", async () => {
+    const flooder = new Browser();
+    const { html } = await gamePage(flooder, A.path);
+    await spend("203.0.113.7", flooder, html);
+    const neighbour = new Browser();
+    const page = await gamePage(neighbour, A.path);
+    expect((await sendFrom("203.0.113.7", neighbour, page.html, SAVE)).status).toBe(429);
+    for (const address of ["198.51.100.20", "2001:db8:5::1", "203.0.113.8"]) {
+      const other = new Browser();
+      const own = await gamePage(other, A.path);
+      expect((await sendFrom(address, other, own.html, SAVE)).status, address).toBe(303);
+      expect([...other.jar.keys()], address).toEqual(["__Host-two_guest_games_xbox_9NDRIFTVALEA"]);
+    }
+    const v6 = new Browser();
+    const v6page = await gamePage(v6, A.path);
+    await spend("2001:db8:7:7::a", v6, v6page.html);
+    expect((await sendFrom("2001:db8:7:7::b", new Browser(), v6page.html, SAVE)).status).toBe(429);
+    expect((await sendFrom("2001:db8:7:8::a", new Browser(), v6page.html, SAVE)).status).toBe(303);
+    counter.wait(61);
+    const retried = await sendFrom("203.0.113.7", neighbour, page.html, SAVE);
+    expect(retried.status).toBe(303);
+    expect([...neighbour.jar.keys()]).toEqual(["__Host-two_guest_games_xbox_9NDRIFTVALEA"]);
+  });
+
+  it("spends nothing on refusals that come first: disabled, cross-site, oversized and unknown", async () => {
+    const browser = new Browser();
+    const { html } = await gamePage(browser, A.path);
+    const address = "192.0.2.12";
+    const request = () => from(address, formRequest(browser, html, SAVE));
+    const crossSite = new Headers(request().headers);
+    crossSite.set("origin", "https://evil.example");
+    expect((await post({ request: new Request(request(), { headers: crossSite }) })).status).toBe(
+      403,
+    );
+    const big = new Request(`${WEB}/saved-games`, {
+      method: "POST",
+      body: new URLSearchParams({ intent: "save", name: "x".repeat(9_000) }),
+      headers: { origin: WEB, "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect((await post({ request: from(address, big) })).status).toBe(400);
+    const unknown = new Request(`${WEB}/saved-games`, {
+      method: "POST",
+      body: new URLSearchParams({ intent: "share" }),
+      headers: { origin: WEB, "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect((await post({ request: from(address, unknown) })).status).toBe(400);
+    delete seams.env.ACCOUNT_GAME_LISTS_ENABLED;
+    expect((await post({ request: request() })).status).toBe(404);
+    expect(savedGames()).toEqual([]);
+    expect(browser.jar.size).toBe(0);
+  });
+
+  it("leaves copy to its own limits: copy spends nothing here and still works on a spent budget", async () => {
+    const member = new Browser().signIn();
+    await saveFrom(member, B);
+    const offered = await profilePage(member);
+    await spend("192.0.2.13", new Browser(), (await gamePage(new Browser(), A.path)).html);
+    const before = savedGames().length;
+    const copied = await sendFrom("192.0.2.13", member, offered.html, "Copy chosen games");
+    expect(copied.status).toBe(303);
+    expect(savedGames()).toHaveLength(before);
+    expect(seams.lookups).toBe(1);
+  });
+
+  it("keeps the outage rules: a missing or failing store allows, a busy bucket briefly refuses, failed cleanup keeps the verdict", async () => {
+    const browser = new Browser();
+    const page = (await gamePage(browser, A.path)).html;
+    const logs = await logsOf(async () => {
+      seams.env.THROTTLE_STORE = async () => null;
+      expect(
+        (await sendFrom("192.0.2.20", new Browser(), page, SAVE)).status,
+        "missing store",
+      ).toBe(303);
+      seams.env.THROTTLE_STORE = counter.store;
+      counter.fail("throw");
+      expect(
+        (await sendFrom("192.0.2.20", new Browser(), page, SAVE)).status,
+        "failing store",
+      ).toBe(303);
+      counter.fail("busy");
+      const busy = await sendFrom("192.0.2.20", browser, page, SAVE);
+      expect(busy.status, "busy bucket").toBe(429);
+      expect(busy.headers.get("retry-after")).toBe("1");
+      expect(busy.headers.getSetCookie()).toEqual([]);
+      counter.fail("prune");
+      expect(
+        (await sendFrom("192.0.2.20", browser, page, SAVE)).status,
+        "cleanup fails, admitted",
+      ).toBe(303);
+      await spend("192.0.2.21", new Browser(), page);
+      expect(
+        (await sendFrom("192.0.2.21", new Browser(), page, SAVE)).status,
+        "cleanup fails, refused",
+      ).toBe(429);
+      counter.fail(null);
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(logs.filter((line) => PERSONAL.some((p) => p.test(line)))).toEqual([]);
+  });
+
+  it("stores only the category, the address key and the time, and later checks clean up rows older than five minutes", async () => {
+    const browser = new Browser().signIn();
+    const { landed } = await saveFrom(browser, A);
+    await sendFrom("192.0.2.30", browser, landed.html, "Remove");
+    await sendFrom("2001:db8:9:9::1", browser, (await gamePage(browser, B.path)).html, SAVE);
+    expect(counter.rows.every((r) => Object.keys(r).join() === "bucket,at")).toBe(true);
+    expect(new Set(savedGames().map((r) => r.bucket))).toEqual(
+      new Set(["saved-games:anon", "saved-games:192.0.2.30", "saved-games:2001:db8:9:9::/64"]),
+    );
+    counter.wait(6 * 60);
+    const fresh = new Browser();
+    await sendFrom("192.0.2.31", fresh, (await gamePage(fresh, A.path)).html, SAVE);
+    counter.wait(30);
+    const later = new Browser();
+    await sendFrom("192.0.2.32", later, (await gamePage(later, A.path)).html, SAVE);
+    expect(savedGames().map((r) => r.bucket)).toEqual([
+      "saved-games:192.0.2.31",
+      "saved-games:192.0.2.32",
+    ]);
+  });
+});
+
+const throttleDatabase = authTestDatabaseUrl();
+
+describe.skipIf(!throttleDatabase)("the saved-games budget on a disposable Postgres", () => {
+  let sql: ReturnType<typeof postgres>;
+  beforeAll(() => {
+    sql = postgres(String(throttleDatabase), { max: 2, onnotice: () => {} });
+  });
+  afterAll(() => sql?.end());
+  beforeEach(async () => {
+    await sql`DELETE FROM web_throttle_hits WHERE bucket LIKE 'saved-games:%'`;
+    seams.env.THROTTLE_STORE = async () => sql as unknown as Sql;
+  });
+  const buckets = async () =>
+    (
+      await sql`SELECT DISTINCT bucket FROM web_throttle_hits WHERE bucket LIKE 'saved-games:%' ORDER BY bucket`
+    ).map((r) => r.bucket);
+
+  it("stores a bucket and a time per request, refuses both actions past the budget, and recovers", async () => {
+    const columns = await sql`SELECT column_name FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'web_throttle_hits' ORDER BY ordinal_position`;
+    expect(columns.map((c) => c.column_name)).toEqual(["id", "bucket", "at"]);
+    const member = new Browser().signIn();
+    const { landed } = await saveFrom(member, A);
+    const other = await gamePage(member, B.path);
+    for (let i = 0; i < WRITE_THROTTLE_PER_MINUTE; i++)
+      expect((await sendFrom("192.0.2.30", member, other.html, SAVE)).status).toBe(303);
+    const jar = new Map(member.jar);
+    expect((await sendFrom("192.0.2.30", member, other.html, SAVE)).status).toBe(429);
+    expect((await sendFrom("192.0.2.30", member, landed.html, "Remove")).status).toBe(429);
+    expect(member.jar).toEqual(jar);
+    const neighbour = new Browser();
+    const page = await gamePage(neighbour, A.path);
+    expect((await sendFrom("198.51.100.31", neighbour, page.html, SAVE)).status).toBe(303);
+    expect(await buckets()).toEqual([
+      "saved-games:192.0.2.30",
+      "saved-games:198.51.100.31",
+      "saved-games:anon",
+    ]);
+    await sql`UPDATE web_throttle_hits SET at = at - interval '61 seconds' WHERE bucket = 'saved-games:192.0.2.30'`;
+    const retried = await sendFrom("192.0.2.30", member, landed.html, "Remove");
+    expect(retried.status).toBe(303);
+    expect(member.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA")).toBe(false);
+  });
+
+  it("cleans up rows older than five minutes on a later check and keeps fresh rows", async () => {
+    const send = async (address: string) => {
+      const browser = new Browser();
+      return sendFrom(address, browser, (await gamePage(browser, A.path)).html, SAVE);
+    };
+    await send("192.0.2.40");
+    await send("192.0.2.41");
+    await sql`UPDATE web_throttle_hits SET at = now() - interval '6 minutes' WHERE bucket = 'saved-games:192.0.2.40'`;
+    await send("192.0.2.42");
+    let stale = 1;
+    for (let i = 0; i < 30 && stale; i++) {
+      [{ stale }] = await sql`SELECT count(*)::int AS stale FROM web_throttle_hits
+        WHERE bucket LIKE 'saved-games:%' AND at < now() - interval '5 minutes'`;
+      if (stale) await new Promise((done) => setTimeout(done, 100));
+    }
+    expect(stale).toBe(0);
+    expect(await buckets()).toEqual(["saved-games:192.0.2.41", "saved-games:192.0.2.42"]);
+  });
+
+  it("briefly refuses while another request holds the address's bucket (55P03), then admits", async () => {
+    const holder = postgres(String(throttleDatabase), { max: 1, onnotice: () => {} });
+    const browser = new Browser();
+    const { html } = await gamePage(browser, A.path);
+    try {
+      let release = () => {};
+      const held = new Promise<void>((done) => {
+        release = done;
+      });
+      let locked = () => {};
+      const ready = new Promise<void>((done) => {
+        locked = done;
+      });
+      const holding = holder.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${"web-throttle:saved-games:192.0.2.60"}, 0))`;
+        locked();
+        await held;
+      });
+      await ready;
+      const busy = await sendFrom("192.0.2.60", browser, html, SAVE);
+      release();
+      await holding;
+      expect(busy.status).toBe(429);
+      expect(busy.headers.get("retry-after")).toBe("1");
+      expect(busy.headers.getSetCookie()).toEqual([]);
+      expect(browser.jar.size).toBe(0);
+      expect((await sendFrom("192.0.2.60", browser, html, SAVE)).status).toBe(303);
+    } finally {
+      await holder.end();
+    }
   });
 });

@@ -98,6 +98,8 @@ const savedOffer = z.object({
 type GuestGamesDeps = {
   principal: () => Promise<string | number | Response>;
   account: () => Promise<GuestCopyAccount>;
+  /** The per-client form budget that saving and removing share; a refusal to send, or null. */
+  limit: () => Promise<Response | null>;
 };
 
 function reply(status: number, location?: string, cookie?: string | null) {
@@ -139,9 +141,13 @@ export async function handleGuestGames(
     type === "application/x-www-form-urlencoded" && (await readCappedBody(request, MAX_BODY_BYTES));
   if (!body || body.truncated) return reply(400);
   const form = new URLSearchParams(body.text);
+  const intent = form.get("intent");
+  if (intent === "save" || intent === "remove") {
+    const limited = await deps.limit();
+    if (limited) return limited;
+  }
   const saved = await guestGames(request, env.SESSION_SECRET);
   const listed = new Set(saved.games.map(offerKey));
-  const intent = form.get("intent");
   if (intent === "save") {
     const slug = gameSlugFrom(form.get("game") ?? "", origin);
     const parsed = savedOffer.safeParse(Object.fromEntries(form));
