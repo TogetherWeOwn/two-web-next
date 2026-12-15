@@ -178,6 +178,7 @@ export async function handleSteamRequest(
         await store.setCommunitySnapshotsOptOut(memberId, value.checked);
         return show(value.checked ? "community_snapshots_off" : "community_snapshots_on");
       }
+      if (!(await principal.isActive())) return reply(401);
       if (!(await store.setConsent(memberId, value.checked))) return show("link_failed");
       return show(value.checked ? "consent_on" : "consent_off");
     }

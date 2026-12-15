@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import type { AccountGame } from "../src/games/account-lists";
+import { recommendGames } from "../src/games/recommendations";
+
+const game = (igdbId: number, slug: string): AccountGame => ({ igdbId, slug, name: slug });
+const first = {
+  memberId: "sample-a",
+  authorized: true,
+  wishlist: [game(3, "kestrel-run")],
+  ignored: [game(4, "quiet-harbor")],
+  owned: [game(5, "lantern-moor")],
+  hidden: [game(6, "ember-ward")],
+};
+const second = {
+  memberId: "sample-b",
+  authorized: true,
+  wishlist: [game(7, "cloud-bridge")],
+  ignored: [],
+  owned: [],
+  hidden: [],
+};
+const observedAt = "2026-12-01T12:00:00.000Z";
+const catalog = {
+  observedAt: new Date(observedAt),
+  genres: new Map([
+    [3, ["Racing", "Arcade"]],
+    [4, ["Racing", "Puzzle"]],
+    [5, ["Racing", "Puzzle"]],
+    [6, ["Arcade", "Puzzle"]],
+    [7, ["Strategy"]],
+    [8, ["Racing", "Racing"]],
+    [9, ["Arcade", "Racing"]],
+    [10, ["Puzzle"]],
+    [11, ["Strategy"]],
+  ]),
+};
+
+describe("private wishlist recommendations", () => {
+  it("ranks new games by distinct wishlist genres and gives only the observed reasons", () => {
+    expect(recommendGames(first.memberId, first, catalog)).toStrictEqual({
+      evidence: "complete",
+      observedAt,
+      matches: [
+        { igdbId: 9, sharedGenres: ["Arcade", "Racing"] },
+        { igdbId: 8, sharedGenres: ["Racing"] },
+      ],
+    });
+  });
+
+  it("discards stale preferences on sign-out, account switch and withdrawal", () => {
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toHaveLength(2);
+    const stale = {
+      ...first,
+      get wishlist(): AccountGame[] {
+        throw new Error("Read a private wishlist without permission");
+      },
+    };
+    expect(recommendGames(null, stale, catalog)).toBeNull();
+    expect(recommendGames(second.memberId, stale, catalog)).toBeNull();
+    expect(recommendGames(first.memberId, { ...first, authorized: false }, catalog)).toBeNull();
+    expect(recommendGames(second.memberId, null, catalog)).toBeNull();
+    expect(recommendGames(second.memberId, second, catalog)).toStrictEqual({
+      evidence: "complete",
+      observedAt,
+      matches: [{ igdbId: 11, sharedGenres: ["Strategy"] }],
+    });
+  });
+
+  it("distinguishes known nonmatches from missing preferences or undated evidence", () => {
+    const genres = new Map([
+      [3, ["Racing"]],
+      [10, ["Puzzle"]],
+    ]);
+    expect(recommendGames(first.memberId, first, { ...catalog, genres })).toStrictEqual({
+      evidence: "complete",
+      observedAt,
+      matches: [],
+    });
+    const unknown = { evidence: "unknown", matches: [] };
+    expect(recommendGames(first.memberId, first, null)).toStrictEqual(unknown);
+    expect(
+      recommendGames(first.memberId, first, { ...catalog, observedAt: new Date(NaN) }),
+    ).toStrictEqual(unknown);
+    expect(recommendGames(first.memberId, { ...first, wishlist: [] }, catalog)).toStrictEqual(
+      unknown,
+    );
+    genres.delete(3);
+    expect(recommendGames(first.memberId, first, { ...catalog, genres })).toStrictEqual(unknown);
+  });
+
+  it("keeps a supported match when another candidate lacks genre evidence", () => {
+    const genres = new Map(catalog.genres);
+    genres.set(9, []);
+    expect(recommendGames(first.memberId, first, { ...catalog, genres })).toStrictEqual({
+      evidence: "partial",
+      observedAt,
+      matches: [{ igdbId: 8, sharedGenres: ["Racing"] }],
+    });
+  });
+});

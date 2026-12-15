@@ -209,7 +209,7 @@ export async function sitemapResponse(
         ? catalogGameSitemapUrls(env.APP_URL, await listVerifiedGameSlugs(db, 1))
         : [];
       if (games.length) {
-        if (env.DEALS_HUB_ENABLED === "true") {
+        if (env.DEALS_HUB_ENABLED === "true" && env.GAMES_INDEX_ENABLED !== "true") {
           urls.push({
             loc: canonicalUrl(env.APP_URL, "/deals?view=games"),
             changefreq: "weekly",
