@@ -16,6 +16,7 @@ import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "../src/sessions";
+import { GUEST_GAMES_TTL_SECONDS } from "../src/games/guest-games-route";
 import { STATE_TTL_SECONDS as OAUTH_STATE_TTL_SECONDS } from "../src/auth/state";
 import { JOURNEY_TTL_SECONDS as RETURN_JOURNEY_TTL_SECONDS } from "../src/return-journey";
 import { WRITE_RECOVERY_TTL_SECONDS } from "../src/write-recovery";
@@ -131,6 +132,18 @@ const CLAIMS: Claim[] = [
     pin: "SESSION_ABSOLUTE_MAX_AGE_SECONDS, src/sessions.ts",
   },
   {
+    label: "Guest games cookie",
+    anchor: "`__Host-two_guest_games_` cookies remember",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from when you saved that edition`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
+    label: "Guest games cookie changelog",
+    anchor: "Version 16 adds first-party `__Host-two_guest_games_` cookies",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from the day you save that edition`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
     label: "Journey cookies",
     anchor: "`__Host-two_oauth_state`",
     phrase: `at most ${OAUTH_STATE_TTL_SECONDS / 60} minutes`,
@@ -188,7 +201,15 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
   ["Price alerts (optional)", "12 months"],
+  ["Price alerts (optional)", "12-month"],
+  ["Your last sign-in date", "12-month"],
   ["Alert email address (optional)", "7 days"],
+  ["Alert email address (optional)", "12-month"],
+  ["Alert email address (optional)", "12 months"],
+  ["Account game lists (optional)", "7 days"],
+  ["Account game lists (optional)", "12 months"],
+  ["Version 16 also describes account game lists", "12 months"],
+  ["Version 16 also describes account game lists", "12-month"],
 ] as const;
 
 const OUT_OF_SCOPE = [
@@ -324,6 +345,7 @@ const PINNED_COOKIE_LIFETIMES = [
   "STATE_TTL_SECONDS",
   "JOURNEY_TTL_SECONDS",
   "WRITE_RECOVERY_TTL_SECONDS",
+  "GUEST_GAMES_TTL_SECONDS",
 ];
 
 function cookieCalls(text: string): string[] {
@@ -346,6 +368,7 @@ const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route.ts", "src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
+  GUEST_GAMES_TTL_SECONDS: ["src/games/guest-games-route.ts"],
 };
 
 type ImportEntry = { local: string; imported: string; source: string };
@@ -608,6 +631,229 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       floor,
       `src/jobs/postgres.ts access-log floor must equal ${MEMBER_ACCESS_LOG_RETENTION_DAYS} days; a different floor needs a migration and a policy change`,
     ).toBe(MEMBER_ACCESS_LOG_RETENTION_DAYS * 24);
+  });
+
+  it("keeps the account game lists text equal to the wishlist prune and rankings", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    expect(prune).toContain("(statement_timestamp() at time zone 'UTC') - interval '12 months'");
+    expect(prune).toMatch(/u\.updated_at < cutoff\.at and l\.added_at < cutoff\.at/);
+    expect(prune).toMatch(/l\.alert_set_at is null or l\.alert_set_at < cutoff\.at/);
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(prune).toMatch(/delete from member_game_lists[\s\S]*?e\.list = 'wishlist'/);
+    expect(lists).toContain("12 months, counted in UTC calendar months,");
+    expect(lists).toContain("Ignore entries have no time limit.");
+
+    const ranks = read("src/games/community-ranks.ts");
+    const members = Number(ranks.match(/const MIN_PUBLIC_MEMBERS = (\d+);/)?.[1]);
+    const step = Number(ranks.match(/const COUNT_INCREMENT = (\d+);/)?.[1]);
+    const wishlists = ranks.match(/wishlists AS \([\s\S]*?GROUP BY list\.igdb_id/)?.[0] ?? "";
+    const trending = wishlists.match(
+      /added_at BETWEEN now\(\) - interval '(\d+) days' AND now\(\)\) AS trending/,
+    )?.[1];
+    expect(wishlists).toContain("community_game_snapshots_opt_out IS NOT TRUE");
+    expect(lists).toContain(`at least ${members} members count toward it`);
+    expect(lists).toContain(`rounded down to a multiple of ${step} before ranking`);
+    expect(lists).toContain(`added it in the last ${trending} days`);
+    expect(lists).toContain("opted out of community game counts");
+  });
+
+  it("keeps the saved edition expiry text equal to the edition prune", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    const editions =
+      prune.match(/expired_editions as materialized \([\s\S]*?\), removed_editions/)?.[0] ?? "";
+    expect(editions).toMatch(/u\.updated_at < cutoff\.at and e\.added_at < cutoff\.at/);
+    expect(editions).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(editions).not.toMatch(/member_game_lists/);
+    expect(prune).toMatch(/delete from member_game_editions[\s\S]*?from expired_editions/);
+    expect(lists).toContain(
+      "A saved edition is deleted on the same schedule, counted from when you first saved it and when you last signed in, even if the game is not on your wishlist.",
+    );
+    const store = read("src/games/account-lists.ts");
+    const save = store.match(/async saveEdition[\s\S]*?\n {4}\},/)?.[0] ?? "";
+    expect(save).toContain("AND NOT EXISTS (SELECT 1 FROM existing)");
+    expect(save).not.toMatch(/ON CONFLICT|UPDATE \$\{editions\}|\.update\(/);
+  });
+
+  it("keeps the alert email expiry text equal to the address prune", () => {
+    const entry = paragraphNaming("Alert email address (optional)").text;
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberAlertEmails: ageTable[\s\S]*?\n {6}\),/)?.[0] ?? "";
+    expect(prune).toContain("interval '12 months'");
+    expect(prune).toMatch(/e\.confirmed_at is null and e\.expires_at <= statement_timestamp\(\)/);
+    expect(prune).toMatch(
+      /e\.confirmed_at < cutoff\.at and u\.updated_at < cutoff\.at and not exists/,
+    );
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(read("src/games/alert-email.ts")).toContain("clock_timestamp() + interval '168 hours'");
+    expect(entry).toContain("An address you have not confirmed is deleted after 7 days.");
+    expect(entry).toContain(
+      "Where the 12-month clean-up is on, a confirmed address is also deleted once 12 months have passed since you confirmed it and since you last signed in, with no sign-in session started in that time.",
+    );
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "An older record without reliable sign-in history may need a full 12 months from the start of reliable recording before the inactivity clean-up applies to it, even if that means keeping it longer.",
+    );
+  });
+
+  it("keeps the price alert text equal to the alert record, delivery and prune", () => {
+    const entry = paragraphNaming("Price alerts (optional)").text;
+    const columns = read("src/db/schema.ts").match(/alert\w*: \w+\("(alert_\w+)"/g) ?? [];
+    expect(columns.map((c) => c.match(/"(\w+)"/)?.[1])).toEqual([
+      "alert_below_cents",
+      "alert_email",
+      "alert_discord",
+      "alert_set_at",
+    ]);
+    expect(entry).toContain(
+      "whether you want a Discord DM, an email or both, and when you set the alert.",
+    );
+    expect(entry).not.toMatch(/last sent/i);
+
+    const send = read("src/games/alert-send.ts");
+    expect(send).toContain('return outcome === "sent" || outcome === "unknown" ? shown : null;');
+    expect(send).toContain(
+      'return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);',
+    );
+    const delivery = read("src/games/alert-delivery.ts");
+    expect(delivery).toMatch(
+      /SET \$\{sendColumn\} = false,\s+alert_below_cents = CASE WHEN l\.\$\{keepColumn\} THEN l\.alert_below_cents END/,
+    );
+    expect(entry).toContain(
+      "Each alert is used once per delivery method: after we send it, or in some cases try to, we turn that method off.",
+    );
+    expect(entry).toContain(
+      "An alert is deleted when no delivery method is left, when you remove it, when its wishlist entry is removed or cleared, when you move the game to your ignore list, and with your account when it is deleted or erased.",
+    );
+
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    expect(prune).toContain("interval '12 months'");
+    expect(prune).toMatch(/l\.added_at < cutoff\.at/);
+    expect(prune).toMatch(/\(l\.alert_set_at is null or l\.alert_set_at < cutoff\.at\)/);
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(prune).toMatch(/set alert_below_cents = null, alert_set_at = null/);
+    expect(entry).toContain(
+      "Where the 12-month clean-up is on, an alert is also deleted once 12 months have passed since you added the game, since you last set the alert and since you last signed in, with no sign-in session started in that time.",
+    );
+    expect(entry).not.toContain("All of your alerts are deleted after 12 months with no sign-in.");
+    expect(paragraphNaming("Account game lists (optional)").text).toContain(
+      "For wishlist entries, saved editions, price alerts and confirmed alert email addresses, the 12 months never start before the date we confirmed that sign-ins were being recorded reliably, so older ones may be kept longer. Until that clean-up is on,",
+    );
+  });
+
+  it("states the last sign-in date only as applying once its recording begins", () => {
+    const entry = paragraphNaming("- **Your last sign-in date**").text;
+    expect(entry).toMatch(
+      /^- \*\*Your last sign-in date\*\* — this applies once we begin recording it, which happens only after this version of the policy takes effect\. Each time you sign in, we save your Discord ID with the date and time, replacing the previous one\./,
+    );
+    expect(entry).toContain("We keep one date per person, not a history.");
+    expect(entry).toContain(
+      "We use it only to decide when the 12-month clean-up may delete inactive wishlist entries, saved editions, price alerts and confirmed alert email addresses.",
+    );
+    expect(entry).toContain(
+      "Signing out or the end of your session does not delete it. We keep it until your data is deleted on request.",
+    );
+    expect(paragraphNaming("Ask anytime to be removed").text).toContain(
+      "RSVPs, sign-in sessions, last sign-in date and join attempts",
+    );
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "It adds a last sign-in date, one per person, which, once we begin recording it, is saved at every sign-in and kept until your data is deleted on request, used only for the 12-month clean-up.",
+    );
+    expect(entry).toContain(
+      "When we confirm this recording is working, anyone who already has a wishlist or ignore list, saved editions or an alert email address but no date yet is given the date of that confirmation instead.",
+    );
+    // Recording has not started: nothing may say a date was already saved or that every sign-in already saves one.
+    expect(POLICY_MARKDOWN).not.toContain("we saved the date of that confirmation");
+    expect(POLICY_MARKDOWN).not.toContain("one per person, saved at every sign-in");
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "including deletion of wishlist entries, saved editions and price alerts after 12 months without sign-in where that clean-up is on.",
+    );
+    // This revision records no separate sign-in date yet; the entry's qualification depends on it.
+    for (const file of ["src/sessions.ts", "src/db/schema.ts", "src/jobs/postgres.ts"])
+      expect(read(file), file).not.toContain("account_retention");
+  });
+
+  it("describes the bot welcome record and level reward role choice for staged availability", () => {
+    const welcome = paragraphNaming("- **Your welcome record (stored by our Discord bot)**").text;
+    expect(welcome).toContain("This record has no scheduled expiry");
+    expect(welcome).toContain(
+      "Until a server gets the updated welcome, the record is cleared when you leave that server.",
+    );
+    expect(welcome).toContain("you can still open it yourself with `/reopen`");
+    const roles = paragraphNaming("- **Your level reward role choice").text;
+    expect(roles).toMatch(
+      /^- \*\*Your level reward role choice \(stored by our Discord bot\)\*\* — once level role choices are available in a server,/,
+    );
+    expect(roles).toContain(
+      "Being active, including sitting quietly in voice, never turns them on for you.",
+    );
+    expect(roles).toContain("Analytics opt-out (`/privacy opt-out`) does not change this choice.");
+    expect(roles).toContain(
+      "Both records are deleted when your `/privacy delete` request is processed, or when a server's data is purged after the bot is removed from that server.",
+    );
+    const controls = paragraphNaming("You also have direct self-service opt-out").text;
+    expect(controls).toContain(
+      "it also clears your welcome record and stops future welcome prompts in that server, and it does not change your level reward role choice.",
+    );
+    expect(controls).toContain(
+      "Once level role choices are available in a server, `/privacy level-roles-opt-in`",
+    );
+    expect(controls).toContain(
+      "your welcome record, your level reward role choice, and opt-out preference rows",
+    );
+    expect(controls).toContain("completed within 72 hours");
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "It also describes two records our Discord bot keeps with no scheduled expiry",
+    );
+  });
+
+  it("keeps the delisted entry text equal to the writes that clear them", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const store = read("src/games/account-lists.ts");
+    const method = (name: string) =>
+      store.match(new RegExp(`async ${name}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
+    for (const write of ["set", "add", "setAlert", "remove"])
+      expect(method(write), write).toContain("pruneHidden(memberId");
+    for (const write of ["saveEdition", "removeEdition"])
+      expect(method(write), write).not.toContain("pruneHidden");
+    expect(lists).toContain(
+      "Its wishlist or ignore entry is cleared the next time you add, move or remove a game on your wishlist or ignore list, or set or clear a price alert.",
+    );
+    expect(lists).toContain(
+      "Until that clean-up is on, wishlist entries and saved editions stay until you remove them, the game is deleted from our catalog, or your account is deleted.",
+    );
+  });
+
+  it("keeps the guest cookie text equal to the cookie writes", () => {
+    const cookie = paragraphNaming("`__Host-two_guest_games_` cookies remember").text;
+    const route = read("src/games/guest-games-route.ts");
+    expect(route).toContain('const GUEST_GAME_COOKIE = "__Host-two_guest_games_";');
+    expect(route).toContain("`${GUEST_GAME_COOKIE}${game.store}_${game.productId}`");
+    expect(route).toMatch(/if \(listed\.has\(offer\)\) return reply\(303, back\);/);
+    expect(route).toMatch(/game \? clearedCookieHeader\(cookieName\(game\)\) : null/);
+    expect(cookie).toContain("followed by its store and store product");
+    expect(cookie).toContain(
+      "Removing a saved edition takes it off the list and deletes its cookie.",
+    );
+    expect(cookie).toContain(
+      "they also stay in this browser until you remove them or they expire.",
+    );
+    expect(cookie).not.toContain("Removing a game takes it off");
+    // Save and remove never check sign-in, so the cookie entry and the summary cover members too.
+    expect(cookie).toContain("save on a game page whether you are signed in or not.");
+    expect(cookie).not.toContain("when you are not signed in");
+    const summary = paragraphNaming("Version 16 adds first-party").text;
+    expect(summary).toContain("You can save editions whether you are signed in or not.");
+    expect(summary).toContain(
+      "When you are signed in, you can choose which games to copy to your account wishlist.",
+    );
+    expect(summary).not.toContain("signed-out visitor");
+    expect(cookie).toContain(
+      "Saving an edition already on the list, or removing one that is not on it, changes nothing.",
+    );
   });
 
   it("keeps the audit trigger floor equal to the retention", () => {
