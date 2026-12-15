@@ -1,6 +1,6 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/postgres-js";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminSchema, schema, type Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
@@ -8,8 +8,9 @@ import { getEventNeighbors, getEventSeriesContext, listRelatedEvents } from "../
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { adjacentEvent, adjacentKey, type DetailTwin } from "./helpers/event-adjacent-preview";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 const NOW = new Date("2026-11-01T18:00:00.000Z");
 const current = adjacentEvent(20, {
@@ -23,16 +24,13 @@ let fixture: MemberDataFixture;
 let db: Db;
 const queries: { sql: string; params: unknown[] }[] = [];
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(fixture.client, {
     schema: { ...schema, ...adminSchema },
     logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
   });
 });
-afterAll(async () => fixture?.dispose());
 beforeEach(async () => {
   await fixture.reset();
   await fixture.client`
