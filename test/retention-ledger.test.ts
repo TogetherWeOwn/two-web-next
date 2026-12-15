@@ -1383,7 +1383,9 @@ describe("retention ledger L8b core member tables", () => {
     for (const file of ["src/jobs/constants.ts", "src/jobs/cron.ts", "src/jobs/postgres.ts"]) {
       const source =
         file === "src/jobs/postgres.ts"
-          ? read(file).replace(/join users u on u\.id = [el]\.member_id\b/g, "")
+          ? read(file)
+              .replace("update users u set account_retention_at = latest.signed_in_at", "")
+              .replace(/join users u on u\.id = [el]\.member_id\b/g, "")
           : read(file);
       for (const table of L8B_TABLES.filter((name) => name !== "events")) {
         expect(source, `${file} must not prune ${table}`).not.toContain(table);

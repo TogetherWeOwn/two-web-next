@@ -26,6 +26,9 @@ export const users = pgTable("users", {
   member: boolean("member").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  accountRetentionAt: timestamp("account_retention_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
 
 export const memberSteamLinkRequests = pgTable("member_steam_link_requests", {

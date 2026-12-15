@@ -7,8 +7,8 @@ import usersMigration from "../drizzle/0000_init-users.sql?raw";
 import type { JobsEnv } from "../src/env";
 import { PRUNE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
-import { createJobsFixture } from "./helpers/jobs-db";
 import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
+import { createJobsFixture } from "./helpers/jobs-db";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import {
   CALLERS,
@@ -430,17 +430,18 @@ it.skipIf(!url)(
       stubSigninDiscord();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const owner = identity("oauth").userId;
-      await sql`insert into users (id, username, updated_at)
-      values (${owner}, 'stale', '2020-01-01'), ('inactive', 'inactive', '2020-01-01')`;
+      await sql`insert into users (id, username, updated_at, account_retention_at)
+        values (${owner}, 'stale', '2020-01-01', '2020-01-01'),
+               ('inactive', 'edited', now(), '2020-01-01')`;
       await sql`insert into games (igdb_id, slug, name, fetched_at, stale_at)
-      values (1, 'sample', 'Sample', now(), now() + interval '1 day')`;
+        values (1, 'sample', 'Sample', now(), now() + interval '1 day')`;
       await sql`insert into member_game_lists
-      (member_id, igdb_id, list, added_at, alert_below_cents, alert_discord, alert_set_at)
-      select id, 1, 'wishlist', '2020-01-01', 100, true, '2020-01-01' from users`;
+        (member_id, igdb_id, list, added_at, alert_below_cents, alert_discord, alert_set_at)
+        select id, 1, 'wishlist', '2020-01-01', 100, true, '2020-01-01' from users`;
       await sql`insert into member_game_editions (member_id, igdb_id, store, product_id, region, added_at)
-      select id, 1, 'steam', '1', 'us', '2020-01-01' from users`;
+        select id, 1, 'steam', '1', 'us', '2020-01-01' from users`;
       await sql`insert into member_alert_emails (member_id, address, confirmed_at, expires_at)
-      select id, 'fixture@example.invalid', '2020-01-01', '2020-01-02' from users`;
+        select id, 'fixture@example.invalid', '2020-01-01', '2020-01-02' from users`;
       const store = createPostgresSessionStore(sql as unknown as Sql);
       const invoke = await prepareSignin(
         "oauth",
@@ -451,8 +452,8 @@ it.skipIf(!url)(
         await expectIssued(await invoke(), "oauth", store);
         expect(warn).toHaveBeenCalledWith("roster upsert failed", expect.anything());
       });
-      await sql`update web_sessions set created_at = now() - interval '2 days',
-      expires_at = now() - interval '46 hours'`;
+      const starts = await sql`update web_sessions set created_at = now() - interval '2 days',
+        expires_at = now() - interval '46 hours' returning created_at::text as at`;
       const db = new URL(url!.href);
       db.searchParams.set("search_path", schemaName);
       const prune = (enabled: string) =>
@@ -462,6 +463,9 @@ it.skipIf(!url)(
         } as JobsEnv);
       await prune("false");
       expect(await sql`select 1 from web_sessions`).toHaveLength(0);
+      expect(
+        await sql`select account_retention_at::text as at from users where id = ${owner}`,
+      ).toEqual(starts);
       expect(await sql`select 1 from member_game_editions`).toHaveLength(2);
       await prune("true");
       await prune("true");

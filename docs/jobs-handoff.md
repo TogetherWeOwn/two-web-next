@@ -111,10 +111,25 @@ bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
+Apply migration 1060 before updating Jobs. It gives existing accounts a
+retention baseline at migration time. Earlier sweeps may have removed the
+only evidence of a successful sign-in. The baseline protects those accounts
+and can delay expiry by up to 12 UTC calendar months. It does not establish
+a historical sign-in date. New accounts start at creation.
+
+The daily session sweep records each owner's latest session start even with
+account cleanup off. A failed clock write rolls back that sweep. Verify the
+retry removes the expired sessions. Keep account cleanup disabled during
+rollout and rollback. If an older sweeper ran after migration, reconcile
+that gap or wait 12 UTC calendar months from its last run before activation.
+Leave the column in place on rollback.
+
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Exercise it with synthetic old and recent
 accounts in staging. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
+Include a successful login with a blocked roster refresh. Sweep its expired
+session, then run another prune and verify the saved data survives.
 Production activation requires the published v13 alert retention text,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
 and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).

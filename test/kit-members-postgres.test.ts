@@ -1252,13 +1252,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alertSetAt: old,
         };
         const row = { igdbId: GAME, addedAt: new Date(0), list: "wishlist" as const };
-        await pool.db.update(users).set({ updatedAt: old });
-        await pool.db.update(users).set({ updatedAt: edge }).where(eq(users.id, MODERATOR.userId));
-        await pool.db.update(users).set({ updatedAt: now }).where(eq(users.id, SUBJECT.userId));
+        await pool.db.update(users).set({ accountRetentionAt: old });
+        await pool.db
+          .update(users)
+          .set({ accountRetentionAt: edge })
+          .where(eq(users.id, MODERATOR.userId));
+        await pool.db
+          .update(users)
+          .set({ accountRetentionAt: now })
+          .where(eq(users.id, SUBJECT.userId));
         const staleRoster = "100000000000000105";
         await pool.db
           .insert(users)
-          .values({ id: staleRoster, username: "stale-roster", updatedAt: old });
+          .values({ id: staleRoster, username: "stale-roster", accountRetentionAt: old });
         await pruneClient`insert into web_sessions (token_hash, user_id, username, member, created_at, expires_at)
           values ('retention-fixture', ${staleRoster}, 'stale-roster', true, ${now},
             ${new Date(now.getTime() + 60_000)})`;
@@ -1338,7 +1344,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 0 });
 
-        await pool.db.update(users).set({ updatedAt: new Date() });
+        await pool.db.update(users).set({ accountRetentionAt: new Date() });
         await expect(stores.memberGameLists!.pruneOlderThan(new Date("2100-01-01"))).resolves.toBe(
           0,
         );
@@ -1348,7 +1354,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("shares the batch limit with saved editions even for a member without a wishlist", async () => {
         const cutoff = new Date("2023-02-28T04:00:00Z");
         const old = new Date(cutoff.getTime() - 1);
-        await pool.db.update(users).set({ updatedAt: old });
+        await pool.db.update(users).set({ accountRetentionAt: old });
         await pool.db.insert(memberGameLists).values({
           memberId: SUBJECT.userId,
           igdbId: GAME,

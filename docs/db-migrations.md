@@ -266,9 +266,9 @@ Steam store extras in migration `1047`, the account game lists in migration `104
 opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
 popular game catalog seed in migration `1051`, the per-store affiliate link methods in
 migration `1052`, and the affiliate account seed in migration `1053`.
-The compatibility build also permits the remaining suffix through the sitemap index in
-migration `1059` to be absent. Before enabling `IGDB_GAMES_ENABLED`, verify the full
-catalog journal for the candidate build.
+The compatibility build also permits the remaining suffix through the account retention clock in
+migration `1060` to be absent. Jobs requires `1060` for the daily session sweep.
+Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the

@@ -455,8 +455,15 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async sweepExpired(now) {
       const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
-      const rows = await sql<Record<string, unknown>[]>`delete from web_sessions
-        where expires_at <= ${now} or created_at <= ${ageCutoff} returning 1`;
+      const rows = await sql<Record<string, unknown>[]>`with expired as (
+          delete from web_sessions where expires_at <= ${now} or created_at <= ${ageCutoff}
+          returning user_id, created_at
+        ), recorded as (
+          update users u set account_retention_at = latest.signed_in_at
+          from (select user_id, max(created_at) as signed_in_at from expired group by user_id) latest
+          where u.id = latest.user_id and u.account_retention_at < latest.signed_in_at
+        )
+        select 1 from expired`;
       const grace = await sql<Record<string, unknown>[]>`delete from web_session_grace
         where grace_expires_at <= ${now} or expires_at <= ${now} returning 1`;
       return rows.length + grace.length;

@@ -240,6 +240,10 @@
     {
       "path": "drizzle/1059_game-sitemap-slug-index.sql",
       "sha256": "d9be144c0fca7ebe41fb86af7672c8a661bb10832cd0982a7fda5222db4e0339"
+    },
+    {
+      "path": "drizzle/1060_account-retention.sql",
+      "sha256": "dcf0ff61d5f6948d471b8416dd73e7f8cd635efa56a498a9d8e9e7326e6c69b3"
     }
   ]
 }

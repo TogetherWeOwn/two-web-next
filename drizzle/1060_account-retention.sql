@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "account_retention_at" timestamp with time zone DEFAULT now() NOT NULL;
