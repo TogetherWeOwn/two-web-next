@@ -202,9 +202,12 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
   ["Price alerts (optional)", "12 months"],
   ["Alert email address (optional)", "7 days"],
+  ["Alert email address (optional)", "12-month"],
+  ["Alert email address (optional)", "12 months"],
   ["Account game lists (optional)", "7 days"],
   ["Account game lists (optional)", "12 months"],
   ["Version 16 also describes account game lists", "12 months"],
+  ["Version 16 also describes account game lists", "12-month"],
 ] as const;
 
 const OUT_OF_SCOPE = [
@@ -671,6 +674,26 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     const save = store.match(/async saveEdition[\s\S]*?\n {4}\},/)?.[0] ?? "";
     expect(save).toContain("AND NOT EXISTS (SELECT 1 FROM existing)");
     expect(save).not.toMatch(/ON CONFLICT|UPDATE \$\{editions\}|\.update\(/);
+  });
+
+  it("keeps the alert email expiry text equal to the address prune", () => {
+    const entry = paragraphNaming("Alert email address (optional)").text;
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberAlertEmails: ageTable[\s\S]*?\n {6}\),/)?.[0] ?? "";
+    expect(prune).toContain("interval '12 months'");
+    expect(prune).toMatch(/e\.confirmed_at is null and e\.expires_at <= statement_timestamp\(\)/);
+    expect(prune).toMatch(
+      /e\.confirmed_at < cutoff\.at and u\.updated_at < cutoff\.at and not exists/,
+    );
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(read("src/games/alert-email.ts")).toContain("clock_timestamp() + interval '168 hours'");
+    expect(entry).toContain("An address you have not confirmed is deleted after 7 days.");
+    expect(entry).toContain(
+      "Where the 12-month clean-up is on, a confirmed address is also deleted once 12 months have passed since you confirmed it and since you last signed in, with no sign-in session started in that time.",
+    );
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "An older record without reliable sign-in history may need a full 12 months from the start of reliable recording before the inactivity clean-up applies to it, even if that means keeping it longer.",
+    );
   });
 
   it("keeps the delisted entry text equal to the writes that clear them", () => {
