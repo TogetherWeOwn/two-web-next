@@ -9,61 +9,28 @@ export type GuestGame = Omit<OfferSelection, "gameId"> & {
   edition: string | null;
   platform: string | null;
 };
-export type GuestGameList = { games: readonly GuestGame[]; persisted: boolean };
-
-export const GUEST_GAMES_KEY = "two.guest-games.v1";
 export const GUEST_GAMES_PATH = "/saved-games";
 /** Where sign-in returns a visitor with saved games: the copy offer on their profile. */
 export const GUEST_COPY_OFFER = "/profile#saved-games";
 export const GUEST_COPY_DECLINED = "/profile?guest-copy=no#saved-games";
-const saved = z.array(
-  z.object({
-    store: z.string().regex(/^[a-z]+$/),
-    productId: z.string().regex(/^[\w-]+$/),
-    region: z.string(),
-    slug: z.string(),
-    name: z.string(),
-    edition: z.string().nullable(),
-    platform: z.string().nullable(),
-  }),
-);
+const saved = z.object({
+  store: z.string().regex(/^[a-z]+$/),
+  productId: z.string().regex(/^[\w-]+$/),
+  region: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  edition: z.string().nullable(),
+  platform: z.string().nullable(),
+});
 
-function parse(raw: string | null): GuestGame[] {
-  if (raw === null) return [];
+/** One saved edition from its own cookie value, or null when it is not one. */
+export function guestGameFrom(raw: string | null): GuestGame | null {
+  if (raw === null) return null;
   try {
-    return saved.safeParse(JSON.parse(raw)).data ?? [];
+    return saved.safeParse(JSON.parse(raw)).data ?? null;
   } catch {
-    return [];
+    return null;
   }
-}
-
-/**
- * The visitor's saved games in this browser only. The storage getter may throw when the
- * browser blocks site storage. A write that fails keeps the list the browser still has.
- */
-export function guestGames(storage: () => Pick<Storage, "getItem" | "setItem">) {
-  let list: GuestGameList;
-  try {
-    list = { games: parse(storage().getItem(GUEST_GAMES_KEY)), persisted: true };
-  } catch {
-    list = { games: [], persisted: false };
-  }
-  const write = (games: GuestGame[]): GuestGameList => {
-    try {
-      storage().setItem(GUEST_GAMES_KEY, JSON.stringify(games));
-      list = { games, persisted: true };
-    } catch {
-      list = { games: list.games, persisted: false };
-    }
-    return list;
-  };
-  const has = (key: string) => list.games.some((game) => offerKey(game) === key);
-  return {
-    read: () => list,
-    save: (game: GuestGame) => (has(offerKey(game)) ? list : write([...list.games, game])),
-    remove: (key: string) =>
-      has(key) ? write(list.games.filter((game) => offerKey(game) !== key)) : list,
-  };
 }
 
 export type GuestCopyAccount = {

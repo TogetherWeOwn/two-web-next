@@ -3,12 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccountGameLists, GameListKind } from "../src/games/account-lists";
-import {
-  copyGuestGames,
-  type GuestCopyAccount,
-  type GuestGame,
-  guestGames,
-} from "../src/games/guest-games";
+import { copyGuestGames, type GuestCopyAccount, type GuestGame } from "../src/games/guest-games";
 import { offerKey, selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import { htmlText } from "./helpers/html-text";
@@ -49,25 +44,6 @@ function edition(name: "A" | "B" | "E"): GuestGame {
   };
 }
 const [A, B, E] = [edition("A"), edition("B"), edition("E")];
-
-/** One browser profile's site storage; `clear` is "clear site data". */
-const profile = () => {
-  const items = new Map<string, string>();
-  return {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-    clear: () => items.clear(),
-  };
-};
-const blocked = () => {
-  throw new DOMException("The operation is insecure.", "SecurityError");
-};
-const full = () => ({
-  getItem: () => null,
-  setItem: () => {
-    throw new DOMException("Quota exceeded", "QuotaExceededError");
-  },
-});
 
 /** A simulated account store with the real one's keys: one row per (member, game). */
 function simulatedAccount(members: string[]) {
@@ -132,67 +108,28 @@ afterAll(() => {
 });
 
 describe("guest list in one browser profile", () => {
-  it("keeps two editions of one game by offer, across close and reopen, and removes the right one", () => {
-    const first = profile();
+  // Saving, removing, reopening and the two-tab overlap run through the route in
+  // two-guest-games-routes.test.ts; these render the list the cookies hold.
+  it("shows two editions of one game by offer and links each to its own offer", () => {
     expect(A.name).toBe(B.name);
-    expect(guestGames(() => first).read()).toEqual({ games: [], persisted: true });
-    save("guest/1-fresh.html", guest(guestGames(() => first).read()));
-
-    const tab = guestGames(() => first);
-    tab.save(A);
-    const both = tab.save(B);
-    expect(both.games.map(offerKey)).toEqual(["xbox:9NDRIFTVALEA", "xbox:9NDRIFTVALEB"]);
-    expect(tab.save(A).games).toHaveLength(2);
-    save("guest/2-two-editions.html", guest(both));
-
-    const reopened = guestGames(() => first);
-    expect(reopened.read()).toEqual(both);
-    const html = guest(reopened.read());
+    save("guest/1-fresh.html", guest({ games: [], persisted: true }));
+    const html = guest({ games: [A, B], persisted: true });
     save("guest/3-reopened.html", html);
     expect(text(html)).toContain("Drift Vale Standard · PC Remove");
     expect(text(html)).toContain("Drift Vale Deluxe · PC Remove");
     expect(html).toContain('href="/games/drift-vale?offer=xbox%3A9NDRIFTVALEB&amp;region=us"');
-
-    reopened.remove(offerKey(A));
-    const after = guestGames(() => first).read();
-    expect(after.games).toEqual([B]);
-    const left = guest(after);
-    save("guest/4-after-remove.html", left);
-    expect(text(left)).toContain("Deluxe · PC");
-    expect(text(left)).not.toContain("Standard");
+    const empty = guest({ games: [], persisted: true });
+    save("guest/6-cleared-site-data.html", empty);
+    expect(text(empty)).toContain("No saved games in this browser.");
   });
 
-  it("starts empty in a second profile and after clearing site data", () => {
-    const first = profile();
-    guestGames(() => first).save(A);
-    guestGames(() => first).save(E);
-    const second = guestGames(() => profile()).read();
-    expect(second).toEqual({ games: [], persisted: true });
-    save("guest/5-second-profile.html", guest(second));
-
-    first.clear();
-    const cleared = guestGames(() => first).read();
-    expect(cleared.games).toEqual([]);
-    const html = guest(cleared);
-    save("guest/6-cleared-site-data.html", html);
-    expect(text(html)).toContain("No saved games in this browser.");
-  });
-
-  it.each([
-    ["blocked", blocked],
-    ["full", full],
-  ])("stays usable and says the save did not persist when storage is %s", (name, storage) => {
-    const tab = guestGames(storage);
-    expect(tab.read()).toEqual({ games: [], persisted: name === "full" });
-    const kept = tab.save(B);
-    expect(kept).toEqual({ games: [], persisted: false });
-    const html = guest(kept);
-    save(`guest/7-storage-${name}.html`, html);
+  it("stays usable and says the save did not persist when cookies are blocked", () => {
+    const html = guest({ games: [], persisted: false });
+    save("guest/7-storage-blocked.html", html);
     expect(html).toContain('role="status"');
     expect(text(html)).toContain(
       "Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site.",
     );
-    expect(guestGames(storage).read().games).toEqual([]);
     expect(text(guest({ games: [B], persisted: true }))).not.toContain("did not persist");
   });
 
@@ -207,10 +144,8 @@ describe("guest list in one browser profile", () => {
 
 describe("copying the guest list to a simulated account", () => {
   const browser = () => {
-    const storage = profile();
-    const tab = guestGames(() => storage);
-    for (const game of [A, B, E]) tab.save(game);
-    return tab;
+    const list = { games: [A, B, E], persisted: true };
+    return { read: () => list };
   };
 
   it("offers the copy on sign-in with nothing chosen and changes nothing until asked", () => {
@@ -295,8 +230,7 @@ describe("copying the guest list to a simulated account", () => {
 
   it("hides account-only games after sign-out", async () => {
     const sim = simulatedAccount([MEMBER]);
-    const tab = browser();
-    tab.remove(offerKey(E));
+    const tab = { read: () => ({ games: [A, B], persisted: true }) };
     await copyGuestGames(sim.account, MEMBER, tab.read().games, new Set([offerKey(A)]));
     sim.add(MEMBER, "kestrel-run", "wishlist");
 

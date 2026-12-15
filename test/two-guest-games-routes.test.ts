@@ -13,7 +13,7 @@ import { completeDiscordLogin } from "../src/auth/routes";
 import { signOut } from "../src/auth/sign-out";
 import type { Env } from "../src/env";
 import type { AccountGameLists, GameListKind } from "../src/games/account-lists";
-import type { GuestCopyAccount } from "../src/games/guest-games";
+import type { GuestCopyAccount, GuestGame } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
 import { resolveRequestSession } from "../src/kit-session";
@@ -427,8 +427,8 @@ async function signInThrough(browser: Browser, href: string) {
 const signInLink = (html: string) =>
   /<a[^>]*href="([^"]+)"[^>]*data-testid="signin"/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
 
-/** Submit the rendered form whose button reads `button`, as the browser would. */
-async function submit(browser: Browser, html: string, button: string, checked: string[] = []) {
+/** The request a browser sends for the rendered form whose button reads `button`. */
+function formRequest(browser: Browser, html: string, button: string, checked: string[] = []) {
   const form = elements(parse(html)).find(
     (el) =>
       el.tagName === "form" &&
@@ -445,17 +445,16 @@ async function submit(browser: Browser, html: string, button: string, checked: s
     if (type === "checkbox" && !checked.includes(value)) continue;
     body.append(name, value);
   }
-  const action = new URL(attr(form, "action") ?? "", WEB);
-  const response = await post({
-    request: new Request(action, {
-      method: "POST",
-      body,
-      headers: browser.headers({
-        origin: WEB,
-        "content-type": "application/x-www-form-urlencoded",
-      }),
-    }),
+  return new Request(new URL(attr(form, "action") ?? "", WEB), {
+    method: "POST",
+    body,
+    headers: browser.headers({ origin: WEB, "content-type": "application/x-www-form-urlencoded" }),
   });
+}
+
+/** Submit the rendered form whose button reads `button`, as the browser would. */
+async function submit(browser: Browser, html: string, button: string, checked: string[] = []) {
+  const response = await post({ request: formRequest(browser, html, button, checked) });
   browser.take(response);
   return response;
 }
@@ -463,7 +462,7 @@ async function submit(browser: Browser, html: string, button: string, checked: s
 const savedSection = (html: string) =>
   text(/<section id="saved-games"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
 const SAVE = "Save this edition in this browser";
-const NOTICE = "Kept in a cookie in this browser for 365 days after your last change.";
+const NOTICE = "Kept in a cookie in this browser for 365 days after you save it.";
 
 /** Save one edition from its own game page, then land where the redirect points. */
 async function saveFrom(browser: Browser, edition: typeof A) {
@@ -487,7 +486,7 @@ describe("a visitor's games saved in this browser", () => {
       `/games/drift-vale?offer=xbox%3A9NDRIFTVALEA&region=us&saved=xbox%3A9NDRIFTVALEA#saved-games`,
     );
     expect(first.response.headers.get("set-cookie")).toMatch(
-      /^__Host-two_guest_games=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      /^__Host-two_guest_games_xbox_9NDRIFTVALEA=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
     );
     expect(text(first.landed.html)).toContain("This edition is saved in this browser.");
     await saveFrom(browser, B);
@@ -522,24 +521,31 @@ describe("a visitor's games saved in this browser", () => {
     });
   });
 
-  it("keeps the list 365 days from each change, and only changes start a new period", async () => {
+  it("keeps each edition 365 days from its own save, and a removal deletes only that edition", async () => {
     const browser = new Browser();
-    const lifetime = (response: Response) =>
-      response.headers.get("set-cookie")?.match(/; Max-Age=(\d+);/)?.[1];
+    const written = (response: Response) =>
+      response.headers
+        .get("set-cookie")
+        ?.match(/^(__Host-[^=]+)=.*; Max-Age=(\d+);/)
+        ?.slice(1);
     const year = String(365 * 24 * 60 * 60);
+    const [cookieA, cookieB] = ["xbox_9NDRIFTVALEA", "xbox_9NDRIFTVALEB"].map(
+      (id) => `__Host-two_guest_games_${id}`,
+    );
     const page = await gamePage(browser, A.path);
     expect(text(page.html)).toContain(`${SAVE} ${NOTICE}`);
-    expect(lifetime(await submit(browser, page.html, SAVE))).toBe(year);
+    expect(written(await submit(browser, page.html, SAVE))).toEqual([cookieA, year]);
     expect((await submit(browser, page.html, SAVE)).headers.get("set-cookie")).toBeNull();
-    expect(lifetime((await saveFrom(browser, B)).response)).toBe(year);
+    expect(written((await saveFrom(browser, B)).response)).toEqual([cookieB, year]);
 
     const listed = await gamePage(browser, A.path);
     expect(text(listed.html)).not.toContain(NOTICE);
-    expect(lifetime(await submit(browser, listed.html, "Remove"))).toBe(year);
+    expect(written(await submit(browser, listed.html, "Remove"))).toEqual([cookieA, "0"]);
+    expect([...browser.jar.keys()]).toEqual([cookieB]);
     expect((await submit(browser, listed.html, "Remove")).headers.get("set-cookie")).toBeNull();
 
     const last = await gamePage(browser, B.path);
-    expect(lifetime(await submit(browser, last.html, "Remove"))).toBe("0");
+    expect(written(await submit(browser, last.html, "Remove"))).toEqual([cookieB, "0"]);
     expect(browser.jar.size).toBe(0);
     expect((await submit(new Browser(), last.html, "Remove")).headers.get("set-cookie")).toBeNull();
   });
@@ -571,7 +577,14 @@ describe("a visitor's games saved in this browser", () => {
     expect(text(landed.html)).toContain(SAVE);
 
     const forged = new Browser();
-    forged.jar.set("__Host-two_guest_games", { value: "%5B%5D.forged", lasting: true });
+    forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEA", {
+      value: "%7B%7D.forged",
+      lasting: true,
+    });
+    const signed = new Browser();
+    await saveFrom(signed, A);
+    const [copied] = [...signed.jar.values()];
+    if (copied) forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEB", copied);
     expect((await gamePage(forged, A.path)).data.guest).toMatchObject({
       games: [],
       persisted: true,
@@ -607,7 +620,7 @@ describe("a visitor's games saved in this browser", () => {
     const long = "Drift Vale ".repeat(46).slice(0, 500);
     const first = await saveNamed("W5LONG", long);
     expect(first.status).toBe(303);
-    expect(first.headers.get("set-cookie")).toMatch(/^__Host-two_guest_games=/);
+    expect(first.headers.get("set-cookie")).toMatch(/^__Host-two_guest_games_xbox_W5LONG=/);
 
     let full: Response | undefined;
     const kept: string[] = ["W5LONG"];
@@ -660,6 +673,85 @@ describe("a visitor's games saved in this browser", () => {
     const off = await gamePage(browser, A.path);
     expect(off.data.guest).toBeUndefined();
     expect(text(off.html)).not.toContain(SAVE);
+  });
+});
+
+describe("two tabs of one browser changing the list at once", () => {
+  const listed = async (browser: Browser) =>
+    ((await gamePage(browser, A.path)).data.guest as { games: GuestGame[] }).games
+      .map(offerKey)
+      .sort();
+  /** Both tabs send with the cookies they had before either answer arrived. */
+  async function overlap(browser: Browser, first: Request, second: Request, order: "12" | "21") {
+    const answers = [await post({ request: first }), await post({ request: second })];
+    for (const i of order === "12" ? [0, 1] : [1, 0]) browser.take(answers[i]!);
+    return answers;
+  }
+
+  for (const order of ["12", "21"] as const) {
+    it(`keeps both saves and every removal, answers applied ${order}`, async () => {
+      const saves = new Browser();
+      const [a, e] = [await gamePage(saves, A.path), await gamePage(saves, E.path)];
+      await overlap(
+        saves,
+        formRequest(saves, a.html, SAVE),
+        formRequest(saves, e.html, SAVE),
+        order,
+      );
+      expect(await listed(saves)).toEqual([offerKey(A), offerKey(E)].sort());
+
+      const mixed = new Browser();
+      await saveFrom(mixed, A);
+      const [listing, other] = [await gamePage(mixed, A.path), await gamePage(mixed, E.path)];
+      await overlap(
+        mixed,
+        formRequest(mixed, listing.html, "Remove"),
+        formRequest(mixed, other.html, SAVE),
+        order,
+      );
+      expect(await listed(mixed)).toEqual([offerKey(E)]);
+
+      const removals = new Browser();
+      await saveFrom(removals, A);
+      await saveFrom(removals, E);
+      const both = await gamePage(removals, A.path);
+      const forms = elements(parse(both.html)).filter(
+        (el) => el.tagName === "form" && textOf(el).includes("Remove"),
+      );
+      expect(forms).toHaveLength(2);
+      const removeOne = (key: string) =>
+        new Request(`${WEB}/saved-games`, {
+          method: "POST",
+          body: new URLSearchParams({ intent: "remove", offer: key, return: "/games/drift-vale" }),
+          headers: removals.headers({
+            origin: WEB,
+            "content-type": "application/x-www-form-urlencoded",
+          }),
+        });
+      await overlap(removals, removeOne(offerKey(A)), removeOne(offerKey(E)), order);
+      expect(await listed(removals)).toEqual([]);
+
+      const twice = new Browser();
+      const [one, two] = [await gamePage(twice, A.path), await gamePage(twice, A.path)];
+      await overlap(
+        twice,
+        formRequest(twice, one.html, SAVE),
+        formRequest(twice, two.html, SAVE),
+        order,
+      );
+      expect(await listed(twice)).toEqual([offerKey(A)]);
+    });
+  }
+
+  it("sends nothing for a stale removal and keeps the other tab's later save", async () => {
+    const browser = new Browser();
+    await saveFrom(browser, A);
+    const [first, second] = [await gamePage(browser, A.path), await gamePage(browser, A.path)];
+    await submit(browser, first.html, "Remove");
+    const stale = await submit(browser, second.html, "Remove");
+    expect(stale.headers.get("set-cookie")).toBeNull();
+    await saveFrom(browser, E);
+    expect(await listed(browser)).toEqual([offerKey(E)]);
   });
 });
 

@@ -14,7 +14,7 @@ import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import { readGroupFeed } from "../../../../../src/games/group-feed";
 import { groupOpening } from "../../../../../src/games/group-opening";
-import { guestCookie } from "../../../../../src/games/guest-games-route";
+import { guestGames } from "../../../../../src/games/guest-games-route";
 import {
   gameOfferHref,
   isSameDeal,
@@ -140,8 +140,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   const indexEnabled = env.GAMES_INDEX_ENABLED === "true";
   const guest =
-    accountGameListsEnabled(env) &&
-    (await guestCookie(request, env.SESSION_SECRET)).list.read().games;
+    accountGameListsEnabled(env) && (await guestGames(request, env.SESSION_SECRET)).games;
   const guestKeys = new Set(guest ? guest.map(offerKey) : []);
   const savedKey = url.searchParams.get("saved");
   const savable = asked && offer && gameId && offer.state !== "not_listed";

@@ -2,20 +2,39 @@ import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
-import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "../http/signed-cookie";
+import {
+  clearedCookieHeader,
+  signedCookieHeader,
+  signedCookiePairs,
+  verifySignedCookie,
+} from "../http/signed-cookie";
 import type { AccountGameLists, GameListKind } from "./account-lists";
 import { accountGameListsEnabled, gameSlugFrom } from "./account-list-route";
-import { copyGuestGames, GUEST_GAMES_PATH, type GuestCopyAccount, guestGames } from "./guest-games";
+import {
+  copyGuestGames,
+  GUEST_GAMES_PATH,
+  type GuestCopyAccount,
+  type GuestGame,
+  guestGameFrom,
+} from "./guest-games";
 import { MAX_GAME_NAME_CHARS } from "./igdb";
-import { gameOfferHref } from "./offer-selection";
+import { gameOfferHref, offerKey } from "./offer-selection";
 import { gameSlugFromPath } from "./routes";
 
-const GUEST_GAMES_COOKIE = "__Host-two_guest_games";
+/**
+ * Each saved edition is its own cookie, so two tabs that change different editions at once
+ * never overwrite each other's change.
+ */
+const GUEST_GAME_COOKIE = "__Host-two_guest_games_";
+/** The most the guest cookies may add to this site's Cookie header together. */
 const MAX_COOKIE_CHARS = 3_800;
 /** Fits a save of the longest catalog name, percent-encoded at up to 9 characters each. */
 const MAX_BODY_BYTES = 8_192;
-/** A guest list lasts 365 days after its last save or removal; each change starts a new period. */
+/** A saved edition lasts 365 days after it was saved. */
 export const GUEST_GAMES_TTL_SECONDS = 365 * 24 * 60 * 60;
+
+const cookieName = (game: Pick<GuestGame, "store" | "productId">) =>
+  `${GUEST_GAME_COOKIE}${game.store}_${game.productId}`;
 
 type Flags = Parameters<typeof accountGameListsEnabled>[0];
 
@@ -27,24 +46,23 @@ export function kitGuestGamesFamily(env: Flags) {
   } as const;
 }
 
-/** The guest list in this request's cookie, and the cookie to send back after a change. */
-export async function guestCookie(request: Request, secret: string | undefined) {
-  const stored = secret ? await readSignedCookie(request, GUEST_GAMES_COOKIE, secret) : null;
-  let written: string | undefined;
-  const list = guestGames(() => ({
-    getItem: () => stored,
-    setItem: (_key, value) => {
-      if (!secret || encodeURIComponent(value).length > MAX_COOKIE_CHARS)
-        throw new RangeError("Saved games do not fit in the cookie");
-      written = value;
-    },
-  }));
-  const changedCookie = async () => {
-    if (!secret || written === undefined) return null;
-    if (list.read().games.length === 0) return clearedCookieHeader(GUEST_GAMES_COOKIE);
-    return signedCookieHeader(GUEST_GAMES_COOKIE, written, secret, GUEST_GAMES_TTL_SECONDS);
-  };
-  return { list, changedCookie };
+/** The editions saved in this request's cookies, and how much of the Cookie header they use. */
+export async function guestGames(request: Request, secret: string | undefined) {
+  const header = request.headers.get("cookie");
+  const names = new Set(
+    (header ?? "")
+      .split(";")
+      .map((pair) => pair.split("=", 1)[0]?.trim() ?? "")
+      .filter((name) => name.startsWith(GUEST_GAME_COOKIE)),
+  );
+  const games: GuestGame[] = [];
+  let chars = 0;
+  for (const [name, encoded] of signedCookiePairs(header, names)) {
+    chars += name.length + encoded.length + 2;
+    const game = secret ? guestGameFrom(await verifySignedCookie(encoded, secret, "hono")) : null;
+    if (game && cookieName(game) === name) games.push(game);
+  }
+  return { games, chars };
 }
 
 /**
@@ -57,7 +75,7 @@ export async function ownerGuestGames(
   account: { lists: Pick<AccountGameLists, GameListKind | "hidden"> },
   url: URL,
 ) {
-  const { games } = (await guestCookie(request, secret)).list.read();
+  const { games } = await guestGames(request, secret);
   if (games.length === 0) return null;
   const { wishlist, ignored, hidden } = account.lists;
   const kept = new Set([...wishlist, ...ignored, ...hidden].map((game) => game.slug));
@@ -121,7 +139,8 @@ export async function handleGuestGames(
     type === "application/x-www-form-urlencoded" && (await readCappedBody(request, MAX_BODY_BYTES));
   if (!body || body.truncated) return reply(400);
   const form = new URLSearchParams(body.text);
-  const { list, changedCookie } = await guestCookie(request, env.SESSION_SECRET);
+  const saved = await guestGames(request, env.SESSION_SECRET);
+  const listed = new Set(saved.games.map(offerKey));
   const intent = form.get("intent");
   if (intent === "save") {
     const slug = gameSlugFrom(form.get("game") ?? "", origin);
@@ -129,16 +148,24 @@ export async function handleGuestGames(
     if (!slug || !parsed.success) return reply(400);
     const { offer, ...rest } = parsed.data;
     const [store = "", productId = ""] = offer.split(":");
-    list.save({ ...rest, store, productId, slug });
+    const game = { ...rest, store, productId, slug };
     const back = `${gameOfferHref(slug, { store, productId, region: rest.region })}&saved=${encodeURIComponent(offer)}#saved-games`;
-    return reply(303, back, await changedCookie());
+    if (listed.has(offer)) return reply(303, back);
+    const cookie = await signedCookieHeader(
+      cookieName(game),
+      JSON.stringify(game),
+      env.SESSION_SECRET,
+      GUEST_GAMES_TTL_SECONDS,
+    );
+    const pair = cookie.slice(0, cookie.indexOf(";"));
+    return reply(303, back, saved.chars + pair.length + 2 > MAX_COOKIE_CHARS ? null : cookie);
   }
   if (intent === "remove") {
     const back = returnPath(form.get("return"), origin);
     const key = form.get("offer");
     if (!back || !key) return reply(400);
-    list.remove(key);
-    return reply(303, back, await changedCookie());
+    const game = saved.games.find((entry) => offerKey(entry) === key);
+    return reply(303, back, game ? clearedCookieHeader(cookieName(game)) : null);
   }
   if (intent === "copy") {
     try {
@@ -146,8 +173,7 @@ export async function handleGuestGames(
       if (typeof memberId !== "string")
         return typeof memberId === "number" ? reply(memberId) : memberId;
       const chosen = new Set(form.getAll("offer"));
-      const games = list.read().games;
-      const { failed } = await copyGuestGames(await deps.account(), memberId, games, chosen);
+      const { failed } = await copyGuestGames(await deps.account(), memberId, saved.games, chosen);
       return reply(
         303,
         failed.length ? "/profile?games=not-saved#account-games" : "/profile#account-games",

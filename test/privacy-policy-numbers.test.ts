@@ -133,14 +133,14 @@ const CLAIMS: Claim[] = [
   },
   {
     label: "Guest games cookie",
-    anchor: "`__Host-two_guest_games` remembers",
-    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from the last time you saved or removed a game`,
+    anchor: "`__Host-two_guest_games_` cookies remember",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from when you saved that edition`,
     pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
   },
   {
     label: "Guest games cookie changelog",
-    anchor: "Version 16 adds one first-party cookie",
-    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from their last save or removal`,
+    anchor: "Version 16 adds first-party `__Host-two_guest_games_` cookies",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from when each was saved`,
     pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
   },
   {
@@ -714,13 +714,14 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   });
 
   it("keeps the guest cookie text equal to the cookie writes", () => {
-    const cookie = paragraphNaming("`__Host-two_guest_games` remembers").text;
+    const cookie = paragraphNaming("`__Host-two_guest_games_` cookies remember").text;
     const route = read("src/games/guest-games-route.ts");
-    expect(route).toMatch(/games\.length === 0\) return clearedCookieHeader\(GUEST_GAMES_COOKIE\)/);
-    expect(route).toMatch(/if \(!secret \|\| written === undefined\) return null;/);
-    expect(cookie).toContain(
-      "Removing a game takes it off the list, and removing the last one deletes the cookie.",
-    );
+    expect(route).toContain('const GUEST_GAME_COOKIE = "__Host-two_guest_games_";');
+    expect(route).toContain("`${GUEST_GAME_COOKIE}${game.store}_${game.productId}`");
+    expect(route).toMatch(/if \(listed\.has\(offer\)\) return reply\(303, back\);/);
+    expect(route).toMatch(/game \? clearedCookieHeader\(cookieName\(game\)\) : null/);
+    expect(cookie).toContain("followed by its store and store product");
+    expect(cookie).toContain("Removing a game takes it off the list and deletes its cookie.");
     expect(cookie).toContain(
       "Saving an edition already on the list, or removing one that is not on it, changes nothing.",
     );

@@ -349,7 +349,7 @@ describe("static .md routes (DB-free)", () => {
     ["/rules.md", ["18+ only", "1 September 2026"]],
     [
       "/privacy.md",
-      ["Version 16", "email address", "our network status page", "`__Host-two_guest_games`"],
+      ["Version 16", "email address", "our network status page", "`__Host-two_guest_games_`"],
     ],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],

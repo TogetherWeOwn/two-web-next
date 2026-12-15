@@ -195,7 +195,7 @@ const hasFacts = $derived(
           <input type="hidden" {name} {value} />
         {/each}
         <button type="submit" class="btn" aria-describedby="guest-save-note">Save this edition in this browser</button>
-        <p id="guest-save-note" class="muted guest-save-note">Kept in a cookie in this browser for 365 days after your last change.</p>
+        <p id="guest-save-note" class="muted guest-save-note">Kept in a cookie in this browser for 365 days after you save it.</p>
       </form>
     {:else if data.guest?.saved}
       <p class="guest-save">This edition is saved in this browser.</p>
