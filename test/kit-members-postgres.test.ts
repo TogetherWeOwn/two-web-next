@@ -1336,6 +1336,39 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await expect(prune(1)).resolves.toMatchObject(none);
       });
 
+      it("keeps older editions through the verified start's twelve-month anniversary", async () => {
+        const old = new Date("2020-01-01T00:00:00Z");
+        const startedAt = new Date("2023-06-01T00:00:00Z");
+        const anniversary = Date.parse("2024-06-01T00:00:00Z");
+        const edition = {
+          igdbId: GAME,
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          addedAt: old,
+        };
+        const protectedEdition = { ...edition, memberId: SUBJECT.userId };
+        await pool.db
+          .insert(memberGameEditions)
+          .values([{ ...edition, memberId: MEMBER.userId }, protectedEdition]);
+        await pool.db.insert(accountRetentionStart).values({ startedAt });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: SUBJECT.userId, protectedAt: new Date("2024-05-01T00:00:00Z") },
+        ]);
+        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const prune = (offset: number) => pruneModelTables(stores, new Date(anniversary + offset));
+        for (const offset of [-1, 0]) {
+          await expect(prune(offset)).resolves.toMatchObject({ memberGameLists: 0 });
+          expect(await pool.db.$count(memberGameEditions)).toBe(2);
+        }
+        await expect(prune(1)).resolves.toMatchObject({ memberGameLists: 1 });
+        await expect(prune(1)).resolves.toMatchObject({ memberGameLists: 0 });
+        expect(await pool.db.select().from(memberGameEditions)).toEqual([protectedEdition]);
+      });
+
       it("prunes inactive wishlists, editions and stale alerts after twelve UTC calendar months", async () => {
         const now = new Date("2024-02-29T04:00:00Z");
         const edge = new Date("2023-02-28T04:00:00Z");
