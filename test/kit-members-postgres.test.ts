@@ -1245,6 +1245,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
       });
 
+      it("waits for a legacy session's first edition save before establishing the start", async () => {
+        const start = readFileSync(
+          new URL("../docs/operations/account-retention-start.sql", import.meta.url),
+          "utf8",
+        );
+        await pruneClient`insert into web_sessions (token_hash, user_id, username, member, expires_at)
+          values ('legacy', ${MEMBER.userId}, 'Synthetic', true, now() + interval '1 hour')`;
+        await pruneClient.unsafe(start);
+        expect(await pool.db.$count(accountRetentionStart)).toBe(0);
+        const saved = await accountGameLists(pool.db).saveEdition(MEMBER.userId, GAME, {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        });
+        expect(saved).toBe(true);
+        await pruneClient.unsafe(start);
+        expect(await pool.db.$count(accountRetention)).toBe(0);
+        await pruneClient`update web_sessions set created_at = now() - interval '25 hours' where token_hash = 'legacy'`;
+        await pruneClient.unsafe(start);
+        await pruneClient.unsafe(start);
+        expect(await pgPruneStores(pruneClient).sessions.sweepExpired(new Date())).toBe(1);
+        expect(
+          await pruneClient`select 1 from account_retention r cross join account_retention_start t
+          where r.user_id = ${MEMBER.userId} and r.protected_at = t.started_at`,
+        ).toHaveLength(1);
+      });
+
       it("starts inactivity once, after all issuers are ready, and fails closed on gaps", async () => {
         const start = readFileSync(
           new URL("../docs/operations/account-retention-start.sql", import.meta.url),
@@ -1409,6 +1441,39 @@ describe.skipIf(!process.env.DATABASE_URL)(
           0,
         );
         await pruneClient`delete from web_sessions where token_hash = 'retention-fixture'`;
+      });
+
+      it("rolls back a blocked edition prune within the login budget and retries cleanly", async () => {
+        const old = new Date("2020-01-01Z");
+        await pool.db.insert(accountRetentionStart).values({ startedAt: old });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: SUBJECT.userId, protectedAt: old },
+        ]);
+        await pool.db.insert(memberGameLists).values({
+          memberId: SUBJECT.userId,
+          igdbId: GAME,
+          list: "wishlist",
+          addedAt: old,
+        });
+        await pruneClient`insert into member_game_editions
+          (member_id, igdb_id, store, product_id, region, added_at)
+          values (${MEMBER.userId}, ${GAME}, 'steam', '1', 'us', ${old})`;
+        const store = pgPruneStores(pruneClient, { accountRetention: true }).memberGameLists!;
+        const prune = () => store.pruneOlderThan(new Date("2023-01-01Z"));
+        await pool.client.begin(async (tx) => {
+          await tx`select 1 from member_game_editions for update`;
+          await expect(prune()).rejects.toMatchObject({ code: "55P03" });
+          expect(await pool.db.$count(memberGameLists)).toBe(1);
+        });
+        await pool.db
+          .update(accountRetention)
+          .set({ protectedAt: new Date() })
+          .where(eq(accountRetention.userId, SUBJECT.userId));
+        expect(await prune()).toBe(1);
+        expect(await pool.db.$count(memberGameEditions)).toBe(0);
+        expect(await pool.db.$count(memberGameLists)).toBe(1);
+        expect(await prune()).toBe(0);
       });
 
       it("shares the batch limit with saved editions even for a member without a wishlist", async () => {
