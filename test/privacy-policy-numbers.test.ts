@@ -201,6 +201,7 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
   ["Price alerts (optional)", "12 months"],
+  ["Price alerts (optional)", "12-month"],
   ["Alert email address (optional)", "7 days"],
   ["Alert email address (optional)", "12-month"],
   ["Alert email address (optional)", "12 months"],
@@ -693,6 +694,52 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     );
     expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
       "An older record without reliable sign-in history may need a full 12 months from the start of reliable recording before the inactivity clean-up applies to it, even if that means keeping it longer.",
+    );
+  });
+
+  it("keeps the price alert text equal to the alert record, delivery and prune", () => {
+    const entry = paragraphNaming("Price alerts (optional)").text;
+    const columns = read("src/db/schema.ts").match(/alert\w*: \w+\("(alert_\w+)"/g) ?? [];
+    expect(columns.map((c) => c.match(/"(\w+)"/)?.[1])).toEqual([
+      "alert_below_cents",
+      "alert_email",
+      "alert_discord",
+      "alert_set_at",
+    ]);
+    expect(entry).toContain(
+      "whether you want a Discord DM, an email or both, and when you set the alert.",
+    );
+    expect(entry).not.toMatch(/last sent/i);
+
+    const send = read("src/games/alert-send.ts");
+    expect(send).toContain('return outcome === "sent" || outcome === "unknown" ? shown : null;');
+    expect(send).toContain(
+      'return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);',
+    );
+    const delivery = read("src/games/alert-delivery.ts");
+    expect(delivery).toMatch(
+      /SET \$\{sendColumn\} = false,\s+alert_below_cents = CASE WHEN l\.\$\{keepColumn\} THEN l\.alert_below_cents END/,
+    );
+    expect(entry).toContain(
+      "Each alert is used once per delivery method: after we send it, or in some cases try to, we turn that method off.",
+    );
+    expect(entry).toContain(
+      "An alert is deleted when no delivery method is left, when you remove it, when its wishlist entry is removed or cleared, when you move the game to your ignore list, and with your account when it is deleted or erased.",
+    );
+
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    expect(prune).toContain("interval '12 months'");
+    expect(prune).toMatch(/l\.added_at < cutoff\.at/);
+    expect(prune).toMatch(/\(l\.alert_set_at is null or l\.alert_set_at < cutoff\.at\)/);
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(prune).toMatch(/set alert_below_cents = null, alert_set_at = null/);
+    expect(entry).toContain(
+      "Where the 12-month clean-up is on, an alert is also deleted once 12 months have passed since you added the game, since you last set the alert and since you last signed in, with no sign-in session started in that time.",
+    );
+    expect(entry).not.toContain("All of your alerts are deleted after 12 months with no sign-in.");
+    expect(paragraphNaming("Account game lists (optional)").text).toContain(
+      "For wishlist entries, saved editions, price alerts and confirmed alert email addresses from before we began reliably recording sign-ins, the 12 months may instead start when that recording began, so they may be kept longer. Until that clean-up is on,",
     );
   });
 
