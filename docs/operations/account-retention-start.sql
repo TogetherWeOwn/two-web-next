@@ -1,8 +1,18 @@
 -- Before any production rollout and again before seeding, verify live v16
 -- (HTML and Markdown) and Privacy & Legal sign-off on the separate date disclosure.
--- Run once after verifying every issuer. See the Jobs handoff for prerequisites.
+-- Wait more than 24 hours after draining every old issuer, then drain in-flight
+-- saves. See the Jobs handoff. No new or existing start means coverage is unknown.
 with started as (
-  insert into account_retention_start default values
+  insert into account_retention_start (singleton)
+  select true where not exists (
+    select 1 from web_sessions s
+    where s.revoked_at is null and s.expires_at > statement_timestamp()
+      and s.created_at > statement_timestamp() - interval '24 hours'
+      and not exists (
+        select 1 from account_retention r
+        where r.user_id = s.user_id and r.protected_at >= s.created_at
+      )
+  )
   on conflict (singleton) do nothing
   returning started_at
 ), owners as (

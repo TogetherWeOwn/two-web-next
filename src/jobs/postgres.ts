@@ -108,6 +108,14 @@ export function pgPruneStores(
         ? (work) => withBoundary((client) => work((at) => statement(client, at)))
         : undefined,
   });
+  // These batches hold shared locks on sign-in dates. Release them well
+  // inside the five-second login budget if another owner's deletion stalls.
+  const accountTable = (statement: Parameters<typeof ageTable>[0]) =>
+    ageTable(async (client, at) => {
+      await client`select set_config('lock_timeout', '500ms', true),
+        set_config('statement_timeout', '2s', true)`;
+      return statement(client, at);
+    });
   const expiryTable = (
     statement: (client: TxClient | Sql, at: Date) => Promise<number>,
   ): SessionSweeper => ({
@@ -218,8 +226,8 @@ export function pgPruneStores(
     jobUniqueLocks,
     ...(accountRetention && {
       // Edition saves lock the owner. The app has no UPDATE grant to lock
-      // edition rows, so concurrent deletes use the existing prune timeout.
-      memberGameLists: ageTable(async (client, cutoff) => {
+      // edition rows, so concurrent deletes use the bounded account timeout.
+      memberGameLists: accountTable(async (client, cutoff) => {
         const [result] = await client`with cutoff as (
           select least(${cutoff}::timestamptz,
             ((statement_timestamp() at time zone 'UTC') - interval '12 months') at time zone 'UTC'
@@ -273,7 +281,7 @@ export function pgPruneStores(
           + (select count(*) from removed_editions) as count`;
         return Number(result.count);
       }),
-      memberAlertEmails: ageTable(
+      memberAlertEmails: accountTable(
         async (client, cutoff) =>
           (
             await client`delete from member_alert_emails where member_id in (

@@ -181,14 +181,17 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     async replace(oldTokenHash, replacement) {
       if (oldTokenHash === replacement.tokenHash)
         throw new Error("Session replacement must use a fresh token");
-      await sql`with recorded as (
-          insert into account_retention (user_id, protected_at) values (${replacement.userId}, now())
+      // Erasure locks sessions before the date. Reading revoked here enforces
+      // that same order even when the previous session has already disappeared.
+      await sql`with revoked as (
+          update web_sessions set revoked_at = now()
+          where token_hash = ${oldTokenHash} and revoked_at is null returning revoked_at
+        ), recorded as (
+          insert into account_retention (user_id, protected_at)
+          values (${replacement.userId}, coalesce((select revoked_at from revoked), now()))
           on conflict (user_id) do update set
             protected_at = greatest(account_retention.protected_at, excluded.protected_at)
           returning user_id
-        ), revoked as (
-          update web_sessions set revoked_at = now()
-          where token_hash = ${oldTokenHash} and revoked_at is null returning 1
         ), pruned as (
           delete from web_session_grace
           where predecessor_hash = ${oldTokenHash} or successor_hash = ${oldTokenHash}

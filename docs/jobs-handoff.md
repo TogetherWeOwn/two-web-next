@@ -137,6 +137,11 @@ observed sign-in.
    and in-flight requests. Verify with synthetic accounts on the isolated
    candidate that a blocked roster refresh succeeds, a failed date write issues
    no session, and expiry removes the session while preserving the date.
+   Record the last possible old issuance in UTC. Wait **more than 24 hours**
+   after that point for all old session lineages to expire, then drain requests
+   they authorized, including first saves. Rotation preserves the original
+   session start. Reverify every issuer. If coverage was uncertain during
+   the wait, restart the wait from the last possible old issuance.
 2. Recheck the live notice and sign-off. Only after continuous coverage
    is verified, an authorized operator runs
    [the start statement](operations/account-retention-start.sql) once with the
@@ -144,9 +149,12 @@ observed sign-in.
    time and seeds missing dates for owners of existing lists, editions or email
    registrations in the same commit. Zero owners is a valid result. The
    runtime role can only read the start. Retain the UTC start, seeded count
-   and release evidence privately. Verify exactly one row with that start and
-   no interruption. A rolled-back attempt changes nothing. After an uncertain
-   commit, check the stored row. Retrying preserves the first committed start
+   and release evidence privately. The statement refuses to start while a
+   live session lacks a date covering its creation. A null result without an
+   existing start means stop and investigate, even if the seed count is zero.
+   Verify exactly one row with that start and no interruption. A rolled-back
+   attempt changes nothing. After an uncertain commit, check the stored
+   row. Retrying preserves the first committed start
    and never fills in a later missing date.
 3. Before activation verify continuous coverage since that instant and check
    aggregate counts of owners without dates for each table. Investigate gaps
@@ -154,9 +162,10 @@ observed sign-in.
    owner date blocks inactivity deletion. Both dates and the individual save,
    alert or confirmation must be strictly older than 12 UTC calendar months.
    The seven-day expiry of unconfirmed addresses is independent of these dates.
-4. Before rolling back to an older issuer, stop account cleanup and drain
-   active prunes. If coverage breaks or becomes uncertain, keep cleanup off
-   and have the operator record the interruption once with
+4. Before rolling back to an older issuer, stop account cleanup, drain active
+   prunes and record the interruption before restoring traffic. An old issuer
+   cannot signal a gap automatically. If coverage breaks or becomes uncertain,
+   keep cleanup off and have the operator record the interruption once with
    `UPDATE account_retention_start SET interrupted_at = statement_timestamp() WHERE interrupted_at IS NULL`.
    Verify the original start remains unchanged. Leave both tables in place.
    Require a separate reviewed recovery before resuming. Never clear the
@@ -171,9 +180,10 @@ session, then run another prune and verify the saved data survives.
 Production activation requires the approved retention disclosure to be published,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
 and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
-Record the exact candidate, isolated hosted staging results, verified backup and restore
-rehearsal before the first production prune. Use the protected workflow for
-the current production cron owner. The [production handoff](production-jobs-handoff.md)
+Before activation record isolated hosted staging results on the exact protected
+main candidate, separate proof of real sign-in coverage, and a verified backup
+and restore rehearsal. The synthetic Jobs drill cannot prove issuer coverage.
+Use the protected workflow for the current production cron owner. The [production handoff](production-jobs-handoff.md)
 records how to verify ownership. Disable the retention flag to stop future
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 

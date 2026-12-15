@@ -11,7 +11,9 @@ production, and again before seeding dates, verify live Privacy Policy v16
 in HTML and Markdown and Privacy & Legal sign-off on the separate date
 disclosure. Hold the release without this evidence. Even with cleanup off,
 sign-in records a date for members without lists. Keep it only for inactivity
-cleanup until erasure. Follow the [Jobs handoff](../jobs-handoff.md#establish-the-account-retention-start)
+cleanup until erasure. Before seeding, drain all older issuers, wait more
+than 24 hours for their sessions to expire and drain their in-flight writes.
+Follow the [Jobs handoff](../jobs-handoff.md#establish-the-account-retention-start)
 for coverage, interruption, recovery and the separate activation decision.
 
 ## The deploy
