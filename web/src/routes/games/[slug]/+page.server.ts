@@ -206,7 +206,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
         save:
           savable && !guestKeys.has(offerKey(asked))
             ? {
-                gameId,
                 offer: offerKey(asked),
                 region: asked.region,
                 name,

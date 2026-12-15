@@ -462,6 +462,7 @@ async function submit(browser: Browser, html: string, button: string, checked: s
 const savedSection = (html: string) =>
   text(/<section id="saved-games"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "");
 const SAVE = "Save this edition in this browser";
+const NOTICE = "Kept in a cookie in this browser for 365 days after your last change.";
 
 /** Save one edition from its own game page, then land where the redirect points. */
 async function saveFrom(browser: Browser, edition: typeof A) {
@@ -520,15 +521,26 @@ describe("a visitor's games saved in this browser", () => {
     });
   });
 
-  it("keeps the list for 365 days after each save or removal", async () => {
+  it("keeps the list 365 days from each change, and only changes start a new period", async () => {
     const browser = new Browser();
     const lifetime = (response: Response) =>
-      /; Max-Age=(\d+);/.exec(response.headers.get("set-cookie") ?? "")?.[1];
+      response.headers.get("set-cookie")?.match(/; Max-Age=(\d+);/)?.[1];
     const year = String(365 * 24 * 60 * 60);
-    expect(lifetime((await saveFrom(browser, A)).response)).toBe(year);
+    const page = await gamePage(browser, A.path);
+    expect(text(page.html)).toContain(`${SAVE} ${NOTICE}`);
+    expect(lifetime(await submit(browser, page.html, SAVE))).toBe(year);
+    expect((await submit(browser, page.html, SAVE)).headers.get("set-cookie")).toBeNull();
     expect(lifetime((await saveFrom(browser, B)).response)).toBe(year);
-    const { html } = await gamePage(browser, A.path);
-    expect(lifetime(await submit(browser, html, "Remove"))).toBe(year);
+
+    const listed = await gamePage(browser, A.path);
+    expect(text(listed.html)).not.toContain(NOTICE);
+    expect(lifetime(await submit(browser, listed.html, "Remove"))).toBe(year);
+    expect((await submit(browser, listed.html, "Remove")).headers.get("set-cookie")).toBeNull();
+
+    const last = await gamePage(browser, B.path);
+    expect(lifetime(await submit(browser, last.html, "Remove"))).toBe("0");
+    expect(browser.jar.size).toBe(0);
+    expect((await submit(new Browser(), last.html, "Remove")).headers.get("set-cookie")).toBeNull();
   });
 
   it("starts empty in a second profile and after clearing site data", async () => {

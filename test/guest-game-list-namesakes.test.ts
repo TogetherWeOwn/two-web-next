@@ -8,7 +8,6 @@ import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render"
 // Saved games that read alike: each row, its Remove name and its copy choice carry the same
 // detail, so a visitor can pick the intended game by what they see.
 const game = (slug: string, productId: string, edition = "Standard"): GuestGame => ({
-  gameId: `synthetic-${slug}`,
   store: "xbox",
   productId,
   region: "us",

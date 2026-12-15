@@ -2,7 +2,7 @@ import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
-import { readSignedCookie, signedCookieHeader } from "../http/signed-cookie";
+import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "../http/signed-cookie";
 import type { AccountGameLists, GameListKind } from "./account-lists";
 import { accountGameListsEnabled, gameSlugFrom } from "./account-list-route";
 import { copyGuestGames, GUEST_GAMES_PATH, type GuestCopyAccount, guestGames } from "./guest-games";
@@ -37,10 +37,11 @@ export async function guestCookie(request: Request, secret: string | undefined) 
       written = value;
     },
   }));
-  const changedCookie = async () =>
-    secret && written !== undefined
-      ? signedCookieHeader(GUEST_GAMES_COOKIE, written, secret, GUEST_GAMES_TTL_SECONDS)
-      : null;
+  const changedCookie = async () => {
+    if (!secret || written === undefined) return null;
+    if (list.read().games.length === 0) return clearedCookieHeader(GUEST_GAMES_COOKIE);
+    return signedCookieHeader(GUEST_GAMES_COOKIE, written, secret, GUEST_GAMES_TTL_SECONDS);
+  };
   return { list, changedCookie };
 }
 
@@ -67,7 +68,6 @@ const label = z
   .max(60)
   .transform((value) => value || null);
 const savedOffer = z.object({
-  gameId: z.string().min(1).max(64),
   offer: z.string().regex(/^[a-z]+:[\w-]+$/),
   region: z.string().regex(/^[a-z]{2}$/),
   name: z.string().min(1).max(200),

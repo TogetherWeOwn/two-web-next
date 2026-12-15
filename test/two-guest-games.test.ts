@@ -39,7 +39,6 @@ function edition(name: "A" | "B" | "E"): GuestGame {
   };
   const offer = selectedOffer(body, s);
   return {
-    gameId: s.gameId,
     store: s.store,
     productId: s.productId,
     region: s.region,

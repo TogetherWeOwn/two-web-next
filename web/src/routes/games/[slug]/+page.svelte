@@ -194,7 +194,8 @@ const hasFacts = $derived(
         {#each Object.entries(data.guest.save) as [name, value] (name)}
           <input type="hidden" {name} {value} />
         {/each}
-        <button type="submit" class="btn">Save this edition in this browser</button>
+        <button type="submit" class="btn" aria-describedby="guest-save-note">Save this edition in this browser</button>
+        <p id="guest-save-note" class="muted guest-save-note">Kept in a cookie in this browser for 365 days after your last change.</p>
       </form>
     {:else if data.guest?.saved}
       <p class="guest-save">This edition is saved in this browser.</p>
@@ -422,6 +423,7 @@ const hasFacts = $derived(
 
 <style>
   .guest-save { margin-block: 0 1rem; }
+  .guest-save-note { margin: 0.5rem 0 0; }
   .game-hero, .game-sidebar section {
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.75rem;

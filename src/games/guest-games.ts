@@ -3,7 +3,7 @@ import type { AccountGameLists, GameListKind } from "./account-lists";
 import { type OfferSelection, offerKey } from "./offer-selection";
 
 /** One saved edition: a store offer of one game, identified by `offerKey`, never by title. */
-export type GuestGame = OfferSelection & {
+export type GuestGame = Omit<OfferSelection, "gameId"> & {
   slug: string;
   name: string;
   edition: string | null;
@@ -18,7 +18,6 @@ export const GUEST_COPY_OFFER = "/profile#saved-games";
 export const GUEST_COPY_DECLINED = "/profile?guest-copy=no#saved-games";
 const saved = z.array(
   z.object({
-    gameId: z.string(),
     store: z.string().regex(/^[a-z]+$/),
     productId: z.string().regex(/^[\w-]+$/),
     region: z.string(),
@@ -62,7 +61,8 @@ export function guestGames(storage: () => Pick<Storage, "getItem" | "setItem">) 
   return {
     read: () => list,
     save: (game: GuestGame) => (has(offerKey(game)) ? list : write([...list.games, game])),
-    remove: (key: string) => write(list.games.filter((game) => offerKey(game) !== key)),
+    remove: (key: string) =>
+      has(key) ? write(list.games.filter((game) => offerKey(game) !== key)) : list,
   };
 }
 
