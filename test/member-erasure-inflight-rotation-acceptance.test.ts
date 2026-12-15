@@ -31,6 +31,7 @@ const ZERO: ErasureCounts = {
   web_session_grace: 0,
   join_attempts: 0,
   event_echo_members: 0,
+  account_retention: 0,
 };
 
 describe.skipIf(!url)("member erasure against already-in-flight rotations", () => {
@@ -47,6 +48,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
   beforeEach(async () => {
     await fixture.client`delete from web_session_grace`;
     await fixture.client`delete from web_sessions`;
+    await fixture.client`delete from account_retention`;
     await fixture.client`delete from rsvps`;
     await fixture.client`delete from profiles`;
     await fixture.client`delete from join_attempts`;
@@ -183,6 +185,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         web_session_grace: 1,
         join_attempts: 1,
         event_echo_members: 0,
+        account_retention: 1,
       });
       expect(raced.passes).toBe(raced.deletesPerPass.length);
       expect(raced.deletesPerPass.reduce((total, deleted) => total + deleted, 0)).toBe(
@@ -208,6 +211,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         web_session_grace: 0,
         join_attempts: 1,
         event_echo_members: 0,
+        account_retention: 1,
       });
       expect(await store.get("race-bystander")).not.toBeNull();
     } finally {
@@ -285,6 +289,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         web_session_grace: 3,
         join_attempts: 1,
         event_echo_members: 0,
+        account_retention: 1,
       });
       expect(multi.passes).toBe(multi.deletesPerPass.length);
       expect(multi.deletesPerPass.reduce((total, deleted) => total + deleted, 0)).toBe(
@@ -304,6 +309,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         web_session_grace: 1,
         join_attempts: 1,
         event_echo_members: 0,
+        account_retention: 1,
       });
       expect(await store.get("multi-bystander-source")).toMatchObject({ userId: BYSTANDER });
       expect(await store.get("multi-bystander-successor")).toMatchObject({ userId: BYSTANDER });
@@ -342,6 +348,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         web_session_grace: 0,
         join_attempts: 1,
         event_echo_members: 0,
+        account_retention: 1,
       });
       expect(won.passes).toBe(won.deletesPerPass.length);
       expect(won.deletesPerPass.reduce((total, deleted) => total + deleted, 0)).toBe(
@@ -369,6 +376,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 0,
+      account_retention: 1,
       passes: 0,
       deletesPerPass: [],
     });
@@ -383,6 +391,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       web_session_grace: 1,
       join_attempts: 1,
       event_echo_members: 0,
+      account_retention: 1,
       passes: 0,
       deletesPerPass: [],
     });
@@ -397,6 +406,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       web_session_grace: 1,
       join_attempts: 1,
       event_echo_members: 0,
+      account_retention: 1,
       passes: 1,
       deletesPerPass: [2],
     });
@@ -413,7 +423,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     expect(await store.get("dry-new-signin")).toMatchObject({ userId: VICTIM });
   });
 
-  it("rolls back all six tables when a late deletion fails (control)", async () => {
+  it("rolls back all deletions when a late deletion fails (control)", async () => {
     await seedMember(VICTIM, "synthetic-erase-rollback-a");
     await seedMember(BYSTANDER, "synthetic-erase-rollback-b");
     await store.create(session("rollback-source"));
@@ -428,6 +438,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       web_session_grace: 1,
       join_attempts: 1,
       event_echo_members: 0,
+      account_retention: 1,
     });
 
     await fixture.client.unsafe(
@@ -463,6 +474,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 0,
+      account_retention: 1,
     });
   }, 15_000);
 });

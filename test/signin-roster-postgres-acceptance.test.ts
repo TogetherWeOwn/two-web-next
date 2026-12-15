@@ -15,6 +15,7 @@ import {
   expectIssued,
   identity,
   prepareSignin,
+  priorSession,
   settledWithin,
   signinEnv,
   stubSigninDiscord,
@@ -151,6 +152,28 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
   }
   const asSql = () => shared as unknown as Sql;
 
+  it.each(["create", "replace"])("refuses %s when recording the sign-in fails", async (method) => {
+    const store = createPostgresSessionStore(session as unknown as Sql);
+    const prior = method === "replace" ? await priorSession(store) : null;
+    const invoke = await prepareSignin(
+      "oauth",
+      signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() }),
+      prior?.cookie,
+    );
+    await shared`alter table account_retention add constraint reject_date check (false) not valid`;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await invoke();
+    expect(response.status).toBe(500);
+    expect(response.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(
+      false,
+    );
+    const owner = identity("oauth").userId;
+    expect(await shared`select 1 from users where id = ${owner}`).toHaveLength(1);
+    expect(await shared`select 1 from account_retention where user_id = ${owner}`).toHaveLength(0);
+    expect(await shared`select 1 from web_sessions where user_id = ${owner}`).toHaveLength(0);
+    if (prior) expect(await store.get(prior.hash)).not.toBeNull();
+  });
+
   it.each(CALLERS)(
     "%s finishes and cancels the upsert while a users-row holder is still parked",
     async (caller) => {
@@ -174,6 +197,10 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           const response = await settledWithin(pending, WAIT_MS);
           expect(response, "sign-in still waited on the parked optional row lock").not.toBeNull();
           await expectIssued(response!, caller, store);
+          expect(
+            await session`select 1 from account_retention r join web_sessions s using (user_id)
+            where r.user_id = ${expected.userId} and r.protected_at = s.created_at`,
+          ).toHaveLength(1);
           expect(await active()).toBe(0);
           expect(await row(expected.userId)).toEqual({
             id: expected.userId,
@@ -430,9 +457,10 @@ it.skipIf(!url)(
       stubSigninDiscord();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const owner = identity("oauth").userId;
-      await sql`insert into users (id, username, updated_at, account_retention_at)
-        values (${owner}, 'stale', '2020-01-01', '2020-01-01'),
-               ('inactive', 'edited', now(), '2020-01-01')`;
+      await sql`insert into users (id, username, updated_at)
+        values (${owner}, 'stale', '2020-01-01'), ('inactive', 'edited', now())`;
+      await sql`insert into account_retention_start (started_at) values ('2020-01-01')`;
+      await sql`insert into account_retention select id, '2020-01-01' from users`;
       await sql`insert into games (igdb_id, slug, name, fetched_at, stale_at)
         values (1, 'sample', 'Sample', now(), now() + interval '1 day')`;
       await sql`insert into member_game_lists
@@ -452,8 +480,8 @@ it.skipIf(!url)(
         await expectIssued(await invoke(), "oauth", store);
         expect(warn).toHaveBeenCalledWith("roster upsert failed", expect.anything());
       });
-      const starts = await sql`update web_sessions set created_at = now() - interval '2 days',
-        expires_at = now() - interval '46 hours' returning created_at::text as at`;
+      const starts = await sql`select created_at::text as at from web_sessions`;
+      await sql`update web_sessions set expires_at = now() - interval '1 minute'`;
       const db = new URL(url!.href);
       db.searchParams.set("search_path", schemaName);
       const prune = (enabled: string) =>
@@ -464,7 +492,7 @@ it.skipIf(!url)(
       await prune("false");
       expect(await sql`select 1 from web_sessions`).toHaveLength(0);
       expect(
-        await sql`select account_retention_at::text as at from users where id = ${owner}`,
+        await sql`select protected_at::text as at from account_retention where user_id = ${owner}`,
       ).toEqual(starts);
       expect(await sql`select 1 from member_game_editions`).toHaveLength(2);
       await prune("true");

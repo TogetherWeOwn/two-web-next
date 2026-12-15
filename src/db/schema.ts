@@ -26,10 +26,25 @@ export const users = pgTable("users", {
   member: boolean("member").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  accountRetentionAt: timestamp("account_retention_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
 });
+
+// Sign-in must work while the optional roster row is locked or missing.
+export const accountRetention = pgTable("account_retention", {
+  userId: text("user_id").primaryKey(),
+  protectedAt: timestamp("protected_at", { withTimezone: true }).notNull(),
+});
+
+export const accountRetentionStart = pgTable(
+  "account_retention_start",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    interruptedAt: timestamp("interrupted_at", { withTimezone: true }),
+  },
+  (t) => [check("account_retention_start_singleton", sql`${t.singleton}`)],
+);
 
 export const memberSteamLinkRequests = pgTable("member_steam_link_requests", {
   memberId: text("member_id")

@@ -111,18 +111,43 @@ bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
-Apply migration 1060 before updating Jobs. It gives existing accounts a
-retention baseline at migration time. Earlier sweeps may have removed the
-only evidence of a successful sign-in. The baseline protects those accounts
-and can delay expiry by up to 12 UTC calendar months. It does not establish
-a historical sign-in date. New accounts start at creation.
+### Establish the account retention start
 
-The daily session sweep records each owner's latest session start even with
-account cleanup off. A failed clock write rolls back that sweep. Verify the
-retry removes the expired sessions. Keep account cleanup disabled during
-rollout and rollback. If an older sweeper ran after migration, reconcile
-that gap or wait 12 UTC calendar months from its last run before activation.
-Leave the column in place on rollback.
+Apply migration 1060 before updating sign-in, erasure or Jobs. It leaves the
+start empty. Keep account cleanup disabled. An old roster date cannot prove
+inactivity because sign-in can succeed without updating the roster. Never
+infer a start from a migration, roster, session sweep, deployment log or first
+observed sign-in.
+
+1. Release Reviewer records the candidate, schema and serving versions for
+   every sign-in path. Confirm OAuth, join and any enabled QA issuer use the
+   atomic date write for both new and replacement sessions. Drain old versions
+   and in-flight requests. Verify with synthetic accounts on the isolated
+   candidate that a blocked roster refresh succeeds, a failed date write issues
+   no session, and expiry removes the session while preserving the date.
+2. Only after continuous coverage is verified, an authorized operator runs
+   [the start statement](operations/account-retention-start.sql) once with the
+   reviewed schema and a bounded transaction. It uses the database statement
+   time and seeds missing dates for owners of existing lists, editions or email
+   registrations in the same commit. Zero owners is a valid result. The
+   runtime role can only read the start. Retain the UTC start, seeded count
+   and release evidence privately. Verify exactly one row with that start and
+   no interruption. A rolled-back attempt changes nothing. After an uncertain
+   commit, check the stored row. Retrying preserves the first committed start
+   and never fills in a later missing date.
+3. Before activation verify continuous coverage since that instant and check
+   aggregate counts of owners without dates for each table. Investigate gaps
+   without guessing dates. An absent start, recorded interruption or missing
+   owner date blocks inactivity deletion. Both dates and the individual save,
+   alert or confirmation must be strictly older than 12 UTC calendar months.
+   The seven-day expiry of unconfirmed addresses is independent of these dates.
+4. Before rolling back to an older issuer, stop account cleanup and drain
+   active prunes. If coverage breaks or becomes uncertain, keep cleanup off
+   and have the operator record the interruption once with
+   `UPDATE account_retention_start SET interrupted_at = statement_timestamp() WHERE interrupted_at IS NULL`.
+   Verify the original start remains unchanged. Leave both tables in place.
+   Require a separate reviewed recovery before resuming. Never clear the
+   interruption or move the start on retry.
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Exercise it with synthetic old and recent
@@ -130,7 +155,7 @@ accounts in staging. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Include a successful login with a blocked roster refresh. Sweep its expired
 session, then run another prune and verify the saved data survives.
-Production activation requires the published v13 alert retention text,
+Production activation requires the approved retention disclosure to be published,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
 and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
 Record the exact candidate, staging results, verified backup and restore

@@ -243,7 +243,7 @@
     },
     {
       "path": "drizzle/1060_account-retention.sql",
-      "sha256": "dcf0ff61d5f6948d471b8416dd73e7f8cd635efa56a498a9d8e9e7326e6c69b3"
+      "sha256": "db87064dea7e0a04a26b4e93abaece6728294f0ef7a50d64a27ca2184207425e"
     }
   ]
 }

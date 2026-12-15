@@ -176,21 +176,14 @@ export function pgPruneStores(
   );
   const sessions = expiryTable(async (client, now) => {
     const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
-    const live = await client`with expired as (
-        delete from web_sessions where token_hash in (
-          select token_hash from web_sessions
-          where (expires_at <= ${now} and expires_at <= clock_timestamp())
-            or (created_at <= ${ageCutoff}
-              and created_at <= clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS}))
-          order by token_hash limit ${PRUNE_DELETE_BATCH_SIZE}
-          for update skip locked
-        ) returning user_id, created_at
-      ), recorded as (
-        update users u set account_retention_at = latest.signed_in_at
-        from (select user_id, max(created_at) as signed_in_at from expired group by user_id) latest
-        where u.id = latest.user_id and u.account_retention_at < latest.signed_in_at
-      )
-      select 1 from expired`;
+    const live = await client`delete from web_sessions where token_hash in (
+        select token_hash from web_sessions
+        where (expires_at <= ${now} and expires_at <= clock_timestamp())
+          or (created_at <= ${ageCutoff}
+            and created_at <= clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS}))
+        order by token_hash limit ${PRUNE_DELETE_BATCH_SIZE}
+        for update skip locked
+      ) returning 1`;
     const remaining = PRUNE_DELETE_BATCH_SIZE - live.length;
     if (remaining <= 0) return live.length;
     const grace = await client`delete from web_session_grace where predecessor_hash in (
@@ -230,11 +223,14 @@ export function pgPruneStores(
         const [result] = await client`with cutoff as (
           select least(${cutoff}::timestamptz,
             ((statement_timestamp() at time zone 'UTC') - interval '12 months') at time zone 'UTC'
-          ) as at
+          ) as at, started_at
+          from account_retention_start where singleton and interrupted_at is null
         ), expired as materialized (
           select l.member_id, l.igdb_id, l.list
-          from member_game_lists l join users u on u.id = l.member_id cross join cutoff
-          where u.account_retention_at < cutoff.at and l.added_at < cutoff.at
+          from member_game_lists l join users u on u.id = l.member_id
+          join account_retention r on r.user_id = u.id cross join cutoff
+          where cutoff.started_at < cutoff.at and r.protected_at < cutoff.at
+            and l.added_at < cutoff.at
             and (l.alert_set_at is null or l.alert_set_at < cutoff.at)
             and (l.list = 'wishlist' or l.alert_set_at is not null)
             and not exists (
@@ -242,7 +238,7 @@ export function pgPruneStores(
                 and s.created_at >= cutoff.at
             )
           order by l.member_id, l.igdb_id limit ${PRUNE_DELETE_BATCH_SIZE}
-          for no key update of l skip locked for share of u skip locked
+          for no key update of l skip locked for share of u, r skip locked
         ), removed as (
           delete from member_game_lists l using expired e
           where l.member_id = e.member_id and l.igdb_id = e.igdb_id and e.list = 'wishlist'
@@ -255,15 +251,17 @@ export function pgPruneStores(
           returning 1
         ), expired_editions as materialized (
           select e.member_id, e.igdb_id, e.store, e.product_id, e.region
-          from member_game_editions e join users u on u.id = e.member_id cross join cutoff
-          where u.account_retention_at < cutoff.at and e.added_at < cutoff.at
+          from member_game_editions e join users u on u.id = e.member_id
+          join account_retention r on r.user_id = u.id cross join cutoff
+          where cutoff.started_at < cutoff.at and r.protected_at < cutoff.at
+            and e.added_at < cutoff.at
             and not exists (
               select 1 from web_sessions s where s.user_id = u.id
                 and s.created_at >= cutoff.at
             )
           order by e.member_id, e.igdb_id, e.store, e.product_id, e.region
           limit (${PRUNE_DELETE_BATCH_SIZE} - (select count(*) from expired))
-          for share of u skip locked
+          for share of u, r skip locked
         ), removed_editions as (
           delete from member_game_editions
           where (member_id, igdb_id, store, product_id, region) in (
@@ -284,9 +282,16 @@ export function pgPruneStores(
             ((statement_timestamp() at time zone 'UTC') - interval '12 months') at time zone 'UTC'
           ) as at) cutoff
           where (e.confirmed_at is null and e.expires_at <= statement_timestamp())
-            or (e.confirmed_at < cutoff.at and u.account_retention_at < cutoff.at and not exists (
-              select 1 from web_sessions s where s.user_id = u.id and s.created_at >= cutoff.at
-            ))
+            or (e.confirmed_at < cutoff.at
+              and exists (
+                select 1 from account_retention r cross join account_retention_start t
+                where r.user_id = u.id and r.protected_at < cutoff.at
+                  and t.singleton and t.interrupted_at is null and t.started_at < cutoff.at
+                for share of r skip locked
+              )
+              and not exists (
+                select 1 from web_sessions s where s.user_id = u.id and s.created_at >= cutoff.at
+              ))
           order by e.member_id limit ${PRUNE_DELETE_BATCH_SIZE}
           for no key update of e skip locked for share of u skip locked
         ) returning 1`

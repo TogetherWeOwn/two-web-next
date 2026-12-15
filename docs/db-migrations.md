@@ -256,18 +256,11 @@ checks scoped app and audit access and the unchanged journal. This is database
 compatibility evidence, not staging or deployed Worker rollback qualification.
 
 The rehearsal also builds the current Kit server hook and the standalone Hono
-Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Both require the
-canonical web prefix through `1033` and accept the additive `1034`–`1037`
-transition. The documented dormant suffix can remain absent, including the
-default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-affiliate settings grants in migration `1044`, the launch catalog seed in
-migration `1045`, the game detail and statistics storage in migration `1046`, the
-Steam store extras in migration `1047`, the account game lists in migration `1048`, the
-opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
-popular game catalog seed in migration `1051`, the per-store affiliate link methods in
-migration `1052`, and the affiliate account seed in migration `1053`.
-The compatibility build also permits the remaining suffix through the account retention clock in
-migration `1060` to be absent. Jobs requires `1060` for the daily session sweep.
+Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Migration `1060` is
+required even in the compatibility build because all PostgreSQL logins
+write the sign-in date. Both builds now reject projected ledgers ending
+at `1033` or `1037`. The previous optional suffix through `1059` cannot
+be skipped before this required entry.
 Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
@@ -280,8 +273,8 @@ job builds the Kit server with `TWO_WEB_1033_COMPAT=true` and installs the
 production cutover facade, which attaches the same queue and scheduled
 handlers as the Hono Worker. It leaves routes, consumers, and cron
 configuration alone. The job checks the installed artifact's `/up` with
-synthetic projections through `1033` and `1037`, a hole, and malformed
-data. It compares fetch behavior at the production origin and verifies
+the full synthetic projection, short ledgers through `1033` and `1037`,
+a hole, and malformed data. It compares fetch behavior at the production origin and verifies
 the serialized module digests in a Wrangler upload dry run.
 
 The protected deploy still requires the full candidate journal and uploads
@@ -292,9 +285,8 @@ rollback. Install and verify the timestamp view and its serving grants
 before revoking direct ledger access. A legacy Hono artifact that reads
 the ledger directly will fail readiness after that revocation.
 
-The member-erasure CLI reads `event_echo_members` in its dry run and erase
-transaction. The current CLI requires `1034`; verify the erasure path for
-the actual ledger before qualifying a cutover on `1033`.
+The member-erasure CLI needs migration `1060` for both dry run and apply.
+Verify erasure against the actual ledger before qualifying a cutover.
 
 The runner also refuses at plan time while any reviewed object (the
 runtime-rights table/sequence census, plus the `drizzle` migration ledger and

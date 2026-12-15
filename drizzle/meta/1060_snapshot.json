@@ -1,9 +1,72 @@
 {
-  "id": "0f8c81ab-722a-477f-8178-03816c470136",
+  "id": "cdb2123d-686f-402d-a0b1-121caefd9503",
   "prevId": "cbe57d00-dbf8-40cb-9a94-981e7a6c06ff",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.account_retention": {
+      "name": "account_retention",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "protected_at": {
+          "name": "protected_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.account_retention_start": {
+      "name": "account_retention_start",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "statement_timestamp()"
+        },
+        "interrupted_at": {
+          "name": "interrupted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "account_retention_start_singleton": {
+          "name": "account_retention_start_singleton",
+          "value": "\"account_retention_start\".\"singleton\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agent_event_audits": {
       "name": "agent_event_audits",
       "schema": "",
@@ -1702,13 +1765,6 @@
         },
         "updated_at": {
           "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "account_retention_at": {
-          "name": "account_retention_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
