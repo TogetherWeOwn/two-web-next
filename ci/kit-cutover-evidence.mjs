@@ -10,7 +10,7 @@ import { readWranglerOutput, sha256 } from "./worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const STAGING_WORKER = "two-web-kit-cutover-proof";
-const CATALOG_LEDGER_STATES = ["1057", "1056", "1055", "1054", "1053"];
+const CATALOG_LEDGER_STATES = ["1058", "1057", "1056", "1055", "1054", "1053"];
 export const CATALOG_LEDGER_STATE = CATALOG_LEDGER_STATES[0];
 export const LEDGER_STATES = ["1033", "1037"];
 export const PROFILES = ["hono", "kit"];
@@ -223,6 +223,7 @@ export function ledgerPrefixes(journal, mode) {
     "1055_member-alert-emails",
     "1056_games-published-genres-index",
     "1057_game-steam-chart-state",
+    "1058_member-game-editions",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -251,6 +252,7 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
+    "e576df7c3672ce0bc540e7d4765abb54100d6b601d21b8a978f127db9bc8bff7",
     "0d3c522597d129b244b91d2d334a3556ca807edb46533d07ae897bccf825f5b1",
     "debe663e2cd86c4d269e234de25ef7e1486261003d717c6b28d4ce630386aa19",
     "2ba9ddf0688981afcb7a6f3ad55abd1bb2f99afdcee8d68d90bde1321d1bccaf",

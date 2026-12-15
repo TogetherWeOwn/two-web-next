@@ -119,6 +119,31 @@ export const memberGameLists = pgTable(
   ],
 );
 
+export const memberGameEditions = pgTable(
+  "member_game_editions",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    igdbId: integer("igdb_id")
+      .notNull()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    store: text("store").notNull(),
+    productId: text("product_id").notNull(),
+    region: text("region").notNull(),
+    edition: text("edition"),
+    platform: text("platform"),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({
+      name: "member_game_editions_pk",
+      columns: [t.memberId, t.igdbId, t.store, t.productId, t.region],
+    }),
+    index("member_game_editions_igdb_id_idx").on(t.igdbId),
+  ],
+);
+
 export const memberAlertEmails = pgTable("member_alert_emails", {
   memberId: text("member_id")
     .primaryKey()

@@ -36,6 +36,8 @@ const deps = (overrides: Partial<AccountGameListDeps> = {}) => ({
   find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
   set: vi.fn(async () => true),
   remove: vi.fn(async () => {}),
+  saveEdition: vi.fn(async () => true),
+  removeEdition: vi.fn(async () => {}),
   setAlert: vi.fn(async () => true),
   ...overrides,
 });
@@ -85,6 +87,42 @@ describe("POST /account/games", () => {
     expect(res.headers.get("location")).toBe("/profile#account-games");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(d.set).toHaveBeenCalledWith("1234567890", 1, "ignored");
+  });
+
+  it("saves and removes only the signed-in member's selected edition", async () => {
+    const d = deps({ principal: vi.fn(async (): Promise<string | number> => "synthetic-owner") });
+    const game = `${origin}/games/alpha?offer=steam%3A42&region=us`;
+    const offer = { store: "steam", productId: "42", region: "us" };
+    const save = new URLSearchParams({ game, list: "wishlist" }).toString();
+    const remove = new URLSearchParams({ game, list: "none" }).toString();
+    vi.mocked(d.principal).mockResolvedValueOnce(401);
+    expect((await send(d, save)).status).toBe(401);
+    expect(d.saveEdition).not.toHaveBeenCalled();
+    expect((await send(d, save)).headers.get("location")).toBe("/profile#account-games");
+    expect(d.saveEdition).toHaveBeenCalledWith("synthetic-owner", 1, offer);
+    vi.mocked(d.find).mockResolvedValue(null);
+    expect((await send(d, remove)).headers.get("location")).toBe("/profile#account-games");
+    expect(d.removeEdition).toHaveBeenCalledWith("synthetic-owner", "alpha", offer);
+    expect(d.set).not.toHaveBeenCalled();
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it("never falls back to a game-wide change for an invalid or unlisted offer", async () => {
+    const d = deps({ saveEdition: vi.fn(async () => false) });
+    for (const query of [
+      "offer=steam:42",
+      "offer=&region=us",
+      "offer=steam:42&offer=steam:43&region=us",
+      "offer=steam:42&region=us&region=gb",
+    ]) {
+      const body = new URLSearchParams({ game: `/games/alpha?${query}`, list: "none" });
+      expect((await send(d, body.toString())).headers.get("location")).toBe(notSaved);
+    }
+    const save = "game=alpha%3Foffer%3Dsteam%3A42%26region%3Dus&list=wishlist";
+    expect((await send(d, save)).headers.get("location")).toBe(notSaved);
+    expect(d.removeEdition).not.toHaveBeenCalled();
+    expect(d.set).not.toHaveBeenCalled();
+    expect(d.remove).not.toHaveBeenCalled();
   });
 
   it("removes by the caller's own entry, even after the game is delisted", async () => {

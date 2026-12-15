@@ -483,6 +483,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await mine()).map((r) => r.igdbId)).toEqual([2]);
       });
 
+      it("syncs each saved edition only for its owner and removes just that offer", async () => {
+        const owner = MEMBER.userId;
+        const desktop = accountGameLists(fixture.db);
+        const phone = accountGameLists(memberReadDb(fixture.db));
+        const standard = {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        } as const;
+        const deluxe = { ...standard, productId: "42", edition: "Deluxe" };
+        expect(await desktop.saveEdition(owner, 5, deluxe)).toBe(false);
+        expect(await desktop.saveEdition(owner, 1, standard)).toBe(true);
+        expect(await desktop.saveEdition(owner, 1, deluxe)).toBe(true);
+        expect(await desktop.saveEdition(owner, 1, deluxe)).toBe(true);
+        expect(await phone.readEditions(SUBJECT.userId)).toEqual([]);
+        await desktop.removeEdition(SUBJECT.userId, "alpha", deluxe);
+        expect(await phone.readEditions(owner)).toMatchObject([
+          { slug: "alpha", productId: "42", edition: "Deluxe" },
+          { slug: "alpha", productId: "41", edition: "Standard" },
+        ]);
+        await desktop.removeEdition(owner, "alpha", deluxe);
+        expect(await phone.readEditions(owner)).toMatchObject([{ productId: "41" }]);
+        expect((await phone.read(owner)).wishlist).toEqual([]);
+        await fixture.db.delete(users).where(eq(users.id, owner));
+        expect(await phone.readEditions(owner)).toEqual([]);
+      });
+
       it("keeps price alerts on the owner's published wishlist entries only", async () => {
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;

@@ -1,22 +1,17 @@
 <script lang="ts">
-type Game = { igdbId: number; slug: string; name: string };
-type Alert = { belowCents: number; email: boolean; discord: boolean };
-type Lists = {
-  wishlist: Game[];
-  ignored: Game[];
-  owned: Game[];
-  hidden: Game[];
-  alerts: Record<string, Alert>;
-  unpriced: string[];
-};
+import type { AccountGameLists, SavedEdition } from "../../../src/games/account-lists";
+import { gameOfferHref } from "../../../src/games/offer-selection";
+
 let {
   lists,
+  editions = [],
   notSaved,
   alertsEnabled = false,
   emailEnabled = false,
   emailStatus = "off",
 }: {
-  lists: Lists;
+  lists: AccountGameLists;
+  editions?: SavedEdition[];
   notSaved: boolean;
   alertsEnabled?: boolean;
   emailEnabled?: boolean;
@@ -29,7 +24,7 @@ const alertFor = (slug: string) =>
 const PRICE = "\\d{1,3}(\\.\\d{1,2})?|1000(\\.0{1,2})?";
 const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([
-  { key: "wishlist", title: "Wishlist", games: lists.wishlist },
+  { key: "wishlist", title: editions.length ? "Game wishlist" : "Wishlist", games: lists.wishlist },
   { key: "ignored", title: "Ignored", games: lists.ignored },
 ] as const);
 </script>
@@ -40,16 +35,19 @@ const sections = $derived([
   {#if notSaved}
     <p role="status" class="notice games-notice">That change could not be saved. Check the details below and try again.</p>
   {/if}
-  <form method="post" action="/account/games">
+  <form method="post" action="/account/games" aria-label="Add a game">
     <label class="profile-field">
       <span>Game page address</span>
-      <input name="game" required maxlength="200" autocomplete="off" placeholder="/games/example-game" />
+      <input name="game" required aria-describedby="edition-help" maxlength="200" autocomplete="off" placeholder="/games/example-game" />
     </label>
-    <label class="profile-field">
-      <span>List</span>
-      <select name="list"><option value="wishlist">Wishlist</option><option value="ignored">Ignored</option></select>
-    </label>
-    <button type="submit" class="btn">Add game</button>
+    <p id="edition-help" class="profile-hint">Choose Wishlist to save a game. Links with a selected offer go to Saved editions instead.</p>
+    <div class="add-controls">
+      <label class="profile-field">
+        <span>List</span>
+        <select name="list"><option value="wishlist">Wishlist</option><option value="ignored">Ignored</option></select>
+      </label>
+      <button type="submit" class="btn">Add game</button>
+    </div>
   </form>
   {#if emailEnabled || emailStatus !== "off"}
     <h3 id="alert-email-heading">Email price alerts</h3>
@@ -76,6 +74,31 @@ const sections = $derived([
         <button id="alert-email-turn-off" type="submit" class="btn profile-secondary">Turn off email price alerts</button>
       </form>
     {/if}
+  {/if}
+  {#if editions.length}
+    <h3 id="saved-editions">Saved editions</h3>
+    <ul aria-labelledby="saved-editions">
+      {#each editions as game (gameOfferHref(game.slug, game))}
+        {@const href = gameOfferHref(game.slug, game)}
+        {@const title = game.edition ?? game.productId}
+        {@const details = [game.platform, game.store.charAt(0).toUpperCase() + game.store.slice(1), game.region.toUpperCase()].filter(Boolean).join(" · ")}
+        <li class="edition">
+          <div>
+            {#if game.published}
+              <a href={href}>{game.name} ({title})</a>
+            {:else}
+              {game.name} ({title}) (no longer listed)
+            {/if}
+            <small>{details}</small>
+          </div>
+          <form method="post" action="/account/games" class="remove-form">
+            <input type="hidden" name="game" value={href} />
+            <input type="hidden" name="list" value="none" />
+            <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} {title} · {details}">Remove</button>
+          </form>
+        </li>
+      {/each}
+    </ul>
   {/if}
   {#each sections as section (section.key)}
     <h3 id="account-games-{section.key}">{section.title}</h3>
@@ -191,6 +214,13 @@ const sections = $derived([
   select { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
   ul { list-style: none; padding: 0; }
   li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
+  .add-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-block-start: 1rem; }
+  .add-controls .profile-field { margin: 0; }
+  .edition { max-inline-size: 34rem; }
+  .edition > div { flex: 1 1 9rem; min-inline-size: 0; }
+  .edition small { display: block; }
+  .edition .btn, .add-controls .btn { padding-inline: 1rem; }
+  .edition + .edition { padding-block-start: 0.75rem; border-block-start: 1px solid var(--line); }
   form.remove-form { margin: 0; }
   .alert-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line, currentColor); }
   .alert-status { flex-basis: 100%; margin: 0; }
