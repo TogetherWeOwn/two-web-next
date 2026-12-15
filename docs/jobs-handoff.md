@@ -113,6 +113,18 @@ the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
 ### Establish the account retention start
 
+**Before merging, deploying to production or seeding any production dates,**
+Release Reviewer must verify that Privacy Policy v16 is already live in HTML
+and Markdown and that Privacy & Legal has signed off on its separate sign-in
+date disclosure. Record the served versions, verification time and sign-off
+privately. Hold the rollout if any evidence is missing. Merging to `main`
+deploys automatically.
+
+Each successful PostgreSQL sign-in records a date even with cleanup disabled,
+without a roster update and without any saved items. Keep that date solely
+for inactivity cleanup until member erasure. Disabling cleanup does not stop
+collection. This release gate is independent of permission to activate pruning.
+
 Apply migration 1060 before updating sign-in, erasure or Jobs. It leaves the
 start empty. Keep account cleanup disabled. An old roster date cannot prove
 inactivity because sign-in can succeed without updating the roster. Never
@@ -125,7 +137,8 @@ observed sign-in.
    and in-flight requests. Verify with synthetic accounts on the isolated
    candidate that a blocked roster refresh succeeds, a failed date write issues
    no session, and expiry removes the session while preserving the date.
-2. Only after continuous coverage is verified, an authorized operator runs
+2. Recheck the live notice and sign-off. Only after continuous coverage
+   is verified, an authorized operator runs
    [the start statement](operations/account-retention-start.sql) once with the
    reviewed schema and a bounded transaction. It uses the database statement
    time and seeds missing dates for owners of existing lists, editions or email
@@ -158,7 +171,7 @@ session, then run another prune and verify the saved data survives.
 Production activation requires the approved retention disclosure to be published,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
 and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
-Record the exact candidate, staging results, verified backup and restore
+Record the exact candidate, isolated hosted staging results, verified backup and restore
 rehearsal before the first production prune. Use the protected workflow for
 the current production cron owner. The [production handoff](production-jobs-handoff.md)
 records how to verify ownership. Disable the retention flag to stop future

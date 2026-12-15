@@ -659,6 +659,21 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
     expect(await echoRows()).toBe(2);
   });
 
+  it("previews and erases a standalone sign-in date without a roster row", async () => {
+    const sql = fixture.client as unknown as Parameters<typeof eraseMember>[0];
+    const owner = WAITER_1;
+    await fixture.client`insert into account_retention (user_id, protected_at) values (${owner}, now())`;
+    const control = await countsFor(MEMBER_B);
+    const before = await countsFor(owner);
+    expect(before).toMatchObject({ users: 0, profiles: 0, web_sessions: 0, account_retention: 1 });
+    expect(await eraseMember(sql, owner, { dryRun: true })).toMatchObject(before);
+    expect(await countsFor(owner)).toEqual(before);
+    expect((await eraseMember(sql, owner, { dryRun: false })).account_retention).toBe(1);
+    expect((await countsFor(owner)).account_retention).toBe(0);
+    expect((await eraseMember(sql, owner, { dryRun: false })).account_retention).toBe(0);
+    expect(await countsFor(MEMBER_B)).toEqual(control);
+  });
+
   it("a second apply is a no-op", async () => {
     await eraseMember(fixture.client as unknown as Parameters<typeof eraseMember>[0], MEMBER_A, {
       dryRun: false,

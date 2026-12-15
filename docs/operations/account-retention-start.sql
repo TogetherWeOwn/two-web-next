@@ -1,3 +1,5 @@
+-- Before any production rollout and again before seeding, verify live v16
+-- (HTML and Markdown) and Privacy & Legal sign-off on the separate date disclosure.
 -- Run once after verifying every issuer. See the Jobs handoff for prerequisites.
 with started as (
   insert into account_retention_start default values

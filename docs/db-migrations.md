@@ -256,7 +256,9 @@ checks scoped app and audit access and the unchanged journal. This is database
 compatibility evidence, not staging or deployed Worker rollback qualification.
 
 The rehearsal also builds the current Kit server hook and the standalone Hono
-Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Migration `1060` is
+Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Verify the
+[live v16 notice and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
+before any production rollout of the sign-in date or seeding. Migration `1060` is
 required even in the compatibility build because all PostgreSQL logins
 write the sign-in date. Both builds now reject projected ledgers ending
 at `1033` or `1037`. The previous optional suffix through `1059` cannot
