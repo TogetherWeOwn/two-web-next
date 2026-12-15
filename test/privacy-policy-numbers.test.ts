@@ -202,6 +202,9 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
   ["Price alerts (optional)", "12 months"],
   ["Alert email address (optional)", "7 days"],
+  ["Account game lists (optional)", "7 days"],
+  ["Account game lists (optional)", "12 months"],
+  ["Version 16 also describes account game lists", "12 months"],
 ] as const;
 
 const OUT_OF_SCOPE = [
@@ -623,6 +626,43 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       floor,
       `src/jobs/postgres.ts access-log floor must equal ${MEMBER_ACCESS_LOG_RETENTION_DAYS} days; a different floor needs a migration and a policy change`,
     ).toBe(MEMBER_ACCESS_LOG_RETENTION_DAYS * 24);
+  });
+
+  it("keeps the account game lists text equal to the wishlist prune and rankings", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    expect(prune).toContain("(statement_timestamp() at time zone 'UTC') - interval '12 months'");
+    expect(prune).toMatch(/u\.updated_at < cutoff\.at and l\.added_at < cutoff\.at/);
+    expect(prune).toMatch(/l\.alert_set_at is null or l\.alert_set_at < cutoff\.at/);
+    expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(prune).toMatch(/delete from member_game_lists[\s\S]*?e\.list = 'wishlist'/);
+    expect(lists).toContain("12 months, counted in UTC calendar months,");
+    expect(lists).toContain("Your ignore list has no time limit");
+
+    const ranks = read("src/games/community-ranks.ts");
+    const members = Number(ranks.match(/const MIN_PUBLIC_MEMBERS = (\d+);/)?.[1]);
+    const step = Number(ranks.match(/const COUNT_INCREMENT = (\d+);/)?.[1]);
+    const wishlists = ranks.match(/wishlists AS \([\s\S]*?GROUP BY list\.igdb_id/)?.[0] ?? "";
+    const trending = wishlists.match(
+      /added_at BETWEEN now\(\) - interval '(\d+) days' AND now\(\)\) AS trending/,
+    )?.[1];
+    expect(wishlists).toContain("community_game_snapshots_opt_out IS NOT TRUE");
+    expect(lists).toContain(`at least ${members} members count toward it`);
+    expect(lists).toContain(`rounded down to a multiple of ${step} before ranking`);
+    expect(lists).toContain(`added it in the last ${trending} days`);
+    expect(lists).toContain("opted out of community game counts");
+  });
+
+  it("promises no inactivity deletion of saved editions while no job prunes them", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const pruned = /member_game_editions/.test(read("src/jobs/postgres.ts"));
+    if (!pruned) {
+      expect(lists).not.toMatch(/saved edition[^.]*\d+ (?:calendar )?months/i);
+      expect(lists).toContain(
+        "A saved edition stays until you remove it, the game is deleted from our catalog, or your account is deleted.",
+      );
+    }
   });
 
   it("keeps the audit trigger floor equal to the retention", () => {
