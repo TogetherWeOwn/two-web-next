@@ -3,6 +3,7 @@ import {
   GAMES_FILTER_AGES,
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
+  GAMES_TITLE_QUERY_MAX,
   GAMES_TTB_HOURS,
   type GamesPreset,
   type GamesQuery,
@@ -63,6 +64,13 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
     if (search.getAll(name).length === 1) blankable.push(name);
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
+  const [title, repeated] = kept.getAll("q");
+  if (title !== undefined && repeated === undefined) {
+    const trimmed = title.trim();
+    if (!trimmed) kept.delete("q");
+    else if (trimmed !== title) kept.set("q", trimmed);
+    changed ||= !trimmed || trimmed !== title;
+  }
   for (const name of [...RANGES.flat(), "review_min", "ttb", "critic"] as const) {
     const [value, repeat] = kept.getAll(name);
     if (value === undefined || repeat !== undefined) continue;
@@ -93,6 +101,19 @@ export function gamesIndexHref(sort: string, page = 1, query?: GamesQuery) {
   if (page > 1) params.set("page", String(page));
   const search = params.toString();
   return search ? `/games?${search}` : "/games";
+}
+
+export function gamesTitleSearch(sort: string, query: GamesQuery) {
+  const params = new URLSearchParams(query.params.filter(([name]) => name !== "q"));
+  if (sort !== defaultGamesSort(query)) params.set("sort", sort);
+  const search = params.toString();
+  const title = query.filters.q;
+  return {
+    value: title ?? "",
+    maxLength: GAMES_TITLE_QUERY_MAX,
+    hidden: [...params],
+    clearHref: title ? (search ? `/games?${search}` : "/games") : null,
+  };
 }
 
 const PLATFORM_LABELS = new Map<string, string>(GAMES_FORM_PLATFORMS);
@@ -134,6 +155,7 @@ export function gamesFilterForm(
   deckAvailable = false,
 ) {
   const f = query.filters;
+  const hidden: [string, string][] = f.q ? [["q", f.q]] : [];
   const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const [genre = "", ...otherGenres] = f.genre ?? [];
@@ -193,7 +215,13 @@ export function gamesFilterForm(
           checked: f.subscription?.some((selected) => selected === name) ?? false,
         }))
       : [],
-    hidden: [] as [string, string][],
+    hidden,
+    clearHref:
+      query.params.length > hidden.length
+        ? f.q
+          ? `/games?${new URLSearchParams(hidden)}`
+          : "/games"
+        : null,
     active: query.params.length > 0,
     removals: refinementRemovals(query, deals, sort, deckAvailable),
   };

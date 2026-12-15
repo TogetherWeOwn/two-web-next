@@ -186,6 +186,10 @@ flag rollback. A Hono response cached before opt-in can still be served until
 its existing freshness lifetime ends. With the opt-ins off, Hono retains its
 normal cache policy.
 
+### Games title search
+
+With `GAMES_FILTERS_ENABLED`, `/games?q=` matches a literal substring of a published title, ignoring case. The trimmed query can be up to 80 UTF-16 code units. A blank query returns to the ordinary browse URL. Search results send `X-Robots-Tag: noindex, follow`.
+
 ### Staging voice self-move
 
 `POST /__probe/voice-move` requires a staging `Origin`, the dedicated Discord member's current session, and JSON with only `channel_id` (4 KiB cap).

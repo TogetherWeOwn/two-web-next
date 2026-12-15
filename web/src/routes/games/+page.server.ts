@@ -16,6 +16,7 @@ import {
   defaultGamesSort,
   gamesFilterForm,
   gamesIndexHref,
+  gamesTitleSearch,
   normalizeGamesSearch,
 } from "../../../../src/games/browse-form";
 import {
@@ -186,6 +187,7 @@ export const load = (async ({ request, url, setHeaders }) => {
     discovery,
     sort,
     page,
+    titleSearch: query && gamesTitleSearch(sort, query),
     preset: query?.preset ?? null,
     rank: Object.hasOwn(GAMES_RANK_SORTS, sort) ? rankSortSource(sort as GamesRankSort) : null,
     sorts: sorts.map((value) => ({
