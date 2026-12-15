@@ -767,6 +767,40 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       expect(read(file), file).not.toContain("account_retention");
   });
 
+  it("describes the bot welcome record and level reward role choice for staged availability", () => {
+    const welcome = paragraphNaming("- **Your welcome record (stored by our Discord bot)**").text;
+    expect(welcome).toContain("This record has no scheduled expiry");
+    expect(welcome).toContain(
+      "Until a server gets the updated welcome, the record is cleared when you leave that server.",
+    );
+    expect(welcome).toContain("you can still open it yourself with `/reopen`");
+    const roles = paragraphNaming("- **Your level reward role choice").text;
+    expect(roles).toMatch(
+      /^- \*\*Your level reward role choice \(stored by our Discord bot\)\*\* — once level role choices are available in a server,/,
+    );
+    expect(roles).toContain(
+      "Being active, including sitting quietly in voice, never turns them on for you.",
+    );
+    expect(roles).toContain("Analytics opt-out (`/privacy opt-out`) does not change this choice.");
+    expect(roles).toContain(
+      "Both records are deleted when your `/privacy delete` request is processed, or when a server's data is purged after the bot is removed from that server.",
+    );
+    const controls = paragraphNaming("You also have direct self-service opt-out").text;
+    expect(controls).toContain(
+      "it also clears your welcome record and stops future welcome prompts in that server, and it does not change your level reward role choice.",
+    );
+    expect(controls).toContain(
+      "Once level role choices are available in a server, `/privacy level-roles-opt-in`",
+    );
+    expect(controls).toContain(
+      "your welcome record, your level reward role choice, and opt-out preference rows",
+    );
+    expect(controls).toContain("completed within 72 hours");
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "It also describes two records our Discord bot keeps with no scheduled expiry",
+    );
+  });
+
   it("keeps the delisted entry text equal to the writes that clear them", () => {
     const lists = paragraphNaming("Account game lists (optional)").text;
     const store = read("src/games/account-lists.ts");
