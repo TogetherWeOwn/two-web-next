@@ -760,7 +760,16 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       "RSVPs, sign-in sessions, last sign-in date and join attempts",
     );
     expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
-      "It adds a last sign-in date, one per person, saved at every sign-in and kept until your data is deleted on request, used only for the 12-month clean-up.",
+      "It adds a last sign-in date, one per person, which, once we begin recording it, is saved at every sign-in and kept until your data is deleted on request, used only for the 12-month clean-up.",
+    );
+    expect(entry).toContain(
+      "When we confirm this recording is working, anyone who already has a wishlist or ignore list, saved editions or an alert email address but no date yet is given the date of that confirmation instead.",
+    );
+    // Recording has not started: nothing may say a date was already saved or that every sign-in already saves one.
+    expect(POLICY_MARKDOWN).not.toContain("we saved the date of that confirmation");
+    expect(POLICY_MARKDOWN).not.toContain("one per person, saved at every sign-in");
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "including deletion of wishlist entries, saved editions and price alerts after 12 months without sign-in where that clean-up is on.",
     );
     // This revision records no separate sign-in date yet; the entry's qualification depends on it.
     for (const file of ["src/sessions.ts", "src/db/schema.ts", "src/jobs/postgres.ts"])
@@ -826,7 +835,13 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(route).toMatch(/if \(listed\.has\(offer\)\) return reply\(303, back\);/);
     expect(route).toMatch(/game \? clearedCookieHeader\(cookieName\(game\)\) : null/);
     expect(cookie).toContain("followed by its store and store product");
-    expect(cookie).toContain("Removing a game takes it off the list and deletes its cookie.");
+    expect(cookie).toContain(
+      "Removing a saved edition takes it off the list and deletes its cookie.",
+    );
+    expect(cookie).toContain(
+      "they also stay in this browser until you remove them or they expire.",
+    );
+    expect(cookie).not.toContain("Removing a game takes it off");
     expect(cookie).toContain(
       "Saving an edition already on the list, or removing one that is not on it, changes nothing.",
     );
