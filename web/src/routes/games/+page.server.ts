@@ -112,9 +112,14 @@ export const load = (async ({ request, url, setHeaders }) => {
   const deals = env.DEALS_HUB_ENABLED === "true";
   const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
   const deckAvailable = gameExtrasEnabled(env);
-  const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
+  const search = filtersOn
+    ? url.searchParams
+    : new URLSearchParams(
+        [...url.searchParams].filter(([key]) => key === "q" || key === "sort" || key === "page"),
+      );
+  const cleaned = normalizeGamesSearch(search);
   if (cleaned) redirect(303, cleaned);
-  const query = filtersOn ? parseGamesQuery(url.searchParams, deals, deckAvailable) : undefined;
+  const query = parseGamesQuery(search, deals, deckAvailable);
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultGamesSort(query ?? undefined)) as GamesIndexSort;
@@ -126,7 +131,7 @@ export const load = (async ({ request, url, setHeaders }) => {
         )
       : [];
   const listed = [...GAMES_INDEX_SORTS, ...rankSorts];
-  const sorts: readonly GamesIndexSort[] = query
+  const sorts: readonly GamesIndexSort[] = filtersOn
     ? [...listed, ...GAMES_FILTER_SORTS.filter((value) => deals || value !== "price")]
     : listed;
   if (
@@ -141,7 +146,7 @@ export const load = (async ({ request, url, setHeaders }) => {
   const page = Number(pageParam ?? "1");
   const href = gamesIndexHref(sort, page, query);
   const gda = filtersOn ? gdaClient(env, { timeoutMs: 4_000 }) : null;
-  const services = query?.filters.subscription;
+  const services = query.filters.subscription;
   const memberships =
     gda && services
       ? await Promise.all(services.map((service) => gda.subscriptionGameIds(service)))
@@ -152,7 +157,7 @@ export const load = (async ({ request, url, setHeaders }) => {
     sort,
     page,
     community,
-    filters: query?.filters,
+    filters: query.filters,
     deals,
     includeCardPrices: true,
     subscriptionIds: memberships && [
@@ -170,7 +175,7 @@ export const load = (async ({ request, url, setHeaders }) => {
         const db = await catalogDb(env);
         const [index, themes] = await Promise.all([
           listGamesIndex(db, options),
-          query ? listPublishedGameThemes(db) : [],
+          filtersOn ? listPublishedGameThemes(db) : [],
         ]);
         return { ...index, themes };
       });
@@ -187,8 +192,8 @@ export const load = (async ({ request, url, setHeaders }) => {
     discovery,
     sort,
     page,
-    titleSearch: query && gamesTitleSearch(sort, query),
-    preset: query?.preset ?? null,
+    titleSearch: gamesTitleSearch(sort, query),
+    preset: query.preset ?? null,
     rank: Object.hasOwn(GAMES_RANK_SORTS, sort) ? rankSortSource(sort as GamesRankSort) : null,
     sorts: sorts.map((value) => ({
       value,
@@ -199,16 +204,15 @@ export const load = (async ({ request, url, setHeaders }) => {
     prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query
+    filters: filtersOn
       ? gamesFilterForm(query, deals, sort, themes, !!gda || !!services, deckAvailable)
       : null,
-    clearSubscriptionHref:
-      subscriptionUnavailable && query
-        ? gamesIndexHref(sort, 1, {
-            ...query,
-            params: query.params.filter(([name]) => name !== "subscription"),
-          })
-        : null,
+    clearSubscriptionHref: subscriptionUnavailable
+      ? gamesIndexHref(sort, 1, {
+          ...query,
+          params: query.params.filter(([name]) => name !== "subscription"),
+        })
+      : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
