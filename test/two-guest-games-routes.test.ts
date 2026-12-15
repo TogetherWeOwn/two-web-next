@@ -676,6 +676,38 @@ describe("a visitor's games saved in this browser", () => {
   });
 });
 
+describe("saving in this browser whether signed in or not", () => {
+  it("gives a visitor and a signed-in member the same per-edition cookie and never touches the account", async () => {
+    for (const [who, start] of [
+      ["visitor", new Browser()],
+      ["member", new Browser().signIn()],
+    ] as const) {
+      const sim = seams.sim;
+      if (!sim) throw new Error("no simulated account");
+      const before = sim.state();
+      const calls = sim.calls.length;
+      const page = await gamePage(start, A.path);
+      expect(text(page.html), who).toContain(SAVE);
+      expect(text(page.html), who).toContain(NOTICE);
+
+      const { response } = await saveFrom(start, A);
+      expect(response.headers.get("set-cookie"), who).toMatch(
+        /^__Host-two_guest_games_xbox_9NDRIFTVALEA=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      );
+      const reopened = await gamePage(start.restart(), B.path);
+      expect(savedSection(reopened.html), who).toContain("Drift Vale Standard · PC");
+
+      const removed = await submit(start, reopened.html, "Remove");
+      expect(removed.headers.get("set-cookie"), who).toMatch(
+        /^__Host-two_guest_games_xbox_9NDRIFTVALEA=; Max-Age=0;/,
+      );
+      expect(savedSection((await gamePage(start.restart(), B.path)).html), who).toBe("");
+      expect(sim.state(), who).toEqual(before);
+      expect(sim.calls.length, who).toBe(calls);
+    }
+  });
+});
+
 describe("two tabs of one browser changing the list at once", () => {
   const listed = async (browser: Browser) =>
     ((await gamePage(browser, A.path)).data.guest as { games: GuestGame[] }).games

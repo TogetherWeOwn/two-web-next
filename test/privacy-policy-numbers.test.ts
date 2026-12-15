@@ -140,7 +140,7 @@ const CLAIMS: Claim[] = [
   {
     label: "Guest games cookie changelog",
     anchor: "Version 16 adds first-party `__Host-two_guest_games_` cookies",
-    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from when each was saved`,
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from the day you save that edition`,
     pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
   },
   {
@@ -842,6 +842,15 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       "they also stay in this browser until you remove them or they expire.",
     );
     expect(cookie).not.toContain("Removing a game takes it off");
+    // Save and remove never check sign-in, so the cookie entry and the summary cover members too.
+    expect(cookie).toContain("save on a game page whether you are signed in or not.");
+    expect(cookie).not.toContain("when you are not signed in");
+    const summary = paragraphNaming("Version 16 adds first-party").text;
+    expect(summary).toContain("You can save editions whether you are signed in or not.");
+    expect(summary).toContain(
+      "When you are signed in, you can choose which games to copy to your account wishlist.",
+    );
+    expect(summary).not.toContain("signed-out visitor");
     expect(cookie).toContain(
       "Saving an edition already on the list, or removing one that is not on it, changes nothing.",
     );
