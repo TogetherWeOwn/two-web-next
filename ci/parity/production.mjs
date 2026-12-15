@@ -303,16 +303,13 @@ async function checkCutoverReadiness(sql, readUp, catalog) {
     return index;
   };
   const through = (prefix) => entries.slice(0, end(prefix) + 1).map(({ when }) => String(when));
-  const first = catalog ? CATALOG_LEDGER_STATE : "1033";
-  const last = catalog ? CATALOG_LEDGER_STATE : "1037";
-  const transition = catalog
-    ? ["short-1037", through("1037"), 503, end(last) - end("1037")]
-    : ["transition-1037", through("1037"), 200, 0];
+  const last = CATALOG_LEDGER_STATE;
   const cases = [
-    [`prefix-${first}`, through(first), 200, 0],
-    transition,
+    [`prefix-${last}`, through(last), 200, 0],
+    ...(!catalog ? [["short-1033", through("1033"), 503, end(last) - end("1033")]] : []),
+    ["short-1037", through("1037"), 503, end(last) - end("1037")],
     ["missing-1034", through(last).filter((_, i) => i !== end("1034")), 503, 1],
-    ["malformed", [...through(first), "invalid"], 503, null],
+    ["malformed", [...through(last), "invalid"], 503, null],
   ];
   await sql`CREATE SCHEMA web_readiness`;
   try {

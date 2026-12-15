@@ -4,6 +4,18 @@ How TWO web ships. **Every merge to `main` deploys production**, with no approva
 
 `.github/workflows/release.yml` deploys nothing. It tags what is already live and publishes the GitHub release record.
 
+## Before rolling out sign-in dates
+
+Before merging or deploying the release that introduces migration 1060 to
+production, and again before seeding dates, verify live Privacy Policy v16
+in HTML and Markdown and Privacy & Legal sign-off on the separate date
+disclosure. Hold the release without this evidence. Even with cleanup off,
+sign-in records a date for members without lists. Keep it only for inactivity
+cleanup until erasure. Before seeding, drain all older issuers, wait more
+than 24 hours for their sessions to expire and drain their in-flight writes.
+Follow the [Jobs handoff](../jobs-handoff.md#establish-the-account-retention-start)
+for coverage, interruption, recovery and the separate activation decision.
+
 ## The deploy
 
 | Part | Where |

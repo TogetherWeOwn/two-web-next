@@ -395,6 +395,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
   const seedMember = async (id: string, username: string) => {
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
     await fixture.client`insert into users (id, username, member) values (${id}, ${username}, true)`;
+    await fixture.client`insert into account_retention (user_id, protected_at) values (${id}, now())`;
     await fixture.client`insert into profiles (user_id, bio, games, timezone)
       values (${id}, ${`bio for ${id}`}, '["Synthetic Game"]', 'Europe/London')`;
     await fixture.client`insert into rsvps (event_id, user_id, status)
@@ -409,7 +410,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
   };
 
   const countsFor = async (id: string) => {
-    const [[u], [p], [r], [s], [g], [j], [e]] = await Promise.all([
+    const [[u], [p], [r], [s], [g], [j], [e], [retention]] = await Promise.all([
       fixture.client`select count(*)::int as n from users where id = ${id}`,
       fixture.client`select count(*)::int as n from profiles where user_id = ${id}`,
       fixture.client`select count(*)::int as n from rsvps where user_id = ${id}`,
@@ -417,6 +418,9 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       fixture.client`select count(*)::int as n from web_session_grace where user_id = ${id}`,
       fixture.client`select count(*)::int as n from join_attempts where discord_id = ${id}`,
       fixture.client`select count(*)::int as n from event_echo_members where user_id = ${id}`,
+      fixture.client<
+        { n: number }[]
+      >`select count(*)::int as n from account_retention where user_id = ${id}`,
     ]);
     return {
       users: (u as { n: number }).n,
@@ -426,6 +430,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: (g as { n: number }).n,
       join_attempts: (j as { n: number }).n,
       event_echo_members: (e as { n: number }).n,
+      account_retention: retention!.n,
     };
   };
 
@@ -438,6 +443,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
   beforeEach(async () => {
     await fixture.client`delete from web_session_grace`;
     await fixture.client`delete from web_sessions`;
+    await fixture.client`delete from account_retention`;
     await fixture.client`delete from rsvps`;
     await fixture.client`delete from profiles`;
     await fixture.client`delete from join_attempts`;
@@ -473,6 +479,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 1,
+      account_retention: 1,
     });
     const preview = await eraseMember(
       fixture.client as unknown as Parameters<typeof eraseMember>[0],
@@ -484,7 +491,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
     expect(await countsFor(MEMBER_B)).toEqual(before);
   });
 
-  it("apply removes exactly member A across all seven tables and leaves member B intact", async () => {
+  it("apply removes exactly member A across all member tables and leaves member B intact", async () => {
     const removed = await eraseMember(
       fixture.client as unknown as Parameters<typeof eraseMember>[0],
       MEMBER_A,
@@ -498,6 +505,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 1,
+      account_retention: 1,
       passes: 1,
       deletesPerPass: [2],
     });
@@ -509,6 +517,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 0,
       event_echo_members: 0,
+      account_retention: 0,
     });
     expect(await countsFor(MEMBER_B)).toEqual({
       users: 1,
@@ -518,6 +527,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 1,
+      account_retention: 1,
     });
     expect(
       ((await fixture.client`select count(*)::int as n from events`) as { n: number }[])[0]!.n,
@@ -649,6 +659,21 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
     expect(await echoRows()).toBe(2);
   });
 
+  it("previews and erases a standalone sign-in date without a roster row", async () => {
+    const sql = fixture.client as unknown as Parameters<typeof eraseMember>[0];
+    const owner = WAITER_1;
+    await fixture.client`insert into account_retention (user_id, protected_at) values (${owner}, now())`;
+    const control = await countsFor(MEMBER_B);
+    const before = await countsFor(owner);
+    expect(before).toMatchObject({ users: 0, profiles: 0, web_sessions: 0, account_retention: 1 });
+    expect(await eraseMember(sql, owner, { dryRun: true })).toMatchObject(before);
+    expect(await countsFor(owner)).toEqual(before);
+    expect((await eraseMember(sql, owner, { dryRun: false })).account_retention).toBe(1);
+    expect((await countsFor(owner)).account_retention).toBe(0);
+    expect((await eraseMember(sql, owner, { dryRun: false })).account_retention).toBe(0);
+    expect(await countsFor(MEMBER_B)).toEqual(control);
+  });
+
   it("a second apply is a no-op", async () => {
     await eraseMember(fixture.client as unknown as Parameters<typeof eraseMember>[0], MEMBER_A, {
       dryRun: false,
@@ -666,6 +691,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 0,
       event_echo_members: 0,
+      account_retention: 0,
       passes: 1,
       deletesPerPass: [0],
     });
@@ -677,6 +703,7 @@ describe.skipIf(!url)("member erasure against isolated test Postgres", () => {
       web_session_grace: 0,
       join_attempts: 1,
       event_echo_members: 1,
+      account_retention: 1,
     });
   });
 });
