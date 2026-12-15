@@ -6,7 +6,8 @@ import {
   alertEmailEnabled,
   sendAlertEmailConfirmation,
 } from "../../../../../src/games/alert-email-mail";
-import { gdaReadClient } from "../../../../../src/games/gda-read";
+import { GDA_READ_TIMEOUT_MS, gdaReadClient } from "../../../../../src/games/gda-read";
+import { selectedOffer } from "../../../../../src/games/offer-selection";
 import {
   accountDatabase as database,
   accountGameStore as store,
@@ -20,6 +21,25 @@ export const POST: RequestHandler = ({ request }) =>
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
     remove: async (memberId, slug) => (await store()).remove(memberId, slug),
+    saveEdition: async (memberId, igdbId, selection) => {
+      const client = gdaReadClient(env);
+      if (!client) return false;
+      const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
+      const game = await client.gameByIgdbId(igdbId);
+      if (!game.ok) return false;
+      const gameId = game.data.id;
+      const prices = await client.gamePrices(
+        gameId,
+        selection.region,
+        deadline - performance.now(),
+      );
+      if (!prices.ok) return false;
+      const offer = selectedOffer(prices.data, { gameId, ...selection });
+      if (!offer || offer.state === "not_listed") return false;
+      return (await store()).saveEdition(memberId, igdbId, offer);
+    },
+    removeEdition: async (memberId, slug, offer) =>
+      (await store()).removeEdition(memberId, slug, offer),
     setAlert: async (memberId, slug, alert) => {
       if (alert?.email && !alertEmailEnabled(env)) return false;
       const lists = await store();

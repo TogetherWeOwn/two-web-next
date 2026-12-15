@@ -4,12 +4,14 @@ import { games } from "../db/catalog-schema";
 import {
   memberAlertEmails,
   memberGameLists,
+  memberGameEditions as editions,
   memberSteamGames,
   memberSteamLinks,
   users,
 } from "../db/schema";
 import { keyedMemberRead } from "../member-reads";
 import type { GdaClient } from "./gda";
+import type { OfferSelection, SelectedOffer } from "./offer-selection";
 
 export const GAME_LIST_KINDS = ["wishlist", "ignored"] as const;
 export type GameListKind = (typeof GAME_LIST_KINDS)[number];
@@ -17,6 +19,10 @@ export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
 export const MAX_OWNED_GAMES_READ = 500;
 
 export type AccountGame = { igdbId: number; slug: string; name: string };
+export type SavedEdition = AccountGame &
+  Pick<SelectedOffer, "store" | "productId" | "region" | "edition" | "platform"> & {
+    published: boolean;
+  };
 export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
 export const MAX_ALERT_CENTS = 100_000;
 export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
@@ -82,6 +88,78 @@ const pruneHidden = (memberId: string, slug?: string) => sql`
 
 export function accountGameLists(db: Db) {
   return {
+    async readEditions(memberId: string): Promise<SavedEdition[]> {
+      const rows = await keyedMemberRead(() =>
+        db
+          .select({
+            memberId: editions.memberId,
+            store: editions.store,
+            productId: editions.productId,
+            region: editions.region,
+            edition: editions.edition,
+            platform: editions.platform,
+            ...gameFields,
+            ...state,
+          })
+          .from(editions)
+          .innerJoin(games, eq(games.igdbId, editions.igdbId))
+          .where(eq(editions.memberId, memberId))
+          .orderBy(desc(editions.addedAt))
+          .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
+      );
+      return rows.map(({ memberId: _, allowlisted, fetchedAt, ...row }) => ({
+        ...row,
+        name: row.name ?? row.slug,
+        published: allowlisted && fetchedAt !== null,
+      }));
+    },
+
+    async saveEdition(memberId: string, igdbId: number, offer: SelectedOffer) {
+      if (offer.state === "not_listed") return false;
+      const { store, productId, region, edition, platform } = offer;
+      return db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        if (!owner) return false;
+        const rows = await tx.execute(sql`
+          WITH existing AS (
+            SELECT 1 FROM ${editions}
+            WHERE member_id = ${memberId} AND igdb_id = ${igdbId}
+              AND store = ${store} AND product_id = ${productId} AND region = ${region}
+          ), saved AS (
+            INSERT INTO ${editions} (member_id, igdb_id, store, product_id, region, edition, platform)
+            SELECT ${memberId}, g.igdb_id, ${store}, ${productId}, ${region}, ${edition}, ${platform}
+            FROM ${games} g
+            WHERE g.igdb_id = ${igdbId} AND g.allowlisted AND g.fetched_at IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM existing)
+              AND (SELECT count(*) FROM ${editions} WHERE member_id = ${memberId}) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
+            RETURNING 1
+          )
+          SELECT * FROM saved UNION ALL SELECT * FROM existing`);
+        return rows.length === 1;
+      });
+    },
+
+    async removeEdition(memberId: string, slug: string, offer: Omit<OfferSelection, "gameId">) {
+      await db
+        .delete(editions)
+        .where(
+          and(
+            eq(editions.memberId, memberId),
+            eq(editions.store, offer.store),
+            eq(editions.productId, offer.productId),
+            eq(editions.region, offer.region),
+            inArray(
+              editions.igdbId,
+              db.select({ id: games.igdbId }).from(games).where(eq(games.slug, slug)),
+            ),
+          ),
+        );
+    },
+
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db

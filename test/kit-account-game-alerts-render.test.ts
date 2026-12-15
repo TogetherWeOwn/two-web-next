@@ -4,11 +4,18 @@ import { ownerGamesFor } from "../src/games/owner-games";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 vi.mock("../src/admin/db", () => ({ dbFor: vi.fn(async () => ({})) }));
-vi.mock(import("../src/games/account-lists"), async (original) => ({
-  ...(await original()),
-  accountGameLists: () =>
-    ({ read: async () => lists([]), steamApps: async () => new Map() }) as never,
-}));
+vi.mock(import("../src/games/account-lists"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    accountGameLists: (db) => ({
+      ...actual.accountGameLists(db),
+      read: async () => lists([]),
+      readEditions: async () => [],
+      steamApps: async () => new Map(),
+    }),
+  };
+});
 const emailStatus = vi.hoisted(() => vi.fn(async () => "off"));
 vi.mock(import("../src/games/alert-email"), async (original) => ({
   ...(await original()),

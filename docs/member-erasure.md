@@ -141,11 +141,12 @@ For ONE Discord id, in one transaction:
 | `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
 | `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
 | `member_game_lists` | `member_id` (cascades from `users`; wishlist and ignore entries) |
+| `member_game_editions` | `member_id` (saved editions cascade from `users`) |
 | `member_alert_emails` | `member_id` (cascades from `users`; price alert address and consent) |
 | `game_reviews` | `member_id` (cascades from `users`; the member's reviews and the reports filed against them) |
 | `game_review_reports` | `reporter_id` (cascades from `users`; reports the member filed) |
 
-The receipt counts direct deletes. Steam, game-list and game review rows cascade. `web_sessions` counts live
+The receipt counts direct deletes. Steam, game list, saved edition and game review rows cascade. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a
 rotated member shows 1 under each key. Dry-run includes those same rows. The
 disposable-Postgres proofs in `test/session-predecessor-grace-postgres.test.ts`
