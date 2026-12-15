@@ -102,7 +102,7 @@ describe("web migration journal comparison", () => {
     expect(baseline).toBe(32);
     expect(transition).toBe(36);
     expect(deferred).toBe(36);
-    const laterRequired = applied.length - (index("1058") + 1);
+    const laterRequired = applied.length - (index("1059") + 1);
     const pendingAt = (end: number) => (laterRequired === 0 ? 0 : applied.length - end);
     const newerForeignRow = { created_at: "9999999999999" };
     expect(pendingWebMigrations(applied.slice(0, baseline))).toBe(applied.length - baseline);
@@ -172,7 +172,10 @@ describe("web migration journal comparison", () => {
     expect(pendingWebMigrations(withoutChartState, true)).toBe(1);
     const withoutEditions = applied.filter((_, i) => i !== index("1058"));
     expect(pendingWebMigrations(withoutEditions)).toBe(1);
-    expect(pendingWebMigrations(withoutEditions, true)).toBe(laterRequired);
+    expect(pendingWebMigrations(withoutEditions, true)).toBe(1);
+    const withoutSitemapIndex = applied.filter((_, i) => i !== index("1059"));
+    expect(pendingWebMigrations(withoutSitemapIndex)).toBe(1);
+    expect(pendingWebMigrations(withoutSitemapIndex, true)).toBe(laterRequired);
     expect(pendingWebMigrations(applied, true)).toBe(0);
     expect(() => pendingWebMigrations([{ created_at: null }], true)).toThrow();
   });

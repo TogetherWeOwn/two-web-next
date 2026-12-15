@@ -414,6 +414,13 @@
       "when": 1797295681648,
       "tag": "1058_member-game-editions",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797297452758,
+      "tag": "1059_game-sitemap-slug-index",
+      "breakpoints": true
     }
   ]
 }

@@ -61,6 +61,7 @@ describe("public route slots", () => {
       "/terms",
       "/tools/crossplay-checker",
       "/tools/timezone-planner",
+      "/tools/game-picker",
     ]);
   });
 
@@ -77,6 +78,7 @@ describe("public route slots", () => {
       `${APP_URL}/terms`,
       `${APP_URL}/tools/crossplay-checker`,
       `${APP_URL}/tools/timezone-planner`,
+      `${APP_URL}/tools/game-picker`,
     ]);
   });
 

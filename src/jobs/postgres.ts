@@ -217,6 +217,8 @@ export function pgPruneStores(
     sessions,
     jobUniqueLocks,
     ...(accountRetention && {
+      // Edition saves lock the owner. The app has no UPDATE grant to lock
+      // edition rows, so concurrent deletes use the existing prune timeout.
       memberGameLists: ageTable(async (client, cutoff) => {
         const [result] = await client`with cutoff as (
           select least(${cutoff}::timestamptz,
@@ -244,8 +246,26 @@ export function pgPruneStores(
           from expired e where l.member_id = e.member_id and l.igdb_id = e.igdb_id
             and e.list = 'ignored'
           returning 1
+        ), expired_editions as materialized (
+          select e.member_id, e.igdb_id, e.store, e.product_id, e.region
+          from member_game_editions e join users u on u.id = e.member_id cross join cutoff
+          where u.updated_at < cutoff.at and e.added_at < cutoff.at
+            and not exists (
+              select 1 from web_sessions s where s.user_id = u.id
+                and s.created_at >= cutoff.at
+            )
+          order by e.member_id, e.igdb_id, e.store, e.product_id, e.region
+          limit (${PRUNE_DELETE_BATCH_SIZE} - (select count(*) from expired))
+          for share of u skip locked
+        ), removed_editions as (
+          delete from member_game_editions
+          where (member_id, igdb_id, store, product_id, region) in (
+            select member_id, igdb_id, store, product_id, region from expired_editions
+          )
+          returning 1
         )
-        select (select count(*) from removed) + (select count(*) from cleared) as count`;
+        select (select count(*) from removed) + (select count(*) from cleared)
+          + (select count(*) from removed_editions) as count`;
         return Number(result.count);
       }),
       memberAlertEmails: ageTable(

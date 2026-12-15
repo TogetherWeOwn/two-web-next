@@ -113,9 +113,11 @@ the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Exercise it with synthetic old and recent
-accounts in staging. Production activation requires the published v13 alert
-retention text, Privacy & Legal Officer sign-off for wishlist retention and
-delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
+accounts in staging. Include a saved edition without a wishlist entry and
+verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
+Production activation requires the published v13 alert retention text,
+Privacy & Legal Officer sign-off for wishlist and saved edition retention
+and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
 Record the exact candidate, staging results, verified backup and restore
 rehearsal before the first production prune. Use the protected workflow for
 the current production cron owner. The [production handoff](production-jobs-handoff.md)
