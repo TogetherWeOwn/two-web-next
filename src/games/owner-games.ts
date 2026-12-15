@@ -11,12 +11,13 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
   const db = await dbFor({ env });
   if (!db) return null;
   const store = accountGameLists(db);
-  const read = await store.read(memberId);
+  const [read, editions] = await Promise.all([store.read(memberId), store.readEditions(memberId)]);
   const steamApps = await store.steamApps(Object.keys(read.alerts));
   const lists = await withUntrackedUnpriced(read, steamApps, gdaReadClient(env));
   const emailStatus = await alertEmailStore(db).status(memberId);
   return {
     lists,
+    editions,
     notSaved: url.searchParams.get("games") === "not-saved",
     alertsEnabled: accountPriceAlertsEnabled(env),
     emailEnabled: emailStatus !== "unavailable" && alertEmailEnabled(env),

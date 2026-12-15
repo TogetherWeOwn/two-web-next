@@ -4,12 +4,14 @@ import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind, isPriceAlert, type PriceAlert } from "./account-lists";
+import { gameOfferHref, type OfferSelection, offerInUrl } from "./offer-selection";
 import { catalogBuildEnabled } from "./routes";
 
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";
 const SAVED = "/profile#account-games";
 const NOT_SAVED = "/profile?games=not-saved#account-games";
 const MAX_BODY_BYTES = 512;
+const MAX_GAME_ADDRESS = 200;
 
 type Flag =
   | "ACCOUNT_GAME_LISTS_ENABLED"
@@ -33,11 +35,14 @@ export function kitAccountGameListFamily(env: Flags) {
   } as const;
 }
 
+type Edition = Omit<OfferSelection, "gameId">;
 export type AccountGameListDeps = {
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;
   remove: (memberId: string, slug: string) => Promise<void>;
+  saveEdition?: (memberId: string, igdbId: number, offer: Edition) => Promise<boolean>;
+  removeEdition?: (memberId: string, slug: string, offer: Edition) => Promise<void>;
   setAlert: (memberId: string, slug: string, alert: PriceAlert | null) => Promise<boolean>;
   changeEmail?: (memberId: string, address: string | null) => Promise<boolean>;
 };
@@ -51,7 +56,7 @@ function reply(status: number, location?: string) {
 
 export function gameSlugFrom(value: string, origin: string): string | null {
   const raw = value.trim();
-  if (raw.length > 200) return null;
+  if (raw.length > MAX_GAME_ADDRESS) return null;
   const path = raw.startsWith(`${origin}/`) ? raw.slice(origin.length) : raw;
   const slug = /^(?:\/games\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\/?(?:[?#].*)?$/s.exec(path)?.[1];
   return slug && slug.length <= 55 ? slug : null;
@@ -104,7 +109,8 @@ export async function handleAccountGameList(
     const registering = email !== null && email !== "off";
     if (email !== null && (!deps.changeEmail || (registering && !accountPriceAlertsEnabled(env))))
       return reply(404);
-    const slug = gameSlugFrom(form?.get("game") ?? "", origin) ?? "";
+    const game = form?.get("game") ?? "";
+    const slug = gameSlugFrom(game, origin) ?? "";
     const isAlert = form?.has("alert") === true;
     if (isAlert && !accountPriceAlertsEnabled(env)) return reply(404);
     if (!env.SESSION_SECRET) return reply(503);
@@ -126,6 +132,26 @@ export async function handleAccountGameList(
     }
     if (isAlert) {
       const saved = await deps.setAlert(memberId, slug, alert ?? null);
+      return reply(303, saved ? SAVED : NOT_SAVED);
+    }
+    if (form?.getAll("game").length !== 1 || form.getAll("list").length !== 1)
+      return reply(303, NOT_SAVED);
+    const address = new URL(game.trim(), origin);
+    if (address.searchParams.has("offer")) {
+      const offer = offerInUrl(address);
+      if (
+        !offer ||
+        address.searchParams.getAll("region").length !== 1 ||
+        gameOfferHref(slug, offer).length > MAX_GAME_ADDRESS
+      )
+        return reply(303, NOT_SAVED);
+      if (list === null && deps.removeEdition) {
+        await deps.removeEdition(memberId, slug, offer);
+        return reply(303, SAVED);
+      }
+      if (list !== "wishlist" || !deps.saveEdition) return reply(303, NOT_SAVED);
+      const igdbId = await deps.find(slug);
+      const saved = igdbId !== null && (await deps.saveEdition(memberId, igdbId, offer));
       return reply(303, saved ? SAVED : NOT_SAVED);
     }
     if (list === null) {
