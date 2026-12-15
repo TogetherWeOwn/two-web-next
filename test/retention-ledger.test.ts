@@ -1562,6 +1562,22 @@ describe("retention ledger provisional profile rows", () => {
     expect(lines[idx - 1]!.startsWith("| ")).toBe(true);
   });
 
+  it("pins saved edition retention independently of wishlist membership", () => {
+    const rows = read("docs/retention-ledger.md")
+      .split("\n")
+      .filter((line) => line.startsWith("| `member_game_editions` (dormant)"));
+    expect(rows).toHaveLength(1);
+    for (const claim of [
+      "12 UTC calendar months after the last recorded sign-in",
+      "even without a wishlist entry",
+      "ACCOUNT_GAME_RETENTION_ENABLED=true",
+      "cascade from `games.igdb_id` and `users.id`",
+      "src/jobs/postgres.ts",
+      "member-erasure.md#what-is-deleted",
+    ])
+      expect(rows[0]).toContain(claim);
+  });
+
   it("pins retention for the dormant member_game_lists table", () => {
     const rows = read("docs/retention-ledger.md").split("\n");
     const row = rows.filter((line) => line.startsWith("| `member_game_lists` (dormant)"));
