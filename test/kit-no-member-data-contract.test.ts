@@ -3970,6 +3970,38 @@ describe("Kit games browse anonymous payloads", () => {
     expect(sql.params).toEqual(["Mac", 90, 25, 24]);
   });
 
+  it("searches published titles without enabling the optional catalog filters", async () => {
+    const execute = vi.fn().mockResolvedValueOnce(rows).mockResolvedValue([]);
+    enable(execute, "false");
+    const setHeaders = vi.fn();
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?q=Portal&platform=Mac&sort=name&page=2`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      titleSearch: { value: "Portal", clearHref: "/games?sort=name" },
+      canonical: `${origin}/games?q=Portal&sort=name&page=2`,
+      prevHref: "/games?q=Portal&sort=name",
+      nextHref: "/games?q=Portal&sort=name&page=3",
+      filters: null,
+      discovery: null,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toEqual([
+      "%Portal%",
+      25,
+      24,
+    ]);
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    assertNoMemberBytes(serializePayload(data), "/games title search");
+    const empty = await loads.gamesLoad(guestArgs(`${origin}/games?q=missing`));
+    expect(empty).toMatchObject({ games: [], titleSearch: { value: "missing" } });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?q=x&q=y`))).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
     useEnv(
