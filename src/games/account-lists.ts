@@ -313,13 +313,12 @@ export function accountGameLists(db: Db) {
           ON CONFLICT (member_id, igdb_id) DO NOTHING
           RETURNING 1`);
         if (rows.length === 1) return "added";
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_add`);
         const [kept] = await tx
           .select({ list: lists.list })
           .from(lists)
           .where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
-        if (kept) return "kept";
-        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_add`);
-        return "refused";
+        return kept ? "kept" : "refused";
       });
     },
 

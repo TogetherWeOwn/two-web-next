@@ -1114,6 +1114,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.set(me, 900_000, "wishlist")).toBe(true);
       });
 
+      it("clears delisted entries only when the copy adds a game", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await fixture.db.insert(memberGameLists).values([
+          { memberId: me, igdbId: 5, list: "wishlist" },
+          { memberId: me, igdbId: 1, list: "ignored" },
+        ]);
+        const delisted = () =>
+          fixture.db.$count(
+            memberGameLists,
+            and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 5)),
+          );
+        expect(await store.add(me, 1)).toBe("kept");
+        expect(await store.add(me, 3)).toBe("refused");
+        expect(await delisted()).toBe(1);
+        expect(await store.add(me, 2)).toBe("added");
+        expect(await delisted()).toBe(0);
+        expect((await store.read(me)).ignored).toEqual([entry(1, "alpha")]);
+      });
+
       it("cascades erasure and catalog removal", async () => {
         const store = accountGameLists(fixture.db);
         await store.set(MEMBER.userId, 1, "wishlist");

@@ -638,7 +638,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
     expect(prune).toMatch(/delete from member_game_lists[\s\S]*?e\.list = 'wishlist'/);
     expect(lists).toContain("12 months, counted in UTC calendar months,");
-    expect(lists).toContain("Your ignore list has no time limit");
+    expect(lists).toContain("Ignore entries have no time limit.");
 
     const ranks = read("src/games/community-ranks.ts");
     const members = Number(ranks.match(/const MIN_PUBLIC_MEMBERS = (\d+);/)?.[1]);
@@ -665,7 +665,41 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(editions).not.toMatch(/member_game_lists/);
     expect(prune).toMatch(/delete from member_game_editions[\s\S]*?from expired_editions/);
     expect(lists).toContain(
-      "A saved edition is deleted on the same schedule, counted from when you saved it and when you last signed in, even if the game is not on your wishlist.",
+      "A saved edition is deleted on the same schedule, counted from when you first saved it and when you last signed in, even if the game is not on your wishlist.",
+    );
+    const store = read("src/games/account-lists.ts");
+    const save = store.match(/async saveEdition[\s\S]*?\n {4}\},/)?.[0] ?? "";
+    expect(save).toContain("AND NOT EXISTS (SELECT 1 FROM existing)");
+    expect(save).not.toMatch(/ON CONFLICT|UPDATE \$\{editions\}|\.update\(/);
+  });
+
+  it("keeps the delisted entry text equal to the writes that clear them", () => {
+    const lists = paragraphNaming("Account game lists (optional)").text;
+    const store = read("src/games/account-lists.ts");
+    const method = (name: string) =>
+      store.match(new RegExp(`async ${name}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
+    for (const write of ["set", "add", "setAlert", "remove"])
+      expect(method(write), write).toContain("pruneHidden(memberId");
+    for (const write of ["saveEdition", "removeEdition"])
+      expect(method(write), write).not.toContain("pruneHidden");
+    expect(lists).toContain(
+      "Its wishlist or ignore entry is cleared the next time you add, move or remove a game on your wishlist or ignore list, or set or clear a price alert.",
+    );
+    expect(lists).toContain(
+      "Until that clean-up is on, wishlist entries and saved editions stay until you remove them, the game is deleted from our catalog, or your account is deleted.",
+    );
+  });
+
+  it("keeps the guest cookie text equal to the cookie writes", () => {
+    const cookie = paragraphNaming("`__Host-two_guest_games` remembers").text;
+    const route = read("src/games/guest-games-route.ts");
+    expect(route).toMatch(/games\.length === 0\) return clearedCookieHeader\(GUEST_GAMES_COOKIE\)/);
+    expect(route).toMatch(/if \(!secret \|\| written === undefined\) return null;/);
+    expect(cookie).toContain(
+      "Removing a game takes it off the list, and removing the last one deletes the cookie.",
+    );
+    expect(cookie).toContain(
+      "Saving an edition already on the list, or removing one that is not on it, changes nothing.",
     );
   });
 
