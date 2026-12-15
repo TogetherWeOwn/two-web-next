@@ -87,11 +87,12 @@ function simulatedAccount(members: string[]) {
     find: async (slug) => (
       calls.push(["find", slug]), catalog.find((g) => g.slug === slug)?.igdbId ?? null
     ),
-    set: async (memberId, igdbId, list) => {
-      calls.push(["set", memberId, igdbId, list]);
-      if (!users.has(memberId) || !byId(igdbId)) return false;
-      rows.set(`${memberId}:${igdbId}`, { memberId, igdbId, list });
-      return true;
+    add: async (memberId, igdbId) => {
+      calls.push(["add", memberId, igdbId]);
+      if (!users.has(memberId) || !byId(igdbId)) return "refused";
+      if (rows.has(`${memberId}:${igdbId}`)) return "kept";
+      rows.set(`${memberId}:${igdbId}`, { memberId, igdbId, list: "wishlist" });
+      return "added";
     },
   };
   const add = (memberId: string, slug: string, list: GameListKind) => {
@@ -184,12 +185,13 @@ describe("guest list in one browser profile", () => {
     const tab = guestGames(storage);
     expect(tab.read()).toEqual({ games: [], persisted: name === "full" });
     const kept = tab.save(B);
-    expect(kept).toEqual({ games: [B], persisted: false });
+    expect(kept).toEqual({ games: [], persisted: false });
     const html = guest(kept);
     save(`guest/7-storage-${name}.html`, html);
     expect(html).toContain('role="status"');
-    expect(text(html)).toContain("Your save did not persist.");
-    expect(text(html)).toContain("Drift Vale Deluxe · PC");
+    expect(text(html)).toContain(
+      "Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site.",
+    );
     expect(guestGames(storage).read().games).toEqual([]);
     expect(text(guest({ games: [B], persisted: true }))).not.toContain("did not persist");
   });
@@ -229,10 +231,10 @@ describe("copying the guest list to a simulated account", () => {
     const chosen = new Set([offerKey(A), offerKey(B), offerKey(E)]);
 
     const run1 = await copyGuestGames(sim.account, MEMBER, browser().read().games, chosen);
-    expect(run1).toEqual({ copied: ["drift-vale", "drift-vale-2"], failed: [] });
+    expect(run1).toEqual({ copied: ["drift-vale", "drift-vale-2"], kept: [], failed: [] });
     const afterRun1 = sim.state();
     const run2 = await copyGuestGames(sim.account, MEMBER, browser().read().games, chosen);
-    expect(run2).toEqual({ copied: [], failed: [] });
+    expect(run2).toEqual({ copied: [], kept: [], failed: [] });
     const afterRun2 = sim.state();
     expect(afterRun2).toEqual(afterRun1);
     expect(afterRun2.rows).toEqual([
@@ -241,11 +243,11 @@ describe("copying the guest list to a simulated account", () => {
       { memberId: MEMBER, igdbId: 9003, list: "ignored" },
     ]);
     expect(afterRun2.users).toEqual(before.users);
-    expect(sim.calls.filter(([op]) => op === "set")).toEqual([
-      ["set", MEMBER, 9001, "wishlist"],
-      ["set", MEMBER, 9002, "wishlist"],
+    expect(sim.calls.filter(([op]) => op === "add")).toEqual([
+      ["add", MEMBER, 9001],
+      ["add", MEMBER, 9002],
     ]);
-    expect(new Set(sim.calls.map(([op]) => op))).toEqual(new Set(["read", "find", "set"]));
+    expect(new Set(sim.calls.map(([op]) => op))).toEqual(new Set(["read", "find", "add"]));
     save(
       "account/2-accept-twice.json",
       `${JSON.stringify({ chosen: [...chosen], before, run1, afterRun1, run2, afterRun2, calls: sim.calls }, null, 2)}\n`,
@@ -271,6 +273,7 @@ describe("copying the guest list to a simulated account", () => {
     const [account, list] = [sim.state(), tab.read()];
     expect(await copyGuestGames(sim.account, MEMBER, list.games, new Set())).toEqual({
       copied: [],
+      kept: [],
       failed: [],
     });
     expect(sim.state()).toEqual(account);
@@ -286,7 +289,7 @@ describe("copying the guest list to a simulated account", () => {
     const sim = simulatedAccount([MEMBER]);
     const all = new Set([offerKey(A), offerKey(E)]);
     const result = await copyGuestGames(sim.account, "no-such-member", browser().read().games, all);
-    expect(result).toEqual({ copied: [], failed: ["drift-vale", "drift-vale-2"] });
+    expect(result).toEqual({ copied: [], kept: [], failed: ["drift-vale", "drift-vale-2"] });
     expect(sim.state()).toEqual({ users: [MEMBER], rows: [] });
   });
 

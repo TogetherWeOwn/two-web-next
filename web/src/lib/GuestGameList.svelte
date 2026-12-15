@@ -39,7 +39,11 @@ const label = (game: GuestGame) => {
   <h2 id="guest-games-heading">Saved in this browser</h2>
   <p class="muted">Only this browser keeps this list. Other browsers and devices do not see it.</p>
   {#if !persisted}
-    <p role="status" class="notice">Your save did not persist. This browser is not keeping saved games, so nothing was saved. You can keep browsing.</p>
+    {#if games.length}
+      <p role="status" class="notice">Your save did not persist. There is no room for that edition in this browser's list. The games below are still saved.</p>
+    {:else}
+      <p role="status" class="notice">Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site. You can keep browsing.</p>
+    {/if}
   {/if}
   {#if games.length === 0}
     <p>No saved games in this browser.</p>
@@ -79,7 +83,7 @@ const label = (game: GuestGame) => {
 <style>
   ul { list-style: none; padding: 0; }
   li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
-  li form { margin: 0; }
+  li form { margin: 0; margin-inline-start: auto; }
   .btn { min-block-size: 3rem; }
   .notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
   fieldset { margin: 0 0 1rem; background: var(--paper); border: 1px solid var(--line); }

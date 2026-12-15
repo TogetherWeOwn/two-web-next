@@ -288,6 +288,41 @@ export function accountGameLists(db: Db) {
       });
     },
 
+    /**
+     * Adds a game to the wishlist only if the member has no row for it. Any existing
+     * entry, its list, date and alert stay as the member left them.
+     */
+    async add(memberId: string, igdbId: number): Promise<"added" | "kept" | "refused"> {
+      if (!isIgdbId(igdbId)) return "refused";
+      return db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        if (!owner) return "refused";
+        await tx.execute(sql`SAVEPOINT account_game_list_add`);
+        const rows = await tx.execute(sql`
+          WITH purged AS (${pruneHidden(memberId)} RETURNING l.igdb_id)
+          INSERT INTO ${lists} (member_id, igdb_id, list)
+          SELECT ${memberId}, g.igdb_id, 'wishlist'
+          FROM ${games} g
+          WHERE g.igdb_id = ${igdbId} AND g.allowlisted AND g.fetched_at IS NOT NULL
+            AND (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId})
+              - (SELECT count(*) FROM purged) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
+          ON CONFLICT (member_id, igdb_id) DO NOTHING
+          RETURNING 1`);
+        if (rows.length === 1) return "added";
+        const [kept] = await tx
+          .select({ list: lists.list })
+          .from(lists)
+          .where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
+        if (kept) return "kept";
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_add`);
+        return "refused";
+      });
+    },
+
     async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
       if (alert && !isPriceAlert(alert)) return false;
       return db.transaction(async (tx) => {

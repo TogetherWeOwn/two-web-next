@@ -107,11 +107,12 @@ function simulatedAccount(members: string[]) {
     find: async (slug) => (
       calls.push(["find", slug]), games.find((g) => g.slug === slug)?.igdbId ?? null
     ),
-    set: async (memberId, igdbId, list) => {
-      calls.push(["set", memberId, igdbId, list]);
-      if (!users.has(memberId) || !byId(igdbId)) return false;
-      rows.set(`${memberId}:${igdbId}`, { memberId, igdbId, list });
-      return true;
+    add: async (memberId, igdbId) => {
+      calls.push(["add", memberId, igdbId]);
+      if (!users.has(memberId) || !byId(igdbId)) return "refused";
+      if (rows.has(`${memberId}:${igdbId}`)) return "kept";
+      rows.set(`${memberId}:${igdbId}`, { memberId, igdbId, list: "wishlist" });
+      return "added";
     },
   };
   const add = (memberId: string, slug: string, list: GameListKind) => {
@@ -563,7 +564,9 @@ describe("a visitor's games saved in this browser", () => {
     const { landed } = await saveFrom(blocked, B);
     save("guest/6-storage-unavailable.html", landed.html);
     expect(landed.html).toContain('role="status"');
-    expect(savedSection(landed.html)).toContain("Your save did not persist.");
+    expect(savedSection(landed.html)).toContain(
+      "Your save did not persist, so nothing is saved in this browser.",
+    );
     expect(text(landed.html)).toContain("Edition Deluxe Platform PC");
     expect(text(landed.html)).toContain(SAVE);
 
@@ -573,6 +576,68 @@ describe("a visitor's games saved in this browser", () => {
       games: [],
       persisted: true,
     });
+  });
+
+  it("saves catalog-length names, keeps earlier saves when the cookie is full, and refuses a bad return", async () => {
+    const browser = new Browser();
+    const send = async (fields: Record<string, string>) => {
+      const response = await post({
+        request: new Request(`${WEB}/saved-games`, {
+          method: "POST",
+          body: new URLSearchParams(fields),
+          headers: browser.headers({
+            origin: WEB,
+            "content-type": "application/x-www-form-urlencoded",
+          }),
+        }),
+      });
+      browser.take(response);
+      return response;
+    };
+    const saveNamed = (productId: string, name: string) =>
+      send({
+        intent: "save",
+        game: `/games/${A.slug}`,
+        offer: `xbox:${productId}`,
+        region: "us",
+        name,
+        edition: "",
+        platform: "",
+      });
+    const long = "Drift Vale ".repeat(46).slice(0, 500);
+    const first = await saveNamed("W5LONG", long);
+    expect(first.status).toBe(303);
+    expect(first.headers.get("set-cookie")).toMatch(/^__Host-two_guest_games=/);
+
+    let full: Response | undefined;
+    const kept: string[] = ["W5LONG"];
+    for (let i = 0; i < 10 && !full; i++) {
+      const response = await saveNamed(`W5FILL${i}`, `Kestrel ${i} `.repeat(30));
+      expect(response.status).toBe(303);
+      if (response.headers.get("set-cookie")) kept.push(`W5FILL${i}`);
+      else full = response;
+    }
+    expect(full, "the cookie never filled").toBeDefined();
+    const landed = await gamePage(browser, full!.headers.get("location") ?? "");
+    save("guest/7-cookie-full.html", landed.html);
+    const section = savedSection(landed.html);
+    expect(section).toContain(
+      "Your save did not persist. There is no room for that edition in this browser's list. The games below are still saved.",
+    );
+    expect(section).not.toContain("nothing is saved");
+    expect(landed.data.guest).toMatchObject({
+      games: kept.map((productId) => ({ productId })),
+      persisted: false,
+    });
+    expect(section).toContain(long);
+
+    const jar = new Map(browser.jar);
+    for (const back of ["/\\[", "/%5C%5B", "https://evil.example/profile", "//evil.example"]) {
+      const bad = await send({ intent: "remove", offer: "xbox:W5LONG", return: back });
+      expect(bad.status, back).toBe(400);
+      expect(bad.headers.get("set-cookie")).toBeNull();
+    }
+    expect(browser.jar).toEqual(jar);
   });
 
   it("refuses a cross-site save and stays off with the account lists flag", async () => {
@@ -636,11 +701,11 @@ describe("copying the guest list to a simulated account on /profile", () => {
       { memberId: MEMBER, igdbId: 9003, list: "ignored" },
     ]);
     expect(afterRun2.users).toEqual(before.users);
-    expect(sim().calls.filter(([op]) => op === "set")).toEqual([
-      ["set", MEMBER, 9001, "wishlist"],
-      ["set", MEMBER, 9002, "wishlist"],
+    expect(sim().calls.filter(([op]) => op === "add")).toEqual([
+      ["add", MEMBER, 9001],
+      ["add", MEMBER, 9002],
     ]);
-    expect(new Set(sim().calls.map(([op]) => op))).toEqual(new Set(["read", "find", "set"]));
+    expect(new Set(sim().calls.map(([op]) => op))).toEqual(new Set(["read", "find", "add"]));
     const copied = await profilePage(member);
     save("account/2-after-accept.html", copied.html);
     expect(text(copied.html)).not.toContain("Copy to your account?");
@@ -745,9 +810,9 @@ describe("signing in from a game page with games saved in this browser", () => {
       { memberId: MEMBER, igdbId: 9003, list: "ignored" },
     ]);
     expect(afterRun2.users).toEqual(before.users);
-    expect(sim().calls.filter(([op]) => op === "set")).toEqual([
-      ["set", MEMBER, 9001, "wishlist"],
-      ["set", MEMBER, 9002, "wishlist"],
+    expect(sim().calls.filter(([op]) => op === "add")).toEqual([
+      ["add", MEMBER, 9001],
+      ["add", MEMBER, 9002],
     ]);
     const after = await signedInProfile(browser, "/profile#account-games");
     save("sign-in/accept-3-after.html", after);

@@ -6,12 +6,14 @@ import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "../ht
 import type { AccountGameLists, GameListKind } from "./account-lists";
 import { accountGameListsEnabled, gameSlugFrom } from "./account-list-route";
 import { copyGuestGames, GUEST_GAMES_PATH, type GuestCopyAccount, guestGames } from "./guest-games";
+import { MAX_GAME_NAME_CHARS } from "./igdb";
 import { gameOfferHref } from "./offer-selection";
 import { gameSlugFromPath } from "./routes";
 
 const GUEST_GAMES_COOKIE = "__Host-two_guest_games";
 const MAX_COOKIE_CHARS = 3_800;
-const MAX_BODY_BYTES = 4_096;
+/** Fits a save of the longest catalog name, percent-encoded at up to 9 characters each. */
+const MAX_BODY_BYTES = 8_192;
 /** A guest list lasts 365 days after its last save or removal; each change starts a new period. */
 export const GUEST_GAMES_TTL_SECONDS = 365 * 24 * 60 * 60;
 
@@ -70,7 +72,7 @@ const label = z
 const savedOffer = z.object({
   offer: z.string().regex(/^[a-z]+:[\w-]+$/),
   region: z.string().regex(/^[a-z]{2}$/),
-  name: z.string().min(1).max(200),
+  name: z.string().min(1).max(MAX_GAME_NAME_CHARS),
   edition: label,
   platform: label,
 });
@@ -90,8 +92,8 @@ function reply(status: number, location?: string, cookie?: string | null) {
 /** A page on this site that shows the guest list: a game page or the owner's profile. */
 function returnPath(value: string | null, origin: string) {
   if (!value?.startsWith("/") || value.startsWith("//")) return null;
-  const url = new URL(value, origin);
-  if (url.origin !== origin) return null;
+  const url = URL.parse(value, origin);
+  if (url?.origin !== origin) return null;
   if (url.pathname !== "/profile" && !gameSlugFromPath(url.pathname)) return null;
   url.searchParams.delete("saved");
   return `${url.pathname}${url.search}#saved-games`;
