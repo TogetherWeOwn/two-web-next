@@ -1,0 +1,9 @@
+--- a/bin/t3-optloop
++++ b/bin/t3-optloop
+@@ -1432,4 +1432,5 @@
+         if m.get("endpointErrorRate", 0) >= fnd.get("endpointErrorRateHigh", 0.2):
+             findings.append(f"public endpoint error rate {m['endpointErrorRate']:.0%}")
+-            queued.append(("endpoint-errors", f"public endpoint errors {m['endpointErrorRate']:.0%} ({', '.join(u for u, e in m['endpoints'].items() if e['errors'])})"))
++            failed_endpoints = ", ".join(url for url in pc.get("endpoints", []) if m["endpoints"][url]["errors"])
++            queued.append(("endpoint-errors", f"public endpoint errors {m['endpointErrorRate']:.0%} ({failed_endpoints})"))
+         if m.get("cfR2StorageUsdMonthList", 0) >= fnd.get("cfR2UsdMonthHigh", 25):

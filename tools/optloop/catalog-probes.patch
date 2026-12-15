@@ -1,0 +1,111 @@
+--- a/bin/t3-optloop
++++ b/bin/t3-optloop
+@@ -33,2 +33,3 @@
+ import time
++import urllib.error
+ import urllib.parse
+@@ -269,3 +270,8 @@
+
+-def probe(url):
++class NoRedirect(urllib.request.HTTPRedirectHandler):
++    def redirect_request(self, *args, **kwargs):
++        return None
++
++
++def probe(url, expected_status=None):
+     if FAKE:
+@@ -274,2 +280,5 @@
+     ttfb, errors = [], 0
++    status_counts = {}
++    strict = expected_status is not None
++    open_url = urllib.request.build_opener(NoRedirect()).open if strict else urllib.request.urlopen
+     for _ in range(5):
+@@ -278,3 +287,9 @@
+             req = urllib.request.Request(url, headers={"user-agent": "optloop-probe/1"})
+-            with urllib.request.urlopen(req, timeout=10) as r:
++            with open_url(req, timeout=10) as r:
++                if strict:
++                    status = str(r.status)
++                    status_counts[status] = status_counts.get(status, 0) + 1
++                    if r.status != expected_status:
++                        errors += 1
++                        continue
+                 r.read(1)
+@@ -284,7 +299,28 @@
+         except urllib.error.HTTPError as e:
+-            ttfb.append(round((time.monotonic() - t0) * 1000))
+-            errors += 1 if e.code >= 500 else 0
++            with e:
++                if strict:
++                    status = str(e.code)
++                    status_counts[status] = status_counts.get(status, 0) + 1
++                    errors += 1
++                else:
++                    ttfb.append(round((time.monotonic() - t0) * 1000))
++                    errors += 1 if e.code >= 500 else 0
+         except (OSError, ValueError):
+             errors += 1
+-    return {"ttfbMs": ttfb, "errors": errors, "n": 5}
++    return {"ttfbMs": ttfb, "errors": errors, "n": 5, "statusCounts": status_counts}
++
++
++def route_probe(url, expected_status):
++    reading = probe(url, expected_status)
++    samples = reading["ttfbMs"]
++    attempts = reading["n"]
++    return {
++        "expectedStatus": expected_status,
++        "statusCounts": reading.get("statusCounts", {}),
++        "n": attempts,
++        "errors": reading["errors"],
++        "errorRate": round(reading["errors"] / attempts, 3) if attempts else None,
++        "ttfbMs": samples,
++        "ttfbMsMedian": round(statistics.median(samples)) if samples else None,
++    }
+
+@@ -1121,2 +1157,6 @@
+             gaps.append("no public endpoint configured (add one to optloop/config.json)")
++        # Additional routes have their own baselines. Keep the historical project rollup above.
++        route_probes = pc.get("routeProbes", {})
++        for url, expected_status in route_probes.items():
++            m["endpoints"][url] = route_probe(url, expected_status)
+         if cf is None:
+@@ -1232,2 +1272,24 @@
+                     wins.append(f"{LABEL[k]} {old:,} -> {new:,}")
++        old_endpoints = prev.get("metrics", {}).get("endpoints", {}) if prev else {}
++        route_failures, route_slowdowns = [], []
++        for url in route_probes:
++            reading = m["endpoints"][url]
++            rate, median = reading["errorRate"], reading["ttfbMsMedian"]
++            if rate is not None and rate >= fnd.get("endpointErrorRateHigh", 0.2):
++                route_failures.append(f"{url} error rate {rate:.0%} ({reading['errors']}/{reading['n']})")
++            if median is not None and median > fnd.get("ttfbMsHigh", 800):
++                findings.append(f"{url} TTFB median {median} ms (> {fnd.get('ttfbMsHigh', 800)} ms)")
++            old_reading = old_endpoints.get(url, {})
++            old_median = old_reading.get("ttfbMsMedian")
++            if (old_reading.get("expectedStatus") == reading["expectedStatus"]
++                    and old_median is not None and median is not None
++                    and median > old_median * (1 + pct)
++                    and median - old_median >= LOWER_IS_BETTER["ttfbMsMedian"]):
++                route_slowdowns.append(f"{url} TTFB median {old_median:,} -> {median:,} ms")
++        if route_failures:
++            findings.extend(route_failures)
++            queued.append(("route-errors", ", ".join(route_failures)))
++        if route_slowdowns:
++            regressions.extend(route_slowdowns)
++            queued.append(("route-ttfb", ", ".join(route_slowdowns)))
+         snap = {"product": product, "measuredAt": iso(now), "window": [iso(start), iso(now)], "metrics": m,
+@@ -1260,2 +1322,13 @@
+     lines.append("")
++    route_rows = [(p, url, s["metrics"]["endpoints"][url])
++                  for p, s in report.items() for url in cfg["products"][p].get("routeProbes", {})]
++    if route_rows:
++        lines += ["| Project | Route | Expected HTTP status | Observed HTTP statuses (count) | Attempts | Failures | TTFB samples | Median TTFB ms |",
++                  "|---|---|---:|---|---:|---:|---:|---:|"]
++        for p, url, reading in route_rows:
++            statuses = ", ".join(f"{code} ({count})" for code, count in sorted(reading["statusCounts"].items()))
++            median = reading["ttfbMsMedian"] if reading["ttfbMsMedian"] is not None else "—"
++            lines.append(f"| {p} | {url} | {reading['expectedStatus']} | {statuses or '—'} | "
++                         f"{reading['n']} | {reading['errors']} | {len(reading['ttfbMs'])} | {median} |")
++        lines.append("")
+     bot_rows = [(p, s["metrics"]) for p, s in report.items() if "botInteractions" in s["metrics"]]
