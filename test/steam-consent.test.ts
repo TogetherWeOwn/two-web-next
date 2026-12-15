@@ -193,6 +193,18 @@ describe("Steam route and consent guardrails", () => {
     ]);
   });
 
+  it.each(["preference=steam&sync=1", "preference=steam"])(
+    "rejects a Steam consent change after sign-out (%s)",
+    async (fields) => {
+      const f = setup();
+      f.isActive.mockResolvedValue(false);
+      const request = post("consent", new URLSearchParams(fields));
+      const response = await handleSteamRequest("consent", request, env, f.deps);
+      expect(response.status).toBe(401);
+      expect(f.store.setConsent).not.toHaveBeenCalled();
+    },
+  );
+
   it("sets the Community snapshot opt-out without changing Steam sync consent", async () => {
     const f = setup();
     const save = (value: string) =>
