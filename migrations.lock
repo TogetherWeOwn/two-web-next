@@ -236,6 +236,10 @@
     {
       "path": "drizzle/1058_member-game-editions.sql",
       "sha256": "d65376b8d31fbd61e3ba85b6317ac197290b74d8bd6c48fca645a6871c8e8cbc"
+    },
+    {
+      "path": "drizzle/1059_game-sitemap-slug-index.sql",
+      "sha256": "d9be144c0fca7ebe41fb86af7672c8a661bb10832cd0982a7fda5222db4e0339"
     }
   ]
 }

@@ -55,19 +55,16 @@ const otherWorker = `${STAGING_WORKER}-${other.suffix}`;
 const hono = "11111111-1111-1111-1111-111111111111";
 const kit = "22222222-2222-2222-2222-222222222222";
 
-test("isolated cutover always cleans up before uploading successful proof", async () => {
-  const url = new URL("../../.github/workflows/xfs-qualification.yml", import.meta.url);
-  const job = parse(await readFile(url, "utf8")).jobs["isolated-cutover"];
+const qualifyCommand =
+  'node ci/kit-cutover-staging.mjs "$RUNNER_TEMP/kit-cutover-packet" "$RUNNER_TEMP/proof.json"';
+const cleanupCommand = "node ci/kit-cutover-staging.mjs --cleanup";
+const proofPath = "${{ runner.temp }}/proof.json";
+
+function assertCutoverJob(job) {
   const { steps } = job;
-  const qualify = steps.findIndex(
-    ({ run }) =>
-      run ===
-      'node ci/kit-cutover-staging.mjs "$RUNNER_TEMP/kit-cutover-packet" "$RUNNER_TEMP/proof.json"',
-  );
-  const remove = steps.findIndex(({ run }) => run === "node ci/kit-cutover-staging.mjs --cleanup");
-  const upload = steps.findIndex(
-    ({ with: inputs }) => inputs?.path === "${{ runner.temp }}/proof.json",
-  );
+  const qualify = steps.findIndex(({ run }) => run === qualifyCommand);
+  const remove = steps.findIndex(({ run }) => run === cleanupCommand);
+  const upload = steps.findIndex(({ with: inputs }) => inputs?.path === proofPath);
   assert.ok(qualify >= 0 && qualify < remove && remove < upload);
   const condition = (step) =>
     (step.if ?? "success()").trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/, "$1");
@@ -76,6 +73,42 @@ test("isolated cutover always cleans up before uploading successful proof", asyn
   assert.equal(steps[qualify]["continue-on-error"] ?? false, false);
   assert.equal(steps[remove]["continue-on-error"] ?? false, false);
   assert.match(condition(steps[upload]), /^success\(\s*\)$/i);
+}
+
+function assertCutoverWorkflow(filename, jobs) {
+  if (filename === "xfs-qualification.yml") assert.ok(jobs["isolated-cutover"]);
+  for (const [id, job] of Object.entries(jobs)) {
+    if (
+      id === "isolated-cutover" ||
+      job.steps?.some(({ run }) => run?.includes("kit-cutover-staging.mjs"))
+    ) {
+      assertCutoverJob(job);
+    }
+  }
+}
+
+test("isolated cutover always cleans up before uploading successful proof", async () => {
+  const workflows = new URL("../../.github/workflows/", import.meta.url);
+  for (const filename of await readdir(workflows)) {
+    if (!/\.ya?ml$/.test(filename)) continue;
+    const { jobs } = parse(await readFile(new URL(filename, workflows), "utf8"));
+    assertCutoverWorkflow(filename, jobs);
+  }
+});
+
+test("renaming a workflow or job cannot bypass the cutover cleanup checks", () => {
+  const qualify = { run: qualifyCommand };
+  const remove = { run: cleanupCommand, if: "always()" };
+  const upload = { with: { path: proofPath } };
+  const check = (...steps) => assertCutoverWorkflow("rehearsal.yaml", { rehearse: { steps } });
+  check(qualify, remove, upload);
+  assert.throws(() => check(qualify, upload, remove), assert.AssertionError);
+  assert.throws(
+    () => check(qualify, { ...remove, if: "success()" }, upload),
+    assert.AssertionError,
+  );
+  assert.throws(() => check(qualify, remove, { ...upload, if: "always()" }), assert.AssertionError);
+  assert.throws(() => assertCutoverWorkflow("xfs-qualification.yml", {}), assert.AssertionError);
 });
 
 for (const failure of ["validation", "recording"]) {
