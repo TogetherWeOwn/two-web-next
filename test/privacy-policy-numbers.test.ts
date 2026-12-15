@@ -202,6 +202,7 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
   ["Price alerts (optional)", "12 months"],
   ["Price alerts (optional)", "12-month"],
+  ["Your last sign-in date", "12-month"],
   ["Alert email address (optional)", "7 days"],
   ["Alert email address (optional)", "12-month"],
   ["Alert email address (optional)", "12 months"],
@@ -739,8 +740,31 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     );
     expect(entry).not.toContain("All of your alerts are deleted after 12 months with no sign-in.");
     expect(paragraphNaming("Account game lists (optional)").text).toContain(
-      "For wishlist entries, saved editions, price alerts and confirmed alert email addresses from before we began reliably recording sign-ins, the 12 months may instead start when that recording began, so they may be kept longer. Until that clean-up is on,",
+      "For wishlist entries, saved editions, price alerts and confirmed alert email addresses, the 12 months never start before the date we confirmed that sign-ins were being recorded reliably, so older ones may be kept longer. Until that clean-up is on,",
     );
+  });
+
+  it("states the last sign-in date only as applying once its recording begins", () => {
+    const entry = paragraphNaming("- **Your last sign-in date**").text;
+    expect(entry).toMatch(
+      /^- \*\*Your last sign-in date\*\* — this applies once we begin recording it, which happens only after this version of the policy takes effect\. Each time you sign in, we save your Discord ID with the date and time, replacing the previous one\./,
+    );
+    expect(entry).toContain("We keep one date per person, not a history.");
+    expect(entry).toContain(
+      "We use it only to decide when the 12-month clean-up may delete inactive wishlist entries, saved editions, price alerts and confirmed alert email addresses.",
+    );
+    expect(entry).toContain(
+      "Signing out or the end of your session does not delete it. We keep it until your data is deleted on request.",
+    );
+    expect(paragraphNaming("Ask anytime to be removed").text).toContain(
+      "RSVPs, sign-in sessions, last sign-in date and join attempts",
+    );
+    expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
+      "It adds a last sign-in date, one per person, saved at every sign-in and kept until your data is deleted on request, used only for the 12-month clean-up.",
+    );
+    // This revision records no separate sign-in date yet; the entry's qualification depends on it.
+    for (const file of ["src/sessions.ts", "src/db/schema.ts", "src/jobs/postgres.ts"])
+      expect(read(file), file).not.toContain("account_retention");
   });
 
   it("keeps the delisted entry text equal to the writes that clear them", () => {

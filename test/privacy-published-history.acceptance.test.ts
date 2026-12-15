@@ -361,10 +361,10 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(POLICY_VERSION).toBe(16);
     expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "0d67d1ff709bff1fa638cf62a34d0557c2532eefc51af3bc9fc77ac979da784d",
+      "fabae4c43e38de1cf925e6e4e23ce51f8ef7404c3b833dff8514e49030e75695",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "469385f7b63779657a21af2b5b5b118c0998d2f96f2bd94373d22935bd69dfb0",
+      "65a122c9edf0c4526bfbf80a97915bf31cf7e26b524bb4bf99172531d3c3dc56",
     );
     expect(
       fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-5])\.md$/.test(path)),
