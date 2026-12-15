@@ -654,15 +654,19 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(lists).toContain("opted out of community game counts");
   });
 
-  it("promises no inactivity deletion of saved editions while no job prunes them", () => {
+  it("keeps the saved edition expiry text equal to the edition prune", () => {
     const lists = paragraphNaming("Account game lists (optional)").text;
-    const pruned = /member_game_editions/.test(read("src/jobs/postgres.ts"));
-    if (!pruned) {
-      expect(lists).not.toMatch(/saved edition[^.]*\d+ (?:calendar )?months/i);
-      expect(lists).toContain(
-        "A saved edition stays until you remove it, the game is deleted from our catalog, or your account is deleted.",
-      );
-    }
+    const prune =
+      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+    const editions =
+      prune.match(/expired_editions as materialized \([\s\S]*?\), removed_editions/)?.[0] ?? "";
+    expect(editions).toMatch(/u\.updated_at < cutoff\.at and e\.added_at < cutoff\.at/);
+    expect(editions).toMatch(/s\.created_at >= cutoff\.at/);
+    expect(editions).not.toMatch(/member_game_lists/);
+    expect(prune).toMatch(/delete from member_game_editions[\s\S]*?from expired_editions/);
+    expect(lists).toContain(
+      "A saved edition is deleted on the same schedule, counted from when you saved it and when you last signed in, even if the game is not on your wishlist.",
+    );
   });
 
   it("keeps the audit trigger floor equal to the retention", () => {
