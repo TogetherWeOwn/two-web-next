@@ -89,9 +89,9 @@ describe("deletion-exception inventory", () => {
   });
 
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    expect(POLICY_VERSION).toBe(16);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,

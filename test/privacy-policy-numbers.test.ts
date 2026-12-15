@@ -16,6 +16,7 @@ import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "../src/sessions";
+import { GUEST_GAMES_TTL_SECONDS } from "../src/games/guest-games-route";
 import { STATE_TTL_SECONDS as OAUTH_STATE_TTL_SECONDS } from "../src/auth/state";
 import { JOURNEY_TTL_SECONDS as RETURN_JOURNEY_TTL_SECONDS } from "../src/return-journey";
 import { WRITE_RECOVERY_TTL_SECONDS } from "../src/write-recovery";
@@ -129,6 +130,18 @@ const CLAIMS: Claim[] = [
     anchor: "Version 6 caps every sign-in",
     phrase: `${SESSION_ABSOLUTE_MAX_AGE_SECONDS / 3600} hours`,
     pin: "SESSION_ABSOLUTE_MAX_AGE_SECONDS, src/sessions.ts",
+  },
+  {
+    label: "Guest games cookie",
+    anchor: "`__Host-two_guest_games` remembers",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from the last time you saved or removed a game`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
+    label: "Guest games cookie changelog",
+    anchor: "Version 16 adds one first-party cookie",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86400} days from their last save or removal`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
   },
   {
     label: "Journey cookies",
