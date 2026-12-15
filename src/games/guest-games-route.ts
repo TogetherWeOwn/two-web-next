@@ -12,7 +12,8 @@ import { gameSlugFromPath } from "./routes";
 const GUEST_GAMES_COOKIE = "__Host-two_guest_games";
 const MAX_COOKIE_CHARS = 3_800;
 const MAX_BODY_BYTES = 4_096;
-const YEAR_SECONDS = 31_536_000;
+/** A guest list lasts 365 days after its last save or removal; each change starts a new period. */
+export const GUEST_GAMES_TTL_SECONDS = 365 * 24 * 60 * 60;
 
 type Flags = Parameters<typeof accountGameListsEnabled>[0];
 
@@ -36,11 +37,11 @@ export async function guestCookie(request: Request, secret: string | undefined) 
       written = value;
     },
   }));
-  const setCookie = async () =>
+  const changedCookie = async () =>
     secret && written !== undefined
-      ? signedCookieHeader(GUEST_GAMES_COOKIE, written, secret, YEAR_SECONDS)
+      ? signedCookieHeader(GUEST_GAMES_COOKIE, written, secret, GUEST_GAMES_TTL_SECONDS)
       : null;
-  return { list, setCookie };
+  return { list, changedCookie };
 }
 
 /**
@@ -118,7 +119,7 @@ export async function handleGuestGames(
     type === "application/x-www-form-urlencoded" && (await readCappedBody(request, MAX_BODY_BYTES));
   if (!body || body.truncated) return reply(400);
   const form = new URLSearchParams(body.text);
-  const { list, setCookie } = await guestCookie(request, env.SESSION_SECRET);
+  const { list, changedCookie } = await guestCookie(request, env.SESSION_SECRET);
   const intent = form.get("intent");
   if (intent === "save") {
     const slug = gameSlugFrom(form.get("game") ?? "", origin);
@@ -128,14 +129,14 @@ export async function handleGuestGames(
     const [store = "", productId = ""] = offer.split(":");
     list.save({ ...rest, store, productId, slug });
     const back = `${gameOfferHref(slug, { store, productId, region: rest.region })}&saved=${encodeURIComponent(offer)}#saved-games`;
-    return reply(303, back, await setCookie());
+    return reply(303, back, await changedCookie());
   }
   if (intent === "remove") {
     const back = returnPath(form.get("return"), origin);
     const key = form.get("offer");
     if (!back || !key) return reply(400);
     list.remove(key);
-    return reply(303, back, await setCookie());
+    return reply(303, back, await changedCookie());
   }
   if (intent === "copy") {
     try {

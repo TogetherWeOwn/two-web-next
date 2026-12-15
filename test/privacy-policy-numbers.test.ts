@@ -324,6 +324,7 @@ const PINNED_COOKIE_LIFETIMES = [
   "STATE_TTL_SECONDS",
   "JOURNEY_TTL_SECONDS",
   "WRITE_RECOVERY_TTL_SECONDS",
+  "GUEST_GAMES_TTL_SECONDS",
 ];
 
 function cookieCalls(text: string): string[] {
@@ -346,6 +347,7 @@ const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route.ts", "src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
+  GUEST_GAMES_TTL_SECONDS: ["src/games/guest-games-route.ts"],
 };
 
 type ImportEntry = { local: string; imported: string; source: string };

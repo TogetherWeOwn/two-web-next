@@ -520,6 +520,17 @@ describe("a visitor's games saved in this browser", () => {
     });
   });
 
+  it("keeps the list for 365 days after each save or removal", async () => {
+    const browser = new Browser();
+    const lifetime = (response: Response) =>
+      /; Max-Age=(\d+);/.exec(response.headers.get("set-cookie") ?? "")?.[1];
+    const year = String(365 * 24 * 60 * 60);
+    expect(lifetime((await saveFrom(browser, A)).response)).toBe(year);
+    expect(lifetime((await saveFrom(browser, B)).response)).toBe(year);
+    const { html } = await gamePage(browser, A.path);
+    expect(lifetime(await submit(browser, html, "Remove"))).toBe(year);
+  });
+
   it("starts empty in a second profile and after clearing site data", async () => {
     const first = new Browser();
     await saveFrom(first, A);
