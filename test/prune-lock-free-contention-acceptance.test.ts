@@ -58,6 +58,7 @@ const zeros: PruneCounts = {
   boardViews: 0,
   sessions: 0,
   jobUniqueLocks: 0,
+  memberAlertEmails: 0,
 };
 
 describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)", () => {
@@ -120,6 +121,7 @@ describe.skipIf(!DB)("scoped prune bounded deferral (test Postgres, acceptance)"
           boardViews: 2,
           sessions: 1,
           jobUniqueLocks: 1,
+          memberAlertEmails: 0,
           [held.key]: 0,
         });
         for (const table of scoped) {

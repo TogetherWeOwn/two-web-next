@@ -7,6 +7,14 @@ operator command; there is no self-serve path.
 
 ## Usage
 
+> **Do not use this command once migration 1060 is applied.** It would report
+> success and leave the member's sign-in date behind, and its dry run would not
+> show it. Use only a checkout that includes migration 1060, even after a web
+> rollback. If this command was already used, the erasure is incomplete. Repair it
+> under the same authorization. Run the command from that checkout **with
+> `--apply`** for the same id and target, then without it. A dry run deletes
+> nothing. `account_retention` must then be `0`.
+
 ```sh
 node --import ./bin/ts-hook.mjs bin/erase-member.mjs --discord-id=<snowflake>
 node --import ./bin/ts-hook.mjs bin/erase-member.mjs --discord-id=<snowflake> --apply
@@ -153,7 +161,8 @@ disposable-Postgres proofs in `test/session-predecessor-grace-postgres.test.ts`
 and `test/session-predecessor-grace-erasure.test.ts` check dry-run, deletion,
 repeat apply and preservation of another member's live session and grace.
 
-A second apply is a no-op: every count returns 0.
+A second apply is a no-op: every count returns 0. Once migration 1060 is applied
+that does not prove a complete erasure. See [the warning above](#usage).
 
 ### Freed seats
 

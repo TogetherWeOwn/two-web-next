@@ -117,11 +117,11 @@ accounts in staging. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Production activation requires the published v13 alert retention text,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
-and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
+and delivery logging, and the [production release gate](operations/03_release.md#production-release-gate).
 Record the exact candidate, staging results, verified backup and restore
 rehearsal before the first production prune. Use the protected workflow for
 the current production cron owner. The [production handoff](production-jobs-handoff.md)
-records how to verify ownership. Disable the retention flag to stop future
+records how to verify ownership. Disable the retention flag to stop inactivity
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
 ### The shared bot token
@@ -332,12 +332,32 @@ as a shortcut. Never `wrangler queues purge` here.
 
 ## Rollback (restores ownership once)
 
+> **Do not run this rollback. Fix forward.** It puts an older Jobs version back
+> and gives the daily cron to web. Older Jobs versions keep unconfirmed alert
+> addresses past seven days when cleanup is off, and no web build has a queue or
+> daily handler. The blocks below do not check for either.
+>
+> - **Jobs is bad:** leave both queues and both crons on `two-web-jobs` and deploy
+>   a corrected version from `main`, as in step 3 of the
+>   [handoff sequence](#handoff-sequence-authorized-operator-serialized).
+> - **The handoff stopped halfway:** keep delivery paused and finish steps 3 and 4
+>   with a corrected version. Messages wait in the queues. Do it before 00:00 UTC,
+>   when the daily pass runs.
+> - **Only web is bad:** use the [web rollback](runbook.md#worker-rollback). It
+>   leaves Jobs, its queues and its crons alone.
+>
+> The [release guide](operations/03_release.md#seven-day-expiry-fix-forward) has
+> the same rule for production. The rest of this section stays for reference
+> until a release adds a check of both targets.
+
 `wrangler rollback` only changes which Worker version is active. Queue
 consumers are queue-side attachments and cron schedules are trigger settings
 applied outside versions, so rolling back both Workers alone leaves
 `two-web-jobs` still owning both consumers and both crons. Move them back
 explicitly after the version rollbacks (same pre-handoff settings the web
-Worker ran with: `max_retries` 10, batch 10, timeout 5). First freeze the deploy lane
+Worker ran with: `max_retries` 10, batch 10, timeout 5). `db-migrate.yml` was removed, so the
+commands for it below fail. Production migrations now run in `deploy-production.yml` on every
+merge to `main`, so hold all merges too. First freeze the deploy lane
 and the migrate lane until the cause is fixed: run `gh workflow disable release.yml`
 and `gh workflow disable db-migrate.yml` before anything else, then list every
 non-terminal `Release` and `ci` run on main. Address both workflows by file name,
@@ -382,6 +402,8 @@ the rollback.
 ```bash
 (
   set -euo pipefail
+  # STOP: do not run. This brings back a Jobs version that keeps expired
+  # addresses. Fix forward, see the top of this section.
   # REMOTE MUTATION: run only after the incident's rollback decision.
   # Enclosing fail-fast boundary: any failure stops the rollback before later
   # mutations. Preflight validates pointers, commit, configs and live ownership
@@ -680,6 +702,9 @@ locks.
 
 ### First install: no prior jobs application version
 
+> **Do not run this path either.** It also gives the daily cron to web, which has
+> no daily handler. Follow [the rule above](#rollback-restores-ownership-once).
+
 Right now `two-web-jobs` is only the inert bootstrap draft (zero crons, no
 queue bindings) plus the existing staging `BOT_KEY_ID`; `BOT_ENDPOINT_URL` and
 `BOT_SHARED_SECRET` are deliberately absent so the required-secrets gate stays
@@ -694,7 +719,10 @@ is not the rollback. If the handoff fails before the first jobs attach:
   record over these copies. A Worker version rollback alone never restores the
   queue-side consumers or the trigger schedules; move both back explicitly with
   the same block as the standard rollback above (same `max_retries` 10,
-  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs` line by setting `FIRST_INSTALL=1` and run only the pause, consumer, trigger and verify steps: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
+  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs` line by setting `FIRST_INSTALL=1`: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
+  **Never pick steps out of that block.** Here it has no check
+  that stops a web version without a daily handler, so do not run it at all yet.
+  Leave both queues and both crons on `two-web-jobs` and fix forward.
 - Partial detach/attach re-entry is state-aware: re-run the main rollback
   block, which reads live consumer metadata first (`consumer list --json`),
   fails on a failed list or an unexpected consumer, skips queues already back

@@ -476,6 +476,7 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
       boardViews: 1,
       sessions: 1,
       jobUniqueLocks: 1,
+      memberAlertEmails: 0,
     });
     expect(failures).toHaveLength(1);
     expect(failures[0]!.map((item) => item.table)).toEqual(["searchLog"]);
