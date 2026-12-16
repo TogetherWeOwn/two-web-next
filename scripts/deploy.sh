@@ -55,6 +55,8 @@ deploy_production() {
   : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
   : "${PRODUCTION_MIGRATION_IDENTITY_SHA256:?PRODUCTION_MIGRATION_IDENTITY_SHA256 is required}"
 
+  node ci/jobs-handover.mjs start
+
   npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
@@ -107,7 +109,11 @@ deploy_production() {
   echo "$worker serves $new at 100%"
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
-  npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
+  node ci/jobs-handover.mjs jobs
+  timeout 300 npx wrangler deploy --config wrangler.jobs.jsonc --env production \
+    --message seven-day-expiry --tag "$commit"
+  # Read back that live Jobs binds account game cleanup off (dashboard vars are kept).
+  retry node ci/check-retention-off.mjs "$commit"
 }
 
 deploy_production

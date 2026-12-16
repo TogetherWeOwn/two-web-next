@@ -136,7 +136,7 @@ changes. This record does not establish fully rehearsed cutover readiness.
 | # | Forward capability / effect (not an ordered step) | Reverse (backout) | Rehearsal evidence (actually recorded) |
 |---|---|---|---|
 | 0 | Pre-apply snapshot (checklist below) | Snapshot is read-only; no reverse. A missing prerequisite aborts the cutover | Partial staging analogue: CI gate, `/up` readiness and Worker pointers recorded; no migration plan/PITR evidence. Six-item breakdown in the result table |
-| 1 | Production schema migration ([`db-migrate.yml`](../.github/workflows/db-migrate.yml)), completed and verified before traffic | Reviewed forward repair first. PITR restore requires owner-reserved approval consolidated by the CEO: migrations `1017` and `1019` are unmeasurable (see [cutover-migration-ledger.md](cutover-migration-ledger.md)) — only backup/PITR restores them | Not run: no staging forward repair or PITR restore; schema/config compatibility checked only (see result table) |
+| 1 | Production schema migration (then `db-migrate.yml`, now part of [`deploy-production.yml`](../.github/workflows/deploy-production.yml)), completed and verified before traffic | Reviewed forward repair first. PITR restore requires owner-reserved approval consolidated by the CEO: migrations `1017` and `1019` are unmeasurable (see [cutover-migration-ledger.md](cutover-migration-ledger.md)) — only backup/PITR restores them | Not run: no staging forward repair or PITR restore; schema/config compatibility checked only (see result table) |
 | 2 | Traffic-bearing production Worker deploy (then `deploy-production.yml`, now `scripts/deploy.sh production` from a stable `release.yml`): Version upload + promote to 100% for the apex custom domain, queue consumers and crons scope. The apex stays attached and untouched; crons/consumers are reconciled separately per the runbook only when the reviewed config changes them | `npx wrangler rollback` (then `rollback-production`) to a recorded compatible version ID when available, then `/up` smoke (200, `db:ok`, zero pending). Code-version rollback is not DNS/data/queue recovery; see rows 3–5 | Pass on staging, 2026-10-04: `wrangler rollback` N+1 → N → N+1 with smoke before/during/after; production workflow not executed |
 | 3 | DNS/public traffic to Next: the apex stays attached and untouched by the row-2 promotion (pre-attached custom domain, never re-synced); www needs separate provisioning | Remove Next custom-domain attachments for the affected hosts and restore saved legacy apex/www record sets, including proxy/TTL settings. Do not re-attach Next or use the unqualified staging `wrangler triggers deploy` fallback. Executable production DNS recovery remains a reviewed operator prerequisite, not a procedure supplied here | Pass for staging flip/restoration only, 2026-10-03 18:25: `next.togetherweown.com` moved to legacy and back; legacy answered 522. Production DNS reverse not tested |
 | 4 | Member-data import under paused legacy writes and a quiescent destination, verified before traffic-bearing deployment | Same-key corrections only where importer update rules permit. Wrong identities/keys, extra rows or lost overwritten state need separately approved backup/repair recovery under writer holds. Idempotent upsert is not an inverse; never perform ad hoc deletion or hand-edit the ledger | Not run: dry run failed closed; no staging import receipts. Idempotency has fixture coverage only (see result table) |
@@ -227,10 +227,9 @@ recovery authority.
   resource/class-lifecycle changes can prevent it — record the
   pointer before every release.
 - Keep the release workflow from redeploying the bad head after a
-  rollback. Production rollback is the one-click
-  `rollback-production` workflow (same request and protection gates
-  as a deploy); it smokes `/up` for HTTP 200 with `db:ok` and zero
-  pending migrations afterward.
+  rollback. Production rollback is the manual
+  [web rollback](runbook.md#worker-rollback); check `/up` for HTTP 200
+  with `db:ok` and zero pending migrations afterward.
 
 ## Rehearsal record
 

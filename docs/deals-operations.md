@@ -141,7 +141,7 @@ The Awin click host is allowlisted for approved programmes.
 
 The jobs Worker owns the catalog and price crons in staging, and in production
 after the [production jobs handoff](production-jobs-handoff.md). Release the
-flags and product map through the protected Jobs workflow using Worker config.
+flags and product map by merging the Worker config to `main`, which deploys Jobs.
 A handoff that deploys a commit with these flags enables them at the handoff,
 so complete step 1 first and run the step 3 checks after the handoff.
 `IGDB_GAMES_ENABLED` also starts the member game stats and Steam popularity
@@ -156,18 +156,20 @@ Worker logs as well as the pages.
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Release the Jobs config with both flags (the `production-jobs-release.yml`
-   workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520) and has no replacement yet, so this is a separately
-   authorized operator step; see [production-jobs-handoff.md](production-jobs-handoff.md))
-   and the verified Steam map. Verify a successful scheduled refresh and a fresh
+3. Release the Jobs config with both flags and the verified Steam map by merging
+   it to `main`. `deploy-production.yml` deploys Jobs last and reads back that
+   cleanup is off. Never deploy Jobs by hand, because that skips the read-back. See
+   [production-jobs-handoff.md](production-jobs-handoff.md#steady-state-after-the-transfer). Verify a successful scheduled refresh and a fresh
    Steam offer before enabling the Web price integration. The job runs every
    ten minutes and fetches 20 games per run, so the 27 launch games take two
    runs. They are queued ahead of the 1,000 games from migration `1051`, which
    take about 8.5 hours.
    Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
-   `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
-   dispatch `deploy-production` in `catalog` mode with the candidate SHA,
-   isolated proof pin, serving Auth-on rollback UUID and manifest digest.
+   `cutover_profile=catalog`. After the [release gate](operations/03_release.md#production-release-gate),
+   promote the catalog packet as a separately authorized operator step. The
+   `catalog` mode of `deploy-production` was removed and has no replacement yet.
+   Record the candidate SHA, isolated proof pin, serving Auth-on version and
+   manifest digest.
 4. Confirm the live privacy policy covers affiliate links and that pages with
    affiliate offers place the disclosure above the fold. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,

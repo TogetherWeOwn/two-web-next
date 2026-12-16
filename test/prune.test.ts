@@ -427,6 +427,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
       boardViews: 1,
       sessions: 2,
       jobUniqueLocks: 0,
+      memberAlertEmails: 0,
     });
 
     const audits = await sql<
@@ -466,6 +467,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
       boardViews: 0,
       sessions: 0,
       jobUniqueLocks: 0,
+      memberAlertEmails: 0,
     });
   });
 
@@ -529,6 +531,7 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
       boardViews: 0,
       sessions: 0,
       jobUniqueLocks: 0,
+      memberAlertEmails: 0,
     });
 
     const gone = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;

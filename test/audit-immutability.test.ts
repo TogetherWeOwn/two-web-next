@@ -312,6 +312,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         boardViews: 0,
         sessions: 0,
         jobUniqueLocks: 0,
+        memberAlertEmails: 0,
       });
       const survivors = await owner<
         { occurred_at: Date }[]
@@ -340,6 +341,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         boardViews: 0,
         sessions: 0,
         jobUniqueLocks: 0,
+        memberAlertEmails: 0,
       });
     });
 

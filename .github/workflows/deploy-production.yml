@@ -61,6 +61,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+          JOBS_HANDOVER_CLEARED: ${{ vars.JOBS_HANDOVER_CLEARED }}
 
       - name: Smoke test production
         if: github.event_name == 'push' || inputs.operation == 'deploy'

@@ -120,6 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             boardViews: 0,
             sessions: 1,
             jobUniqueLocks: 0,
+            memberAlertEmails: 0,
           });
           expect(await survivors(fixture)).toEqual(["pass-live", "pass-skew"]);
           expect(warn).not.toHaveBeenCalled();
