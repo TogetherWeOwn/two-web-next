@@ -571,6 +571,16 @@ it("states Version 13's price alert and alert email commitments", () => {
   expect(v13).toContain("Discord OAuth is the only way in.");
 });
 
+/** #3588: the prune counts from the protected last sign-in date, never before an uninterrupted start. */
+// When each sign-in write records the date: a new session at its insert, a replacement at the
+// revocation of the session it replaces (erasure locks sessions before the date).
+const SIGN_IN_RECORDED_AT = [
+  ["create", "now\\(\\)"],
+  ["replace", "coalesce\\(\\(select revoked_at from revoked\\), now\\(\\)\\)"],
+] as const;
+const RETENTION_START = /from account_retention_start where singleton and interrupted_at is null/;
+const PROTECTED_CUTOFF = /cutoff\.started_at < cutoff\.at and r\.protected_at < cutoff\.at/;
+
 describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it.each(CLAIMS)('$label states "$phrase" (pinned: $pin)', ({ label, anchor, phrase, pin }) => {
     const paragraph = paragraphNaming(anchor);
@@ -636,9 +646,24 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it("keeps the account game lists text equal to the wishlist prune and rankings", () => {
     const lists = paragraphNaming("Account game lists (optional)").text;
     const prune =
-      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+      read("src/jobs/postgres.ts").match(/memberGameLists: accountTable[\s\S]*?\n {6}\}\),/)?.[0] ??
+      "";
     expect(prune).toContain("(statement_timestamp() at time zone 'UTC') - interval '12 months'");
-    expect(prune).toMatch(/u\.updated_at < cutoff\.at and l\.added_at < cutoff\.at/);
+    expect(prune).toMatch(RETENTION_START);
+    expect(prune).toMatch(/join account_retention r on r\.user_id = u\.id cross join cutoff/);
+    expect(prune).toMatch(
+      /cutoff\.started_at < cutoff\.at and r\.protected_at < cutoff\.at\s+and l\.added_at < cutoff\.at/,
+    );
+    expect(prune).not.toMatch(/updated_at/);
+    const sessions = read("src/sessions.ts");
+    for (const [write, at] of SIGN_IN_RECORDED_AT) {
+      const body = sessions.match(new RegExp(`async ${write}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
+      expect(body, write).toMatch(
+        new RegExp(
+          `insert into account_retention \\(user_id, protected_at\\)\\s+values \\(\\$\\{[\\w.]+\\}, ${at}\\)\\s+on conflict \\(user_id\\) do update set\\s+protected_at = greatest\\(account_retention\\.protected_at, excluded\\.protected_at\\)`,
+        ),
+      );
+    }
     expect(prune).toMatch(/l\.alert_set_at is null or l\.alert_set_at < cutoff\.at/);
     expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
     expect(prune).toMatch(/delete from member_game_lists[\s\S]*?e\.list = 'wishlist'/);
@@ -662,10 +687,15 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it("keeps the saved edition expiry text equal to the edition prune", () => {
     const lists = paragraphNaming("Account game lists (optional)").text;
     const prune =
-      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+      read("src/jobs/postgres.ts").match(/memberGameLists: accountTable[\s\S]*?\n {6}\}\),/)?.[0] ??
+      "";
     const editions =
       prune.match(/expired_editions as materialized \([\s\S]*?\), removed_editions/)?.[0] ?? "";
-    expect(editions).toMatch(/u\.updated_at < cutoff\.at and e\.added_at < cutoff\.at/);
+    expect(prune).toMatch(RETENTION_START);
+    expect(editions).toMatch(/join account_retention r on r\.user_id = u\.id cross join cutoff/);
+    expect(editions).toMatch(PROTECTED_CUTOFF);
+    expect(editions).toMatch(/r\.protected_at < cutoff\.at\s+and e\.added_at < cutoff\.at/);
+    expect(editions).not.toMatch(/updated_at/);
     expect(editions).toMatch(/s\.created_at >= cutoff\.at/);
     expect(editions).not.toMatch(/member_game_lists/);
     expect(prune).toMatch(/delete from member_game_editions[\s\S]*?from expired_editions/);
@@ -681,12 +711,14 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it("keeps the alert email expiry text equal to the address prune", () => {
     const entry = paragraphNaming("Alert email address (optional)").text;
     const prune =
-      read("src/jobs/postgres.ts").match(/memberAlertEmails: ageTable[\s\S]*?\n {4}\),/)?.[0] ?? "";
+      read("src/jobs/postgres.ts").match(/memberAlertEmails: accountTable[\s\S]*?\n {4}\),/)?.[0] ??
+      "";
     expect(prune).toContain("interval '12 months'");
     expect(prune).toMatch(/e\.confirmed_at is null and e\.expires_at <= statement_timestamp\(\)/);
     expect(prune).toMatch(
-      /e\.confirmed_at < cutoff\.at and u\.updated_at < cutoff\.at and not exists/,
+      /e\.confirmed_at < cutoff\.at\s+and exists \(\s+select 1 from account_retention r cross join account_retention_start t\s+where r\.user_id = u\.id and r\.protected_at < cutoff\.at\s+and t\.singleton and t\.interrupted_at is null and t\.started_at < cutoff\.at/,
     );
+    expect(prune).not.toMatch(/updated_at/);
     expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
     expect(read("src/games/alert-email.ts")).toContain("clock_timestamp() + interval '168 hours'");
     expect(entry).toContain("An address you have not confirmed is deleted after 7 days.");
@@ -729,7 +761,8 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     );
 
     const prune =
-      read("src/jobs/postgres.ts").match(/memberGameLists: ageTable[\s\S]*?\n {6}\}\),/)?.[0] ?? "";
+      read("src/jobs/postgres.ts").match(/memberGameLists: accountTable[\s\S]*?\n {6}\}\),/)?.[0] ??
+      "";
     expect(prune).toContain("interval '12 months'");
     expect(prune).toMatch(/l\.added_at < cutoff\.at/);
     expect(prune).toMatch(/\(l\.alert_set_at is null or l\.alert_set_at < cutoff\.at\)/);
@@ -771,9 +804,30 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
       "including deletion of wishlist entries, saved editions and price alerts after 12 months without sign-in where that clean-up is on.",
     );
-    // This revision records no separate sign-in date yet; the entry's qualification depends on it.
-    for (const file of ["src/sessions.ts", "src/db/schema.ts", "src/jobs/postgres.ts"])
-      expect(read(file), file).not.toContain("account_retention");
+    const sessions = read("src/sessions.ts");
+    for (const [write, at] of SIGN_IN_RECORDED_AT) {
+      const body = sessions.match(new RegExp(`async ${write}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
+      expect(body, write).toMatch(
+        new RegExp(
+          `insert into account_retention \\(user_id, protected_at\\)\\s+values \\(\\$\\{[\\w.]+\\}, ${at}\\)\\s+on conflict \\(user_id\\) do update set`,
+        ),
+      );
+    }
+    expect(read("drizzle/1060_account-retention.sql")).toContain(
+      '"user_id" text PRIMARY KEY NOT NULL',
+    );
+    const seed = read("docs/operations/account-retention-start.sql");
+    expect(seed).toMatch(
+      /select member_id from member_game_lists\s+union select member_id from member_game_editions\s+union select member_id from member_alert_emails/,
+    );
+    expect(seed).toMatch(/select u\.id, s\.started_at[\s\S]*on conflict \(user_id\) do nothing/);
+    const deletes = sourceFiles(resolve(root, "src")).filter((file) =>
+      /delete from account_retention/.test(readFileSync(file, "utf8")),
+    );
+    expect(deletes.map((file) => file.slice(root.length + 1))).toEqual(["src/member-erasure.ts"]);
+    expect(read("src/member-erasure.ts")).toMatch(
+      /ERASURE_TABLES = \[[\s\S]*"account_retention",\s*\] as const/,
+    );
   });
 
   it("describes the bot welcome record and level reward role choice for staged availability", () => {

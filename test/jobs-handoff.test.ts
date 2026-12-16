@@ -212,6 +212,7 @@ describe("rollback fail-closed structure", () => {
     expect(rollbackSection).toContain("(\n  set -euo pipefail");
     const order = [
       "Preflight: version pointers",
+      "Preflight: proven targets",
       "Preflight: rollback configs",
       "Preflight: live consumer",
       "Pause delivery",
@@ -492,6 +493,15 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
       symlinkSync(process.execPath, join(stubs, "node"));
       mkdirSync(join(temp, "ci"), { recursive: true });
       writeFileSync(join(temp, "ci", "wrangler-config.mjs"), read("ci/wrangler-config.mjs"));
+      writeFileSync(
+        join(temp, "ci", "expiry-proof.mjs"),
+        `import { appendFileSync, readFileSync } from "node:fs";
+         const a = process.argv.slice(2).join(" ");
+         console.log(a);
+         if (a !== process.env.STUB_UNPROVEN) process.exit(0);
+         appendFileSync("unproven", "x");
+         process.exit(readFileSync("unproven", "utf8").length < Number(process.env.STUB_UNPROVEN_AT ?? 1) ? 0 : 1);`,
+      );
       const fetchPath = join(temp, "fetch-stub.mjs");
       writeFileSync(fetchPath, fetchStub);
       const [mainBlock, resumeBlock] = extractBlocks();
@@ -508,6 +518,8 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
         GOOD_WEB_VERSION: WEB_VERSION,
         GOOD_JOBS_VERSION: JOBS_VERSION,
         PRE_HANDOFF_SHA: PRE_SHA,
+        WEB_PROOF: "web.json",
+        JOBS_PROOF: "jobs.json",
         DELIVERY_WAS_ACTIVE: "1",
         CF_ACCOUNT_ID: "test-acct",
         CLOUDFLARE_API_TOKEN: "test-token",
@@ -585,6 +597,38 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
       rmSync(temp, { recursive: true, force: true });
     }
   };
+
+  it("stops before any mutation when either target is not proven", () => {
+    const web = `check two-web-next ${WEB_VERSION} ${PRE_SHA} web.json`;
+    const jobs = `check two-web-jobs ${JOBS_VERSION} ${PRE_SHA} jobs.json`;
+    for (const opts of [
+      { env: { STUB_UNPROVEN: web } },
+      { env: { STUB_UNPROVEN: jobs } },
+      { unset: ["WEB_PROOF"] },
+      { unset: ["JOBS_PROOF"] },
+    ]) {
+      const r = runRollback(opts);
+      expect(r.mainStatus).not.toBe(0);
+      expect(r.npxCalls.filter(isMutation)).toEqual([]);
+    }
+    const first = { env: { FIRST_INSTALL: "1" }, unset: ["GOOD_JOBS_VERSION", "JOBS_PROOF"] };
+    expect(runRollback(first).mainStatus).toBe(0);
+  });
+
+  it("stops before the queues or the crons when the proven web version no longer serves", () => {
+    const web = `serving two-web-next ${WEB_VERSION} ${PRE_SHA} web.json`;
+    for (const [at, done] of [
+      ["1", 4],
+      ["2", 8],
+    ] as const) {
+      const r = runRollback({ env: { STUB_UNPROVEN: web, STUB_UNPROVEN_AT: at } });
+      expect(r.mainStatus).not.toBe(0);
+      const moved = r.npxCalls.filter(isMutation).map(label);
+      expect(moved).toHaveLength(done);
+      expect(moved.some((call) => call.startsWith("consumer"))).toBe(at === "2");
+      expect(moved.some((call) => call.startsWith("triggers"))).toBe(false);
+    }
+  });
 
   it("runs the happy path: preflight, owned pauses, safe-order mutations, verify, owned resume", () => {
     const r = runRollback({ runResume: true });

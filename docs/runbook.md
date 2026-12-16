@@ -6,7 +6,8 @@
 > `scripts/deploy.sh` on every merge to `main` and rolls back on its own when promotion
 > fails; production migrations run inside that deploy; `deploy` / `deploy-staging` is
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
-> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`,
+> after [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates).
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
 > backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
 > `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
@@ -24,7 +25,8 @@ rollback pointers, alerts) applies to staging and, where a section names the
 production binding, to production. Production is live: the apex serves the
 production Worker (`two-web-next-production`) since 2026-10-10, and the
 cutover closed on 2026-10-12 ([archived freeze note](cutover-freeze.md)).
-For a production Worker-version rollback use
+For a production Worker-version rollback first follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates), then use
 `npx wrangler rollback <version-id> --name two-web-next-production --yes`
 and the production bindings; it does not restore DNS. Production DNS recovery
 to legacy requires the [recovery map](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits),
@@ -47,7 +49,8 @@ mutate, purge, roll back, migrate, rotate or restore from this table.
 Scope: staging (pre-cutover) targets — the staging-first triage scope is retained now that production is live. Every host, Tail Worker and queue name
 in this index is the staging binding unless a row names production
 (`two-web-next-production`, `two-web-next-alerts-production`, the apex); never
-triage a production incident with the staging targets. For production use
+triage a production incident with the staging targets. For production follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates), then use
 `npx wrangler rollback <version-id> --name two-web-next-production --yes` and the
 production bindings for Worker-version recovery. For DNS recovery to legacy,
 [cutover-rollback.md](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits)
@@ -308,13 +311,19 @@ Worker secret names and the moderator config, applies migrations
 ([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
 uploads a version of `two-web-next-production` without touching routes or
 domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
-at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
-after the first traffic change restores the version that was live before.
+at every step, then deploys the alert Tail Worker and the Jobs Worker. A failure
+between the first traffic change and the last 100% check restores the web version that
+was live before, unless someone else moved web traffic during the run. Before anything
+else, the run refuses to [start](operations/03_release.md#before-rolling-out-sign-in-dates) or
+[stop](jobs-handoff.md#stop-recording-sign-in-dates) recording sign-in dates unless that is safe.
+A later Tail or Jobs failure leaves the new web version serving with the
+previous Jobs version. See [what to do after a failed deploy](jobs-handoff.md#after-a-deploy-fails-on-its-own).
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
 config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
 stay as the live Worker has them. Change those in Cloudflare, except
-`GAMES_INDEX_ENABLED`, which the source contract owns.
+`GAMES_INDEX_ENABLED`, which the source contract owns. The upload also carries
+`SIGN_IN_DATES`, which the deploy sets from the source. Never change that one in Cloudflare.
 
 `Deploy production` also takes a manual `workflow_dispatch` from `main`, to redeploy
 `main` after a Cloudflare secret or variable change or after a failed run.
@@ -352,10 +361,10 @@ way after a deploy with `node bin/version-check.mjs https://togetherweown.com <s
 and probe it with `node bin/smoke.mjs https://togetherweown.com --allow-indexable`
 (the deploy runs both).
 
-**Bad deploy.** Fix forward by merging a fix, or a revert that
-[keeps the seven-day expiry](operations/03_release.md#seven-day-expiry-fix-forward);
-each merge deploys. Never roll Jobs back. To
-stop traffic on a bad version at once, run `wrangler rollback <version_id> --name
+**Bad deploy.** Fix forward by merging a fix or a
+[revert that keeps the migration](db-migrations.md#revert-a-release-that-applied-a-migration);
+each merge deploys. Before a revert or a manual rollback, follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates). To stop traffic on a bad version at once, run `wrangler rollback <version_id> --name
 two-web-next-production` with the pointer above. Migrations are expand-only, so the
 older version keeps working against the newer schema.
 
@@ -514,9 +523,10 @@ mark that migration with a `-- contract: <what stopped using it>` comment.
   in-flight DDL casually.
 
 After a deploy that migrated, watch web and bot health and errors. On a regression,
-fix forward by merging a fix, or a revert that
-[keeps the seven-day expiry](operations/03_release.md#seven-day-expiry-fix-forward)
-(each merge deploys; a failed promotion already restored the previous web version). The schema stays expanded, so the
+fix forward by merging a fix or a
+[revert that keeps the migration](db-migrations.md#revert-a-release-that-applied-a-migration)
+(each merge deploys; a failed promotion already restored the previous Worker version).
+Follow [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates) before a revert. The schema stays expanded, so the
 older code keeps working.
 
 ### Read back the configured production database identity
@@ -708,8 +718,15 @@ Use the explicit known-good version recorded before the release. Do not accept
 Wrangler's implicit previous-version default in a concurrent release incident.
 Keep required resources/bindings in place; never delete a queue to roll back.
 
-These commands are for web. Never use them for Jobs. An older Jobs version can keep
-expired addresses, so [fix Jobs forward](operations/03_release.md#seven-day-expiry-fix-forward).
+Where migration 1060 is applied, follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates)
+before this rollback, on staging and production. They turn cleanup off, record the
+interruption when a start exists and keep web at Privacy Policy v16 or later.
+The commands in this section are for web. Never use them for Jobs. An older
+Jobs version restores its own cleanup setting, so only use the checked switch in
+step 3 of that guide.
+If a promotion already rolled back on its own, read
+[what to do after a failed deploy](jobs-handoff.md#after-a-deploy-fails-on-its-own).
 
 #### Production
 
@@ -965,7 +982,8 @@ failed with the promoted version live and unwatched.
 #### Emergency stop
 
 A manual `wrangler rollback` does not wait for deploys, and a running or queued
-deploy does not wait for it. Either can undo your recovery.
+deploy does not wait for it. Either can undo your recovery. A running deploy looks
+for a manual switch before each traffic step, but not at the same instant.
 
 1. Stop merging. Every merge to `main` deploys.
 2. Cancel every waiting or queued
@@ -974,10 +992,12 @@ deploy does not wait for it. Either can undo your recovery.
 3. Confirm the active run has stopped and check again for newly queued runs.
    A cancelled run can leave traffic split, a migration applied or an older Jobs
    version serving.
-4. Confirm the live web version and follow the
-   [web rollback](#worker-rollback).
+4. Confirm the live web version and follow
+   [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates), then the
+   [web rollback](#worker-rollback). See also
+   [what serves after a failed deploy](jobs-handoff.md#after-a-deploy-fails-on-its-own).
 5. If Jobs is the problem or an older Jobs version serves, do not roll it back.
-   [Replace it before 00:00 UTC](operations/03_release.md#if-an-older-jobs-version-already-serves).
+   [Account for the earlier daily passes, then replace it before 00:00 UTC](operations/03_release.md#if-an-older-jobs-version-already-serves).
 6. Verify the live version after each step. Merge the fix before anything else.
 
 #### Production trigger reconciliation (manual, domain-safe)
@@ -1068,7 +1088,8 @@ incident (see [Queue containment](#queue-containment-drain-and-failed-job-replay
 ```bash
 (
   set -euo pipefail
-  # REMOTE MUTATION: run only after the incident's rollback decision.
+  # REMOTE MUTATION: run only after the incident's rollback decision and
+  # docs/jobs-handoff.md "Roll back past the sign-in dates".
   read -r -p 'Recorded known-good Worker version ID: ' GOOD_VERSION
   : "${GOOD_VERSION:?A recorded Worker version ID is required}"
   npx --no-install wrangler rollback "$GOOD_VERSION" --name two-web-next
@@ -1154,6 +1175,9 @@ The telemetry query returns only the newest 100 events. Keep each window to
 
 **Worker rollback (N+1 to N and back)**
 
+Where migration 1060 is applied on staging, follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates) before step 5.
+
 1. Obtain a confirmed exclusive staging deploy/migration hold before any
    rehearsal mutation. The DevOps & Reliability Engineer coordinates the
    staging release owner and authorized migration/import operators: they must
@@ -1218,7 +1242,8 @@ The telemetry query returns only the newest 100 events. Keep each window to
 
 4. In a second terminal, start the probe loop:
    `probe | tee "$RUN_DIR/probe-rollback.log"`.
-5. Roll back, with timestamps:
+5. Follow [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates)
+   where migration 1060 is applied. Then roll back, with timestamps:
 
    ```bash
    (
@@ -1643,7 +1668,8 @@ under that declaration's terms; watch exit alone does not lift a freeze.
 
 **On a Sev-1** (pager storm, `/up` non-200 or `db:error`/pending nonzero,
 a red after-gate, or member-visible breakage): contain per the queue and
-outage sections above, then do the [emergency stop](#emergency-stop) and the
+outage sections above, follow [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates),
+then do the [emergency stop](#emergency-stop) and the
 [web rollback](#worker-rollback) to the recorded prior version ID. A Worker rollback does not undo schema, data or Discord side
 effects. The 48h clock restarts
 after the re-flip.
@@ -2350,7 +2376,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Enable game reviews on the catalog
 
-Verify the full catalog ledger through 1059, including the review retention
+Verify the full catalog ledger through 1060, including the review retention
 routine from [migration 1054](retention-ledger.md#game-review-retention-operations).
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
@@ -2367,7 +2393,8 @@ and digest of the reviews-off catalog. The workflow verifies legal text,
 the retention epoch and staging evidence before probing the promoted route.
 
 Watch for 30 minutes. Use the enabled qualification and dispatch settings for
-later catalog releases. To undo the first enablement, roll back through the
+later catalog releases. To undo the first enablement, follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates), then roll back through the
 protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)

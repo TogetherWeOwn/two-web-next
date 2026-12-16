@@ -43,7 +43,9 @@ steps against `togetherweown.com`, `www`, or
    archive and locked dev dependencies with lifecycle scripts disabled, as in
    [runbook step 3](runbook.md#staging-rehearsal-worker-rollback-and-dns-flip-back).
    Do not roll back until that preparation succeeds.
-4. Roll back with `wrangler rollback <N_VERSION> --name two-web-next
+4. Where migration 1060 is applied, first follow
+   [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates).
+   Roll back with `wrangler rollback <N_VERSION> --name two-web-next
    -m "<reason>" -y`; record command time, first request served by N,
    settle time, and non-200 probe count.
 5. Prove N serves (telemetry `$workers.scriptVersion.id` plus a

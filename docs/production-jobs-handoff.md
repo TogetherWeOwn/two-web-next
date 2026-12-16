@@ -356,18 +356,25 @@ exits 0 and delivery is resumed.
 
 ## Rollback (restores ownership once)
 
-> **Do not run this rollback. Fix forward.** Production web builds have no queue
-> or daily handler. Taking the queues from Jobs would stop bot delivery, and
-> taking the crons would stop the seven-day expiry of unconfirmed alert addresses.
-> Leave both queues and both crons on Jobs and merge a corrected version. If only
-> web is bad, use the [web rollback](runbook.md#worker-rollback). See
-> [the release guide](operations/03_release.md#seven-day-expiry-fix-forward).
-
 Rolling back a Worker version never restores queue-side consumers or trigger
 schedules: `wrangler rollback` only changes which version is active. Move
 both back explicitly. The jobs production Worker has no prior application
 version on its first transfer, so there is no jobs version to roll back to —
 detach it instead.
+
+**Today this cannot be used. Fix forward.** Production web builds have no queue
+or daily handler. Taking the queues from Jobs would stop bot delivery and
+taking the crons would stop the seven-day expiry of unconfirmed alert addresses.
+The block in step 3 refuses such a build before it pauses or moves anything.
+Leave both queues and both crons on Jobs. Use these steps only after a web build
+passes the check.
+
+Where migration 1060 is applied, finish steps 1 and 2 of
+[Roll back past the sign-in dates](jobs-handoff.md#roll-back-past-the-sign-in-dates)
+first. `ACCOUNT_GAME_RETENTION_ENABLED` must be exactly `"false"` on both
+Workers. Then [prove](jobs-handoff.md#roll-back-past-the-sign-in-dates) the
+serving web version as in step 3 there. Prove the serving Jobs version into a
+second file too. Without it you cannot use step 3 below to come back.
 
 1. Keep the promotion hold until the cause is fixed (see Coordinated hold).
    Cancel or reject every waiting, queued, or running `deploy-production`
@@ -375,28 +382,84 @@ detach it instead.
    then confirm the live versions and re-read the consumer lists and live
    schedules. The step-0 record stays immutable: never overwrite the
    pre-transfer version pointers.
-2. Pause delivery on both production queues (owned pauses; producers keep
-   enqueueing).
-3. Move consumers back state-aware: for each production queue, read `wrangler
-   queues consumer list --json` first. A failed list fails the run instead of
-   reading as empty; an unexpected consumer (neither
-   `two-web-next-production` nor `two-web-jobs-production`) fails instead of
-   being blindly touched. Remove the jobs consumer where present, then add
-   the web consumer where missing with the reviewed settings:
-   `npx wrangler queues consumer add <queue> two-web-next-production
-   --message-retries 10 --batch-size 10 --batch-timeout 5`.
-4. Move both crons back through the domain-safe schedules API (never
-   `wrangler triggers deploy --env production`): `PUT
-   .../workers/scripts/two-web-next-production/schedules` with
-   `[{"cron": "*/10 * * * *"}, {"cron": "0 0 * * *"}]`, then `PUT
-   .../workers/scripts/two-web-jobs-production/schedules` with `[]`, then
-   read both back until they match.
+2. Record each queue's delivery state and consumers again, as in step 0 of the
+   transfer.
+3. Set `WORKER=two-web-next-production` and its serving `TARGET_VERSION`,
+   `TARGET_COMMIT` and `PROOF`. Run the block once to check. It changes nothing.
+   Run it again with `MOVE=yes` to pause delivery and move both queues and then
+   both crons. It checks the serving version again before every move, because a
+   deploy can land in between. It never runs `wrangler triggers deploy`.
+
+   ```bash
+   (
+     set -euo pipefail
+     : "${WORKER:?}" "${TARGET_VERSION:?}" "${TARGET_COMMIT:?}" "${PROOF:?}" "${CF_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}"
+     stop() { echo "STOP: $1" >&2; exit 1; }
+     web=two-web-next-production jobs=two-web-jobs-production
+     case "$WORKER" in
+       "$web") from=$jobs ;;
+       "$jobs") from=$web ;;
+       *) stop "WORKER must be $web or $jobs" ;;
+     esac
+     queues="two-web-next-production-sync-event two-web-next-production-internal-action"
+     proven() {
+       node ci/expiry-proof.mjs serving "$WORKER" "$TARGET_VERSION" "$TARGET_COMMIT" "$PROOF" >&2
+     }
+     owners() {
+       npx --no-install wrangler queues consumer list "$1" --json | jq -r --arg web "$web" --arg jobs "$jobs" \
+         '.[] | (.script // .script_name) | if . == $web or . == $jobs then . else error("unexpected consumer") end'
+     }
+     schedules() {
+       curl -fsS -H @<(printf 'authorization: Bearer %s' "$CLOUDFLARE_API_TOKEN") -H 'content-type: application/json' "${@:2}" \
+         "${CLOUDFLARE_API_BASE_URL:-https://api.cloudflare.com/client/v4}/accounts/$CF_ACCOUNT_ID/workers/scripts/$1/schedules"
+     }
+     crons() {
+       schedules "$1" -X PUT --data "$2" | jq -e .success >/dev/null
+       schedules "$1" | jq -e --argjson want "$2" '(.result.schedules | map(.cron) | sort) == ($want | map(.cron) | sort)' >/dev/null
+     }
+
+     proven || stop "$WORKER is not proven. Nothing changed. Leave the queues and crons where they are and fix forward"
+     for q in $queues; do owners "$q" >/dev/null || stop "cannot read the consumers of $q. Nothing changed"; done
+     [ "${MOVE:-no}" = yes ] || { echo "OK to move"; exit 0; }
+
+     trap 'echo "STOP: the move is not finished. Keep delivery paused and recover as below" >&2' EXIT
+     for q in $queues; do npx --no-install wrangler queues pause-delivery "$q"; done
+     for q in $queues; do
+       proven
+       have=$(owners "$q")
+       if grep -qx "$from" <<<"$have"; then npx --no-install wrangler queues consumer remove "$q" "$from"; fi
+       grep -qx "$WORKER" <<<"$have" ||
+         npx --no-install wrangler queues consumer add "$q" "$WORKER" --message-retries 10 --batch-size 10 --batch-timeout 5
+       [ "$(owners "$q")" = "$WORKER" ]
+     done
+     proven
+     crons "$WORKER" '[{"cron":"*/10 * * * *"},{"cron":"0 0 * * *"}]'
+     proven
+     crons "$from" '[]'
+     proven
+     trap - EXIT
+     echo "moved to $WORKER, delivery paused"
+   )
+   ```
+
+4. If the block stops after it started moving, delivery stays paused. Producers
+   keep enqueueing and nothing is lost.
+   - If the web version still passes, fix the cause and run the block again. It
+     skips what is already done.
+   - Otherwise go back. Run the same block with
+     `WORKER=two-web-jobs-production` and the serving Jobs version, its commit and
+     its proof.
+   - If neither passes, do not move anything by hand. Deploy a fix before the
+     daily pass at 00:00 UTC.
 5. Verify: the probe reports exactly the step-0 transitional diff again
    (web owns everything, jobs holds nothing) — that output proves the
    restore. Re-read both consumer lists (exactly
    `worker:two-web-next-production`, once per queue) and confirm
    `https://togetherweown.com/up` is healthy or degraded.
-6. Resume delivery per the step-0 pre-transfer record, after re-confirming
+6. After going back to Jobs, `node ci/check-production-triggers.mjs` must exit 0
+   instead. Either way
+   [confirm the next daily pass](jobs-handoff.md#roll-back-past-the-sign-in-dates).
+7. Resume delivery per the step-0 pre-transfer record, after re-confirming
    the hold is active, no deploy or migrate run appeared, and `/up` is
    healthy or degraded: resume a queue the transfer paused (active at step
    0, paused now) and a queue only this rollback paused; leave a queue
@@ -425,8 +488,13 @@ Check the sponsored redirect before enabling IndieGala and
 record the offer and Worker allocation in the release task.
 
 After a failed Jobs deploy, run `wrangler deployments list --name two-web-jobs-production`.
-**Do not roll Jobs back.** An older version can keep expired addresses, and nothing
-checks for that. [Fix forward](operations/03_release.md#seven-day-expiry-fix-forward).
-If an older version already serves,
+**The checked switch is the only way to move Jobs to an earlier version.** It is in
+step 3 of [Roll back past the sign-in dates](jobs-handoff.md#roll-back-past-the-sign-in-dates).
+Start at step 1 there and verify schema and retention compatibility. An older
+Jobs version ignores the dates and restores its own cleanup setting. The target
+check must print `OK to switch` before any traffic moves, and the step 1 read-back
+must print `true` afterwards. Then confirm the next daily pass. If the check
+refuses, [fix forward](operations/03_release.md#seven-day-expiry-fix-forward). If an
+older version already serves,
 [replace it before 00:00 UTC](operations/03_release.md#if-an-older-jobs-version-already-serves).
-Confirm the observability and tail settings and repeat the health watch.
+Confirm the restored observability and tail settings and repeat the health watch.
