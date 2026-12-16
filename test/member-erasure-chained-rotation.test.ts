@@ -10,6 +10,7 @@ import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
 const url = process.env.DATABASE_URL;
 const VICTIM = "100000000000000403";
+const DATED = "2025-06-01T12:00:00.000Z";
 
 const session = (tokenHash: string) => ({
   tokenHash,
@@ -37,6 +38,8 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
     await fixture.client`delete from users`;
     await fixture.client`insert into users (id, username, member)
       values (${VICTIM}, 'synthetic-erase-chain', true)`;
+    await fixture.client`insert into account_retention (user_id, protected_at)
+      values (${VICTIM}, ${DATED})`;
   });
 
   afterAll(async () => fixture?.dispose());
@@ -107,6 +110,9 @@ describe.skipIf(!url)("member erasure against chained session rotations", () => 
   it("converges over a successor minted by a rotation that was itself queued behind a successor", async () => {
     await store.create(session("chain-source"));
     await store.create(session("chain-plain"));
+    expect(
+      await fixture.client`select 1 from account_retention where protected_at = ${DATED}`,
+    ).toHaveLength(1);
     const stableStatus = await store.statusHash("chain-source");
     expect(stableStatus).not.toBeNull();
     expect(await store.isActive(stableStatus!)).toBe(true);

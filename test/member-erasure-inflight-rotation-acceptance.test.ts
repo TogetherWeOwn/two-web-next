@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   countMemberRows,
   eraseMember,
@@ -11,6 +11,7 @@ import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 const url = process.env.DATABASE_URL;
 const VICTIM = "100000000000000401";
 const BYSTANDER = "100000000000000402";
+const DATED = "2025-06-01T12:00:00.000Z";
 const EVENT_KEY = "01J000000000000000000000E4";
 
 const session = (tokenHash: string, userId = VICTIM) => ({
@@ -61,7 +62,17 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
     eventId = event!.id;
   });
 
+  // Sign-in must not move or add a date, whichever statement wins a race.
+  afterEach(async () => {
+    expect(
+      await fixture.client`select user_id from account_retention where protected_at <> ${DATED}`,
+    ).toHaveLength(0);
+  });
+
   afterAll(async () => fixture?.dispose());
+
+  const date = (id: string) =>
+    fixture.client`insert into account_retention (user_id, protected_at) values (${id}, ${DATED})`;
 
   const sql = () => fixture.client as unknown as Parameters<typeof eraseMember>[0];
 
@@ -73,6 +84,7 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
       values (${eventId}, ${id}, 'going')`;
     await fixture.client`insert into join_attempts (outcome, source, request_id, discord_id)
       values ('added', 'site', ${`request-${id}`}, ${id})`;
+    await date(id);
   };
 
   const sessionRows = async (userId: string) => {
@@ -137,11 +149,12 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
   }
 
   it.each(["erasure", "replacement"])(
-    "keeps the session and date together when %s locks first",
+    "erases the date and writes no new one when %s locks first",
     async (first) => {
       await seedMember(VICTIM, "synthetic-erase-race-a");
       await store.create(session("source"));
       await store.create(session("other", BYSTANDER));
+      await date(BYSTANDER);
       const hold = holdRow("source");
       const replace = () => store.replace("source", session("replacement"));
       const erase = () => eraseMember(sql(), VICTIM, { dryRun: false });
@@ -157,18 +170,12 @@ describe.skipIf(!url)("member erasure against already-in-flight rotations", () =
         await Promise.all([hold.done, ...pending]);
       }
       const survives = first === "erasure";
-      const count = survives ? 1 : 0;
       expect(await countMemberRows(sql(), VICTIM)).toEqual({
         ...ZERO,
-        web_sessions: count,
-        account_retention: count,
+        web_sessions: survives ? 1 : 0,
       });
       expect(await store.get("source")).toBeNull();
       expect(Boolean(await store.get("replacement"))).toBe(survives);
-      expect(
-        await fixture.client`select 1 from web_sessions s join account_retention r using (user_id)
-      where s.user_id = ${VICTIM} and s.created_at = r.protected_at`,
-      ).toHaveLength(count);
       expect(await countMemberRows(sql(), BYSTANDER)).toEqual({
         ...ZERO,
         web_sessions: 1,

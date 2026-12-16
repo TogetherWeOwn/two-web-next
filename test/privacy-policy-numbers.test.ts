@@ -572,12 +572,6 @@ it("states Version 13's price alert and alert email commitments", () => {
 });
 
 /** #3588: the prune counts from the protected last sign-in date, never before an uninterrupted start. */
-// When each sign-in write records the date: a new session at its insert, a replacement at the
-// revocation of the session it replaces (erasure locks sessions before the date).
-const SIGN_IN_RECORDED_AT = [
-  ["create", "now\\(\\)"],
-  ["replace", "coalesce\\(\\(select revoked_at from revoked\\), now\\(\\)\\)"],
-] as const;
 const RETENTION_START = /from account_retention_start where singleton and interrupted_at is null/;
 const PROTECTED_CUTOFF = /cutoff\.started_at < cutoff\.at and r\.protected_at < cutoff\.at/;
 
@@ -655,15 +649,6 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       /cutoff\.started_at < cutoff\.at and r\.protected_at < cutoff\.at\s+and l\.added_at < cutoff\.at/,
     );
     expect(prune).not.toMatch(/updated_at/);
-    const sessions = read("src/sessions.ts");
-    for (const [write, at] of SIGN_IN_RECORDED_AT) {
-      const body = sessions.match(new RegExp(`async ${write}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
-      expect(body, write).toMatch(
-        new RegExp(
-          `insert into account_retention \\(user_id, protected_at\\)\\s+values \\(\\$\\{[\\w.]+\\}, ${at}\\)\\s+on conflict \\(user_id\\) do update set\\s+protected_at = greatest\\(account_retention\\.protected_at, excluded\\.protected_at\\)`,
-        ),
-      );
-    }
     expect(prune).toMatch(/l\.alert_set_at is null or l\.alert_set_at < cutoff\.at/);
     expect(prune).toMatch(/s\.created_at >= cutoff\.at/);
     expect(prune).toMatch(/delete from member_game_lists[\s\S]*?e\.list = 'wishlist'/);
@@ -804,15 +789,15 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(paragraphNaming("Version 16 also describes account game lists").text).toContain(
       "including deletion of wishlist entries, saved editions and price alerts after 12 months without sign-in where that clean-up is on.",
     );
-    const sessions = read("src/sessions.ts");
-    for (const [write, at] of SIGN_IN_RECORDED_AT) {
-      const body = sessions.match(new RegExp(`async ${write}\\([\\s\\S]*?\\n {4}\\},`))?.[0] ?? "";
-      expect(body, write).toMatch(
-        new RegExp(
-          `insert into account_retention \\(user_id, protected_at\\)\\s+values \\(\\$\\{[\\w.]+\\}, ${at}\\)\\s+on conflict \\(user_id\\) do update set`,
-        ),
-      );
-    }
+    // Sign-in records no date in this release, so the entry's condition is still unmet.
+    const writes = sourceFiles(resolve(root, "src")).filter((file) =>
+      /(insert into|update) account_retention\b|(insert|update)\(accountRetention\)/i.test(
+        readFileSync(file, "utf8"),
+      ),
+    );
+    expect(writes).toEqual([]);
+    // The rollback guide tells operators to grep this file for the table name.
+    expect(read("src/sessions.ts")).not.toContain("account_retention");
     expect(read("drizzle/1060_account-retention.sql")).toContain(
       '"user_id" text PRIMARY KEY NOT NULL',
     );

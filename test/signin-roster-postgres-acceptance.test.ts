@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
+import retentionMigration from "../drizzle/1060_account-retention.sql?raw";
 import type { JobsEnv } from "../src/env";
 import { PRUNE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
@@ -90,8 +91,10 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
     closeShared = vi.spyOn(shared, "end");
     session = postgres(url!.href, { ...options, connection });
     await migrate(session as unknown as Sql);
-    for (const statement of usersMigration.split("--> statement-breakpoint"))
-      if (statement.trim()) await shared.unsafe(statement);
+    for (const statement of `${usersMigration}--> statement-breakpoint${retentionMigration}`.split(
+      "--> statement-breakpoint",
+    ))
+      if (statement.trim()) await shared.unsafe(statement.replaceAll('"public".', `"${schema}".`));
     runtime.schema = schema;
     runtime.name = `${name}_owned`;
     runtime.clients = [];
@@ -152,7 +155,34 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
   }
   const asSql = () => shared as unknown as Sql;
 
-  it.each(["create", "replace"])("refuses %s when recording the sign-in fails", async (method) => {
+  it.each([
+    ["create", null],
+    ["create", "2025-06-01T12:00:00.000Z"],
+    ["replace", null],
+    ["replace", "2025-06-01T12:00:00.000Z"],
+  ])("signs in with %s and leaves the date at %s", async (method, date) => {
+    const store = createPostgresSessionStore(session as unknown as Sql);
+    const prior = method === "replace" ? await priorSession(store) : null;
+    const owner = identity("oauth").userId;
+    if (date)
+      await shared`insert into account_retention (user_id, protected_at) values (${owner}, ${date})`;
+    // Any write to the table now fails, so a sign-in that still records would be refused.
+    await shared`alter table account_retention add constraint reject_date check (false) not valid`;
+    const invoke = await prepareSignin(
+      "oauth",
+      signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() }),
+      prior?.cookie,
+    );
+    await expectIssued(await invoke(), "oauth", store);
+    expect(await shared`select 1 from web_sessions where user_id = ${owner}`).toHaveLength(1);
+    if (prior) expect(await store.get(prior.hash)).toBeNull();
+    const dates = await shared`select user_id, protected_at::text as at from account_retention`;
+    expect(dates.map((r) => [r.user_id, new Date(r.at).toISOString()])).toEqual(
+      date ? [[owner, date]] : [],
+    );
+  });
+
+  it.each(["create", "replace"])("refuses %s when saving the session fails", async (method) => {
     const store = createPostgresSessionStore(session as unknown as Sql);
     const prior = method === "replace" ? await priorSession(store) : null;
     const invoke = await prepareSignin(
@@ -160,7 +190,7 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() }),
       prior?.cookie,
     );
-    await shared`alter table account_retention add constraint reject_date check (false) not valid`;
+    await shared`alter table web_sessions add constraint reject_session check (false) not valid`;
     vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await invoke();
     expect(response.status).toBe(500);
@@ -198,9 +228,9 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           expect(response, "sign-in still waited on the parked optional row lock").not.toBeNull();
           await expectIssued(response!, caller, store);
           expect(
-            await session`select 1 from account_retention r join web_sessions s using (user_id)
-            where r.user_id = ${expected.userId} and r.protected_at = s.created_at`,
+            await session`select 1 from web_sessions where user_id = ${expected.userId}`,
           ).toHaveLength(1);
+          expect(await session`select 1 from account_retention`).toHaveLength(0);
           expect(await active()).toBe(0);
           expect(await row(expected.userId)).toEqual({
             id: expected.userId,
@@ -449,9 +479,20 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
   );
 });
 
-it.skipIf(!url)(
-  "keeps account data after sweeping a session whose roster update failed",
-  async () => {
+const DATES = {
+  old: "2020-01-01T00:00:00.000Z",
+  recent: new Date(Date.now() - 86_400_000).toISOString(),
+};
+
+// Sign-in records no date here, so a member who just signed in with an old date looks inactive.
+// The recorded interruption is what protects them if cleanup is ever turned on.
+it.skipIf(!url).each([
+  { start: "interrupted", dated: "old", kept: ["member", "inactive"] },
+  { start: "running", dated: "old", kept: [] },
+  { start: "running", dated: "recent", kept: ["member"] },
+] as const)(
+  "after a sign-in with the start $start and an earlier $dated date, cleanup keeps the saves of $kept",
+  async ({ start, dated, kept }) => {
     const { client: sql, schemaName, dispose } = await createJobsFixture(url!.href, { max: 3 });
     try {
       stubSigninDiscord();
@@ -460,7 +501,8 @@ it.skipIf(!url)(
       await sql`insert into users (id, username, updated_at)
         values (${owner}, 'stale', '2020-01-01'), ('inactive', 'edited', now())`;
       await sql`insert into account_retention_start (started_at) values ('2020-01-01')`;
-      await sql`insert into account_retention select id, '2020-01-01' from users`;
+      await sql`insert into account_retention (user_id, protected_at)
+        values (${owner}, ${DATES[dated]}), ('inactive', ${DATES.old})`;
       await sql`insert into games (igdb_id, slug, name, fetched_at, stale_at)
         values (1, 'sample', 'Sample', now(), now() + interval '1 day')`;
       await sql`insert into member_game_lists
@@ -480,7 +522,9 @@ it.skipIf(!url)(
         await expectIssued(await invoke(), "oauth", store);
         expect(warn).toHaveBeenCalledWith("roster upsert failed", expect.anything());
       });
-      const starts = await sql`select created_at::text as at from web_sessions`;
+      expect(await sql`select 1 from web_sessions`).toHaveLength(1);
+      if (start === "interrupted")
+        await sql`update account_retention_start set interrupted_at = now()`;
       await sql`update web_sessions set expires_at = now() - interval '1 minute'`;
       const db = new URL(url!.href);
       db.searchParams.set("search_path", schemaName);
@@ -489,23 +533,25 @@ it.skipIf(!url)(
           DATABASE_URL: db.href,
           ACCOUNT_GAME_RETENTION_ENABLED: enabled,
         } as JobsEnv);
+      const expectKept = async (members: readonly string[]) => {
+        const ids = members.map((name) => (name === "member" ? owner : name)).sort();
+        const held = (rows: Record<string, unknown>[]) => rows.map((r) => r.member_id).sort();
+        expect(
+          held(await sql`select member_id from member_game_lists where alert_below_cents = 100`),
+        ).toEqual(ids);
+        expect(held(await sql`select member_id from member_game_editions`)).toEqual(ids);
+        expect(held(await sql`select member_id from member_alert_emails`)).toEqual(ids);
+        const dates = await sql`select user_id, protected_at::text as at from account_retention`;
+        expect(
+          Object.fromEntries(dates.map((r) => [r.user_id, new Date(r.at).toISOString()])),
+        ).toEqual({ [owner]: DATES[dated], inactive: DATES.old });
+      };
       await prune("false");
       expect(await sql`select 1 from web_sessions`).toHaveLength(0);
-      expect(
-        await sql`select protected_at::text as at from account_retention where user_id = ${owner}`,
-      ).toEqual(starts);
-      expect(await sql`select 1 from member_game_editions`).toHaveLength(2);
+      await expectKept(["member", "inactive"]);
       await prune("true");
       await prune("true");
-      expect(
-        await sql`select member_id = ${owner} as own, alert_below_cents from member_game_lists`,
-      ).toEqual([{ own: true, alert_below_cents: 100 }]);
-      expect(await sql`select member_id = ${owner} as own from member_game_editions`).toEqual([
-        { own: true },
-      ]);
-      expect(await sql`select member_id = ${owner} as own from member_alert_emails`).toEqual([
-        { own: true },
-      ]);
+      await expectKept(kept);
     } finally {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();

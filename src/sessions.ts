@@ -109,10 +109,6 @@ export type Sql = (<T = Record<string, unknown>[]>(
 ) => Promise<T>) & { unsafe: (query: string) => Promise<unknown> };
 
 const MIGRATION = [
-  `create table if not exists account_retention (
-    user_id text primary key,
-    protected_at timestamptz not null
-  )`,
   `create table if not exists web_sessions (
     token_hash text primary key,
     user_id text not null,
@@ -181,37 +177,24 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     async replace(oldTokenHash, replacement) {
       if (oldTokenHash === replacement.tokenHash)
         throw new Error("Session replacement must use a fresh token");
-      // Erasure locks sessions before the date. Reading revoked here enforces
-      // that same order even when the previous session has already disappeared.
       await sql`with revoked as (
           update web_sessions set revoked_at = now()
-          where token_hash = ${oldTokenHash} and revoked_at is null returning revoked_at
-        ), recorded as (
-          insert into account_retention (user_id, protected_at)
-          values (${replacement.userId}, coalesce((select revoked_at from revoked), now()))
-          on conflict (user_id) do update set
-            protected_at = greatest(account_retention.protected_at, excluded.protected_at)
-          returning user_id
+          where token_hash = ${oldTokenHash} and revoked_at is null returning 1
         ), pruned as (
           delete from web_session_grace
           where predecessor_hash = ${oldTokenHash} or successor_hash = ${oldTokenHash}
           returning 1
         )
         insert into web_sessions (token_hash, user_id, username, avatar, member, moderator, expires_at)
-        values (${replacement.tokenHash}, (select user_id from recorded), ${replacement.username},
+        values (${replacement.tokenHash}, ${replacement.userId}, ${replacement.username},
           ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt})`;
     },
     async create(s) {
-      await sql`with recorded as (
-          insert into account_retention (user_id, protected_at) values (${s.userId}, now())
-          on conflict (user_id) do update set
-            protected_at = greatest(account_retention.protected_at, excluded.protected_at)
-          returning user_id
-        ), pruned as (
+      await sql`with pruned as (
           delete from web_session_grace where predecessor_hash = ${s.tokenHash} returning 1
         )
         insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at)
-        values (${s.tokenHash}, ${s.tokenHash}, (select user_id from recorded), ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt})
+        values (${s.tokenHash}, ${s.tokenHash}, ${s.userId}, ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt})
         on conflict (token_hash) do update set
           status_hash = excluded.status_hash,
           user_id = excluded.user_id, username = excluded.username, avatar = excluded.avatar,
