@@ -144,6 +144,13 @@ jobs:
       - name: Forward and verify the Postgres services
         run: bash ci/vitest-postgres.sh forward
 
+      # test/expiry-proof.test.ts runs the rollback block of docs/production-jobs-handoff.md,
+      # which reads queue consumers with jq. The Node image has no jq.
+      - name: Install jq
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends jq >/dev/null
+          jq --version
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
 
