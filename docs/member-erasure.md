@@ -219,6 +219,13 @@ Scope below.
 
 ## What is retained and why
 
+- Game editions saved on a game page live only in that browser, as
+  `__Host-two_guest_games_<store>_<product>` cookies, whether or not the
+  person was signed in. Saving and removing them write no database row, so
+  erasure has nothing to delete and cannot clear them; clearing site data in
+  the browser does. Games a member chose to copy to the account wishlist are
+  ordinary `member_game_lists` rows and are deleted with the account.
+
 - `events.created_by` / `featured_contents.created_by` stay in place. Each
   holds the author's Discord ID, which is identifying data, retained as the
   authorship mark on moderator content; removing it would rewrite community
@@ -280,7 +287,7 @@ Scope below.
 `rsvp-write:<discord id>` (`src/events/rsvp.ts`),
 `profile-write:<discord id>` (`src/profiles/routes-admission.ts`),
 `steam-sync-member:<discord id>` (`src/steam/sync.ts`) and
-`account-games-member:<discord id>` (`web/src/routes/account/games/+server.ts`).
+`account-games-member:<discord id>` (`web/src/lib/server/account-member.ts`).
 These rows are not
 deleted by `eraseMember`. Five minutes is an age cutoff, not a physical
 deletion deadline: an expired row survives until a later cleanup deletes it,
