@@ -256,19 +256,14 @@ checks scoped app and audit access and the unchanged journal. This is database
 compatibility evidence, not staging or deployed Worker rollback qualification.
 
 The rehearsal also builds the current Kit server hook and the standalone Hono
-Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Both require the
-canonical web prefix through `1033` and accept the additive `1034`–`1037`
-transition. The documented dormant suffix can remain absent, including the
-default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-affiliate settings grants in migration `1044`, the launch catalog seed in
-migration `1045`, the game detail and statistics storage in migration `1046`, the
-Steam store extras in migration `1047`, the account game lists in migration `1048`, the
-opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
-popular game catalog seed in migration `1051`, the per-store affiliate link methods in
-migration `1052`, and the affiliate account seed in migration `1053`.
-The compatibility build also permits the remaining suffix through the sitemap index in
-migration `1059` to be absent. Before enabling `IGDB_GAMES_ENABLED`, verify the full
-catalog journal for the candidate build.
+Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Verify the
+[live v16 notice and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
+before any production rollout of the sign-in date or seeding. Migration `1060` is
+required even in the compatibility build because all PostgreSQL logins
+write the sign-in date. Both builds now reject projected ledgers ending
+at `1033` or `1037`. The previous optional suffix through `1059` cannot
+be skipped before this required entry.
+Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
@@ -280,8 +275,8 @@ job builds the Kit server with `TWO_WEB_1033_COMPAT=true` and installs the
 production cutover facade, which attaches the same queue and scheduled
 handlers as the Hono Worker. It leaves routes, consumers, and cron
 configuration alone. The job checks the installed artifact's `/up` with
-synthetic projections through `1033` and `1037`, a hole, and malformed
-data. It compares fetch behavior at the production origin and verifies
+the full synthetic projection, short ledgers through `1033` and `1037`,
+a hole, and malformed data. It compares fetch behavior at the production origin and verifies
 the serialized module digests in a Wrangler upload dry run.
 
 The protected deploy still requires the full candidate journal and uploads
@@ -292,9 +287,8 @@ rollback. Install and verify the timestamp view and its serving grants
 before revoking direct ledger access. A legacy Hono artifact that reads
 the ledger directly will fail readiness after that revocation.
 
-The member-erasure CLI reads `event_echo_members` in its dry run and erase
-transaction. The current CLI requires `1034`; verify the erasure path for
-the actual ledger before qualifying a cutover on `1033`.
+The member-erasure CLI needs migration `1060` for both dry run and apply.
+Verify erasure against the actual ledger before qualifying a cutover.
 
 The runner also refuses at plan time while any reviewed object (the
 runtime-rights table/sequence census, plus the `drizzle` migration ledger and
@@ -333,7 +327,8 @@ Set these pins in the `production` Environment:
 Install while the serving login can still read the base timestamp column.
 Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
-confirm the live binding. If another version serves, switch to the approved
+confirm the live binding. If another version serves, follow
+[the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates), then switch to the approved
 fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 Then dispatch the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
@@ -396,7 +391,7 @@ Keep the inverse available if the projection becomes unreadable. An undo at
 1037 restores service with the wider grants. Re-isolation at that prefix needs
 a separately reviewed operation because this forward path is limited to 1033.
 After confirming direct timestamp access, use the protected Worker rollback
-if necessary. Remove the projection only with the separate protected inverse
+if necessary, after [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates). Remove the projection only with the separate protected inverse
 once the approved fallback serves all traffic and can read the ledger.
 
 Advance `1034_event-echoes`, `1035_bot-reconciliation-intents`,
@@ -531,7 +526,9 @@ nor a data rollback target. Use the reviewed procedures:
 
 - **Worker code:** [Worker rollback](runbook.md#worker-rollback) to a
   recorded known-good version ID; production uses
-  `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
+  `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+  Where migration 1060 is applied, first follow
+  [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates). It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
   Promotion therefore refuses a candidate whose new migrations drop, rename,
   retype or tighten (`SET NOT NULL`) schema the live Worker may use, unless
@@ -556,6 +553,41 @@ redeploy is not a rollback path for it. The kept staging
 rollback and DNS flip-back only; it proves neither a production recovery nor
 a data restore. This section states the documented topology and procedures,
 not a live check of either provider.
+
+### Revert a release that applied a migration
+
+A merged revert deploys against a database that keeps the migration. A plain
+`git revert` also deletes the migration, and the migration runner then
+refuses that deploy and every later one. Revert only the faulty code and keep
+these as they are on `main`:
+
+- every applied SQL file, its `drizzle/meta` snapshot and `_journal.json` entry,
+  and its `migrations.lock` line
+- the table in `src/db/schema.ts`. Without it the next generated migration
+  drops the table
+- the current `test/up.test.ts` and the migration lists in `ci/`. Older copies
+  expect a shorter history and fail
+- the erasure code and tests for any member data the migration stores
+
+For migration 1060 revert only the sign-in date write in `src/sessions.ts`. Keep
+the Jobs date checks, the seven-day address expiry, the erasure command and the
+notice at Privacy Policy v16 or later. Update only the tests that expect sign-in
+to write a date. Web must already serve a version that records no dates, or the
+deploy refuses this revert. [Switch it first](jobs-handoff.md#stop-recording-sign-in-dates).
+Before merging, follow
+[Roll back past the sign-in dates](jobs-handoff.md#roll-back-past-the-sign-in-dates)
+and run the commands below. They need the [disposable test database](internals/15_testing.md)
+with all migrations applied, through `DATABASE_URL` and `npm run db:migrate`.
+Without it the database tests are skipped and prove nothing. In [one case](operations/03_release.md#if-the-notice-cannot-be-finished-in-time)
+an older Jobs version already serves and cannot pass step 1 there. Then step 1
+comes right after the deploy, and everything else still comes first.
+
+```bash
+bash ci/check-migration-numbers.sh
+npx drizzle-kit check
+node --test ci/kit-cutover-evidence.test.mjs ci/parity/upload-rehearsal.test.mjs
+make test TEST_ARGS="test/up.test.ts test/member-erasure-coverage.test.ts"
+```
 
 ## Retired interim option: VPS Postgres via Tunnel
 

@@ -2,7 +2,9 @@
 // (web/wrangler.production.jsonc) minus the vars the live Worker owns.
 // keep_vars: true makes Wrangler inherit those from the version being replaced,
 // so a deploy changes code and never flips a route-family or catalog flag.
+// It also marks whether this build records sign-in dates (sign-in-dates.mjs).
 import { readFileSync, writeFileSync } from "node:fs";
+import { MARKER, signInDates } from "./gradual-promote/sign-in-dates.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const liveOwned =
@@ -19,5 +21,6 @@ export function productionKitConfig(config) {
 if (process.argv[1]?.endsWith("production-kit-config.mjs")) {
   const [source, target] = process.argv.slice(2);
   const config = productionKitConfig(readWranglerConfig(readFileSync(source, "utf8")));
+  config.vars[MARKER] = `${signInDates()}@${process.env.GITHUB_SHA}`;
   writeFileSync(target, `${JSON.stringify(config, null, 2)}\n`);
 }

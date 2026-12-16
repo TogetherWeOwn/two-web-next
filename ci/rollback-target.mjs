@@ -69,8 +69,12 @@ function requireFullVersion(deployment) {
   return id;
 }
 
+export function liveDeployment(deployments) {
+  return newestFirst(deployments)[0].deployment;
+}
+
 export function liveVersion(deployments) {
-  return requireFullVersion(newestFirst(deployments)[0].deployment);
+  return requireFullVersion(liveDeployment(deployments));
 }
 
 export function previousVersion(deployments) {

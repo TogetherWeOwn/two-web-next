@@ -35,6 +35,7 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
   beforeEach(async () => {
     await fixture.client`delete from web_session_grace`;
     await fixture.client`delete from web_sessions`;
+    await fixture.client`delete from account_retention`;
   });
 
   afterAll(async () => fixture?.dispose());
@@ -252,6 +253,7 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
       web_session_grace: 1,
       join_attempts: 0,
       event_echo_members: 0,
+      account_retention: 1,
     });
     expect(await eraseMember(sql, USER, { dryRun: true })).toEqual({
       ...before,
@@ -272,12 +274,14 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
       web_session_grace: 0,
       join_attempts: 0,
       event_echo_members: 0,
+      account_retention: 0,
     });
     expect(await store.get("erase-source")).toBeNull();
     expect(await store.get("erase-successor")).toBeNull();
     const grace = await fixture.client<{ user_id: string }[]>`
       select user_id from web_session_grace order by user_id`;
     expect(grace.map((row) => row.user_id)).toEqual([other]);
+    expect((await countMemberRows(sql, other)).account_retention).toBe(1);
     expect(await store.get("erase-other-source")).not.toBeNull();
     expect(await store.get("erase-other-successor")).not.toBeNull();
     expect(await eraseMember(sql, USER, { dryRun: false })).toEqual({
@@ -288,6 +292,7 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
       web_session_grace: 0,
       join_attempts: 0,
       event_echo_members: 0,
+      account_retention: 0,
       passes: 1,
       deletesPerPass: [0],
     });

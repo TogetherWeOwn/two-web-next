@@ -184,7 +184,8 @@ offers at or below $9.99. `/deals?price_max=0` shows verified free USD offers.
 During production readback, open a budget URL directly and check the prices,
 store links, and affiliate disclosure when a sponsored offer is present.
 
-Release with both flags set to `false`, or roll back to the previous version,
+Release with both flags set to `false`, or roll back web to the previous version
+after [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates),
 to withdraw the public routes. Pause a single store through the moderator API.
 Keep CheapShark and ITAD links as provided.
 

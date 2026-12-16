@@ -32,12 +32,19 @@ retry() {
 
 worker="two-web-next-production"
 prev=""
+new=""
 
 # shellcheck disable=SC2317 # Runs from the EXIT trap set in deploy_production.
 rollback() {
-  local status=$?
+  local status=$? live=0
   trap - EXIT INT TERM
   if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
+    # Short, because a cancelled run has only seconds left. If it cannot tell, restore.
+    timeout 3 node ci/gradual-promote/sign-in-dates.mjs ours "$prev" "$new" || live=$?
+    if [ "$live" = 3 ]; then
+      echo "Promotion failed. Leaving the version that someone else put live." >&2
+      exit "$status"
+    fi
     echo "Promotion failed; rolling back $worker to $prev." >&2
     timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes || true
   fi
@@ -49,12 +56,17 @@ deploy_production() {
   local tag="${commit}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
   local promote="ci/gradual-promote"
   local kit_config="web/wrangler.production.deploy.jsonc"
-  local new pct finished_at
+  local pct was=0 finished_at
   local -a spec
 
   : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
   : "${PRODUCTION_MIGRATION_IDENTITY_SHA256:?PRODUCTION_MIGRATION_IDENTITY_SHA256 is required}"
 
+  # Refuses before migrations or traffic if this commit starts or stops recording
+  # sign-in dates and that is not safe from the version that serves now.
+  node "$promote/sign-in-dates.mjs" allow
+  # Refuses to start the address expiry over an older Jobs version until every
+  # earlier 00:00 UTC pass is accounted for. Nothing can pause it once it serves.
   node ci/jobs-handover.mjs start
 
   npm run generate:first-party
@@ -80,6 +92,7 @@ deploy_production() {
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
+  node "$promote/sign-in-dates.mjs" allow "$prev"
   echo "promoting $new over $prev"
 
   trap rollback EXIT
@@ -95,12 +108,14 @@ deploy_production() {
     # deployable-versions list and then crashes on the 100% step.
     specs=("$new@$pct")
     if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
+    retry node "$promote/sign-in-dates.mjs" ours "$prev" "$new" "$was"
     npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
     if [ "$pct" = 100 ]; then
       retry node bin/smoke.mjs "https://$domain" --allow-indexable
     fi
+    was="$pct"
     echo "$pct percent smoke ok"
     finished_at="$(node -e "process.stdout.write(new Date(Date.now() + 1000).toISOString())")"
     ERROR_RATE_WINDOW_START="$finished_at" node "$promote/error-rate-gate.mjs"
@@ -109,6 +124,7 @@ deploy_production() {
   echo "$worker serves $new at 100%"
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
+  # The web stages took time, so check again. The limit keeps Jobs clear of midnight.
   node ci/jobs-handover.mjs jobs
   timeout 300 npx wrangler deploy --config wrangler.jobs.jsonc --env production \
     --message seven-day-expiry --tag "$commit"

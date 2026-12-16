@@ -517,7 +517,8 @@ source traces or receipt streams; they may contain the invocation envelope.
 ## Rollback and containment
 
 Record the previous app **and Tail Worker** version IDs before deployment.
-For a code rollback use `npx wrangler rollback <previous-id>` for the app and
+For a code rollback first follow [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates),
+then use `npx wrangler rollback <previous-id>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
 `cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail

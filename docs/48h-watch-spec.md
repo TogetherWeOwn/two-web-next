@@ -198,9 +198,11 @@ before owner-sensitive actions. These recipes are read-only.
 7. **GitHub Actions.** Required `ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint` on
    the exact head; the `/up` smoke in `scripts/deploy.sh production` (stable
    `release.yml`). The `e2e-staging` journeys and the one-click rollback workflow
-   were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production rollback is
+   were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production web rollback is
    `npx wrangler rollback <version-id> --name two-web-next-production --yes`
-   to the recorded version ID.
+   to the recorded version ID, after
+   [the sign-in date steps](jobs-handoff.md#roll-back-past-the-sign-in-dates).
+   Never use it for Jobs. Those steps have a separate checked switch.
 8. **Version-settle telemetry (rollback proof only).** The `served_versions`
    helper in the runbook queries Worker telemetry by `$metadata.service`
    over windows of 40 s or less. As printed it filters staging

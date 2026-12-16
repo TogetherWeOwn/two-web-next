@@ -111,18 +111,530 @@ bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
+### Establish the account retention start
+
+**Before merging, deploying to production or seeding any production dates,**
+Release Reviewer must verify that Privacy Policy v16 is already live in HTML
+and Markdown and that Privacy & Legal has signed off on its separate sign-in
+date disclosure. Cached copies can show the earlier notice for one hour, so
+follow the [notice order and checks](operations/03_release.md#before-rolling-out-sign-in-dates).
+Record the served versions, verification time and sign-off privately. Hold the
+rollout if any evidence is missing. Merging to `main` deploys automatically.
+
+Each successful PostgreSQL sign-in records a date even with cleanup disabled,
+without a roster update and without any saved items. Keep that date solely
+for inactivity cleanup until member erasure. Disabling cleanup does not stop
+collection. This release gate is independent of permission to activate pruning.
+
+Apply migration 1060 before updating sign-in, erasure or Jobs. It leaves the
+start empty. Keep account cleanup disabled by deploying
+`ACCOUNT_GAME_RETENTION_ENABLED` as exactly `"false"`. An old roster date cannot prove
+inactivity because sign-in can succeed without updating the roster. Never
+infer a start from a migration, roster, session sweep, deployment log or first
+observed sign-in.
+
+1. Release Reviewer records the candidate, schema and serving versions for
+   every sign-in path. Confirm OAuth, join and any enabled QA issuer use the
+   atomic date write for both new and replacement sessions. Drain old versions
+   and in-flight requests. Verify with synthetic accounts on the isolated
+   candidate that a blocked roster refresh succeeds, a failed date write issues
+   no session, and expiry removes the session while preserving the date.
+   Record the last possible old issuance in UTC. Wait **more than 24 hours**
+   after that point for all old session lineages to expire, then drain requests
+   they authorized, including first saves. Rotation preserves the original
+   session start. Reverify every issuer. If coverage was uncertain during
+   the wait, restart the wait from the last possible old issuance.
+2. Repeat the [notice checks](operations/03_release.md#before-rolling-out-sign-in-dates):
+   both live forms have shown v16 on all traffic for more than one hour, and
+   Privacy & Legal has reviewed the date disclosure again since. If the notice
+   changed or web was rolled back, start the notice order again from its
+   step 1. This is separate from the 24-hour wait above. The statement
+   does not check this. Only after continuous coverage is verified, an
+   authorized operator runs [the start statement](operations/account-retention-start.sql) once with the
+   reviewed schema and a bounded transaction. It uses the database statement
+   time and seeds missing dates for owners of existing lists, editions or email
+   registrations in the same commit. Zero owners is a valid result. The
+   runtime role can only read the start. Retain the UTC start, seeded count
+   and release evidence privately. The statement refuses to start while a
+   live session lacks a date covering its creation. A null result without an
+   existing start means stop and investigate, even if the seed count is zero.
+   Verify exactly one row with that start and no interruption. A rolled-back
+   attempt changes nothing. After an uncertain commit, check the stored
+   row. Retrying preserves the first committed start
+   and never fills in a later missing date.
+3. Before activation verify continuous coverage since that instant and check
+   aggregate counts of owners without dates for each table. Investigate gaps
+   without guessing dates. An absent start, recorded interruption or missing
+   owner date blocks inactivity deletion. Both dates and the individual save,
+   alert or confirmation must be strictly older than 12 UTC calendar months.
+   The seven-day expiry of unconfirmed addresses needs neither these dates nor
+   the flag.
+4. Before any rollback or revert, follow
+   [Roll back past the sign-in dates](#roll-back-past-the-sign-in-dates). If
+   coverage breaks or becomes uncertain for another reason, do its steps 1 and 2
+   at once.
+
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Exercise it with synthetic old and recent
 accounts in staging. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
-Production activation requires the published v13 alert retention text,
+Include a successful login with a blocked roster refresh. Sweep its expired
+session, then run another prune and verify the saved data survives.
+Production activation requires the approved retention disclosure to be published,
 Privacy & Legal Officer sign-off for wishlist and saved edition retention
 and delivery logging, and the [production release gate](operations/03_release.md#production-release-gate).
-Record the exact candidate, staging results, verified backup and restore
-rehearsal before the first production prune. Use the protected workflow for
-the current production cron owner. The [production handoff](production-jobs-handoff.md)
-records how to verify ownership. Disable the retention flag to stop inactivity
-prunes and use the rehearsed recovery if already-deleted rows need restoring.
+Before activation record isolated hosted staging results on the exact protected
+main candidate, separate proof of real sign-in coverage, and a verified backup
+and restore rehearsal. The synthetic Jobs drill cannot prove issuer coverage.
+Use the protected workflow for the current production cron owner. The [production handoff](production-jobs-handoff.md)
+records how to verify ownership. To stop inactivity prunes, deploy the flag as
+exactly `"false"` and verify it as in step 1 below. Use the rehearsed recovery if
+already-deleted rows need restoring.
+
+### Roll back past the sign-in dates
+
+Older code does not record sign-ins and cannot signal the gap. If cleanup later
+runs on the incomplete dates, it deletes the saves of members who signed in
+during the gap. Wherever migration 1060 is applied, follow these steps before
+any Worker rollback, any merge that removes the sign-in date write and any
+move of the daily prune cron. There is [one exception](operations/03_release.md#if-the-notice-cannot-be-finished-in-time).
+If an older Jobs version already serves and the notice cannot be finished before
+midnight, step 1 comes right after the merge that replaces it. Step 2 still comes
+first.
+
+Check the commit that web serves now and the one you are going back to.
+`revision.commit` in `https://togetherweown.com/up` names the serving commit, and
+one version must serve all traffic. Fetch `main` first:
+
+```bash
+for commit in "$SERVING_COMMIT" "$TARGET_COMMIT"; do
+  if [[ ! $commit =~ ^[0-9a-f]{40}$ ]] || ! git show "$commit:src/sessions.ts" "$commit:src/jobs/postgres.ts" >/dev/null 2>&1 ||
+    ! notice=$(git show "$commit:src/privacy.ts" 2>/dev/null | grep -o 'POLICY_VERSION = "*[0-9]*'); then
+    echo "${commit:-no commit}: CANNOT BE CHECKED"
+    continue
+  fi
+  web=none jobs="does not check"
+  git grep -q account_retention "$commit" -- src/sessions.ts && web="sign-in dates"
+  git grep -q account_retention "$commit" -- src/jobs/postgres.ts && jobs="checks"
+  echo "$commit: web records $web, Jobs $jobs sign-in dates, $notice"
+done
+```
+
+- Web must stay at `POLICY_VERSION` 16 or later. Dates already recorded still
+  need that notice. Do not roll back past it.
+- **`CANNOT BE CHECKED` is never an all-clear.** It can be a missing commit, a
+  version without its tag or an old checkout. Assume that such a version records
+  and that it does not. So moving to it needs step 5 first, and steps 1 and 2 too.
+- **Recording is continuous** only if the serving commit and the target both
+  record sign-in dates. Then step 2 does not apply.
+- **Recording restarts** if the serving commit does not record sign-in dates and
+  the target does. That is never an ordinary rollback, even if both show v16.
+  Finish step 5 before any traffic moves. Do the same if you cannot check the
+  serving commit or the target.
+- **If traffic is split or you cannot check the serving commit,**
+  [put one checked version on all traffic](#end-split-or-unknown-web-traffic)
+  first. The notice order needs that too.
+- If only web goes back, recording is continuous and Jobs checks the dates, this
+  is an ordinary rollback. In every other case start at step 1. A Jobs rollback
+  always starts there, because the older version brings back its own variables.
+- Jobs must keep the seven-day expiry of unconfirmed alert addresses, which the
+  notice promises. Some versions stop it when cleanup is off. Reading the
+  source cannot rule that out. Step 3 runs the commit's own daily pass instead.
+
+**1. Turn cleanup off and prove that it stopped.** Set
+`ACCOUNT_GAME_RETENTION_ENABLED` to exactly `"false"` in
+`wrangler.jobs.jsonc`, under `env.production.vars` for production or the
+top-level `vars` for staging, and deploy it. Do not remove the variable:
+`keep_vars` retains the deployed value. This also pauses price alert emails.
+
+On production, merge that change on its own and early. Jobs deploys last, so a
+run that fails before then leaves the old value in place. If `main` cannot
+reach the Jobs step, stop. Changing the variable on the serving Worker is a
+separately authorized operator action.
+
+The Worker that will own the daily prune cron after the rollback needs the
+same value before the cron moves. Older code deletes without checking dates.
+
+Read the value back from the active version. The command must print `true`:
+
+```bash
+(
+  set -euo pipefail
+  worker=two-web-jobs-production # two-web-jobs on staging
+  version=$(npx --no-install wrangler deployments status --name "$worker" --json |
+    jq -er '.versions | select(length == 1 and .[0].percentage == 100) | .[0].version_id')
+  echo "serving $version" >&2
+  npx --no-install wrangler versions view "$version" --name "$worker" --json |
+    jq -e '[.resources.bindings[] | select(.name == "ACCOUNT_GAME_RETENTION_ENABLED") | [.type, .text]] == [["plain_text", "false"]]'
+)
+```
+
+Record the serving version it names. Step 3 needs it.
+
+A pass that is already running keeps the old value. It normally holds a
+database lock until it ends. If it loses that lock connection, it can still
+finish a delete, and behind a connection pooler it may go on to more. So this
+check also looks for locks on the saved tables that are not plain reads. It
+returns `false` from 00:00 until after 00:20 UTC, because the daily pass starts at
+00:00 and Cloudflare documents a 15-minute limit for a cron run:
+
+```sql
+SELECT pg_try_advisory_xact_lock(hashtextextended('model:prune', 0))
+  AND (statement_timestamp() AT TIME ZONE 'UTC')::time > '00:20'
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND relation IN ('member_game_lists'::regclass, 'member_game_editions'::regclass, 'member_alert_emails'::regclass)
+      AND mode <> 'AccessShareLock' AND pid <> pg_backend_pid()
+  ) AS cleanup_idle;
+```
+
+Run it, wait at least 10 seconds, then run it again on a new connection.
+Cleanup statements stop after 5 seconds, so a delete that was waiting during
+the first check has ended by the second. Both must return `true`. After
+`false`, an error or a lost connection, start again with the first check. A
+member saving a game can also cause one `false`. If it keeps returning `false`
+after 00:20 UTC, or you cannot tell when the old value stopped serving, stop. Do
+not move traffic.
+
+**2. Record the interruption before older code gets any traffic.** That means
+before `wrangler rollback`, and before merging a revert, because the merge
+deploys. Hold any seeding. An authorized operator reads the start with the
+database owner login. The runtime role cannot change it.
+
+```sql
+SELECT started_at, interrupted_at FROM account_retention_start;
+```
+
+| Result | What to do |
+| --- | --- |
+| The table does not exist | Migration 1060 is not applied. There is nothing to record |
+| No row | There is no start. Do not add one. There is nothing to record, and step 5 restarts the wait |
+| One row, `interrupted_at` empty | A start exists. Run the update below |
+| One row, `interrupted_at` filled | The interruption is already recorded. Leave it |
+
+```sql
+UPDATE account_retention_start SET interrupted_at = statement_timestamp() WHERE interrupted_at IS NULL;
+```
+
+The update must report one row. Read the start again and confirm one row with
+the same `started_at` and a filled `interrupted_at`. Do not continue
+without that result. If older code has already served, record it now.
+Cleanup must stay off until it is recorded.
+
+**3. Check the target, then move traffic.** Each Worker version keeps the
+variables it was uploaded with. `wrangler rollback` and the dashboard restore
+the target's own value, so `"false"` on the serving version proves nothing about
+the target. An older version that holds `"true"` starts deleting at its next
+daily pass.
+
+Prove the target before you check it. Use a clean checkout of `main` with
+`DATABASE_URL` set to the [disposable test database](internals/15_testing.md).
+Set `WORKER` to the Worker whose version you are going back to and `PROOF` to a
+new private file outside the checkout. This reads nothing from Cloudflare:
+
+```sh
+node --import tsx ci/expiry-proof.mjs prove "$WORKER" "$TARGET_COMMIT" "$PROOF" "$TARGET_VERSION"
+```
+
+It builds the commit and runs its daily pass with cleanup off and that Worker's
+other settings from the commit. It does this with no start, a running start and
+the interrupted start from step 2. It writes the file only if every overdue
+unconfirmed address is gone and every other address, save and session is still
+there. The proof holds for that Worker, version and commit and for the checkout
+you ran it from. If you update the checkout, prove it again. After `NOT PROVEN`,
+do not use that version. Fix forward.
+
+A proof has limits:
+
+- It trusts the commit tag. Only a version that the protected deploy uploaded
+  counts. Never use one that a person uploaded by hand.
+- The file is not signed. Make it yourself, for this rollback.
+- It runs the source without secrets, not the uploaded bundle. The check then
+  compares the version's text settings and database with the commit, and refuses
+  any difference. It cannot compare secrets.
+
+**Expect a refusal for anything older than this check.** Older Jobs versions stop
+the expiry when cleanup is off, and no web build has the queue and daily
+handlers. Until one corrected Jobs version has replaced another, there is nothing
+to go back to. Fix forward.
+
+Then find out which Worker has the daily cron `0 0 * * *`. A version rollback
+never moves it. On production `node ci/check-production-triggers.mjs` must pass,
+which means Jobs has it and web has no crons. On staging
+[read both schedules](runbook.md#production-trigger-reconciliation-manual-domain-safe) with the
+staging names. If you cannot tell, stop.
+
+| What you are doing | What to check |
+| --- | --- |
+| Going back on web only, and Jobs keeps the cron | If it restarts recording, finish step 5 first. Otherwise nothing more. Use the [Worker rollback](runbook.md#worker-rollback) |
+| Going back on Jobs | The Jobs target, with the block below. On production it also refuses if an older or unknown Jobs version may have served since the last 00:00 UTC. No setting in your shell changes that. Then [account for that pass](operations/03_release.md#account-for-every-earlier-daily-pass) and use a deploy. Never use a plain `wrangler rollback`, a split deployment or the dashboard for Jobs |
+| Giving the queues and crons to web | On production only the [production handoff rollback](production-jobs-handoff.md#rollback-restores-ownership-once), on staging only the [rollback below](#rollback-restores-ownership-once). Both check the web version before they pause or move anything. Never move a cron by hand |
+| Merging a revert | Use a [revert that keeps the migration](db-migrations.md#revert-a-release-that-applied-a-migration) and keep the `"false"` line from step 1. Bring it up to date with `main` and run `prove` for `two-web-jobs-production` on its exact commit, without a version, before you merge. If it removes the sign-in date write and web records now, [switch web first](#stop-recording-sign-in-dates). If it brings the sign-in date write back, finish step 5 first |
+
+Set `CURRENT_VERSION` to the serving version recorded in step 1. Keep the
+`WORKER`, `TARGET_VERSION`, `TARGET_COMMIT` and `PROOF` you used above. Run the
+block once to check. On production it needs `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`. It changes nothing. Run it again with `SWITCH=yes` to
+switch:
+
+```bash
+(
+  set -euo pipefail
+  : "${WORKER:?}" "${CURRENT_VERSION:?}" "${TARGET_VERSION:?}" "${TARGET_COMMIT:?}" "${PROOF:?}"
+  stop() { echo "STOP: $1" >&2; exit 1; }
+  uuid='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  [[ $CURRENT_VERSION =~ $uuid && $TARGET_VERSION =~ $uuid && $TARGET_COMMIT =~ ^[0-9a-f]{40}$ ]] ||
+    stop "use full version IDs and a full commit"
+  serves() {
+    npx --no-install wrangler deployments status --name "$WORKER" --json |
+      jq -e --arg id "$1" '.versions | length == 1 and .[0].percentage == 100 and .[0].version_id == $id' >/dev/null
+  }
+  cleanup_off() {
+    npx --no-install wrangler versions view "$1" --name "$WORKER" --json |
+      jq -e --arg id "$1" '.id == $id
+        and ([.resources.bindings[] | select(.name == "ACCOUNT_GAME_RETENTION_ENABLED") | [.type, .text]] == [["plain_text", "false"]])' >/dev/null
+  }
+  node ci/expiry-proof.mjs check "$WORKER" "$TARGET_VERSION" "$TARGET_COMMIT" "$PROOF" >&2 ||
+    stop "the target is not proven. Nothing changed. Fix forward"
+  if [ "${RECOVER:-no}" = yes ]; then
+    [ "$(cat "$PROOF.switch" 2>/dev/null)" = "$CURRENT_VERSION" ] ||
+      stop "this switch has not failed. Nothing changed. Run the block without RECOVER"
+  else
+    [ "$TARGET_VERSION" != "$CURRENT_VERSION" ] || stop "the target already serves"
+    cleanup_off "$CURRENT_VERSION" || stop "the current version is not proven off. Nothing changed. Go back to step 1"
+    serves "$CURRENT_VERSION" || stop "another version serves or traffic is split. Nothing changed. Go back to step 1"
+  fi
+  [ "$WORKER" != two-web-jobs-production ] || node ci/jobs-handover.mjs jobs >&2 ||
+    stop "an earlier daily pass is not accounted for. Nothing changed, the same version still serves. Only a deploy can replace it"
+  [ "${SWITCH:-no}" = yes ] || { echo "OK to switch"; exit 0; }
+  echo "$CURRENT_VERSION" > "$PROOF.switch"
+  npx --no-install wrangler rollback "$TARGET_VERSION" --name "$WORKER" --message "checked: cleanup off" --yes ||
+    echo "wrangler reported an error, reading what serves" >&2
+  if serves "$CURRENT_VERSION"; then
+    rm "$PROOF.switch"
+    stop "traffic did not move. Cleanup is still off. Run the block again"
+  fi
+  node ci/expiry-proof.mjs serving "$WORKER" "$TARGET_VERSION" "$TARGET_COMMIT" "$PROOF" >&2 ||
+    stop "the switch is not proven. Treat cleanup as on and follow the steps below"
+  rm "$PROOF.switch"
+  echo "switched, cleanup off"
+)
+```
+
+Then run the step 1 read-back again. It must name the target and print `true`.
+
+- **The check stops before the switch.** Nothing changed and the serving version
+  still has cleanup off. Do not look for another way to reach that target. A
+  version without its commit tag, for example one made by a secret change, cannot
+  be checked either. Fix forward: merge the fix, or a revert that keeps the
+  migration, with `"false"` still in `wrangler.jobs.jsonc`. Run `prove` for
+  `two-web-jobs-production` on its exact commit before you merge. After it
+  deploys, repeat step 1.
+- **Traffic did not move.** The earlier version still serves alone. Find out why
+  Wrangler failed, then run the block again without `RECOVER`.
+- **The switch is not proven.** Treat cleanup as on and run the step 1 read-back now.
+  If only corrected Jobs versions served since the last 00:00 UTC, run the block again
+  at once with `SWITCH=yes RECOVER=yes`. It checks the target's proof again and moves
+  all traffic to it, whatever serves now. That can move traffic off a newer deploy, so
+  the block refuses `RECOVER` unless `$PROOF.switch` shows that this switch failed. Then
+  repeat all of step 1.
+- **The block says that an earlier daily pass is not accounted for.** It changed nothing.
+  The version that served before still serves and runs the next pass, with its own
+  cleanup value. On production this happens if an older or unknown Jobs version, or one
+  with cleanup on, may have served since the last 00:00 UTC. Do not run `RECOVER` again.
+  `JOBS_HANDOVER_CLEARED` cannot help in a shell, because only the production workflow
+  on `main` can count the backlog. Never imitate that workflow. Use the step 1 read-back:
+
+  | Cleanup of the serving version | What to do |
+  | --- | --- |
+  | Exactly `"false"` | This version deletes no saves. If it has the expiry, it deletes the overdue addresses at 00:00 UTC, so it needs deletion authority before then. [Account for the earlier passes](operations/03_release.md#account-for-every-earlier-daily-pass), then dispatch the deploy. Only the deploy can replace this version |
+  | Anything else, split or unreadable | Tell Release Reviewer and Privacy & Legal at once. This version may delete at the next 00:00 UTC. Only a separately authorized operator may set the variable to `"false"` on the serving Worker, as in step 1. Then the read-back must print `true`. Without that authority, stop. Nothing here pauses the pass. [The check for deleted saves](operations/03_release.md#check-for-deleted-saves) does not clear in either case, so do not deploy |
+- **You want the earlier version back.** It needs its own proof, because it may
+  not expire addresses. Make it `TARGET_VERSION`, with its commit and proof, and
+  run the block. Never use a plain `wrangler rollback`.
+
+**Confirm the next daily pass.** The proof is a rehearsal. The rollback is not
+finished until the live pass has run on the target. After 00:20 UTC an operator
+with authorized read-only database access counts what that pass left behind. This
+returns one number and no member data:
+
+```sql
+SELECT count(*) AS left_overdue FROM member_alert_emails
+WHERE confirmed_at IS NULL
+  AND expires_at <= date_trunc('day', statement_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+```
+
+It must return `0`. That can also mean that nothing was due, so look in the
+[Jobs log](production-jobs-handoff.md#workers-logs-readback) for that pass's
+`jobs.prune.outcome` record. It must say `completed` or `empty`. Only half of the
+runs are logged. Without a record, repeat both checks after each daily pass until
+there is one. If the count is higher, the record says anything else or you cannot
+read the count, the target may not expire addresses. Fix forward before the next
+midnight UTC.
+
+**4. While older code serves,** keep cleanup off and both tables in place. Run
+[member erasure](member-erasure.md#after-migration-1060) only from a checkout that
+includes migration 1060. The older command reports success and leaves the date
+behind. That section says how to repair it.
+
+**5. Before recording restarts,** complete the whole
+[notice order](operations/03_release.md#before-rolling-out-sign-in-dates) with a
+new Privacy & Legal review. This applies to a merge, to removing a revert, to a
+redeploy or re-run and to a web version switch, even if web showed v16 all along.
+If the notice changed or web was rolled back, start it again at its step 1 with
+the full wait.
+
+- Seeding needs its own repeat of the notice checks, as in step 2 of
+  [the retention start](#establish-the-account-retention-start).
+- With no start, begin the 24-hour wait again after the newer version serves
+  everywhere.
+- With an interrupted start, nothing restarts. Running the start statement again
+  returns no new start and seeds nobody. Cleanup stays off until a separate
+  reviewed recovery. Never clear the interruption, move `started_at`, delete
+  the row or drop either table.
+
+#### Stop recording sign-in dates
+
+Do this in two moves. If one deploy both stopped recording and failed a check,
+its automatic rollback would start recording again. So the deploy refuses a build
+that records nothing while the serving web version records, or may.
+
+1. Do items 1 to 3 of the [emergency stop](runbook.md#emergency-stop), so that no
+   deploy is running. Then do steps 1 and 2 above. In
+   [that one case](operations/03_release.md#if-the-notice-cannot-be-finished-in-time)
+   step 1 comes after the merge.
+2. Choose the web version to go back to. It must show Privacy Policy v16 or later
+   and record nothing. Normally it is the one that served just before recording
+   started. The log of that deploy names it last, in `promoting <new> over <old>`.
+   Check its commit with the commands above. Cloudflare can only go back to the
+   100 newest versions.
+3. Switch web to it with the [Worker rollback](runbook.md#worker-rollback).
+   Recording has now stopped. If web already serves such a version, skip this.
+4. Merge the [revert of only the date write](db-migrations.md#revert-a-release-that-applied-a-migration).
+   If that release fails a check at any stage, the deploy puts the version from
+   item 2 back. It records nothing either.
+
+| What goes wrong | What to do |
+| --- | --- |
+| The revert is unhealthy | Stay on the version from item 2. Fix the revert and merge it again |
+| The revert fails later, in normal use | Switch web back to the version from item 2. Then fix forward |
+| The version from item 2 is unhealthy or no longer available | Use another version that shows v16 and records nothing |
+| Traffic is split or unknown | [End that first](#end-split-or-unknown-web-traffic) |
+| No healthy version records nothing | Stop and ask Release Reviewer and Privacy & Legal. Going back to a version that records is a restart and needs step 5 in full, even during an outage. Otherwise fix forward |
+
+Keep the deploy checks in the revert. A revert of the whole release removes them
+too, and then its own automatic rollback can start recording again.
+
+#### End split or unknown web traffic
+
+A killed deploy or a failed automatic rollback can leave web traffic split. Every
+deploy then refuses to start, and the notice order cannot start either. Moving all
+traffic to a version that shows Privacy Policy v16 or later and records nothing is
+never a restart, so it needs no notice order. It is still a rollback:
+
+1. Do items 1 to 3 of the [emergency stop](runbook.md#emergency-stop). Then do
+   steps 1 and 2 above, with the same
+   [one exception](operations/03_release.md#if-the-notice-cannot-be-finished-in-time)
+   for step 1.
+2. Check the commit of every serving version. Its tag in
+   `npx wrangler versions view <version-id> --name two-web-next-production --json`
+   starts with it. If each of them records sign-in dates, recording is continuous.
+   Then the [web rollback](runbook.md#worker-rollback) to one of them that is
+   healthy is enough.
+3. Otherwise choose a version that shows v16 and records nothing. Take one that
+   already serves part of the traffic if you can, because only that one can be
+   tested before it gets all of it.
+4. Set `TARGET_VERSION` and run the block. It changes nothing. Then run it again
+   with `SWITCH=yes`.
+
+```bash
+(
+  set -euo pipefail
+  : "${TARGET_VERSION:?}"
+  web=two-web-next-production site=https://togetherweown.com
+  stop() { echo "STOP: $1" >&2; exit 1; }
+  serving() {
+    npx --no-install wrangler deployments status --name "$web" --json |
+      jq -er '[.versions[] | "\(.version_id)@\(.percentage)"] | join(" ")'
+  }
+  before=$(serving) || stop "cannot read what serves"
+  tag=$(npx --no-install wrangler versions view "$TARGET_VERSION" --name "$web" --json |
+    jq -er --arg id "$TARGET_VERSION" 'select(.id == $id) | .annotations["workers/tag"]') ||
+    stop "the target has no commit tag"
+  [[ $tag =~ ^([0-9a-f]{40})-[0-9]+-[0-9]+$ ]] || stop "the target has no commit tag"
+  commit=${BASH_REMATCH[1]}
+  source=$(git show "$commit:src/sessions.ts") || stop "the commit of the target is not in this checkout"
+  [[ $source != *account_retention* ]] || stop "the target records sign-in dates"
+  notice=$(git show "$commit:src/privacy.ts" | grep -oP 'POLICY_VERSION = "?\K[0-9]+') || stop "the notice of the target is unknown"
+  [ "$notice" -ge 16 ] || stop "the target shows Privacy Policy v$notice"
+  ROLLBACK_VERSION_ID=$TARGET_VERSION node ci/check-production-secrets.mjs --rollback-version >&2 ||
+    stop "the target lacks a required secret"
+  if [[ " $before " == *" $TARGET_VERSION@"* ]]; then
+    node bin/smoke.mjs "$site" --allow-indexable --version-override "$web=\"$TARGET_VERSION\"" >&2 ||
+      stop "the target is not healthy"
+  else
+    echo "The target serves no traffic, so its health is only known after the switch" >&2
+  fi
+  [ "${SWITCH:-no}" = yes ] || { echo "OK to switch. Serving now: $before"; exit 0; }
+  npx --no-install wrangler rollback "$TARGET_VERSION" --name "$web" --yes ||
+    echo "wrangler reported an error, reading what serves" >&2
+  [ "$(serving)" = "$TARGET_VERSION@100" ] || stop "the target does not serve all traffic. Run the block again"
+  node bin/smoke.mjs "$site" --allow-indexable --expected-version-id "$TARGET_VERSION" >&2 ||
+    stop "the target serves all traffic and is not healthy. Choose another version that records nothing"
+  echo "one healthy version serves all traffic and records nothing"
+)
+```
+
+Every `STOP` before the switch changes nothing. The secrets check reads names
+only. A version keeps the values it was made with, so never go back to one from
+before a secret was replaced because it leaked. If no version passes, stop and ask
+Release Reviewer and Privacy & Legal. Do not choose a version that records to end
+the split.
+
+Recording has now stopped. The last split counts as a web rollback, so a later
+restart needs [the whole notice order](operations/03_release.md#before-rolling-out-sign-in-dates)
+from its step 1. The next deploy can start from this version.
+
+#### After a deploy fails on its own
+
+`scripts/deploy.sh` moves traffic back without waiting for step 1 or 2.
+Finish step 1 before merging a release that adds or removes the sign-in date
+write, except in [that one case](operations/03_release.md#if-the-notice-cannot-be-finished-in-time),
+where a failed deploy or read-back means stop. If the merge removes the write and a start exists, finish step 2 first
+too. The 5% stage already serves the older code.
+
+| Where it failed | What serves | What to do |
+| --- | --- | --- |
+| Migration plan, apply or verify | The previous web and Jobs versions. No traffic moved. Migration 1060 may already be applied | Nothing to record. Fix forward |
+| A check at 5%, 50% or 100% | The script asks for the previous web version. Tail and Jobs are not deployed | Confirm the live version. If it or the failed version is older code, confirm step 1 and do step 2 now |
+| Tail, after web reached 100% | The new web version and the previous Jobs version. Web is not rolled back | If the new web version records sign-ins, there is nothing to record. If not, confirm step 2. Keep cleanup off until the new Jobs version is active |
+| Before any traffic moved, with a `Sign-in dates:` line | The same versions as before. Nothing was migrated or uploaded, unless web changed during the run | Follow the guide that the line names. Do not move traffic just to get past it |
+| Before Jobs, with a `Jobs handover:` line | The same Jobs version as before. If web reached 100%, the new web version | [Account for the earlier passes](operations/03_release.md#account-for-every-earlier-daily-pass), then start again. Never deploy Jobs another way |
+| During or after the Jobs deploy | Unknown. The corrected Jobs version may serve | Read `wrangler deployments status` for Jobs now. If 00:00 UTC has passed, [check that pass at once](operations/03_release.md#account-for-every-earlier-daily-pass) |
+| Another person moved web during the run | Their version. The script stops and leaves it | Confirm the live version, then fix forward |
+| Cancelled, timed out, or the automatic rollback failed | Unknown. Traffic may be split | If traffic is split, [end that first](#end-split-or-unknown-web-traffic). Read `wrangler deployments status` for web and Jobs. If any older web version serves or may have served, confirm step 1 and do step 2 now |
+
+**A failed deploy does not restart recording by itself.** Its automatic rollback
+restores the version that served before. If that version records and the new one
+does not, the rollback would restart recording, so the deploy refuses that pair.
+The [documented emergency](operations/03_release.md#if-the-notice-cannot-be-finished-in-time)
+is the other case. There web first goes back to a version that records nothing, so
+the automatic rollback ends there too. If the failed deploy was the one
+that restarts recording, finish step 5 again in full, with a new clearance,
+before you merge, re-run or dispatch.
+
+One case is left. If someone switches web by hand while a deploy runs, and the
+script then cannot read what serves, it restores the version it replaced. That
+ends an outage, but the version may record. So stop the running deploy before any
+switch by hand. If recording did restart, tell Release Reviewer and Privacy &
+Legal at once and do not seed.
+
+These steps are rehearsed with local databases and a stubbed
+`scripts/deploy.sh`. How Cloudflare applies the variable, splits and restores
+traffic, starts and limits the cron, pools database connections and expires
+cached notices, and the operator's access to the hosted database, are not
+tested yet.
 
 ### The shared bot token
 
@@ -332,23 +844,27 @@ as a shortcut. Never `wrangler queues purge` here.
 
 ## Rollback (restores ownership once)
 
-> **Do not run this rollback. Fix forward.** It puts an older Jobs version back
-> and gives the daily cron to web. Older Jobs versions keep unconfirmed alert
-> addresses past seven days when cleanup is off, and no web build has a queue or
-> daily handler. The blocks below do not check for either.
->
-> - **Jobs is bad:** leave both queues and both crons on `two-web-jobs` and deploy
->   a corrected version from `main`, as in step 3 of the
->   [handoff sequence](#handoff-sequence-authorized-operator-serialized).
-> - **The handoff stopped halfway:** keep delivery paused and finish steps 3 and 4
->   with a corrected version. Messages wait in the queues. Do it before 00:00 UTC,
->   when the daily pass runs.
-> - **Only web is bad:** use the [web rollback](runbook.md#worker-rollback). It
->   leaves Jobs, its queues and its crons alone.
->
-> The [release guide](operations/03_release.md#seven-day-expiry-fix-forward) has
-> the same rule for production. The rest of this section stays for reference
-> until a release adds a check of both targets.
+Where migration 1060 is applied, finish steps 1 and 2 of
+[Roll back past the sign-in dates](#roll-back-past-the-sign-in-dates) first.
+This rollback gives the daily prune cron back to web, so
+`ACCOUNT_GAME_RETENTION_ENABLED` must be exactly `"false"` on both Workers. Pre-handoff
+code deletes without checking dates, and its web version must still
+serve Privacy Policy v16. If it does not, stop and fix forward.
+
+The block below checks both targets before it changes anything, and the web
+Worker again before it moves the queues and the crons. First
+[prove](#roll-back-past-the-sign-in-dates) `PRE_HANDOFF_SHA` as in step 3, once
+for `two-web-next` with `GOOD_WEB_VERSION` into `WEB_PROOF` and, unless
+`FIRST_INSTALL=1`, once for `two-web-jobs` with `GOOD_JOBS_VERSION` into
+`JOBS_PROOF`. Versions from before this setting existed do not hold `"false"` and
+are refused. So is every web build today, because none has a queue or daily
+handler. Then leave the queues and crons on `two-web-jobs` and fix forward. If the
+handoff stopped halfway, keep delivery paused and finish steps 3 and 4 of the
+[handoff sequence](#handoff-sequence-authorized-operator-serialized) with a
+corrected version before 00:00 UTC, when the daily pass runs. If only web is bad,
+use the [web rollback](runbook.md#worker-rollback). It leaves Jobs alone.
+Afterwards run the step 1 read-back on both Workers and confirm the next daily
+pass.
 
 `wrangler rollback` only changes which Worker version is active. Queue
 consumers are queue-side attachments and cron schedules are trigger settings
@@ -402,8 +918,6 @@ the rollback.
 ```bash
 (
   set -euo pipefail
-  # STOP: do not run. This brings back a Jobs version that keeps expired
-  # addresses. Fix forward, see the top of this section.
   # REMOTE MUTATION: run only after the incident's rollback decision.
   # Enclosing fail-fast boundary: any failure stops the rollback before later
   # mutations. Preflight validates pointers, commit, configs and live ownership
@@ -463,6 +977,13 @@ the rollback.
   # they are absent. Tokens come from the environment, never argv.
   : "${CF_ACCOUNT_ID:?staging account id}"
   : "${CLOUDFLARE_API_TOKEN:?injected, never on argv}"
+
+  # --- Preflight: proven targets (reads, no mutations) ---
+  # Either version can own the daily prune cron during this rollback.
+  node ci/expiry-proof.mjs check two-web-next "$GOOD_WEB_VERSION" "$PRE_HANDOFF_SHA" "${WEB_PROOF:?}"
+  if [ "${FIRST_INSTALL:-0}" != "1" ]; then
+    node ci/expiry-proof.mjs check two-web-jobs "$GOOD_JOBS_VERSION" "$PRE_HANDOFF_SHA" "${JOBS_PROOF:?}"
+  fi
 
   # --- Preflight: rollback configs (local writes, no Cloudflare mutations) ---
   # $PRE_HANDOFF_SHA is the pre-handoff main commit: the commit SHA the
@@ -554,6 +1075,9 @@ the rollback.
   fi
   npx --no-install wrangler rollback "$GOOD_WEB_VERSION" --name two-web-next -y
 
+  # The proven web version must be the one that serves before it owns anything.
+  node ci/expiry-proof.mjs serving two-web-next "$GOOD_WEB_VERSION" "$PRE_HANDOFF_SHA" "$WEB_PROOF"
+
   # Move consumers back state-aware: read live metadata first, fail on failed
   # reads or unexpected consumers, skip already-completed web-only queues, and
   # never blindly add or remove an owner. A queue with both owners converges by
@@ -596,6 +1120,7 @@ the rollback.
   # still lists both schedules; apply its triggers, then clear the jobs
   # Worker's schedules by applying its produce-only config from the same
   # commit.
+  node ci/expiry-proof.mjs serving two-web-next "$GOOD_WEB_VERSION" "$PRE_HANDOFF_SHA" "$WEB_PROOF"
   npx --no-install wrangler triggers deploy --config ./rollback-wrangler.jsonc --env ""
   npx --no-install wrangler triggers deploy --config ./rollback-wrangler.jobs.jsonc --env ""
 
@@ -702,9 +1227,6 @@ locks.
 
 ### First install: no prior jobs application version
 
-> **Do not run this path either.** It also gives the daily cron to web, which has
-> no daily handler. Follow [the rule above](#rollback-restores-ownership-once).
-
 Right now `two-web-jobs` is only the inert bootstrap draft (zero crons, no
 queue bindings) plus the existing staging `BOT_KEY_ID`; `BOT_ENDPOINT_URL` and
 `BOT_SHARED_SECRET` are deliberately absent so the required-secrets gate stays
@@ -720,9 +1242,10 @@ is not the rollback. If the handoff fails before the first jobs attach:
   queue-side consumers or the trigger schedules; move both back explicitly with
   the same block as the standard rollback above (same `max_retries` 10,
   batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs` line by setting `FIRST_INSTALL=1`: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
-  **Never pick steps out of that block.** Here it has no check
-  that stops a web version without a daily handler, so do not run it at all yet.
-  Leave both queues and both crons on `two-web-jobs` and fix forward.
+  **Never pick steps out of that block.** Run all of it. Its web
+  check still applies and stops before any change. It refuses every web build
+  today, because none has a queue or daily handler. After a refusal leave both
+  queues and both crons on `two-web-jobs` and fix forward.
 - Partial detach/attach re-entry is state-aware: re-run the main rollback
   block, which reads live consumer metadata first (`consumer list --json`),
   fails on a failed list or an unexpected consumer, skips queues already back

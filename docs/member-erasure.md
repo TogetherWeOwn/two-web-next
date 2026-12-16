@@ -3,17 +3,10 @@
 `bin/erase-member.mjs` backs the published deletion promise
 (`src/privacy-content.ts` "Deletion"): "Ask anytime to be removed … and we
 delete your rows." A moderator who receives a removal request runs this
-operator command; there is no self-serve path.
+operator command; there is no self-serve path. Where migration 1060 is applied,
+finish every erasure with [the check below](#after-migration-1060).
 
 ## Usage
-
-> **Do not use this command once migration 1060 is applied.** It would report
-> success and leave the member's sign-in date behind, and its dry run would not
-> show it. Use only a checkout that includes migration 1060, even after a web
-> rollback. If this command was already used, the erasure is incomplete. Repair it
-> under the same authorization. Run the command from that checkout **with
-> `--apply`** for the same id and target, then without it. A dry run deletes
-> nothing. `account_retention` must then be `0`.
 
 ```sh
 node --import ./bin/ts-hook.mjs bin/erase-member.mjs --discord-id=<snowflake>
@@ -145,6 +138,7 @@ For ONE Discord id, in one transaction:
 | `web_session_grace` | `user_id` (retired predecessor identity and bearer hashes) |
 | `join_attempts` | `discord_id` |
 | `event_echo_members` | `user_id` (the aggregate event echo remains) |
+| `account_retention` | `user_id` (the protection date survives session expiry and can exist even if the roster write failed) |
 | `member_steam_link_requests` | `member_id` (cascades from `users`; unlink also removes pending proof) |
 | `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
 | `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
@@ -154,6 +148,10 @@ For ONE Discord id, in one transaction:
 | `game_reviews` | `member_id` (cascades from `users`; the member's reviews and the reports filed against them) |
 | `game_review_reports` | `reporter_id` (cascades from `users`; reports the member filed) |
 
+Dry-run and apply both require migration 1060. Erasure deletes the protection
+date directly, even for a member with no roster row or remaining session.
+The shared recording start contains no member data and stays in place.
+
 The receipt counts direct deletes. Steam, game list, saved edition and game review rows cascade. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a
 rotated member shows 1 under each key. Dry-run includes those same rows. The
@@ -161,8 +159,25 @@ disposable-Postgres proofs in `test/session-predecessor-grace-postgres.test.ts`
 and `test/session-predecessor-grace-erasure.test.ts` check dry-run, deletion,
 repeat apply and preservation of another member's live session and grace.
 
-A second apply is a no-op: every count returns 0. Once migration 1060 is applied
-that does not prove a complete erasure. See [the warning above](#usage).
+A second apply is a no-op: every count returns 0.
+
+### After migration 1060
+
+Use only a checkout that includes migration 1060, even while an older Worker
+serves or after a rollback. **An older command reports success and leaves the
+member's sign-in date behind.** Nothing stops you from running it and nothing
+reports the leftover, so check every erasure:
+
+1. Run the command with `--apply`.
+2. Run it again without `--apply`, with the same id and target. `counts` must
+   contain `account_retention` and it must be `0`. Keep the result in the
+   private support case.
+
+Output without an `account_retention` count came from an older command. Repair it
+from the current checkout: run `--apply` again for the same id, then the dry run
+in step 2. This works even if the member has no `users` row or any other row
+left. Never delete the date by hand. If the count is not `0` after the repair,
+the member may have signed in again. Check that before you run it once more.
 
 ### Freed seats
 
