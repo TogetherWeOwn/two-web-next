@@ -237,6 +237,9 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
 
   it("counts and erases grace with its member's sessions, leaving another member intact", async () => {
     const other = "100000000000000402";
+    const dated = "2025-06-01T12:00:00.000Z";
+    await fixture.client`insert into account_retention (user_id, protected_at)
+      values (${USER}, ${dated}), (${other}, ${dated})`;
     await store.create(session("erase-source"));
     await store.create(session("erase-other-source", other));
     expect(await store.rotate("erase-source", session("erase-successor"))).toBe(true);
@@ -282,6 +285,9 @@ describe.skipIf(!url)("postgres predecessor grace", () => {
       select user_id from web_session_grace order by user_id`;
     expect(grace.map((row) => row.user_id)).toEqual([other]);
     expect((await countMemberRows(sql, other)).account_retention).toBe(1);
+    expect(
+      await fixture.client`select user_id from account_retention where protected_at = ${dated}`,
+    ).toEqual([{ user_id: other }]);
     expect(await store.get("erase-other-source")).not.toBeNull();
     expect(await store.get("erase-other-successor")).not.toBeNull();
     expect(await eraseMember(sql, USER, { dryRun: false })).toEqual({
