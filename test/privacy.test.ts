@@ -42,7 +42,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v15 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v16 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -51,7 +51,7 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 15');
+    expect(html).toContain('data-testid="privacy-version">Version 16');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
     expect(html).toContain("the sign-in page of our webmail at webmail.two.gg");
@@ -124,7 +124,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 15");
+    expect(await res.text()).toContain("Version 16");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -134,9 +134,9 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins Version 15 to its content file and retains v1 through v14", () => {
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
+  it("pins Version 16 to its content file and retains v1 through v15", () => {
+    expect(POLICY_VERSION).toBe(16);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
@@ -152,6 +152,7 @@ describe("policy versioning contract", () => {
     expect(existsSync(resolve(root, "content/privacy-policy-v12.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v13.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v14.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v15.md"))).toBe(true);
   });
 
   it("drops the legacy-stack claims", () => {
