@@ -144,8 +144,9 @@ class Element {
   }
 }
 
-function fixture(search = "") {
+function fixture(search = "", profile?: { hidden: boolean; dataset: { profileVersion: string } }) {
   const document = {
+    addEventListener: vi.fn(),
     activeElement: null as Element | null,
     createElement: (tag: string): Element => new Element(tag, document),
     createTextNode: (text: string): Element => {
@@ -174,6 +175,7 @@ function fixture(search = "") {
   const identityEdit = node(identityActions, "a");
   identityEdit.setAttribute("href", "#edit-heading");
   const root = node(page, "section", "profile-edit");
+  if (profile) Object.assign(root, { closest: () => profile });
   root.setAttribute("data-island", "member-profile");
   root.setAttribute("data-member-id", "100000000000000001");
   const heading = node(root, "h2");
@@ -209,6 +211,7 @@ function fixture(search = "") {
   const timers: (() => void)[] = [];
   const window = new EventTarget();
   runInNewContext(binder, {
+    AbortController: profile ? AbortController : undefined,
     document,
     window,
     fetch,
@@ -258,6 +261,53 @@ function fixture(search = "") {
 }
 
 describe("shipped member-profile edit lifecycle", () => {
+  it.each([false, true])(
+    "covers a dirty profile before sign-out navigation even if cancelled (pending check: %s)",
+    async (pending) => {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const f = fixture("", profile);
+      const match = new Response(null, { headers: { "x-two-profile-version": "current" } });
+      f.window.dispatchEvent(new Event("pageshow"));
+      f.requests[0]!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(false);
+      f.enter({ bio: "Unsaved" });
+
+      const logout = f.document.createElement("form");
+      const assign = vi.fn(() => ({
+        covered: profile.hidden,
+        cancelled: f.departure().defaultPrevented,
+      }));
+      const confirmed = deferred<Response>();
+      runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+        window: f.window,
+        document: { ...f.document, querySelector: () => logout },
+        location: { assign },
+        fetch: () => confirmed.promise,
+        setTimeout: vi.fn(),
+        clearTimeout: vi.fn(),
+        CustomEvent,
+      });
+      logout.dispatch("submit");
+      expect(profile.hidden).toBe(false);
+      if (pending) f.window.dispatchEvent(new Event("focus"));
+      confirmed.resolve(new Response(null, { status: 303 }));
+      await flush();
+      expect(assign).toHaveBeenCalledWith("/");
+      expect(assign).toHaveReturnedWith({ covered: true, cancelled: true });
+
+      if (pending) f.requests[1]!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(true);
+      f.window.dispatchEvent(new Event("focus"));
+      f.requests.at(-1)!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(true);
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+      expect(f.departure().defaultPrevented).toBe(true);
+    },
+  );
+
   it("only reveals the owner and games for the latest matching profile check", async () => {
     const profile = { hidden: true, dataset: { profileVersion: "original" } };
     const root = { closest: () => profile, querySelector: () => null };

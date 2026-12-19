@@ -7,13 +7,14 @@
     // Keep it covered until a fresh request confirms both the owner and the games.
     let current;
     let first = true;
+    let signedOut = false;
     function cover() {
       current?.abort();
       profile.hidden = true;
     }
     async function verify() {
       cover();
-      if (document.hidden) return;
+      if (signedOut || document.hidden) return;
       current = new AbortController();
       const { signal } = current;
       try {
@@ -40,6 +41,11 @@
       }
     }
     window.addEventListener("pagehide", cover);
+    window.addEventListener("two:signed-out", () => {
+      // Even if the same member signs back in, only a new document can show their profile.
+      signedOut = true;
+      cover();
+    });
     window.addEventListener("two:session-expired", cover);
     window.addEventListener("two:auth-recheck", verify);
     window.addEventListener("pageshow", verify);

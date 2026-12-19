@@ -167,6 +167,8 @@
           clearTimeout(deadline);
           if (timedOut) return;
           if (response.type === "opaqueredirect" || response.status === 303) {
+            // publish() reaches other tabs. Unsaved edits can cancel this tab's navigation.
+            window.dispatchEvent(new CustomEvent("two:signed-out"));
             publish();
             location.assign("/");
           } else {
