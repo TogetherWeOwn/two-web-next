@@ -335,6 +335,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
     });
 
+    it("withholds the events board when Discord hides cannot be read", async () => {
+      const board = await loadMembersBoardData({
+        env: { APP_URL: "https://next.example.test" } as never,
+        session: { status: "authenticated", userId: MEMBER.userId, member: true },
+        seasonParam: null,
+        scopeParam: null,
+        activityParam: null,
+        setHeaders: () => {},
+        dbForFn: async () => fixture.db,
+      });
+      expect(board).toMatchObject({ available: false, rows: [] });
+    });
+
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
       const erased = "100000000000000109";
