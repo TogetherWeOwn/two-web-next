@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { serializeSigned } from "hono/utils/cookie";
 import app from "../app";
+import { noHiddenMembers } from "./bot-reads";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
@@ -163,6 +164,7 @@ export function boardPeriodHarness(
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessions,
     ...(options.state === "unavailable" ? {} : { ADMIN_DB: db }),
+    BOT_READS: noHiddenMembers(),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as unknown as Env;
   async function cookie(actor: Actor) {

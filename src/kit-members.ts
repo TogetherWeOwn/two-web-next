@@ -15,9 +15,9 @@ import {
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { safeNext } from "./join/service";
 import { SPARKS_FILTER_ERROR } from "./leaderboards/captions";
+import { loadEventsRanking } from "./leaderboards/hidden";
 import {
   boardRows,
-  loadMemberRanking,
   parseActivityParam,
   parseScopeParam,
   type BoardRow,
@@ -39,7 +39,7 @@ export type LoadRanking = (
   game: string | null,
   scope?: "overall" | "relative",
   viewerId?: string,
-) => Promise<RankedMember[]>;
+) => Promise<RankedMember[] | null>;
 
 export type { BoardViewEntry, QueueBoardView, RecordBoardView };
 
@@ -212,7 +212,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
     db = await args.dbForFn({ env: args.env });
     ranked = sparks
       ? await (args.loadSparksRankingFn ?? loadSparksRanking)(args.env, db)
-      : await (args.loadRankingFn ?? loadMemberRanking)(
+      : await (args.loadRankingFn ?? ((...ranking) => loadEventsRanking(args.env, ...ranking)))(
           db,
           season,
           activity.game,

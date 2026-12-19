@@ -27,7 +27,7 @@ function capturingDb() {
 
 async function captureRelative(season: string, game: string | null) {
   const { db, queries, execute } = capturingDb();
-  await loadMemberRanking(db, parseSeasonParam(season)!, game, "relative", VIEWER);
+  await loadMemberRanking(db, [], parseSeasonParam(season)!, game, "relative", VIEWER);
   expect(execute).toHaveBeenCalledTimes(2);
   expect(queries).toHaveLength(2);
   return queries;
@@ -60,14 +60,14 @@ describe("relative viewer contract", () => {
   it("rejects a missing viewer before executing any statement on a non-null database", async () => {
     const { db, execute } = capturingDb();
     await expect(
-      loadMemberRanking(db, parseSeasonParam("2026-09")!, "go", "relative"),
+      loadMemberRanking(db, [], parseSeasonParam("2026-09")!, "go", "relative"),
     ).rejects.toThrow(new Error("loadMemberRanking: the relative scope needs a viewer id"));
     expect(execute).not.toHaveBeenCalled();
   });
 
   it("preserves the empty no-database result even without a viewer", async () => {
     await expect(
-      loadMemberRanking(null, parseSeasonParam("2026-09")!, "go", "relative"),
+      loadMemberRanking(null, [], parseSeasonParam("2026-09")!, "go", "relative"),
     ).resolves.toEqual([]);
   });
 });

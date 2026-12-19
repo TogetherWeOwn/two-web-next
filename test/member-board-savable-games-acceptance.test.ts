@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { loadMembersBoardData } from "../src/kit-members";
@@ -67,6 +68,7 @@ function boardHarness(
     SESSION_SECRET,
     SESSION_STORE: sessions,
     ADMIN_DB: db as unknown as Db,
+    BOT_READS: noHiddenMembers(),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as unknown as Env;
 

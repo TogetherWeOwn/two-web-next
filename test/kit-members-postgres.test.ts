@@ -28,6 +28,8 @@ import {
   queueMembersBoardView,
   recordQueuedMembersBoardView,
 } from "../src/kit-members";
+import { readHiddenMembers } from "../src/leaderboards/hidden";
+import { loadMemberRanking } from "../src/leaderboards/members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
@@ -311,6 +313,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             activityParam: null,
             setHeaders: () => {},
             dbForFn: async () => connection,
+            loadRankingFn: (db, ...board) => loadMemberRanking(db, [], ...board),
             queueBoardViewFn: (db, entry) => queueMembersBoardView(locals, db, entry),
           });
           return new Response(data.rows.map((row) => row.username).join(" "), { status: 200 });
@@ -346,6 +349,71 @@ describe.skipIf(!process.env.DATABASE_URL)(
         dbForFn: async () => fixture.db,
       });
       expect(board).toMatchObject({ available: false, rows: [] });
+    });
+
+    it("hides a member the bot hides from event rows, ranks and counts for both scopes", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "326474832151838730";
+      try {
+        await bot.sql`create table web_v1.contract_meta (guild_id text)`;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await fixture.client`
+          insert into rsvps (event_id, user_id, status)
+          select event_id, ${MODERATOR.userId}, status from rsvps
+          where user_id = ${SUBJECT.userId} limit 1`;
+        const web = observeMemberReads(fixture.db);
+        const reader = observeMemberReads(bot.readDb() as unknown as typeof web);
+        const board = async (scopeParam: string | null) => {
+          const response = await memberReadResponse(
+            { method: "GET", route: "/leaderboards/members" },
+            {
+              resource: "leaderboard",
+              action: "list",
+              route: "leaderboards.members",
+              viewer: MODERATOR.userId,
+            },
+            (entry) => recordAccess(fixture.db, entry),
+            async () =>
+              Response.json(
+                await loadMembersBoardData({
+                  env: { APP_URL: "https://next.example.test" } as never,
+                  session: { status: "authenticated", userId: MODERATOR.userId, member: true },
+                  seasonParam: null,
+                  scopeParam,
+                  activityParam: null,
+                  setHeaders: () => {},
+                  dbForFn: async () => web,
+                  loadRankingFn: async (db, ...ranking) =>
+                    loadMemberRanking(db, await readHiddenMembers(reader, GUILD), ...ranking),
+                }),
+              ),
+          );
+          return { status: response.status, body: await response.text() };
+        };
+        const rows = async (scope: string | null) =>
+          JSON.parse((await board(scope)).body).rows.map(
+            (row: { rank: number; username: string }) => [row.rank, row.username],
+          );
+
+        expect((await board(null)).status).toBe(503);
+        await bot.sql`insert into web_v1.contract_meta values ('999999999999999999')`;
+        expect((await board(null)).status).toBe(503);
+        await bot.sql`update web_v1.contract_meta set guild_id = ${GUILD}`;
+        const both = [
+          [1, SUBJECT.username],
+          [2, MODERATOR.username],
+        ];
+        expect(await rows(null)).toEqual(both);
+        expect(await rows("relative")).toEqual(both);
+
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+      } finally {
+        await bot.dispose();
+      }
     });
 
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {

@@ -121,6 +121,59 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
     }
   });
 
+  it("sends the bot every website hide, and a refusal pages without stopping reconcile", async () => {
+    const [hidden, shown] = ["100000000000000701", "100000000000000702"];
+    for (const id of [hidden, shown, "not-a-discord-id"]) {
+      await sql`insert into users (id, username) values (${id}, ${id})`;
+      await sql`insert into profiles (user_id, leaderboard_opt_out) values (${id}, ${id !== shown})`;
+    }
+    const bodies: Record<string, unknown>[] = [];
+    const answers = [
+      { ok: false, error: { code: "internal", message: "m", retryable: true } },
+      { ok: true, result: { applied: false } },
+      { ok: true, result: { applied: true } },
+    ];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      const answer = answers[bodies.length - 1]!;
+      return Response.json(answer, { status: answer.ok ? 200 : 500 });
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const pages = () =>
+      errors.mock.calls.map(([line]) => (JSON.parse(String(line)) as { job: string }).job);
+    let dispatched = 0;
+    const env = {
+      ...envFor(async () => void dispatched++),
+      BOT_ENDPOINT_URL: "https://bot.example.test",
+      BOT_KEY_ID: "web-jobs",
+      BOT_SHARED_SECRET: "fixture-secret",
+      DISCORD_GUILD_ID: "326474832151838730",
+    } as JobsEnv;
+    try {
+      state.keys = ["first"];
+      await handleScheduled(controller(RECONCILE_CRON), env);
+      expect(dispatched).toBe(1);
+      expect(pages()).toEqual(["leaderboard:hides"]);
+      await handleScheduled(controller(RECONCILE_CRON), env);
+      expect(pages()).toHaveLength(2);
+      await sql`update profiles set leaderboard_opt_out = user_id = ${shown}`;
+      await handleScheduled(controller(RECONCILE_CRON), env);
+      expect(pages()).toHaveLength(2);
+      expect(bodies.map((body) => body.member_ids)).toEqual([[hidden], [hidden], [shown]]);
+      expect(bodies[0]).toMatchObject({
+        action: "leaderboard_hides.sync",
+        guild_id: "326474832151838730",
+        as_of: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+      });
+      expect(String(bodies[2]!.as_of) > String(bodies[0]!.as_of)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("an early consumer sees and settles committed rows before flight completion", async () => {
     state.keys = ["first"];
     let consumed = false;

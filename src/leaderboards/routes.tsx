@@ -6,13 +6,8 @@ import { bufferedMemberHtml, memberReadBoundary } from "../member-reads";
 import { memberGate } from "../profiles/routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "../profiles/routes-shared";
 import type { ProfileStores } from "../profiles/routes-stores";
-import {
-  boardRows,
-  loadMemberRanking,
-  parseActivityParam,
-  parseScopeParam,
-  type BoardRow,
-} from "./members";
+import { loadEventsRanking } from "./hidden";
+import { boardRows, parseActivityParam, parseScopeParam, type BoardRow } from "./members";
 import { MemberBoardFilterErrorPage, MemberLeaderboardPage } from "./pages";
 
 export const MEMBER_BOARD_PATH = "/leaderboards/members";
@@ -39,11 +34,20 @@ export function registerMemberLeaderboardRoutes(
     const activity = parseActivityParam(c.req.query("activity") ?? null);
     if (!activity.ok) return refused(activity.message);
     const db = await dbFor(c);
-    const ranked = await loadMemberRanking(db, window, activity.game, scope.scope, viewer.id);
+    const ranked = await loadEventsRanking(
+      c.env,
+      db,
+      window,
+      activity.game,
+      scope.scope,
+      viewer.id,
+    );
     const rows =
-      scope.scope === "relative"
-        ? (ranked as BoardRow[])
-        : boardRows(ranked, scope.scope, viewer.id);
+      ranked === null
+        ? []
+        : scope.scope === "relative"
+          ? (ranked as BoardRow[])
+          : boardRows(ranked, scope.scope, viewer.id);
     const season = window.label;
     c.set("boardView", {
       db,
@@ -59,7 +63,7 @@ export function registerMemberLeaderboardRoutes(
         session={{ ...viewer, avatar: null }}
         query={{ season, scope: scope.scope, activity: activity.game }}
         rows={rows}
-        available={db !== null}
+        available={ranked !== null}
       />,
     );
   };
