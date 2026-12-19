@@ -16,9 +16,11 @@ import type postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import { schemaFiles } from "../ci/schema-files.mjs";
 import { activityLog, events, featuredContents } from "../src/db/admin-schema";
+import { eventEchoMembers } from "../src/db/dormant-schema";
 import { schema } from "../src/db/index";
 import { observeMemberReads } from "../src/db/member-reads";
 import { validateNonSensitiveRead } from "../src/db/read-classification";
+import { webSessionGrace, webSessions } from "../src/db/schema";
 import { ERASURE_TABLES, eraseMember } from "../src/member-erasure";
 import { keyedMemberRead, MemberReadRefused, memberReadResponse } from "../src/member-reads";
 import { migrate } from "../src/sessions";
@@ -231,6 +233,20 @@ function auditCoverage(columns: LocatedColumn[], foreignKeys: ForeignKey[]) {
   };
 }
 
+function erasedTables(): Map<string, string> {
+  const { cascaded } = auditCoverage(collectMigrationColumns(), collectMigrationForeignKeys());
+  return new Map([
+    ...erasureDeleteKeys(),
+    ...cascaded.map((key) => key.split(".") as [string, string]),
+  ]);
+}
+
+function keyedReadOwners(): Map<string, string> {
+  const text = readFileSync(join(srcDir, "db/member-reads.ts"), "utf8");
+  const body = /const owners\b[^{]*\{([^}]*)\}/.exec(text)?.[1] ?? "";
+  return new Map([...body.matchAll(/(\w+): "?(\w+)"?,/g)].map((match) => [match[1]!, match[2]!]));
+}
+
 function walkSrc(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry);
@@ -323,8 +339,15 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
     }
   });
 
-  it("refuses a classified read that touches any table erased by cascade", () => {
-    const { cascaded } = auditCoverage(collectMigrationColumns(), collectMigrationForeignKeys());
+  it("gives every erased table a member column or a refusal in keyed reads", () => {
+    const owners = keyedReadOwners();
+    const undeclared = [...erasedTables()].filter(
+      ([table, column]) => ![column, "null"].includes(owners.get(table) ?? ""),
+    );
+    expect(undeclared, "declare these tables in src/db/member-reads.ts").toEqual([]);
+  });
+
+  it("refuses a classified read that touches any erased table", () => {
     const allowed: string[] = [];
     for (const [kind, table] of [
       ["events", events],
@@ -334,11 +357,11 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
       const fields = [{ path: ["id"], field: table.id }];
       const statement = `select "id" from "${getTableName(table)}"`;
       expect(() => validateNonSensitiveRead(kind, statement, fields)).not.toThrow();
-      for (const key of cascaded) {
-        const touching = `${statement} where exists (select 1 from "${key.split(".")[0]}")`;
+      for (const erased of erasedTables().keys()) {
+        const touching = `${statement} where exists (select 1 from "${erased}")`;
         try {
           validateNonSensitiveRead(kind, touching, fields);
-          allowed.push(`${kind} read ${key}`);
+          allowed.push(`${kind} read ${erased}`);
         } catch (error) {
           expect(error).toBeInstanceOf(MemberReadRefused);
         }
@@ -522,13 +545,16 @@ describe("member-erasure coverage (migrated Postgres)", () => {
     expect(audit).toMatchObject({ uncovered, undocumented });
   });
 
-  it("names the members in a keyed read of each cascaded table or refuses it", async () => {
+  it("names the members in a keyed read of each member table or refuses it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const tables = Object.values(schema).filter((value) => is(value, PgTable));
     const outcomes: Record<string, unknown> = {};
-    for (const key of (await auditCatalog(fixture.client)).cascaded) {
+    const cascaded = (await auditCatalog(fixture.client)).cascaded.map((key) => {
       const table = tables.find((candidate) => getTableName(candidate) === key.split(".")[0]);
       if (!table) throw new Error(`${key} has no Drizzle table`);
+      return table;
+    });
+    for (const table of [...cascaded, eventEchoMembers, webSessions, webSessionGrace]) {
       const read = { resource: "member", action: "list", route: "test.coverage" } as const;
       let subjects: string[] = [];
       const response = await memberReadResponse(
@@ -543,19 +569,22 @@ describe("member-erasure coverage (migrated Postgres)", () => {
             await keyedMemberRead(() => observeMemberReads(fixture.db).select().from(table)),
           ),
       );
-      outcomes[key] = response.status === 200 ? subjects : response.status;
+      outcomes[getTableName(table)] = response.status === 200 ? subjects : response.status;
     }
     vi.restoreAllMocks();
     const others = [KEPT, REPORTER];
     expect(outcomes).toEqual({
-      "game_review_reports.reporter_id": others,
-      "game_reviews.member_id": others,
-      "member_alert_emails.member_id": others,
-      "member_game_editions.member_id": others,
-      "member_game_lists.member_id": others,
-      "member_steam_games.member_id": 503,
-      "member_steam_link_requests.member_id": 503,
-      "member_steam_links.member_id": others,
+      game_review_reports: others,
+      game_reviews: others,
+      member_alert_emails: others,
+      member_game_editions: others,
+      member_game_lists: others,
+      member_steam_games: 503,
+      member_steam_link_requests: 503,
+      member_steam_links: others,
+      event_echo_members: 503,
+      web_sessions: 503,
+      web_session_grace: 503,
     });
   });
 
