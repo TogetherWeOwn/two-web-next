@@ -427,6 +427,7 @@ afterEach(async () => {
 const outageEnv = (): Env => ({
   ...env,
   DB: { connectionString: OUTAGE_URL },
+  BOT_DB: { connectionString: OUTAGE_URL },
   AGENT_DB: { connectionString: OUTAGE_URL },
 });
 const concretePath = (row: Case) =>
