@@ -90,7 +90,9 @@ let {
 const img = $derived(profileAvatarSrcset(member.id, member.avatar));
 const joined = $derived(profileJoinedMonth(member.joinedAt ?? null));
 const isNewMember = $derived(profileIsNewMember(member));
-const canonical = $derived(canonicalUrl(appUrl, profileVersion ? "/profile" : `/members/${member.id}`));
+const canonical = $derived(
+  canonicalUrl(appUrl, profileVersion ? "/profile" : `/members/${member.id}`),
+);
 const title = $derived(profileVersion ? "Your profile" : `${member.username} — Member profile`);
 const form: ProfileFormValues = $derived(
   values ?? {
