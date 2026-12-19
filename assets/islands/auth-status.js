@@ -85,12 +85,17 @@
       Math.max(100, 1000 - (Date.now() - last)),
     );
   }
+  function recheck() {
+    // Let private views hide immediately, before the throttled status check.
+    window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+    schedule();
+  }
   function connect() {
     if (channel || typeof BroadcastChannel === "undefined") return;
     try {
       channel = new BroadcastChannel("two:auth");
       channel.onmessage = function (event) {
-        if (event.data === "recheck") schedule();
+        if (event.data === "recheck") recheck();
       };
     } catch {
       channel = null;
@@ -108,7 +113,7 @@
     if (document.visibilityState === "visible") schedule();
   });
   window.addEventListener("storage", function (event) {
-    if (event.key === storageKey && event.newValue) schedule();
+    if (event.key === storageKey && event.newValue) recheck();
   });
   window.addEventListener("pagehide", function () {
     if (channel) {

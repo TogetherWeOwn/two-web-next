@@ -1,5 +1,6 @@
 import { dbFor } from "../admin/db";
 import type { Env } from "../env";
+import { etagFor } from "../http/conditional";
 import { accountGameListsEnabled, accountPriceAlertsEnabled } from "./account-list-route";
 import { accountGameLists, withUntrackedUnpriced } from "./account-lists";
 import { alertEmailStore } from "./alert-email";
@@ -15,7 +16,13 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
   const steamApps = await store.steamApps(Object.keys(read.alerts));
   const lists = await withUntrackedUnpriced(read, steamApps, gdaReadClient(env));
   const emailStatus = await alertEmailStore(db).status(memberId);
+  // Equal counts (or two editions of the same game) don't identify a saved list.
+  const version = await etagFor(
+    JSON.stringify([memberId, lists.wishlist, lists.ignored, lists.hidden, lists.owned, editions]),
+    "SHA-256",
+  );
   return {
+    version,
     lists,
     editions,
     notSaved: url.searchParams.get("games") === "not-saved",

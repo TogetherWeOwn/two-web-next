@@ -258,6 +258,42 @@ function fixture(search = "") {
 }
 
 describe("shipped member-profile edit lifecycle", () => {
+  it("only reveals the owner and games for the latest matching profile check", async () => {
+    const profile = { hidden: true, dataset: { profileVersion: "original" } };
+    const root = { closest: () => profile, querySelector: () => null };
+    const window = new EventTarget();
+    const document = Object.assign(new EventTarget(), { querySelector: () => root });
+    const location = { reload: vi.fn() };
+    const pending = deferred<Response>();
+    const reply = (version: string) =>
+      new Response(null, { headers: { "x-two-profile-version": version } });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(reply("original"))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(reply("different owner or edition"));
+    runInNewContext(binder, { window, document, location, fetch, AbortController });
+
+    window.dispatchEvent(new Event("pageshow"));
+    await flush();
+    expect(profile.hidden).toBe(false);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(profile.hidden).toBe(true);
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("two:auth-recheck"));
+    await flush();
+    pending.resolve(reply("original"));
+    await flush();
+    expect(profile.hidden).toBe(true);
+    expect(location.reload).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(profile.hidden).toBe(true);
+    expect(location.reload).toHaveBeenCalledOnce();
+  });
+
   it("warns only while the profile differs from its accepted baseline", async () => {
     const f = fixture();
     expect(f.departure().defaultPrevented).toBe(false);

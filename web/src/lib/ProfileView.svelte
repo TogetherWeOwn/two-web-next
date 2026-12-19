@@ -59,6 +59,7 @@ const PRIVACY_HELP_ID = "profile-leaderboard-privacy-help";
 
 let {
   member,
+  profileVersion,
   stats = null,
   isOwner,
   isModerator = false,
@@ -72,6 +73,7 @@ let {
   ownerSettings,
 }: {
   member: MemberView;
+  profileVersion?: string;
   stats?: MemberStats | null;
   isOwner: boolean;
   isModerator?: boolean;
@@ -89,7 +91,7 @@ const img = $derived(profileAvatarSrcset(member.id, member.avatar));
 const joined = $derived(profileJoinedMonth(member.joinedAt ?? null));
 const isNewMember = $derived(profileIsNewMember(member));
 const canonical = $derived(canonicalUrl(appUrl, `/members/${member.id}`));
-const title = $derived(`${member.username} — Member profile`);
+const title = $derived(profileVersion ? "Your profile" : `${member.username} — Member profile`);
 const form: ProfileFormValues = $derived(
   values ?? {
     bio: member.bio ?? "",
@@ -135,7 +137,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   <link rel="stylesheet" href="/theme.css" />
   <link rel="stylesheet" href="/profile-theme.css" />
 </svelte:head>
-<div class="base-theme profile-theme" data-theme="profile">
+<div class="base-theme profile-theme" data-theme="profile" data-profile-version={profileVersion} hidden={!!profileVersion}>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="bar profile-header-bar">
     <a class="brand" href="/">TWO</a>
@@ -504,8 +506,20 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   </main>
   <SiteFooter theme="profile" />
 </div>
+{#if profileVersion}
+  <p class="profile-check" role="status">
+    Your profile is hidden until we can confirm it’s current.
+    <a href="/profile">Reload profile</a>
+  </p>
+{/if}
 
 <style>
+  .profile-check { margin: var(--space-6); }
+  .profile-theme:not([hidden]) + .profile-check { display: none; }
+  @media (scripting: none) {
+    .profile-theme[data-profile-version][hidden] { display: block; }
+    .profile-check { display: none; }
+  }
   .profile-theme .profile-player {
     background: transparent; border: 0; padding-inline: 0;
   }
