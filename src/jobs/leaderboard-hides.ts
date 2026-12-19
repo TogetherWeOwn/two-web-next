@@ -25,8 +25,10 @@ export async function syncLeaderboardHides(
   assertBotConfigured({ url, keyId, secret });
   const [list] = await db.begin(async (tx) => {
     await tx`set local statement_timeout = '5s'`;
+    // One read at a time, stamped after the lock, so a later time never carries older choices.
+    await tx`select pg_advisory_xact_lock(hashtextextended('leaderboard-hides', 0))`;
     return tx<{ as_of: string; member_ids: string[] }[]>`
-      select to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as as_of,
+      select to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as as_of,
         coalesce(json_agg(user_id order by user_id), '[]'::json) as member_ids
       from profiles
       where leaderboard_opt_out and user_id ~ '^[1-9][0-9]{16,19}$'
