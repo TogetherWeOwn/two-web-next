@@ -57,6 +57,7 @@ const MEMBER_KEYED_COLUMNS = new Set([
 const CASCADED_COLUMNS = [
   "game_review_reports.reporter_id",
   "game_reviews.member_id",
+  "member_alert_deliveries.member_id",
   "member_alert_emails.member_id",
   "member_game_editions.member_id",
   "member_game_lists.member_id",
@@ -444,6 +445,8 @@ describe("member-erasure coverage (migrated Postgres)", () => {
         values (${id}, 1, 'steam', '440', 'GB')`;
       await sql`insert into member_alert_emails (member_id, address, expires_at)
         values (${id}, ${`${id}@example.test`}, '2099-01-01T00:00:00Z')`;
+      await sql`insert into member_alert_deliveries (member_id, igdb_id, channel, alert_set_at, delivery_key, price_cents, claimed_at, lease_until)
+        values (${id}, 1, 'discord', '2026-12-01T00:00:00Z', gen_random_uuid(), 999, '2026-12-01T00:01:00Z', '2026-12-01T00:02:00Z')`;
       await sql`insert into game_reviews (member_id, igdb_id, rating) values (${id}, 1, 5)`;
     }
     for (const [reporter, author] of [
@@ -576,6 +579,7 @@ describe("member-erasure coverage (migrated Postgres)", () => {
     expect(outcomes).toEqual({
       game_review_reports: others,
       game_reviews: others,
+      member_alert_deliveries: 503,
       member_alert_emails: others,
       member_game_editions: others,
       member_game_lists: others,

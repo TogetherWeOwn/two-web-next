@@ -658,16 +658,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select 1 from games where igdb_id = 1 for no key update`;
             expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           });
-          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
-          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
-            await other`select pg_terminate_backend(${backend!.pid})`;
-            return fired;
+          const shortLease = alertDeliveryStore(fixture.db, "discord", { leaseMs: 50 });
+          const failed = shortLease.deliver(me, [quote(999)], async (_fired, current) => {
+            const live = await current();
+            expect(live.map((f) => f.igdbId)).toEqual([1]);
+            throw new Error("worker stopped after provider accepted");
           });
           await expect(failed).rejects.toThrow("Price alert store query failed");
-          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          const retrySend = vi.fn(async (f: Fired[]) => f);
+          expect(await shortLease.deliver(me, [quote(999)], retrySend)).toBe(0);
+          expect(retrySend).not.toHaveBeenCalled();
+          await new Promise((r) => setTimeout(r, 80));
+          expect(await shortLease.reconcile()).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
-          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          expect(await delivery.deliver(me, [quote(999)], retrySend)).toBe(0);
+          expect(retrySend).not.toHaveBeenCalled();
           await lists.setAlert(me, "alpha", discord);
           const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);

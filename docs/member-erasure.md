@@ -143,6 +143,7 @@ For ONE Discord id, in one transaction:
 | `member_game_lists` | `member_id` (cascades from `users`; wishlist and ignore entries) |
 | `member_game_editions` | `member_id` (saved editions cascade from `users`) |
 | `member_alert_emails` | `member_id` (cascades from `users`; price alert address and consent) |
+| `member_alert_deliveries` | `member_id` (cascades from `users`; in-flight price alert delivery claims) |
 | `game_reviews` | `member_id` (cascades from `users`; the member's reviews and the reports filed against them) |
 | `game_review_reports` | `reporter_id` (cascades from `users`; reports the member filed) |
 

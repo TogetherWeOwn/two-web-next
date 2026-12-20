@@ -1,10 +1,12 @@
+import type { Db } from "../db";
 import type { Env } from "../env";
 import { currentReleaseFields } from "../release-tag";
 import { accountPriceAlertsEnabled } from "./account-list-route";
-import type { Db } from "../db";
 import {
   alertDeliveryStore,
   alertMessage,
+  type ClaimedDelivery,
+  deliveryNonce,
   emailAlertBody,
   type Quote,
   usSteamCents,
@@ -36,13 +38,14 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
  * kept, the run goes on. retry (any shared failure): kept, the run stops.
  */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
-export type DmSend = (content: () => Promise<string | null>) => Promise<DmOutcome>;
+export type DmPayload = string | { content: string; nonce?: string };
+export type DmSend = (content: () => Promise<DmPayload | null>) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
 const SEND_TIMEOUT_MS = 3_000;
 
 type DiscordStep = "open_channel" | "check_membership" | "send_message";
 
-/** Opens the DM channel before `deliver`; the send asks Discord about membership right before posting. */
+/** Opens the DM channel before claiming; the send asks Discord about membership right before claiming and posting. */
 export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
   const headers = {
     authorization: `Bot ${botToken}`,
@@ -104,9 +107,20 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
       if (!member) return "retry";
       if (member.status !== 200)
         return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
-      const text = await content();
-      if (text === null) return "skip";
-      const message = { content: text, allowed_mentions: { parse: [] }, flags: 4 };
+      const payload = await content();
+      if (payload === null) return "skip";
+      const text = typeof payload === "string" ? payload : payload.content;
+      const nonce = typeof payload === "string" ? undefined : payload.nonce;
+      const message =
+        nonce === undefined
+          ? { content: text, allowed_mentions: { parse: [] }, flags: 4 }
+          : {
+              content: text,
+              allowed_mentions: { parse: [] },
+              flags: 4,
+              nonce,
+              enforce_nonce: true,
+            };
       const sent = await call("send_message", `/channels/${id}/messages`, SEND_TIMEOUT_MS, message);
       if (!sent || sent.status >= 500) return "unknown";
       return sent.status === 200 ? "sent" : failed(sent);
@@ -115,7 +129,10 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
 }
 
 type Deps = {
-  store: ReturnType<typeof alertDeliveryStore>;
+  store: Pick<
+    ReturnType<typeof alertDeliveryStore>,
+    "reconcile" | "dueGames" | "dueMembers" | "claim" | "settle" | "dedupRetry"
+  >;
   gda: GdaClient;
   now: number;
   clock?: () => number;
@@ -128,6 +145,7 @@ type Deps = {
       email: (
         recipient: { id: string; address: string },
         body: string,
+        deliveryKey?: string,
       ) => ReturnType<typeof sendAlertEmail>;
     }
 );
@@ -149,6 +167,7 @@ export async function deliverPriceAlerts(deps: Deps) {
   };
   try {
     if (clock() - now > ALERT_RUN_BUDGET_MS) return tally;
+    await store.reconcile();
     const due = await store.dueGames(ALERT_GAMES_PER_RUN);
     tally.games = due.length;
     const quotes: Quote[] = [];
@@ -163,33 +182,73 @@ export async function deliverPriceAlerts(deps: Deps) {
     for (const memberId of members) {
       if (clock() - now > ALERT_RUN_BUDGET_MS - 3 * DISCORD_TIMEOUT_MS) break;
       tally.members++;
-      const send = "dm" in deps ? await deps.dm(memberId).catch(() => "retry" as const) : null;
+      if ("email" in deps) {
+        const claimed = await store.claim(memberId, quotes);
+        if (!claimed || !claimed.recipient) continue;
+        const outcome = await deps.email(
+          claimed.recipient,
+          emailAlertBody(claimed.fired),
+          claimed.deliveryKey,
+        );
+        tally[outcome]++;
+        if (outcome === "sent" || (outcome === "unknown" && !store.dedupRetry)) {
+          tally.fired += await store.settle(claimed.deliveryKey, "consumed");
+        } else if (outcome === "retry" || outcome === "skip") {
+          await store.settle(claimed.deliveryKey, "release");
+        }
+        if (outcome === "retry" || outcome === "unknown") break;
+        continue;
+      }
+
+      const send = await deps.dm(memberId).catch(() => "retry" as const);
       if (typeof send === "string") {
         tally[send]++;
         if (send === "retry") break;
         continue;
       }
-      const stop = "stopUrl" in deps ? await deps.stopUrl(memberId) : "";
-      let outcome: DmOutcome | null = null;
-      const fired = await store.deliver(memberId, quotes, async (_, current, recipient) => {
-        if ("email" in deps) {
-          if (!recipient) return null;
-          const shown = await current();
-          if (!shown.length) return null;
-          outcome = await deps.email(recipient, emailAlertBody(shown));
-          tally[outcome]++;
-          return outcome === "sent" || outcome === "unknown" ? shown : null;
+      const stop = await deps.stopUrl(memberId);
+      const state: { claimed: ClaimedDelivery | null; attempted: boolean } = {
+        claimed: null,
+        attempted: false,
+      };
+      const outcome = await send(async () => {
+        state.attempted = true;
+        const fitState: { message: ReturnType<typeof alertMessage> } = { message: null };
+        const next = await store.claim(memberId, quotes, (live) => {
+          fitState.message = alertMessage(live, stop);
+          return fitState.message?.shown ?? [];
+        });
+        state.claimed = next;
+        if (!next) return null;
+        const message =
+          next.reclaimed || next.fired.length !== fitState.message?.shown.length
+            ? alertMessage(next.fired, stop)
+            : fitState.message;
+        if (!message) {
+          await store.settle(next.deliveryKey, "release");
+          state.claimed = null;
+          return null;
         }
-        if (!send) return null;
-        let message = null as ReturnType<typeof alertMessage>;
-        outcome = await send(
-          async () => (message = alertMessage(await current(), stop))?.content ?? null,
-        );
-        tally[outcome]++;
-        return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
+        return { content: message.content, nonce: deliveryNonce(next.deliveryKey) };
       });
-      if (!outcome) continue;
-      tally.fired += fired ?? 0;
+      const currentClaim = state.claimed;
+      if (!currentClaim) {
+        if (!state.attempted || outcome === "retry") {
+          tally[outcome]++;
+          if (outcome === "retry") break;
+        }
+        continue;
+      }
+      tally[outcome]++;
+      if (
+        outcome === "sent" ||
+        outcome === "refused" ||
+        (outcome === "unknown" && !store.dedupRetry)
+      ) {
+        tally.fired += await store.settle(currentClaim.deliveryKey, "consumed");
+      } else if (outcome === "retry" || outcome === "skip") {
+        await store.settle(currentClaim.deliveryKey, "release");
+      }
       if (outcome === "retry" || outcome === "unknown") break;
     }
   } catch {
@@ -233,8 +292,14 @@ export async function hourlyPriceAlerts(
     await deliverPriceAlerts({
       store: alertDeliveryStore(database, "email"),
       gda,
-      email: async ({ address, id }, body) =>
-        sendAlertEmail(mailer, address, body, await alertEmailUrl(env.APP_URL, secret, id)),
+      email: async ({ address, id }, body, deliveryKey) =>
+        sendAlertEmail(
+          mailer,
+          address,
+          body,
+          await alertEmailUrl(env.APP_URL, secret, id),
+          deliveryKey,
+        ),
       now,
     });
   }

@@ -61,6 +61,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.member_steam_games": ["DELETE", "INSERT", "SELECT"],
   "public.member_game_lists": ["DELETE", "INSERT", "SELECT", "UPDATE(added_at)", "UPDATE(list)"],
   "public.member_game_editions": ["DELETE", "INSERT", "SELECT"],
+  "public.member_alert_deliveries": ["DELETE", "INSERT", "SELECT", "UPDATE(lease_until)"],
   "public.member_alert_emails": [
     "DELETE",
     "INSERT",

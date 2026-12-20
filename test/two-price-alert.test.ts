@@ -102,9 +102,27 @@ function account(gda: GdaClient | null = recordedGda(NOON).gda) {
           ]
         : [];
     });
+  const claimed = new Map<string, Fired[]>();
   const store: ReturnType<typeof alertDeliveryStore> = {
+    dedupRetry: false,
+    reconcile: async () => 0,
     dueGames: async () => active().map((g) => ({ ...g, steamAppId: g.steamAppId ?? "" })),
     dueMembers: async (quotes) => (matched(quotes).length ? [MEMBER] : []),
+    claim: async (_member, quotes, fit) => {
+      const list = matched(quotes);
+      const chosen = fit ? fit(list) : list;
+      if (chosen.length === 0) return null;
+      const deliveryKey = crypto.randomUUID();
+      claimed.set(deliveryKey, chosen);
+      return { deliveryKey, fired: chosen, reclaimed: false };
+    },
+    settle: async (deliveryKey, outcome) => {
+      const list = claimed.get(deliveryKey) ?? [];
+      claimed.delete(deliveryKey);
+      if (outcome !== "consumed") return 0;
+      for (const f of list) saved.set(f.slug, null);
+      return list.length;
+    },
     deliver: async (_member, quotes, send) => {
       const fired = matched(quotes);
       if (fired.length === 0) return 0;

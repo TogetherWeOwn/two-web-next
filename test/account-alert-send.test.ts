@@ -48,21 +48,38 @@ const game = (id: number) => ({
   steamAppId: `${id}0`,
 });
 const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
-type Send = Parameters<ReturnType<typeof delivery.alertDeliveryStore>["deliver"]>[2];
 const storeWith = (
   alerts: Record<string, number[]>,
   recipient?: { id: string; address: string },
 ) => {
   const cleared: string[] = [];
+  const claimed = new Map<string, { member: string; fired: delivery.Fired[] }>();
   return {
     cleared,
+    dedupRetry: false,
+    reconcile: vi.fn(async () => 0),
     dueGames: vi.fn(async () => [1, 2, 3].map(game)),
     dueMembers: vi.fn(async (_q: delivery.Quote[], _limit: number) => Object.keys(alerts)),
-    deliver: vi.fn(async (member: string, _q: delivery.Quote[], sendTo: Send) => {
-      const list = (alerts[member] ?? []).map(fired);
-      const used = await sendTo(list, async () => list, recipient);
-      for (const f of used ?? []) cleared.push(`${member}:${f.igdbId}`);
-      return used ? used.length : null;
+    claim: vi.fn(
+      async (
+        member: string,
+        _q: delivery.Quote[],
+        fit?: (live: delivery.Fired[]) => delivery.Fired[],
+      ) => {
+        const list = (alerts[member] ?? []).map(fired);
+        const chosen = fit ? fit(list) : list;
+        if (chosen.length === 0) return null;
+        const deliveryKey = crypto.randomUUID();
+        claimed.set(deliveryKey, { member, fired: chosen });
+        return { deliveryKey, fired: chosen, recipient, reclaimed: false };
+      },
+    ),
+    settle: vi.fn(async (deliveryKey: string, outcome: "consumed" | "release") => {
+      const entry = claimed.get(deliveryKey);
+      claimed.delete(deliveryKey);
+      if (!entry || outcome !== "consumed") return 0;
+      for (const f of entry.fired) cleared.push(`${entry.member}:${f.igdbId}`);
+      return entry.fired.length;
     }),
   };
 };
@@ -149,11 +166,7 @@ describe("price alert delivery", () => {
   it.each(["recipient withdrawn", "matches cleared"])("skips email when %s", async (reason) => {
     const recipient = { id: "registration", address: "member@example.test" };
     const store = storeWith({ a: [1] }, reason === "recipient withdrawn" ? undefined : recipient);
-    if (reason === "matches cleared")
-      store.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
-        await sendTo([fired(1)], async () => [], recipient);
-        return null;
-      });
+    if (reason === "matches cleared") store.claim.mockResolvedValueOnce(null);
     const email = vi.fn(async () => "sent" as const);
     await deliverPriceAlerts({
       store,
@@ -162,7 +175,7 @@ describe("price alert delivery", () => {
       clock: () => NOW,
       email,
     });
-    expect(store.deliver).toHaveBeenCalledOnce();
+    expect(store.claim).toHaveBeenCalledOnce();
     expect(email).not.toHaveBeenCalled();
     expect(store.cleared).toEqual([]);
   });
@@ -261,8 +274,9 @@ describe("price alert delivery", () => {
     const dm = vi.fn(async (member: string) =>
       member === "e"
         ? ("skip" as const)
-        : async (content: () => Promise<string | null>) => {
-            posted.push((await content()) ?? "");
+        : async (content: () => Promise<send.DmPayload | null>) => {
+            const payload = await content();
+            posted.push(typeof payload === "string" ? payload : (payload?.content ?? ""));
             return outcomes[member] ?? "sent";
           },
     );
@@ -276,7 +290,7 @@ describe("price alert delivery", () => {
     expect(store.dueMembers).toHaveBeenCalledWith(quotes, send.ALERT_MEMBERS_PER_RUN);
     expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "e", "c"]);
     expect(posted[0]).toMatch(/Game 1: .*\n- Game 2: .*\nStop price alerts: <.*\?t=a>$/);
-    expect(store.deliver.mock.calls.map(([member]) => member)).toEqual(["a", "b", "c"]);
+    expect(store.claim.mock.calls.map(([member]) => member)).toEqual(["a", "b", "c"]);
     expect(store.cleared).toEqual(["a:1", "a:2", "b:1"]);
     const counts = { members: 4, fired: 3, sent: 1, refused: 1, skip: 1, retry: 1 };
     expect(tally).toMatchObject(counts);
@@ -289,10 +303,7 @@ describe("price alert delivery", () => {
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
     expect((await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock })).failed).toBe(1);
     const changed = storeWith({ a: [1] });
-    changed.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
-      await sendTo([fired(1)], async () => [fired(1)]);
-      return 0;
-    });
+    changed.settle.mockResolvedValueOnce(0);
     const changedRun = { store: changed, gda, dm, stopUrl, now: NOW, clock };
     expect(await deliverPriceAlerts(changedRun)).toMatchObject({ sent: 1, fired: 0 });
     const lost = storeWith({ a: [1], b: [1] });
@@ -357,7 +368,7 @@ describe("price alert delivery", () => {
     const run = { store, gda, dm, stopUrl: sealed, now: NOW, clock: () => NOW };
     expect(await deliverPriceAlerts(run)).toMatchObject({ members: 1, failed: 1, fired: 0 });
     expect(sealed).toHaveBeenCalledTimes(1);
-    expect(store.deliver).not.toHaveBeenCalled();
+    expect(store.claim).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
     expect(store.cleared).toEqual([]);
   });

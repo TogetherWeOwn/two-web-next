@@ -41,11 +41,18 @@ type Mail = {
 const withUnsubscribe = (body: string, url: string) =>
   `${body}\n\nUnsubscribe from email price alerts: ${url}\n${postalAddress}`;
 
-async function submitMail(mailer: Fetcher, path: "confirm" | "send", mail: Mail) {
+async function submitMail(
+  mailer: Fetcher,
+  path: "confirm" | "send",
+  mail: Mail,
+  idempotencyKey?: string,
+) {
   try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
     const response = await mailer.fetch(`https://price-alert-mailer/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify(mail),
       redirect: "manual",
       signal: AbortSignal.timeout(3000),
@@ -61,12 +68,18 @@ export async function sendAlertEmail(
   to: string,
   body: string,
   unsubscribe: string,
+  idempotencyKey?: string,
 ) {
-  const status = await submitMail(mailer, "send", {
-    to,
-    subject: "Together We Own price alerts",
-    text: withUnsubscribe(body, unsubscribe),
-  });
+  const status = await submitMail(
+    mailer,
+    "send",
+    {
+      to,
+      subject: "Together We Own price alerts",
+      text: withUnsubscribe(body, unsubscribe),
+    },
+    idempotencyKey,
+  );
   if (status === null || status >= 500 || (status >= 300 && status < 400)) return "unknown";
   if (status >= 200 && status < 300) return "sent";
   if (status === 422) return "skip";

@@ -62,8 +62,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(syncSteamDaily).mockReset().mockResolvedValue(undefined);
   vi.mocked(alertDeliveryStore).mockReturnValue({
+    dedupRetry: false,
+    reconcile: vi.fn(async () => 0),
     dueGames,
     dueMembers: vi.fn(),
+    claim: vi.fn(),
+    settle: vi.fn(),
     deliver: vi.fn(),
   } as unknown as ReturnType<typeof alertDeliveryStore>);
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -123,18 +127,17 @@ describe("price alert pass in the scheduled handler", () => {
     const member = "123456789012345678";
     const recipient = { id: crypto.randomUUID(), address: "member@example.test" };
     const fired = { ...game, priceCents: 999 };
-    const stale = { ...fired, igdbId: 2, name: "Cleared Game" };
-    const cleared = vi.fn();
-    const deliver = vi.fn<ReturnType<typeof alertDeliveryStore>["deliver"]>(
-      async (_m, _q, send) => {
-        cleared(await send([fired, stale], async () => [fired], recipient));
-        return 1;
-      },
-    );
+    const deliveryKey = crypto.randomUUID();
+    const claim = vi.fn(async () => ({ deliveryKey, fired: [fired], recipient, reclaimed: false }));
+    const settle = vi.fn(async () => 1);
     vi.mocked(alertDeliveryStore).mockReturnValue({
+      dedupRetry: false,
+      reconcile: vi.fn(async () => 0),
       dueGames: vi.fn(async () => [game]),
       dueMembers: vi.fn(async () => [member]),
-      deliver,
+      claim,
+      settle,
+      deliver: vi.fn(),
     });
     const gdaFetch = vi.fn(async () =>
       Response.json({
@@ -172,12 +175,16 @@ describe("price alert pass in the scheduled handler", () => {
       expect.any(Object),
     );
     expect(alertDeliveryStore).toHaveBeenCalledExactlyOnceWith(expect.anything(), "email");
-    expect(deliver).toHaveBeenCalledOnce();
-    expect(cleared).toHaveBeenCalledExactlyOnceWith([fired]);
+    expect(claim).toHaveBeenCalledOnce();
+    expect(settle).toHaveBeenCalledExactlyOnceWith(deliveryKey, "consumed");
     expect(mailFetch).toHaveBeenCalledOnce();
     const [url, options] = mailFetch.mock.calls[0]!;
     expect(url).toBe("https://price-alert-mailer/send");
-    expect(options).toMatchObject({ method: "POST", redirect: "manual" });
+    expect(options).toMatchObject({
+      method: "POST",
+      redirect: "manual",
+      headers: expect.objectContaining({ "idempotency-key": deliveryKey }),
+    });
     const message = JSON.parse(String(options?.body));
     expect(message).toEqual({
       to: recipient.address,
@@ -233,12 +240,19 @@ describe("price alert pass in the scheduled handler", () => {
     const member = "123456789012345678";
     const game = { igdbId: 1, slug: "g", name: "Game", steamAppId: "440" };
     const fired = [{ ...game, priceCents: 999 }];
+    const dmKey = crypto.randomUUID();
     vi.mocked(alertDeliveryStore).mockReturnValue({
+      dedupRetry: false,
+      reconcile: vi.fn(async () => 0),
       dueGames: vi.fn(async () => [game]),
       dueMembers: vi.fn(async () => [member]),
-      deliver: vi.fn(
-        async (_m, _q, send) => (await send(fired, async () => fired))?.length ?? null,
-      ),
+      claim: vi.fn(async (_m, _q, fit) => ({
+        deliveryKey: dmKey,
+        fired: fit ? fit(fired) : fired,
+        reclaimed: false,
+      })),
+      settle: vi.fn(async () => 1),
+      deliver: vi.fn(),
     } as unknown as ReturnType<typeof alertDeliveryStore>);
     const calls: [string, string, unknown][] = [];
     const checkedAt = new Date(Date.now() - 60_000).toISOString();

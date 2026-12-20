@@ -266,6 +266,44 @@ export function pgPruneStores(
         )
         select (select count(*) from removed) + (select count(*) from cleared)
           + (select count(*) from removed_editions) as count`;
+        await client`with expired_deliveries as materialized (
+            select d.member_id, d.igdb_id, d.channel, d.alert_set_at
+            from member_alert_deliveries d
+            where d.lease_until <= clock_timestamp() - interval '24 hours'
+            order by d.lease_until, d.member_id, d.igdb_id
+            limit ${PRUNE_DELETE_BATCH_SIZE}
+            for update of d skip locked
+          ), targets as (
+            select member_id, igdb_id, alert_set_at,
+              bool_or(channel = 'discord') as drop_discord,
+              bool_or(channel = 'email') as drop_email
+            from expired_deliveries
+            group by member_id, igdb_id, alert_set_at
+          ), cleared_deliveries as (
+            update member_game_lists as l
+            set alert_discord = l.alert_discord and not t.drop_discord,
+                alert_email = l.alert_email and not t.drop_email,
+                alert_below_cents = case
+                  when (l.alert_discord and not t.drop_discord) or (l.alert_email and not t.drop_email)
+                  then l.alert_below_cents
+                end,
+                alert_set_at = case
+                  when (l.alert_discord and not t.drop_discord) or (l.alert_email and not t.drop_email)
+                  then l.alert_set_at
+                end
+            from targets t
+            where l.member_id = t.member_id
+              and l.igdb_id = t.igdb_id
+              and l.alert_set_at = t.alert_set_at
+              and ((t.drop_discord and l.alert_discord) or (t.drop_email and l.alert_email))
+            returning 1
+          )
+          delete from member_alert_deliveries d
+          using expired_deliveries e
+          where d.member_id = e.member_id
+            and d.igdb_id = e.igdb_id
+            and d.channel = e.channel
+            and d.alert_set_at = e.alert_set_at`;
         return Number(result.count);
       }),
       memberAlertEmails: ageTable(

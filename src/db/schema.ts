@@ -154,6 +154,34 @@ export const memberAlertEmails = pgTable("member_alert_emails", {
   confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
 });
 
+export const memberAlertDeliveries = pgTable(
+  "member_alert_deliveries",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    igdbId: integer("igdb_id")
+      .notNull()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    channel: text("channel").$type<"discord" | "email">().notNull(),
+    alertSetAt: timestamp("alert_set_at", { withTimezone: true }).notNull(),
+    deliveryKey: uuid("delivery_key").notNull(),
+    priceCents: integer("price_cents").notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: "member_alert_deliveries_pk",
+      columns: [t.memberId, t.igdbId, t.channel, t.alertSetAt],
+    }),
+    index("member_alert_deliveries_delivery_key_idx").on(t.deliveryKey),
+    index("member_alert_deliveries_channel_lease_idx").on(t.channel, t.leaseUntil),
+    check("member_alert_deliveries_channel_check", sql`${t.channel} IN ('discord', 'email')`),
+    check("member_alert_deliveries_price_cents_check", sql`${t.priceCents} BETWEEN 0 AND 100000`),
+  ],
+);
+
 export const gameReviews = pgTable(
   "game_reviews",
   {

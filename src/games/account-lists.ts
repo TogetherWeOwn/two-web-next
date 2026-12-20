@@ -325,7 +325,9 @@ export function accountGameLists(db: Db) {
             alertBelowCents: alert?.belowCents ?? null,
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
-            alertSetAt: alert ? sql`clock_timestamp()` : null,
+            alertSetAt: alert
+              ? sql`GREATEST(clock_timestamp(), COALESCE(${lists.alertSetAt} + interval '1 microsecond', clock_timestamp()))`
+              : null,
           })
           .where(
             and(
