@@ -2,9 +2,10 @@
 # Attaches the gate in front of /leaderboards/members and proves that it answers
 # for every form of that address. scripts/deploy.sh runs this before it touches
 # the database or any traffic. `verify` only reads the public site.
+# `bot <version id>` proves that no bot version can show a member hidden here.
 set -euo pipefail
 
-usage="usage: scripts/leaderboard-gate.sh attach | verify"
+usage="usage: scripts/leaderboard-gate.sh attach | verify | bot <version id>"
 cd "$(dirname "$0")/.."
 site="https://togetherweown.com"
 targets=(
@@ -42,12 +43,24 @@ verify() {
   echo "The leaderboard gate answers every address."
 }
 
+# The app can answer this only from a bot view that needs the bot's migration 0511.
+# That migration also took the table older bots build their boards from, so it holds
+# whichever bot runs. An app without the route, which older ones are, answers 404.
+bot() {
+  local answer
+  answer="$(curl --silent --show-error --fail --max-time 10 \
+    --header "Cloudflare-Workers-Version-Overrides: two-web-next-production=\"$1\"" \
+    "$site/leaderboards/discord-sync")" || return 1
+  [[ "$answer" =~ ^\{\"list\":(null|\"[0-9TZ:.-]+\")\}$ ]]
+}
+
 case "${1:-}" in
   attach)
     npx wrangler deploy --config edge/wrangler.leaderboard-gate.jsonc
     verify
     ;;
   verify) verify ;;
+  bot) bot "${2:?$usage}" ;;
   *)
     echo "$usage" >&2
     exit 2

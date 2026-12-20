@@ -91,6 +91,16 @@ deploy_production() {
   export ERROR_RATE_THRESHOLD=0.05 ERROR_RATE_MIN_REQUESTS=20
   export ERROR_RATE_WINDOW_MINUTES=10 ERROR_RATE_SOAK_SECONDS=30
   export ERROR_RATE_ATTEMPTS=2 ERROR_RATE_RETRY_SECONDS=30
+
+  # At 0% only a request that names the new version reaches it. No member does
+  # until the live bot's database proves that every bot withholds its own boards.
+  npx wrangler versions deploy --env production --name "$worker" "$prev@100" "$new@0" --yes
+  if ! retry scripts/leaderboard-gate.sh bot "$new"; then
+    echo "The bot is not confirmed to withhold its leaderboards, so no visitor gets this version." >&2
+    echo "Follow \"Leaderboard gate\" in docs/runbook.md, then run this deploy again." >&2
+    exit 1
+  fi
+
   for pct in 5 50 100; do
     PROMOTION_PERCENTAGE="$pct" node "$promote/pre-promotion-check.mjs"
     # By version id, not --version-tag: wrangler 4.161 resolves a tag through the

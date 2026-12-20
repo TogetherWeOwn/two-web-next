@@ -307,7 +307,8 @@ What a run does, in order: builds the Kit Worker and the minified assets, checks
 Worker secret names and the moderator config, applies migrations
 ([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
 uploads a version of `two-web-next-production` without touching routes or
-domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
+domains, requires at 0% traffic that the [bot withholds its boards](#leaderboard-gate),
+promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
 at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
 after the first traffic change restores the version that was live before.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
@@ -416,6 +417,13 @@ first migration and before any traffic moves. If that fails, the deploy stops
 there with the old version still live. `scripts/leaderboard-gate.sh verify`
 repeats the check at any time and changes nothing.
 
+The deploy then puts the new version at 0% traffic, where only a request that names
+it reaches it, and asks it for `/leaderboards/discord-sync`. The answer comes from a
+bot view that cannot exist before the bot's migration 0511. From that migration on, no
+bot version, old or new, shows its boards without every hide. Without the answer the
+deploy stops, restores the old version and no visitor ever got the new one. Every
+deploy checks this, so one also stops while the bot's database cannot be read.
+
 Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/members`:
 
 | Value | Meaning |
@@ -428,16 +436,21 @@ Never delete the gate Worker or its route. When another kind of hide is added,
 change the value in `src/leaderboards/gate.ts` in the same change, so that versions
 without it stay withheld.
 
-First rollout: merge this website before the bot. The board here answers 503
-until the bot's migration 0511 and its views are live and staff confirm support
-coverage. The old bot refuses the website's list meanwhile, so `leaderboard:hides`
-pages every 10 minutes until the bot is live. Follow "Leaderboard hides" in the
-two-bot-next runbook for the whole order, and for rolling the bot back.
+First rollout: merge this website first. **That deploy stops on purpose** with "The
+bot is not confirmed to withhold its leaderboards". The gate is then on, the old
+website still serves everyone, and Discord is as it was. Merge the bot, let the
+operator apply its views and role plan, then run `Deploy production` again. There is no
+deadline between these steps. Until the last one, every other deploy from `main` stops
+at the same place, so a website fix needed in between has to revert this change first.
+The gate stays on through that. Never move traffic to the new version by hand. Follow
+"Leaderboard hides" in the two-bot-next runbook for the whole order, and for rolling
+the bot back.
 
-If that deploy fails, leave the gate on and merge a fix. Check which version
-serves first. When the promotion failed, the script restored the old one. When
-the Tail or Jobs step failed after it, the new one stays live, and its hides list
-may not run until the deploy passes.
+If a deploy fails, leave the gate on. Check which version serves first. When the
+check or the promotion failed, the script restored the old one. When the runner died,
+two versions can still be deployed: put the old one back with `wrangler rollback`
+before you deploy again. When the Tail or Jobs step failed, the new one stays live, and
+its hides list may not run until the deploy passes.
 
 The gate covers this board only. The bot asks `/leaderboards/discord-sync` before
 every `/leaderboard` and `/rank`, and older website versions do not have it. While
