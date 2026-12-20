@@ -428,8 +428,8 @@ sides in this order, from the live systems and never from an earlier run:
    deploy stops, restores the old version and no visitor ever got the new one.
 
 A deploy also stops at 1 or 3 while the bot's database cannot be read or belongs to
-another server. A stop at 1 changes nothing, so a first rollout has then not begun. From
-step 2 on both services withhold their boards, also if no deploy ever follows.
+another server. A stop at 1 changes nothing. During the first rollout an older board then
+stays closed by the policy described below.
 
 Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/members`:
 
@@ -437,21 +437,28 @@ Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/me
 | --- | --- |
 | `passed` | The app vouched for this answer. It can still be the app's own 503 while hides are unknown. |
 | `withheld` | The app that answered cannot vouch. Expected after a rollback. Roll forward. |
-| absent | The gate is not in front. The board may show hidden members. Expected only before the first rollout. Do not merge the bot's 0511 release until `verify` passes. After it, run `scripts/leaderboard-gate.sh attach` from a checkout of `main`. |
+| absent | The gate is not in front. Only the policy on `rsvps` keeps an older board closed. Expected only before this website is merged. Do not merge the bot's 0511 release until `verify` passes. After it, run `scripts/leaderboard-gate.sh attach` from a checkout of `main`. |
 
 Never delete the gate Worker or its route. When another kind of hide is added,
 change the value in `src/leaderboards/gate.ts` in the same change, so that versions
 without it stay withheld.
 
-First rollout: the bot's preparatory release (migration 0512) goes first. It closes
-Discord's boards. Then merge this website. **That deploy stops on purpose** with "The bot
-is not confirmed to apply every hide". The gate is then on, the old website still serves
-everyone, and both services withhold their boards. A hide saved on the old website in this
-time is safe, whether or not it reaches the bot. Merge the bot, let the operator apply its
+First rollout: the bot's preparatory release (migration 0512) goes first. In one step it
+closes Discord's boards and this site's older boards. Here that is the policy
+`leaderboards_closed` on `rsvps`, which refuses only the statement of a board that does not
+know who hid in Discord. It holds without the gate, also if the gate never attaches. Then
+merge this website. **That deploy stops on purpose** with "The bot is not confirmed to
+apply every hide". The gate is then on, the old website still serves everyone, and both
+services withhold their boards. A hide saved on the old website in this time is safe,
+whether or not it reaches the bot. Merge the bot, let the operator apply its
 views and role plan, then run `Deploy production` again. There is no deadline between
 these steps. Until the last one, every other deploy from `main` stops at the same place,
 so a website fix needed in between has to revert this change first. The gate and the closed
-boards stay through that. Never move traffic to the new version by hand. Follow
+boards stay through that. Never move traffic to the new version by hand. Never
+drop the policy by hand. While it is there, a `pg_dump` by a login without `BYPASSRLS`
+refuses `rsvps` unless it runs with `--enable-row-security`, and that dump is complete.
+`bin/db-backup.sh` does not pass that option. A later migration may remove the policy once
+the new version serves everyone and the bot has removed its own. Follow
 "Leaderboard hides" in the two-bot-next runbook for the whole order, for "Discord's
 leaderboards are not confirmed closed", and for rolling the bot back.
 
