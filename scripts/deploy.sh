@@ -80,6 +80,12 @@ deploy_production() {
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
 
+  # The old version serves during the promotion and after a rollback. If it
+  # would show members hidden in Discord or by staff, withhold its leaderboard.
+  if ! scripts/leaderboard-fence.sh applies-hides "$prev"; then
+    scripts/leaderboard-fence.sh on
+  fi
+
   trap rollback EXIT
   trap 'exit 130' INT TERM
 
@@ -108,6 +114,7 @@ deploy_production() {
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
+  scripts/leaderboard-fence.sh off
 }
 
 deploy_production

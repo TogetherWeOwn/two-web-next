@@ -14,7 +14,7 @@ How TWO web ships. **Every merge to `main` deploys production**, with no approva
 | Result | a `deploy / production` commit status on the merge commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
 
-Roll back by fixing forward: merge a fix or a revert and it deploys. A failed promotion already restored the previous version, and `npx wrangler rollback <version-id> --name two-web-next-production --yes` puts one back at once.
+Roll back by fixing forward: merge a fix or a revert and it deploys. A failed promotion already restored the previous version. To put one back at once, run `scripts/leaderboard-fence.sh on` ([why](../runbook.md#leaderboard-fence)), then `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 
 ## Previews
 

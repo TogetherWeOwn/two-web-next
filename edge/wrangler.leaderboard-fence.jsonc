@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "two-web-leaderboard-fence-production",
+  "main": "leaderboard-fence-worker.ts",
+  "compatibility_date": "2026-09-29",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "togetherweown.com/leaderboards/members*", "zone_name": "togetherweown.com" }
+  ]
+}

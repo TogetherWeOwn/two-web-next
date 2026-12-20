@@ -334,7 +334,7 @@ Install while the serving login can still read the base timestamp column.
 Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
-fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+fallback with `scripts/leaderboard-fence.sh on`, then `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 Then dispatch the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.
@@ -530,8 +530,8 @@ therefore not interchangeable with Next data: it is neither a backup of Next
 nor a data rollback target. Use the reviewed procedures:
 
 - **Worker code:** [Worker rollback](runbook.md#worker-rollback) to a
-  recorded known-good version ID; production uses
-  `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
+  recorded known-good version ID; production runs
+  `scripts/leaderboard-fence.sh on`, then `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
   Promotion therefore refuses a candidate whose new migrations drop, rename,
   retype or tighten (`SET NOT NULL`) schema the live Worker may use, unless
