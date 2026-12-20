@@ -28,7 +28,6 @@ import {
   queueMembersBoardView,
   recordQueuedMembersBoardView,
 } from "../src/kit-members";
-import { readHiddenMembers } from "../src/leaderboards/hidden";
 import { loadMemberRanking } from "../src/leaderboards/members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
@@ -362,7 +361,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
           select event_id, ${MODERATOR.userId}, status from rsvps
           where user_id = ${SUBJECT.userId} limit 1`;
         const web = observeMemberReads(fixture.db);
-        const reader = observeMemberReads(bot.readDb() as unknown as typeof web);
+        const env = {
+          APP_URL: "https://next.example.test",
+          DISCORD_GUILD_ID: GUILD,
+          BOT_READS: bot.readDb(),
+        } as never;
         const board = async (scopeParam: string | null) => {
           const response = await memberReadResponse(
             { method: "GET", route: "/leaderboards/members" },
@@ -376,15 +379,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
             async () =>
               Response.json(
                 await loadMembersBoardData({
-                  env: { APP_URL: "https://next.example.test" } as never,
+                  env,
                   session: { status: "authenticated", userId: MODERATOR.userId, member: true },
                   seasonParam: null,
                   scopeParam,
                   activityParam: null,
                   setHeaders: () => {},
                   dbForFn: async () => web,
-                  loadRankingFn: async (db, ...ranking) =>
-                    loadMemberRanking(db, await readHiddenMembers(reader, GUILD), ...ranking),
                 }),
               ),
           );
