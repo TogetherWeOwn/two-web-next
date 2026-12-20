@@ -406,11 +406,10 @@ gate is a small Worker, `two-web-leaderboard-gate-production`, that stays on
 `togetherweown.com/leaderboards/members*` for good. It asks the app, and passes
 the answer only if that answer itself says that every kind of hide was applied.
 Anything else, including an error or no answer, becomes a private, uncached 503
-that names nobody and keeps the viewer signed in. It does not look at which version
-is deployed, so an
-automatic rollback, `wrangler rollback`, a merged revert and a split between two
-versions need no extra step. The board returns by itself when a version that
-applies every hide answers.
+that names nobody and keeps the viewer signed in. It does not look at which
+version is deployed, so an automatic rollback, `wrangler rollback`, a merged
+revert and a split between two versions need no extra step. The board returns by
+itself when a version that applies every hide answers.
 
 `scripts/deploy.sh` attaches the gate and checks it on the public site before the
 first migration and before any traffic moves. If that fails, the deploy stops
@@ -435,8 +434,16 @@ coverage. The old bot refuses the website's list meanwhile, so `leaderboard:hide
 pages every 10 minutes until the bot is live. Follow "Leaderboard hides" in the
 two-bot-next runbook for the whole order, and for rolling the bot back.
 
-If that deploy fails, whether before or after traffic moves, leave the gate on
-and merge a fix. The rest of the site keeps working on the restored version.
+If that deploy fails, leave the gate on and merge a fix. Check which version
+serves first. When the promotion failed, the script restored the old one. When
+the Tail or Jobs step failed after it, the new one stays live, and its hides list
+may not run until the deploy passes.
+
+The gate covers this board only. The bot asks `/leaderboards/discord-sync` before
+every `/leaderboard` and `/rank`, and older website versions do not have it. While
+one serves, also for part of the traffic, Discord's boards answer "unavailable"
+and sending the list again does not help. They return when a version with that
+route serves everyone.
 
 Two other things make a leaderboard unavailable on purpose. The boards here stay
 withheld until staff confirm that earlier support hides are recorded ("Confirm

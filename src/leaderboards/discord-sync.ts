@@ -53,7 +53,16 @@ export async function discordSyncResponse(
   env: Pick<Env, "DATABASE_URL" | "DB" | "BOT_DATABASE_URL" | "BOT_DB" | "DISCORD_GUILD_ID">,
 ): Promise<Response> {
   const answer = (list: string | null, status = 200) =>
-    Response.json({ list }, { status, headers: { "cache-control": "no-store" } });
+    Response.json(
+      { list },
+      {
+        status,
+        headers: {
+          "cache-control": "no-store",
+          ...(status === 503 && { "retry-after": "60" }),
+        },
+      },
+    );
   const urls = [databaseUrl(env), botDatabaseUrl(env)];
   if (!urls[0] || !urls[1]) return answer(null, 503);
   const clients: postgres.Sql[] = [];
