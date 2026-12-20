@@ -79,10 +79,13 @@ deploy_production() {
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
+  local applies_hides=1
+  git cat-file -e "$commit:src/leaderboards/hidden.ts" 2>/dev/null || applies_hides=""
 
-  # The old version serves during the promotion and after a rollback. If it
-  # would show members hidden in Discord or by staff, withhold its leaderboard.
-  if ! scripts/leaderboard-fence.sh applies-hides "$prev"; then
+  # Both versions serve during the promotion, and the old one after a rollback.
+  # If either would show members hidden in Discord or by staff, withhold the
+  # leaderboard.
+  if [ -z "$applies_hides" ] || ! scripts/leaderboard-fence.sh applies-hides "$prev"; then
     scripts/leaderboard-fence.sh on
   fi
 
@@ -114,7 +117,7 @@ deploy_production() {
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
-  scripts/leaderboard-fence.sh off
+  if [ -n "$applies_hides" ]; then retry scripts/leaderboard-fence.sh off; fi
 }
 
 deploy_production

@@ -334,7 +334,8 @@ Install while the serving login can still read the base timestamp column.
 Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
-fallback with `scripts/leaderboard-fence.sh on`, then `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+fallback with `scripts/leaderboard-fence.sh on`, then `npx wrangler rollback <version-id> --name two-web-next-production --yes`,
+then `scripts/leaderboard-fence.sh off`, which refuses if the fallback needs the [fence](runbook.md#leaderboard-fence).
 Then dispatch the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.

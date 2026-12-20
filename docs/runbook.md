@@ -409,10 +409,11 @@ themselves in Discord, opted out of analytics or asked staff to hide them. The
 fence is a small Worker on `togetherweown.com/leaderboards/members*` that
 answers 503, so such a version can serve the rest of the site.
 
-`scripts/deploy.sh` turns it on before it promotes over a version without that
-file, or over one it cannot identify. It stays on through an automatic rollback
-and turns off after the new version serves everyone. If the fence cannot be
-turned on, the deploy stops before any traffic moves.
+`scripts/deploy.sh` turns it on before a promotion when the old or the new
+version lacks that file, or when it cannot identify the old one. It stays on
+through an automatic rollback and turns off at the end of a deploy whose version
+has the file. If the fence cannot be turned on, the deploy stops before any
+traffic moves.
 
 Nothing turns it on for these two, so run `scripts/leaderboard-fence.sh on`
 from a checkout of `main` first and continue only if it succeeds:
@@ -422,9 +423,11 @@ from a checkout of `main` first and continue only if it succeeds:
   script does not know about it. Prefer a fix.
 
 Check it with `curl -sI https://togetherweown.com/leaderboards/members`: the
-answer has `x-leaderboard-fence: on`. The next deploy that applies every hide
-turns it off. After a hand rollback to a version that has the file, run
-`scripts/leaderboard-fence.sh off`. Never turn it off for any other version.
+answer has `x-leaderboard-fence: on`. `scripts/leaderboard-fence.sh off` reads
+the live version and refuses unless it has the file. Run it after a hand rollback
+to such a version, and when a deploy reached 100% but failed later, in the Tail
+or Jobs step. Re-running the deploy also clears it. Never roll back by hand while
+a deploy is running, and never remove the fence Worker any other way.
 
 For the bot, see "Roll back past migration 0511" in the two-bot-next runbook.
 
