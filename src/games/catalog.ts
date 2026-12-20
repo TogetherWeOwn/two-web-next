@@ -221,14 +221,14 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
     SELECT offer.*
     FROM store_affiliate_configs s
     CROSS JOIN LATERAL (
-      SELECT ${offerColumns}, row_number() OVER (ORDER BY ${storeOfferOrder}) AS store_rank
+      SELECT ${offerColumns}
       FROM game_deals d JOIN games g USING (igdb_id)
       WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${filter}
       ORDER BY ${storeOfferOrder}
       LIMIT ${CATALOG_OFFER_LIMIT}
     ) offer
     WHERE ${liveStore}
-    ORDER BY offer.store_rank, offer."storeKey"
+    ORDER BY row_number() OVER (PARTITION BY offer."storeKey" ORDER BY offer.game, offer.id), offer."storeKey"
     LIMIT ${CATALOG_OFFER_LIMIT}`;
 }
 

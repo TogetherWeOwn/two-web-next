@@ -122,8 +122,8 @@ function dealsHref(store: string | null, price: Price) {
       </div>
     </div>
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
-    <IgdbAttribution />
     {@html dealsFilterIsland}
+    <IgdbAttribution />
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   </Shell>
 {/if}
