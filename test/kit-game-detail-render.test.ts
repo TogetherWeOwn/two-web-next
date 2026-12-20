@@ -547,10 +547,12 @@ it("puts official offers and price history ahead of game information and media",
   }
 });
 
-it("disables hydration at the game-detail layout so error responses ship no script", () => {
+it("disables hydration at the game-detail layout boundary so error responses ship no script", () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const layout = readFileSync(join(root, "web/src/routes/games/[slug]/+layout.server.ts"), "utf8");
   expect(layout).toMatch(/^export const csr = false;/m);
+  const errorPage = readFileSync(join(root, "web/src/routes/games/[slug]/+error.svelte"), "utf8");
+  expect(errorPage).toContain("ErrorShell");
 });
 
 it("keeps drizzle-orm, database schemas, and zod out of the game-page client bundle", async () => {
