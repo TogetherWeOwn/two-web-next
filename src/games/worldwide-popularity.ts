@@ -16,6 +16,7 @@ export type SteamPopularity = {
 
 export const freshSteamReviews = sql`steam.reviews_fetched_at > now() - interval '24 hours'`;
 
+// FULL JOIN keeps a measured peak on the oldest partial UTC day without filling that day as a gap.
 export const steamPopularity = sql`(
   SELECT json_build_object('scope', 'global'::game_stat_scope, 'appId', app_id, 'reviews',
     CASE WHEN ${freshSteamReviews} THEN
@@ -40,7 +41,6 @@ export const steamPopularity = sql`(
             SELECT (now() AT TIME ZONE 'UTC')::date - days_ago AS date
             FROM generate_series(0, 6) AS series(days_ago)
           ) AS days
-          -- Keep a measured peak on the oldest partial UTC day without filling that day as a gap.
           FULL JOIN peaks USING (date)
         )
       ) END FROM recent

@@ -152,9 +152,10 @@ async function readDeals<D extends Deal>(
     tally[label] = (tally[label] ?? 0) + 1;
     if (offer !== null) served.push(offer);
   }
+  const stable = [...batches.values()].every((batch) => batch.ok || batch.reason === "not_found");
   const outcome: DealsReadOutcome =
     idsByRegion.size === 0 ? "local_only" : usedFallback ? "upstream_fallback" : "upstream_success";
-  return { deals: served, tally, outcome };
+  return { deals: served, tally, outcome, stable };
 }
 
 function log(
@@ -176,24 +177,31 @@ function log(
   });
 }
 
+const GDA_GLOBAL_RANK_TTL_MS = 3 * 3_600_000;
+
 async function readGamePriceBlock(
   client: GdaClient,
   appId: string,
   deals: readonly Deal[],
   deadline: number,
-): Promise<GamePriceBlock | null> {
+): Promise<{ block: GamePriceBlock | null; stable: boolean; expiresAtMs: number | null }> {
   const quote = await client.steamPrices(appId, "us");
-  const entry = quote.ok ? quote.data.prices[0] : undefined;
+  if (!quote.ok) {
+    return { block: null, stable: quote.reason === "not_found", expiresAtMs: null };
+  }
+  const entry = quote.data.prices[0];
   if (
     (entry?.status !== "priced" && entry?.status !== "no_price") ||
     (entry.price && (entry.price.currency !== "USD" || entry.price.exponent !== 2))
   ) {
-    return null;
+    return { block: null, stable: true, expiresAtMs: null };
   }
   const changedAt = Date.parse(entry.changedAt ?? "");
   const checkedAt = Date.parse(entry.checkedAt ?? "");
   const age = Date.now() - checkedAt;
-  if (!(changedAt <= checkedAt && age >= 0 && age <= GDA_QUOTE_TTL_MS)) return null;
+  if (!(changedAt <= checkedAt && age >= 0 && age <= GDA_QUOTE_TTL_MS)) {
+    return { block: null, stable: true, expiresAtMs: null };
+  }
   if (
     deals.some(
       (deal) =>
@@ -201,17 +209,25 @@ async function readGamePriceBlock(
         dealSteamId(deal) === appId &&
         (entry.status === "no_price" || Date.parse(deal.observedAt) > checkedAt),
     )
-  )
-    return null;
+  ) {
+    return { block: null, stable: true, expiresAtMs: checkedAt + GDA_QUOTE_TTL_MS };
+  }
   const history = await client.steamUsHistory(appId, deadline - performance.now());
-  if (!history.ok || performance.now() >= deadline) return null;
+  if (!history.ok || performance.now() >= deadline) {
+    return {
+      block: null,
+      stable: !history.ok && history.reason === "not_found" && performance.now() < deadline,
+      expiresAtMs: null,
+    };
+  }
   const newest = history.data[0];
   if (
     newest?.status !== entry.status ||
     Date.parse(newest.observedAt) !== changedAt ||
     newest.price?.finalMinor !== entry.price?.finalMinor
-  )
-    return null;
+  ) {
+    return { block: null, stable: true, expiresAtMs: checkedAt + GDA_QUOTE_TTL_MS };
+  }
   const input: GamePriceInput = {
     storeName: "Steam",
     price: {
@@ -225,7 +241,11 @@ async function readGamePriceBlock(
     },
     history: history.data,
   };
-  return gamePriceBlock([input], Date.now());
+  return {
+    block: gamePriceBlock([input], Date.now()),
+    stable: true,
+    expiresAtMs: checkedAt + GDA_QUOTE_TTL_MS,
+  };
 }
 
 /** /deals: Steam offers priced by GDA where it can, minus ended and unpriced ones. Never throws. */
@@ -307,8 +327,29 @@ export async function discoveryDealCards(
   return cards.sort((a, b) => b.discount - a.discount);
 }
 
-/** /games/<slug>: GDA's game fields and Steam prices, joined on the IGDB id. Never throws. */
-export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
+export type GdaGamePageResult<G extends Game & { deals: readonly Deal[] }> = {
+  game: Served<G, Game>;
+  prices: GamePriceBlock | null;
+  blended: GdaGlobalRank | null;
+  offer: SelectedOffer | null;
+  /** Game Data API's id for the game, once it names one. */
+  gameId?: string;
+};
+
+export type GdaGamePageMeta = {
+  cacheable: boolean;
+  minExpiryMs: number | null;
+};
+
+function earliestMs(values: readonly (number | null | undefined)[]): number | null {
+  let min = Number.POSITIVE_INFINITY;
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value) && value < min) min = value;
+  }
+  return Number.isFinite(min) ? min : null;
+}
+
+export async function gdaGamePageWithMeta<G extends Game & { deals: readonly Deal[] }>(
   client: GdaClient,
   local: G,
   igdbId: number,
@@ -317,14 +358,7 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   requestId?: string,
   includeGlobalRank = false,
   asked: Omit<OfferSelection, "gameId"> | null = null,
-): Promise<{
-  game: Served<G, Game>;
-  prices: GamePriceBlock | null;
-  blended: GdaGlobalRank | null;
-  offer: SelectedOffer | null;
-  /** Game Data API's id for the game, once it names one. */
-  gameId?: string;
-}> {
+): Promise<{ result: GdaGamePageResult<G>; meta: GdaGamePageMeta }> {
   try {
     const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
     const appId = String(priceBlockAppId);
@@ -337,12 +371,28 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
     const offer =
       asked &&
       lookup.then(async (result) => {
-        if (!result.ok) return null;
+        if (!result.ok) {
+          return { selected: null, stable: result.reason === "not_found", expiresAtMs: null };
+        }
         const gameId = result.data.id;
         const body = await client.gamePrices(gameId, asked.region, deadline - performance.now());
-        return body.ok ? selectedOffer(body.data, { gameId, ...asked }) : null;
+        if (!body.ok) {
+          return { selected: null, stable: body.reason === "not_found", expiresAtMs: null };
+        }
+        const selected = selectedOffer(body.data, { gameId, ...asked });
+        const checkedAt =
+          selected &&
+          (selected.state === "priced" || selected.state === "free") &&
+          selected.checkedAt
+            ? Date.parse(selected.checkedAt)
+            : Number.NaN;
+        return {
+          selected,
+          stable: true,
+          expiresAtMs: Number.isFinite(checkedAt) ? checkedAt + GDA_QUOTE_TTL_MS : null,
+        };
       });
-    const [remote, ranked, { deals, tally }, prices, selected] = await Promise.all([
+    const [remote, ranked, dealsRead, priceRead, offerRead] = await Promise.all([
       lookup,
       rank,
       readDeals(client, local.deals),
@@ -351,6 +401,10 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
         : null,
       offer,
     ]);
+    const { deals, tally } = dealsRead;
+    const prices = priceRead?.block ?? null;
+    const blended = ranked?.ok ? ranked.data : null;
+    const selected = offerRead?.selected ?? null;
     log(
       "/games/:slug",
       requestId,
@@ -358,14 +412,62 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
       remote.ok ? compareGame(local, remote.data) : remote.reason,
       tally,
     );
+    const remoteStable = remote.ok || remote.reason === "not_found";
+    const rankStable =
+      !includeGlobalRank ||
+      !remote.ok ||
+      (ranked !== null && (ranked.ok || ranked.reason === "not_found"));
+    const cacheable =
+      remoteStable &&
+      rankStable &&
+      dealsRead.stable &&
+      (!priceRead || priceRead.stable) &&
+      (!offerRead || offerRead.stable);
+    const minExpiryMs = earliestMs([
+      ...deals.map((deal) => Date.parse(deal.validUntil)),
+      priceRead?.expiresAtMs,
+      ...(prices?.offers ?? []).map((item) => (item.endsAt ? Date.parse(item.endsAt) : null)),
+      blended ? Date.parse(blended.observedAt) + GDA_GLOBAL_RANK_TTL_MS : null,
+      offerRead?.expiresAtMs,
+    ]);
     return {
-      game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals },
-      prices,
-      blended: ranked?.ok ? ranked.data : null,
-      offer: selected,
-      ...(remote.ok && { gameId: remote.data.id }),
+      result: {
+        game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals },
+        prices,
+        blended,
+        offer: selected,
+        ...(remote.ok && { gameId: remote.data.id }),
+      },
+      meta: { cacheable, minExpiryMs },
     };
   } catch {
-    return { game: local, prices: null, blended: null, offer: null };
+    return {
+      result: { game: local, prices: null, blended: null, offer: null },
+      meta: { cacheable: false, minExpiryMs: null },
+    };
   }
+}
+
+/** /games/<slug>: GDA's game fields and Steam prices, joined on the IGDB id. Never throws. */
+export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
+  client: GdaClient,
+  local: G,
+  igdbId: number,
+  slug: string,
+  priceBlockAppId: number | null = null,
+  requestId?: string,
+  includeGlobalRank = false,
+  asked: Omit<OfferSelection, "gameId"> | null = null,
+): Promise<GdaGamePageResult<G>> {
+  const { result } = await gdaGamePageWithMeta(
+    client,
+    local,
+    igdbId,
+    slug,
+    priceBlockAppId,
+    requestId,
+    includeGlobalRank,
+    asked,
+  );
+  return result;
 }

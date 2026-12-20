@@ -22,13 +22,29 @@ export async function catalogDb(env: Env): Promise<Db> {
   return db;
 }
 
+export type CatalogGameMeta = {
+  stale: boolean;
+  staleAt: string | null;
+  steamFallback: boolean;
+};
+
 type CatalogGameOptions = {
   includeOffers?: boolean;
   countView?: boolean;
+  viewIncrement?: number;
   includeSteamStore?: boolean;
   rankScope?: "global" | "community";
   enqueueHydration?: boolean;
+  onMeta?: (meta: CatalogGameMeta) => void;
 };
+
+export function recordGamePageViews(db: Db, igdbId: number, views = 1) {
+  const increment = Math.max(1, Math.trunc(views));
+  return db.execute(sql`
+      INSERT INTO game_page_views (igdb_id, views)
+      SELECT igdb_id, ${increment} FROM games WHERE igdb_id = ${igdbId} AND allowlisted AND name IS NOT NULL
+      ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + ${increment}`);
+}
 
 function igdbGameUrl(value: unknown): string | undefined {
   const { data: slug } = igdbSlug.safeParse(value);
@@ -42,9 +58,11 @@ export async function loadCatalogGame(
   {
     includeOffers,
     countView,
+    viewIncrement = 1,
     includeSteamStore = false,
     rankScope,
     enqueueHydration = true,
+    onMeta,
   }: CatalogGameOptions = {},
 ) {
   const read = async (steam: boolean) =>
@@ -57,6 +75,8 @@ export async function loadCatalogGame(
       genres: string[];
       release_date: string | null;
       stale: boolean;
+      stale_at?: string | null;
+      queued?: boolean;
       offers: Offer[] | null;
       details: GameDetails | null;
       community: CommunityCounts | null;
@@ -67,20 +87,26 @@ export async function loadCatalogGame(
       ranks: ScopedRankRow[] | null;
     }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
-      (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
+      stale_at::text AS stale_at,
+      (details IS NULL OR stale_at <= now()) AS stale,
+      EXISTS (SELECT 1 FROM igdb_sync_queue q WHERE q.igdb_id = game.igdb_id) AS queued,
+      ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
       ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
       ${relatedGames} AS related,
       ${rankScope ? gameRankSnapshot(rankScope === "community") : sql`NULL`} AS ranks,
       ${steam ? steamStoreDetails : sql`NULL`} AS steam_store
     FROM games game WHERE slug = ${slug} AND allowlisted`);
+  let steamFallback = false;
   const [game] = await read(includeSteamStore).catch((failure) => {
     if (!includeSteamStore) throw failure;
+    steamFallback = true;
     logFailure("steam_read", failure);
     return read(false);
   });
   if (!game) return null;
-  if (enqueueHydration && game.stale) {
+  onMeta?.({ stale: game.stale, staleAt: game.stale_at ?? null, steamFallback });
+  if (enqueueHydration && game.stale && !game.queued) {
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
@@ -90,12 +116,7 @@ export async function loadCatalogGame(
   }
   if (!game.name) return null;
   if (countView) {
-    background(
-      db.execute(sql`
-      INSERT INTO game_page_views (igdb_id, views)
-      SELECT igdb_id, 1 FROM games WHERE igdb_id = ${game.igdb_id} AND allowlisted AND name IS NOT NULL
-      ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + 1`),
-    );
+    background(recordGamePageViews(db, game.igdb_id, viewIncrement));
   }
   const igdbUrl = igdbGameUrl(game.details?.igdbSlug);
   const steamAppId = game.steam_app_id == null ? null : Number(game.steam_app_id);
@@ -119,6 +140,8 @@ export async function loadCatalogGame(
       steamAppId && { steamStore: { appId: steamAppId, ...game.steam_store } }),
   };
 }
+
+export type LoadedCatalogGame = NonNullable<Awaited<ReturnType<typeof loadCatalogGame>>>;
 
 const steamStoreDetails = sql`(SELECT details FROM game_steam_store_details
   WHERE app_id = game.steam_app_id AND game.name IS NOT NULL)`;
