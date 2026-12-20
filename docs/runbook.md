@@ -50,7 +50,7 @@ Scope: staging (pre-cutover) targets — the staging-first triage scope is retai
 in this index is the staging binding unless a row names production
 (`two-web-next-production`, `two-web-next-alerts-production`, the apex); never
 triage a production incident with the staging targets. For production run
-`scripts/leaderboard-fence.sh on` ([why](#leaderboard-fence)), then
+`scripts/leaderboard-fence.sh on` (see "Leaderboard fence" below), then
 `npx wrangler rollback <version-id> --name two-web-next-production --yes` and the
 production bindings for Worker-version recovery. For DNS recovery to legacy,
 [cutover-rollback.md](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits)
