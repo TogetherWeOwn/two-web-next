@@ -938,6 +938,20 @@
     },
     {
       "method": "GET",
+      "path": "/leaderboards/discord-sync",
+      "auth": "public",
+      "kind": "endpoint",
+      "scope": "api",
+      "target": "web/src/routes/leaderboards/discord-sync/+server.ts",
+      "slice": "API-3",
+      "family": "ops",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "GET",
       "path": "/leaderboards/members",
       "auth": "member",
       "kind": "endpoint",

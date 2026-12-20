@@ -115,6 +115,7 @@ const OTHER_READS = [
   "/api/public/community",
   "/api/public/join",
   "/openapi.json",
+  "/leaderboards/discord-sync",
 ];
 const readInventory = (router: { routes: { method: string; path: string }[] }) =>
   router.routes

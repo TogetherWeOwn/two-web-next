@@ -431,6 +431,12 @@ a deploy is running, and never remove the fence Worker any other way.
 
 For the bot, see "Roll back past migration 0511" in the two-bot-next runbook.
 
+Two other things make a leaderboard unavailable on purpose. The member boards here
+stay withheld until staff confirm that earlier support hides are recorded ("Confirm
+support coverage" in the two-bot-next runbook). Discord's boards stay withheld while
+`/leaderboards/discord-sync` answers `{"list":null}` or fails, which means a choice
+saved here has not reached the bot. The next 10-minute run of the jobs Worker sends it.
+
 ### Shared production window with TWO bot
 
 TWO web and TWO bot share the `two-production` database, but not their

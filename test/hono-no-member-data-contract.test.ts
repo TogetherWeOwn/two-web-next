@@ -8,6 +8,7 @@
 // route-inventory: GET /api/public/events/:key
 // route-inventory: GET /api/public/community
 // route-inventory: GET /api/public/join
+// route-inventory: GET /leaderboards/discord-sync
 // route-inventory: GET /join
 // route-inventory: GET /about
 // route-inventory: GET /faq
@@ -98,6 +99,12 @@ const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
     id: "hono-payload:api-community",
     method: "GET",
     route: "/api/public/community",
+    kind: "payload",
+  },
+  {
+    id: "hono-payload:discord-sync",
+    method: "GET",
+    route: "/leaderboards/discord-sync",
     kind: "payload",
   },
   { id: "hono-payload:api-join", method: "GET", route: "/api/public/join", kind: "payload" },
@@ -767,6 +774,14 @@ describe("Hono public JSON API anonymous payloads", () => {
     expect(dto["invite_url"]).toBe("https://discord.gg/invite");
 
     assertNoMemberBytes(body, "GET /api/public/join");
+  });
+
+  it("GET /leaderboards/discord-sync vouches for nothing when a database is down", async () => {
+    const urls = { DATABASE_URL: "postgres://unused", BOT_DATABASE_URL: "postgres://unused" };
+    const res = await app.request("/leaderboards/discord-sync", {}, { ...baseEnv(), ...urls });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe('{"list":null}');
   });
 });
 

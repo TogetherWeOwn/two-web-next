@@ -375,6 +375,7 @@ export const ALERT_ROUTES = new Set([
   "/join/callback",
   "/join/discord",
   "/join.md",
+  "/leaderboards/discord-sync",
   "/leaderboards/members",
   "/llms.txt",
   "/login",

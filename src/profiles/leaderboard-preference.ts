@@ -10,12 +10,8 @@ import { createDbProfileStore, type ProfileStore, writeProfile } from "./store";
 
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 export class LeaderboardSyncPending extends Error {}
-export const LEADERBOARD_SYNC_COPY = {
-  leaderboardSyncPending:
-    "Your profile was saved on Web. Save again within two minutes to retry, or update your leaderboard preference in Discord.",
-  leaderboardSyncDiscordRequired:
-    "Your profile was saved on Web. Update your leaderboard preference in Discord.",
-};
+export const LEADERBOARD_SYNC_PENDING =
+  "Your profile was saved. You do not need to save again. Your leaderboard choice has not reached Discord yet. It normally does within about 10 minutes and can take longer. Discord leaderboards stay unavailable until then.";
 
 const canonicalSnowflake = (id: string): boolean =>
   /^[1-9][0-9]{16,19}$/.test(id) && (id.length < 20 || id <= "18446744073709551615");
@@ -89,7 +85,6 @@ export function createMirroredProfileStore(
       });
       if (!pending) return;
 
-      let message: string = LEADERBOARD_SYNC_COPY.leaderboardSyncPending;
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
           const delivery = await db.transaction(async (tx) => {
@@ -111,10 +106,7 @@ export function createMirroredProfileStore(
             return next ? "pending" : "confirmed";
           });
           if (delivery === "confirmed") return;
-          if (delivery === "parked") {
-            message = LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired;
-            break;
-          }
+          if (delivery === "parked") break;
         }
       } catch (error) {
         console.warn("Profile saved but leaderboard preference sync failed.", {
@@ -122,7 +114,7 @@ export function createMirroredProfileStore(
           request_id: requestId,
         });
       }
-      throw new LeaderboardSyncPending(message);
+      throw new LeaderboardSyncPending(LEADERBOARD_SYNC_PENDING);
     },
   };
 }

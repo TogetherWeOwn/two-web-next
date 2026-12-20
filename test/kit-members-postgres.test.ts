@@ -355,7 +355,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
       const GUILD = "326474832151838730";
       try {
-        await bot.sql`create table web_v1.contract_meta (guild_id text)`;
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
         await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
         await fixture.client`
           insert into rsvps (event_id, user_id, status)
@@ -396,9 +396,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           );
 
         expect((await board(null)).status).toBe(503);
-        await bot.sql`insert into web_v1.contract_meta values ('999999999999999999')`;
+        await bot.sql`insert into web_v1.leaderboard_visibility values ('999999999999999999', true)`;
         expect((await board(null)).status).toBe(503);
-        await bot.sql`update web_v1.contract_meta set guild_id = ${GUILD}`;
+        // Nobody is on the support list, and staff have not said that is complete.
+        await bot.sql`update web_v1.leaderboard_visibility set guild_id = ${GUILD}, support_hides_confirmed = false`;
+        expect((await board(null)).status).toBe(503);
+        await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
         const both = [
           [1, SUBJECT.username],
           [2, MODERATOR.username],
@@ -425,6 +428,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
             season_id text, member_id text, rooms_sparked bigint
           )
         `;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`insert into web_v1.leaderboard_visibility values ('326474832151838730', false)`;
         await bot.sql`
           insert into web_v1.voice_seeding_leaderboard values
             ('all', ${MEMBER.userId}, 5), ('all', ${SUBJECT.userId}, 5),
@@ -436,6 +442,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
         const web = observeMemberReads(fixture.db);
         const board = observeMemberReads(bot.readDb() as unknown as typeof web);
+        await expect(readSparksRanking(web, board, "326474832151838730")).rejects.toThrow(
+          "Leaderboard hides are unknown",
+        );
+        await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
         const response = await memberReadResponse(
           { method: "GET", route: "/leaderboards/members" },
           {
@@ -456,7 +466,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 activityParam: null,
                 setHeaders: () => {},
                 dbForFn: async () => web,
-                loadSparksRankingFn: () => readSparksRanking(web, board),
+                loadSparksRankingFn: () => readSparksRanking(web, board, "326474832151838730"),
               }),
             ),
         );

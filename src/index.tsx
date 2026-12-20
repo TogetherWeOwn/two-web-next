@@ -33,6 +33,7 @@ import { takeJoinResult } from "./return-journey";
 import { buildSecurityTxt } from "./security-txt";
 import { readinessResponse } from "./up-response";
 import { deployVersionResponse } from "./version";
+import { discordSyncResponse, KIT_DISCORD_SYNC_ROUTE } from "./leaderboards/discord-sync";
 import { requestLog, safeRequestId } from "./request-log";
 import { sameOrigin } from "./same-origin";
 import { trustHosts } from "./trust-hosts";
@@ -268,6 +269,7 @@ registerAgentEventsRoute(app);
 
 app.get("/up", (c) => readinessResponse(c.env, (work) => c.executionCtx.waitUntil(work)));
 app.get("/version", (c) => deployVersionResponse(c.env.CF_VERSION_METADATA));
+app.get(KIT_DISCORD_SYNC_ROUTE.path, (c) => discordSyncResponse(c.env));
 
 registerErrorHandlers(app);
 

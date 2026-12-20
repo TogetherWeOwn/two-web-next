@@ -13,7 +13,8 @@ import { loadMemberRanking, type MemberScope, type RankedMember } from "./member
  * Members hidden by a Discord choice, an analytics opt-out or server staff.
  * The IDs only filter the ranking query and never reach the page, so hidden
  * members are not recorded as viewed. A bot database that does not name this
- * guild throws: an empty list there would not mean nobody is hidden.
+ * guild throws: an empty list there would not mean nobody is hidden. So does one
+ * whose earlier support hides staff have not confirmed as recorded.
  */
 export async function readHiddenMembers(
   bot: Pick<Db, "execute">,
@@ -21,9 +22,10 @@ export async function readHiddenMembers(
 ): Promise<string[]> {
   const rows = await nonSensitiveRead("leaderboard-hides", () =>
     bot.execute<{ guild_id: string | null; member_id: string | null }>(sql`
-      select meta.guild_id, hidden.member_id
-      from web_v1.contract_meta meta
+      select known.guild_id, hidden.member_id
+      from web_v1.leaderboard_visibility known
       left join web_v1.leaderboard_hidden_members hidden on true
+      where known.support_hides_confirmed
     `),
   );
   if (rows.length === 0 || rows.some((row) => row.guild_id !== guildId))

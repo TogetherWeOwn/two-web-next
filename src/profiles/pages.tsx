@@ -43,6 +43,7 @@ import {
 } from "./composition";
 
 import {
+  LEADERBOARD_HINT,
   PROFILE_ERROR_IDS,
   PROFILE_FIELD_IDS,
   PROFILE_SHARE_DESCRIPTION,
@@ -438,10 +439,7 @@ export const ProfilePage: FC<{
                 />
                 Hide me from the member leaderboard
               </label>
-              <p class="profile-hint">
-                Opted out, you leave every board and every count. Tick to hide, untick to show
-                again.
-              </p>
+              <p class="profile-hint">{LEADERBOARD_HINT}</p>
               {errors?.leaderboard_opt_out ? (
                 <p id={PROFILE_ERROR_IDS.leaderboard_opt_out} class="error">
                   {errors.leaderboard_opt_out}

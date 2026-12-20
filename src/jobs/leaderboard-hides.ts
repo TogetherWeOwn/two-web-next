@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { assertBotConfigured, send } from "../bot/client-transport";
 import type { JobsEnv } from "../env";
+import { savedHides } from "../leaderboards/discord-sync";
 import { BotTerminalError, BotTransportError } from "./types";
 
 type HidesEnv = Pick<
@@ -12,8 +13,8 @@ type HidesEnv = Pick<
  * Send the bot every member who hides from leaderboards here, so `/leaderboard`
  * and `/rank` hide them too. Each run sends the full list with its read time:
  * a missed or repeated run needs no repair, and the bot drops a late older
- * list. The bot withholds its boards once the last list is 30 minutes old, so
- * a Worker without bot credentials skips this and leaves them withheld.
+ * list. The bot withholds its boards until this list matches what members have
+ * saved here, so a Worker without bot credentials skips this.
  */
 export async function syncLeaderboardHides(
   db: postgres.Sql,
@@ -30,8 +31,7 @@ export async function syncLeaderboardHides(
     return tx<{ as_of: string; member_ids: string[] }[]>`
       select to_char(statement_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as as_of,
         coalesce(json_agg(user_id order by user_id), '[]'::json) as member_ids
-      from profiles
-      where leaderboard_opt_out and user_id ~ '^[1-9][0-9]{16,19}$'
+      from (${savedHides(tx)}) saved
     `;
   });
   const answer = await send(

@@ -131,6 +131,7 @@ const MATRIX: Case[] = [
     format: "json",
   },
   { method: "GET", route: "/api/public/community", status: 200, format: "json" },
+  { method: "GET", route: "/leaderboards/discord-sync", status: 503, format: "json" },
   { method: "GET", route: "/api/public/join", status: 200, format: "json" },
   { method: "GET", route: "/openapi.json", status: 200, format: "json" },
   { method: "POST", route: "/mcp", status: 403, format: "json", body: "{}" },

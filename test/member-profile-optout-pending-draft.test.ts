@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
+import { LEADERBOARD_SYNC_PENDING } from "../src/profiles/leaderboard-preference";
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 
@@ -267,13 +267,13 @@ describe("member-profile leaderboard opt-out draft during a pending save", () =>
       status: 503,
       json: async () => ({
         error: "leaderboard_sync_pending",
-        message: LEADERBOARD_SYNC_COPY.leaderboardSyncPending,
+        message: LEADERBOARD_SYNC_PENDING,
       }),
     });
     await flush();
     expect(f.optOut.defaultChecked).toBe(true);
     expect(f.form.hidden).toBe(false);
-    expect(f.notice("profile-uncertain")?.textContent).toContain("Your profile was saved on Web");
+    expect(f.notice("profile-uncertain")?.textContent).toContain("You do not need to save again");
     f.form.dispatch("submit");
     expect(f.submittedOptOut(1)).toBe(true);
   });

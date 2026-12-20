@@ -8,14 +8,18 @@
 import { sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
+import type { Sql } from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { createWebV1Fixture } from "./helpers/web-v1-fixture";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
+import mountedApp from "./app";
+import { confirmedDiscordList, KIT_DISCORD_SYNC_ROUTE } from "../src/leaderboards/discord-sync";
+import { LEADERBOARD_SYNC_PENDING } from "../src/profiles/leaderboard-preference";
 import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
@@ -852,7 +856,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         message,
       });
     };
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncPending);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
     const show = new URLSearchParams({
       _method: "PATCH",
@@ -884,13 +888,84 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         { status: 403 },
       ),
     );
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
     await db.update(profiles).set({
       leaderboardSync: { optedOut: false, key: crypto.randomUUID(), expiresAt: 0 },
     });
     expect(await kit(hide)).toMatchObject({ status: 200 });
     expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops vouching for Discord's list the moment a choice is saved, until a list holds it", async ({
+    onTestFinished,
+  }) => {
+    const { sessions } = await setup();
+    const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+    const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("bot unreachable"));
+    vi.stubGlobal("fetch", send);
+    onTestFinished(async () => {
+      vi.unstubAllGlobals();
+      await bot.dispose();
+    });
+    await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, web_list text, web_hides_digest text)`;
+    const list = "2026-12-20T00:00:00.000000Z";
+    const discordHolds = async (...ids: string[]) => {
+      await bot.sql`delete from web_v1.leaderboard_visibility`;
+      await bot.sql`insert into web_v1.leaderboard_visibility
+        values (${env.DISCORD_GUILD_ID}, ${list}, encode(sha256(convert_to(${ids.join()}, 'UTF8')), 'hex'))`;
+    };
+    const read = { begin: (run: (tx: unknown) => unknown) => run(bot.sql) } as unknown as Sql;
+    const confirmed = (guild = env.DISCORD_GUILD_ID) =>
+      confirmedDiscordList(fixture.client, read, guild);
+    const save = async (hide: boolean, direct: string) => {
+      const result = await writeKitProfile(
+        new Request(`${APP_URL}/members/${ALICE.userId}`, {
+          method: "PATCH",
+          headers: {
+            cookie: await cookieFor(sessions, ALICE),
+            origin: APP_URL,
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ games: [], leaderboard_opt_out: hide }),
+        }),
+        {
+          ...env,
+          ADMIN_DB: db,
+          SESSION_STORE: sessions,
+          BOT_ENDPOINT_URL: "https://bot.example.test",
+          BOT_KEY_ID: "profile-fixture",
+          BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
+          LEADERBOARD_SYNC_ENABLED: direct,
+        } as Env,
+        undefined,
+        { throttle: async () => ({ limited: false }) },
+      );
+      return (result as { status: number }).status;
+    };
+
+    for (const [direct, status] of [
+      ["", 200],
+      ["1", 503],
+    ] as const) {
+      await discordHolds();
+      expect(await confirmed()).toBe(list);
+      expect(await save(true, direct)).toBe(status);
+      expect(await confirmed()).toBeNull();
+      await discordHolds(ALICE.userId);
+      expect(await confirmed()).toBe(list);
+      expect(await confirmed("999999999999999999")).toBeNull();
+      expect(await save(false, "")).toBe(200);
+      expect(await confirmed()).toBeNull();
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // route-inventory: GET /leaderboards/discord-sync
+    const unread = await mountedApp.request(KIT_DISCORD_SYNC_ROUTE.path, {}, env);
+    expect(unread.status).toBe(503);
+    expect(unread.headers.get("cache-control")).toBe("no-store");
+    expect(await unread.json()).toEqual({ list: null });
   });
 
   it("a throwing sink with real profile rows refuses the read (503)", async () => {
