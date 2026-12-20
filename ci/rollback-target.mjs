@@ -38,7 +38,7 @@ export function orderedDeploymentTime(value, context = "rollback") {
   return `${utc.slice(0, 19)}.${fraction.padEnd(9, "0")}Z`;
 }
 
-function newestFirst(deployments) {
+export function newestFirst(deployments) {
   if (!Array.isArray(deployments) || deployments.length === 0) {
     throw new Error("expected a non-empty deployments list");
   }

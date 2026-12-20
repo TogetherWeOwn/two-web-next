@@ -179,6 +179,8 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
     expect(production?.vars?.DISCORD_GUILD_ID).toBe(webProduction?.vars?.DISCORD_GUILD_ID);
     expect(production?.vars?.DISCORD_GUILD_ID).not.toBe(jobs.vars?.DISCORD_GUILD_ID);
     expect(production?.vars?.GDA_ENABLED).toBe("false");
+    // Removing the var would keep the deployed value (keep_vars), not turn cleanup off.
+    expect(production?.vars?.ACCOUNT_GAME_RETENTION_ENABLED).toBe("false");
     expect(production?.vars).not.toHaveProperty("DISCORD_BOT_TOKEN");
     expect(production?.vars).not.toHaveProperty("GDA_API_URL");
     expect(production?.vars).not.toHaveProperty("GDA_API_KEY");

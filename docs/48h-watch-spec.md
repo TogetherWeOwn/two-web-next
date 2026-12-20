@@ -237,7 +237,7 @@ Full ladder and safety rules:
   Director and CISO paths, evidence rules).
 - [runbook.md](runbook.md#queue-containment-drain-and-failed-job-replay)
   (pause/resume, no purge/delete).
-- [runbook.md](runbook.md#production-one-click-workflow) (rollback to the
+- [runbook.md](runbook.md#worker-rollback) (rollback to the
   recorded version ID; the 48h clock restarts after the re-flip).
 
 Short form: watcher sees warn/critical per the tables above. Warn keeps

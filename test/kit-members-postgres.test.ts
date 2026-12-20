@@ -1284,9 +1284,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
             { ...edition, memberId: MEMBER.userId, region: "gb", addedAt: edge },
             ...protectedOwners.map((memberId) => ({ ...edition, memberId })),
           ]);
-        expect(await pruneModelTables(pgPruneStores(pruneClient), now)).not.toHaveProperty(
-          "memberGameLists",
-        );
+        const unconfirmed = {
+          memberId: OUTSIDER.userId,
+          address: "fixture@example.test",
+          expiresAt: edge,
+        };
+        await pool.db
+          .insert(memberAlertEmails)
+          .values([unconfirmed, { ...unconfirmed, memberId: MEMBER.userId, confirmedAt: old }]);
+        const withCleanupOff = await pruneModelTables(pgPruneStores(pruneClient), now);
+        expect(withCleanupOff).not.toHaveProperty("memberGameLists");
+        expect(withCleanupOff).toMatchObject({ memberAlertEmails: 1 });
+        expect(
+          await pool.db
+            .delete(memberAlertEmails)
+            .returning({ memberId: memberAlertEmails.memberId }),
+        ).toEqual([{ memberId: MEMBER.userId }]);
         expect(await pool.db.$count(memberGameLists)).toBe(5);
         expect(await pool.db.$count(memberGameEditions)).toBe(5);
         const ids = [MEMBER.userId, MODERATOR.userId, SUBJECT.userId, OUTSIDER.userId, staleRoster];
@@ -1343,6 +1356,83 @@ describe.skipIf(!process.env.DATABASE_URL)(
           0,
         );
         await pruneClient`delete from web_sessions where token_hash = 'retention-fixture'`;
+      });
+
+      it("expires an unconfirmed address exactly on time with cleanup off and keeps the rest", async () => {
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        // Naming pg_catalog last lets the fixture schema stand in for the database clock.
+        const clocked = postgres(url.href, {
+          max: 1,
+          password: () => url.password,
+          connect_timeout: 5,
+          connection: {
+            search_path: `${pool.schemaName}, pg_catalog`,
+            statement_timeout: 5_000,
+          },
+        });
+        const due = new Date("2026-03-01T00:00:00Z");
+        const after = (ms: number) => new Date(due.getTime() + ms);
+        const address = { address: "fixture@example.test", expiresAt: due };
+        const first = MEMBER.userId;
+        const next = SUBJECT.userId;
+        const pending = MODERATOR.userId;
+        const confirmed = OUTSIDER.userId;
+        await pool.db
+          .insert(memberGameLists)
+          .values({ memberId: first, igdbId: GAME, list: "wishlist", addedAt: new Date(0) });
+        await pool.db.insert(memberAlertEmails).values([
+          { ...address, memberId: first },
+          { ...address, memberId: next, expiresAt: after(1) },
+          { ...address, memberId: pending, expiresAt: after(86_400_000) },
+          { ...address, memberId: confirmed, confirmedAt: new Date(0) },
+        ]);
+        const leftAt = async (now: Date) => {
+          await clocked`select set_config('fixture.now', ${now.toISOString()}, false)`;
+          await pruneModelTables(pgPruneStores(clocked), now);
+          const left = await pool.db.select().from(memberAlertEmails);
+          return left.map(({ memberId }) => memberId).sort();
+        };
+        try {
+          await clocked.unsafe(`create function ${pool.schemaName}.statement_timestamp()
+            returns timestamptz language sql stable
+            as $$ select current_setting('fixture.now')::timestamptz $$`);
+          expect(await leftAt(after(-1))).toEqual([first, next, pending, confirmed].sort());
+          expect(await leftAt(due)).toEqual([next, pending, confirmed].sort());
+          // The next pass runs an hour late and still takes only what is overdue.
+          expect(await leftAt(after(3_600_000))).toEqual([pending, confirmed].sort());
+          expect(await pool.db.$count(memberGameLists)).toBe(1);
+        } finally {
+          await clocked.end({ timeout: 1 });
+        }
+      });
+
+      it("keeps an address the member replaces while the daily pass runs", async () => {
+        const memberId = MEMBER.userId;
+        await pool.db
+          .insert(memberAlertEmails)
+          .values({ memberId, address: "overdue@example.test", expiresAt: new Date(0) });
+        let finished = false;
+        let pass: Promise<unknown> | undefined;
+        await pool.db.transaction(async (tx) => {
+          await alertEmailStore(tx as unknown as typeof pool.db).request(
+            memberId,
+            "new@example.test",
+          );
+          pass = pruneModelTables(pgPruneStores(pruneClient), new Date()).finally(() => {
+            finished = true;
+          });
+          // Commit only once the pass has skipped the member's row or is waiting for it.
+          await vi.waitFor(async () => {
+            const waiting = await tx.execute(
+              sql`select 1 from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`,
+            );
+            expect(finished || waiting.length > 0).toBe(true);
+          });
+        });
+        await pass;
+        expect(
+          await pool.db.select({ address: memberAlertEmails.address }).from(memberAlertEmails),
+        ).toEqual([{ address: "new@example.test" }]);
       });
 
       it("shares the batch limit with saved editions even for a member without a wishlist", async () => {

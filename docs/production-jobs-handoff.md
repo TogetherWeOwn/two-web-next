@@ -356,6 +356,13 @@ exits 0 and delivery is resumed.
 
 ## Rollback (restores ownership once)
 
+> **Do not run this rollback. Fix forward.** Production web builds have no queue
+> or daily handler. Taking the queues from Jobs would stop bot delivery, and
+> taking the crons would stop the seven-day expiry of unconfirmed alert addresses.
+> Leave both queues and both crons on Jobs and merge a corrected version. If only
+> web is bad, use the [web rollback](runbook.md#worker-rollback). See
+> [the release guide](operations/03_release.md#seven-day-expiry-fix-forward).
+
 Rolling back a Worker version never restores queue-side consumers or trigger
 schedules: `wrangler rollback` only changes which version is active. Move
 both back explicitly. The jobs production Worker has no prior application
@@ -364,7 +371,7 @@ detach it instead.
 
 1. Keep the promotion hold until the cause is fixed (see Coordinated hold).
    Cancel or reject every waiting, queued, or running `deploy-production`
-   run first — waiting runs hold the `production-worker-mutation` lock —
+   run first, so that none deploys over this,
    then confirm the live versions and re-read the consumer lists and live
    schedules. The step-0 record stays immutable: never overwrite the
    pre-transfer version pointers.
@@ -405,18 +412,21 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
 trigger kind without touching the apex.
 
-After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dispatch
-`production-jobs-release.yml` ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced, a separately authorized operator release) from
-protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
-run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
+Jobs deploys with every merge to `main`, after the
+[release gate](operations/03_release.md#production-release-gate). `deploy-production.yml`
+deploys it last and reads back that cleanup is off. To redeploy, dispatch that
+workflow from `main`. Record the run and the Jobs version before and after. Watch
+Jobs and Web health for at least 30 minutes.
 
 For the first Jobs release with an IndieGala product map, set
-`provision_gda=true`. The protected job projects the Game Data API URL and key
-from the production Environment's `PRODUCTION_WORKER_SECRET_UPDATES` into the
-uploaded version. Check the sponsored redirect before enabling IndieGala and
+the Game Data API URL and key on the Jobs Worker as a separately authorized
+operator step. The workflow that copied them was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+Check the sponsored redirect before enabling IndieGala and
 record the offer and Worker allocation in the release task.
 
-Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
-For rollback, verify schema and retention compatibility. Pass the previous UUID as
-`rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.
-Confirm the restored observability and tail settings and repeat the health watch.
+After a failed Jobs deploy, run `wrangler deployments list --name two-web-jobs-production`.
+**Do not roll Jobs back.** An older version can keep expired addresses, and nothing
+checks for that. [Fix forward](operations/03_release.md#seven-day-expiry-fix-forward).
+If an older version already serves,
+[replace it before 00:00 UTC](operations/03_release.md#if-an-older-jobs-version-already-serves).
+Confirm the observability and tail settings and repeat the health watch.
