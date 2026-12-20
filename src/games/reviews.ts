@@ -5,12 +5,16 @@ import { keyedMemberRead } from "../member-reads";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
 
-export const MIN_REVIEWS_FOR_SCORE = 3;
+import {
+  MIN_REVIEWS_FOR_SCORE,
+  REVIEW_REPORT_REASONS,
+  type ReviewReportReason,
+  type ReviewStatus,
+} from "./review-view";
+
+export { MIN_REVIEWS_FOR_SCORE, REVIEW_REPORT_REASONS, type ReviewReportReason, type ReviewStatus };
 export const PUBLIC_REVIEWS_LIMIT = 20;
 export const MODERATION_QUEUE_LIMIT = 50;
-export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
-export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
-export type ReviewStatus = "pending" | "visible" | "hidden";
 type Decision = Exclude<ReviewStatus, "pending">;
 export type ReviewInput = { rating: number; body: string | null };
 

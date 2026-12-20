@@ -1,6 +1,11 @@
 <script lang="ts">
-import { OWN_STATUS, scoreSummary, stars } from "../../../src/games/review-view";
-import { REVIEW_REPORT_REASONS, type ReviewStatus } from "../../../src/games/reviews";
+import {
+  OWN_STATUS,
+  REVIEW_REPORT_REASONS,
+  type ReviewStatus,
+  scoreSummary,
+  stars,
+} from "../../../src/games/review-view";
 
 type Review = { id: string; rating: number; body: string | null; createdAt: Date | string };
 type Own = { id: string; rating: number; body: string | null; status: ReviewStatus };

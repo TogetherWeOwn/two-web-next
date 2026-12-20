@@ -1,3 +1,4 @@
+import { IGDB_POPULARITY_LABELS } from "./detail-constants";
 import { z } from "zod";
 
 export const gameId = z.number().int().min(1).max(2_147_483_647);
@@ -93,13 +94,7 @@ const timeToBeat = z.object({
   completely: seconds,
   count,
 });
-export const IGDB_POPULARITY_LABELS = {
-  1: "Visit index",
-  2: "Want-to-play index",
-  3: "Playing index",
-  4: "Played index",
-  5: "Steam 24h peak (via IGDB)",
-} as const;
+export { IGDB_POPULARITY_LABELS };
 const popularitySample = z.object({
   game_id: gameId,
   popularity_type: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),

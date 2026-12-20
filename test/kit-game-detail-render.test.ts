@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { parse } from "parse5";
 import { expect, it } from "vitest";
 import { catalogPayloads } from "./fixtures/catalog";
@@ -540,4 +545,48 @@ it("puts official offers and price history ahead of game information and media",
   } finally {
     cleanup();
   }
+});
+
+it("disables hydration at the game-detail layout so error responses ship no script", () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const layout = readFileSync(join(root, "web/src/routes/games/[slug]/+layout.server.ts"), "utf8");
+  expect(layout).toMatch(/^export const csr = false;/m);
+});
+
+it("keeps drizzle-orm, database schemas, and zod out of the game-page client bundle", async () => {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const webRequire = createRequire(join(root, "web/package.json"));
+  const { compile } = webRequire("svelte/compiler") as {
+    compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
+  };
+  const result = await build({
+    entryPoints: [join(root, "web/src/routes/games/[slug]/+page.svelte")],
+    bundle: true,
+    write: false,
+    metafile: true,
+    platform: "browser",
+    format: "esm",
+    absWorkingDir: root,
+    external: ["svelte", "svelte/*", "$app/*"],
+    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
+    alias: { "#lib": join(root, "web/src/lib/") },
+    plugins: [
+      {
+        name: "kit-game-detail-client-graph",
+        setup(plugin) {
+          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
+            const { js } = compile(readFileSync(args.path, "utf8"), {
+              generate: "client",
+              dev: false,
+              filename: args.path,
+            });
+            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
+          });
+        },
+      },
+    ],
+  });
+  const inputs = Object.keys(result.metafile.inputs);
+  expect(inputs.filter((file) => /(?:^|\/)(?:drizzle-orm|zod)(?:\/|$)/.test(file))).toEqual([]);
+  expect(inputs.filter((file) => /(?:^|\/)src\/(?:db\/|member-reads\.ts$)/.test(file))).toEqual([]);
 });
