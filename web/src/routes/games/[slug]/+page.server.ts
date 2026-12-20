@@ -308,7 +308,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
 
   const degradedCatalog =
     catalogResult.meta?.steamFallback === true || catalogResult.eventsState?.failed === true;
-  if (catalogKey && !catalogResult.fromCache && !degradedCatalog) {
+  if (
+    catalogKey &&
+    !catalogResult.fromCache &&
+    !degradedCatalog &&
+    (isGet || !catalogResult.meta?.stale)
+  ) {
     const ttl = catalogCacheTtlSeconds(catalogResult.meta, found.deals, upcomingEvents);
     if (ttl > 0) {
       const entry: CachedCatalogEntry = {
