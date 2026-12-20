@@ -406,7 +406,8 @@ gate is a small Worker, `two-web-leaderboard-gate-production`, that stays on
 `togetherweown.com/leaderboards/members*` for good. It asks the app, and passes
 the answer only if that answer itself says that every kind of hide was applied.
 Anything else, including an error or no answer, becomes a private, uncached 503
-that names nobody. It does not look at which version is deployed, so an
+that names nobody and keeps the viewer signed in. It does not look at which version
+is deployed, so an
 automatic rollback, `wrangler rollback`, a merged revert and a split between two
 versions need no extra step. The board returns by itself when a version that
 applies every hide answers.

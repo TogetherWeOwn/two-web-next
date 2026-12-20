@@ -19,16 +19,18 @@ export default {
       return passed;
     }
     void response?.body?.cancel().catch(() => undefined);
-    return new Response(page, {
-      status: 503,
-      headers: {
-        "cache-control": "private, no-store",
-        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
-        "content-type": "text/html; charset=utf-8",
-        "x-content-type-options": "nosniff",
-        [GATE_HEADER]: "withheld",
-        "x-robots-tag": "noindex",
-      },
+    const headers = new Headers({
+      "cache-control": "private, no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "x-content-type-options": "nosniff",
+      [GATE_HEADER]: "withheld",
+      "x-robots-tag": "noindex",
     });
+    // The app replaces the viewer's session on page views. Without its cookie they are signed out.
+    for (const cookie of response?.headers.getSetCookie() ?? []) {
+      headers.append("set-cookie", cookie);
+    }
+    return new Response(page, { status: 503, headers });
   },
 } satisfies ExportedHandler<{ ORIGIN: Fetcher }>;

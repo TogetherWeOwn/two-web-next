@@ -53,8 +53,14 @@ test("the gate passes only answers that say every hide was applied", async (t) =
       assert.equal(response.status, 503, name);
       assert.equal(response.headers.get("cache-control"), "private, no-store", name);
       assert.equal(response.headers.get("x-leaderboard-gate"), "withheld", name);
-      for (const header of ["set-cookie", "location"])
-        assert.equal(response.headers.get(header), null, name);
+      assert.equal(response.headers.get("location"), null, name);
+      // The viewer's own replaced session, so a withheld page does not sign them out.
+      const sent = (
+        await Promise.resolve()
+          .then(answer)
+          .catch(() => null)
+      )?.headers.getSetCookie();
+      assert.deepEqual(response.headers.getSetCookie(), sent ?? [], name);
       assert.doesNotMatch(await response.text(), /Hidden Member/, name);
     }
     serving = named(proof);
