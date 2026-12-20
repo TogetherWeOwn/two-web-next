@@ -92,8 +92,8 @@ case "$*" in
   *--dump-header*) if [ -e "$T/gate" ] && [ "\${url#*com}" != "$BYPASS" ]; then printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n'
     else printf 'HTTP/2 302 \\r\\nlocation: /auth/discord\\r\\n'; fi ;;
   *'Cloudflare-Workers-Version-Overrides: two-web-next-production="${NEW}"'*/leaderboards/discord-sync)
-    tail -1 "$T/steps" | grep -q "${NEW}@" && [ "$BOT" != down ] || exit 22
-    echo "\${BOT-{\\"list\\":null\\}}" ;;
+    grep -q "${NEW}@" "$T/steps" && [ "$BOT" != down ] || exit 22
+    echo -n "\${BOT-{\\"list\\":null\\} 200}" ;;
 esac`,
   git: `echo ${COMMIT}`,
   node: `step() { ${record}; }
@@ -136,10 +136,13 @@ function run(t, command, env = {}) {
 }
 const deploy = ["scripts/deploy.sh", COMMIT];
 
+const CLOSED = '{"list":null,"closed":true,"request_id":"01MA8TA6JF1R5TGMD93VE0NS7P"} 503';
+const placed = `${OLD}@100 ${NEW}@0`;
+
 test("a deploy attaches the gate before it migrates and leaves it through a rollback", (t) => {
   const steps = [
+    `${placed}  OPEN`,
     "migrate gated",
-    `${OLD}@100 ${NEW}@0  gated`,
     `${OLD}@95 ${NEW}@5  gated`,
     `${OLD}@50 ${NEW}@50  gated`,
   ];
@@ -163,23 +166,38 @@ test("a deploy stops before the migration unless the gate answers every address"
   ]) {
     const stopped = run(t, deploy, env);
     assert.equal(stopped.ok, false);
-    assert.deepEqual(stopped.steps, []);
+    assert.deepEqual(stopped.steps, [
+      `${placed}  OPEN`,
+      `rollback ${OLD} ${stopped.gated ? "gated" : "OPEN"}`,
+    ]);
   }
   assert.equal(run(t, ["scripts/leaderboard-gate.sh", "verify"]).ok, false);
 });
 
-test("no visitor gets a version until it reads the bot's proof that its boards are withheld", (t) => {
-  // Before the bot's migration the version fails, and an app without the route answers 404.
-  const unsafe = ["down", "", "null", "{}", '{"list":false}', '{"error":"x"}', "<h1>Lobby</h1>"];
-  for (const BOT of unsafe) {
+test("the gate stays off until Discord's boards are confirmed closed on every bot version", (t) => {
+  // An app without the route answers 404. One that cannot confirm answers a plain 503.
+  for (const BOT of [
+    "down",
+    "",
+    "null 200",
+    "{} 200",
+    '{"list":false} 200',
+    '{"list":null} 503',
+    '{"list":null,"closed":false} 503',
+    '{"list":null,"closed":true} 404',
+    "<h1>Lobby</h1> 200",
+  ]) {
     const stopped = run(t, deploy, { BOT });
     assert.equal(stopped.ok, false, BOT);
-    assert.deepEqual(
-      stopped.steps,
-      ["migrate gated", `${OLD}@100 ${NEW}@0  gated`, `rollback ${OLD} gated`],
-      BOT,
-    );
-    assert.ok(stopped.gated);
+    assert.deepEqual(stopped.steps, [`${placed}  OPEN`, `rollback ${OLD} OPEN`], BOT);
+    assert.equal(stopped.gated, false, BOT);
   }
-  assert.ok(run(t, deploy, { BOT: '{"list":"2026-12-20T09:00:00.000000Z"}' }).ok);
+});
+
+test("closed boards attach the gate, and only 0511 lets a visitor have the version", (t) => {
+  const waiting = run(t, deploy, { BOT: CLOSED });
+  assert.equal(waiting.ok, false);
+  assert.deepEqual(waiting.steps, [`${placed}  OPEN`, "migrate gated", `rollback ${OLD} gated`]);
+  assert.ok(waiting.gated);
+  assert.ok(run(t, deploy, { BOT: '{"list":"2026-12-20T09:00:00.000000Z"} 200' }).ok);
 });
