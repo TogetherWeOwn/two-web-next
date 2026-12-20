@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { networkDestination } from "./affiliate";
+import { cachedFixedCurrencyFormat } from "./deal-format";
 import { REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
 /** One store offer of one game, as `GET /v1/games/{gameId}/prices?region=…` names it. */
@@ -161,12 +162,6 @@ export function selectedOffer(body: unknown, selection: OfferSelection): Selecte
   if (entry.status !== "priced") return { ...base, state: "missing", price: null, checkedAt };
   const { currency, exponent, finalMinor } = entry.price;
   if (finalMinor === 0) return { ...base, state: "free", price: null, checkedAt };
-  const price = new Intl.NumberFormat("en", {
-    style: "currency",
-    currency,
-    currencyDisplay: "code",
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  }).format(finalMinor / 10 ** exponent);
+  const price = cachedFixedCurrencyFormat(currency, exponent).format(finalMinor / 10 ** exponent);
   return { ...base, state: "priced", price, checkedAt };
 }

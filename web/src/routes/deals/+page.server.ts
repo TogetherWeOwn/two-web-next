@@ -1,17 +1,8 @@
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
+import { loadDealsView, parseDealsFilterParams } from "#lib/server/deals-page.ts";
 import { DEALS_EDGE_DOCUMENT, dealsEdgeDocumentTtl } from "../../../../src/deals-edge-policy";
-import {
-  CATALOG_DIRECTORY_SIZE,
-  catalogDb,
-  DEAL_STORES,
-  dealStoreSlug,
-  listCatalogGames,
-} from "../../../../src/games/catalog";
-import { dealsJsonLd } from "../../../../src/games/catalog-seo";
-import { dealsBudgetCents } from "../../../../src/games/deals-budget";
-import { readDealsHub } from "../../../../src/games/deals-hub";
-import { gamesBrowseHref } from "../../../../src/games/routes";
+import { CATALOG_DIRECTORY_SIZE, catalogDb, listCatalogGames } from "../../../../src/games/catalog";
 import {
   recordSponsoredDealOutcome,
   resolveSponsoredOffer,
@@ -23,13 +14,9 @@ export const csr = false;
 
 export const load: PageServerLoad = async ({ request, url, setHeaders, isDataRequest, locals }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
-  const [storeParam, repeatStore] = url.searchParams.getAll("store");
-  const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
   const sponsored = url.searchParams.has("out");
-  if (
-    storeParam !== undefined &&
-    (!store || repeatStore !== undefined || sponsored || url.searchParams.has("view"))
-  ) {
+  const parsed = parseDealsFilterParams(url);
+  if (!parsed) {
     if (sponsored) recordSponsoredDealOutcome(request, "rejected");
     error(404, "Store deals not found");
   }
@@ -71,62 +58,26 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const [price, repeatPrice] = url.searchParams.getAll("price");
-  const freeOnly = price === "free" && repeatPrice === undefined;
-  const lowOnly = price === "low" && repeatPrice === undefined;
-  const [budgetParam = "", repeatBudget] = store ? [] : url.searchParams.getAll("price_max");
-  const maxUsdCents = dealsBudgetCents(budgetParam);
-  const invalidBudget =
-    repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
-  const deals = invalidBudget
-    ? []
-    : await readDealsHub(
-        env,
-        { route: "/deals", requestId: locals.requestId },
-        store,
-        request,
-        freeOnly,
-        lowOnly,
-        maxUsdCents,
-      );
-  const budget = store
-    ? null
-    : {
-        value: invalidBudget || maxUsdCents === undefined ? "" : (maxUsdCents / 100).toFixed(2),
-        invalid: invalidBudget,
-      };
-  if (
-    freeOnly ||
-    lowOnly ||
-    invalidBudget ||
-    maxUsdCents !== undefined ||
-    (store && !deals.length)
-  ) {
-    setHeaders({ "X-Robots-Tag": "noindex, follow" });
-  }
+  const viewData = await loadDealsView(env, request, "/deals", locals.requestId, parsed);
+  if (viewData.noindex) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null
-      : dealsEdgeDocumentTtl(request, env.APP_URL, deals);
+      : dealsEdgeDocumentTtl(request, env.APP_URL, viewData.deals);
   if (edgeTtl) setHeaders({ [DEALS_EDGE_DOCUMENT]: edgeTtl });
-  const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
-  const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
-    deals,
-    budget,
-    store: storeName ?? null,
-    storeSlug: store ?? null,
-    stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
-    freeOnly,
-    lowOnly,
-    gamesEnabled,
-    gamesBrowseHref: gamesBrowseHref(env),
-    hasAffiliateLinks: deals.some((deal) => deal.sponsored),
-    canonical,
-    jsonLd:
-      freeOnly || lowOnly || invalidBudget || maxUsdCents !== undefined
-        ? null
-        : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    deals: viewData.deals,
+    budget: viewData.budget,
+    store: viewData.store,
+    storeSlug: viewData.storeSlug,
+    stores: viewData.stores,
+    freeOnly: viewData.freeOnly,
+    lowOnly: viewData.lowOnly,
+    gamesEnabled: viewData.gamesEnabled,
+    gamesBrowseHref: viewData.gamesBrowseHref,
+    hasAffiliateLinks: viewData.hasAffiliateLinks,
+    canonical: viewData.canonical,
+    jsonLd: viewData.jsonLd,
   };
 };

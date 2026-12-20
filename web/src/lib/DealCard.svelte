@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { CatalogDeal } from "../../../src/games/catalog";
+import { formatDealCheckedTime } from "../../../src/games/deal-format";
 import { dealGameHref } from "../../../src/games/offer-selection";
 
 let {
@@ -13,12 +14,6 @@ let {
   linkGame?: boolean;
   source?: "hub" | "game" | "store";
 } = $props();
-
-const checkedTime = new Intl.DateTimeFormat("en", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
 </script>
 
 <article class="deal-card">
@@ -47,7 +42,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   {/if}
   <div class="deal-actions">
     <a class="btn" href={deal.sponsored ? `/deals?out=${deal.id}&source=${source}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
-    <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
+    <p>Price checked <time datetime={deal.observedAt}>{formatDealCheckedTime(deal.observedAt)} UTC</time>. Verify the current price at the store.</p>
   </div>
 </article>
 

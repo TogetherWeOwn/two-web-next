@@ -4,6 +4,7 @@ import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
 import { isGamesFilterLabel } from "./browse-filters";
+import { cachedCurrencyFormat } from "./deal-format";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
@@ -220,14 +221,14 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
     SELECT offer.*
     FROM store_affiliate_configs s
     CROSS JOIN LATERAL (
-      SELECT ${offerColumns}
+      SELECT ${offerColumns}, row_number() OVER (ORDER BY ${storeOfferOrder}) AS store_rank
       FROM game_deals d JOIN games g USING (igdb_id)
       WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${filter}
       ORDER BY ${storeOfferOrder}
       LIMIT ${CATALOG_OFFER_LIMIT}
     ) offer
     WHERE ${liveStore}
-    ORDER BY row_number() OVER (PARTITION BY offer."storeKey" ORDER BY offer.game, offer.id), offer."storeKey"
+    ORDER BY offer.store_rank, offer."storeKey"
     LIMIT ${CATALOG_OFFER_LIMIT}`;
 }
 
@@ -249,11 +250,7 @@ export function lowestVerifiedUsdPrice(offers: readonly CardOffer[] | null) {
 function renderOffer(offer: Offer) {
   const link = offerLink(offer);
   if (!link) return [];
-  const format = new Intl.NumberFormat("en", {
-    style: "currency",
-    currency: offer.currency,
-    currencyDisplay: "code",
-  });
+  const format = cachedCurrencyFormat(offer.currency);
   const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
   const amount = offer.price_minor / 10 ** digits;
   return [
@@ -292,7 +289,14 @@ function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
   return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, storeOfferOrder);
 }
 
-export async function loadCatalogDeals(
+export const CATALOG_DEALS_LIMIT = 100;
+
+export type CatalogDealMeta = {
+  storeKey: string;
+  localPriceMinor: number;
+};
+
+export async function loadCatalogDealsWithMeta(
   db: Db,
   slug?: string,
   store?: DealStoreSlug,
@@ -312,7 +316,134 @@ export async function loadCatalogDeals(
             ? deals
             : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`,
         );
-  return (await db.execute<Offer>(query)).flatMap(renderOffer);
+  const rows = await db.execute<Offer>(query);
+  const rendered: ReturnType<typeof renderOffer>[number][] = [];
+  const metaById = new Map<string, CatalogDealMeta>();
+  for (const row of rows) {
+    const items = renderOffer(row);
+    for (const item of items) {
+      rendered.push(item);
+      metaById.set(item.id, { storeKey: row.storeKey, localPriceMinor: row.price_minor });
+    }
+  }
+  return { deals: rendered, truncated: rows.length >= CATALOG_DEALS_LIMIT, metaById };
+}
+
+export const CATALOG_BUDGET_BUNDLE_CAP = 500;
+
+export type BundleOfferRow = {
+  deal: ReturnType<typeof renderOffer>[number];
+  storeKey: string;
+  localPriceMinor: number;
+  hubIncluded: boolean;
+};
+
+export async function loadDealsFilterBundleRows(db: Db) {
+  const rows = await db.execute<
+    Offer & {
+      bucket: "sale" | "free" | "budget";
+      bucket_order: number;
+      store_rank: number;
+      hub_rank: number | null;
+    }
+  >(sql`
+    WITH enabled_stores AS MATERIALIZED (
+      SELECT s.store_key, s.name, s.network, s.enabled,
+        s.affiliate_tag, s.utm_template, s.link_method, s.param_name, s.link_template, s.product_hosts
+      FROM store_affiliate_configs s
+      WHERE ${liveStore}
+    ),
+    sale_per_store AS (
+      SELECT offer.*
+      FROM enabled_stores s
+      CROSS JOIN LATERAL (
+        SELECT ${offerColumns}, row_number() OVER (ORDER BY ${storeOfferOrder}) AS store_rank
+        FROM game_deals d JOIN games g USING (igdb_id)
+        WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${saleOffer}
+        ORDER BY ${storeOfferOrder}
+        LIMIT ${CATALOG_OFFER_LIMIT}
+      ) offer
+    ),
+    sale_ranked AS (
+      SELECT *, 'sale'::text AS bucket, 1::int AS bucket_order,
+        row_number() OVER (ORDER BY store_rank, "storeKey") AS hub_rank
+      FROM sale_per_store
+    ),
+    free_per_store AS (
+      SELECT offer.*
+      FROM enabled_stores s
+      CROSS JOIN LATERAL (
+        SELECT ${offerColumns}, row_number() OVER (ORDER BY ${storeOfferOrder}) AS store_rank
+        FROM game_deals d JOIN games g USING (igdb_id)
+        WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND d.price_minor = 0
+        ORDER BY ${storeOfferOrder}
+        LIMIT ${CATALOG_OFFER_LIMIT}
+      ) offer
+    ),
+    free_ranked AS (
+      SELECT *, 'free'::text AS bucket, 2::int AS bucket_order,
+        row_number() OVER (ORDER BY store_rank, "storeKey") AS hub_rank
+      FROM free_per_store
+    ),
+    budget_all AS (
+      SELECT ${offerColumns},
+        row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}) AS store_rank,
+        'budget'::text AS bucket, 3::int AS bucket_order, NULL::bigint AS hub_rank
+      FROM enabled_stores s
+      JOIN game_deals d ON d.store_key = s.store_key
+      JOIN games g USING (igdb_id)
+      WHERE ${publishedOfferGame} AND ${currentOffer} AND ${saleOffer} AND d.currency = 'USD'
+      ORDER BY s.store_key, ${storeOfferOrder}
+      LIMIT ${sql.raw(String(CATALOG_BUDGET_BUNDLE_CAP + 1))}
+    )
+    SELECT * FROM (
+      SELECT * FROM sale_ranked
+      UNION ALL
+      SELECT * FROM free_ranked
+      UNION ALL
+      SELECT * FROM budget_all
+    ) combined
+    ORDER BY bucket_order, hub_rank NULLS LAST, "storeKey", store_rank`);
+
+  const sale: BundleOfferRow[] = [];
+  const free: BundleOfferRow[] = [];
+  const budget: BundleOfferRow[] = [];
+  let budgetRawCount = 0;
+
+  for (const row of rows) {
+    if (row.bucket === "budget") budgetRawCount++;
+    const items = renderOffer(row);
+    for (const deal of items) {
+      const entry: BundleOfferRow = {
+        deal,
+        storeKey: row.storeKey,
+        localPriceMinor: row.price_minor,
+        hubIncluded: row.hub_rank !== null && Number(row.hub_rank) <= CATALOG_DEALS_LIMIT,
+      };
+      if (row.bucket === "sale") sale.push(entry);
+      else if (row.bucket === "free") free.push(entry);
+      else budget.push(entry);
+    }
+  }
+
+  const budgetComplete =
+    budgetRawCount <= CATALOG_BUDGET_BUNDLE_CAP && budget.length === budgetRawCount;
+  return {
+    sale,
+    free,
+    budget: budgetComplete ? budget : [],
+    budgetComplete,
+  };
+}
+
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+  maxUsdCents?: number,
+) {
+  return (await loadCatalogDealsWithMeta(db, slug, store, freeOnly, maxUsdCents)).deals;
 }
 
 export async function loadCatalogStoreDeals(db: Db) {

@@ -2,7 +2,9 @@ import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
+import { cachedCurrencyFormat } from "./deal-format";
 import {
+  GDA_BATCH_MAX,
   type GdaClient,
   type GdaGame,
   type GdaGlobalRank,
@@ -40,10 +42,9 @@ type DealClaim =
   | "percentOff";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
-export type GdaDealsRoute = "/deals" | "/deals.md";
+export type GdaDealsRoute = "/deals" | "/deals.md" | "/deals/filter";
 
-const currencyFormat = (currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
+const currencyFormat = cachedCurrencyFormat;
 
 const releaseDay = (game: GdaGame) => {
   const release = game.display?.metadata?.first_release_date;
@@ -128,18 +129,29 @@ async function readDeals<D extends Deal>(
   });
   // Start all lookups together so each uses the same page deadline, including
   // any time Cloudflare queues a connection while waiting for response headers.
-  const batches = new Map(
-    await Promise.all(
-      [...idsByRegion].map(
-        async ([region, ids]) => [region, await client.steamPricesBatch([...ids], region)] as const,
-      ),
-    ),
+  const chunkEntries: Array<{ region: GdaRegion; ids: string[] }> = [];
+  for (const [region, idSet] of idsByRegion) {
+    const allIds = [...idSet];
+    for (let i = 0; i < allIds.length; i += GDA_BATCH_MAX) {
+      chunkEntries.push({ region, ids: allIds.slice(i, i + GDA_BATCH_MAX) });
+    }
+  }
+  const chunkResults = await Promise.all(
+    chunkEntries.map(async ({ region, ids }) => ({
+      region,
+      ids,
+      batch: await client.steamPricesBatch(ids, region),
+    })),
   );
+  const batchByLookup = new Map<string, (typeof chunkResults)[number]["batch"]>();
+  for (const { region, ids, batch } of chunkResults) {
+    for (const appId of ids) batchByLookup.set(`${region}:${appId}`, batch);
+  }
   const tally: Record<string, number> = {};
   const served: Served<D, Deal>[] = [];
   let usedFallback = false;
   for (const { deal, lookup } of offers) {
-    const batch = lookup && batches.get(lookup.region);
+    const batch = lookup && batchByLookup.get(`${lookup.region}:${lookup.appId}`);
     if (!lookup || !batch) {
       served.push(deal);
       continue;

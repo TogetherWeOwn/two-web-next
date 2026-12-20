@@ -201,7 +201,11 @@ export async function observeDealsRead<T>(
 ): Promise<T> {
   const active = observations.getStore();
   const dealsRequest =
-    active && active.request === request && active.route === "/deals" ? active : undefined;
+    active &&
+    active.request === request &&
+    (active.route === "/deals" || active.route === "/deals/filter")
+      ? active
+      : undefined;
   const localStart = dealsRequest && observationTime();
   const local = await readLocal();
   const localMs = boundedPhaseMs(localStart);
@@ -288,7 +292,7 @@ export async function observeHttpRequest(
             ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
             : {}),
           ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
-          ...(active.route === "/deals" && active.dealsRead
+          ...((active.route === "/deals" || active.route === "/deals/filter") && active.dealsRead
             ? { deals_read: active.dealsRead }
             : {}),
           ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),

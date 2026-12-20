@@ -1,6 +1,7 @@
 import {
   catalogNamespace,
   catalogNotFound,
+  DEALS_FILTER_PATH,
   DEALS_MARKDOWN_PATH,
   gameDetailOrShareSlugFromPath,
   gameMarkdownSlugFromPath,
@@ -861,7 +862,7 @@ async function dispatchOwnedRequest(
         ? undefined
         : deps.catalog;
     const enabled =
-      path === "/deals" || path === DEALS_MARKDOWN_PATH
+      path === "/deals" || path === DEALS_MARKDOWN_PATH || path === DEALS_FILTER_PATH
         ? catalog?.deals === "true"
         : catalog?.games === "true" &&
           (path === "/games"

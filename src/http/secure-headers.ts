@@ -1,5 +1,5 @@
 import { operatorImageHosts } from "../config-warn";
-import { gameSlugFromPath } from "../games/routes";
+import { DEALS_FILTER_PATH, gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
 import { STEAM_CALLBACK_PATH } from "../steam/provider";
 
@@ -91,7 +91,9 @@ export function securityHeadersFor(
     ["Origin-Agent-Cluster", "?1"],
     [
       "Referrer-Policy",
-      request.path === "/deals" ? "no-referrer" : referrerPolicyFor(request.path, request.search),
+      request.path === "/deals" || request.path === DEALS_FILTER_PATH
+        ? "no-referrer"
+        : referrerPolicyFor(request.path, request.search),
     ],
     ["X-Content-Type-Options", SECURITY_HEADERS["X-Content-Type-Options"]!],
     ["X-DNS-Prefetch-Control", "off"],

@@ -307,6 +307,7 @@ type BundleLoads = {
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
+  dealsFilter: (args: Pick<AnyLoadArgs, "request" | "url" | "locals">) => Promise<Response>;
   observeHttpRequest: typeof observeHttpRequest;
   dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
@@ -393,6 +394,7 @@ beforeAll(async () => {
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
+        `export { GET as dealsFilter } from ${JSON.stringify(route("web/src/routes/deals/filter/+server.ts"))};`,
         `export { observeHttpRequest, kitLogRoute } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
         `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
@@ -2966,6 +2968,169 @@ describe("Kit catalog anonymous payloads", () => {
       expect(info).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("Kit deals filter endpoint contracts", () => {
+  const origin = "https://next.example.test";
+
+  it("refuses /deals/filter when DEALS_HUB_ENABLED is off or params are unsupported", async () => {
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "false", ADMIN_DB: { execute: async () => [] } }));
+    const offUrl = new URL(`${origin}/deals/filter?bundle=1`);
+    const offRes = await loads.dealsFilter({
+      request: new Request(offUrl),
+      url: offUrl,
+      locals: { requestId: "01MAA000000000000000000001" },
+    });
+    expect(offRes.status).toBe(404);
+
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [] } }));
+    for (const bad of ["?store=bogus", "?store=steam&store=humble", "?out=1", "?view=games"]) {
+      const badUrl = new URL(`${origin}/deals/filter${bad}`);
+      const res = await loads.dealsFilter({
+        request: new Request(badUrl),
+        url: badUrl,
+        locals: { requestId: "01MAA000000000000000000002" },
+      });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("serves noindex no-store JSON with zero member bytes and exact dealsLoad parity", async () => {
+    const validUntil = new Date(Date.now() + 3_600_000).toISOString();
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    const steamOffer = {
+      id: "steam-deal-1",
+      game: "Drift Vale",
+      slug: "drift-vale",
+      cover_url: null,
+      name: "Steam",
+      historical_low_cents: 999,
+      is_historical_low: true,
+      observed_at: observedAt,
+      valid_until: validUntil,
+      price_minor: 999,
+      currency: "USD",
+      product_url: "https://store.steampowered.com/app/550001/",
+      affiliate_url: null,
+      storeKey: "steam",
+      network: "steam",
+      enabled: true,
+      affiliateTag: null,
+      utmTemplate: null,
+      linkMethod: "none",
+      paramName: null,
+      linkTemplate: null,
+      productHosts: ["store.steampowered.com"],
+      poisonedMember: PROBE_USERNAME,
+    };
+    const humbleOffer = {
+      id: "humble-deal-1",
+      game: "Kestrel Run",
+      slug: "kestrel-run",
+      cover_url: null,
+      name: "Humble Bundle",
+      historical_low_cents: 1499,
+      is_historical_low: false,
+      observed_at: observedAt,
+      valid_until: validUntil,
+      price_minor: 1499,
+      currency: "USD",
+      product_url: "https://www.humblebundle.com/store/kestrel-run",
+      affiliate_url: null,
+      storeKey: "humble-bundle",
+      network: "humble",
+      enabled: true,
+      affiliateTag: "two",
+      utmTemplate: null,
+      linkMethod: "param",
+      paramName: "partner",
+      linkTemplate: null,
+      productHosts: ["www.humblebundle.com"],
+      poisonedMember: PROBE_EMAIL,
+    };
+
+    const execute = vi.fn(async () => [
+      { ...humbleOffer, bucket: "sale", bucket_order: 1, store_rank: 1, hub_rank: 1 },
+      { ...steamOffer, bucket: "sale", bucket_order: 1, store_rank: 1, hub_rank: 2 },
+      { ...humbleOffer, bucket: "budget", bucket_order: 3, store_rank: 1, hub_rank: null },
+      { ...steamOffer, bucket: "budget", bucket_order: 3, store_rank: 1, hub_rank: null },
+    ]);
+
+    useEnv(
+      baseEnv({
+        APP_URL: origin,
+        DEALS_HUB_ENABLED: "true",
+        IGDB_GAMES_ENABLED: "true",
+        GDA_ENABLED: "false",
+        ADMIN_DB: { execute },
+      }),
+    );
+
+    const bundleUrl = new URL(`${origin}/deals/filter?bundle=1`);
+    const bundleRes = await loads.dealsFilter({
+      request: new Request(bundleUrl),
+      url: bundleUrl,
+      locals: { requestId: "01MAA000000000000000000003" },
+    });
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.headers.get("cache-control")).toBe("no-store");
+    expect(bundleRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const bundleText = await bundleRes.text();
+    assertNoMemberBytes(bundleText, "GET /deals/filter?bundle=1");
+    const bundleBody = JSON.parse(bundleText) as {
+      bundle: boolean;
+      budgetComplete: boolean;
+      sale: Array<{ id: string; storeKey: string; hubIncluded: boolean; gameHref: string }>;
+      budget: Array<{ id: string; localPriceMinor: number }>;
+    };
+    expect(bundleBody.bundle).toBe(true);
+    expect(bundleBody.budgetComplete).toBe(true);
+    expect(bundleBody.sale.map((d) => [d.id, d.storeKey, d.hubIncluded])).toEqual([
+      ["humble-deal-1", "humble-bundle", true],
+      ["steam-deal-1", "steam", true],
+    ]);
+    expect(bundleBody.sale[1]?.gameHref).toBe("/games/drift-vale?offer=steam%3A550001&region=us");
+
+    execute.mockResolvedValueOnce([humbleOffer, steamOffer] as never);
+    const pageData = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+    execute.mockResolvedValueOnce([humbleOffer, steamOffer] as never);
+    const targetedUrl = new URL(`${origin}/deals/filter`);
+    const targetedRes = await loads.dealsFilter({
+      request: new Request(targetedUrl),
+      url: targetedUrl,
+      locals: { requestId: "01MAA000000000000000000004" },
+    });
+    expect(targetedRes.status).toBe(200);
+    const targetedText = await targetedRes.text();
+    assertNoMemberBytes(targetedText, "GET /deals/filter");
+    const targetedBody = JSON.parse(targetedText) as {
+      deals: Array<{ id: string; price: string; game: string; store: string; validUntil: string }>;
+    };
+    const pageDeals = pageData.deals as Array<{
+      id: string;
+      price: string;
+      game: string;
+      store: string;
+      validUntil: string;
+    }>;
+    expect(
+      targetedBody.deals.map((d) => ({
+        id: d.id,
+        price: d.price,
+        game: d.game,
+        store: d.store,
+        validUntil: d.validUntil,
+      })),
+    ).toEqual(
+      pageDeals.map((d) => ({
+        id: d.id,
+        price: d.price,
+        game: d.game,
+        store: d.store,
+        validUntil: d.validUntil,
+      })),
+    );
+  });
 });
 
 describe("Kit games browse anonymous payloads", () => {

@@ -425,6 +425,24 @@ describe("GDA read path", () => {
     expect(served.at(-1)).toMatchObject({ id: String(GDA_BATCH_MAX), amount: 12.49 });
   });
 
+  it("chunks a region above GDA_BATCH_MAX into minimum parallel batches per region", async () => {
+    const { gda, fetcher } = client((_appId, region) =>
+      priced({ currency: region === "de" ? "EUR" : "USD" }),
+    );
+    const usd = Array.from({ length: GDA_BATCH_MAX + 5 }, (_, i) => steam(String(i + 1)));
+    const eur = Array.from({ length: 3 }, (_, i) => ({
+      ...steam(String(10_000 + i + 1)),
+      currency: "EUR",
+      price: "EUR 19.99",
+    }));
+
+    const { deals: served, outcome } = await gdaDeals(gda, [...usd, ...eur], "/deals/filter");
+    expect(outcome).toBe("upstream_success");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(served).toHaveLength(GDA_BATCH_MAX + 8);
+    expect(served.every((deal) => deal.amount === 12.49)).toBe(true);
+  });
+
   it("adds the quote's regular price and percent off only for a real sale", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
     const offer = steam("1145360");
