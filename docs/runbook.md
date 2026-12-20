@@ -6,8 +6,7 @@
 > `scripts/deploy.sh` on every merge to `main` and rolls back on its own when promotion
 > fails; production migrations run inside that deploy; `deploy` / `deploy-staging` is
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
-> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`,
-> after `scripts/leaderboard-fence.sh on` ([why](#leaderboard-fence)).
+> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
 > backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
 > `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
@@ -25,8 +24,7 @@ rollback pointers, alerts) applies to staging and, where a section names the
 production binding, to production. Production is live: the apex serves the
 production Worker (`two-web-next-production`) since 2026-10-10, and the
 cutover closed on 2026-10-12 ([archived freeze note](cutover-freeze.md)).
-For a production Worker-version rollback run
-`scripts/leaderboard-fence.sh on` ([why](#leaderboard-fence)), then
+For a production Worker-version rollback use
 `npx wrangler rollback <version-id> --name two-web-next-production --yes`
 and the production bindings; it does not restore DNS. Production DNS recovery
 to legacy requires the [recovery map](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits),
@@ -49,8 +47,7 @@ mutate, purge, roll back, migrate, rotate or restore from this table.
 Scope: staging (pre-cutover) targets — the staging-first triage scope is retained now that production is live. Every host, Tail Worker and queue name
 in this index is the staging binding unless a row names production
 (`two-web-next-production`, `two-web-next-alerts-production`, the apex); never
-triage a production incident with the staging targets. For production run
-`scripts/leaderboard-fence.sh on` (see "Leaderboard fence" below), then
+triage a production incident with the staging targets. For production use
 `npx wrangler rollback <version-id> --name two-web-next-production --yes` and the
 production bindings for Worker-version recovery. For DNS recovery to legacy,
 [cutover-rollback.md](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits)
@@ -356,8 +353,7 @@ and probe it with `node bin/smoke.mjs https://togetherweown.com --allow-indexabl
 (the deploy runs both).
 
 **Bad deploy.** Fix forward by merging a fix or a revert; each merge deploys. To
-stop traffic on a bad version at once, run `scripts/leaderboard-fence.sh on`
-([why](#leaderboard-fence)), then `wrangler rollback <version_id> --name
+stop traffic on a bad version at once, run `wrangler rollback <version_id> --name
 two-web-next-production` with the pointer above. Migrations are expand-only, so the
 older version keeps working against the newer schema.
 
@@ -402,37 +398,47 @@ confirms the published policy still renders on the apex. If Cloudflare reports
 the Worker or route is already absent, detach logs that result and still runs
 the document check. Other deletion errors stop the step.
 
-### Leaderboard fence
+### Leaderboard gate
 
-Web versions without `src/leaderboards/hidden.ts` show members who hid
+Web versions from before `src/leaderboards/gate.ts` show members who hid
 themselves in Discord, opted out of analytics or asked staff to hide them. The
-fence is a small Worker on `togetherweown.com/leaderboards/members*` that
-answers 503, so such a version can serve the rest of the site.
+gate is a small Worker, `two-web-leaderboard-gate-production`, that stays on
+`togetherweown.com/leaderboards/members*` for good. It asks the app, and passes
+the answer only if that answer itself says that every kind of hide was applied.
+Anything else, including an error or no answer, becomes a private, uncached 503
+that names nobody. It does not look at which version is deployed, so an
+automatic rollback, `wrangler rollback`, a merged revert and a split between two
+versions need no extra step. The board returns by itself when a version that
+applies every hide answers.
 
-`scripts/deploy.sh` turns it on before a promotion when the old or the new
-version lacks that file, or when it cannot identify the old one. It stays on
-through an automatic rollback and turns off at the end of a deploy whose version
-has the file. If the fence cannot be turned on, the deploy stops before any
-traffic moves.
+`scripts/deploy.sh` attaches the gate and checks it on the public site before the
+first migration and before any traffic moves. If that fails, the deploy stops
+there with the old version still live. `scripts/leaderboard-gate.sh verify`
+repeats the check at any time and changes nothing.
 
-Nothing turns it on for these two, so run `scripts/leaderboard-fence.sh on`
-from a checkout of `main` first and continue only if it succeeds:
+Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/members`:
 
-- A hand rollback with `wrangler rollback`.
-- Merging a revert of the change that added the fence. The reverted deploy
-  script does not know about it. Prefer a fix.
+| Value | Meaning |
+| --- | --- |
+| `passed` | The app vouched for this answer. It can still be the app's own 503 while hides are unknown. |
+| `withheld` | The app that answered cannot vouch. Expected after a rollback. Roll forward. |
+| absent | The gate is not in front. The board may show hidden members. Run `scripts/leaderboard-gate.sh attach` from a checkout of `main`, and do not merge the bot until `verify` passes. |
 
-Check it with `curl -sI https://togetherweown.com/leaderboards/members`: the
-answer has `x-leaderboard-fence: on`. `scripts/leaderboard-fence.sh off` reads
-the live version and refuses unless it has the file. Run it after a hand rollback
-to such a version, and when a deploy reached 100% but failed later, in the Tail
-or Jobs step. Re-running the deploy also clears it. Never roll back by hand while
-a deploy is running, and never remove the fence Worker any other way.
+Never delete the gate Worker or its route. When another kind of hide is added,
+change the value in `src/leaderboards/gate.ts` in the same change, so that versions
+without it stay withheld.
 
-For the bot, see "Roll back past migration 0511" in the two-bot-next runbook.
+First rollout: merge this website before the bot. The board here answers 503
+until the bot's migration 0511 and its views are live and staff confirm support
+coverage. The old bot refuses the website's list meanwhile, so `leaderboard:hides`
+pages every 10 minutes until the bot is live. Follow "Leaderboard hides" in the
+two-bot-next runbook for the whole order, and for rolling the bot back.
 
-Two other things make a leaderboard unavailable on purpose. The member boards here
-stay withheld until staff confirm that earlier support hides are recorded ("Confirm
+If that deploy fails, whether before or after traffic moves, leave the gate on
+and merge a fix. The rest of the site keeps working on the restored version.
+
+Two other things make a leaderboard unavailable on purpose. The boards here stay
+withheld until staff confirm that earlier support hides are recorded ("Confirm
 support coverage" in the two-bot-next runbook). Discord's boards stay withheld while
 `/leaderboards/discord-sync` answers `{"list":null}` or fails, which means a choice
 saved here has not reached the bot. The next 10-minute run of the jobs Worker sends it.
@@ -746,8 +752,7 @@ Keep required resources/bindings in place; never delete a queue to roll back.
 
 #### Production
 
-Run `scripts/leaderboard-fence.sh on` ([why](#leaderboard-fence)), then
-`npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded
+Run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded
 known-good Worker Version ID. A failed stable promotion in `scripts/deploy.sh production`
 rolls back on its own. The one-click `rollback-production.yml` workflow was
 [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); the rest of this section records how it ran: Actions → `rollback-production` → Run

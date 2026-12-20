@@ -4,6 +4,7 @@ import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../../../src/admin/db";
 import { alertRequestError } from "../../../../../src/alerts";
 import { loadMembersBoardData, queueMembersBoardView } from "../../../../../src/kit-members";
+import { HIDES_APPLIED } from "../../../../../src/leaderboards/gate";
 import { JOURNEY_TTL_SECONDS } from "../../../../../src/return-journey";
 
 export const csr = false;
@@ -64,7 +65,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
           }
         }
       }
-      setHeaders({ "cache-control": "no-store, private", vary: "Cookie" });
+      setHeaders({ "cache-control": "no-store, private", vary: "Cookie", ...HIDES_APPLIED });
       redirect(302, "/auth/discord");
     }
     if (status === 403) error(403, "Forbidden");

@@ -316,7 +316,10 @@ describe("savable games: Kit member-board load (seam)", () => {
         expect.objectContaining({ boardKey: "members", resultCount: 3 }),
         undefined,
       );
-      expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+      expect(setHeaders).toHaveBeenCalledWith({
+        "cache-control": "private, no-store",
+        "x-leaderboard-hides": "website+discord+analytics+support",
+      });
     },
   );
 
@@ -377,7 +380,10 @@ describe("savable games: Kit member-board load (seam)", () => {
     expect(refusedRanking).not.toHaveBeenCalled();
     expect(queueBoardViewFn).not.toHaveBeenCalled();
     expect(setHeaders).toHaveBeenCalledTimes(1);
-    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
   });
 
   it("admits D&D but refuses control-bearing twins with 400 before any read", async () => {
@@ -416,6 +422,7 @@ describe("savable games: Kit member-board load (seam)", () => {
       expect(setHeaders, JSON.stringify(raw)).toHaveBeenCalledTimes(1);
       expect(setHeaders, JSON.stringify(raw)).toHaveBeenCalledWith({
         "cache-control": "private, no-store",
+        "x-leaderboard-hides": "website+discord+analytics+support",
       });
     }
   });

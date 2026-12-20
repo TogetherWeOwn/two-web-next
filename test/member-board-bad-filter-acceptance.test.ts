@@ -154,6 +154,7 @@ describe("branded 400 acceptance: bad member-board filters (Hono)", () => {
     const res = await request("/leaderboards/members", MEMBER);
     expect(res.status).toBe(200);
     expectPrivateNoStore(res, "valid board");
+    expect(res.headers.get("x-leaderboard-hides")).toBe("website+discord+analytics+support");
     const body = await res.text();
     expect(body).toContain('<span class="account-caption">Signed in</span>');
     expect(body).toContain(VIEWER_NAME);

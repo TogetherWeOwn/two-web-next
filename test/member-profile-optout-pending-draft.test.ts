@@ -273,7 +273,9 @@ describe("member-profile leaderboard opt-out draft during a pending save", () =>
     await flush();
     expect(f.optOut.defaultChecked).toBe(true);
     expect(f.form.hidden).toBe(false);
-    expect(f.notice("profile-uncertain")?.textContent).toContain("You do not need to save again");
+    expect(f.notice("profile-uncertain")?.textContent).toBe(
+      "Your profile was saved. You do not need to save again. We couldn't confirm delivery to Discord. Updates normally arrive within about 10 minutes and can take longer.",
+    );
     f.form.dispatch("submit");
     expect(f.submittedOptOut(1)).toBe(true);
   });

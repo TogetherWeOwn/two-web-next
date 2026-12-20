@@ -811,9 +811,14 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
       LEADERBOARD_SYNC_ENABLED: "1",
     };
+    let botHides = false;
     const send = vi
       .fn<typeof fetch>()
-      .mockRejectedValueOnce(new Error("upstream transport failed"))
+      .mockImplementationOnce(async (_, init) => {
+        // Discord's side saves the hide and the reply never arrives.
+        botHides = JSON.parse(String(init?.body)).opted_out;
+        throw new Error("upstream transport failed");
+      })
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: true } }))
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: false } }));
     vi.stubGlobal("fetch", send);
@@ -857,6 +862,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       });
     };
     await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
+    expect(botHides).toBe(true);
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
     const show = new URLSearchParams({
       _method: "PATCH",
@@ -882,6 +888,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     expect(requests[1]?.nonce).not.toBe(requests[0]?.nonce);
     expect(requests[2]?.key).not.toBe(requests[1]?.key);
 
+    // Never applied this time, and the member reads the same words.
     send.mockResolvedValueOnce(
       Response.json(
         { ok: false, error: { code: "action_not_allowed", message: "Disabled", retryable: false } },

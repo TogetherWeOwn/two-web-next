@@ -367,6 +367,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           BOT_READS: bot.readDb(),
         } as never;
         const board = async (scopeParam: string | null) => {
+          let vouched: string | undefined;
           const response = await memberReadResponse(
             { method: "GET", route: "/leaderboards/members" },
             {
@@ -384,10 +385,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
                   seasonParam: null,
                   scopeParam,
                   activityParam: null,
-                  setHeaders: () => {},
+                  setHeaders: (headers) => void (vouched = headers["x-leaderboard-hides"]),
                   dbForFn: async () => web,
                 }),
               ),
+          );
+          // The edge gate passes a board only with this, so it must never vouch for an unknown list.
+          expect(vouched).toBe(
+            response.status === 200 ? "website+discord+analytics+support" : undefined,
           );
           return { status: response.status, body: await response.text() };
         };

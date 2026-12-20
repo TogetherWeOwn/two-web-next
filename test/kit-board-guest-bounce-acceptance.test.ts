@@ -391,7 +391,10 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
     expect(err.intendedCookie).toBeUndefined();
     expect(a.loadRankingFn).not.toHaveBeenCalled();
     expect(a.setHeaders).toHaveBeenCalledTimes(1);
-    expect(a.setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(a.setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
   });
 
   it("signed-in non-member is a branded 403 before grammar, with no read and no cookie", async () => {
@@ -404,7 +407,10 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
     expect(err.intendedCookie).toBeUndefined();
     expect(a.loadRankingFn).not.toHaveBeenCalled();
     expect(a.setHeaders).toHaveBeenCalledTimes(1);
-    expect(a.setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(a.setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
   });
 
   it("bad grammar for a member is a branded 400 before any read, with no cookie", async () => {
@@ -443,7 +449,10 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
     expect(data.scope).toBe("overall");
     expect(data.rows.map((row) => row.username)).toEqual(["Ana", "Vic", "Bo"]);
     expect(a.setHeaders).toHaveBeenCalledTimes(1);
-    expect(a.setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(a.setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
     expect(a.queueBoardViewFn).toHaveBeenCalledTimes(1);
   });
 

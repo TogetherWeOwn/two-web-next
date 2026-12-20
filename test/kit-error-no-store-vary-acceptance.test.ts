@@ -986,7 +986,7 @@ describe("binding and dispatch locks", () => {
     const binding = read("web/src/routes/leaderboards/members/+page.server.ts");
 
     expect(binding).toContain(
-      'setHeaders({ "cache-control": "no-store, private", vary: "Cookie" })',
+      'setHeaders({ "cache-control": "no-store, private", vary: "Cookie", ...HIDES_APPLIED })',
     );
   });
 

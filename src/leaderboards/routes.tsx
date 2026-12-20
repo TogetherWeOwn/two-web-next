@@ -6,12 +6,17 @@ import { bufferedMemberHtml, memberReadBoundary } from "../member-reads";
 import { memberGate } from "../profiles/routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "../profiles/routes-shared";
 import type { ProfileStores } from "../profiles/routes-stores";
+import { HIDES_APPLIED } from "./gate";
 import { loadEventsRanking } from "./hidden";
 import { boardRows, parseActivityParam, parseScopeParam, type BoardRow } from "./members";
 import { MemberBoardFilterErrorPage, MemberLeaderboardPage } from "./pages";
 
 export const MEMBER_BOARD_PATH = "/leaderboards/members";
 const BOARD_KEY = "members";
+
+const vouch = (c: Ctx) => {
+  for (const [name, value] of Object.entries(HIDES_APPLIED)) c.header(name, value);
+};
 
 export function registerMemberLeaderboardRoutes(
   app: ProfileApp,
@@ -21,12 +26,14 @@ export function registerMemberLeaderboardRoutes(
   const render = async (c: Ctx) => {
     const viewer = c.get("viewer");
     const session = { ...viewer, avatar: null };
-    const refused = (problem: string) =>
-      bufferedMemberHtml(
+    const refused = (problem: string) => {
+      vouch(c);
+      return bufferedMemberHtml(
         c,
         <MemberBoardFilterErrorPage session={session} problem={problem} />,
         400,
       );
+    };
     const window = parseSeasonParam(c.req.query("season") ?? null);
     if (!window) return refused("Unknown season");
     const scope = parseScopeParam(c.req.query("scope") ?? null);
@@ -48,6 +55,7 @@ export function registerMemberLeaderboardRoutes(
         : scope.scope === "relative"
           ? (ranked as BoardRow[])
           : boardRows(ranked, scope.scope, viewer.id);
+    if (ranked) vouch(c);
     const season = window.label;
     c.set("boardView", {
       db,
@@ -68,7 +76,13 @@ export function registerMemberLeaderboardRoutes(
     );
   };
 
-  app.use(MEMBER_BOARD_PATH, memberGate(deps));
+  const requireMember = memberGate(deps);
+  app.use(MEMBER_BOARD_PATH, async (c, next) => {
+    const refusal = await requireMember(c, next);
+    if (refusal)
+      for (const [name, value] of Object.entries(HIDES_APPLIED)) refusal.headers.set(name, value);
+    return refusal;
+  });
   app.use(MEMBER_BOARD_PATH, async (c, next) => {
     if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
     await memberReadBoundary(

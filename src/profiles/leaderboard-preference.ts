@@ -11,7 +11,7 @@ import { createDbProfileStore, type ProfileStore, writeProfile } from "./store";
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 export class LeaderboardSyncPending extends Error {}
 export const LEADERBOARD_SYNC_PENDING =
-  "Your profile was saved. You do not need to save again. Your leaderboard choice has not reached Discord yet. It normally does within about 10 minutes and can take longer. Discord leaderboards stay unavailable until then.";
+  "Your profile was saved. You do not need to save again. We couldn't confirm delivery to Discord. Updates normally arrive within about 10 minutes and can take longer.";
 
 const canonicalSnowflake = (id: string): boolean =>
   /^[1-9][0-9]{16,19}$/.test(id) && (id.length < 20 || id <= "18446744073709551615");

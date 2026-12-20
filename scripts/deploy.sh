@@ -63,6 +63,10 @@ deploy_production() {
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
+  # First, so no migration and no version, old or new, serves the member
+  # leaderboard without it. It stays for every later rollback.
+  scripts/leaderboard-gate.sh attach
+
   export MIGRATION_TARGET=production GITHUB_SHA="$commit"
   node ci/db-migrate.mjs plan
   node ci/db-migrate.mjs apply
@@ -79,15 +83,6 @@ deploy_production() {
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
-  local applies_hides=1
-  git cat-file -e "$commit:src/leaderboards/hidden.ts" 2>/dev/null || applies_hides=""
-
-  # Both versions serve during the promotion, and the old one after a rollback.
-  # If either would show members hidden in Discord or by staff, withhold the
-  # leaderboard.
-  if [ -z "$applies_hides" ] || ! scripts/leaderboard-fence.sh applies-hides "$prev"; then
-    scripts/leaderboard-fence.sh on
-  fi
 
   trap rollback EXIT
   trap 'exit 130' INT TERM
@@ -117,7 +112,6 @@ deploy_production() {
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
-  if [ -n "$applies_hides" ]; then retry scripts/leaderboard-fence.sh off; fi
 }
 
 deploy_production
