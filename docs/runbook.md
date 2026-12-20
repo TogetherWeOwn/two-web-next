@@ -418,7 +418,7 @@ there with the old version still live. `scripts/leaderboard-gate.sh verify`
 repeats the check at any time and changes nothing.
 
 The deploy then puts the new version at 0% traffic, where only a request that names
-it reaches it, and asks it for `/leaderboards/discord-sync`. The answer comes from a
+it reaches it, and asks it for `/leaderboards/discord-sync`. The answer comes from this server's row in a
 bot view that cannot exist before the bot's migration 0511. From that migration on, no
 bot version, old or new, shows its boards without every hide. Without the answer the
 deploy stops, restores the old version and no visitor ever got the new one. Every

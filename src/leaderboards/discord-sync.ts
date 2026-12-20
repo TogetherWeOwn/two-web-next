@@ -27,6 +27,8 @@ export const savedHides = (sql: postgres.TransactionSql) => sql`
  * and withholds on null, so a hide counts from the moment it is saved, whether
  * or not its delivery has run or worked. Only digests leave either database.
  * Both reads run in a transaction, which keeps them out of Hyperdrive's cache.
+ * A bot database of another server is an error, so that the deploy check in
+ * scripts/leaderboard-gate.sh cannot pass on it.
  */
 export async function confirmedDiscordList(
   web: postgres.Sql,
@@ -39,6 +41,7 @@ export async function confirmedDiscordList(
       from web_v1.leaderboard_visibility where guild_id = ${guildId}
     `,
   );
+  if (!held[0]) throw new Error("The bot database does not belong to this server.");
   const saved = await web.begin(
     (tx) => tx<{ digest: string }[]>`
       select encode(sha256(convert_to(
@@ -46,7 +49,7 @@ export async function confirmedDiscordList(
       from (${savedHides(tx)}) saved
     `,
   );
-  return held[0]?.web_hides_digest === saved[0]!.digest ? held[0].web_list : null;
+  return held[0].web_hides_digest === saved[0]!.digest ? held[0].web_list : null;
 }
 
 export async function discordSyncResponse(

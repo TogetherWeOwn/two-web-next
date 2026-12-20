@@ -962,7 +962,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       expect(await confirmed()).toBeNull();
       await discordHolds(ALICE.userId);
       expect(await confirmed()).toBe(list);
-      expect(await confirmed("999999999999999999")).toBeNull();
+      await expect(confirmed("999999999999999999")).rejects.toThrow("not belong to this server");
       expect(await save(false, "")).toBe(200);
       expect(await confirmed()).toBeNull();
     }
