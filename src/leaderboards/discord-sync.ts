@@ -52,52 +52,12 @@ export async function confirmedDiscordList(
   return held[0].web_hides_digest === saved[0]!.digest ? held[0].web_list : null;
 }
 
-/**
- * Whether the bot's database keeps its leaderboards closed on every bot version that
- * does not know this site's hides, also after a restart or a rollback. That is the
- * policy of the bot's migration 0512, whole, on each table a board ranks. Row
- * security skips superusers, so a login it does not bind must not be connected, and
- * the bot must be.
- */
-export async function olderDiscordBoardsClosed(bot: postgres.Sql, guildId: string) {
-  const [row] = await bot.begin(
-    (tx) => tx<{ closed: boolean }[]>`
-      select exists (select from web_v1.contract_meta where guild_id = ${guildId})
-        and (
-          select count(*) = 3 from pg_class ranking
-          where ranking.relnamespace = (select oid from pg_namespace where nspname = 'public')
-            and ranking.relname in ('member_levels', 'member_season_xp', 'voice_seeding_daily')
-            and ranking.relrowsecurity and ranking.relforcerowsecurity
-            and (
-              select count(*) = 1 and bool_and(
-                policy.polcmd = '*' and policy.polroles = '{0}'
-                and pg_get_expr(policy.polqual, policy.polrelid)
-                  like '%CASE%WHEN%current_query()%member_leaderboard_opt_outs%THEN%leaderboards are closed%boolean%ELSE true%'
-              )
-              from pg_policy policy where policy.polrelid = ranking.oid
-            )
-        )
-        and (
-          select count(*) filter (where pg_has_role(login.oid, 'two_bot_runtime', 'MEMBER')) > 0
-            and count(*) filter (where login.rolsuper or login.rolbypassrls) = 0
-          from pg_stat_activity session join pg_roles login on login.oid = session.usesysid
-          where session.datname = current_database()
-        ) as closed
-    `,
-  );
-  return row?.closed === true;
-}
-
-/**
- * `list` is what the bot asks for. When it cannot be told, `closed` says whether the
- * bot's older versions still cannot show a board. scripts/leaderboard-gate.sh reads it.
- */
 export async function discordSyncResponse(
   env: Pick<Env, "DATABASE_URL" | "DB" | "BOT_DATABASE_URL" | "BOT_DB" | "DISCORD_GUILD_ID">,
 ): Promise<Response> {
-  const answer = (list: string | null, status = 200, closed = false) =>
+  const answer = (list: string | null, status = 200) =>
     Response.json(
-      { list, ...(closed && { closed }) },
+      { list },
       {
         status,
         headers: {
@@ -120,9 +80,7 @@ export async function discordSyncResponse(
     console.warn("Could not compare leaderboard hides with the bot.", {
       exception: exceptionClass(error),
     });
-    const bot = clients[1];
-    const closed = bot && olderDiscordBoardsClosed(bot, env.DISCORD_GUILD_ID).catch(() => false);
-    return answer(null, 503, await closed);
+    return answer(null, 503);
   } finally {
     await Promise.allSettled(clients.map((client) => client.end({ timeout: 0 })));
   }

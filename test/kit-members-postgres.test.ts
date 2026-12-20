@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
+import gate from "../edge/leaderboard-gate-worker";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
@@ -422,6 +423,50 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
       } finally {
         await bot.dispose();
+      }
+    });
+
+    it("keeps an older board in front of visitors only until the bot's 0511 commits", async () => {
+      const name = `leaderboard_gate_${crypto.randomUUID().replaceAll("-", "")}`;
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
+      await fixture.client.unsafe(`create database ${name}`);
+      url.pathname = `/${name}`;
+      const bot = postgres(url.href, { max: 1, onnotice: () => {} });
+      const ask = async (guild = "1") => {
+        const response = await gate.fetch(
+          new Request("https://togetherweown.com/leaderboards/members"),
+          {
+            ORIGIN: { fetch: async () => new Response("board", { headers: { age: "1" } }) },
+            BOT_DB: { connectionString: url.href },
+            DISCORD_GUILD_ID: guild,
+          } as never,
+        );
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        return [response.status, response.headers.get("x-leaderboard-gate")];
+      };
+      const waiting = [200, "waiting"];
+      const withheld = [503, "withheld"];
+      try {
+        expect(await ask()).toEqual(withheld);
+        await bot.unsafe(`
+          create schema web_v1;
+          create table web_v1.contract_meta (guild_id text);
+          insert into web_v1.contract_meta values ('1');
+          create table member_leaderboard_opt_outs (member_id text)`);
+        expect(await ask()).toEqual(waiting);
+        expect(await ask("2")).toEqual(withheld);
+        await bot.unsafe(`
+          begin;
+          alter table member_leaderboard_opt_outs rename to leaderboard_hides;
+          create view member_leaderboard_opt_outs as table leaderboard_hides`);
+        expect(await ask()).toEqual(waiting);
+        await bot.unsafe("commit");
+        expect(await ask()).toEqual(withheld);
+        await bot.unsafe("drop view member_leaderboard_opt_outs");
+        expect(await ask()).toEqual(withheld);
+      } finally {
+        await bot.end({ timeout: 1 });
+        await fixture.client.unsafe(`drop database ${name} with (force)`);
       }
     });
 

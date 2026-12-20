@@ -3,10 +3,14 @@
   "name": "two-web-leaderboard-gate-production",
   "main": "leaderboard-gate-worker.ts",
   "compatibility_date": "2026-09-29",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
   "routes": [
     { "pattern": "togetherweown.com/leaderboards/members*", "zone_name": "togetherweown.com" }
   ],
-  "services": [{ "binding": "ORIGIN", "service": "two-web-next-production" }]
+  "services": [{ "binding": "ORIGIN", "service": "two-web-next-production" }],
+  // The production site's own read-only bot binding, never a copy of another one.
+  "hyperdrive": [{ "binding": "BOT_DB", "id": "14c00d84d1d446c1b117861f3b49473f" }],
+  "vars": { "DISCORD_GUILD_ID": "326474832151838730" }
 }

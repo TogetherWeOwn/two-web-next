@@ -63,6 +63,17 @@ deploy_production() {
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
+  # First, so no migration and no version, old or new, serves the member
+  # leaderboard without it. It changes nothing for members until the bot's migration
+  # 0511, whose commit closes the older boards of both services. It stays for every
+  # later rollback.
+  scripts/leaderboard-gate.sh attach
+
+  export MIGRATION_TARGET=production GITHUB_SHA="$commit"
+  node ci/db-migrate.mjs plan
+  node ci/db-migrate.mjs apply
+  node ci/db-migrate.mjs verify
+
   # Uploading a version never changes routes, custom domains or cron triggers (a
   # full deploy retries domain provisioning on the apex and fails).
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
@@ -83,29 +94,11 @@ deploy_production() {
   export ERROR_RATE_WINDOW_MINUTES=10 ERROR_RATE_SOAK_SECONDS=30
   export ERROR_RATE_ATTEMPTS=2 ERROR_RATE_RETRY_SECONDS=30
 
-  # At 0% only a request that names the new version reaches it. No member does.
+  # At 0% only a request that names the new version reaches it. No member does
+  # until the live bot's database proves that every bot withholds its own boards.
   npx wrangler versions deploy --env production --name "$worker" "$prev@100" "$new@0" --yes
-
-  # A hide saved on this site may reach the bot late or never. So before anything here
-  # changes, the bot's database must already keep every bot version from showing it.
-  if ! retry scripts/leaderboard-gate.sh closed "$new"; then
-    echo "Discord's leaderboards are not confirmed closed, so this deploy stops before it changes anything." >&2
-    echo "Follow \"Leaderboard gate\" in docs/runbook.md, then run this deploy again." >&2
-    exit 1
-  fi
-
-  # Before the migration and any traffic, so neither version serves the member
-  # leaderboard without it. It stays for every later rollback.
-  scripts/leaderboard-gate.sh attach
-
-  export MIGRATION_TARGET=production GITHUB_SHA="$commit"
-  node ci/db-migrate.mjs plan
-  node ci/db-migrate.mjs apply
-  node ci/db-migrate.mjs verify
-
-  # The new version needs the bot release that stores every hide, not only closed boards.
   if ! retry scripts/leaderboard-gate.sh bot "$new"; then
-    echo "The bot is not confirmed to apply every hide, so no visitor gets this version." >&2
+    echo "The bot is not confirmed to withhold its leaderboards, so no visitor gets this version." >&2
     echo "Follow \"Leaderboard gate\" in docs/runbook.md, then run this deploy again." >&2
     exit 1
   fi

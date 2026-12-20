@@ -304,11 +304,11 @@ before the merge. The run posts a `deploy / production` commit status, and has 1
 minutes. Runs queue in the `two-web-next-production` group and are never cancelled.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
-Worker secret names and the moderator config, uploads a version of
-`two-web-next-production` without touching routes or domains, requires at 0% traffic
-that [Discord shows nobody who hid here](#leaderboard-gate), attaches the gate, applies
-migrations ([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
-promotes the version 5% → 50% → 100% with a smoke check and a live error-rate check
+Worker secret names and the moderator config, applies migrations
+([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
+uploads a version of `two-web-next-production` without touching routes or
+domains, requires at 0% traffic that the [bot withholds its boards](#leaderboard-gate),
+promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
 at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
 after the first traffic change restores the version that was live before.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
@@ -407,62 +407,52 @@ gate is a small Worker, `two-web-leaderboard-gate-production`, that stays on
 `togetherweown.com/leaderboards/members*` for good. It asks the app, and passes
 the answer only if that answer itself says that every kind of hide was applied.
 Anything else, including an error or no answer, becomes a private, uncached 503
-that names nobody and keeps the viewer signed in. It does not look at which
+that names nobody and keeps the viewer signed in. There is one exception, until the
+bot's migration 0511: after each older answer the gate reads the bot's database, and
+passes that answer on only while 0511 has not run there. So the commit of 0511 closes
+the older boards of both services at once, and nothing in this site's database changes.
+If that read fails, or the database is another server's, the answer is withheld. It does not look at which
 version is deployed, so an automatic rollback, `wrangler rollback`, a merged
 revert and a split between two versions need no extra step. The board returns by
 itself when a version that applies every hide answers.
 
-The gate covers this site only. A hide saved here may reach the bot late or never, and
-bot versions before migration 0511 do not know about it. So every deploy proves both
-sides in this order, from the live systems and never from an earlier run:
+`scripts/deploy.sh` attaches the gate and checks it on the public site before the
+first migration and before any traffic moves. If that fails, the deploy stops
+there with the old version still live. `scripts/leaderboard-gate.sh verify`
+repeats the check at any time and changes nothing.
 
-1. It puts the new version at 0% traffic, where only a request that names it reaches it,
-   and asks it for `/leaderboards/discord-sync`. The answer comes from the bot's live
-   database. It must say that Discord's boards are closed on every bot version, by the
-   bot's migration 0512, or that 0511 applied. **Without that the gate is not attached,
-   nothing migrates and the old version keeps serving.**
-2. It attaches the gate and checks it on the public site, before the first migration and
-   before any traffic moves. `scripts/leaderboard-gate.sh verify` repeats this check at
-   any time and changes nothing.
-3. It asks `/leaderboards/discord-sync` again, and now only 0511 counts. Without it the
-   deploy stops, restores the old version and no visitor ever got the new one.
-
-A deploy also stops at 1 or 3 while the bot's database cannot be read or belongs to
-another server. A stop at 1 changes nothing. During the first rollout an older board then
-stays closed by the policy described below.
+The deploy then puts the new version at 0% traffic, where only a request that names
+it reaches it, and asks it for `/leaderboards/discord-sync`. The answer comes from this server's row in a
+bot view that cannot exist before the bot's migration 0511. From that migration on, no
+bot version, old or new, shows its boards without every hide. Without the answer the
+deploy stops, restores the old version and no visitor ever got the new one. Every
+deploy checks this, so one also stops while the bot's database cannot be read.
 
 Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/members`:
 
 | Value | Meaning |
 | --- | --- |
 | `passed` | The app vouched for this answer. It can still be the app's own 503 while hides are unknown. |
-| `withheld` | The app that answered cannot vouch. Expected after a rollback. Roll forward. |
-| absent | The gate is not in front. Only the policy on `rsvps` keeps an older board closed. Expected only before this website is merged. Do not merge the bot's 0511 release until `verify` passes. After it, run `scripts/leaderboard-gate.sh attach` from a checkout of `main`. |
+| `waiting` | The app cannot vouch, and the bot's migration 0511 has not run. The board is as it was before the rollout. |
+| `withheld` | The app that answered cannot vouch, or before 0511 the gate cannot read the bot's database. Expected after a rollback. Roll forward. |
+| absent | The gate is not in front. The board may show hidden members. Run `scripts/leaderboard-gate.sh attach` from a checkout of `main`, and do not merge the bot until `verify` passes. |
 
 Never delete the gate Worker or its route. When another kind of hide is added,
 change the value in `src/leaderboards/gate.ts` in the same change, so that versions
 without it stay withheld.
 
-First rollout: the bot's preparatory release (migration 0512) goes first. In one step it
-closes Discord's boards and this site's older boards. Here that is the policy
-`leaderboards_closed` on `rsvps`, which refuses only the statement of a board that does not
-know who hid in Discord. It holds without the gate, also if the gate never attaches. Then
-merge this website. **That deploy stops on purpose** with "The bot is not confirmed to
-apply every hide". The gate is then on, the old website still serves everyone, and both
-services withhold their boards. A hide saved on the old website in this time is safe,
-whether or not it reaches the bot. Merge the bot, let the operator apply its
-views and role plan, then run `Deploy production` again. There is no deadline between
-these steps. Until the last one, every other deploy from `main` stops at the same place,
-so a website fix needed in between has to revert this change first. The gate and the closed
-boards stay through that. Never move traffic to the new version by hand. Never
-drop the policy by hand. While it is there, a `pg_dump` by a login without `BYPASSRLS`
-refuses `rsvps` unless it runs with `--enable-row-security`, and that dump is complete.
-`bin/db-backup.sh` does not pass that option. A later migration may remove the policy once
-the new version serves everyone and the bot has removed its own. Follow
-"Leaderboard hides" in the two-bot-next runbook for the whole order, for "Discord's
-leaderboards are not confirmed closed", and for rolling the bot back.
+First rollout: merge this website first. **That deploy stops on purpose** with "The
+bot is not confirmed to withhold its leaderboards". The gate is then on and answers
+`waiting`, the old website still serves everyone, and both services are as they were.
+Merge the bot. Its 0511 closes the older boards of both in one commit. Let the
+operator apply its views and role plan, then run `Deploy production` again. There is no
+deadline between these steps. Until the last one, every other deploy from `main` stops
+at the same place, so a website fix needed in between has to revert this change first.
+The gate stays on through that. Never move traffic to the new version by hand. Follow
+"Leaderboard hides" in the two-bot-next runbook for the whole order, and for rolling
+the bot back.
 
-If a deploy fails, leave the gate as it is. Check which version serves first. When the
+If a deploy fails, leave the gate on. Check which version serves first. When the
 check or the promotion failed, the script restored the old one. When the runner died,
 two versions can still be deployed: put the old one back with `wrangler rollback`
 before you deploy again. When the Tail or Jobs step failed, the new one stays live, and
@@ -555,7 +545,7 @@ ID) and `Verify /version reports the deployed commit` step
 ### Neon web schema migrations (separate operator action)
 
 Production migrations apply inside the production deploy: `scripts/deploy.sh`
-runs `ci/db-migrate.mjs` `plan`, `apply` and `verify` before any visitor gets the new
+runs `ci/db-migrate.mjs` `plan`, `apply` and `verify` before it uploads the new
 Worker version, so every merge to `main` that adds a migration migrates production
 with no approval step. The apply is one locked transaction that records a
 pre-migration PITR timestamp before DDL, then requires the exact canonical journal
