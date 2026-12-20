@@ -77,6 +77,36 @@ describe("catalog route and affiliate boundaries", () => {
     expect(csp("/games/")).not.toContain("images.igdb.com");
   });
 
+  it("admits GET /games/search.json only when the index is enabled and tags it noindex", async () => {
+    resolve.mockClear().mockImplementation(
+      () =>
+        new Response(JSON.stringify({ query: "drift", games: [], hasMore: false }), {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=60" },
+        }),
+    );
+    const flags = { games: "true", index: "true" };
+    const ok = await request("/games/search.json?q=drift", flags);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(ok.headers.get("cache-control")).toBe("public, max-age=30, stale-while-revalidate=60");
+    for (const [invalidPath, catalog, method] of [
+      ["/games/search.json?q=drift", undefined, "GET"],
+      ["/games/search.json?q=drift", { games: "true" }, "GET"],
+      ["/games/search.json?q=drift", flags, "POST"],
+      ["/games/search.json?q=drift", flags, "HEAD"],
+      ["/games/search.json/", flags, "GET"],
+      ["/games/search.json/__data.json", flags, "GET"],
+    ] as const) {
+      const refused = await request(invalidPath, catalog, method);
+      expect(refused.status).toBe(404);
+      expect(refused.headers.get("cache-control")).toBe("no-store");
+      expect(refused.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    }
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(sessionFor).not.toHaveBeenCalled();
+  });
+
   it("admits only canonical share images while the game catalog is enabled", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true" };

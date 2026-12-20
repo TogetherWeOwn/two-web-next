@@ -1,8 +1,8 @@
 <script lang="ts">
+import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
-import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import Tag from "#lib/Tag.svelte";
 import type { PageProps } from "./$types";
 
@@ -16,9 +16,11 @@ const usd = new Intl.NumberFormat("en", {
   currency: "USD",
   currencyDisplay: "code",
 });
+const searchIsland = '<script src="/islands/games-search.js" async></' + "script>";
 type Discovery = NonNullable<PageProps["data"]["discovery"]>;
 type PreviewCard = Discovery["upcoming"][number] | Discovery["best"][number];
 const popular = $derived(data.games.filter((game) => game.community?.owned).slice(0, 4));
+const searchingByTitle = $derived(Boolean(data.titleSearch?.value));
 </script>
 
 {#snippet shelf(title: string, cards: PreviewCard[], href?: string, featured = false)}
@@ -58,57 +60,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
   {/if}
 {/snippet}
 
-{#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
-<Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
-  theme="schedule" scheduleStyles={false} mainClass="games-page"
-  description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
-  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  <h1>{data.collection?.title ?? "Games"}</h1>
-  {#if data.titleSearch}
-    {@const search = data.titleSearch}
-    <search class="title-search" aria-label="Game titles">
-      <form method="get" action="/games">
-        {#each search.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
-        <label for="game-title-search">Search by title</label>
-        <div class="search-controls">
-          <input id="game-title-search" name="q" type="search" value={search.value} maxlength={search.maxLength} />
-          <button type="submit" class="btn">Search</button>
-        </div>
-        {#if search.value && !data.games.length && !data.clearSubscriptionHref}<p>No games match your search.</p>{/if}
-        {#if search.clearHref}<a href={search.clearHref}>Clear search</a>{/if}
-      </form>
-    </search>
-  {/if}
-  {#if data.collection}<p>{data.collection.description}</p>{/if}
-  {#if data.discovery}
-    {@const d = data.discovery}
-    {@const shelves = d.featured || d.best.length || d.lows.length || d.upcoming.length || d.recent.length || popular.length || d.free.length}
-    {#if shelves}<p><a href="#browse-games">Skip to catalog filters</a></p>{/if}
-    {@render shelf("Featured deal", d.featured ? [d.featured] : [], undefined, true)}
-    {@render shelf("Current discounts", d.best)}
-    {@render shelf("Recent recorded lows", d.lows)}
-    {@render shelf("Upcoming games", d.upcoming, "/games?preset=upcoming")}
-    {@render shelf("New releases", d.recent, "/games?preset=new")}
-    {@render shelf("Popular with members", popular)}
-    {@render shelf("Free offers", d.free, "/games?preset=free")}
-    {#if shelves}<h2 id="browse-games">Browse all games</h2>{/if}
-  {/if}
-  <nav class="sorts" aria-label="Sort games">
-    {#if data.filters}<span class="label">Sort by</span>{/if}
-    {#each data.sorts as item (item.value)}
-      <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
-    {/each}
-  </nav>
-  {#if data.filters}
-    {@const f = data.filters}
-    <nav class="sorts" aria-label="Game collections">
-      <span class="label">Collections</span>
-      {#each f.presets as item (item.value)}
-        <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
-      {/each}
-    </nav>
-    <search><GamesFilterForm form={f} /></search>
-  {/if}
+{#snippet catalogResults()}
   {#if data.games.length}
     <ul class="games" role="list">
       {#each data.games as game (game.slug)}
@@ -157,6 +109,68 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
       {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
     </nav>
   {/if}
+{/snippet}
+
+{#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
+<Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
+  theme="schedule" scheduleStyles={false} preloadFont={false} mainClass="games-page"
+  description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
+  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
+  <h1>{data.collection?.title ?? "Games"}</h1>
+  {#if data.titleSearch}
+    {@const search = data.titleSearch}
+    <search class="title-search" aria-label="Game titles" data-games-search>
+      <form method="get" action="/games">
+        {#each search.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+        <label for="game-title-search">Search by title</label>
+        <div class="search-controls">
+          <input id="game-title-search" name="q" type="search" value={search.value} maxlength={search.maxLength}
+            autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
+          <button type="submit" class="btn">Search</button>
+        </div>
+        <p class="live-search-status sr-only" id="game-title-search-status" role="status" aria-live="polite"></p>
+        <div class="live-search-panel" id="game-title-search-panel" hidden></div>
+        {#if search.value && !data.games.length && !data.clearSubscriptionHref}<p>No games match your search.</p>{/if}
+        {#if search.clearHref}<a href={search.clearHref}>Clear search</a>{/if}
+      </form>
+    </search>
+  {/if}
+  {#if data.collection}<p>{data.collection.description}</p>{/if}
+  {#if searchingByTitle}
+    {@render catalogResults()}
+  {/if}
+  {#if data.discovery}
+    {@const d = data.discovery}
+    {@const shelves = d.featured || d.best.length || d.lows.length || d.upcoming.length || d.recent.length || popular.length || d.free.length}
+    {#if shelves}<p><a href="#browse-games">Skip to catalog filters</a></p>{/if}
+    {@render shelf("Featured deal", d.featured ? [d.featured] : [], undefined, true)}
+    {@render shelf("Current discounts", d.best)}
+    {@render shelf("Recent recorded lows", d.lows)}
+    {@render shelf("Upcoming games", d.upcoming, "/games?preset=upcoming")}
+    {@render shelf("New releases", d.recent, "/games?preset=new")}
+    {@render shelf("Popular with members", popular)}
+    {@render shelf("Free offers", d.free, "/games?preset=free")}
+    {#if shelves}<h2 id="browse-games">Browse all games</h2>{/if}
+  {/if}
+  <nav class="sorts" aria-label="Sort games">
+    {#if data.filters}<span class="label">Sort by</span>{/if}
+    {#each data.sorts as item (item.value)}
+      <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
+    {/each}
+  </nav>
+  {#if data.filters}
+    {@const f = data.filters}
+    <nav class="sorts" aria-label="Game collections">
+      <span class="label">Collections</span>
+      {#each f.presets as item (item.value)}
+        <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
+      {/each}
+    </nav>
+    <search><GamesFilterForm form={f} /></search>
+  {/if}
+  {#if !searchingByTitle}
+    {@render catalogResults()}
+  {/if}
   <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
   {#if data.rank}
     {#if data.rank.scope === "global"}
@@ -167,6 +181,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
   {/if}
   <IgdbAttribution />
 </Shell>
+{#if data.titleSearch}{@html searchIsland}{/if}
 
 <style>
   h1 {
@@ -179,7 +194,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     align-items: center;
   }
   .title-search { margin-block: 1rem; }
-  .title-search form { display: grid; gap: 0.375rem; max-inline-size: 26rem; }
+  .title-search form { display: grid; gap: 0.375rem; max-inline-size: 32rem; position: relative; }
   .title-search label { font-weight: 700; }
   .title-search a { justify-self: start; }
   .search-controls { display: flex; gap: 0.5rem; }
@@ -194,11 +209,103 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     color: var(--t1);
     font: inherit;
   }
+  .live-search-panel {
+    margin-block-start: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--g2);
+    color: var(--t1);
+    overflow: hidden;
+    contain: layout style;
+  }
+  .live-search-panel[hidden] { display: none; }
+  :global(.live-search-list) {
+    list-style: none;
+    margin: 0;
+    padding: 0.25rem;
+    display: grid;
+    gap: 0.25rem;
+  }
+  :global(.live-search-list > li + li) {
+    border-top: 1px solid var(--border);
+    padding-top: 0.25rem;
+  }
+  :global(.live-search-option) {
+    display: grid !important;
+    gap: 0.125rem;
+    min-block-size: 44px;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    text-decoration: none;
+    color: var(--t1);
+    align-content: center;
+    justify-self: stretch !important;
+  }
+  :global(.live-search-option:hover),
+  :global(.live-search-option[aria-selected="true"]) {
+    background: var(--g0);
+    outline: 2px solid var(--ember);
+    outline-offset: -2px;
+  }
+  :global(.live-search-option:focus-visible) {
+    outline: 3px solid var(--ember);
+    outline-offset: -2px;
+  }
+  :global(.live-search-name) {
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  :global(.live-search-meta),
+  :global(.live-search-price) {
+    color: var(--color-lobby-muted);
+    font-size: 0.875rem;
+    line-height: 1.3;
+  }
+  :global(.live-search-price) {
+    color: var(--t1);
+  }
+  :global(.live-search-footer) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.875rem;
+  }
+  :global(.live-search-message) {
+    margin: 0;
+    padding: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+  :global(.live-search-action) {
+    min-block-size: 44px;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--t3);
+    border-radius: var(--radius-s);
+    background: var(--g0);
+    color: var(--t1);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  :global(.live-search-action:focus-visible) {
+    outline: 3px solid var(--ember);
+    outline-offset: 2px;
+  }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
   .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
   .sorts a:active { text-decoration-style: double; }
   .label { color: var(--t2); font-size: 0.875rem; }
-  .shelf { margin-block: 1.5rem; }
+  .shelf {
+    margin-block: 1.5rem;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 24rem;
+  }
   .shelf-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
   .games {
     display: grid;
@@ -206,6 +313,10 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     gap: 1rem;
     list-style: none;
     padding: 0;
+  }
+  .games > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 18rem;
   }
   .game-card {
     height: 100%;

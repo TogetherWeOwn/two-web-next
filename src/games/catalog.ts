@@ -157,6 +157,7 @@ export type CardOffer = AffiliateConfig & {
   currency: string;
   product_url: string;
   affiliate_url: string | null;
+  storeName?: string | null;
 };
 
 type Offer = CardOffer & {
@@ -191,7 +192,7 @@ export const liveOffer = sql`${liveStore} AND ${currentOffer}`;
 const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 
 const cardOfferFields = sql`d.price_minor, d.currency, d.product_url, d.affiliate_url,
-  s.store_key AS "storeKey", s.network, s.enabled,
+  s.store_key AS "storeKey", s.name AS "storeName", s.network, s.enabled,
   s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
   s.link_method AS "linkMethod", s.param_name AS "paramName",
   s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"`;
@@ -244,6 +245,26 @@ export function lowestVerifiedUsdPrice(offers: readonly CardOffer[] | null) {
     }
   }
   return price;
+}
+
+export function verifiedCardOfferSummary(offers: readonly CardOffer[] | null) {
+  const verified = (offers ?? [])
+    .filter((offer) => Boolean(offerLink(offer)))
+    .sort(
+      (a, b) =>
+        a.price_minor - b.price_minor ||
+        (a.storeName ?? a.storeKey).localeCompare(b.storeName ?? b.storeKey),
+    );
+  let priceUsdCents: number | null = null;
+  const stores: string[] = [];
+  for (const offer of verified) {
+    if (priceUsdCents === null || offer.price_minor < priceUsdCents) {
+      priceUsdCents = offer.price_minor;
+    }
+    const label = offer.storeName?.trim() || offer.storeKey;
+    if (label && !stores.includes(label)) stores.push(label);
+  }
+  return { priceUsdCents, stores };
 }
 
 function renderOffer(offer: Offer) {

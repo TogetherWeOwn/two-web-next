@@ -305,6 +305,7 @@ type BundleLoads = {
   gameMarkdown: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gameMarkdownHead: BundleLoads["gameMarkdown"];
   gamesLoad: AnyLoad;
+  gamesSearch: (event: Record<string, unknown>) => Promise<Response>;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
   observeHttpRequest: typeof observeHttpRequest;
@@ -391,6 +392,7 @@ beforeAll(async () => {
         `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
         `export { GET as gameMarkdown, HEAD as gameMarkdownHead } from ${JSON.stringify(route("web/src/routes/games/[slug].md/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
+        `export { GET as gamesSearch } from ${JSON.stringify(route("web/src/routes/games/search.json/+server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
         `export { observeHttpRequest, kitLogRoute } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
@@ -3440,6 +3442,100 @@ describe("Kit games browse anonymous payloads", () => {
     const firstPage = vi.fn();
     await loads.gamesLoad({ ...guestArgs(`${origin}/games?genre=RPG`), setHeaders: firstPage });
     expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
+  it("serves ranked quick-search JSON with namesake and store metadata, omits missing prices, and rejects invalid input", async () => {
+    const execute = vi.fn<(statement: SQL) => Promise<unknown[]>>().mockResolvedValueOnce([
+      {
+        slug: "drift-vale",
+        name: "Drift Vale",
+        release_year: "2024",
+        platforms: ["PC (Microsoft Windows)", "Xbox Series X|S"],
+        genres: ["Role-playing (RPG)", "Adventure"],
+        card_offers: [
+          {
+            price_minor: 1999,
+            currency: "USD",
+            product_url: "https://store.steampowered.com/app/9900010/",
+            affiliate_url: null,
+            storeKey: "steam",
+            storeName: "Steam",
+            network: "steam",
+            enabled: true,
+            affiliateTag: null,
+            utmTemplate: null,
+            linkMethod: "none",
+            paramName: null,
+            linkTemplate: null,
+            productHosts: ["store.steampowered.com"],
+          },
+        ],
+      },
+      {
+        slug: "drift-vale-2016",
+        name: "Drift Vale",
+        release_year: "2016",
+        platforms: ["PC (Microsoft Windows)", "Linux"],
+        genres: ["Strategy"],
+        card_offers: null,
+      },
+    ]);
+    useEnv(filtersEnv(execute));
+    const ok = await loads.gamesSearch(
+      guestArgs(`${origin}/games/search.json?q=+Drift+Vale+&platform=Linux`),
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(ok.headers.get("cache-control")).toBe("public, max-age=30, stale-while-revalidate=60");
+    const payload = (await ok.json()) as {
+      query: string;
+      hasMore: boolean;
+      games: Array<Record<string, unknown>>;
+    };
+    expect(payload).toEqual({
+      query: "Drift Vale",
+      hasMore: false,
+      games: [
+        {
+          slug: "drift-vale",
+          name: "Drift Vale",
+          releaseYear: "2024",
+          platforms: ["PC (Microsoft Windows)", "Xbox Series X|S"],
+          genres: ["Role-playing (RPG)", "Adventure"],
+          priceUsdCents: 1999,
+          stores: ["Steam"],
+        },
+        {
+          slug: "drift-vale-2016",
+          name: "Drift Vale",
+          releaseYear: "2016",
+          platforms: ["PC (Microsoft Windows)", "Linux"],
+          genres: ["Strategy"],
+          priceUsdCents: null,
+          stores: [],
+        },
+      ],
+    });
+    assertNoMemberBytes(JSON.stringify(payload), "/games/search.json");
+    const sqlText = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(sqlText.sql).toContain("allowlisted AND fetched_at IS NOT NULL");
+    expect(sqlText.params).toContain("%Drift Vale%");
+    expect(sqlText.params).toContain("Linux");
+
+    execute.mockClear();
+    for (const bad of ["", "?q=", "?q=+++", "?q=a&q=b", "?q=Por%00tal", `?q=${"a".repeat(81)}`]) {
+      const res = await loads.gamesSearch(guestArgs(`${origin}/games/search.json${bad}`));
+      expect(res.status).toBe(400);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    }
+    expect(execute).not.toHaveBeenCalled();
+
+    const failing = vi.fn().mockRejectedValueOnce(new Error("db down"));
+    useEnv(filtersEnv(failing));
+    const failed = await loads.gamesSearch(guestArgs(`${origin}/games/search.json?q=Drift`));
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("cache-control")).toBe("no-store");
   });
 
   it("keeps title search and filters on sort and page links, and noindexes the results", async () => {

@@ -2,6 +2,7 @@ import {
   catalogNamespace,
   catalogNotFound,
   DEALS_MARKDOWN_PATH,
+  GAMES_SEARCH_PATH,
   gameDetailOrShareSlugFromPath,
   gameMarkdownSlugFromPath,
 } from "./games/routes";
@@ -864,7 +865,7 @@ async function dispatchOwnedRequest(
       path === "/deals" || path === DEALS_MARKDOWN_PATH
         ? catalog?.deals === "true"
         : catalog?.games === "true" &&
-          (path === "/games"
+          (path === "/games" || path === GAMES_SEARCH_PATH
             ? catalog.index === "true" && method === "GET"
             : (gameDetailOrShareSlugFromPath(path) ?? gameMarkdownSlugFromPath(path)));
     const requestId = requestReference(event.request);
@@ -873,8 +874,21 @@ async function dispatchOwnedRequest(
     }
     event.locals = { ...(event.locals as object), requestId };
     const response = await finishKitResponse(await deps.resolve(event), event, deps, requestId);
-    response.headers.set("Cache-Control", "no-store");
-    if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    if (path === GAMES_SEARCH_PATH) {
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
+      if (response.status !== 200 || !response.headers.has("Cache-Control")) {
+        response.headers.set("Cache-Control", "no-store");
+      }
+    } else if (
+      path === "/games" &&
+      response.status === 200 &&
+      response.headers.has("Cache-Control")
+    ) {
+      // Keep the route handler's explicit public or no-store Cache-Control.
+    } else {
+      response.headers.set("Cache-Control", "no-store");
+      if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    }
     return response;
   }
   const members = deps.membersNotFound;

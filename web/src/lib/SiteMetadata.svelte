@@ -14,6 +14,7 @@ let {
   theme,
   scheduleStyles = true,
   homeFont = false,
+  preloadFont = true,
   leafCss,
 }: {
   title: string;
@@ -29,6 +30,7 @@ let {
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
   scheduleStyles?: boolean;
   homeFont?: boolean;
+  preloadFont?: boolean;
   leafCss?: string;
 } = $props();
 
@@ -71,7 +73,7 @@ const themeStylesheet = $derived(
     {@html leafCss ? `<style>${leafCss}</style>` : ""}
   {:else}
     <link rel="stylesheet" href="/styles.css" />
-    <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
+    {#if preloadFont}<link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />{/if}
     <link rel="stylesheet" href="/theme.css" />
   {/if}
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}

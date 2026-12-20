@@ -470,6 +470,47 @@ describe("Kit games filter form round trip", () => {
       cleanup();
     }
   });
+
+  it("renders title-search results ahead of filters, mounts the async search island, and omits font preload on /games", async () => {
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    try {
+      const filters = load("q=Drift+Vale");
+      const html = renderPage({
+        games: [
+          {
+            slug: "drift-vale",
+            name: "Drift Vale",
+            coverUrl: null,
+            releaseDate: "2024-05-10",
+            genres: ["Role-playing (RPG)"],
+            platforms: ["PC (Microsoft Windows)"],
+            community: null,
+            priceUsdCents: 1999,
+          },
+        ],
+        sorts: [{ value: "popular", label: "Popular", href: "/games?q=Drift+Vale", current: true }],
+        page: 1,
+        filters,
+        titleSearch: {
+          value: "Drift Vale",
+          maxLength: 80,
+          hidden: [],
+          clearHref: "/games",
+        },
+      });
+      const resultPos = html.indexOf('href="/games/drift-vale"');
+      const filterPos = html.indexOf("Apply filters");
+      expect(resultPos).toBeGreaterThan(-1);
+      expect(filterPos).toBeGreaterThan(resultPos);
+      expect(html).toContain("data-games-search");
+      expect(html).toContain('id="game-title-search-panel"');
+      expect(html).toContain('enterkeyhint="search"');
+      expect(html).toContain('<script src="/islands/games-search.js" async></script>');
+      expect(html).not.toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 function removalLinks(html: string) {

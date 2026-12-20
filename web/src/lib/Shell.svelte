@@ -14,6 +14,7 @@ let {
   exactTitle,
   theme,
   scheduleStyles,
+  preloadFont = true,
   footerCredit,
   leafCss,
   activeNav,
@@ -36,6 +37,7 @@ let {
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
   scheduleStyles?: boolean;
+  preloadFont?: boolean;
   footerCredit?: Snippet;
   leafCss?: string;
   activeNav?: "home" | "events" | "event" | "leaderboard";
@@ -60,7 +62,7 @@ const shellClass = $derived(
 );
 </script>
 
-<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {leafCss} />
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {preloadFont} {leafCss} />
 <div class={shellClass} data-theme={theme}>
   <SiteHeader {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} menuFallbackOnly={menuFallbackOnly || !activeNav || theme === "content"} />
   <main class={mainClass} id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>

@@ -3,6 +3,7 @@ import type { Env } from "../env";
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 export const DEALS_MARKDOWN_PATH = "/deals.md";
+export const GAMES_SEARCH_PATH = "/games/search.json";
 
 export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);

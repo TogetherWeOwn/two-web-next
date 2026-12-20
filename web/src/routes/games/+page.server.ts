@@ -1,5 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
+import type { Db } from "../../../../src/db";
 import {
   GAMES_INDEX_SORTS,
   GAMES_RANK_SORTS,
@@ -30,9 +31,10 @@ import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { gdaClient } from "../../../../src/games/gda";
 import { discoveryDealCards, gdaReadClient } from "../../../../src/games/gda-read";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { cachedPublicCatalogRead } from "../../../../src/games/public-cache";
 import { gamesIndexLinked } from "../../../../src/games/routes";
-import { observeGamesBrowse } from "../../../../src/http/request-observation";
 import { gameExtrasEnabled } from "../../../../src/games/store-extras";
+import { observeGamesBrowse } from "../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -72,8 +74,8 @@ async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Pro
   }
 }
 
-async function gamesDiscovery(deals: boolean) {
-  const db = await catalogDb(env);
+async function gamesDiscovery(getDb: () => Promise<Db>, deals: boolean) {
+  const db = await getDb();
   const client = deals ? gdaReadClient(env) : null;
   const releasePreview = (preset: "upcoming" | "new") =>
     readDiscoverySection(
@@ -164,18 +166,37 @@ export const load = (async ({ request, url, setHeaders }) => {
       ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
     ],
   };
+
+  let sharedDb: Promise<Db> | null = null;
+  const getDb = () => (sharedDb ??= catalogDb(env));
+  const isBaseBrowse =
+    !subscriptionUnavailable && filtersOn && href === "/games" && !sortParam && !pageParam;
+
   // Started before the observed read so a slow Game Data API does not skew browse timings.
-  const discoveryRead =
-    !subscriptionUnavailable && filtersOn && href === "/games" && !sortParam && !pageParam
-      ? gamesDiscovery(deals).catch(() => null)
-      : null;
+  const discoveryRead = isBaseBrowse
+    ? cachedPublicCatalogRead(env, `games:discovery:${deals ? "1" : "0"}`, () =>
+        gamesDiscovery(getDb, deals),
+      ).catch(() => null)
+    : null;
+
   const { games, hasNext, themes } = subscriptionUnavailable
     ? { games: [], hasNext: false, themes: [] as string[] }
     : await observeGamesBrowse(request, async () => {
-        const db = await catalogDb(env);
+        const readIndex = async () => {
+          const db = await getDb();
+          return listGamesIndex(db, options);
+        };
+        const readThemes = async () => {
+          const db = await getDb();
+          return listPublishedGameThemes(db);
+        };
         const [index, themes] = await Promise.all([
-          listGamesIndex(db, options),
-          filtersOn ? listPublishedGameThemes(db) : [],
+          !community && !services && isBaseBrowse
+            ? cachedPublicCatalogRead(env, `games:index:default:${deals ? "1" : "0"}`, readIndex)
+            : readIndex(),
+          filtersOn
+            ? cachedPublicCatalogRead(env, "games:published-themes", readThemes)
+            : ([] as string[]),
         ]);
         return { ...index, themes };
       });

@@ -6,7 +6,14 @@ import {
   type GamesFilters,
   gamesFilterSql,
 } from "./browse-filters";
-import { type CardOffer, gameCardOffers, liveOffer, lowestVerifiedUsdPrice } from "./catalog";
+import { escapeLikeTerm } from "../islands/contracts";
+import {
+  type CardOffer,
+  gameCardOffers,
+  liveOffer,
+  lowestVerifiedUsdPrice,
+  verifiedCardOfferSummary,
+} from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { cachedIgdbCover } from "./igdb-images";
 import { COMMUNITY_TIERS, rankText } from "./rank-display";
@@ -204,5 +211,98 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
       priceUsdCents: includeCardPrices ? lowestVerifiedUsdPrice(row.card_offers ?? null) : null,
     })),
     hasNext: rows.length > GAMES_INDEX_PAGE_SIZE,
+  };
+}
+
+export const GAMES_QUICK_SEARCH_LIMIT = 12;
+
+export type QuickSearchGame = {
+  slug: string;
+  name: string;
+  releaseYear: string | null;
+  platforms: string[];
+  genres: string[];
+  priceUsdCents: number | null;
+  stores: string[];
+};
+
+export type QuickSearchResponse = {
+  query: string;
+  games: QuickSearchGame[];
+  hasMore: boolean;
+};
+
+type QuickSearchOptions = {
+  filters: GamesFilters;
+  deals?: boolean;
+  subscriptionIds?: number[];
+  limit?: number;
+};
+
+export async function searchGamesQuick(
+  db: Pick<Db, "execute">,
+  options: QuickSearchOptions,
+): Promise<QuickSearchResponse> {
+  const queryText = options.filters.q ?? "";
+  const limit = Math.max(1, Math.min(options.limit ?? GAMES_QUICK_SEARCH_LIMIT, 24));
+  if (!queryText || options.subscriptionIds?.length === 0) {
+    return { query: queryText, games: [], hasMore: false };
+  }
+  const deals = options.deals === true;
+  const { offer, where } = gamesIndexMatch(
+    options.filters,
+    deals,
+    undefined,
+    options.subscriptionIds,
+  );
+  const exactTerm = queryText.toLowerCase();
+  const prefixPattern = `${escapeLikeTerm(exactTerm)}%`;
+  const rankExpr = sql`CASE
+    WHEN lower(game.name) = ${exactTerm} THEN 0
+    WHEN lower(game.name) LIKE ${prefixPattern} THEN 1
+    ELSE 2
+  END`;
+  const inner = sql`
+    SELECT game.igdb_id, game.slug, game.name,
+      to_char(game.release_date, 'YYYY') AS release_year,
+      game.release_date, game.platforms, game.genres,
+      ${rankExpr} AS match_rank
+    FROM games game
+    ${offer}
+    WHERE ${where}
+    ORDER BY match_rank ASC, game.release_date DESC NULLS LAST, game.name ASC, game.slug ASC
+    LIMIT ${limit + 1}`;
+  const rows = await db.execute<{
+    slug: string;
+    name: string;
+    release_year: string | null;
+    platforms: string[];
+    genres: string[];
+    card_offers?: CardOffer[] | null;
+  }>(
+    deals
+      ? sql`SELECT page.slug, page.name, page.release_year, page.platforms, page.genres,
+          ${gameCardOffers(sql`page.igdb_id`)} AS card_offers
+        FROM (${inner}) page
+        ORDER BY page.match_rank ASC, page.release_date DESC NULLS LAST, page.name ASC, page.slug ASC`
+      : inner,
+  );
+  return {
+    query: queryText,
+    games: rows.slice(0, limit).map((row) => {
+      const summary = deals
+        ? verifiedCardOfferSummary(row.card_offers ?? null)
+        : { priceUsdCents: null, stores: [] };
+      return {
+        slug: row.slug,
+        name: row.name,
+        releaseYear: row.release_year,
+        platforms: row.platforms.slice(0, 3),
+        genres: row.genres.slice(0, 2),
+        priceUsdCents: summary.priceUsdCents,
+        stores: summary.stores,
+      };
+    }),
+    hasMore: rows.length > limit,
   };
 }
