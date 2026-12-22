@@ -658,17 +658,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select 1 from games where igdb_id = 1 for no key update`;
             expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           });
-          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
-          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
-            await other`select pg_terminate_backend(${backend!.pid})`;
-            return fired;
-          });
-          await expect(failed).rejects.toThrow("Price alert store query failed");
+          const cut = async (
+            rest: (fired: Fired[], current: () => Promise<Fired[]>) => unknown,
+          ) => {
+            const [mine] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+            return delivery.deliver(me, [quote(999)], async (fired, current) => {
+              await other`select pg_terminate_backend(${mine!.pid}, 2000)`;
+              await rest(fired, current);
+              return fired;
+            });
+          };
+          // The connection dies before the message: the alert waits for the next run.
+          const unsent = cut((_fired, current) => current());
+          await expect(unsent).rejects.toThrow("Price alert store query failed");
           expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          // It dies after the message: the alert is used up all the same.
+          expect(await cut(() => {})).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          // An alert saved again during that send is a new one.
           await lists.setAlert(me, "alpha", discord);
+          const again = () => other`update member_game_lists set alert_set_at = clock_timestamp()
+            where member_id = ${me} and igdb_id = 1`;
+          expect(await cut(again)).toBe(0);
+          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
           const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             await other`update member_game_lists set alert_below_cents = 1500,

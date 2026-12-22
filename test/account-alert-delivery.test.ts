@@ -92,3 +92,40 @@ describe("price alert matching", () => {
     expect(alertMessage(two, over(fits + 1))?.shown).toEqual([fired(1)]);
   });
 });
+
+describe("a transaction that is lost around the message", () => {
+  const lost = () => Promise.reject(new Error("connection lost"));
+  /** Loses the transaction once the message is out, and then `tries` more statements. */
+  const deliver = async (tries: number, send: () => Promise<delivery.Fired[] | null>) => {
+    vi.useFakeTimers();
+    const rows = [[{ got: true }], [{ ...fired(1), setAt: "2026-12-03T11:00:00Z" }]];
+    const execute = vi.fn(async () => (tries-- > 0 ? lost() : [{ igdb_id: 1 }]));
+    const db = {
+      execute,
+      transaction: async (work: (tx: object) => Promise<unknown>) => {
+        await work({ execute: async () => rows.shift() ?? lost() });
+      },
+    } as unknown as Parameters<typeof delivery.alertDeliveryStore>[0];
+    const result = delivery
+      .alertDeliveryStore(db)
+      .deliver("1", [{ igdbId: 1, steamAppId: "10", cents: 1999 }], send)
+      .catch((error: Error) => error.message);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    return { result: await result, tries: execute.mock.calls.length };
+  };
+
+  it("records the message as soon as the database is back", async () => {
+    expect(await deliver(2, async () => [fired(1)])).toEqual({ result: 1, tries: 3 });
+  });
+
+  it("gives up after a few tries, so a later run may send it again", async () => {
+    const failed = { result: "Price alert store query failed", tries: 4 };
+    expect(await deliver(9, async () => [fired(1)])).toEqual(failed);
+  });
+
+  it("records nothing when no message went out", async () => {
+    const failed = { result: "Price alert store query failed", tries: 0 };
+    expect(await deliver(0, lost)).toEqual(failed);
+  });
+});
