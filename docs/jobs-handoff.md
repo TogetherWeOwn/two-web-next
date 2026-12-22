@@ -151,8 +151,9 @@ scripts/rollback.sh <production|staging> <web|jobs> <version-id>
 It needs the Cloudflare token and account ID and the migration database secret
 of that environment: `PRODUCTION_DATABASE_URL` with
 `PRODUCTION_MIGRATION_IDENTITY_SHA256`, or `PLANETSCALE_STAGING_DATABASE_URL`.
-`scripts/deploy.sh` checks before the migration, and again in each traffic step,
-in its automatic rollback and in the Jobs deploy.
+`scripts/deploy.sh` checks before the migration, and again in each traffic step
+and in the Jobs deploy. The first step also decides about the
+[way back](#when-a-release-fails).
 
 Production releases with `scripts/deploy.sh`. Staging releases by hand, web first
 and then Jobs of the same commit:
@@ -267,14 +268,51 @@ longer be carried out. No command accepts such a statement. Bring it to
 Engineering as a decision of its own. Do not delete or edit rows in
 `drizzle.worker_switches` to get past a refusal.
 
-**When the database is down**, no switch can be recorded, so none is made. The
-automatic rollback of a release tries for about a minute. If the database stays
-away longer, traffic stays split between the two versions. Run the script when
-it is back.
+**When the database is down**, no switch can be recorded, so the script makes
+none. Run it again when the database is back. Only a release that had already
+moved traffic can still go back.
 
-Otherwise the script stops before it changes anything and names what is
-missing. If no compatible version exists, there is no safe rollback. Fix
-forward, or upload a compatible build with `--tag <commit>` and move to it.
+**When the script refuses**, it has changed nothing and names what is missing. If
+no compatible version exists, there is no safe rollback. Fix forward, or upload a
+compatible build with `--tag <commit>` and move to it.
+
+#### When a release fails
+
+A production release moves web in steps of 5%, 50% and 100%. When a step or a
+check fails, web goes back to the version before, also while the database is
+down. The first step makes that possible. It records the way back together with
+the step, and is refused if the version before could not safely return. From then
+on every other command counts that version as one that may return, and is refused
+with "a release may still go back to it" if the two do not fit together.
+
+The release uses that record once and never after another command has moved web.
+If Cloudflare does not answer, or the release was killed, the next try needs the
+database. The `Recover production` job makes it. It runs after a failed or
+canceled deploy, waits up to 6 hours for the database, and stops when web no
+longer serves the failed release. Later releases queue behind it. It keeps the
+secrets it started with, so cancel it if one of them was wrong. The next release
+does the same before it starts. If neither runs, use this. It needs the same
+secrets as the script:
+
+```bash
+node ci/web-release.mjs recover production <commit-of-the-release> --wait
+```
+
+- It leaves a finished release alone, and one of another commit that made a step
+  in the last 15 minutes, because that may still be running.
+- If a step of a dead release lands late, over a newer version, web goes back to
+  that newer version.
+- A release that passed every check but could not record its end counts as
+  failed. Web goes back when the database returns. Deploy again.
+- Cloudflare cannot make a switch depend on what serves. If someone moves web at
+  the same moment, the later request wins. The release then fails and names the
+  deployment that it replaced.
+- The way back of a killed release stays open, because nobody can know whether it
+  was sent. That changes nothing between compatible versions. If the version
+  before was an older one, alerts stay off
+  ([When nothing proves a switch](#when-nothing-proves-a-switch)).
+
+#### What the script does after a move
 
 After the move the script settles the stored alerts. If an incompatible version
 served in the last 15 minutes while alerts were in use, it waits until that time
