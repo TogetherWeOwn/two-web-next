@@ -58,6 +58,11 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     background: var(--color-lobby-raised);
     padding: 1rem;
     overflow-wrap: anywhere;
+    container-type: inline-size;
+  }
+
+  .deal-card h2 {
+    font-size: min(clamp(1.6rem, 3vw, 2.7rem), 10cqi);
   }
 
   img {
