@@ -37,7 +37,7 @@ import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
-import { pgPruneStores } from "../src/jobs/postgres";
+import { type AddressExpiryDecisions, pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
@@ -1298,7 +1298,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
             expiresAt: edge,
           })),
         );
-        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const stores = pgPruneStores(pruneClient, {
+          accountRetention: true,
+          addressExpiry: async () => granted,
+        });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
           memberGameLists: 3,
           memberAlertEmails: 2,
@@ -1367,6 +1370,83 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.pruneOlderThan(cutoff)).toBe(1);
         expect(await pool.db.$count(memberGameEditions)).toBe(0);
         expect(await store.pruneOlderThan(cutoff)).toBe(0);
+      });
+
+      const granted: AddressExpiryDecisions = {
+        stopped: false,
+        firstRun: "granted",
+        recurringGranted: false,
+      };
+      const addressAged = (memberId: string, hours: number, confirmed = false) => ({
+        memberId,
+        address: "fixture@example.test",
+        expiresAt: sql`clock_timestamp() + make_interval(hours => ${168 - hours})`,
+        confirmedAt: confirmed ? sql`clock_timestamp()` : null,
+      });
+
+      it.each<[string, AddressExpiryDecisions | undefined, boolean]>([
+        ["with account retention alone", undefined, false],
+        ["before the first grant", { ...granted, firstRun: "not-granted" }, false],
+        ["under the first grant", granted, true],
+        ["under a stopped first grant", { ...granted, stopped: true }, false],
+        ["after the verified first run", { ...granted, firstRun: "verified" }, false],
+        [
+          "under the recurring grant",
+          { stopped: false, firstRun: "verified", recurringGranted: true },
+          true,
+        ],
+        [
+          "under a stopped recurring grant",
+          { stopped: true, firstRun: "verified", recurringGranted: true },
+          false,
+        ],
+        [
+          "under a recurring grant without a first run",
+          { stopped: false, firstRun: "not-granted", recurringGranted: true },
+          false,
+        ],
+      ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
+        await pool.db
+          .insert(memberAlertEmails)
+          .values([
+            addressAged(MEMBER.userId, 167),
+            addressAged(MODERATOR.userId, 168),
+            addressAged(SUBJECT.userId, 169),
+            addressAged(OUTSIDER.userId, 720, true),
+          ]);
+        const stores = pgPruneStores(pruneClient, {
+          accountRetention: true,
+          addressExpiry: decisions && (async () => decisions),
+        });
+        await expect(pruneModelTables(stores, new Date("2100-01-01"))).resolves.toMatchObject({
+          memberAlertEmails: deletes ? 2 : 0,
+        });
+        const kept = await pool.db
+          .select({ memberId: memberAlertEmails.memberId })
+          .from(memberAlertEmails);
+        expect(kept.map(({ memberId }) => memberId).sort()).toEqual(
+          [
+            MEMBER.userId,
+            OUTSIDER.userId,
+            ...(deletes ? [] : [MODERATOR.userId, SUBJECT.userId]),
+          ].sort(),
+        );
+      });
+
+      it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
+        await pruneClient`insert into users (id, username)
+          select 'backlog-' || n, 'backlog' from generate_series(0, ${PRUNE_DELETE_BATCH_SIZE}::int) n`;
+        await pruneClient`insert into member_alert_emails (member_id, address, expires_at)
+          select id, 'fixture@example.test', now() from users where username = 'backlog'`;
+        let stopped = false;
+        const { memberAlertEmails: store } = pgPruneStores(pruneClient, {
+          addressExpiry: async () => ({ ...granted, stopped }),
+        });
+        if (!store) throw new Error("Missing address store");
+        expect(await store.pruneOlderThan(new Date())).toBe(PRUNE_DELETE_BATCH_SIZE);
+        stopped = true;
+        expect(await store.pruneOlderThan(new Date())).toBe(0);
+        expect(await pool.db.$count(memberAlertEmails)).toBe(1);
       });
 
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {
