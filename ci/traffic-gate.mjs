@@ -10,19 +10,20 @@ import {
   explain,
   judge,
   lockSwitches,
-  releaseSwitch,
-  withStoredState,
+  releaseSwitches,
+  withDatabase,
 } from "./alert-writers.mjs";
 
 // Runs one wrangler command and stands between it and Cloudflare. Only this
 // process holds the API token, so a switch cannot reach Cloudflare without it.
 // When wrangler asks to move web or Jobs traffic, the gate takes a database
-// lock, decides, and records a claim before it passes the request on. A check
-// that ran earlier decides nothing, and a wrangler that outlives the gate can
-// no longer switch. docs/jobs-handoff.md, "Rolling back with stored alerts".
+// lock, decides, and records a claim before it passes the request on. The claim
+// stays until there is proof of what became of the request. A check that ran
+// earlier decides nothing, and a wrangler that outlives the gate can no longer
+// switch. docs/jobs-handoff.md, "Rolling back with stored alerts".
 
-// A claim counts for DRAIN_MS (15 minutes), so a switch must be sent long before that.
-export const SEND_WITHIN_MS = 30_000;
+// Only how long the gate waits for an answer. Without one the claim stays.
+const ANSWER_MS = 30_000;
 const CONFIRM_TRIES = 10;
 // Writes that never change which version serves.
 const HARMLESS = ["assets-upload-session", "schedules", "script-settings", "subdomain", "versions"];
@@ -50,27 +51,32 @@ export function requestedSwitch(body, fallback) {
 
 async function admit(environment, worker, { ids, target }, fallback) {
   const back = target === fallback ? undefined : fallback;
-  return withStoredState(databaseConfig(environment), async (sql) => {
-    if (!sql) {
-      const claimedAt = Date.now();
-      await judge(environment, worker, target, back, null);
-      return { claim: null, claimedAt };
-    }
-    return sql.begin(async (tx) => {
+  return withDatabase(databaseConfig(environment), (sql) =>
+    sql.begin(async (tx) => {
       await lockSwitches(tx);
       await judge(environment, worker, target, back, tx);
       return claimSwitch(tx, worker, ids);
-    });
-  });
+    }),
+  );
 }
 
 async function release(environment, claim) {
-  if (!claim) return;
   try {
-    await withStoredState(databaseConfig(environment), (sql) => releaseSwitch(sql, claim));
+    await withDatabase(databaseConfig(environment), (sql) => releaseSwitches(sql, [claim]));
   } catch {
-    console.error("The switch claim could not be removed. It expires after 15 minutes.");
+    console.error("The switch claim could not be removed. The next command removes it if it can.");
   }
+}
+
+/** Starts the deployment message with the claim, so that any later command recognizes the switch. */
+export function withClaim(body, claim) {
+  const request = JSON.parse(body);
+  const message = request.annotations?.["workers/message"];
+  const annotations = {
+    ...request.annotations,
+    "workers/message": message ? `${claim} ${message}` : claim,
+  };
+  return JSON.stringify({ ...request, annotations });
 }
 
 export async function runGated(environment, fallback, command) {
@@ -109,29 +115,25 @@ export async function runGated(environment, fallback, command) {
 
   const passSwitch = async (request, body, worker) => {
     const wanted = requestedSwitch(body, fallback);
-    const { claim, claimedAt } = await admit(environment, worker, wanted, fallback);
-    if (Date.now() - claimedAt > SEND_WITHIN_MS) {
-      await release(environment, claim);
-      throw new Refusal(
-        "This command was held up after its check. Nothing was switched. Run it again.",
-      );
-    }
+    const claim = await admit(environment, worker, wanted, fallback);
     let response;
     let text;
     try {
-      response = await forward(request, body, AbortSignal.timeout(SEND_WITHIN_MS));
+      const signal = AbortSignal.timeout(ANSWER_MS);
+      response = await forward(request, withClaim(body, claim), signal);
       text = await response.text();
     } catch {
       response = null;
     }
-    if (response && response.status < 500) {
+    // 408 and 5xx leave open whether Cloudflare will still make the switch.
+    if (response && response.status < 500 && response.status !== 408) {
       const id = response.ok && JSON.parse(text).result?.id;
       if (!response.ok || (await confirmed(request.url.split("?")[0], id)))
         await release(environment, claim);
       return { status: response.status, text };
     }
     throw new Refusal(
-      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target}. It may still happen, so other commands count that version as serving for 15 minutes. Run this again.`,
+      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target}. It may still happen at any time, so other commands count that version as serving until it does. Run this again.`,
     );
   };
 

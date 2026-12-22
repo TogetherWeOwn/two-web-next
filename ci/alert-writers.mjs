@@ -37,7 +37,6 @@ const LIST_FLAGS = [
 ];
 
 export class Refusal extends Error {}
-const NEEDS_DATABASE = new Refusal("This move needs the database.");
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /**
@@ -63,6 +62,14 @@ export function describeVersion(version, contractAt, contract) {
   };
 }
 
+/** The claims that Cloudflare has carried out. ci/traffic-gate.mjs starts a deployment message with its claim. */
+export function landedClaims(deployments, claims) {
+  const landed = new Set(
+    deployments.map((deployment) => deployment.annotations?.["workers/message"]?.split(" ")[0]),
+  );
+  return claims.filter((claim) => landed.has(claim));
+}
+
 /** Version id to the time it stopped serving, or null while it serves. Older entries are dropped. */
 export function servingSince(deployments, since) {
   if (!Array.isArray(deployments) || deployments.length === 0)
@@ -84,13 +91,12 @@ export function servingSince(deployments, since) {
 }
 
 const named = (version) =>
-  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"}${version.pending ? ", another command may still be switching to it" : ""})`;
+  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"}${version.pending ? ", an unanswered request may still switch to it" : ""})`;
 
 /**
  * Why `target` may not take over, or an empty list. `web` and `jobs` hold every
- * version that serves or stopped less than DRAIN_MS ago, `pending` those that
- * other commands may still switch to. `saving`: members may store more alerts
- * before it takes over.
+ * version that serves or stopped less than DRAIN_MS ago, `pending` those that an
+ * unanswered request may still bring in, at any time.
  */
 export function refusals({
   worker,
@@ -102,7 +108,6 @@ export function refusals({
   rows = 0,
   busy = 0,
   migrated = true,
-  saving = false,
 }) {
   const others = [...web, ...jobs, ...pending].filter((version) => version.id !== target.id);
   // This checkout cannot know what newer rules need, not even for its own version.
@@ -121,17 +126,22 @@ export function refusals({
   }
   if (!migrated) return ["migration 1060 is not applied, so list saves would fail"];
   if (worker !== "web") return [];
-  const willSave = saving || nextWeb.some((version) => version.alerts);
-  if (!target.cancel && (rows || willSave) && [...live, ...nextWeb].some((v) => v.cancel))
-    return ["members can have stored alerts, and could not turn them off in this version"];
-  if (!target.alerts || live.some((version) => version.alerts)) return [];
-  const older = others.filter((version) => !version.compatible);
+  // Members can save an alert until this version serves, and it may land late.
+  if (!target.cancel && [...live, ...nextWeb].some((version) => version.cancel))
+    return ["members can store alerts, and could not turn them off in this version"];
+  if (!target.alerts) return [];
+  const on = live.some((version) => version.alerts);
+  const older = others.filter((version) => !version.compatible && (version.pending || !on));
+  const mute = nextWeb.filter((version) => version.compatible && !version.cancel);
   return [
     ...older.map(
       (version) =>
         `it turns alerts on, and ${named(version)} ${version.pending ? "is not compatible" : version.until === null ? "still serves" : "may still be finishing work"}`,
     ),
-    ...(complete
+    ...mute.map(
+      (version) => `members could not turn alerts off in ${named(version)}, which may still serve`,
+    ),
+    ...(complete || on
       ? []
       : ["it turns alerts on, and the last 10 deployments do not reach back 15 minutes; wait"]),
   ];
@@ -193,7 +203,7 @@ function reader(environment) {
     const versions = await Promise.all(
       [...ended].map(async ([id, until]) => ({ ...(await view(worker, id)), until })),
     );
-    return { versions, complete };
+    return { versions, complete, deployments };
   };
   return {
     view,
@@ -203,6 +213,7 @@ function reader(environment) {
         web: web.versions,
         jobs: jobs.versions,
         complete: web.complete && jobs.complete,
+        deployments: [...web.deployments, ...jobs.deployments],
       };
     },
     async compatible(worker) {
@@ -221,32 +232,13 @@ export function databaseConfig(environment) {
   );
 }
 
-async function withDatabase(config, work) {
+export async function withDatabase(config, work) {
   const sql = migrationClient(config);
   try {
     await assertProductionIdentity(sql, config);
     return await work(sql);
   } finally {
     await sql.end({ timeout: 5 });
-  }
-}
-
-/**
- * Runs `work(sql)`. If the database cannot be used it runs `work(null)`, so a
- * move that needs nothing from the database still works while it is down.
- */
-export async function withStoredState(config, work) {
-  let failure;
-  try {
-    return await withDatabase(config, work);
-  } catch (error) {
-    if (error instanceof Refusal) throw error;
-    failure = error;
-  }
-  try {
-    return await work(null);
-  } catch (error) {
-    throw error === NEEDS_DATABASE ? failure : error;
   }
 }
 
@@ -308,33 +300,30 @@ export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
 }
 
 /**
- * Records, under the lock, the versions a command is about to switch to. The
- * claim outlives its command: until Cloudflare confirms the switch, or
- * DRAIN_MS has passed, every other command counts these versions as serving.
+ * Records, under the lock, the versions a command is about to switch to. Every
+ * other command counts them as serving until there is proof of what became of
+ * the request: Cloudflare rejected it, or lists the deployment. A claim never
+ * expires, because an accepted request can be carried out at any later time.
  */
 export async function claimSwitch(tx, worker, ids) {
   await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
     claim uuid NOT NULL, worker text NOT NULL, version uuid NOT NULL,
     claimed_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
-  await tx`DELETE FROM drizzle.worker_switches
-    WHERE claimed_at < clock_timestamp() - ${DRAIN_MS} * interval '1 millisecond'`;
   const claim = randomUUID();
-  const claimedAt = Date.now();
   await tx`INSERT INTO drizzle.worker_switches (claim, worker, version)
     SELECT ${claim}, ${worker}, unnest(${ids}::uuid[])`;
-  return { claim, claimedAt };
+  return claim;
 }
 
-export async function releaseSwitch(sql, claim) {
-  await sql`DELETE FROM drizzle.worker_switches WHERE claim = ${claim}`;
+export async function releaseSwitches(sql, claims) {
+  await sql`DELETE FROM drizzle.worker_switches WHERE claim = ANY(${claims}::uuid[])`;
 }
 
 async function openClaims(sql) {
   const [{ exists }] =
     await sql`SELECT to_regclass('drizzle.worker_switches') IS NOT NULL AS exists`;
   if (!exists) return [];
-  return sql`SELECT DISTINCT worker, version FROM drizzle.worker_switches
-    WHERE claimed_at >= clock_timestamp() - ${DRAIN_MS} * interval '1 millisecond'`;
+  return sql`SELECT claim, worker, version FROM drizzle.worker_switches`;
 }
 
 /**
@@ -345,7 +334,7 @@ async function openClaims(sql) {
 export async function judge(environment, worker, id, fallbackId, sql) {
   const cloudflare = reader(environment);
   // Claims first: one that is gone by now has landed, so the deployments show it.
-  const claims = sql ? await openClaims(sql) : [];
+  const claims = await openClaims(sql);
   const [target, fallback, serving, pending] = await Promise.all([
     cloudflare.view(worker, id),
     fallbackId ? cloudflare.view(worker, fallbackId) : null,
@@ -353,25 +342,22 @@ export async function judge(environment, worker, id, fallbackId, sql) {
     Promise.all(
       claims.map(async (claim) => ({
         ...(await cloudflare.view(claim.worker, claim.version)),
+        claim: claim.claim,
         worker: claim.worker,
         until: null,
         pending: true,
       })),
     ),
   ]);
-  const now = { ...serving, pending };
-  const live = (versions) => versions.filter((version) => version.until === null);
-  if (!sql) {
-    // Safe without a claim: an older version is refused for 15 minutes after
-    // alerts were on, and the gate sends this switch within SEND_WITHIN_MS.
-    const targets = [target, fallback].filter(Boolean);
-    const steady =
-      targets.every((v) => v.compatible && (worker === "jobs" || v.cancel)) &&
-      (worker === "jobs" || live(now.web).some((v) => v.alerts)) &&
-      live([...now.web, ...now.jobs]).some((v) => v.compatible);
-    if (!steady) throw NEEDS_DATABASE;
-  }
-  const stored = sql ? await storedState(sql) : { busy: 0, rows: 0, migrated: true };
+  const { deployments, ...now } = serving;
+  // Cloudflare lists only the last 10, so a claim that landed is removed when seen.
+  const landed = landedClaims(
+    deployments,
+    claims.map(({ claim }) => claim),
+  );
+  if (landed.length) await releaseSwitches(sql, landed);
+  now.pending = pending.filter(({ claim }) => !landed.includes(claim));
+  const stored = await storedState(sql);
   const refuse = async (version, reasons, heading) => {
     if (reasons.length === 0) return;
     const hints = [];
@@ -408,14 +394,14 @@ export async function judge(environment, worker, id, fallbackId, sql) {
   const after = { ...now, [worker]: [...others, { ...target, until: null }] };
   await refuse(
     fallback,
-    refusals({ worker, target: fallback, ...after, ...stored, saving: target.alerts }),
+    refusals({ worker, target: fallback, ...after, ...stored }),
     "Refusing the release. If it fails, web cannot go back to",
   );
 }
 
 /** Answers early, before a command starts. Only ci/traffic-gate.mjs decides on the switch itself. */
 export function check(environment, worker, id, fallbackId) {
-  return withStoredState(databaseConfig(environment), (sql) =>
+  return withDatabase(databaseConfig(environment), (sql) =>
     judge(environment, worker, id, fallbackId, sql),
   );
 }
