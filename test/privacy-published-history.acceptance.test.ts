@@ -45,15 +45,15 @@ const REQUIRED_PUBLISHED = [
     id: "v13",
     version: 13,
     sourcePath: "content/privacy-policy-v13.md",
-    sourceCommit: "ccd4ecb5e5437c743812a421681f25ce91e8a8b7",
-    blob: "96ff9eed790a6302aba920e45f86fd109ee2bb8e",
+    sourceCommit: "8724b2a6495bda79e06d5e1a08490ed501556083",
+    blob: "1f83bf5fd1f84c8693e70819c516908148607e2b",
   },
   {
     id: "v12",
     version: 12,
     sourcePath: "content/privacy-policy-v12.md",
-    sourceCommit: "566c7eb9bab72e2632b33a3220be29418e8bd29f",
-    blob: "ae551543b0c42106bcb7ffe3f946a44f5e45feae",
+    sourceCommit: "8724b2a6495bda79e06d5e1a08490ed501556083",
+    blob: "21473a597effd3da490d61c02e4b76b665098d92",
   },
   {
     id: "v11",
@@ -373,10 +373,10 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(POLICY_VERSION).toBe(14);
     expect(POLICY_FILE).toBe("content/privacy-policy-v14.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "53dcd8f4384091286636d522dcde3050db24fc576d5ab91327600d5d8c03e1f1",
+      "75e9e7854b7281781a77bd9eb1432c87ea273ff374f7a3176b12095bfe85c289",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "f55bae2747617de62e72db112cb5c9a370d92909401927277f3337557c41af0b",
+      "6af6f40f42345407731b764890d51d80cfa8f754196961bfaaf2356a8d52e8ff",
     );
     expect(
       fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-3])\.md$/.test(path)),

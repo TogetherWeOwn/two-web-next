@@ -1,7 +1,7 @@
 **Together We Own Terms of Use** — Effective {date the page goes live}
 
 ### 1. Who we are
-Together We Own ("TWO", "we", "us") is an adult gaming community at togetherweown.com, with go.two.gg short links and our Discord bot, TWO Bot (together, the "Service"). The Service is operated by TWO Gaming LLC, a Texas limited liability company, 709 Stewart St, Killeen, TX 76541, USA. By using the Service you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, do not use the Service.
+Together We Own ("TWO", "we", "us") is an adult gaming community at togetherweown.com, with go.two.gg short links and our Discord bot, TWO Bot (together, the "Service"). The Service is operated by TWO Gaming LLC, a Texas limited liability company. By using the Service you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, do not use the Service.
 
 ### 2. Who can join
 You must be 18 or older. You also need a Discord account in good standing, and Discord's own Terms of Service and Community Guidelines apply to everything you do on Discord, including in our server.
@@ -27,7 +27,7 @@ Anything you buy or subscribe to through Discord is sold through Discord, and Di
 Some game, deal and community pages contain affiliate links: we may earn a commission if you buy through them, at no extra cost to you, and we label them. Prices and offers come from the stores and may change. Discord, Steam, game stores and other third-party services have their own terms and privacy policies; we are not responsible for them.
 
 ### 8. Our content and copyright notices
-The TWO name, logos, site design and our own content belong to TWO Gaming LLC or its licensors. Game names, art and trademarks belong to their owners. If you think something on the Service infringes your rights, open a private support ticket or write to TWO Gaming LLC (copyright agent), 709 Stewart St, Killeen, TX 76541, USA, describing the work, where it appears on the Service, and your contact details. We remove infringing content and ban repeat infringers.
+The TWO name, logos, site design and our own content belong to TWO Gaming LLC or its licensors. Game names, art and trademarks belong to their owners. If you think something on the Service infringes your rights, open a private support ticket or email our copyright agent at legal@two.gg, describing the work, where it appears on the Service, and your contact details. We remove infringing content and ban repeat infringers.
 
 ### 9. No warranties
 The Service is free community software provided "as is" and "as available". To the extent the law allows, we give no warranties, including that the Service will be uninterrupted, error-free, or that events or features will continue.
@@ -45,4 +45,4 @@ We may update these Terms. We post every version here with its effective date an
 These Terms are governed by the laws of the State of Texas and applicable United States federal law, without regard to conflict-of-law rules. Disputes go to the state courts in Bell County, Texas, or the United States District Court for the Western District of Texas, and both sides accept those courts' jurisdiction. If you are a consumer, you also keep the protection of the mandatory laws where you live and may bring a claim in your local courts. Please open a support ticket first; most problems can be fixed quickly.
 
 ### 14. General and contact
-If part of these Terms is invalid, the rest still applies. Not enforcing a right is not giving it up. We may transfer these Terms to a company that takes over TWO, and will tell you. Questions: open a private support ticket in our Discord server or message a moderator. Formal legal notices go by mail to TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA.
+If part of these Terms is invalid, the rest still applies. Not enforcing a right is not giving it up. We may transfer these Terms to a company that takes over TWO, and will tell you. Questions: open a private support ticket in our Discord server or message a moderator. Send formal legal notices to legal@two.gg.

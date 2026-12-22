@@ -244,12 +244,12 @@ describe("Terms of Use", () => {
     expect(html).not.toContain("<style");
     expect(html).not.toContain("<script");
     expect(html.match(/<h2>\d+\. /g)).toHaveLength(14);
-    const addressSections = html
+    const contactSections = html
       .split("<h2>")
       .slice(1)
-      .filter((section) => section.includes("76541"))
+      .filter((section) => section.includes("legal@two.gg"))
       .map((section) => section.split(".")[0]);
-    expect(addressSections).toEqual(["1", "8", "14"]);
+    expect(contactSections).toEqual(["8", "14"]);
   });
 
   it("serves the source verbatim as Markdown with HEAD and conditional reads", async () => {
@@ -292,6 +292,6 @@ describe("Terms of Use", () => {
     expect(footer).toContain("© TWO Gaming LLC");
     expect(footer).toContain('<a href="/privacy">Privacy</a>');
     expect(footer).toContain('<a href="/terms">Terms</a>');
-    expect(footer).not.toContain("76541");
+    expect(footer).not.toMatch(/\b\d{5}\b/);
   });
 });
