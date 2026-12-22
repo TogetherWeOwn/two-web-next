@@ -142,8 +142,13 @@ else if (command === "versions upload") {
   log(past + args.slice(2).join(" "));
   const specs = args.filter((arg) => /@\\d+$/.test(arg)).map((arg) => arg.split("@"));
   await deploy(name, specs.map(([version_id, percentage]) => ({ version_id, percentage: Number(percentage) })));
-} else if (args[0] === "deploy") log(past + "deploy " + option("--config")); else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
-else { log(past + command); process.exit(1); }
+} else if (args[0] === "deploy") log(past + "deploy " + option("--config")); else if (args[0] === "rollback") {
+  log(past + "rollback " + name + " " + args[1]);
+  // STUB_MOVED: a deployment that another command makes while this one starts.
+  if (process.env.STUB_MOVED) world.deployments[name].push(JSON.parse(process.env.STUB_MOVED));
+  writeFileSync(file, JSON.stringify(world));
+  await deploy(name, [{ version_id: args[1], percentage: 100 }]);
+} else { log(past + command); process.exit(1); }
 `;
 
 /** What wrangler asks besides versions and deployments. */
@@ -846,6 +851,30 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect((await recover()).status).toBe(0);
     expect(served()).toBe("2@100");
     expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 60_000);
+
+  it("leaves a move alone that was made while its way back started", async () => {
+    const moved = () => JSON.stringify({ ...serves(2, 0), created_on: new Date().toISOString() });
+    watch();
+    failsAt(5);
+    const r = await release({ STUB_MOVED: moved() });
+    expect(r.output).toContain("Another command has moved web since");
+    expect(switches).toEqual([STEPS[0]]);
+    expect(served()).toBe("2@100");
+    link.returns();
+    // The same for a release that died and is taken back later.
+    healthy = () => "killed";
+    await release();
+    expect(served()).toBe("3@95 7@5");
+    watch();
+    const command = ["ci/web-release.mjs", "recover", "production", NEW];
+    const late = await run([join(temp, "bin/node"), ...command], current(), {
+      STUB_MOVED: moved(),
+    });
+    expect(late.status).toBe(1);
+    expect(late.output).toContain("Another command has moved web since");
+    expect(switches).toEqual([]);
+    expect(served()).toBe("2@100");
   }, 60_000);
 
   it("does not take the next step over another command's move", async () => {
