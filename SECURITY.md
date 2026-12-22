@@ -30,7 +30,7 @@ Members sign in with Discord; OAuth state and return cookies are signed, session
   high (7.0–8.9), moderate (4.0–6.9) or low (0.1–3.9).
 - Check the reported commit against `main`. Reports often trail fixes.
 - Prove a finding with a failing test at the lowest layer that shows it, as
-  [Verifying](AGENTS.md#verifying) describes. Do not run a PoC against
+  [Testing](docs/internals/15_testing.md#what-to-test) describes. Do not run a PoC against
   the production PlanetScale Postgres database (Hyperdrive `DB`) and the bot's database (`BOT_DB`) or any live environment; use a dev server on seeded data.
 - Treat report attachments as untrusted. Extract them into an empty directory
   outside the worktree and read PoCs before running anything.
