@@ -8,6 +8,7 @@
   var last = 0;
   var expired = false;
   var storageKey = "two:auth-recheck";
+  var profileStorageKey = "two:profile-recheck";
 
   function recoveryUrl() {
     return "/auth/recover?next=" + encodeURIComponent(location.pathname + location.search);
@@ -85,9 +86,12 @@
       Math.max(100, 1000 - (Date.now() - last)),
     );
   }
+  function recheckProfile() {
+    window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+  }
   function recheck() {
     // Let private views hide immediately, before the throttled status check.
-    window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+    recheckProfile();
     schedule();
   }
   function connect() {
@@ -114,6 +118,7 @@
   });
   window.addEventListener("storage", function (event) {
     if (event.key === storageKey && event.newValue) recheck();
+    if (event.key === profileStorageKey && event.newValue) recheckProfile();
   });
   window.addEventListener("pagehide", function () {
     if (channel) {
@@ -167,8 +172,14 @@
           clearTimeout(deadline);
           var confirmed = response.type === "opaqueredirect" || response.status === 303;
           if (timedOut) {
-            // The member may have signed in again since, so private views recheck instead of closing.
-            if (confirmed) window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+            // The member may have signed in again since, so profiles recheck instead of closing.
+            // Other windows are told only that, because an auth recheck can reload them.
+            if (confirmed) {
+              recheckProfile();
+              try {
+                localStorage.setItem(profileStorageKey, String(Date.now()));
+              } catch {}
+            }
             return;
           }
           if (confirmed) {

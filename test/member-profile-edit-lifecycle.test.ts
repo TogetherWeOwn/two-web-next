@@ -363,7 +363,10 @@ describe("shipped member-profile edit lifecycle", () => {
       await flush();
       expect(f.profile.hidden).toBe(true);
       expect(f.assign).not.toHaveBeenCalled();
-      expect(f.tellOtherTabs).not.toHaveBeenCalled();
+      // Other windows hear one profile recheck carrying only the time, never an auth recheck.
+      expect(f.tellOtherTabs.mock.calls).toEqual([
+        ["two:profile-recheck", expect.stringMatching(/^\d+$/)],
+      ]);
       expect(f.form.elements.bio!.value).toBe("Unsaved");
       expect(f.departure().defaultPrevented).toBe(true);
     });
