@@ -1388,12 +1388,23 @@ echo "node $1 $2" >> "$STUB_LOG"
       [(all) => all.slice(0, 100), "does not reach back far enough"],
       // It ends, although there is more.
       [(all, query) => asAsked(all.slice(0, 100), query), "does not reach back far enough"],
-      // It skips what comes after the first read, or has another order.
+      // It skips what comes after the first read.
       [
         (all, query) => asAsked(query.has("until") ? all.slice(110) : all, query),
         "contradicts itself",
       ],
-      [(all, query) => [all[0]!, ...asAsked(all, query).slice(1).reverse()], "contradicts itself"],
+      // Two deployments have changed places, or one is there twice.
+      [
+        (all, query) => {
+          const [first, second, third, ...older] = asAsked(all, query);
+          return [first!, third!, second!, ...older];
+        },
+        "contradicts itself",
+      ],
+      [
+        (all, query) => asAsked(all, query).flatMap((made, i) => (i === 2 ? [made, made] : made)),
+        "contradicts itself",
+      ],
       // It leaves the newer release out.
       [
         (all, query) => asAsked(all, query).filter(({ id }) => !id.startsWith("new")),
