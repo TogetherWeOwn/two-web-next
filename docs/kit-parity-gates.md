@@ -300,9 +300,9 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
 | Moderator admin (`/admin`, `/admin/events*`, `/admin/featured*`, `/admin/activity-log`, `/admin/join-attempts*`) | `routes/admin*.json` | Hono |
 | Bearer and staging-operator admin (`/admin/ops-overrides`, `/admin/queue/*`) | `routes/admin_ops-overrides.json`, `routes/admin_queue_*.json` | Hono |
 | Public API, OpenAPI, MCP and agent ingress (`/api/public/*`, `/openapi.json`, `/mcp`, `/api/agent-events`) | `routes/api_*.json`, `routes/openapi.json.json`, `routes/mcp.json` | Hono |
-| Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
-| CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
-| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
+| Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
+| CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
+| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
 | Wildcard middleware and branded 404 (`/*`, `/admin/*`, `/admin/queue/*`, `/members/*`) | `routes/ALL.json`, `routes/*_ALL.json` | Hono |
 | Static assets (`public/**`) | `static/*.json` | Hono worker-first from `ASSETS` on the pure Hono Worker. The Kit Worker serves them from the edge with `web/_headers` ([`ci/kit-asset-routing.mjs`](../ci/kit-asset-routing.mjs)). |
 
