@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RECONCILE_CRON } from "../src/jobs/constants";
 import {
   handleSteamStoreExtrasScheduled,
@@ -13,7 +13,8 @@ import {
   viaDb,
 } from "../src/games/store-extras";
 import { STEAM_CALLS_PER_UTC_HOUR } from "../src/steam/provider";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 type Route = [RegExp, () => Response];
 function fakeFetch(routes: Route[]) {
@@ -130,15 +131,12 @@ describe("Steam store extras", () => {
   });
 });
 
-const raw = process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres";
-
 describe("Postgres extras cache", () => {
   let fixture: MemberDataFixture;
   const on = { GAME_EXTRAS_ENABLED: "true" };
-  beforeAll(async () => {
-    fixture = await createMemberDataFixture(raw, { max: 2 });
-  }, 30_000);
-  afterAll(() => fixture?.dispose());
+  useEventReadFixture((created) => void (fixture = created), "Steam extras cache tests", {
+    max: 2,
+  });
 
   it("lets one of two racing refreshes call Steam, then serves the cached row", async () => {
     const sql = fixture.client;

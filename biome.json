@@ -53,6 +53,10 @@
   },
   "overrides": [
     {
+      "includes": ["test/**"],
+      "plugins": ["./ci/biome/no-default-test-database.grit"]
+    },
+    {
       "includes": ["src/kit-session.ts"],
       "linter": {
         "rules": {
