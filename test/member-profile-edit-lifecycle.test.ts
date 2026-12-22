@@ -564,6 +564,33 @@ describe("shipped member-profile edit lifecycle", () => {
     expect(location.reload).toHaveBeenCalledOnce();
   });
 
+  it.each(["#account-games", "#saved-games", "#missing", ""])(
+    "goes to the section the address names once the profile first shows (%s)",
+    async (hash) => {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const root = { closest: () => profile, querySelector: () => null };
+      const window = new EventTarget();
+      const shownWhenScrolled: [string, boolean][] = [];
+      const document = Object.assign(new EventTarget(), {
+        querySelector: () => root,
+        getElementById: (id: string) =>
+          ["account-games", "saved-games"].includes(id)
+            ? { scrollIntoView: () => shownWhenScrolled.push([id, !profile.hidden]) }
+            : null,
+      });
+      const fetch = vi.fn(
+        async () => new Response(null, { headers: { "x-two-profile-version": "current" } }),
+      );
+      runInNewContext(binder, { window, document, location: { hash }, fetch, AbortController });
+      for (const event of ["pageshow", "focus"]) {
+        window.dispatchEvent(new Event(event));
+        await flush();
+        expect(profile.hidden).toBe(false);
+      }
+      expect(shownWhenScrolled).toEqual(hash.endsWith("-games") ? [[hash.slice(1), true]] : []);
+    },
+  );
+
   it("warns only while the profile differs from its accepted baseline", async () => {
     const f = fixture();
     expect(f.departure().defaultPrevented).toBe(false);

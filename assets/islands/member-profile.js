@@ -32,8 +32,9 @@
           return;
         }
         profile.hidden = false;
-        if (first && location.hash === "#account-games") {
-          document.getElementById("account-games")?.scrollIntoView();
+        // The browser cannot scroll to a section that was still hidden when it loaded.
+        if (first && location.hash) {
+          document.getElementById(location.hash.slice(1))?.scrollIntoView();
         }
         first = false;
       } catch {
