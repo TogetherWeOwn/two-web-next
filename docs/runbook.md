@@ -311,8 +311,10 @@ uploads a version of `two-web-next-production` without touching routes or
 domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
 at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
 after the first traffic change restores the version that was live before, also while
-the database is down. If the job itself dies, the `Recover production` job does it
-([When a release fails](jobs-handoff.md#when-a-release-fails)).
+the database is down. If the job itself dies, the `Recover production` job does it.
+The [Scheduled production recovery](../.github/workflows/recover-production.yml)
+workflow looks every 15 minutes for what is left after that. If it fails, read
+[When a release fails](jobs-handoff.md#when-a-release-fails).
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
 config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which

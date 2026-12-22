@@ -292,22 +292,50 @@ What follows depends on what went wrong:
   The next step of the job goes back with the same record.
 - **Cloudflare did not answer, or the machine died.** A new try needs the
   database. The `Recover production` job makes it. It runs after a failed or
-  canceled deploy, waits up to 6 hours for the database, and stops when web no
-  longer serves the failed release. Later releases queue behind it. It keeps the
-  secrets it started with, so cancel it if one of them was wrong.
-- **Neither ran.** The next release does the same before it starts. To do it
-  now, use this with the same secrets as the script:
+  canceled deploy and waits up to 6 hours for the database. It ends when web no
+  longer serves the failed release and a step without an answer is 15 minutes
+  old. Later releases queue behind it. It keeps the secrets it started with, so
+  cancel it if one of them was wrong.
+- **Something happens after that job.** The database can stay away for longer, and
+  Cloudflare can still make a switch that it never answered. The
+  [Scheduled production recovery](../.github/workflows/recover-production.yml)
+  workflow looks every 15 minutes and takes web back without a new release. Every
+  release also looks before it starts.
+
+To look now, start that workflow by hand, or use this with the same secrets as the
+script:
 
 ```bash
-node ci/web-release.mjs recover production <commit-of-the-release> --wait
+node ci/web-release.mjs recover production
 ```
 
-What to know about it:
+What to know about a look:
 
-- It leaves a finished release alone, and one of another commit that made a step
-  in the last 15 minutes, because that may still be running.
-- If a step of a dead release lands late, over a newer version, web goes back to
-  that newer version.
+- **The newest decision counts**, in the order in which the commands decided and
+  not in the order in which Cloudflare made the switches. A release that did not
+  finish never counts. So if a step, a way back or a rollback without an answer
+  lands late over a newer release, web goes back to that newer release.
+- It moves web only through the gate, with the checks above. If the version that
+  should serve is refused, web stays as it is and the look fails.
+- It leaves a release alone that made a step in the last 15 minutes, because that
+  may still be running. If you know that the release of a commit is over, add
+  `<commit> --wait`.
+- **It fails and moves nothing when nobody can tell what should serve.** That is so
+  when a switch without an answer landed over a move that was made without these
+  scripts, when web serves two versions and no release is known that did it, or
+  when a deployment is listed without its message and may be a new move or an old
+  one. Every look then fails and no release starts. Move web to the right version
+  with `scripts/rollback.sh`, which also records that decision.
+- It also fails while the database is down or Cloudflare cannot be read. The next
+  look tries again.
+- After a release died, web is right again about half an hour later, or at the first
+  look after the database returned. GitHub can start a look late or skip one. It
+  tells the person who last changed the schedule about a failed look.
+- It looks at web only. If a Jobs switch without an answer lands late over a newer
+  one, move Jobs again with `scripts/rollback.sh`.
+
+What else to know about a failed release:
+
 - A release that passed every check but could not record its end counts as
   failed. Web goes back when the database returns. Deploy again.
 - Cloudflare cannot make a switch depend on what serves. If someone moves web at
