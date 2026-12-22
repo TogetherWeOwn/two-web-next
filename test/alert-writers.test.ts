@@ -6,8 +6,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  WORKERS,
   alertRows,
   claimSwitch,
   clearEndedAlerts,
@@ -21,8 +22,10 @@ import {
   refusals,
   servingSince,
 } from "../ci/alert-writers.mjs";
+import { PLANETSCALE_STAGING_BRANCH_ID, PLANETSCALE_STAGING_HOST } from "../ci/db-migrate.mjs";
 import { requestedSwitch, scriptWrite, withClaim } from "../ci/traffic-gate.mjs";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 const WEB = "two-web-next-production";
 const JOBS = "two-web-jobs-production";
@@ -117,8 +120,8 @@ else if (command === "versions upload") {
 else { log(past + command); process.exit(1); }
 `;
 
-describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version", () => {
-  const database = new URL(process.env.DATABASE_URL ?? "postgres://none/none");
+describe("the scripts that move a Worker version", () => {
+  let database: URL;
   let fixture: MemberDataFixture;
   let temp = "";
   let cloudflare: Server;
@@ -129,11 +132,11 @@ describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version
   let holding = false;
   /** Cloudflare answers, but does not list the deployment or its message. */
   let listed = true;
-  beforeAll(async () => {
-    fixture = await createMemberDataFixture(database.href);
+  useEventReadFixture(async (created) => {
+    fixture = created;
+    database = new URL(process.env.DATABASE_URL!);
     await fixture.client`CREATE SCHEMA IF NOT EXISTS drizzle`;
-  });
-  afterAll(() => fixture?.dispose());
+  }, "Worker switch tests");
   beforeEach(async () => {
     await fixture.client`DROP TABLE IF EXISTS drizzle.worker_switches`;
     posts = [];
@@ -198,7 +201,7 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     );
   });
   afterEach(() => {
-    cloudflare.close();
+    cloudflare?.close();
     rmSync(temp, { recursive: true, force: true });
   });
 
@@ -411,6 +414,63 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     const r = await resolve(state);
     expect(r.status, r.output).toBe(0);
     expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 30_000);
+
+  it("ends only the claim that the staging deployment list proves", async () => {
+    // Shaped like Cloudflare's list after a same-version Jobs switch whose answer was lost.
+    const jobs = WORKERS.staging.jobs;
+    const facts = { id: uuid(14), commit: OLD, alerts: false, cancel: false };
+    const claim = await claimSwitch(fixture.client, "jobs", [facts]);
+    await claimSwitch(fixture.client, "jobs", [facts]);
+    await claimSwitch(fixture.client, "web", [{ ...facts, id: uuid(5) }]);
+    const record = {
+      id: uuid(100),
+      created_on: "2026-01-02T03:04:05.67891Z",
+      versions: [{ version_id: facts.id, percentage: 100 }],
+      annotations: { "workers/message": `${claim} same version again` },
+    };
+    await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = '2026-01-02T03:04:04Z'`;
+    const rows = () =>
+      fixture.client`SELECT *, xmin::text FROM drizzle.worker_switches ORDER BY claim`;
+    const before = await rows();
+    const resolveStaging = (deployments: World["deployments"]) =>
+      run(
+        [join(temp, "bin/node"), "ci/alert-writers.mjs", "resolve", "staging"],
+        { versions: {}, deployments: { [WORKERS.staging.web]: [], [jobs]: [], ...deployments } },
+        {
+          PRODUCTION_DATABASE_URL: "",
+          PLANETSCALE_STAGING_DATABASE_URL: `postgres://r.${PLANETSCALE_STAGING_BRANCH_ID}:x@${PLANETSCALE_STAGING_HOST}${database.pathname}?sslmode=require`,
+        },
+      );
+
+    const wrong = { version_id: uuid(9), percentage: 100 };
+    const noProof: Record<string, World["deployments"]> = {
+      "nothing new": {},
+      "no message": { [jobs]: [{ ...record, annotations: {} }] },
+      "another claim": {
+        [jobs]: [{ ...record, annotations: { "workers/message": `${uuid(99)} for ${claim}` } }],
+      },
+      "another Worker": { [WORKERS.staging.web]: [record] },
+      "another version": { [jobs]: [{ ...record, versions: [wrong] }] },
+    };
+    for (const [what, list] of Object.entries(noProof)) {
+      const r = await resolveStaging(list);
+      expect(r.status, what).toBe(1);
+      expect(r.output, what).toContain(`claim ${claim}`);
+      expect(await rows(), what).toEqual(before);
+    }
+
+    const found = await resolveStaging({ [jobs]: [record] });
+    expect(found.output).toContain(`Claim ${claim} landed as deployment ${record.id}.`);
+    const after = await rows();
+    expect(after.filter((row) => row.claim !== claim)).toEqual(
+      before.filter((row) => row.claim !== claim),
+    );
+    expect(after.find((row) => row.claim === claim)).toMatchObject({ deployment: record.id });
+    const again = await resolveStaging({ [jobs]: [record] });
+    expect(again.output).not.toContain(claim);
+    expect(await rows()).toEqual(after);
+    expect(posts).toEqual([]);
   }, 30_000);
 
   it("switches nothing when it cannot record the switch", async () => {
@@ -667,10 +727,10 @@ describe("the takeover rules", () => {
   });
 });
 
-describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
+describe("stored rows", () => {
   let fixture: MemberDataFixture;
-  beforeAll(async () => {
-    fixture = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 3 });
+  const seed = async (created: MemberDataFixture) => {
+    fixture = created;
     await fixture.reset();
     await fixture.db.execute(`
       INSERT INTO users (id, username, member) VALUES ('1', 'a', true), ('2', 'b', true), ('3', 'c', true), ('4', 'd', true);
@@ -680,8 +740,8 @@ describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
         ('2', 1, 'wishlist', NULL, false, false, NULL, now()),
         ('3', 1, 'wishlist', 500, true, false, now(), now() - interval '1 day'),
         ('4', 1, 'wishlist', NULL, false, false, NULL, NULL);`);
-  });
-  afterAll(() => fixture?.dispose());
+  };
+  useEventReadFixture(seed, "Stored alert tests", { max: 3 });
 
   it("clears ended alerts and keeps active ones", async () => {
     expect(await alertRows(fixture.client)).toBe(3);
