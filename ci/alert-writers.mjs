@@ -20,6 +20,7 @@ import { orderedDeploymentTime } from "./rollback-target.mjs";
 // Holds the number of the alert storage rules a commit follows. Raise it when
 // code with the old number would mishandle rows that the new code writes.
 export const ALERT_CONTRACT = "src/games/alert-contract.txt";
+const LIST_CODE = "src/games/account-lists.ts";
 // The longest a scheduled or queue run of a replaced version may still write.
 export const DRAIN_MS = 15 * 60_000;
 const HISTORY_LIMIT = 10;
@@ -92,24 +93,45 @@ const servedBy = (versions) =>
   versions.filter(({ percentage }) => percentage > 0).map((version) => version.version_id);
 const sameIds = (a, b) => [...a].sort().join() === [...b].sort().join();
 
-/** Version id to the time it stopped serving, or null while it serves. Older entries are dropped. */
-export function servingSince(deployments, since) {
+/** Newest first: what served, from when, and until when. The newest has no end. */
+function timeline(deployments) {
   if (!Array.isArray(deployments) || deployments.length === 0)
     throw new Refusal("Cloudflare returned no deployments.");
-  const newestFirst = deployments
+  return deployments
     .map(({ created_on, versions }) => ({
       from: Date.parse(orderedDeploymentTime(created_on, "alert")),
       ids: servedBy(versions),
     }))
-    .sort((a, b) => b.from - a.from);
+    .sort((a, b) => b.from - a.from)
+    .map((step, i, steps) => ({ ...step, until: steps[i - 1]?.from ?? null }));
+}
+
+/** Version id to the time it stopped serving, or null while it serves. Older entries are dropped. */
+export function servingSince(deployments, since) {
+  const steps = timeline(deployments);
   const ended = new Map();
-  let until = null;
-  for (const { from, ids } of newestFirst) {
+  for (const { ids, until } of steps)
     if (until === null || until > since)
       for (const id of ids) if (!ended.has(id)) ended.set(id, until);
-    until = from;
-  }
-  return { ended, complete: deployments.length < HISTORY_LIMIT || until <= since };
+  return { ended, complete: steps.length < HISTORY_LIMIT || steps.at(-1).from <= since };
+}
+
+/**
+ * Since when a stored save time proves that the member still wants the alert, or
+ * null. Code with price alerts empties that time when an alert ends. Older code
+ * moves a game and leaves it, and a move that waited behind the save even keeps
+ * the older list date (#3256). `endsAlerts` tells the two apart.
+ */
+export async function savesProvenSince(deployments, endsAlerts) {
+  const steps = timeline(deployments);
+  // What served before the oldest listed deployment is unknown.
+  let since = steps.length < HISTORY_LIMIT ? 0 : steps.at(-1).from;
+  for (const { ids, until } of steps)
+    if (!(await Promise.all(ids.map(endsAlerts))).every(Boolean)) {
+      if (until === null) return null;
+      since = Math.max(since, until);
+    }
+  return new Date(since + DRAIN_MS);
 }
 
 const named = (version) =>
@@ -186,7 +208,8 @@ const wrangler = (...args) =>
     );
   });
 
-function contractAt(commit) {
+/** A file of a commit, or null. */
+function fileAt(commit, path) {
   const git = (...args) =>
     execFileSync("git", args, { cwd: repoRoot, stdio: ["ignore", "pipe", "ignore"] }).toString();
   try {
@@ -201,11 +224,13 @@ function contractAt(commit) {
     }
   }
   try {
-    return git("show", `${commit}:${ALERT_CONTRACT}`).trim();
+    return git("show", `${commit}:${path}`).trim();
   } catch {
     return null;
   }
 }
+
+const contractAt = (commit) => fileAt(commit, ALERT_CONTRACT);
 
 function ownContract() {
   const contract = readFileSync(`${repoRoot}/${ALERT_CONTRACT}`, "utf8").trim();
@@ -248,6 +273,11 @@ function reader(environment, sql) {
       };
     },
     recorded: (facts) => withRules(facts, contractAt, contract),
+    async endsAlerts(id) {
+      const { commit } = await view("web", id).catch(() => ({ commit: null }));
+      if (commit === null) return false;
+      return contractAt(commit) !== null || !!fileAt(commit, LIST_CODE)?.includes("alert_set_at");
+    },
     async compatible(worker) {
       const versions = await wrangler("versions", "list", "--name", names[worker]);
       return versions.map(describe).filter((version) => version.compatible);
@@ -293,14 +323,39 @@ export async function alertRows(sql) {
   return rows;
 }
 
-/** Clears what older code left of an ended alert; returns how many rows. Active alerts keep everything. */
+/**
+ * Clears what older code left of an alert that surely ended: it was canceled, or
+ * its game changed lists after the save. Returns how many rows.
+ */
 export async function clearEndedAlerts(sql) {
   const cleared = await sql`
     UPDATE member_game_lists SET alert_below_cents = NULL, alert_email = false,
       alert_discord = false, alert_set_at = NULL, alert_added_at = NULL
-    WHERE alert_added_at IS NOT NULL
-      AND (alert_set_at IS NULL OR alert_added_at <> added_at)`;
+    WHERE (alert_set_at IS NULL AND alert_added_at IS NOT NULL)
+      OR (alert_set_at IS NOT NULL AND alert_added_at IS DISTINCT FROM added_at
+        AND (list <> 'wishlist' OR alert_set_at <= added_at))`;
   return cleared.count;
+}
+
+/**
+ * Alerts that were saved after the list date but without copying it. Older code
+ * saves them so. They send nothing. Works before migration 1060 too.
+ */
+export async function silentAlerts(sql) {
+  const [{ silent }] = await sql`
+    SELECT count(*)::int AS silent FROM member_game_lists l
+    WHERE list = 'wishlist' AND alert_set_at > added_at
+      AND (to_jsonb(l) ->> 'alert_added_at')::timestamptz IS DISTINCT FROM added_at`;
+  return silent;
+}
+
+/** Makes silent alerts active that were saved after `since`; returns how many. See `savesProvenSince`. */
+export async function reviveAlerts(sql, since) {
+  const revived = await sql`
+    UPDATE member_game_lists SET alert_added_at = added_at
+    WHERE list = 'wishlist' AND alert_set_at > added_at AND alert_set_at > ${since.toISOString()}
+      AND alert_added_at IS DISTINCT FROM added_at`;
+  return revived.count;
 }
 
 async function migrationApplied(sql) {
@@ -431,7 +486,7 @@ export async function judge(environment, worker, id, fallbackId, sql) {
       );
     } else if (version === fallback) {
       hints.push(
-        `Turn alerts on by itself first: scripts/rollback.sh ${environment} ${worker} ${id}`,
+        `Move to the new version by itself first: scripts/rollback.sh ${environment} ${worker} ${id}`,
       );
     }
     if (now.pending.length)
@@ -528,11 +583,14 @@ export async function resolveSwitches(environment, log = console.log) {
 
 /**
  * After a change: confirms what serves, clears what older code left, and does
- * both again once every replaced older version must have finished.
+ * both again once every replaced older version must have finished. Then it makes
+ * the alerts active that older code saved and members surely still want, and
+ * says how many stay silent.
  */
 export async function settle(environment, worker, id, log = console.log) {
   await withDatabase(databaseConfig(environment), async (sql) => {
-    const now = await reader(environment, sql).serving();
+    const cloudflare = reader(environment, sql);
+    const now = await cloudflare.serving();
     if (worker) {
       const live = now[worker].filter((version) => version.until === null);
       if (live.length !== 1 || live[0].id !== id)
@@ -556,17 +614,29 @@ export async function settle(environment, worker, id, log = console.log) {
       throw new Refusal(
         "Members have stored alerts, and the live web version cannot turn them off.",
       );
-    if (older.length === 0) return;
-    const drained = Math.max(...older.map((version) => version.until)) + DRAIN_MS;
-    log(`Older versions may still finish work until ${new Date(drained).toISOString()}. Waiting.`);
-    await sleep(Math.max(0, drained - Date.now()));
-    const giveUp = Date.now() + IDLE_WAIT_MS;
-    while (await openTransactions(sql)) {
-      if (Date.now() > giveUp)
-        throw new Refusal("Transactions on the game lists are still open. Run this again.");
-      await sleep(1000);
+    if (older.length) {
+      const drained = Math.max(...older.map((version) => version.until)) + DRAIN_MS;
+      log(
+        `Older versions may still finish work until ${new Date(drained).toISOString()}. Waiting.`,
+      );
+      await sleep(Math.max(0, drained - Date.now()));
+      const giveUp = Date.now() + IDLE_WAIT_MS;
+      while (await openTransactions(sql)) {
+        if (Date.now() > giveUp)
+          throw new Refusal("Transactions on the game lists are still open. Run this again.");
+        await sleep(1000);
+      }
+      await clean("after older versions finished");
     }
-    await clean("after older versions finished");
+    if (!(await silentAlerts(sql))) return;
+    const { deployments } = await cloudflare.serving();
+    const since = await savesProvenSince(deployments.web, cloudflare.endsAlerts);
+    log(`Alerts saved by older code, active again: ${since ? await reviveAlerts(sql, since) : 0}`);
+    const silent = await silentAlerts(sql);
+    if (silent)
+      log(
+        `${silent} stored alerts stay silent: code from before price alerts, or an unknown version, may have ended them. A member who still wants one has to save it again.`,
+      );
   });
 }
 

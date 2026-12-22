@@ -13,6 +13,7 @@ import {
   lockSwitches,
   recordAnswer,
   recordLanded,
+  silentAlerts,
   withDatabase,
 } from "./alert-writers.mjs";
 
@@ -59,6 +60,11 @@ async function admit(environment, worker, { ids, target }, fallback) {
       const read = await judge(environment, worker, target, back, tx);
       const versions = ids.map((id) => read.find((version) => version.id === id));
       if (versions.includes(undefined)) throw new Refusal("Cloudflare shows another version id.");
+      const silent = await silentAlerts(tx);
+      if (silent)
+        console.log(
+          `${silent} stored alerts were saved by older code and send nothing yet. After the move this makes those active that are surely wanted: node ci/alert-writers.mjs settle ${environment}`,
+        );
       return claimSwitch(tx, worker, versions);
     }),
   );
