@@ -43,13 +43,10 @@ const sortKeys = {
   "most-wanted": [[sql`ranked.rank`, first]],
 } satisfies Record<GamesIndexSort, readonly SortKey[]>;
 
-function orderKeys(sort: GamesIndexSort): readonly SortKey[] {
-  return [...sortKeys[sort], [sql`game.name`], [sql`game.slug`]];
-}
-
-function orderBy(keys: readonly SortKey[], column = (expr: SQL, _i: number) => expr) {
+function orderBy(keys: readonly SortKey[], table: "game" | "page") {
+  const ties: SortKey[] = [[sql.raw(`${table}.name`)], [sql.raw(`${table}.slug`)]];
   return sql.join(
-    keys.map(([expr, dir], i) => sql`${column(expr, i)}${dir ? sql.raw(` ${dir}`) : sql``}`),
+    [...keys, ...ties].map(([expr, dir]) => sql`${expr}${dir ? sql.raw(` ${dir}`) : sql``}`),
     sql`, `,
   );
 }
@@ -136,15 +133,15 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
         AND (ranked.source_app_id IS NULL OR ranked.source_app_id = game.steam_app_id)`
       : sql`CROSS JOIN (SELECT NULL::bigint AS rank) ranked`;
   const whereClause = sql`WHERE ${where}`;
-  const keys = orderKeys(sort);
-  const order = sql`ORDER BY ${orderBy(keys)}`;
+  const keys: readonly SortKey[] = sortKeys[sort];
+  const order = sql`ORDER BY ${orderBy(keys, "game")}`;
   const pagination = sql`${order}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
   const card = sql`slug, name, cover_url, genres, platforms`;
   const releaseDate = sql`to_char(game.release_date, 'YYYY-MM-DD') AS release_date`;
   const pageKeys = includeCardPrices
-    ? sql`, game.igdb_id, ${sql.join(
-        keys.map(([expr], i) => sql`${expr} AS ${sql.raw(`sort_${i}`)}`),
+    ? sql`, ${sql.join(
+        [sql`game.igdb_id`, ...keys.map(([expr], i) => sql`${expr} AS ${sql.raw(`sort_${i}`)}`)],
         sql`, `,
       )}`
     : sql``;
@@ -186,7 +183,10 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
     includeCardPrices
       ? sql`SELECT page.*, ${gameCardOffers(sql`page.igdb_id`)} AS card_offers
         FROM (${query}) page
-        ORDER BY ${orderBy(keys, (_expr, i) => sql.raw(`page.sort_${i}`))}`
+        ORDER BY ${orderBy(
+          keys.map(([, dir], i): SortKey => [sql.raw(`page.sort_${i}`), dir]),
+          "page",
+        )}`
       : query,
   );
   return {
