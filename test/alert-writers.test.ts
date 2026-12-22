@@ -532,7 +532,7 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
     const state = stagingWorld();
     state.versions[STAGING_WEB]!.pop();
-    return run(["bash", "-c", `${scripts.deploy} "$@"`, "npm", ...args], state, {
+    return run(["bash", scripts.deploy, ...args], state, {
       ...stagingDatabase(),
       STUB_UPLOAD: JSON.stringify(uploaded),
       ...extra,
