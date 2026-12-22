@@ -12,11 +12,13 @@ import {
   claimSwitch,
   clearEndedAlerts,
   describeVersion,
+  dropSwitch,
   landedClaims,
   lockSwitches,
+  openSwitches,
   openTransactions,
+  recordLanded,
   refusals,
-  releaseSwitches,
   servingSince,
 } from "../ci/alert-writers.mjs";
 import { requestedSwitch, scriptWrite, withClaim } from "../ci/traffic-gate.mjs";
@@ -40,7 +42,7 @@ type World = {
   versions: Record<string, Version[]>;
   deployments: Record<
     string,
-    { created_on: string; versions: object[]; annotations?: Record<string, string> }[]
+    { id: string; created_on: string; versions: object[]; annotations?: Record<string, string> }[]
   >;
 };
 const flags = (alerts: string) =>
@@ -56,6 +58,7 @@ const version = (n: number, tag: string, alerts = "true"): Version => ({
   resources: { bindings: flags(alerts) },
 });
 const serves = (n: number, minutes: number) => ({
+  id: `${n} ${minutes}`,
   created_on: minutesAgo(minutes),
   versions: [{ version_id: uuid(n), percentage: 100 }],
 });
@@ -104,7 +107,7 @@ const deploy = async (worker, versions) => {
 const command = args.slice(0, 2).join(" ");
 // Behind the gate wrangler never holds the real token.
 const past = process.env.CLOUDFLARE_API_TOKEN === "synthetic" ? "past the gate: " : "";
-if (command === "deployments list") console.log(JSON.stringify(world.deployments[name] ?? []));
+if (command === "deployments list") console.log(JSON.stringify((world.deployments[name] ?? []).slice(-10)));
 else if (command === "versions list") console.log(JSON.stringify(world.versions[name]));
 else if (command === "versions view") console.log(JSON.stringify(world.versions[name].find((v) => v.id === args[2])));
 else if (command === "versions upload") {
@@ -124,6 +127,8 @@ describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version
   /** Cloudflare accepts a switch, but does not make it yet. */
   let held: (() => World) | null = null;
   let holding = false;
+  /** Cloudflare answers, but does not list the deployment or its message. */
+  let listed = true;
   beforeAll(async () => {
     fixture = await createMemberDataFixture(database.href);
     await fixture.client`CREATE SCHEMA IF NOT EXISTS drizzle`;
@@ -135,12 +140,14 @@ describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version
     status = 200;
     held = null;
     holding = false;
+    listed = true;
     cloudflare = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const file = join(temp, "world.json");
       const state: World = JSON.parse(readFileSync(file, "utf8"));
-      const list = state.deployments[request.url!.split("/").at(-2)!]!;
+      const url = new URL(request.url!, "http://cloudflare");
+      const list = state.deployments[url.pathname.split("/").at(-2)!]!;
       if (request.method === "POST") {
         const { versions, annotations } = JSON.parse(Buffer.concat(chunks).toString());
         posts.push(`${request.headers.authorization} ${versions[0].version_id}`);
@@ -149,8 +156,14 @@ describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version
         if (holding) held = () => state;
         else writeFileSync(file, JSON.stringify(state));
       }
-      const result = request.method === "POST" ? { id: "new" } : { deployments: list };
-      response.writeHead(request.method === "POST" ? status : 200);
+      const size = Number(url.searchParams.get("per_page") ?? 10);
+      const start = (Number(url.searchParams.get("page") ?? 1) - 1) * size;
+      const page = [...list].reverse().slice(start, start + size);
+      const result =
+        request.method === "POST"
+          ? { id: "new" }
+          : { deployments: page.filter(({ id }) => listed || id !== "new") };
+      response.writeHead(request.method === "POST" ? status : 200, { "cf-ray": "a-ray-id" });
       response.end(JSON.stringify({ success: true, result }));
     });
     await new Promise<void>((resolve) => cloudflare.listen(0, "127.0.0.1", resolve));
@@ -299,8 +312,106 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     status = 200;
     const late = await rollback("web", 3, after);
     expect(late.status, late.output).toBe(0);
-    expect(await fixture.client`SELECT claim FROM drizzle.worker_switches`).toHaveLength(0);
+    expect(await openSwitches(fixture.client)).toHaveLength(0);
   });
+
+  /** Alerts are off everywhere, and Cloudflare never answered a switch to web version `n`, by default an older one. */
+  const unanswered = async (n = 5) => {
+    const state = world();
+    state.versions[WEB]!.push(version(8, `${NEW}-8-1`, "false"));
+    state.versions[JOBS]!.push(version(14, NEW, "false"));
+    state.deployments = { [WEB]: [serves(6, 60)], [JOBS]: [serves(14, 60)] };
+    holding = true;
+    status = 502;
+    expect((await rollback("web", n, state)).output).toContain("did not confirm the switch");
+    holding = false;
+    status = 200;
+    posts = [];
+    return { state, landed: held!() };
+  };
+  const without = (state: World, n: number) => {
+    state.versions[WEB] = state.versions[WEB]!.filter(({ id }) => id !== uuid(n));
+    return state;
+  };
+  const resolve = (state: World) =>
+    run([join(temp, "bin/node"), "ci/alert-writers.mjs", "resolve", "production"], state);
+
+  it("still moves to a safe version when Cloudflare no longer shows one that may land", async () => {
+    const { state } = await unanswered();
+    without(state, 5);
+    const safe = await rollback("web", 8, state);
+    expect(safe.status, safe.output).toBe(0);
+    const on = await rollback("web", 3, state);
+    expect(on.output).toContain("an unanswered request may still switch to it");
+    expect(posts).toEqual([`Bearer synthetic ${uuid(8)}`]);
+  });
+
+  it("judges a version that is gone by what was read before the switch", async () => {
+    const { state } = await unanswered(3);
+    without(state, 3);
+    const older = await rollback("web", 5, state);
+    expect(older.output).toContain(`price alerts are on in ${uuid(3)}`);
+    const mute = await rollback("web", 8, state);
+    expect(mute.output).toContain("could not turn them off in this version");
+    expect(posts).toEqual([]);
+    const on = await rollback("web", 2, state);
+    expect(on.status, on.output).toBe(0);
+  });
+
+  it("refuses to guess about a version that nobody read before it was gone", async () => {
+    const { state } = await unanswered();
+    const r = await rollback("web", 8, without(state, 6));
+    expect(r.output).toContain(`Could not read Cloudflare: wrangler versions view ${uuid(6)}`);
+    expect(posts).toEqual([]);
+  });
+
+  it("recognizes a switch that landed although its version is gone", async () => {
+    const { landed } = await unanswered();
+    landed.deployments[WEB]!.at(-1)!.created_on = minutesAgo(40);
+    landed.deployments[WEB]!.push(serves(6, 30));
+    const on = await rollback("web", 3, without(landed, 5));
+    expect(on.status, on.output).toBe(0);
+  });
+
+  it("finds the proof of a landing behind the last 10 deployments", async () => {
+    const { landed } = await unanswered();
+    landed.deployments[WEB]!.at(-1)!.created_on = minutesAgo(40);
+    for (let i = 0; i < 120; i++) landed.deployments[WEB]!.push(serves(6, 30 - i / 10));
+    const early = await rollback("web", 3, landed);
+    expect(early.output).toContain("alert-writers.mjs resolve production");
+    const found = await resolve(landed);
+    expect(found.status, found.output).toBe(0);
+    const on = await rollback("web", 3, landed);
+    expect(on.status, on.output).toBe(0);
+  });
+
+  it("does not take a missing, a repeated or a foreign deployment for the proof", async () => {
+    const { state } = await unanswered();
+    const [{ claim } = { claim: "" }] = await openSwitches(fixture.client);
+    const annotations = { "workers/message": `${claim} copied` };
+    state.deployments[WEB]!.push(serves(5, 50), { ...serves(6, 40), annotations });
+    state.deployments[JOBS]!.push({ ...serves(14, 40), annotations });
+    const r = await resolve(state);
+    expect(r.status).toBe(1);
+    expect(r.output).toContain(`web to ${uuid(5)}`);
+    expect(r.output).toContain("HTTP 502, Ray ID a-ray-id");
+    expect(await openSwitches(fixture.client)).toHaveLength(1);
+    const on = await rollback("web", 3, state);
+    expect(on.output).toContain("an unanswered request may still switch to it");
+    expect(posts).toEqual([]);
+  });
+
+  it("proves an answered switch by its id when the list shows no message", async () => {
+    listed = false;
+    expect((await rollback("jobs", 12)).status).toBe(0);
+    expect(await openSwitches(fixture.client)).toMatchObject([{ answer: "new" }]);
+    const state: World = JSON.parse(readFileSync(join(temp, "world.json"), "utf8"));
+    delete state.deployments[JOBS]!.at(-1)!.annotations;
+    listed = true;
+    const r = await resolve(state);
+    expect(r.status, r.output).toBe(0);
+    expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 30_000);
 
   it("switches nothing when it cannot record the switch", async () => {
     const missing = new URL(database);
@@ -362,16 +473,44 @@ describe("what the gate looks at", () => {
   });
 });
 
-it("recognizes its own switch in the list of deployments", () => {
-  const list = [undefined, "a note"].map((message) => ({
-    annotations: JSON.parse(
-      withClaim(
-        JSON.stringify({ annotations: { "workers/message": message } }),
-        message ? "b" : "a",
-      ),
-    ).annotations,
-  }));
-  expect(landedClaims([...list, {}, { annotations: {} }], ["a", "b", "c"])).toEqual(["a", "b"]);
+it("recognizes only its own switch in the list of deployments", () => {
+  const made = (id: string, versions: string[], claim?: string, message?: string) => ({
+    id,
+    versions: versions.map((version_id) => ({ version_id, percentage: 100 / versions.length })),
+    ...JSON.parse(
+      claim
+        ? withClaim(JSON.stringify({ annotations: { "workers/message": message } }), claim)
+        : "{}",
+    ),
+  });
+  const web = [
+    made("1", ["v"], "bare"),
+    made("2", ["v", "w"], "split", "a note"),
+    made("3", ["v"], "half"),
+    made("4", ["v"], "elsewhere"),
+    made("5", ["v"]),
+  ];
+  const row = (claim: string, version: string, worker = "web", answer: string | null = null) => ({
+    claim,
+    version,
+    worker,
+    answer,
+  });
+  const claims = [
+    row("bare", "v"),
+    row("split", "w"),
+    row("split", "v"),
+    row("half", "v"),
+    row("half", "w"),
+    row("elsewhere", "v", "jobs"),
+    row("answered", "v", "web", "5"),
+    row("never", "v"),
+  ];
+  expect([...landedClaims(claims, { web, jobs: [] })]).toEqual([
+    ["bare", "1"],
+    ["split", "2"],
+    ["answered", "5"],
+  ]);
 });
 
 describe("the takeover rules", () => {
@@ -565,20 +704,22 @@ describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
     await fixture.client.begin((next) => lockSwitches(next, 0));
   });
 
-  it("keeps a claim until it is released", async () => {
+  it("keeps a claim until it is rejected or proven", async () => {
     await fixture.client`CREATE SCHEMA IF NOT EXISTS drizzle`;
-    const ids = [uuid(1), uuid(2)];
-    const claim = (id: string) =>
-      fixture.client.begin((tx) => claimSwitch(tx, "web", [id])) as Promise<string>;
-    const first = await claim(ids[0]!);
+    const claim = (n: number) =>
+      fixture.client.begin((tx) =>
+        claimSwitch(tx, "web", [{ id: uuid(n), commit: OLD, alerts: false, cancel: false }]),
+      ) as Promise<string>;
+    const first = await claim(1);
     await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '1 year'`;
-    const second = await claim(ids[1]!);
+    const second = await claim(2);
     const open = async () =>
-      (await fixture.client`SELECT claim FROM drizzle.worker_switches`).map((row) => row.claim);
-    expect((await open()).sort()).toEqual([first, second].sort());
-    await releaseSwitches(fixture.client, [first]);
+      (await openSwitches(fixture.client)).map((row: { claim: string }) => row.claim);
+    expect(await open()).toEqual([first, second]);
+    await dropSwitch(fixture.client, first);
     expect(await open()).toEqual([second]);
-    await releaseSwitches(fixture.client, [second]);
+    await recordLanded(fixture.client, new Map([[second, "a deployment"]]));
+    expect(await open()).toEqual([]);
   });
 
   it("counts other open transactions on the game lists", async () => {
