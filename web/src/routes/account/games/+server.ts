@@ -83,7 +83,7 @@ export const POST: RequestHandler = ({ request }) => {
     setAlert: async (memberId, slug, alert) => {
       if (alert?.email && !alertEmailEnabled(env)) return false;
       const lists = await store();
-      const appId = alert ? (await lists.steamApps([slug])).get(slug) : undefined;
+      const appId = alert ? (await lists.steamApps(memberId, [slug])).get(slug) : undefined;
       if (alert && !(await alertTracked(gdaReadClient(env), appId))) return false;
       return lists.setAlert(memberId, slug, alert);
     },

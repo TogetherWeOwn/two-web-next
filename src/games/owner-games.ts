@@ -13,7 +13,7 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
   if (!db) return null;
   const store = accountGameLists(db);
   const [read, editions] = await Promise.all([store.read(memberId), store.readEditions(memberId)]);
-  const steamApps = await store.steamApps(Object.keys(read.alerts));
+  const steamApps = await store.steamApps(memberId, Object.keys(read.alerts));
   const lists = await withUntrackedUnpriced(read, steamApps, gdaReadClient(env));
   const emailStatus = await alertEmailStore(db).status(memberId);
   // Equal counts (or two editions of the same game) don't identify a saved list.
