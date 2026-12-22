@@ -164,7 +164,7 @@ migration ships.
 `/up`, `/version`, `/csp-reports`, `/api/*` and `/_app/*` are reserved in
 `route-ownership.ts`. The hook admits explicitly registered API method and
 path pairs through their route-family gates. See the [operational route
-map](../kit-route-map.md#operational-endpoints) for the `/up`, `/version`,
+map](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) for the `/up`, `/version`,
 `/csp-reports` and `/__probe/alert` gates.
 
 ### Ordering rules for the dates

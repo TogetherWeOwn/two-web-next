@@ -77,7 +77,7 @@ The app entry only relinks the changed board hash. Of the 52 client files,
 because some generated stubs share bytes). Only the board node and app entry
 change. The whole client delta equals the board node's +765/+250.
 The full per-file sizes and SHA-256 maps from each tree's first build are in
-[combined-board-client-budget-files.tsv](combined-board-client-budget-files.tsv).
+[combined-board-client-budget-files.tsv](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/combined-board-client-budget-files.tsv).
 
 The board node contains the shared pure caption function and the three
 scope/game-specific empty-state branches with real recovery links. The

@@ -73,7 +73,7 @@ See [Kit visual states](kit-parity-gates.md#visual-gates) and the
 Local fixture screenshots show rendering only; Hono a11y/Lighthouse gates do
 not exercise Kit routes. Kit-specific execution needs its own reports, and
 neither fixture screenshots nor CI parity prove a live release. Use the
-[release contract](releases.md) for exact-revision deployed evidence.
+[release contract](operations/03_release.md) for exact-revision deployed evidence.
 
 ## Font evidence primitives
 

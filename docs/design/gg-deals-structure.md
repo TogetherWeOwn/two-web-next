@@ -17,7 +17,7 @@ Reference captured on 2026-12-04 with `page-read` through the Camoufox home tier
 ## Design contract
 
 - A visitor should be able to identify the game, compare official prices and reach the correct storefront. The cover and title lead, then offers, price history and enabled profile actions. Game facts, description, media, add-ons, related games and reviews follow.
-- The references are the [captured game page](https://gg.deals/game/cyberpunk-2077/) for section placement and the [existing Ember game detail](../evidence/game-details/README.md) for visual treatment. Keep Ember typography, panel borders, raised surfaces and muted text tokens.
+- The references are the [captured game page](https://gg.deals/game/cyberpunk-2077/) for section placement and the [existing Ember game detail](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/game-details/README.md) for visual treatment. Keep Ember typography, panel borders, raised surfaces and muted text tokens.
 - At desktop widths the narrow game details column sits beside the wider content column. At mobile widths both columns stack in reading order. The offer table keeps store and price headers at both sizes.
 - Cover the populated and sparse states. Empty data sections disappear. Existing member review controls remain available to eligible members. Keep the per-game **View on IGDB.com** link when supplied and the footer credit.
 - Existing TWO-owned data and account workflows stay in place. Route new catalog provider data through the Game Data API client and keep the databases separate. The index, Markdown representation, social previews, breadcrumbs and related-game query belong to their own changes.

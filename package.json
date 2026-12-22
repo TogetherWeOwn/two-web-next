@@ -6,7 +6,7 @@
   "scripts": {
     "generate:first-party": "node ci/build-ember-tokens.mjs --check && node ci/build-leaf-css.mjs && node ci/build-events-css.mjs",
     "build:leaf-css": "node ci/build-ember-tokens.mjs && node ci/build-leaf-css.mjs && node ci/build-events-css.mjs",
-    "dev": "npm run generate:first-party && wrangler dev",
+    "dev": "npm run generate:first-party && wrangler dev --config wrangler.local.jsonc --local",
     "deploy": "wrangler deploy",
     "typecheck": "node ci/build-leaf-css.mjs && node ci/build-events-css.mjs && tsc --noEmit && tsc --noEmit -p ci/tsconfig.json",
     "test": "npm run generate:first-party && vitest run",
