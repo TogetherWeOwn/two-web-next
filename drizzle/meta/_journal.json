@@ -421,6 +421,13 @@
       "when": 1797297452758,
       "tag": "1059_game-sitemap-slug-index",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797902530810,
+      "tag": "1060_alert-added-at",
+      "breakpoints": true
     }
   ]
 }

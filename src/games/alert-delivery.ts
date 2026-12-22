@@ -21,7 +21,7 @@ export type Fired = {
 const lists = memberGameLists;
 const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 const activeAlert = sql`l.list = 'wishlist'
-  AND l.alert_set_at > l.added_at
+  AND l.alert_added_at = l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
 const matching = (quotes: Quote[], where: SQL) => sql`
   FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id

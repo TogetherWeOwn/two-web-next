@@ -206,7 +206,7 @@ export function accountGameLists(db: Db) {
                 and(
                   eq(lists.memberId, memberId),
                   eq(lists.list, "wishlist"),
-                  sql`${lists.alertSetAt} > ${lists.addedAt}`,
+                  eq(lists.alertAddedAt, lists.addedAt),
                 ),
               )
               .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
@@ -326,6 +326,7 @@ export function accountGameLists(db: Db) {
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
             alertSetAt: alert ? sql`clock_timestamp()` : null,
+            alertAddedAt: alert ? lists.addedAt : null,
           })
           .where(
             and(
