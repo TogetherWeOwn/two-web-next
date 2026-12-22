@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { build } from "esbuild";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { parse } from "parse5";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db";
 import { listGamesIndex } from "../src/games/browse";
 import { GAMES_PRESETS, type GamesPreset, parseGamesQuery } from "../src/games/browse-filters";
@@ -469,6 +470,127 @@ describe("Kit games filter form round trip", () => {
     } finally {
       cleanup();
     }
+  });
+});
+
+describe("Games page focus order", () => {
+  const card = {
+    slug: "drift-vale",
+    name: "Drift Vale",
+    coverUrl: null,
+    releaseDate: "2024-05-10",
+    genres: ["Adventure"],
+    platforms: ["Mac"],
+    community: null,
+    priceUsdCents: 1999,
+  };
+  const results = ["/games/drift-vale", "/games/drift-vale#game-prices", "Game pages"];
+  const controls = ["Sort games", "Game collections", "Active filters", "Filter games"];
+  const attribution = "https://www.igdb.com";
+  let page: Awaited<ReturnType<typeof createKitSsrRenderer>>;
+
+  beforeAll(async () => {
+    page = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+  });
+  afterAll(() => page.cleanup());
+
+  function render(q: string, data: Record<string, unknown>) {
+    const search = new URLSearchParams({ ...(q && { q }), platform: "Mac" });
+    return page.renderPage({
+      games: [],
+      sorts: [{ value: "popular", label: "Popular", href: `/games?${search}`, current: true }],
+      page: 1,
+      filters: load(search.toString()),
+      titleSearch: {
+        value: q,
+        maxLength: 80,
+        hidden: [["platform", "Mac"]],
+        clearHref: q ? "/games?platform=Mac" : null,
+      },
+      ...data,
+    });
+  }
+
+  function mainElements(html: string) {
+    const main = elements(parse(html)).find((element) => element.tagName === "main");
+    if (!main) throw new Error("no main landmark rendered");
+    return elements(main);
+  }
+
+  function focusOrder(html: string, start?: string) {
+    const all = mainElements(html);
+    const from = start ? all.findIndex((element) => attr(element, "id") === start) : 0;
+    if (from < 0 || (start && attr(all[from]!, "tabindex") !== "-1"))
+      throw new Error(`nothing focusable at #${start}`);
+    const stops = all.slice(from).flatMap((element) => {
+      const href = element.tagName === "a" ? attr(element, "href") : undefined;
+      const field =
+        ["button", "select"].includes(element.tagName) ||
+        (element.tagName === "input" && attr(element, "type") !== "hidden");
+      if (!href && !field) return [];
+      let region: typeof element.parentNode = element.parentNode;
+      while (region && "attrs" in region && !attr(region, "aria-label")) region = region.parentNode;
+      return [(region && "attrs" in region && attr(region, "aria-label")) || href];
+    });
+    return stops.filter((stop, index) => stop !== stops[index - 1]);
+  }
+
+  it.each([
+    [
+      "puts title matches before the controls",
+      "Drift",
+      ["Game titles", ...results, "#results", ...controls],
+    ],
+    ["keeps the controls first without a title", "", ["Game titles", ...controls, ...results]],
+  ])("%s", (_, q, order) => {
+    const html = render(q, { games: [card], nextHref: "/games?page=2" });
+    expect(focusOrder(html)).toEqual([...order, attribution]);
+  });
+
+  it.each([
+    ["no match", {}, "No games match your search."],
+    [
+      "unavailable subscriptions",
+      { clearSubscriptionHref: "/games?q=Drift&platform=Mac" },
+      "Subscription results are temporarily unavailable.",
+    ],
+  ])("shows %s once, before the controls, for a title search", (_, data, message) => {
+    const html = render("Drift", data);
+    expect(html.split(message)).toHaveLength(2);
+    expect(html.indexOf(message)).toBeLessThan(html.indexOf("Sort games"));
+    expect(focusOrder(html)).toEqual(expect.arrayContaining(controls));
+  });
+
+  const jumps = (html: string) =>
+    mainElements(html)
+      .filter((element) => element.tagName === "a" && attr(element, "href")?.startsWith("#"))
+      .map((element) => ({ text: textOf(element), id: attr(element, "href")!.slice(1) }));
+
+  it("jumps from a title search past the results to sort and filters, and back", () => {
+    const html = render("Drift", { games: [card], nextHref: "/games?page=2" });
+    const [skip, back] = jumps(html);
+    expect([skip?.text, back?.text]).toEqual(["Skip to sort and filters", "Back to results"]);
+    expect(html.indexOf(skip!.text)).toBeLessThan(html.indexOf(card.name));
+    expect(focusOrder(html, skip!.id)).toEqual([...controls, attribution]);
+    expect(focusOrder(html, back!.id)).toEqual([
+      ...results,
+      `#${back!.id}`,
+      ...controls,
+      attribution,
+    ]);
+  });
+
+  it("names only sorting in the jump when filters are off", () => {
+    const html = render("Drift", { games: [card], filters: null });
+    expect(jumps(html).map(({ text }) => text)).toEqual(["Skip to sort", "Back to results"]);
+  });
+
+  it.each([
+    ["without a title", "", { games: [card] }],
+    ["without a match", "Drift", {}],
+    ["when subscriptions are unavailable", "Drift", { clearSubscriptionHref: "/games?q=Drift" }],
+  ])("adds no jump %s, where no results come before the controls", (_, q, data) => {
+    expect(jumps(render(q, data))).toEqual([]);
   });
 });
 
