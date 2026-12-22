@@ -138,7 +138,8 @@ the same number as the checkout you run the script from. A version without a
 commit tag is unknown and treated as incompatible. A dashboard change or
 `wrangler secret put` can create one. Deploy again to replace it with a tagged
 version. Raise the number when older code would mishandle rows that new code
-writes.
+writes. From then on the scripts of older commits refuse, so run them from a
+checkout with the new number.
 
 Apply migration 1060 before the new code runs. List saves and alert delivery fail
 without it. Move a version, back or forward, only with this script:
@@ -150,11 +151,21 @@ scripts/rollback.sh <production|staging> <web|jobs> <version-id>
 It needs the Cloudflare token and account ID and the migration database secret
 of that environment: `PRODUCTION_DATABASE_URL` with
 `PRODUCTION_MIGRATION_IDENTITY_SHA256`, or `PLANETSCALE_STAGING_DATABASE_URL`.
-`scripts/deploy.sh` runs the same check before the migration, before each
-traffic step and before its automatic rollback.
+`scripts/deploy.sh` checks before the migration, and again in each traffic step,
+in its automatic rollback and in the Jobs deploy.
 
-A raw `wrangler rollback`, `wrangler versions deploy` or dashboard rollback
-skips the check. Do not use them for these Workers.
+Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
+token and passes its requests on. When wrangler asks to move traffic, the gate
+locks out other commands, checks, records the version in
+`drizzle.worker_switches`, and only then sends the request. To run any other
+wrangler command that moves traffic, put the gate in front of it:
+
+```bash
+node ci/traffic-gate.mjs <production|staging> -- npx wrangler deploy ...
+```
+
+A raw `wrangler rollback`, `wrangler deploy`, `wrangler versions deploy` or
+dashboard rollback skips the check. Do not use them for these Workers.
 
 What the check allows:
 
@@ -172,6 +183,21 @@ What the check allows:
 - **Turning alerts on.** Only when no incompatible web or Jobs version served in
   the last 15 minutes. Release the code with alerts off first. Then turn them on
   by moving web to the uploaded version with the script, and deploy again.
+
+**When two commands overlap**, both are safe to run. The second one counts a
+version that the first may still switch to as already serving. It is refused with
+"another command may still be switching to it" if the two do not fit together.
+Run it again when the first has finished. If another command is checking at that
+moment, it waits up to a minute and then stops by itself.
+
+**When a command is killed or Cloudflare does not answer**, its switch may still
+happen. Its version counts as serving for 15 minutes. Run the same command again
+to finish it, or move to a compatible version, which is not blocked. Do not
+delete rows from `drizzle.worker_switches` to get past a refusal.
+
+**When the database is down**, only a move between compatible versions works, and
+for web only while alerts are already on. Run it again when the database is back,
+so that it can clean up.
 
 Otherwise the script stops before it changes anything and names what is
 missing. If no compatible version exists, there is no safe rollback. Fix
@@ -357,7 +383,8 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
+node ci/traffic-gate.mjs staging -- \
+  npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
   --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
   --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
 for q in two-sync-event two-internal-action; do
@@ -376,7 +403,8 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+node ci/traffic-gate.mjs staging -- \
+  npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.
