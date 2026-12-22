@@ -92,6 +92,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "robots.txt/+server.ts",
     "rules.md/+server.ts",
     "rules/+page.server.ts",
+    "saved-games/+server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",
     "tools/crossplay-checker.md/+server.ts",
