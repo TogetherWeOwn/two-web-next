@@ -1,22 +1,25 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   alertRows,
   claimSwitch,
   clearEndedAlerts,
   describeVersion,
+  landedClaims,
   lockSwitches,
   openTransactions,
   refusals,
-  releaseSwitch,
+  releaseSwitches,
   servingSince,
 } from "../ci/alert-writers.mjs";
-import { requestedSwitch, scriptWrite } from "../ci/traffic-gate.mjs";
+import { requestedSwitch, scriptWrite, withClaim } from "../ci/traffic-gate.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const WEB = "two-web-next-production";
@@ -35,7 +38,10 @@ type Version = {
 };
 type World = {
   versions: Record<string, Version[]>;
-  deployments: Record<string, { created_on: string; versions: object[] }[]>;
+  deployments: Record<
+    string,
+    { created_on: string; versions: object[]; annotations?: Record<string, string> }[]
+  >;
 };
 const flags = (alerts: string) =>
   Object.entries({
@@ -108,14 +114,27 @@ else if (command === "versions upload") {
 else { log(past + command); process.exit(1); }
 `;
 
-describe("the scripts that move a Worker version", () => {
+describe.runIf(process.env.DATABASE_URL)("the scripts that move a Worker version", () => {
+  const database = new URL(process.env.DATABASE_URL ?? "postgres://none/none");
+  let fixture: MemberDataFixture;
   let temp = "";
   let cloudflare: Server;
   let posts: string[] = [];
   let status = 200;
+  /** Cloudflare accepts a switch, but does not make it yet. */
+  let held: (() => World) | null = null;
+  let holding = false;
+  beforeAll(async () => {
+    fixture = await createMemberDataFixture(database.href);
+    await fixture.client`CREATE SCHEMA IF NOT EXISTS drizzle`;
+  });
+  afterAll(() => fixture?.dispose());
   beforeEach(async () => {
+    await fixture.client`DROP TABLE IF EXISTS drizzle.worker_switches`;
     posts = [];
     status = 200;
+    held = null;
+    holding = false;
     cloudflare = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -123,10 +142,12 @@ describe("the scripts that move a Worker version", () => {
       const state: World = JSON.parse(readFileSync(file, "utf8"));
       const list = state.deployments[request.url!.split("/").at(-2)!]!;
       if (request.method === "POST") {
-        const { versions } = JSON.parse(Buffer.concat(chunks).toString());
+        const { versions, annotations } = JSON.parse(Buffer.concat(chunks).toString());
         posts.push(`${request.headers.authorization} ${versions[0].version_id}`);
-        list.push({ id: "new", created_on: new Date().toISOString(), versions } as never);
-        writeFileSync(file, JSON.stringify(state));
+        const made = { id: "new", created_on: new Date().toISOString(), versions, annotations };
+        list.push(made);
+        if (holding) held = () => state;
+        else writeFileSync(file, JSON.stringify(state));
       }
       const result = request.method === "POST" ? { id: "new" } : { deployments: list };
       response.writeHead(request.method === "POST" ? status : 200);
@@ -138,17 +159,22 @@ describe("the scripts that move a Worker version", () => {
     writeFileSync(join(temp, "bin/package.json"), '{"type":"module"}');
     for (const tool of ["npx", "npm", "git"])
       writeFileSync(join(temp, "bin", tool), stub, { mode: 0o755 });
-    // No test may reach the pinned database host, so every run is one with the database down.
+    // No test may reach the pinned database host. The scripts get the test database instead.
+    writeFileSync(
+      join(temp, "database.mjs"),
+      `import real from ${JSON.stringify(import.meta.resolve("postgres"))};
+const url = new URL(process.env.STUB_DATABASE);
+export default (_url, { max, onnotice, connection }) =>
+  real(url.href, { max, onnotice, connect_timeout: 5, password: () => url.password,
+    connection: { ...connection, search_path: "${fixture.schemaName}" } });
+`,
+    );
     writeFileSync(
       join(temp, "offline.mjs"),
-      `import net from "node:net";
-const connect = net.Socket.prototype.connect;
-net.Socket.prototype.connect = function (...args) {
-  const [options] = Array.isArray(args[0]) ? args[0] : args;
-  if (options.host === "127.0.0.1") return connect.apply(this, args);
-  process.nextTick(() => this.destroy(new Error("offline")));
-  return this;
-};
+      `import { registerHooks } from "node:module";
+registerHooks({ resolve: (id, context, next) => id === "postgres"
+  ? { url: ${JSON.stringify(pathToFileURL(join(temp, "database.mjs")).href)}, shortCircuit: true }
+  : next(id, context) });
 `,
     );
     // Everything node runs is real except the steps that would reach a network.
@@ -177,9 +203,11 @@ net.Socket.prototype.connect = function (...args) {
         CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${(cloudflare.address() as AddressInfo).port}`,
         CLOUDFLARE_API_TOKEN: "synthetic",
         CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),
-        PRODUCTION_DATABASE_URL:
-          "postgres://r.mmzi498bs6m5:x@aws-us-east-1-1.pg.psdb.cloud/d?sslmode=require",
-        PRODUCTION_MIGRATION_IDENTITY_SHA256: "0".repeat(64),
+        STUB_DATABASE: database.href,
+        PRODUCTION_DATABASE_URL: `postgres://r.mmzi498bs6m5:x@aws-us-east-1-1.pg.psdb.cloud${database.pathname}?sslmode=require`,
+        PRODUCTION_MIGRATION_IDENTITY_SHA256: createHash("sha256")
+          .update(`${database.pathname.slice(1)}\0${database.username}`)
+          .digest("hex"),
         ...extra,
       },
     });
@@ -250,6 +278,38 @@ net.Socket.prototype.connect = function (...args) {
     expect(posts).toHaveLength(1);
   });
 
+  it("never forgets an accepted switch, however late Cloudflare makes it", async () => {
+    // Alerts are off everywhere, so older web may take over. Then the answer never comes.
+    const state = world();
+    state.versions[JOBS]!.push(version(14, NEW, "false"));
+    state.deployments = { [WEB]: [serves(6, 60)], [JOBS]: [serves(14, 60)] };
+    holding = true;
+    status = 502;
+    expect((await rollback("web", 5, state)).output).toContain("did not confirm the switch");
+    await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '1 year'`;
+    posts = [];
+    const early = await rollback("web", 3, state);
+    expect(early.output).toContain("an unanswered request may still switch to it");
+    expect(posts).toEqual([]);
+    // It lands and is replaced again. The deployment itself is the proof that nothing is left.
+    const after = held!();
+    after.deployments[WEB]!.at(-1)!.created_on = minutesAgo(40);
+    after.deployments[WEB]!.push(serves(6, 30));
+    holding = false;
+    status = 200;
+    const late = await rollback("web", 3, after);
+    expect(late.status, late.output).toBe(0);
+    expect(await fixture.client`SELECT claim FROM drizzle.worker_switches`).toHaveLength(0);
+  });
+
+  it("switches nothing when it cannot record the switch", async () => {
+    const missing = new URL(database);
+    missing.pathname = "/two_web_missing";
+    const r = await rollback("web", 2, world(), { STUB_DATABASE: missing.href });
+    expect(r.status).not.toBe(0);
+    expect(posts).toEqual([]);
+  });
+
   it("stops a release before the migration when the live version is no safe fallback", async () => {
     const upload = { STUB_UPLOAD: JSON.stringify(version(7, "")) };
     const safe = await run(["bash", "scripts/deploy.sh", NEW], world(), upload);
@@ -302,6 +362,18 @@ describe("what the gate looks at", () => {
   });
 });
 
+it("recognizes its own switch in the list of deployments", () => {
+  const list = [undefined, "a note"].map((message) => ({
+    annotations: JSON.parse(
+      withClaim(
+        JSON.stringify({ annotations: { "workers/message": message } }),
+        message ? "b" : "a",
+      ),
+    ).annotations,
+  }));
+  expect(landedClaims([...list, {}, { annotations: {} }], ["a", "b", "c"])).toEqual(["a", "b"]);
+});
+
 describe("the takeover rules", () => {
   const read = (v: Version, until: number | null = null) => ({
     ...describeVersion(v, (c: string) => (c === NEW ? "1" : c === NEXT ? "2" : null), "1"),
@@ -335,7 +407,7 @@ describe("the takeover rules", () => {
     pending?: Pending[];
   } & {
     [key in "rows" | "busy"]?: number;
-  } & { [key in "complete" | "migrated" | "saving"]?: boolean };
+  } & { [key in "complete" | "migrated"]?: boolean };
   const quiet = { web: [NEW_OFF], jobs: [JOBS_OFF] };
   const cases: [string, Takeover, boolean][] = [
     ["older web, alerts never used", { worker: "web", target: OLD_OFF, ...quiet }, true],
@@ -366,7 +438,7 @@ describe("the takeover rules", () => {
     ],
     [
       "alerts off while members may save some",
-      { worker: "web", target: NEW_OFF, web: [NEW_ON], jobs: [JOBS_OFF], saving: true },
+      { worker: "web", target: NEW_OFF, web: [NEW_ON], jobs: [JOBS_OFF] },
       false,
     ],
     [
@@ -393,6 +465,16 @@ describe("the takeover rules", () => {
   ]);
   // Another command was allowed to switch and Cloudflare has not confirmed it yet.
   cases.push(
+    [
+      "alerts turned on, web without alerts may still land",
+      { worker: "web", target: NEW_ON, ...quiet, pending: [soon("web", NEW_OFF)] },
+      false,
+    ],
+    [
+      "alerts stay on, older web may still land",
+      { worker: "web", target: NEW_ON, web: [OLD_ON], jobs: [], pending: [soon("web", OLD_OFF)] },
+      false,
+    ],
     [
       "older web, alerts are about to be turned on",
       { worker: "web", target: OLD_OFF, ...quiet, pending: [soon("web", NEW_ON)] },
@@ -483,23 +565,20 @@ describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
     await fixture.client.begin((next) => lockSwitches(next, 0));
   });
 
-  it("keeps a claim until it is released or 15 minutes old", async () => {
-    const versions = async () =>
-      (
-        await fixture.client`SELECT version FROM drizzle.worker_switches
-          WHERE version = ANY(${[uuid(1), uuid(2), uuid(3)]}::uuid[]) ORDER BY 1`
-      ).map((row) => row.version);
-    const claim = (n: number) =>
-      fixture.client.begin((tx) => claimSwitch(tx, "web", [uuid(n)])) as Promise<{ claim: string }>;
-    await claim(1);
-    const second = await claim(2);
-    expect(await versions()).toEqual([uuid(1), uuid(2)]);
-    await releaseSwitch(fixture.client, second.claim);
-    await fixture.client`UPDATE drizzle.worker_switches
-      SET claimed_at = claimed_at - interval '16 minutes' WHERE version = ${uuid(1)}`;
-    const third = await claim(3);
-    expect(await versions()).toEqual([uuid(3)]);
-    await releaseSwitch(fixture.client, third.claim);
+  it("keeps a claim until it is released", async () => {
+    await fixture.client`CREATE SCHEMA IF NOT EXISTS drizzle`;
+    const ids = [uuid(1), uuid(2)];
+    const claim = (id: string) =>
+      fixture.client.begin((tx) => claimSwitch(tx, "web", [id])) as Promise<string>;
+    const first = await claim(ids[0]!);
+    await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '1 year'`;
+    const second = await claim(ids[1]!);
+    const open = async () =>
+      (await fixture.client`SELECT claim FROM drizzle.worker_switches`).map((row) => row.claim);
+    expect((await open()).sort()).toEqual([first, second].sort());
+    await releaseSwitches(fixture.client, [first]);
+    expect(await open()).toEqual([second]);
+    await releaseSwitches(fixture.client, [second]);
   });
 
   it("counts other open transactions on the game lists", async () => {
