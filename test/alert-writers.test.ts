@@ -777,13 +777,14 @@ echo "node $1 $2" >> "$STUB_LOG"
   };
 
   /** What the deploy job does after its script has ended, however it ended. */
-  const afterScript = () =>
+  const afterScript = (extra = {}) =>
     run(
       [
         join(temp, "bin/node"),
         ...["ci/web-release.mjs", "back", "production", join(temp, "web-release.json")],
       ],
       current(),
+      extra,
     );
 
   it("finishes a release and keeps no way back", async () => {
@@ -969,6 +970,16 @@ echo "node $1 $2" >> "$STUB_LOG"
     await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '16 minutes'`;
     expect((await recover(NEXT)).status).toBe(0);
     expect(switches).toEqual(["3@100"]);
+  }, 60_000);
+
+  it("leaves a move alone that was made while a second way back started", async () => {
+    // The first one got no answer, so the next step of the job tries again with a claim of its own.
+    await died(world(), { RUNNER_TEMP: temp });
+    const moved = { ...serves(2, 0), created_on: new Date().toISOString() };
+    const r = await afterScript({ STUB_MOVED: JSON.stringify(moved) });
+    expect(r.output).toContain("Another command has moved web since");
+    expect(switches).toEqual([]);
+    expect(served()).toBe("2@100");
   }, 60_000);
 
   it("does not wait for a secret that is missing", async () => {
