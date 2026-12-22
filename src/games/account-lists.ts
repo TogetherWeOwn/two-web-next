@@ -280,7 +280,9 @@ export function accountGameLists(db: Db) {
                 WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
               alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
               alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord,
-              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END
+              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END,
+              alert_added_at = CASE
+                WHEN ${lists}.list = excluded.list THEN ${lists}.alert_added_at END
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);

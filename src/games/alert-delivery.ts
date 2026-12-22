@@ -140,7 +140,8 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
           const cleared = await tx.execute(sql`
           UPDATE ${lists} AS l SET ${sendColumn} = false,
             alert_below_cents = CASE WHEN l.${keepColumn} THEN l.alert_below_cents END,
-            alert_set_at = CASE WHEN l.${keepColumn} THEN l.alert_set_at END
+            alert_set_at = CASE WHEN l.${keepColumn} THEN l.alert_set_at END,
+            alert_added_at = CASE WHEN l.${keepColumn} THEN l.alert_added_at END
           FROM ${asRead(used)} WHERE ${still} RETURNING l.igdb_id`);
           return cleared.length;
         }),
