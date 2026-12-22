@@ -4,6 +4,7 @@ import { createMemberDataFixture, type MemberDataFixture } from "./member-data-d
 export function useEventReadFixture(
   setup: (fixture: MemberDataFixture) => void | Promise<void>,
   suite = "Event read tests",
+  opts: { max?: number } = {},
 ) {
   const raw = process.env.DATABASE_URL;
   if (!raw?.trim()) {
@@ -20,7 +21,7 @@ export function useEventReadFixture(
 
   let fixture: MemberDataFixture | undefined;
   beforeAll(async () => {
-    fixture = await createMemberDataFixture(raw);
+    fixture = await createMemberDataFixture(raw, opts);
     await setup(fixture);
   });
   afterAll(() => fixture?.dispose());

@@ -353,7 +353,7 @@ the remaining moderator-admin journeys stay Hono-only, ledgered as skipped.
 
 ## Create, edit and publish an event
 
-Before publishing, use the [event page content readiness checklist](event-content-readiness.md) to confirm members can decide whether and how to attend.
+Before publishing, use the [event page content readiness checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/event-content-readiness.md) to confirm members can decide whether and how to attend.
 
 1. Open `/admin/events`, choose **New event**, or open an existing event by its
    title. **Search** matches titles and saved games; **Status** filters `draft`, `published`,
@@ -444,7 +444,7 @@ Hono and Kit share the preview chrome without duplicating the member rendering.
   published events. Cancellation is terminal: no reopen or republish. Make an
   approved replacement event if needed. Check carefully; there is no confirmation
   dialog. Old public links remain a cancelled-event page, not a missing record.
-  Use the [event cancellation and reschedule communication checklist](events-communications.md)
+  Use the [event cancellation and reschedule communication checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/events-communications.md)
   after verifying the site state.
 - `past` is a list filter/status, not something moderators set with a button.
 - **Duplicate as draft** on edit copies a draft, published or cancelled event
@@ -492,7 +492,7 @@ informational, never an invitation. What both moderators and members see:
 
 To notify the people behind the existing responses, use the read-only RSVP
 roster for planning and the [event cancellation and reschedule communication
-checklist](events-communications.md) for the message. Do not report the
+checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/events-communications.md) for the message. Do not report the
 existing-responses count as attendance.
 
 ### Pause or reopen RSVPs

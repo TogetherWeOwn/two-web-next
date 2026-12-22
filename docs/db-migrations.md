@@ -67,7 +67,7 @@ Rules:
   Do not backfill it: new migrations append above the highest reserved
   web number and numbering stays monotonic-forward (same as the older
   `1014` → `1016` gap recorded in the
-  [cutover ledger](cutover-migration-ledger.md)).
+  [cutover ledger](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/cutover-migration-ledger.md)).
 - Web migrations must keep the C1 zero-replatform constraints: `jsonb`
   operators, the GIN index on `member_data_access_logs`, and
   `SELECT … FOR UPDATE` row locks stay working through Hyperdrive
@@ -343,7 +343,7 @@ Recheck `/up` and the ledger after the inverse.
 
 Install the projection while direct ledger access still works. Qualify the
 compatible Hono artifact and direct-ledger fallback on the exact ledger before
-selecting Hono through the [protected release workflow](kit-cutover-release.md).
+selecting Hono through the [protected release workflow](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-cutover-release.md).
 Confirm the live Web and Jobs `DB` bindings both resolve to `two_web_app` on
 the intended branch. Confirm Web's `BOT_DB` points to the separate Bot reader.
 The `db-serving-ledger-isolation` dispatch starts the forward change only at

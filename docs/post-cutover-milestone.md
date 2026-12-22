@@ -25,7 +25,7 @@ All three hold before any M5 item is carded:
    smoke are recorded per
    [runbook.md](runbook.md#deploy-and-record-the-rollback-pointer), and the
    `v1.0.0` release was cut by the cutover promote per
-   [releases.md](releases.md#cutting-a-release).
+   [releases.md](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/releases.md#cutting-a-release).
 3. **Staging database move complete.** Staging runs on the managed Postgres
    branch: Hyperdrive repointed, migrations at zero pending, legacy database
    retired. Topology: [db-migrations.md](db-migrations.md#topology-target).

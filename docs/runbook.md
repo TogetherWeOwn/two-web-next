@@ -15,7 +15,7 @@
 
 This is the Cloudflare Worker runbook, not the frozen Laravel/VPS runbook.
 Start here for releases, queue incidents and database recovery; use
-[observability triage](runbook-observability.md) to go from a notification to a
+[observability triage](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/runbook-observability.md) to go from a notification to a
 likely PR, [log-line alerts](runbook-alerts.md) for fingerprints and
 [shared Postgres](db-migrations.md) for migration ownership and backup policy.
 The [parity matrix](parity.md) records what is implemented versus still missing.
@@ -262,8 +262,9 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
    env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB npx --no-install vitest run test/security-txt.test.ts
    npm run test:smoke
    node --test ci/gradual-promote-gate-acceptance.test.mjs ci/gradual-promote-proof/proof.test.mjs
+   node ci/check-script-paths.mjs
    ```
-5. Use the existing [release flow](releases.md) and
+5. Use the existing [release flow](operations/03_release.md) and
    [deployment procedure](#deploy-and-record-the-rollback-pointer), preserving
    the approved artifact, staging evidence, production gates and rollback pointer.
    A merged PR alone does not renew the published file. After staging deployment,

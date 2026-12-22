@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   fetchTwitchStreams,
   liveTwitchStreams,
   refreshTwitchStreams,
 } from "../src/games/twitch-streams";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 type Route = [RegExp, () => Response];
 function fakeFetch(routes: Route[]) {
@@ -102,16 +103,17 @@ describe("flag off", () => {
   });
 });
 
-const raw = process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres";
-
 describe("Postgres Twitch cache", () => {
   let fixture: MemberDataFixture;
   const on = { GAME_EXTRAS_ENABLED: "true", ...creds, TWITCH_CLIENT_ID: "pg" };
-  beforeAll(async () => {
-    fixture = await createMemberDataFixture(raw, { max: 2 });
-    await fixture.client`insert into games (igdb_id, slug) values (7, 'seven')`;
-  }, 30_000);
-  afterAll(() => fixture?.dispose());
+  useEventReadFixture(
+    async (created) => {
+      fixture = created;
+      await fixture.client`insert into games (igdb_id, slug) values (7, 'seven')`;
+    },
+    "Twitch cache tests",
+    { max: 2 },
+  );
 
   it("caches live streams and the resolved Twitch game for a catalog game", async () => {
     const sql = fixture.client;

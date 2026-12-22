@@ -80,8 +80,8 @@ event loads a fresh comparison.
 
 Required evidence: desktop 1280×800 and mobile 390×844 before/default,
 converted and unavailable states in Hono and Kit, for Starts
-([evidence](./evidence/event-device-timezone/README.md)) and Ends
-([evidence](./evidence/event-device-timezone-ends/README.md)). The Ends bundle
+([evidence](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/event-device-timezone/README.md)) and Ends
+([evidence](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/event-device-timezone-ends/README.md)). The Ends bundle
 currently omits the required unavailable-state images at both widths in both
 renderers; its browser tests cover the behavior, not that visual evidence.
 Those captures remain outstanding. Hono a11y/Lighthouse/visual gates do not

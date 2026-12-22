@@ -36,7 +36,7 @@ Assume accurate owner keys and a sink whose `true` means a committed write. Node
 Compare against the last verified source commit, including uncommitted changes.
 
 ```sh
-git diff cebbc09cd49c3d96b387795b5d1489a84b0978fc -- src/member-reads.ts src/access-log.ts src/route-ownership.ts src/admin/store-access.ts
+git diff 5d46a93f6bc39bb70ac63093851a5860c9708e29 -- src/member-reads.ts src/access-log.ts src/route-ownership.ts src/admin/store-access.ts
 ```
 
 - [member-reads.ts](../../../src/member-reads.ts) tracks reads in `keyedMemberRead`, `permittedRead`, `memberQueryPermit`, `declareMemberResult`, and `captureMemberKeys`. Trace release through `memberReadResponse`, `bufferedCopy`, `releaseAfterAudit`, and `refusedResponse`.
