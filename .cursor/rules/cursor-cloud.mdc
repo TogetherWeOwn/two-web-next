@@ -3,4 +3,4 @@ description: Cloud agent setup
 alwaysApply: true
 ---
 
-Follow [first checkout](../../docs/operations/00_development.md#first-checkout) and [verification](../../AGENTS.md#verifying). Never use production credentials or member data.
+Follow [first checkout](../../docs/operations/00_development.md#first-checkout) and [verification](../../docs/operations/00_development.md#commands). Never use production credentials or member data.

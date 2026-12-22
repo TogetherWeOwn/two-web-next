@@ -36,6 +36,7 @@ import { offerKey } from "../src/games/offer-selection";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
+import { ownerGamesFor } from "../src/games/owner-games";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
@@ -1144,6 +1145,42 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await fixture.db.select().from(memberGameLists)).toMatchObject([
           { memberId: MEMBER.userId, igdbId: 1, list: "wishlist" },
         ]);
+      });
+
+      it("serves the owner's profile with an active price alert until it is cancelled", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 2000, email: false, discord: true };
+        const flags = {
+          ADMIN_DB: fixture.db,
+          ACCOUNT_GAME_LISTS_ENABLED: "true",
+          ACCOUNT_PRICE_ALERTS_ENABLED: "true",
+          IGDB_GAMES_ENABLED: "true",
+          STEAM_LINKING_ENABLED: "true",
+        } as never;
+        const profile = async () => {
+          const response = await memberReadResponse(
+            { method: "GET", route: "/profile" },
+            { resource: "profile", action: "view", route: "profile", viewer: me },
+            (access) => recordAccess(fixture.db, access),
+            async () =>
+              Response.json(
+                await ownerGamesFor(flags, me, new URL("https://next.example.test/profile")),
+              ),
+          );
+          expect(response.status).toBe(200);
+          return (await response.json()) as { version: string; lists: { alerts: object } };
+        };
+        await store.set(me, 1, "wishlist");
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        const shown = await profile();
+        expect(shown.lists.alerts).toEqual({ alpha: alert });
+        expect(await store.steamApps(me, ["alpha"])).toEqual(new Map([["alpha", "440"]]));
+        expect(await store.steamApps(SUBJECT.userId, ["alpha"])).toEqual(new Map());
+        expect(await store.setAlert(me, "alpha", null)).toBe(true);
+        const cancelled = await profile();
+        expect(cancelled.lists.alerts).toEqual({});
+        expect(cancelled.version).not.toBe(shown.version);
       });
 
       it("reads through the member-read boundary with the owner key audited", async () => {

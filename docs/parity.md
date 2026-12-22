@@ -21,7 +21,7 @@ W13 ✅, W14 ✅, S1 ✅ · W15 ✅ ([TOG-9697](/TOG/issues/TOG-9697) done,
 QA PASS on main `ea51a83e`) ·
 W16 ✅ (cutover: production flipped 2026-10-10, `/up` healthy with 0 pending
 migrations, 48h watch closed 2026-10-12; see
-[cutover-migration-ledger.md](cutover-migration-ledger.md#production-apply-outcome)).
+[cutover-migration-ledger.md](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/cutover-migration-ledger.md#production-apply-outcome)).
 
 Database-outage acceptance is maintained separately in
 [`db-outage-matrix.md`](db-outage-matrix.md) and

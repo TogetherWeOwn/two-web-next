@@ -1,14 +1,15 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { adjacentKey } from "./helpers/event-adjacent-preview";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 let fixture: MemberDataFixture;
 let db: Db;
@@ -24,10 +25,8 @@ const env = () =>
     ADMIN_DB: db,
   }) as unknown as Env;
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(async (sql, params) => {
     const trace = { sql, params, rows: 0, columns: [] as string[] };
     traces.push(trace);
@@ -48,7 +47,6 @@ beforeAll(async () => {
     };
   }) as unknown as Db;
 });
-afterAll(async () => fixture?.dispose());
 beforeEach(async () => {
   await fixture.reset();
   reject = null;

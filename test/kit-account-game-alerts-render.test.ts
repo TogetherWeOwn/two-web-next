@@ -10,12 +10,13 @@ vi.mock(import("../src/games/account-lists"), async (original) => {
     ...actual,
     accountGameLists: (db) => ({
       ...actual.accountGameLists(db),
-      read: async () => lists([]),
+      read: savedLists,
       readEditions: async () => [],
       steamApps: async () => new Map(),
     }),
   };
 });
+const savedLists = vi.hoisted(() => vi.fn(async () => lists([])));
 const emailStatus = vi.hoisted(() => vi.fn(async () => "off"));
 vi.mock(import("../src/games/alert-email"), async (original) => ({
   ...(await original()),
@@ -151,6 +152,19 @@ describe("ownerGamesFor", () => {
     expect((await ownerGamesFor(on, "1", url))?.alertsEnabled).toBe(true);
     const listsOff = { ...on, ACCOUNT_GAME_LISTS_ENABLED: "false" } as Env;
     expect(await ownerGamesFor(listsOff, "1", url)).toBeUndefined();
+  });
+
+  it("changes the profile version when a price alert is cancelled or edited elsewhere", async () => {
+    const version = async (alerts: Record<string, Alert>) => {
+      savedLists.mockResolvedValueOnce(lists(["a"], alerts));
+      return (await ownerGamesFor(flags as unknown as Env, "1", url))?.version;
+    };
+    const alert = { belowCents: 2000, email: true, discord: true };
+    const shown = await version({ a: alert });
+    expect(await version({ a: alert })).toBe(shown);
+    expect(await version({})).not.toBe(shown);
+    expect(await version({ a: { ...alert, belowCents: 1500 } })).not.toBe(shown);
+    expect(await version({ a: { ...alert, email: false } })).not.toBe(shown);
   });
 
   it("only offers enrollment with email configured and keeps withdrawal available without it", async () => {

@@ -10,6 +10,7 @@ let { data }: PageProps = $props();
 
 <ProfileView
   member={data.member}
+  profileVersion={data.games?.version}
   stats={data.stats}
   isOwner={data.isOwner}
   isModerator={data.isModerator}

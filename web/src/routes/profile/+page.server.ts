@@ -65,6 +65,7 @@ export const load: PageServerLoad = async ({ locals, url, cookies, request, setH
   }
   const games = outcome.isOwner ? await ownerGamesFor(env, outcome.member.id, url) : undefined;
   if (games === null) error(503, "Member data is temporarily unavailable.");
+  if (games) setHeaders({ "x-two-profile-version": games.version });
   const guest = games && (await ownerGuestGames(request, env.SESSION_SECRET, games, url));
   return {
     games,

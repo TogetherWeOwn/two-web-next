@@ -20,7 +20,7 @@
 > reference as describing the withdrawn proposal.
 >
 > **Current guidance** lives in [runbook.md](runbook.md#48h-post-flip-watch)
-> (watch procedure) and [releases.md](releases.md) (release mechanics: the
+> (watch procedure) and [operations/03_release.md](operations/03_release.md) (release mechanics: the
 > production promote cuts the release, with no release freeze).
 >
 > The member-facing banner code in `src/freeze-banner.ts` stays flag-gated
@@ -47,7 +47,7 @@ words.
 > Director-approved Sev-1 fixes. The cutover promote itself cuts the
 > `v1.0.0` release, so no release merge is needed. The freeze lifts when
 > the 48h post-flip watch exits; the lifter posts the lift on the same card.
-> See [releases.md](releases.md#cutting-a-release) for the release mechanics.
+> See [releases.md](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/releases.md#cutting-a-release) for the release mechanics.
 
 Read-only checks from the draft (no mutation, no credentials):
 

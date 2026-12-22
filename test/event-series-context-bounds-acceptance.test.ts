@@ -1,14 +1,15 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
 import { getEventSeriesContext, type SeriesEventRef } from "../src/events/reads";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -116,10 +117,8 @@ function nav(html: string) {
   return html.match(/<nav[^>]*data-testid="event-series-nav"[\s\S]*?<\/nav>/)?.[0] ?? "";
 }
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(async (sql, params) => {
     const raw = await fixture.client.unsafe(sql, params as never[]).raw();
     const rows = raw.map((values) =>
@@ -146,9 +145,6 @@ beforeAll(async () => {
     });
     return { rows };
   }) as unknown as Db;
-});
-afterAll(async () => {
-  await fixture?.dispose();
 });
 beforeEach(async () => {
   await fixture.reset();

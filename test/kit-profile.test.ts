@@ -397,12 +397,14 @@ describe("Kit profile view: single-source Hono parity", () => {
     expect(page).toContain("/islands/member-profile.js");
   });
 
-  it("emits the Hono head tag for tag: raw title with no site suffix", () => {
+  it("keeps the name out of the tab title while checking an owner's saved games", () => {
     const page = view();
     expect(page).toContain("<svelte:head>");
     expect(page).toContain("<title>{title}</title>");
     expect(page).toContain('property="og:title" content={title}');
-    expect(page).toContain("title = $derived(`${member.username} — Member profile`)");
+    expect(page).toContain(
+      'profileVersion ? "Your profile" : `${member.username} — Member profile`',
+    );
     expect(page).not.toContain("<SiteMetadata");
     expect(page).not.toContain("#lib/SiteMetadata.svelte");
     expect(page).toContain('title="Together We Own Events"');

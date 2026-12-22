@@ -15,7 +15,8 @@ import {
   validateNonSensitiveRead,
   type SelectedField,
 } from "./read-classification";
-const owners: Record<string, string> = {
+/** Each table's member column. A keyed read may not return a table marked null. */
+const owners: Record<string, string | null> = {
   users: "id",
   profiles: "user_id",
   member_steam_links: "member_id",
@@ -26,6 +27,11 @@ const owners: Record<string, string> = {
   game_review_reports: "reporter_id",
   rsvps: "user_id",
   join_attempts: "discord_id",
+  member_steam_games: null,
+  member_steam_link_requests: null,
+  event_echo_members: null,
+  web_sessions: null,
+  web_session_grace: null,
 };
 const readStatement = (statement: string) => /^\s*select\b/i.test(statement);
 const plainSelect = (statement: string) => {
@@ -58,7 +64,9 @@ function ownerProjection(statement: string, fields?: SelectedField[]) {
     const table = selected.field.table;
     const original: unknown = Reflect.get(table, Symbol.for("drizzle:OriginalName"));
     if (typeof original !== "string") refuseMemberRead();
-    if (!owners[original]) continue;
+    const owner = owners[original];
+    if (owner === null) refuseMemberRead();
+    if (!owner) continue;
     const relation = JSON.stringify([
       Reflect.get(table, Symbol.for("drizzle:Schema")),
       original,
@@ -69,7 +77,7 @@ function ownerProjection(statement: string, fields?: SelectedField[]) {
       nullableOwner: original === "join_attempts" && plainSelect(statement),
     };
     group.fields.push(selected);
-    if (selected.field.name === owners[original]) group.key = selected;
+    if (selected.field.name === owner) group.key = selected;
     tables.set(relation, group);
   }
   if (tables.size === 0 || [...tables.values()].some((group) => !group.key)) refuseMemberRead();
