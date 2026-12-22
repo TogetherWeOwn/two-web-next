@@ -51,11 +51,24 @@ for (const { where, text, dir } of sources) {
   }
 }
 
+/** Drops fenced code. Only a bare run of the same marker, at least as long, closes a fence. */
+function withoutFences(text) {
+  let open;
+  const prose = text.split("\n").filter((line) => {
+    const [, space, marker] = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/.exec(line) ?? [];
+    if (!open && !marker) return true;
+    const indent = space?.replaceAll("\t", "    ").length;
+    const bare = line.trim() === marker;
+    if (!open) open = { marker, indent };
+    else if (bare && marker.startsWith(open.marker) && indent < open.indent + 4) open = undefined;
+    return false;
+  });
+  return prose.join("\n");
+}
+
 const docs = files.filter((file) => file.endsWith(".md"));
 for (const file of docs) {
-  const prose = read(file)
-    .replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, "")
-    .replace(/`[^`\n]*`/g, "");
+  const prose = withoutFences(read(file)).replace(/`[^`\n]*`/g, "");
   for (const [, inline, reference] of prose.matchAll(LINK)) {
     const target = posix.join(posix.dirname(file), decodeURIComponent(inline ?? reference));
     const link = `${file} links to ${target}`;
