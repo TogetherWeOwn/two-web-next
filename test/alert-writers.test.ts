@@ -74,6 +74,12 @@ const serves = (n: number, minutes: number) => ({
   versions: [{ version_id: uuid(n), percentage: 100 }],
 });
 
+/** Versions and their share, such as `3@95 7@5`. */
+const shown = (versions: object[]) =>
+  (versions as { version_id: string; percentage: number }[])
+    .map(({ version_id, percentage }) => `${Number(version_id.slice(-12))}@${percentage}`)
+    .join(" ");
+
 // Web and Jobs run the new code with alerts on. The other versions can be asked for.
 const world = (): World => ({
   versions: {
@@ -132,7 +138,11 @@ else if (command === "versions upload") {
   log("versions upload " + args.slice(2).filter((arg) => arg !== option("--tag")).join(" "));
   world.versions[worker].push({ ...JSON.parse(process.env.STUB_UPLOAD), annotations: { "workers/tag": option("--tag") } });
   writeFileSync(file, JSON.stringify(world));
-} else if (command === "versions deploy" && !args.includes("production")) { log(past + args.slice(2).join(" ")); await deploy(name, [{ version_id: args.at(-2).split("@")[0], percentage: 100 }]); } else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
+} else if (command === "versions deploy") {
+  log(past + args.slice(2).join(" "));
+  const specs = args.filter((arg) => /@\\d+$/.test(arg)).map((arg) => arg.split("@"));
+  await deploy(name, specs.map(([version_id, percentage]) => ({ version_id, percentage: Number(percentage) })));
+} else if (args[0] === "deploy") log(past + "deploy " + option("--config")); else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
 else { log(past + command); process.exit(1); }
 `;
 
@@ -158,6 +168,10 @@ describe("the scripts that move a Worker version", () => {
   let holding = false;
   /** Cloudflare answers, but does not list the deployment or its message. */
   let listed = true;
+  /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
+  let onSwitch: (versions: string) => number | void = () => {};
+  /** The smoke checks of a release: whether they pass while this deployment serves. */
+  let healthy: (versions: string) => boolean = () => true;
   useEventReadFixture(async (created) => {
     fixture = created;
     database = new URL(process.env.DATABASE_URL!);
@@ -171,10 +185,16 @@ describe("the scripts that move a Worker version", () => {
     held = null;
     holding = false;
     listed = true;
+    onSwitch = () => {};
+    healthy = () => true;
     cloudflare = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const file = join(temp, "world.json");
+      if (request.url === "/smoke") return response.writeHead(healthy(served()) ? 200 : 500).end();
+      const sent = request.method === "POST" && JSON.parse(Buffer.concat(chunks).toString());
+      const instead = sent.versions && onSwitch(shown(sent.versions));
+      if (instead) return response.writeHead(instead).end("{}");
       const state: World = JSON.parse(readFileSync(file, "utf8"));
       const url = new URL(request.url!, "http://cloudflare");
       const [, name = "", part = "", id] =
@@ -188,9 +208,10 @@ describe("the scripts that move a Worker version", () => {
       }
       const list = state.deployments[name]!;
       if (request.method === "POST") {
-        const { versions, annotations } = JSON.parse(Buffer.concat(chunks).toString());
+        const { versions, annotations } = sent;
         posts.push(`${request.headers.authorization} ${versions[0].version_id}`);
-        const made = { id: "new", created_on: new Date().toISOString(), versions, annotations };
+        const id = posts.length > 1 ? `new ${posts.length}` : "new";
+        const made = { id, created_on: new Date().toISOString(), versions, annotations };
         list.push(made);
         if (holding) held = () => state;
         else writeFileSync(file, JSON.stringify(state));
@@ -200,8 +221,8 @@ describe("the scripts that move a Worker version", () => {
       const page = [...list].reverse().slice(start, start + size);
       const result =
         request.method === "POST"
-          ? { id: "new" }
-          : { deployments: page.filter(({ id }) => listed || id !== "new") };
+          ? { id: list.at(-1)!.id }
+          : { deployments: page.filter(({ id }) => listed || !id.startsWith("new")) };
       response.writeHead(request.method === "POST" ? status : 200, { "cf-ray": "a-ray-id" });
       response.end(JSON.stringify({ success: true, result }));
     });
@@ -215,32 +236,48 @@ describe("the scripts that move a Worker version", () => {
     writeFileSync(
       join(temp, "database.mjs"),
       `import real from ${JSON.stringify(import.meta.resolve("postgres"))};
-const url = new URL(process.env.STUB_DATABASE);
-export default (_url, { max, onnotice, connection }) =>
-  real(url.href, { max, onnotice, connect_timeout: 5, password: () => url.password,
+import { existsSync } from "node:fs";
+export default (_url, { max, onnotice, connection }) => {
+  const url = new URL(process.env.STUB_DATABASE);
+  if (existsSync(${JSON.stringify(join(temp, "database-away"))})) url.pathname = "/two_web_missing";
+  return real(url.href, { max, onnotice, connect_timeout: 5, password: () => url.password,
     connection: { ...connection, search_path: "${fixture.schemaName}" } });
+};
 `,
     );
     writeFileSync(
       join(temp, "offline.mjs"),
       `import { registerHooks } from "node:module";
+const fast = "data:text/javascript,export const setTimeout = (ms) => new Promise((done) => globalThis.setTimeout(done, ms / 100));";
 registerHooks({ resolve: (id, context, next) => id === "postgres"
   ? { url: ${JSON.stringify(pathToFileURL(join(temp, "database.mjs")).href)}, shortCircuit: true }
-  : next(id, context) });
+  : id === "node:timers/promises" ? { url: fast, shortCircuit: true } : next(id, context) });
 `,
     );
     // Everything node runs is real except the steps that would reach a network.
     writeFileSync(
       join(temp, "bin/node"),
-      `#!/bin/sh\ncase "$1" in\n  ci/alert-writers.mjs|ci/clean-checkout.mjs|ci/traffic-gate.mjs|ci/gradual-promote/gradual-promote.mjs)\n    [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;\nesac\necho "node $1 $2" >> "$STUB_LOG"\n`,
+      `#!/bin/sh
+case "$1" in
+  ci/alert-writers.mjs|ci/clean-checkout.mjs|ci/traffic-gate.mjs|ci/web-release.mjs|ci/gradual-promote/gradual-promote.mjs)
+    [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;
+  bin/smoke.mjs)
+    exec ${process.execPath} -e 'fetch(process.env.CLOUDFLARE_API_BASE_URL + "/smoke").then((r) => process.exit(r.ok ? 0 : 1))';;
+esac
+echo "node $1 $2" >> "$STUB_LOG"
+`,
       { mode: 0o755 },
     );
+    writeFileSync(join(temp, "bin/sleep"), "#!/bin/sh\n", { mode: 0o755 });
   });
   afterEach(() => {
     cloudflare?.close();
     rmSync(temp, { recursive: true, force: true });
   });
 
+  const current = (): World => JSON.parse(readFileSync(join(temp, "world.json"), "utf8"));
+  /** What production web serves. */
+  const served = () => shown(current().deployments[WEB]!.at(-1)!.versions);
   const run = async (command: string[], state = world(), extra = {}) => {
     const log = join(temp, "log");
     writeFileSync(log, "");
@@ -680,18 +717,268 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     expect(refused.log).not.toMatch(/db-migrate|versions deploy|rollback/);
   });
 
-  it("takes a failed release back through the same check", async () => {
-    // The stubbed `versions deploy` fails, so the first traffic step triggers the way back.
-    const r = await run(["bash", "scripts/deploy.sh", NEW], world(), {
+  /** Production serves version 3. The release brings in version 7, which has the same code. */
+  const release = (extra = {}, state = world()) =>
+    run(["bash", "scripts/deploy.sh", NEW], state, {
       STUB_UPLOAD: JSON.stringify(version(7, "")),
+      ...extra,
     });
-    expect(r.status).not.toBe(0);
-    expect(r.log).toMatch(
-      new RegExp(
-        `\\nversions deploy\\nrollback ${WEB} ${uuid(3)}\\nnode ci/alert-writers.mjs settle\\n$`,
-      ),
+  const recover = (commit = NEW, ...options: string[]) =>
+    run(
+      [join(temp, "bin/node"), "ci/web-release.mjs", "recover", "production", commit, ...options],
+      current(),
     );
-  });
+  const link = {
+    leaves: () => writeFileSync(join(temp, "database-away"), ""),
+    returns: () => rmSync(join(temp, "database-away"), { force: true }),
+  };
+  const switches: string[] = [];
+  /** Records every switch that Cloudflare makes, and lets `then` act on it first. */
+  const watch = (then: typeof onSwitch = () => {}) => {
+    switches.length = 0;
+    onSwitch = (versions) => {
+      const instead = then(versions);
+      switches.push(instead ? `${versions} answered ${instead}` : versions);
+      return instead;
+    };
+  };
+  /** The checks fail from this share of traffic on, and the database leaves with them. */
+  const failsAt = (share: number, away = true) => {
+    healthy = (versions) => {
+      if (!versions.endsWith(`7@${share}`)) return true;
+      if (away) link.leaves();
+      return false;
+    };
+  };
+  const STEPS = ["3@95 7@5", "3@50 7@50", "7@100"];
+
+  it("finishes a release and keeps no way back", async () => {
+    watch();
+    const r = await release();
+    expect(r.status, r.output).toBe(0);
+    expect(switches).toEqual(STEPS);
+    expect(await openSwitches(fixture.client)).toEqual([]);
+    expect((await recover()).output).toContain("Nothing to take back");
+    expect(served()).toBe("7@100");
+  }, 60_000);
+
+  it.each([
+    [5, 1],
+    [50, 2],
+    [100, 3],
+  ])(
+    "takes a release that fails at %i percent back while the database is away",
+    async (share, steps) => {
+      watch();
+      failsAt(share);
+      const r = await release();
+      expect(r.status).toBe(1);
+      expect(switches).toEqual([...STEPS.slice(0, steps), "3@100"]);
+      expect(served()).toBe("3@100");
+      // Back again, the database learns from the deployment list what happened.
+      link.returns();
+      const again = await recover();
+      expect(again.status, again.output).toBe(0);
+      expect((await resolve(current())).status).toBe(0);
+      expect(await openSwitches(fixture.client)).toEqual([]);
+      expect(switches).toHaveLength(steps + 1);
+    },
+    60_000,
+  );
+
+  it("takes a failed release back when Cloudflare lists no messages", async () => {
+    watch(() => {
+      const state = current();
+      for (const deployment of state.deployments[WEB]!) delete deployment.annotations;
+      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    });
+    failsAt(50);
+    await release();
+    expect(served()).toBe("3@100");
+  }, 60_000);
+
+  it("leaves a newer move alone when an older release fails", async () => {
+    watch();
+    healthy = (versions) => {
+      if (versions !== "3@50 7@50") return true;
+      const state = current();
+      state.deployments[WEB]!.push({ ...serves(2, 0), created_on: new Date().toISOString() });
+      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+      return false;
+    };
+    const r = await release();
+    expect(r.status).toBe(1);
+    expect(r.output).toContain("Another command has moved web since");
+    expect(switches).toEqual(STEPS.slice(0, 2));
+    expect((await recover()).status).toBe(0);
+    expect(served()).toBe("2@100");
+    expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 60_000);
+
+  it("does not take the next step over another command's move", async () => {
+    watch();
+    healthy = (versions) => {
+      const state = current();
+      state.deployments[WEB]!.push({ ...serves(3, 0), created_on: new Date().toISOString() });
+      if (versions === "3@95 7@5") writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+      return true;
+    };
+    expect((await release()).status).toBe(1);
+    expect(switches.filter((versions) => versions.includes("7@"))).toEqual([STEPS[0]]);
+    expect(served()).toBe("3@100");
+  }, 60_000);
+
+  it("says so when its way back replaced a move made at the same moment", async () => {
+    let raced = false;
+    watch((versions) => {
+      if (versions !== "3@100" || raced) return;
+      raced = true;
+      const state = current();
+      state.deployments[WEB]!.push({ ...serves(2, 0), created_on: new Date().toISOString() });
+      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    });
+    failsAt(5);
+    const r = await release();
+    expect(r.output).toContain(`this switch replaced its deployment 2 0 (${uuid(2)})`);
+  }, 60_000);
+
+  it("never sends the claimed way back twice, and recovers when the database returns", async () => {
+    watch((versions) => (versions === "3@100" ? 502 : undefined));
+    failsAt(5);
+    const r = await release();
+    expect(r.status).toBe(1);
+    expect(switches).toEqual([STEPS[0], "3@100 answered 502"]);
+    expect(served()).toBe("3@95 7@5");
+    // The process is gone. A new one waits for the database, then takes web back once.
+    watch();
+    const waiting = recover(NEW, "--wait");
+    await new Promise((done) => setTimeout(done, 1500));
+    expect(switches).toEqual([]);
+    link.returns();
+    const recovered = await waiting;
+    expect(recovered.status, recovered.output).toBe(0);
+    expect(switches).toEqual(["3@100"]);
+    expect((await recover()).output).toContain("Nothing to take back");
+    expect(switches).toEqual(["3@100"]);
+    // The first one was accepted for all anybody knows, so it still counts.
+    expect(await openSwitches(fixture.client)).toMatchObject([{ version: uuid(3) }]);
+  }, 60_000);
+
+  it("notices a way back that Cloudflare made without an answer", async () => {
+    watch((versions) => {
+      status = versions === "3@100" ? 502 : 200;
+    });
+    failsAt(50);
+    const r = await release();
+    expect(r.output).toContain(`web serves ${uuid(3)}`);
+    expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+  }, 60_000);
+
+  /** A release that died at 5 percent, for example with its machine. */
+  const died = async (state = world(), extra = {}) => {
+    watch((versions) => (versions === "3@100" ? 502 : undefined));
+    failsAt(5);
+    await release(extra, state);
+    link.returns();
+    watch();
+  };
+
+  it("leaves a release alone that may still be running", async () => {
+    await died();
+    const young = await recover(NEXT);
+    expect(young.output).toContain("may still be running");
+    expect(switches).toEqual([]);
+    await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '16 minutes'`;
+    expect((await recover(NEXT)).status).toBe(0);
+    expect(switches).toEqual(["3@100"]);
+  }, 60_000);
+
+  it("does not wait for a secret that is missing", async () => {
+    const r = await run(
+      [join(temp, "bin/node"), "ci/web-release.mjs", "recover", "production", NEW, "--wait"],
+      world(),
+      { PRODUCTION_DATABASE_URL: "" },
+    );
+    expect(r.status).toBe(1);
+  }, 60_000);
+
+  it("does not let a late recovery touch a newer release", async () => {
+    await died();
+    expect((await rollback("web", 2, current())).status).toBe(0);
+    expect((await recover(NEW, "--wait")).status).toBe(0);
+    expect(served()).toBe("2@100");
+  }, 60_000);
+
+  it("starts the next release from the version before a dead one", async () => {
+    await died();
+    healthy = () => true;
+    const next = JSON.stringify(version(8, ""));
+    const r = await release({ STUB_UPLOAD: next, GITHUB_RUN_ID: "next" }, current());
+    expect(r.status, r.output).toBe(0);
+    expect(switches).toEqual(["3@100", "3@95 8@5", "3@50 8@50", "8@100"]);
+  }, 60_000);
+
+  it("does not wait for a step that Cloudflare lists although its answer was lost", async () => {
+    watch((versions) => {
+      status = versions === STEPS[0] ? 502 : 200;
+    });
+    expect((await release()).status).toBe(1);
+    expect(switches).toEqual([STEPS[0], "3@100"]);
+    const r = await recover(NEW, "--wait");
+    expect(r.output).toContain("landed as deployment");
+    expect(await openSwitches(fixture.client)).toEqual([]);
+    expect(switches).toHaveLength(2);
+  }, 60_000);
+
+  it.each([
+    ["the way back", 3],
+    ["a newer move", 2],
+  ])(
+    "waits for a step without an answer that may land after %s",
+    async (_, last) => {
+      watch((versions) => (versions === STEPS[0] ? 502 : undefined));
+      expect((await release()).status).toBe(1);
+      expect(served()).toBe("3@100");
+      if (last !== 3) expect((await rollback("web", last, current())).status).toBe(0);
+      const [step] = await fixture.client`SELECT claim || ' release ' || release AS message
+      FROM drizzle.worker_switches WHERE release <> claim LIMIT 1`;
+      watch();
+      const waiting = recover(NEW, "--wait");
+      await new Promise((done) => setTimeout(done, 1500));
+      const state = current();
+      state.deployments[WEB]!.push({
+        id: "late",
+        created_on: new Date().toISOString(),
+        versions: [
+          { version_id: uuid(3), percentage: 95 },
+          { version_id: uuid(7), percentage: 5 },
+        ],
+        annotations: { "workers/message": step!.message },
+      });
+      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+      const r = await waiting;
+      expect(r.status, r.output).toBe(0);
+      expect(switches).toEqual([`${last}@100`]);
+    },
+    60_000,
+  );
+
+  it("allows nothing that an older version coming back would break", async () => {
+    // Alerts are off, so a version from before the rules may be the way back.
+    const state = world();
+    state.versions[JOBS]!.push(version(14, NEW, "false"));
+    state.deployments = { [WEB]: [serves(5, 60)], [JOBS]: [serves(14, 60)] };
+    const off = { STUB_UPLOAD: JSON.stringify(version(7, "", "false")) };
+    // It fails at the end, and the answer to its way back is lost: that may still come.
+    watch((versions) => (versions === "5@100" ? 502 : undefined));
+    failsAt(100, false);
+    await release(off, state);
+    expect(served()).toBe("7@100");
+    const on = await rollback("web", 3, current());
+    expect(on.status).not.toBe(0);
+    expect(on.output).toContain("a release may still go back to it");
+    expect(served()).toBe("7@100");
+  }, 60_000);
 });
 
 describe("what the gate looks at", () => {
@@ -748,8 +1035,8 @@ describe("what the gate looks at", () => {
       target: "new",
     });
     expect(requestedSwitch(body("old"), "old").target).toBe("old");
-    expect(() => requestedSwitch(body("a", "b"), undefined)).toThrow("--fallback");
-    expect(() => requestedSwitch(body(), undefined)).toThrow("--fallback");
+    expect(() => requestedSwitch(body("a", "b"), undefined)).toThrow("Only a release may split");
+    expect(() => requestedSwitch(body(), undefined)).toThrow("Only a release may split");
   });
 });
 

@@ -13,6 +13,7 @@ import {
   lockSwitches,
   recordAnswer,
   recordLanded,
+  servedBy,
   silentAlerts,
   taggedCommit,
   withDatabase,
@@ -39,8 +40,7 @@ const WRITES = {
 };
 const QUEUE_WRITE = /^(?:POST|PUT) \/accounts\/\w+\/queues(?:\/[\w-]+\/consumers(?:\/[\w-]+)?)?$/;
 
-const usage =
-  "Usage: traffic-gate.mjs <production|staging> [--fallback <version-id>] -- <wrangler command>";
+const usage = "Usage: traffic-gate.mjs <production|staging> -- <wrangler command>";
 
 /**
  * The Worker of this environment that a request writes to, and the part of it.
@@ -71,18 +71,22 @@ async function assertUpload(contentType, body) {
   if (problem) throw new Refusal(problem);
 }
 
-/** The one version a deployment request brings in, next to the fallback in a split. */
+/** The one version a deployment request brings in, next to the version a release would go back to. */
 export function requestedSwitch(body, fallback) {
   const ids = (JSON.parse(body).versions ?? [])
     .filter((version) => version.percentage !== 0)
     .map((version) => version.version_id);
   const targets = ids.filter((id) => id !== fallback);
   if (ids.length === 0 || targets.length > 1)
-    throw new Refusal("A split must be the new version and the --fallback version.");
+    throw new Refusal("Only a release may split traffic, and only with the version before it.");
   return { ids, target: targets[0] ?? fallback };
 }
 
-async function admit(environment, worker, { ids, target }, fallback) {
+const claimByHand = (tx, worker, versions) => claimSwitch(tx, worker, versions);
+
+/** Decides on a switch under the lock and lets `claim` record it. Returns what `claim` returns. */
+export async function admit(environment, worker, body, fallback, claim = claimByHand) {
+  const { ids, target } = requestedSwitch(body, fallback);
   const back = target === fallback ? undefined : fallback;
   return withDatabase(databaseConfig(environment), (sql) =>
     sql.begin(async (tx) => {
@@ -95,10 +99,19 @@ async function admit(environment, worker, { ids, target }, fallback) {
         console.log(
           `${silent} stored alerts were saved by older code and send nothing yet. After the move this makes those active that are surely wanted: node ci/alert-writers.mjs settle ${environment}`,
         );
-      return claimSwitch(tx, worker, versions);
+      return claim(tx, worker, versions, read);
     }),
   );
 }
+
+/** Records in the database that Cloudflare rejected a switch. */
+export const reject = (environment, claim) => record(environment, (sql) => dropSwitch(sql, claim));
+
+/** A move by hand: every switch is a decision of its own. */
+const byHand = (environment) => ({
+  admit: async (worker, body) => ({ claim: await admit(environment, worker, body) }),
+  rejected: (claim) => reject(environment, claim),
+});
 
 async function record(environment, work) {
   try {
@@ -119,7 +132,13 @@ export function withClaim(body, claim) {
   return JSON.stringify({ ...request, annotations });
 }
 
-export async function runGated(environment, fallback, command) {
+/**
+ * Runs `command` behind the gate. `move.admit` decides on a switch and returns
+ * its recorded claim, `move.rejected` hears that Cloudflare did not make it.
+ * With `after`, the id of the deployment the decision was based on, it fails if
+ * another one came in between: Cloudflare has no switch on a condition.
+ */
+export async function runGated(environment, move, command) {
   const upstream = process.env.CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) throw new Refusal("CLOUDFLARE_API_TOKEN is required.");
@@ -143,33 +162,39 @@ export async function runGated(environment, fallback, command) {
       const list = await fetch(upstream + path, { headers: { authorization: `Bearer ${token}` } })
         .then((response) => response.json())
         .catch(() => null);
-      if (list?.result?.deployments?.some((deployment) => deployment.id === id)) return true;
+      const at = list?.result?.deployments?.findIndex((deployment) => deployment.id === id) ?? -1;
+      if (at >= 0) return { before: list.result.deployments[at + 1] };
       await sleep(1000);
     }
-    return false;
+    return null;
   };
 
   const passSwitch = async (request, body, worker) => {
-    const wanted = requestedSwitch(body, fallback);
-    const claim = await admit(environment, worker, wanted, fallback);
+    const { claim, label = claim, after } = await move.admit(worker, body);
     let response;
     let text;
     try {
       const signal = AbortSignal.timeout(ANSWER_MS);
-      response = await forward(request, withClaim(body, claim), signal);
+      response = await forward(request, withClaim(body, label), signal);
       text = await response.text();
     } catch {
       response = null;
     }
     // 408 and 5xx leave open whether Cloudflare will still make the switch.
     if (response && response.status < 500 && response.status !== 408) {
-      if (!response.ok) await record(environment, (sql) => dropSwitch(sql, claim));
+      if (!response.ok) await move.rejected(claim);
       else {
         const { id } = JSON.parse(text).result;
         // At once: the id proves the switch even if this process dies or the message is not listed.
         await record(environment, (sql) => recordAnswer(sql, claim, id));
-        if (await confirmed(request.url.split("?")[0], id))
-          await record(environment, (sql) => recordLanded(sql, [[claim, id]]));
+        const listed = await confirmed(request.url.split("?")[0], id);
+        if (listed) await record(environment, (sql) => recordLanded(sql, [[claim, id]]));
+        if (after && listed?.before && listed.before.id !== after) {
+          failed = true;
+          console.error(
+            `Another command moved ${worker} at the same moment, and this switch replaced its deployment ${listed.before.id} (${servedBy(listed.before.versions).join(", ")}). If that one should serve, move to it again.`,
+          );
+        }
       }
       return { status: response.status, text };
     }
@@ -178,7 +203,7 @@ export async function runGated(environment, fallback, command) {
       : "nothing";
     await record(environment, (sql) => recordAnswer(sql, claim, answer));
     throw new Refusal(
-      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target} (claim ${claim}, answer: ${answer}). It may still happen at any time, so other commands count that version as serving until a deployment proves it. Run this again.`,
+      `Cloudflare did not confirm the switch of ${worker} to ${servedBy(JSON.parse(body).versions).join(" and ")} (claim ${claim}, answer: ${answer}). It may still happen at any time, so other commands count its version as serving until a deployment proves it. Run this again.`,
     );
   };
 
@@ -229,18 +254,11 @@ export async function runGated(environment, fallback, command) {
 }
 
 if (import.meta.main) {
-  const [environment, ...rest] = process.argv.slice(2);
-  const split = rest.indexOf("--");
-  const options = rest.slice(0, split);
+  const [environment, separator, ...command] = process.argv.slice(2);
   try {
-    if (
-      !Object.hasOwn(WORKERS, environment ?? "") ||
-      split < 0 ||
-      rest.length === split + 1 ||
-      !(options.length === 0 || (options.length === 2 && options[0] === "--fallback"))
-    )
+    if (!Object.hasOwn(WORKERS, environment ?? "") || separator !== "--" || !command.length)
       throw new Refusal(usage);
-    process.exitCode = await runGated(environment, options[1], rest.slice(split + 1));
+    process.exitCode = await runGated(environment, byHand(environment), command);
   } catch (error) {
     console.error(explain(error));
     process.exitCode = 1;

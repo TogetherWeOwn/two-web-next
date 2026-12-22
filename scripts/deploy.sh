@@ -28,17 +28,17 @@ retry() {
 }
 
 worker="two-web-next-production"
-prev=""
+release="" # what ci/web-release.mjs keeps about this release
 
 # shellcheck disable=SC2317 # Runs from the EXIT trap set in deploy_production.
 rollback() {
   local status=$?
   trap - EXIT INT TERM
-  if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
-    echo "Promotion failed; rolling back $worker to $prev." >&2
-    # Again for about a minute, for example until the database is back.
-    retry timeout 120 scripts/rollback.sh production web "$prev" ||
-      echo "The rollback did not finish. Check what $worker serves, then run scripts/rollback.sh again." >&2
+  if [ "$status" -ne 0 ]; then
+    echo "Promotion failed; rolling back $worker." >&2
+    # Needs no database. What it cannot do, the "Recover production" job goes on with.
+    timeout 300 node ci/web-release.mjs back production "$release" ||
+      echo "The rollback did not finish. Outside the workflow, run: node ci/web-release.mjs recover production $commit --wait" >&2
   fi
   exit "$status"
 }
@@ -48,7 +48,7 @@ deploy_production() {
   local tag="${commit}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
   local promote="ci/gradual-promote"
   local kit_config="web/wrangler.production.deploy.jsonc"
-  local new pct finished_at
+  local prev new pct finished_at
   local -a spec
 
   : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
@@ -70,6 +70,8 @@ deploy_production() {
   # The build and the upload took a while, and the Jobs deploy checks this again.
   node ci/clean-checkout.mjs "$commit"
 
+  # An earlier release may have died with part of the traffic.
+  node ci/web-release.mjs recover production "$commit"
   prev="$(npx wrangler deployments list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
   new="$(npx wrangler versions list --env production --name "$worker" --json |
@@ -84,6 +86,7 @@ deploy_production() {
   node ci/db-migrate.mjs verify
 
   echo "promoting $new over $prev"
+  release="$(mktemp -d)/release.json"
 
   trap rollback EXIT
   trap 'exit 130' INT TERM
@@ -98,7 +101,7 @@ deploy_production() {
     # deployable-versions list and then crashes on the 100% step.
     specs=("$new@$pct")
     if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
-    node ci/traffic-gate.mjs production --fallback "$prev" -- \
+    node ci/web-release.mjs step production "$release" "$prev" -- \
       npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
@@ -109,6 +112,7 @@ deploy_production() {
     finished_at="$(node -e "process.stdout.write(new Date(Date.now() + 1000).toISOString())")"
     ERROR_RATE_WINDOW_START="$finished_at" node "$promote/error-rate-gate.mjs"
   done
+  retry node ci/web-release.mjs finish production "$release"
   trap - EXIT INT TERM
   echo "$worker serves $new at 100%"
 

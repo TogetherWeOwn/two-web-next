@@ -97,7 +97,7 @@ export function landedClaims(claims, deployments) {
   return landed;
 }
 
-const servedBy = (versions) =>
+export const servedBy = (versions) =>
   versions.filter(({ percentage }) => percentage > 0).map((version) => version.version_id);
 const sameIds = (a, b) => [...a].sort().join() === [...b].sort().join();
 
@@ -143,7 +143,7 @@ export async function savesProvenSince(deployments, endsAlerts) {
 }
 
 const named = (version) =>
-  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"}${version.pending ? ", an unanswered request may still switch to it" : ""})`;
+  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"}${version.back ? ", a release may still go back to it" : version.pending ? ", an unanswered request may still switch to it" : ""})`;
 
 /**
  * Why `target` may not take over, or an empty list. `web` and `jobs` hold every
@@ -404,22 +404,22 @@ export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
  * was read about them. Every other command counts them as serving until there is
  * proof of what became of the request: Cloudflare rejected it, or lists the
  * deployment. A claim never expires, because an accepted request can be carried
- * out at any later time.
+ * out at any later time. `release` ties the steps of one release to its way back,
+ * which is the claim with the same id (ci/web-release.mjs).
  */
-export async function claimSwitch(tx, worker, versions) {
+export async function claimSwitch(tx, worker, versions, release = null, claim = randomUUID()) {
   await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
     claim uuid NOT NULL, worker text NOT NULL, version uuid NOT NULL,
     claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     commit text, alerts boolean NOT NULL, cancel boolean NOT NULL,
-    answer text, deployment text)`;
-  const claim = randomUUID();
+    release uuid, answer text, deployment text)`;
   for (const { id, commit, alerts, cancel } of versions)
-    await tx`INSERT INTO drizzle.worker_switches (claim, worker, version, commit, alerts, cancel)
-      VALUES (${claim}, ${worker}, ${id}, ${commit}, ${alerts}, ${cancel})`;
+    await tx`INSERT INTO drizzle.worker_switches (claim, worker, version, commit, alerts, cancel, release)
+      VALUES (${claim}, ${worker}, ${id}, ${commit}, ${alerts}, ${cancel}, ${release})`;
   return claim;
 }
 
-/** Forgets a switch that Cloudflare rejected. */
+/** Forgets a switch that Cloudflare rejected, or that was never sent and never will be. */
 export async function dropSwitch(sql, claim) {
   await sql`DELETE FROM drizzle.worker_switches WHERE claim = ${claim}`;
 }
@@ -435,7 +435,7 @@ export async function recordLanded(sql, landed) {
     await sql`UPDATE drizzle.worker_switches SET deployment = ${deployment} WHERE claim = ${claim}`;
 }
 
-async function anySwitches(sql) {
+export async function anySwitches(sql) {
   const [{ exists }] =
     await sql`SELECT to_regclass('drizzle.worker_switches') IS NOT NULL AS exists`;
   return exists;
@@ -443,7 +443,7 @@ async function anySwitches(sql) {
 
 export async function openSwitches(sql) {
   if (!(await anySwitches(sql))) return [];
-  return sql`SELECT claim, worker, version, commit, alerts, cancel, claimed_at, answer
+  return sql`SELECT claim, release, worker, version, commit, alerts, cancel, claimed_at, answer
     FROM drizzle.worker_switches WHERE deployment IS NULL ORDER BY claimed_at`;
 }
 
@@ -476,11 +476,12 @@ export async function judge(environment, worker, id, fallbackId, sql) {
   // From the record alone: whether Cloudflare can still show the version decides nothing.
   now.pending = claims
     .filter(({ claim }) => !landed.has(claim))
-    .map(({ worker, version, commit, alerts, cancel }) => ({
+    .map(({ claim, release, worker, version, commit, alerts, cancel }) => ({
       ...cloudflare.recorded({ id: version, commit, alerts, cancel }),
       worker,
       until: null,
       pending: true,
+      back: claim === release,
     }));
   const stored = await storedState(sql);
   const refuse = async (version, reasons, heading) => {
@@ -536,24 +537,36 @@ export function check(environment, worker, id, fallbackId) {
   );
 }
 
-/** Every deployment of a Worker since `since`, not only the 10 that wrangler lists. */
-async function deploymentsSince(name, since) {
+/** One page of the deployments of a Worker, newest first. */
+async function listDeployments(name, query = {}) {
   const { CLOUDFLARE_API_BASE_URL, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
   const base = CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
+  const list = await fetch(
+    `${base}/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${name}/deployments?${new URLSearchParams(query)}`,
+    {
+      headers: { authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
+      signal: AbortSignal.timeout(30_000),
+    },
+  )
+    .then(async (response) => response.ok && (await response.json()).result.deployments)
+    .catch(() => null);
+  if (!Array.isArray(list)) throw new Refusal(`Could not read the deployments of ${name}.`);
+  return list;
+}
+
+/** The last deployments of web. The first one serves now. */
+export async function webDeployments(environment) {
+  const list = await listDeployments(WORKERS[environment].web);
+  if (list.length === 0) throw new Refusal("Cloudflare returned no deployments.");
+  return list;
+}
+
+/** Every deployment of a Worker since `since`, not only the 10 that wrangler lists. */
+async function deploymentsSince(name, since) {
   const found = new Map();
   for (let page = 1; ; page++) {
-    const query = new URLSearchParams({
-      since: since.toISOString(),
-      per_page: "100",
-      page: `${page}`,
-    });
-    const list = await fetch(
-      `${base}/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${name}/deployments?${query}`,
-      { headers: { authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` } },
-    )
-      .then(async (response) => response.ok && (await response.json()).result.deployments)
-      .catch(() => null);
-    if (!Array.isArray(list)) throw new Refusal(`Could not read the deployments of ${name}.`);
+    const query = { since: since.toISOString(), per_page: "100", page: `${page}` };
+    const list = await listDeployments(name, query);
     const before = found.size;
     for (const deployment of list) found.set(deployment.id, deployment);
     if (found.size === before) return [...found.values()];
@@ -561,32 +574,37 @@ async function deploymentsSince(name, since) {
 }
 
 /**
- * Ends the unanswered switches that a deployment proves, and names the others.
+ * Ends the unanswered switches that a deployment proves, and returns the others.
  * It never ends one because nothing was found: a request can still be carried
  * out, and a deployment can be deleted or listed without its message.
  */
+export async function endProven(environment, sql, log = console.log) {
+  const claims = await openSwitches(sql);
+  const deployments = {};
+  for (const worker of new Set(claims.map((claim) => claim.worker)))
+    deployments[worker] = await deploymentsSince(
+      WORKERS[environment][worker],
+      // The database and Cloudflare each have their own clock.
+      new Date(claims[0].claimed_at.getTime() - 60 * 60_000),
+    );
+  const landed = landedClaims(claims, deployments);
+  await recordLanded(sql, landed);
+  for (const [claim, deployment] of landed)
+    log(`Claim ${claim} landed as deployment ${deployment}.`);
+  return claims.filter(({ claim }) => !landed.has(claim));
+}
+
+/** `endProven` for an operator: names every switch that stays open, and fails if there is one. */
 export async function resolveSwitches(environment, log = console.log) {
   await withDatabase(databaseConfig(environment), async (sql) => {
-    const claims = await openSwitches(sql);
-    const deployments = {};
-    for (const worker of new Set(claims.map((claim) => claim.worker)))
-      deployments[worker] = await deploymentsSince(
-        WORKERS[environment][worker],
-        // The database and Cloudflare each have their own clock.
-        new Date(claims[0].claimed_at.getTime() - 60 * 60_000),
-      );
-    const landed = landedClaims(claims, deployments);
-    await recordLanded(sql, landed);
-    for (const [claim, deployment] of landed)
-      log(`Claim ${claim} landed as deployment ${deployment}.`);
-    const open = claims.filter(({ claim }) => !landed.has(claim));
+    const open = await endProven(environment, sql, log);
     if (open.length === 0) return log("No switch is unanswered.");
     throw new Refusal(
       [
         "No deployment proves these switches, so each may still happen at any time:",
         ...open.map(
-          ({ claim, worker, version, commit, claimed_at, answer }) =>
-            `- ${worker} to ${named({ id: version, commit })}, claim ${claim} of ${claimed_at.toISOString()}, Cloudflare's answer: ${answer ?? "none recorded"}`,
+          ({ claim, release, worker, version, commit, claimed_at, answer }) =>
+            `- ${worker} to ${named({ id: version, commit, back: claim === release })}, claim ${claim} of ${claimed_at.toISOString()}, Cloudflare's answer: ${answer ?? "none recorded"}`,
         ),
         'docs/jobs-handoff.md says what is still possible and what proof is needed ("When nothing proves a switch").',
       ].join("\n"),
