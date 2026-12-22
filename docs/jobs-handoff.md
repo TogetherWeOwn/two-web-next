@@ -257,7 +257,7 @@ gone:
 
 - time that has passed
 - no deployment in the list, because one can be deleted, listed without its
-  message, or still come
+  message, older than the last 1000 or so that `resolve` reads, or still come
 - the same command run again, which proves only itself
 - a deployment of the same version without the claim
 - a version that Cloudflare no longer shows
@@ -320,12 +320,19 @@ What to know about a look:
 - It leaves a release alone that made a step in the last 15 minutes, because that
   may still be running. If you know that the release of a commit is over, add
   `<commit> --wait`.
-- **It fails and moves nothing when nobody can tell what should serve.** That is so
-  when a switch without an answer landed over a move that was made without these
-  scripts, when web serves two versions and no release is known that did it, or
-  when a deployment is listed without its message and may be a new move or an old
-  one. Every look then fails and no release starts. Move web to the right version
-  with `scripts/rollback.sh`, which also records that decision.
+- **It fails and moves nothing when nobody can tell what should serve.** Every look
+  then fails and no release starts. Move web to the right version with
+  `scripts/rollback.sh`, which also records that decision. This happens when:
+  - a switch without an answer landed over a move that was made without these
+    scripts
+  - web serves two versions and no release is known that did it
+  - a deployment is listed without a message, or with an empty one, and may be a new
+    move or an old one
+  - Cloudflare's list of deployments contradicts itself, or lacks a later decision
+    that the database knows
+  - the list does not reach back far enough. After a late switch it has to show a
+    deployment from before that switch was decided. After failed releases it has to
+    show the one before them. A look reads about 1000 deployments at most.
 - It also fails while the database is down or Cloudflare cannot be read. The next
   look tries again.
 - After a release died, web is right again about half an hour later, or at the first
@@ -337,7 +344,8 @@ What to know about a look:
 What else to know about a failed release:
 
 - A release that passed every check but could not record its end counts as
-  failed. Web goes back when the database returns. Deploy again.
+  failed. Web goes back when the database returns, and no later look returns to that
+  release. Deploy again.
 - Cloudflare cannot make a switch depend on what serves. If someone moves web at
   the same moment, the later request wins. The release then fails and names the
   deployment that it replaced.
