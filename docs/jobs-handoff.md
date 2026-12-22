@@ -170,34 +170,50 @@ dashboard rollback skips the check. Do not use them for these Workers.
 What the check allows:
 
 - **A compatible version.** Web and Jobs can move separately and in either
-  order. Delivery does not need a pause. Web must keep
-  `ACCOUNT_PRICE_ALERTS_ENABLED` on while alerts are stored, because members
-  cannot cancel in the profile without it. To stop messages, turn it off on
+  order. Delivery does not need a pause. Once members can save alerts, web must
+  keep `ACCOUNT_PRICE_ALERTS_ENABLED` on, because they cannot cancel in the
+  profile without it. The script refuses a web version without it, also while no
+  alert is stored. To stop messages, turn it off on
   [Jobs only](#turn-delivery-off).
 - **An older or unknown version.** Only when nothing can go wrong with it: the
-  flag is off in that version and in every web and Jobs version that served in
-  the last 15 minutes, no row holds an alert or a copied date, and no
-  transaction on the game lists is open. Versions carry their own recorded
-  variables, so turning the flag off first does not help if the older version
-  recorded it on. A 15-minute wait covers Jobs runs that were still going.
+  flag is off in that version, in every web and Jobs version that served in the
+  last 15 minutes and in every version an unanswered request can bring in, no
+  row holds an alert or a copied date, and no transaction on the game lists is
+  open. Versions carry their own recorded variables, so turning the flag off
+  first does not help if the older version recorded it on. A 15-minute wait
+  covers Jobs runs that were still going.
 - **Turning alerts on.** Only when no incompatible web or Jobs version served in
-  the last 15 minutes. Release the code with alerts off first. Then turn them on
-  by moving web to the uploaded version with the script, and deploy again.
+  the last 15 minutes, and no unanswered request can still bring in such a
+  version or a web version with alerts off. Release the code with alerts off
+  first. Then turn them on by moving web to the uploaded version with the
+  script, and deploy again.
 
 **When two commands overlap**, both are safe to run. The second one counts a
 version that the first may still switch to as already serving. It is refused with
-"another command may still be switching to it" if the two do not fit together.
+"an unanswered request may still switch to it" if the two do not fit together.
 Run it again when the first has finished. If another command is checking at that
 moment, it waits up to a minute and then stops by itself.
 
 **When a command is killed or Cloudflare does not answer**, its switch may still
-happen. Its version counts as serving for 15 minutes. Run the same command again
-to finish it, or move to a compatible version, which is not blocked. Do not
-delete rows from `drizzle.worker_switches` to get past a refusal.
+happen, however much later. The version counts as serving until Cloudflare lists
+that deployment. The gate recognizes it by the claim at the start of the
+deployment message, and the next command then removes the claim. Until then:
 
-**When the database is down**, only a move between compatible versions works, and
-for web only while alerts are already on. Run it again when the database is back,
-so that it can clean up.
+- Alerts that are off stay off if the open request is for an older version or
+  for web without alerts. Moves between compatible versions with alerts off, and
+  whole releases of them, still work. If the older version lands meanwhile,
+  nothing is stored that it could mishandle. Move forward again with the script.
+- If the open request turns alerts on, older versions and web without alerts are
+  refused. Moves between compatible versions with alerts on still work.
+
+Running the same command again makes the switch, but does not prove what became
+of the first request. Waiting proves nothing either. If the deployment never
+appears, or left Cloudflare's list of 10 before a command saw it, alerts cannot
+be turned on until Cloudflare confirms that the request can no longer be carried
+out. Do not delete rows from `drizzle.worker_switches` to get past a refusal.
+
+**When the database is down**, no switch can be recorded, so none is made, not
+even the automatic rollback of a release. Run the script when it is back.
 
 Otherwise the script stops before it changes anything and names what is
 missing. If no compatible version exists, there is no safe rollback. Fix
@@ -282,7 +298,7 @@ the jobs copy of the token. The new version serves later invocations; a pass
 already running keeps the token it read and may send DMs for up to its
 10-minute budget:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
-Keep the flag on for web while alerts are stored, so members can still cancel.
+Keep the flag on for web once members can save alerts, so they can still cancel.
 
 ## Readiness (jobs has no fetch handler)
 
