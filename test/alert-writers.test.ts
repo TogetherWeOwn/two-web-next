@@ -1257,6 +1257,19 @@ echo "node $1 $2" >> "$STUB_LOG"
     await unclear();
   }, 60_000);
 
+  it("starts no wrangler for a version id that it would read as an option", async () => {
+    watch((versions) => (versions === STEPS[1] ? 502 : undefined));
+    expect((await release()).status).toBe(1);
+    const step = lost;
+    await minutesPass(16);
+    lands({ id: "odd", versions: [{ version_id: "--name=another-worker", percentage: 100 }] });
+    lands(step);
+    const r = await scheduledLook();
+    expect(r.status, r.output).toBe(1);
+    expect(r.log).toBe("");
+    expect(served()).toBe(STEPS[1]);
+  }, 60_000);
+
   it("does not cancel a deploy that waits for its turn", () => {
     const groups = readdirSync(".github/workflows")
       .map((file) => readFileSync(join(".github/workflows", file), "utf8"))

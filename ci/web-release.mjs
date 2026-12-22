@@ -113,11 +113,15 @@ const byDatabase = (environment, replaces) => ({
   rejected: (claim) => reject(environment, claim),
 });
 
-const goTo = (environment, version, move) =>
-  runGated(environment, move, [
+function goTo(environment, version, move) {
+  // It can come from Cloudflare's list, and wrangler would read "--name=..." as an option.
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(version))
+    throw new Refusal(`"${version}" is not a version id.`);
+  return runGated(environment, move, [
     ...["timeout", "120", "npx", "--no-install", "wrangler", "rollback", version],
     ...["--name", WORKERS[environment].web, "--yes"],
   ]);
+}
 
 /** Gives up the way back. Without this record nobody can tell a finished release from a dead one. */
 async function finish(environment, file) {
