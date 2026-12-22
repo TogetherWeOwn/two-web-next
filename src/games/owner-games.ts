@@ -18,7 +18,15 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
   const emailStatus = await alertEmailStore(db).status(memberId);
   // Equal counts (or two editions of the same game) don't identify a saved list.
   const version = await etagFor(
-    JSON.stringify([memberId, lists.wishlist, lists.ignored, lists.hidden, lists.owned, editions]),
+    JSON.stringify([
+      memberId,
+      lists.wishlist,
+      lists.ignored,
+      lists.hidden,
+      lists.owned,
+      lists.alerts,
+      editions,
+    ]),
     "SHA-256",
   );
   return {

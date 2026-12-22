@@ -165,8 +165,13 @@
       fetch("/logout", { method: "POST", credentials: "same-origin", redirect: "manual" })
         .then(function (response) {
           clearTimeout(deadline);
-          if (timedOut) return;
-          if (response.type === "opaqueredirect" || response.status === 303) {
+          var confirmed = response.type === "opaqueredirect" || response.status === 303;
+          if (timedOut) {
+            // The member may have signed in again since, so private views recheck instead of closing.
+            if (confirmed) window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+            return;
+          }
+          if (confirmed) {
             // publish() reaches other tabs. Unsaved edits can cancel this tab's navigation.
             window.dispatchEvent(new CustomEvent("two:signed-out"));
             publish();
