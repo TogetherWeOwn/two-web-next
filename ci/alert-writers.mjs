@@ -47,28 +47,50 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
  */
 export function describeVersion(version, contractAt, contract) {
   const tag = version.annotations?.["workers/tag"] ?? "";
-  const commit = /^([0-9a-f]{40})(?:-|$)/.exec(tag)?.[1] ?? null;
   const bindings = version.resources?.bindings;
   const flag = (name) => bindings?.find((binding) => binding.name === name);
   const on = flag("ACCOUNT_PRICE_ALERTS_ENABLED");
-  const rules = commit === null ? null : contractAt(commit);
-  return {
+  const facts = {
     id: version.id,
-    commit,
-    compatible: rules !== null && rules === contract,
-    newer: Number(rules) > Number(contract),
+    commit: /^([0-9a-f]{40})(?:-|$)/.exec(tag)?.[1] ?? null,
     alerts: !Array.isArray(bindings) || (!!on && !(on.type === "plain_text" && on.text !== "true")),
     cancel: LIST_FLAGS.every((name) => flag(name)?.text === "true"),
   };
+  return withRules(facts, contractAt, contract);
 }
 
-/** The claims that Cloudflare has carried out. ci/traffic-gate.mjs starts a deployment message with its claim. */
-export function landedClaims(deployments, claims) {
-  const landed = new Set(
-    deployments.map((deployment) => deployment.annotations?.["workers/message"]?.split(" ")[0]),
-  );
-  return claims.filter((claim) => landed.has(claim));
+function withRules(facts, contractAt, contract) {
+  const rules = facts.commit === null ? null : contractAt(facts.commit);
+  return {
+    ...facts,
+    compatible: rules !== null && rules === contract,
+    newer: Number(rules) > Number(contract),
+  };
 }
+
+/**
+ * The open claims that Cloudflare has carried out, each with the id of the
+ * deployment that proves it. That deployment is of the claimed Worker, brings in
+ * exactly the claimed versions, and either starts its message with the claim
+ * (ci/traffic-gate.mjs puts it there) or has the id that Cloudflare answered.
+ */
+export function landedClaims(claims, deployments) {
+  const landed = new Map();
+  for (const { claim, worker, answer } of claims) {
+    const claimed = claims.filter((row) => row.claim === claim).map((row) => row.version);
+    const proof = deployments[worker]?.find(
+      ({ id, annotations, versions }) =>
+        (annotations?.["workers/message"]?.split(" ")[0] === claim || id === answer) &&
+        sameIds(claimed, servedBy(versions)),
+    );
+    if (proof) landed.set(claim, proof.id);
+  }
+  return landed;
+}
+
+const servedBy = (versions) =>
+  versions.filter(({ percentage }) => percentage > 0).map((version) => version.version_id);
+const sameIds = (a, b) => [...a].sort().join() === [...b].sort().join();
 
 /** Version id to the time it stopped serving, or null while it serves. Older entries are dropped. */
 export function servingSince(deployments, since) {
@@ -77,7 +99,7 @@ export function servingSince(deployments, since) {
   const newestFirst = deployments
     .map(({ created_on, versions }) => ({
       from: Date.parse(orderedDeploymentTime(created_on, "alert")),
-      ids: versions.filter(({ percentage }) => percentage > 0).map((v) => v.version_id),
+      ids: servedBy(versions),
     }))
     .sort((a, b) => b.from - a.from);
   const ended = new Map();
@@ -191,12 +213,21 @@ function ownContract() {
   return contract;
 }
 
-function reader(environment) {
+function reader(environment, sql) {
   const names = WORKERS[environment];
   const contract = ownContract();
   const describe = (version) => describeVersion(version, contractAt, contract);
-  const view = async (worker, id) =>
-    describe(await wrangler("versions", "view", id, "--name", names[worker]));
+  const view = async (worker, id) => {
+    try {
+      return describe(await wrangler("versions", "view", id, "--name", names[worker]));
+    } catch (error) {
+      // Cloudflare deletes old versions. A version never changes, so what the
+      // gate read before it switched to this one still holds.
+      const facts = await recordedVersion(sql, worker, id);
+      if (!facts) throw error;
+      return withRules(facts, contractAt, contract);
+    }
+  };
   const serving = async (worker) => {
     const deployments = await wrangler("deployments", "list", "--name", names[worker]);
     const { ended, complete } = servingSince(deployments, Date.now() - DRAIN_MS);
@@ -213,9 +244,10 @@ function reader(environment) {
         web: web.versions,
         jobs: jobs.versions,
         complete: web.complete && jobs.complete,
-        deployments: [...web.deployments, ...jobs.deployments],
+        deployments: { web: web.deployments, jobs: jobs.deployments },
       };
     },
+    recorded: (facts) => withRules(facts, contractAt, contract),
     async compatible(worker) {
       const versions = await wrangler("versions", "list", "--name", names[worker]);
       return versions.map(describe).filter((version) => version.compatible);
@@ -300,63 +332,88 @@ export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
 }
 
 /**
- * Records, under the lock, the versions a command is about to switch to. Every
- * other command counts them as serving until there is proof of what became of
- * the request: Cloudflare rejected it, or lists the deployment. A claim never
- * expires, because an accepted request can be carried out at any later time.
+ * Records, under the lock, the versions a command is about to switch to and what
+ * was read about them. Every other command counts them as serving until there is
+ * proof of what became of the request: Cloudflare rejected it, or lists the
+ * deployment. A claim never expires, because an accepted request can be carried
+ * out at any later time.
  */
-export async function claimSwitch(tx, worker, ids) {
+export async function claimSwitch(tx, worker, versions) {
   await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
     claim uuid NOT NULL, worker text NOT NULL, version uuid NOT NULL,
-    claimed_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
+    claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    commit text, alerts boolean NOT NULL, cancel boolean NOT NULL,
+    answer text, deployment text)`;
   const claim = randomUUID();
-  await tx`INSERT INTO drizzle.worker_switches (claim, worker, version)
-    SELECT ${claim}, ${worker}, unnest(${ids}::uuid[])`;
+  for (const { id, commit, alerts, cancel } of versions)
+    await tx`INSERT INTO drizzle.worker_switches (claim, worker, version, commit, alerts, cancel)
+      VALUES (${claim}, ${worker}, ${id}, ${commit}, ${alerts}, ${cancel})`;
   return claim;
 }
 
-export async function releaseSwitches(sql, claims) {
-  await sql`DELETE FROM drizzle.worker_switches WHERE claim = ANY(${claims}::uuid[])`;
+/** Forgets a switch that Cloudflare rejected. */
+export async function dropSwitch(sql, claim) {
+  await sql`DELETE FROM drizzle.worker_switches WHERE claim = ${claim}`;
 }
 
-async function openClaims(sql) {
+/** Keeps what Cloudflare said: the id of the new deployment, or the error that leaves the switch open. */
+export async function recordAnswer(sql, claim, answer) {
+  await sql`UPDATE drizzle.worker_switches SET answer = ${answer} WHERE claim = ${claim}`;
+}
+
+/** Ends claims by the deployments that prove them. The rows stay, for `recordedVersion`. */
+export async function recordLanded(sql, landed) {
+  for (const [claim, deployment] of landed)
+    await sql`UPDATE drizzle.worker_switches SET deployment = ${deployment} WHERE claim = ${claim}`;
+}
+
+async function anySwitches(sql) {
   const [{ exists }] =
     await sql`SELECT to_regclass('drizzle.worker_switches') IS NOT NULL AS exists`;
-  if (!exists) return [];
-  return sql`SELECT claim, worker, version FROM drizzle.worker_switches`;
+  return exists;
+}
+
+export async function openSwitches(sql) {
+  if (!(await anySwitches(sql))) return [];
+  return sql`SELECT claim, worker, version, commit, alerts, cancel, claimed_at, answer
+    FROM drizzle.worker_switches WHERE deployment IS NULL ORDER BY claimed_at`;
+}
+
+async function recordedVersion(sql, worker, id) {
+  if (!(await anySwitches(sql))) return undefined;
+  const [facts] = await sql`SELECT version AS id, commit, alerts, cancel
+    FROM drizzle.worker_switches WHERE worker = ${worker} AND version = ${id} LIMIT 1`;
+  return facts;
 }
 
 /**
  * Refuses a version that may not take over. With `fallbackId`, also refuses
  * when the version a failed release returns to could not take over from `id`.
- * The answer holds for a switch only while the caller holds the lock.
+ * Returns what it read about both. The answer holds for a switch only while the
+ * caller holds the lock.
  */
 export async function judge(environment, worker, id, fallbackId, sql) {
-  const cloudflare = reader(environment);
-  // Claims first: one that is gone by now has landed, so the deployments show it.
-  const claims = await openClaims(sql);
-  const [target, fallback, serving, pending] = await Promise.all([
+  const cloudflare = reader(environment, sql);
+  // Claims first: one that ended by now has landed, so the deployments show it.
+  const claims = await openSwitches(sql);
+  const [target, fallback, serving] = await Promise.all([
     cloudflare.view(worker, id),
     fallbackId ? cloudflare.view(worker, fallbackId) : null,
     cloudflare.serving(),
-    Promise.all(
-      claims.map(async (claim) => ({
-        ...(await cloudflare.view(claim.worker, claim.version)),
-        claim: claim.claim,
-        worker: claim.worker,
-        until: null,
-        pending: true,
-      })),
-    ),
   ]);
   const { deployments, ...now } = serving;
-  // Cloudflare lists only the last 10, so a claim that landed is removed when seen.
-  const landed = landedClaims(
-    deployments,
-    claims.map(({ claim }) => claim),
-  );
-  if (landed.length) await releaseSwitches(sql, landed);
-  now.pending = pending.filter(({ claim }) => !landed.includes(claim));
+  // Wrangler lists only the last 10, so a claim that landed ends when it is seen.
+  const landed = landedClaims(claims, deployments);
+  await recordLanded(sql, landed);
+  // From the record alone: whether Cloudflare can still show the version decides nothing.
+  now.pending = claims
+    .filter(({ claim }) => !landed.has(claim))
+    .map(({ worker, version, commit, alerts, cancel }) => ({
+      ...cloudflare.recorded({ id: version, commit, alerts, cancel }),
+      worker,
+      until: null,
+      pending: true,
+    }));
   const stored = await storedState(sql);
   const refuse = async (version, reasons, heading) => {
     if (reasons.length === 0) return;
@@ -377,6 +434,10 @@ export async function judge(environment, worker, id, fallbackId, sql) {
         `Turn alerts on by itself first: scripts/rollback.sh ${environment} ${worker} ${id}`,
       );
     }
+    if (now.pending.length)
+      hints.push(
+        `To look for proof of unanswered switches: node ci/alert-writers.mjs resolve ${environment}`,
+      );
     throw new Refusal(
       [`${heading} ${named(version)}:`, ...reasons.map((reason) => `- ${reason}`), ...hints].join(
         "\n",
@@ -389,7 +450,7 @@ export async function judge(environment, worker, id, fallbackId, sql) {
     refusals({ worker, target, ...now, ...stored, migrated: stored.migrated || !!fallback }),
     `Refusing to move ${worker} to`,
   );
-  if (!fallback) return;
+  if (!fallback) return [target];
   const others = now[worker].filter((version) => version.id !== target.id);
   const after = { ...now, [worker]: [...others, { ...target, until: null }] };
   await refuse(
@@ -397,6 +458,7 @@ export async function judge(environment, worker, id, fallbackId, sql) {
     refusals({ worker, target: fallback, ...after, ...stored }),
     "Refusing the release. If it fails, web cannot go back to",
   );
+  return [target, fallback];
 }
 
 /** Answers early, before a command starts. Only ci/traffic-gate.mjs decides on the switch itself. */
@@ -406,20 +468,76 @@ export function check(environment, worker, id, fallbackId) {
   );
 }
 
+/** Every deployment of a Worker since `since`, not only the 10 that wrangler lists. */
+async function deploymentsSince(name, since) {
+  const { CLOUDFLARE_API_BASE_URL, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
+  const base = CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
+  const found = new Map();
+  for (let page = 1; ; page++) {
+    const query = new URLSearchParams({
+      since: since.toISOString(),
+      per_page: "100",
+      page: `${page}`,
+    });
+    const list = await fetch(
+      `${base}/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${name}/deployments?${query}`,
+      { headers: { authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` } },
+    )
+      .then(async (response) => response.ok && (await response.json()).result.deployments)
+      .catch(() => null);
+    if (!Array.isArray(list)) throw new Refusal(`Could not read the deployments of ${name}.`);
+    const before = found.size;
+    for (const deployment of list) found.set(deployment.id, deployment);
+    if (found.size === before) return [...found.values()];
+  }
+}
+
+/**
+ * Ends the unanswered switches that a deployment proves, and names the others.
+ * It never ends one because nothing was found: a request can still be carried
+ * out, and a deployment can be deleted or listed without its message.
+ */
+export async function resolveSwitches(environment, log = console.log) {
+  await withDatabase(databaseConfig(environment), async (sql) => {
+    const claims = await openSwitches(sql);
+    const deployments = {};
+    for (const worker of new Set(claims.map((claim) => claim.worker)))
+      deployments[worker] = await deploymentsSince(
+        WORKERS[environment][worker],
+        // The database and Cloudflare each have their own clock.
+        new Date(claims[0].claimed_at.getTime() - 60 * 60_000),
+      );
+    const landed = landedClaims(claims, deployments);
+    await recordLanded(sql, landed);
+    for (const [claim, deployment] of landed)
+      log(`Claim ${claim} landed as deployment ${deployment}.`);
+    const open = claims.filter(({ claim }) => !landed.has(claim));
+    if (open.length === 0) return log("No switch is unanswered.");
+    throw new Refusal(
+      [
+        "No deployment proves these switches, so each may still happen at any time:",
+        ...open.map(
+          ({ claim, worker, version, commit, claimed_at, answer }) =>
+            `- ${worker} to ${named({ id: version, commit })}, claim ${claim} of ${claimed_at.toISOString()}, Cloudflare's answer: ${answer ?? "none recorded"}`,
+        ),
+        'docs/jobs-handoff.md says what is still possible and what proof is needed ("When nothing proves a switch").',
+      ].join("\n"),
+    );
+  });
+}
+
 /**
  * After a change: confirms what serves, clears what older code left, and does
  * both again once every replaced older version must have finished.
  */
 export async function settle(environment, worker, id, log = console.log) {
-  const config = databaseConfig(environment);
-  const cloudflare = reader(environment);
-  const now = await cloudflare.serving();
-  if (worker) {
-    const live = now[worker].filter((version) => version.until === null);
-    if (live.length !== 1 || live[0].id !== id)
-      throw new Refusal(`${worker} does not serve only ${id}: ${live.map(named).join(", ")}`);
-  }
-  await withDatabase(config, async (sql) => {
+  await withDatabase(databaseConfig(environment), async (sql) => {
+    const now = await reader(environment, sql).serving();
+    if (worker) {
+      const live = now[worker].filter((version) => version.until === null);
+      if (live.length !== 1 || live[0].id !== id)
+        throw new Refusal(`${worker} does not serve only ${id}: ${live.map(named).join(", ")}`);
+    }
     if (!(await migrationApplied(sql))) return;
     const clean = async (when) => {
       const cleared = await clearEndedAlerts(sql);
@@ -470,12 +588,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     if (!Object.hasOwn(WORKERS, environment ?? "") || (worker && !["web", "jobs"].includes(worker)))
       throw new Refusal(
-        "Usage: alert-writers.mjs check <production|staging> <web|jobs> <version-id> [--fallback <version-id>]\n       alert-writers.mjs settle <production|staging> [<web|jobs> <version-id>]",
+        "Usage: alert-writers.mjs check <production|staging> <web|jobs> <version-id> [--fallback <version-id>]\n       alert-writers.mjs settle <production|staging> [<web|jobs> <version-id>]\n       alert-writers.mjs resolve <production|staging>",
       );
     if (command === "check" && id && (!flag || (flag === "--fallback" && fallback)))
       await check(environment, worker, id, fallback);
     else if (command === "settle" && !flag && !worker === !id)
       await settle(environment, worker, id);
+    else if (command === "resolve" && !worker) await resolveSwitches(environment);
     else throw new Refusal("Unknown alert-writers.mjs arguments.");
   } catch (error) {
     console.error(explain(error));

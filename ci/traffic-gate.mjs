@@ -7,10 +7,12 @@ import {
   WORKERS,
   claimSwitch,
   databaseConfig,
+  dropSwitch,
   explain,
   judge,
   lockSwitches,
-  releaseSwitches,
+  recordAnswer,
+  recordLanded,
   withDatabase,
 } from "./alert-writers.mjs";
 
@@ -54,17 +56,19 @@ async function admit(environment, worker, { ids, target }, fallback) {
   return withDatabase(databaseConfig(environment), (sql) =>
     sql.begin(async (tx) => {
       await lockSwitches(tx);
-      await judge(environment, worker, target, back, tx);
-      return claimSwitch(tx, worker, ids);
+      const read = await judge(environment, worker, target, back, tx);
+      const versions = ids.map((id) => read.find((version) => version.id === id));
+      if (versions.includes(undefined)) throw new Refusal("Cloudflare shows another version id.");
+      return claimSwitch(tx, worker, versions);
     }),
   );
 }
 
-async function release(environment, claim) {
+async function record(environment, work) {
   try {
-    await withDatabase(databaseConfig(environment), (sql) => releaseSwitches(sql, [claim]));
+    await withDatabase(databaseConfig(environment), work);
   } catch {
-    console.error("The switch claim could not be removed. The next command removes it if it can.");
+    console.error("What became of the switch could not be recorded. It counts as unanswered.");
   }
 }
 
@@ -127,13 +131,22 @@ export async function runGated(environment, fallback, command) {
     }
     // 408 and 5xx leave open whether Cloudflare will still make the switch.
     if (response && response.status < 500 && response.status !== 408) {
-      const id = response.ok && JSON.parse(text).result?.id;
-      if (!response.ok || (await confirmed(request.url.split("?")[0], id)))
-        await release(environment, claim);
+      if (!response.ok) await record(environment, (sql) => dropSwitch(sql, claim));
+      else {
+        const { id } = JSON.parse(text).result;
+        // At once: the id proves the switch even if this process dies or the message is not listed.
+        await record(environment, (sql) => recordAnswer(sql, claim, id));
+        if (await confirmed(request.url.split("?")[0], id))
+          await record(environment, (sql) => recordLanded(sql, [[claim, id]]));
+      }
       return { status: response.status, text };
     }
+    const answer = response
+      ? `HTTP ${response.status}, Ray ID ${response.headers.get("cf-ray") ?? "not given"}`
+      : "nothing";
+    await record(environment, (sql) => recordAnswer(sql, claim, answer));
     throw new Refusal(
-      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target}. It may still happen at any time, so other commands count that version as serving until it does. Run this again.`,
+      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target} (claim ${claim}, answer: ${answer}). It may still happen at any time, so other commands count that version as serving until a deployment proves it. Run this again.`,
     );
   };
 
