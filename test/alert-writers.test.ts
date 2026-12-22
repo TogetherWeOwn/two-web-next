@@ -1,22 +1,29 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   alertRows,
+  claimSwitch,
   clearEndedAlerts,
   describeVersion,
+  lockSwitches,
   openTransactions,
   refusals,
+  releaseSwitch,
   servingSince,
 } from "../ci/alert-writers.mjs";
+import { requestedSwitch, scriptWrite } from "../ci/traffic-gate.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const WEB = "two-web-next-production";
 const JOBS = "two-web-jobs-production";
 const NEW = "a".repeat(40);
 const OLD = "b".repeat(40);
+const NEXT = "c".repeat(40);
 const NOW = Date.now();
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -79,50 +86,95 @@ const world = JSON.parse(readFileSync(file, "utf8"));
 const args = argv.filter((arg) => arg !== "--no-install" && arg !== "wrangler");
 const option = (name) => args[args.indexOf(name) + 1];
 const name = option("--name");
-const deploy = (versions) => {
-  world.deployments[name].push({ created_on: new Date().toISOString(), versions });
-  writeFileSync(file, JSON.stringify(world));
+// Like wrangler: asks the API it was given, with the token it was given.
+const deploy = async (worker, versions) => {
+  const response = await fetch(process.env.CLOUDFLARE_API_BASE_URL + "/accounts/a/workers/scripts/" + worker + "/deployments", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN },
+    body: JSON.stringify({ versions }),
+  });
+  process.exit(response.ok ? 0 : 1);
 };
 const command = args.slice(0, 2).join(" ");
+// Behind the gate wrangler never holds the real token.
+const past = process.env.CLOUDFLARE_API_TOKEN === "synthetic" ? "past the gate: " : "";
 if (command === "deployments list") console.log(JSON.stringify(world.deployments[name] ?? []));
 else if (command === "versions list") console.log(JSON.stringify(world.versions[name]));
 else if (command === "versions view") console.log(JSON.stringify(world.versions[name].find((v) => v.id === args[2])));
 else if (command === "versions upload") {
   world.versions["${WEB}"].push({ ...JSON.parse(process.env.STUB_UPLOAD), annotations: { "workers/tag": option("--tag") } });
   writeFileSync(file, JSON.stringify(world));
-} else if (args[0] === "rollback") { log("rollback " + name + " " + args[1]); deploy([{ version_id: args[1], percentage: 100 }]); }
-else { log(args.slice(0, 2).join(" ")); process.exit(1); }
+} else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
+else { log(past + command); process.exit(1); }
 `;
 
 describe("the scripts that move a Worker version", () => {
   let temp = "";
-  beforeEach(() => {
+  let cloudflare: Server;
+  let posts: string[] = [];
+  let status = 200;
+  beforeEach(async () => {
+    posts = [];
+    status = 200;
+    cloudflare = createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const file = join(temp, "world.json");
+      const state: World = JSON.parse(readFileSync(file, "utf8"));
+      const list = state.deployments[request.url!.split("/").at(-2)!]!;
+      if (request.method === "POST") {
+        const { versions } = JSON.parse(Buffer.concat(chunks).toString());
+        posts.push(`${request.headers.authorization} ${versions[0].version_id}`);
+        list.push({ id: "new", created_on: new Date().toISOString(), versions } as never);
+        writeFileSync(file, JSON.stringify(state));
+      }
+      const result = request.method === "POST" ? { id: "new" } : { deployments: list };
+      response.writeHead(request.method === "POST" ? status : 200);
+      response.end(JSON.stringify({ success: true, result }));
+    });
+    await new Promise<void>((resolve) => cloudflare.listen(0, "127.0.0.1", resolve));
     temp = mkdtempSync(join(tmpdir(), "alert-writers-"));
     mkdirSync(join(temp, "bin"));
     writeFileSync(join(temp, "bin/package.json"), '{"type":"module"}');
     for (const tool of ["npx", "npm", "git"])
       writeFileSync(join(temp, "bin", tool), stub, { mode: 0o755 });
+    // No test may reach the pinned database host, so every run is one with the database down.
+    writeFileSync(
+      join(temp, "offline.mjs"),
+      `import net from "node:net";
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  const [options] = Array.isArray(args[0]) ? args[0] : args;
+  if (options.host === "127.0.0.1") return connect.apply(this, args);
+  process.nextTick(() => this.destroy(new Error("offline")));
+  return this;
+};
+`,
+    );
     // Everything node runs is real except the steps that would reach a network.
     writeFileSync(
       join(temp, "bin/node"),
-      `#!/bin/sh\ncase "$1" in\n  ci/alert-writers.mjs|ci/gradual-promote/gradual-promote.mjs)\n    [ "$2" = settle ] || exec ${process.execPath} "$@";;\nesac\necho "node $1 $2" >> "$STUB_LOG"\n`,
+      `#!/bin/sh\ncase "$1" in\n  ci/alert-writers.mjs|ci/traffic-gate.mjs|ci/gradual-promote/gradual-promote.mjs)\n    [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;\nesac\necho "node $1 $2" >> "$STUB_LOG"\n`,
       { mode: 0o755 },
     );
   });
-  afterEach(() => rmSync(temp, { recursive: true, force: true }));
+  afterEach(() => {
+    cloudflare.close();
+    rmSync(temp, { recursive: true, force: true });
+  });
 
-  const run = (script: string, args: string[], state = world(), extra = {}) => {
+  const run = async (command: string[], state = world(), extra = {}) => {
     const log = join(temp, "log");
     writeFileSync(log, "");
     writeFileSync(join(temp, "world.json"), JSON.stringify(state));
-    const result = spawnSync("bash", [script, ...args], {
-      encoding: "utf8",
+    const child = spawn(command[0]!, command.slice(1), {
       env: {
         PATH: `${temp}/bin:/usr/bin:/bin`,
         HOME: temp,
         STUB_LOG: log,
         STUB_WORLD: join(temp, "world.json"),
         STUB_CONTRACT: readFileSync("src/games/alert-contract.txt", "utf8").trim(),
+        CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${(cloudflare.address() as AddressInfo).port}`,
         CLOUDFLARE_API_TOKEN: "synthetic",
         CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),
         PRODUCTION_DATABASE_URL:
@@ -131,22 +183,25 @@ describe("the scripts that move a Worker version", () => {
         ...extra,
       },
     });
-    return {
-      status: result.status,
-      output: result.stdout + result.stderr,
-      log: readFileSync(log, "utf8"),
-    };
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (output += d));
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    return { status: code, output, log: readFileSync(log, "utf8") };
   };
   const rollback = (worker: string, n: number, ...rest: [World?, object?]) =>
-    run("scripts/rollback.sh", ["production", worker, uuid(n)], ...rest);
+    run(["bash", "scripts/rollback.sh", "production", worker, uuid(n)], ...rest);
+  const gate = (...command: string[]) =>
+    run([join(temp, "bin/node"), "ci/traffic-gate.mjs", "production", "--", "npx", ...command]);
 
-  it("moves web or Jobs to another compatible version, then cleans up", () => {
+  it("moves web or Jobs to another compatible version, then cleans up", async () => {
     for (const [worker, name, n] of [
       ["web", WEB, 2],
       ["jobs", JOBS, 12],
     ] as const) {
-      const r = rollback(worker, n);
+      posts = [];
+      const r = await rollback(worker, n);
       expect(r.status, r.output).toBe(0);
+      expect(posts).toEqual([`Bearer synthetic ${uuid(n)}`]);
       expect(r.log).toBe(`rollback ${name} ${uuid(n)}\nnode ci/alert-writers.mjs settle\n`);
     }
   });
@@ -155,40 +210,101 @@ describe("the scripts that move a Worker version", () => {
     ["web version from before the rules", "web", 1],
     ["web version without a commit tag", "web", 4],
     ["Jobs version from before the rules", "jobs", 11],
-  ])("refuses a %s before anything changes", (_, worker, n) => {
-    const r = rollback(worker, n);
+  ])("refuses a %s before anything changes", async (_, worker, n) => {
+    const r = await rollback(worker, n);
     expect(r.status).not.toBe(0);
     expect(r.log).toBe("");
   });
 
-  it("stops a release before the migration when the live version is no safe fallback", () => {
+  it("decides on the switch itself, whatever was checked before", async () => {
+    const r = await gate("wrangler", "rollback", uuid(1), "--name", WEB);
+    expect(r.log).toBe(`rollback ${WEB} ${uuid(1)}\n`);
+    expect(r.status).toBe(1);
+    expect(posts).toEqual([]);
+  });
+
+  it("does not let wrangler reach Cloudflare without the gate", async () => {
+    const seen = join(temp, "seen");
+    const script = `import { writeFileSync } from "node:fs";
+      writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));`;
+    const r = await run(
+      [join(temp, "bin/node"), "ci/traffic-gate.mjs", "production", "--", process.execPath].concat(
+        "--input-type=module",
+        "-e",
+        script,
+      ),
+      world(),
+      { CLOUDFLARE_API_TOKEN: "the-real-token", CF_API_TOKEN: "the-real-token" },
+    );
+    expect(r.status, r.output).toBe(0);
+    const env = readFileSync(seen, "utf8");
+    expect(env).not.toContain("the-real-token");
+    expect(env).not.toContain("PRODUCTION_DATABASE_URL");
+  });
+
+  it("reports a switch that Cloudflare did not confirm", async () => {
+    status = 502;
+    const r = await rollback("web", 2);
+    expect(r.status).not.toBe(0);
+    expect(r.output).toContain("did not confirm the switch");
+    expect(posts).toHaveLength(1);
+  });
+
+  it("stops a release before the migration when the live version is no safe fallback", async () => {
     const upload = { STUB_UPLOAD: JSON.stringify(version(7, "")) };
-    const safe = run("scripts/deploy.sh", [NEW], world(), upload);
+    const safe = await run(["bash", "scripts/deploy.sh", NEW], world(), upload);
     expect(safe.log).toContain("node ci/db-migrate.mjs apply");
     const state = world();
     state.deployments[WEB] = [serves(1, 60)];
-    const refused = run("scripts/deploy.sh", [NEW], state, upload);
+    const refused = await run(["bash", "scripts/deploy.sh", NEW], state, upload);
     expect(refused.status).not.toBe(0);
     expect(refused.log).not.toMatch(/db-migrate|versions deploy|rollback/);
   });
 
-  it("takes a failed release back through the same check", () => {
+  it("takes a failed release back through the same check", async () => {
     // The stubbed `versions deploy` fails, so the first traffic step triggers the way back.
-    const r = run("scripts/deploy.sh", [NEW], world(), {
+    const r = await run(["bash", "scripts/deploy.sh", NEW], world(), {
       STUB_UPLOAD: JSON.stringify(version(7, "")),
     });
     expect(r.status).not.toBe(0);
     expect(r.log).toMatch(
       new RegExp(
-        `versions deploy\\nrollback ${WEB} ${uuid(3)}\\nnode ci/alert-writers.mjs settle\\n$`,
+        `\\nversions deploy\\nrollback ${WEB} ${uuid(3)}\\nnode ci/alert-writers.mjs settle\\n$`,
       ),
     );
   });
 });
 
+describe("what the gate looks at", () => {
+  const base = "/accounts/a/workers/scripts/w";
+  it("finds every write to a Worker script", () => {
+    expect(scriptWrite("GET", `${base}/deployments`)).toBeNull();
+    expect(scriptWrite("POST", "/accounts/a/queues/q/consumers")).toBeNull();
+    expect(scriptWrite("POST", `${base}/deployments?force=true`)).toEqual({
+      name: "w",
+      part: "deployments",
+    });
+    expect(scriptWrite("PUT", `${base}?excludeScript=true`)).toEqual({ name: "w", part: "" });
+    expect(scriptWrite("PUT", "/accounts/a/workers/services/w/environments/x")?.name).not.toBe("w");
+  });
+
+  it("reads the version a request brings in", () => {
+    const body = (...ids: string[]) =>
+      JSON.stringify({ versions: ids.map((id) => ({ version_id: id, percentage: 50 })) });
+    expect(requestedSwitch(body("new"), undefined).target).toBe("new");
+    expect(requestedSwitch(body("old", "new"), "old")).toEqual({
+      ids: ["old", "new"],
+      target: "new",
+    });
+    expect(requestedSwitch(body("old"), "old").target).toBe("old");
+    expect(() => requestedSwitch(body("a", "b"), undefined)).toThrow("--fallback");
+    expect(() => requestedSwitch(body(), undefined)).toThrow("--fallback");
+  });
+});
+
 describe("the takeover rules", () => {
   const read = (v: Version, until: number | null = null) => ({
-    ...describeVersion(v, (commit: string) => (commit === NEW ? "1" : null), "1"),
+    ...describeVersion(v, (c: string) => (c === NEW ? "1" : c === NEXT ? "2" : null), "1"),
     until,
   });
   const NEW_ON = read(version(3, `${NEW}-3-1`));
@@ -209,7 +325,15 @@ describe("the takeover rules", () => {
   });
 
   type Read = ReturnType<typeof read>;
-  type Takeover = { worker: string; target: Read; web: Read[]; jobs: Read[] } & {
+  type Pending = Read & { worker: string; pending: true };
+  const soon = (worker: string, v: Read): Pending => ({ ...v, worker, pending: true });
+  type Takeover = {
+    worker: string;
+    target: Read;
+    web: Read[];
+    jobs: Read[];
+    pending?: Pending[];
+  } & {
     [key in "rows" | "busy"]?: number;
   } & { [key in "complete" | "migrated" | "saving"]?: boolean };
   const quiet = { web: [NEW_OFF], jobs: [JOBS_OFF] };
@@ -262,6 +386,49 @@ describe("the takeover rules", () => {
       false,
     ],
   ];
+  cases.push([
+    "compatible Jobs, but web already follows newer rules",
+    { worker: "jobs", target: JOBS_OFF, web: [read(version(9, `${NEXT}-9-1`))], jobs: [] },
+    false,
+  ]);
+  // Another command was allowed to switch and Cloudflare has not confirmed it yet.
+  cases.push(
+    [
+      "older web, alerts are about to be turned on",
+      { worker: "web", target: OLD_OFF, ...quiet, pending: [soon("web", NEW_ON)] },
+      false,
+    ],
+    [
+      "older Jobs, alerts are about to be turned on",
+      { worker: "jobs", target: JOBS_OLD_OFF, ...quiet, pending: [soon("web", NEW_ON)] },
+      false,
+    ],
+    [
+      "alerts turned on, older web is about to serve",
+      { worker: "web", target: NEW_ON, ...quiet, pending: [soon("web", OLD_OFF)] },
+      false,
+    ],
+    [
+      "alerts turned on, older Jobs is about to serve",
+      { worker: "web", target: NEW_ON, ...quiet, pending: [soon("jobs", JOBS_OLD_OFF)] },
+      false,
+    ],
+    [
+      "alerts off, another command is about to turn them on",
+      { worker: "web", target: NEW_OFF, ...quiet, pending: [soon("web", NEW_ON)] },
+      false,
+    ],
+    [
+      "the same older version again",
+      { worker: "web", target: OLD_OFF, ...quiet, pending: [soon("web", OLD_OFF)] },
+      true,
+    ],
+    [
+      "newer Jobs while older web is about to serve",
+      { worker: "jobs", target: JOBS_OFF, ...quiet, pending: [soon("web", OLD_OFF)] },
+      true,
+    ],
+  );
   it.each(cases)("%s", (_, input, allowed) => {
     expect(refusals(input).length === 0).toBe(allowed);
   });
@@ -306,6 +473,35 @@ describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
     expect(await alertRows(fixture.client)).toBe(1);
   });
 
+  it("lets one command decide at a time, and never waits forever", async () => {
+    await fixture.client.begin(async (first) => {
+      await lockSwitches(first);
+      await fixture.client.begin(async (second) => {
+        await expect(lockSwitches(second, 0)).rejects.toThrow("Another release or rollback");
+      });
+    });
+    await fixture.client.begin((next) => lockSwitches(next, 0));
+  });
+
+  it("keeps a claim until it is released or 15 minutes old", async () => {
+    const versions = async () =>
+      (
+        await fixture.client`SELECT version FROM drizzle.worker_switches
+          WHERE version = ANY(${[uuid(1), uuid(2), uuid(3)]}::uuid[]) ORDER BY 1`
+      ).map((row) => row.version);
+    const claim = (n: number) =>
+      fixture.client.begin((tx) => claimSwitch(tx, "web", [uuid(n)])) as Promise<{ claim: string }>;
+    await claim(1);
+    const second = await claim(2);
+    expect(await versions()).toEqual([uuid(1), uuid(2)]);
+    await releaseSwitch(fixture.client, second.claim);
+    await fixture.client`UPDATE drizzle.worker_switches
+      SET claimed_at = claimed_at - interval '16 minutes' WHERE version = ${uuid(1)}`;
+    const third = await claim(3);
+    expect(await versions()).toEqual([uuid(3)]);
+    await releaseSwitch(fixture.client, third.claim);
+  });
+
   it("counts other open transactions on the game lists", async () => {
     expect(await openTransactions(fixture.client)).toBe(0);
     await fixture.client.begin(async (tx) => {
@@ -315,11 +511,13 @@ describe.runIf(process.env.DATABASE_URL)("stored rows", () => {
   });
 });
 
-it("documents only the checked script for moving a Worker version", () => {
+it("documents no command that moves a Worker version past the gate", () => {
   const raw = readdirSync("docs", { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".md"))
     .filter((file) =>
-      /npx (?:--no-install )?wrangler rollback/.test(readFileSync(`docs/${file}`, "utf8")),
+      /^npx (?:--no-install )?wrangler (?:rollback|deploy --config (?:web\/wrangler\.staging|wrangler\.jobs))/m.test(
+        readFileSync(`docs/${file}`, "utf8").replaceAll(/`(?=npx)/g, "\n"),
+      ),
     );
   expect(raw).toEqual([]);
 });
