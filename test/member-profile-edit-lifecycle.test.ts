@@ -308,6 +308,113 @@ describe("shipped member-profile edit lifecycle", () => {
     },
   );
 
+  describe("a sign-out reply after the 10 second deadline", () => {
+    const matching = () => new Response(null, { headers: { "x-two-profile-version": "current" } });
+    const confirmed = () => new Response(null, { status: 303 });
+
+    async function timedOutSignOut() {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const f = fixture("", profile);
+      f.window.dispatchEvent(new Event("pageshow"));
+      f.requests[0]!.resolve(matching());
+      await flush();
+      f.enter({ bio: "Unsaved" });
+
+      const logout = f.document.createElement("form");
+      const button = Object.assign(f.document.createElement("button"), { disabled: false });
+      button.setAttribute("type", "submit");
+      logout.appendChild(button);
+      const attempts: ReturnType<typeof deferred<Response>>[] = [];
+      const deadlines: (() => void)[] = [];
+      const assign = vi.fn();
+      const tellOtherTabs = vi.fn();
+      runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+        window: f.window,
+        document: { ...f.document, querySelector: () => logout },
+        location: { assign },
+        localStorage: { setItem: tellOtherTabs },
+        fetch: () => {
+          const attempt = deferred<Response>();
+          attempts.push(attempt);
+          return attempt.promise;
+        },
+        setTimeout: (callback: () => void, ms: number) => ms === 10_000 && deadlines.push(callback),
+        clearTimeout: vi.fn(),
+        CustomEvent,
+      });
+      const alert = () =>
+        logout.querySelector('[role="alert"]')?.getAttribute("data-testid") ?? null;
+      logout.dispatch("submit");
+      deadlines[0]!();
+      expect([profile.hidden, alert(), button.disabled]).toEqual([
+        false,
+        "logout-unconfirmed",
+        false,
+      ]);
+      return { ...f, profile, logout, button, attempts, alert, assign, tellOtherTabs };
+    }
+
+    it("hides private details once confirmed, without leaving the page or losing the draft", async () => {
+      const f = await timedOutSignOut();
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      f.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      expect(f.assign).not.toHaveBeenCalled();
+      expect(f.tellOtherTabs).not.toHaveBeenCalled();
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+      expect(f.departure().defaultPrevented).toBe(true);
+    });
+
+    it.each(["refused", "failed"])("keeps the profile and retry when it %s", async (outcome) => {
+      const f = await timedOutSignOut();
+      if (outcome === "refused") f.attempts[0]!.resolve(new Response(null, { status: 503 }));
+      else f.attempts[0]!.reject(new Error("offline"));
+      await flush();
+      expect([f.profile.hidden, f.alert(), f.button.disabled]).toEqual([
+        false,
+        "logout-unconfirmed",
+        false,
+      ]);
+
+      f.logout.dispatch("submit");
+      f.attempts[1]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      expect(f.assign).toHaveBeenCalledWith("/");
+      expect(f.tellOtherTabs).toHaveBeenCalledOnce();
+    });
+
+    it("hides private details when an earlier attempt is confirmed during a later one", async () => {
+      const f = await timedOutSignOut();
+      f.logout.dispatch("submit");
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect([f.profile.hidden, f.button.disabled]).toEqual([true, true]);
+      f.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+      f.attempts[1]!.resolve(new Response(null, { status: 503 }));
+      await flush();
+      expect([f.profile.hidden, f.alert(), f.button.disabled]).toEqual([
+        true,
+        "logout-error",
+        false,
+      ]);
+    });
+
+    it("keeps a newer sign-in by the same member and its draft", async () => {
+      const f = await timedOutSignOut();
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      f.requests.at(-1)!.resolve(matching());
+      await flush();
+      expect(f.profile.hidden).toBe(false);
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+    });
+  });
+
   it("only reveals the owner and games for the latest matching profile check", async () => {
     const profile = { hidden: true, dataset: { profileVersion: "original" } };
     const root = { closest: () => profile, querySelector: () => null };
