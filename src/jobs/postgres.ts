@@ -44,7 +44,8 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
 /**
  * The recorded written decisions on deleting unconfirmed alert addresses.
  * `stopped` overrides both grants. The first grant ends once that run is
- * verified, and only the separate recurring grant allows later passes.
+ * verified, and only the separate recurring grant allows later passes. A
+ * recurring grant recorded before then contradicts the first and allows nothing.
  */
 export interface AddressExpiryDecisions {
   stopped: boolean;
@@ -54,7 +55,7 @@ export interface AddressExpiryDecisions {
 
 const mayExpireAddresses = (decisions: AddressExpiryDecisions | undefined): boolean =>
   decisions?.stopped === false &&
-  (decisions.firstRun === "granted" ||
+  ((decisions.firstRun === "granted" && decisions.recurringGranted === false) ||
     (decisions.firstRun === "verified" && decisions.recurringGranted === true));
 
 export function pgPruneStores(
