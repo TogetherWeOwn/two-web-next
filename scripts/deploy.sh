@@ -39,7 +39,8 @@ rollback() {
   trap - EXIT INT TERM
   if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
     echo "Promotion failed; rolling back $worker to $prev." >&2
-    timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes || true
+    timeout 120 scripts/rollback.sh production web "$prev" ||
+      echo "The rollback did not finish. Check what $worker serves, then run scripts/rollback.sh again." >&2
   fi
   exit "$status"
 }
@@ -63,11 +64,6 @@ deploy_production() {
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
-  export MIGRATION_TARGET=production GITHUB_SHA="$commit"
-  node ci/db-migrate.mjs plan
-  node ci/db-migrate.mjs apply
-  node ci/db-migrate.mjs verify
-
   # Uploading a version never changes routes, custom domains or cron triggers (a
   # full deploy retries domain provisioning on the apex and fails).
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
@@ -78,6 +74,15 @@ deploy_production() {
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
+  # Before the schema or any traffic changes: neither the new version nor the one
+  # a failed promotion returns to may leave an ended price alert stored.
+  node ci/alert-writers.mjs check production web "$new" --fallback "$prev"
+
+  export MIGRATION_TARGET=production GITHUB_SHA="$commit"
+  node ci/db-migrate.mjs plan
+  node ci/db-migrate.mjs apply
+  node ci/db-migrate.mjs verify
+
   echo "promoting $new over $prev"
 
   trap rollback EXIT
@@ -93,6 +98,7 @@ deploy_production() {
     # deployable-versions list and then crashes on the 100% step.
     specs=("$new@$pct")
     if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
+    node ci/alert-writers.mjs check production web "$new" --fallback "$prev"
     npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
@@ -108,6 +114,7 @@ deploy_production() {
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
+  node ci/alert-writers.mjs settle production
 }
 
 deploy_production
