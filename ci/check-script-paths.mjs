@@ -10,7 +10,7 @@ const PATH = new RegExp(
   `(?:^|[\\s"'=(])((?:\\.{1,2}/)*)((?:${ROOTS})/[\\w./@-]+\\.(?:${EXT}))(?![\\w.])`,
   "g",
 );
-const LOCAL = "<?(?![a-z][a-z\\d+.-]*:|[#/])([^)\\s#?>]+)";
+const LOCAL = "(?!<?(?:[a-z][a-z\\d+.-]*:|[#/]))<?([^)\\s#?>]+)";
 const LINK = new RegExp(`\\]\\(${LOCAL}|^ {0,3}\\[[^\\]]+\\]:\\s+${LOCAL}`, "gim");
 // The stack from #3590 to #3593 edits these lines. Fixing them before it lands would conflict.
 const PENDING = new Set([
@@ -54,7 +54,7 @@ for (const { where, text, dir } of sources) {
 const docs = files.filter((file) => file.endsWith(".md"));
 for (const file of docs) {
   const prose = read(file)
-    .replace(/^(`{3,}|~{3,})[\s\S]*?^\1/gm, "")
+    .replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, "")
     .replace(/`[^`\n]*`/g, "");
   for (const [, inline, reference] of prose.matchAll(LINK)) {
     const target = posix.join(posix.dirname(file), decodeURIComponent(inline ?? reference));
