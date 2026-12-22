@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts one recorded Worker version at 100%, back or forward. Refuses, before
 # anything changes, a version that would mishandle stored price alerts
-# (docs/jobs-handoff.md, "Rolling back with stored alerts"). Safe to run again.
+# (docs/jobs-handoff.md, "Rolling back with stored alerts"). Safe to run again,
+# and beside another release or rollback.
 set -euo pipefail
 
 usage="usage: scripts/rollback.sh <production|staging> <web|jobs> <version-id>"
@@ -20,5 +21,6 @@ esac
 cd "$(dirname "$0")/.."
 export WRANGLER_SEND_METRICS=false
 node ci/alert-writers.mjs check "$environment" "$worker" "$version"
-npx --no-install wrangler rollback "$version" --name "$name" --yes
+node ci/traffic-gate.mjs "$environment" -- \
+  npx --no-install wrangler rollback "$version" --name "$name" --yes
 node ci/alert-writers.mjs settle "$environment" "$worker" "$version"

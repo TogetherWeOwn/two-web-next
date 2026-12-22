@@ -1,0 +1,213 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  Refusal,
+  WORKERS,
+  claimSwitch,
+  databaseConfig,
+  explain,
+  judge,
+  lockSwitches,
+  releaseSwitch,
+  withStoredState,
+} from "./alert-writers.mjs";
+
+// Runs one wrangler command and stands between it and Cloudflare. Only this
+// process holds the API token, so a switch cannot reach Cloudflare without it.
+// When wrangler asks to move web or Jobs traffic, the gate takes a database
+// lock, decides, and records a claim before it passes the request on. A check
+// that ran earlier decides nothing, and a wrangler that outlives the gate can
+// no longer switch. docs/jobs-handoff.md, "Rolling back with stored alerts".
+
+// A claim counts for DRAIN_MS (15 minutes), so a switch must be sent long before that.
+export const SEND_WITHIN_MS = 30_000;
+const CONFIRM_TRIES = 10;
+// Writes that never change which version serves.
+const HARMLESS = ["assets-upload-session", "schedules", "script-settings", "subdomain", "versions"];
+
+const usage =
+  "Usage: traffic-gate.mjs <production|staging> [--fallback <version-id>] -- <wrangler command>";
+
+/** The Worker script a request writes to, and the part of it. Null for reads and everything else. */
+export function scriptWrite(method, path) {
+  if (method === "GET" || method === "HEAD") return null;
+  const match = /\/workers\/(scripts|services|workers|dispatch)\/([^/?]+)(?:\/([^?]*))?/.exec(path);
+  return match && { name: match[1] === "scripts" ? match[2] : match[0], part: match[3] ?? "" };
+}
+
+/** The one version a deployment request brings in, next to the fallback in a split. */
+export function requestedSwitch(body, fallback) {
+  const ids = (JSON.parse(body).versions ?? [])
+    .filter((version) => version.percentage !== 0)
+    .map((version) => version.version_id);
+  const targets = ids.filter((id) => id !== fallback);
+  if (ids.length === 0 || targets.length > 1)
+    throw new Refusal("A split must be the new version and the --fallback version.");
+  return { ids, target: targets[0] ?? fallback };
+}
+
+async function admit(environment, worker, { ids, target }, fallback) {
+  const back = target === fallback ? undefined : fallback;
+  return withStoredState(databaseConfig(environment), async (sql) => {
+    if (!sql) {
+      const claimedAt = Date.now();
+      await judge(environment, worker, target, back, null);
+      return { claim: null, claimedAt };
+    }
+    return sql.begin(async (tx) => {
+      await lockSwitches(tx);
+      await judge(environment, worker, target, back, tx);
+      return claimSwitch(tx, worker, ids);
+    });
+  });
+}
+
+async function release(environment, claim) {
+  if (!claim) return;
+  try {
+    await withStoredState(databaseConfig(environment), (sql) => releaseSwitch(sql, claim));
+  } catch {
+    console.error("The switch claim could not be removed. It expires after 15 minutes.");
+  }
+}
+
+export async function runGated(environment, fallback, command) {
+  const upstream = process.env.CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!token) throw new Refusal("CLOUDFLARE_API_TOKEN is required.");
+  databaseConfig(environment);
+  const local = `Bearer ${randomBytes(32).toString("hex")}`;
+  let failed = false;
+
+  const forward = (request, body, signal) =>
+    fetch(upstream + request.url, {
+      method: request.method,
+      headers: {
+        ...(request.headers["content-type"] && { "content-type": request.headers["content-type"] }),
+        // Asset uploads carry a short-lived token of their own.
+        authorization:
+          request.headers.authorization === local
+            ? `Bearer ${token}`
+            : (request.headers.authorization ?? ""),
+      },
+      ...(body.length && { body }),
+      signal,
+    });
+
+  const confirmed = async (path, id) => {
+    for (let i = 0; i < CONFIRM_TRIES; i++) {
+      const list = await fetch(upstream + path, { headers: { authorization: `Bearer ${token}` } })
+        .then((response) => response.json())
+        .catch(() => null);
+      if (list?.result?.deployments?.some((deployment) => deployment.id === id)) return true;
+      await sleep(1000);
+    }
+    return false;
+  };
+
+  const passSwitch = async (request, body, worker) => {
+    const wanted = requestedSwitch(body, fallback);
+    const { claim, claimedAt } = await admit(environment, worker, wanted, fallback);
+    if (Date.now() - claimedAt > SEND_WITHIN_MS) {
+      await release(environment, claim);
+      throw new Refusal(
+        "This command was held up after its check. Nothing was switched. Run it again.",
+      );
+    }
+    let response;
+    let text;
+    try {
+      response = await forward(request, body, AbortSignal.timeout(SEND_WITHIN_MS));
+      text = await response.text();
+    } catch {
+      response = null;
+    }
+    if (response && response.status < 500) {
+      const id = response.ok && JSON.parse(text).result?.id;
+      if (!response.ok || (await confirmed(request.url.split("?")[0], id)))
+        await release(environment, claim);
+      return { status: response.status, text };
+    }
+    throw new Refusal(
+      `Cloudflare did not confirm the switch of ${worker} to ${wanted.target}. It may still happen, so other commands count that version as serving for 15 minutes. Run this again.`,
+    );
+  };
+
+  const handle = async (request, body) => {
+    const write = scriptWrite(request.method, request.url);
+    if (!write) {
+      const response = await forward(request, body);
+      return { status: response.status, text: await response.text() };
+    }
+    if (request.headers.authorization !== local) throw new Refusal("Not the command of this gate.");
+    const worker = Object.keys(WORKERS[environment]).find(
+      (key) => WORKERS[environment][key] === write.name,
+    );
+    if (!worker) throw new Refusal(`${write.name} is not the ${environment} web or Jobs Worker.`);
+    if (request.method === "POST" && write.part === "deployments")
+      return passSwitch(request, body, worker);
+    if (!HARMLESS.includes(write.part))
+      throw new Refusal(
+        `${request.method} ${write.name}/${write.part} could switch versions without a check.`,
+      );
+    const response = await forward(request, body);
+    return { status: response.status, text: await response.text() };
+  };
+
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    let answer;
+    try {
+      answer = await handle(request, Buffer.concat(chunks));
+    } catch (error) {
+      failed = true;
+      const message = explain(error);
+      console.error(message);
+      // 409: wrangler repeats a request only after 429 or 5xx.
+      const errors = [{ code: 409, message: "Stopped by ci/traffic-gate.mjs, see above." }];
+      answer = {
+        status: 409,
+        text: JSON.stringify({ success: false, errors, messages: [], result: null }),
+      };
+    }
+    response.writeHead(answer.status, { "content-type": "application/json" });
+    response.end(answer.text);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  const env = { ...process.env };
+  for (const name of Object.keys(env))
+    if (/^(CF|CLOUDFLARE)_(API_|EMAIL)|DATABASE_URL$/.test(name)) delete env[name];
+  env.CLOUDFLARE_API_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+  env.CLOUDFLARE_API_TOKEN = local.slice("Bearer ".length);
+  const code = await new Promise((resolve, reject) => {
+    const child = spawn(command[0], command.slice(1), { stdio: "inherit", env });
+    child.once("error", reject);
+    child.once("close", (status) => resolve(status ?? 1));
+  });
+  server.closeAllConnections();
+  server.close();
+  return code || (failed ? 1 : 0);
+}
+
+if (import.meta.main) {
+  const [environment, ...rest] = process.argv.slice(2);
+  const split = rest.indexOf("--");
+  const options = rest.slice(0, split);
+  try {
+    if (
+      !Object.hasOwn(WORKERS, environment ?? "") ||
+      split < 0 ||
+      rest.length === split + 1 ||
+      !(options.length === 0 || (options.length === 2 && options[0] === "--fallback"))
+    )
+      throw new Refusal(usage);
+    process.exitCode = await runGated(environment, options[1], rest.slice(split + 1));
+  } catch (error) {
+    console.error(explain(error));
+    process.exitCode = 1;
+  }
+}

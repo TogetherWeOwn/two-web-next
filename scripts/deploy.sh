@@ -98,8 +98,8 @@ deploy_production() {
     # deployable-versions list and then crashes on the 100% step.
     specs=("$new@$pct")
     if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
-    node ci/alert-writers.mjs check production web "$new" --fallback "$prev"
-    npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
+    node ci/traffic-gate.mjs production --fallback "$prev" -- \
+      npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
     if [ "$pct" = 100 ]; then
@@ -113,7 +113,8 @@ deploy_production() {
   echo "$worker serves $new at 100%"
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
-  npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
+  node ci/traffic-gate.mjs production -- \
+    npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
   node ci/alert-writers.mjs settle production
 }
 

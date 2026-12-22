@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,9 +13,9 @@ import { assertRollbackVersionId } from "./gradual-promote/gradual-promote.mjs";
 import { orderedDeploymentTime } from "./rollback-target.mjs";
 
 // An ended price alert must lose its copied list date at once. Only code that
-// knows `alert_added_at` does that, so scripts/deploy.sh and scripts/rollback.sh
-// ask here before any other version may serve. docs/jobs-handoff.md explains the
-// rules ("Rolling back with stored alerts").
+// knows `alert_added_at` does that. This file decides which version may serve,
+// and ci/traffic-gate.mjs applies that decision to every switch.
+// docs/jobs-handoff.md explains the rules ("Rolling back with stored alerts").
 
 // Holds the number of the alert storage rules a commit follows. Raise it when
 // code with the old number would mishandle rows that the new code writes.
@@ -24,7 +25,7 @@ export const DRAIN_MS = 15 * 60_000;
 const HISTORY_LIMIT = 10;
 const IDLE_WAIT_MS = 60_000;
 
-const WORKERS = {
+export const WORKERS = {
   production: { web: "two-web-next-production", jobs: "two-web-jobs-production" },
   staging: { web: "two-web-next", jobs: "two-web-jobs" },
 };
@@ -35,7 +36,8 @@ const LIST_FLAGS = [
   "ACCOUNT_PRICE_ALERTS_ENABLED",
 ];
 
-class Refusal extends Error {}
+export class Refusal extends Error {}
+const NEEDS_DATABASE = new Refusal("This move needs the database.");
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /**
@@ -50,10 +52,12 @@ export function describeVersion(version, contractAt, contract) {
   const bindings = version.resources?.bindings;
   const flag = (name) => bindings?.find((binding) => binding.name === name);
   const on = flag("ACCOUNT_PRICE_ALERTS_ENABLED");
+  const rules = commit === null ? null : contractAt(commit);
   return {
     id: version.id,
     commit,
-    compatible: commit !== null && contractAt(commit) === contract,
+    compatible: rules !== null && rules === contract,
+    newer: Number(rules) > Number(contract),
     alerts: !Array.isArray(bindings) || (!!on && !(on.type === "plain_text" && on.text !== "true")),
     cancel: LIST_FLAGS.every((name) => flag(name)?.text === "true"),
   };
@@ -80,26 +84,32 @@ export function servingSince(deployments, since) {
 }
 
 const named = (version) =>
-  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"})`;
+  `${version.id} (${version.commit ? `commit ${version.commit.slice(0, 12)}` : "no commit tag"}${version.pending ? ", another command may still be switching to it" : ""})`;
 
 /**
  * Why `target` may not take over, or an empty list. `web` and `jobs` hold every
- * version that serves or stopped less than DRAIN_MS ago. `saving`: members may
- * store more alerts before it takes over.
+ * version that serves or stopped less than DRAIN_MS ago, `pending` those that
+ * other commands may still switch to. `saving`: members may store more alerts
+ * before it takes over.
  */
 export function refusals({
   worker,
   target,
   web,
   jobs,
+  pending = /** @type {any[]} */ ([]),
   complete = true,
   rows = 0,
   busy = 0,
   migrated = true,
   saving = false,
 }) {
-  const others = [...web, ...jobs].filter((version) => version.id !== target.id);
+  const others = [...web, ...jobs, ...pending].filter((version) => version.id !== target.id);
+  // This checkout cannot know what newer rules need, not even for its own version.
+  const newer = [target, ...others].find((version) => version.newer);
+  if (newer) return [`${named(newer)} follows newer alert rules; use the scripts of that commit`];
   const live = web.filter((version) => version.until === null);
+  const nextWeb = pending.filter((version) => version.worker === "web");
   if (!target.compatible) {
     const on = [target, ...others].filter((version) => version.alerts);
     return [
@@ -111,14 +121,15 @@ export function refusals({
   }
   if (!migrated) return ["migration 1060 is not applied, so list saves would fail"];
   if (worker !== "web") return [];
-  if (!target.cancel && (rows || saving) && live.some((version) => version.cancel))
+  const willSave = saving || nextWeb.some((version) => version.alerts);
+  if (!target.cancel && (rows || willSave) && [...live, ...nextWeb].some((v) => v.cancel))
     return ["members can have stored alerts, and could not turn them off in this version"];
   if (!target.alerts || live.some((version) => version.alerts)) return [];
   const older = others.filter((version) => !version.compatible);
   return [
     ...older.map(
       (version) =>
-        `it turns alerts on, and ${named(version)} ${version.until === null ? "still serves" : "may still be finishing work"}`,
+        `it turns alerts on, and ${named(version)} ${version.pending ? "is not compatible" : version.until === null ? "still serves" : "may still be finishing work"}`,
     ),
     ...(complete
       ? []
@@ -202,7 +213,7 @@ function reader(environment) {
   };
 }
 
-function databaseConfig(environment) {
+export function databaseConfig(environment) {
   return migrationConnectionConfig(
     process.env,
     environment,
@@ -217,6 +228,25 @@ async function withDatabase(config, work) {
     return await work(sql);
   } finally {
     await sql.end({ timeout: 5 });
+  }
+}
+
+/**
+ * Runs `work(sql)`. If the database cannot be used it runs `work(null)`, so a
+ * move that needs nothing from the database still works while it is down.
+ */
+export async function withStoredState(config, work) {
+  let failure;
+  try {
+    return await withDatabase(config, work);
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    failure = error;
+  }
+  try {
+    return await work(null);
+  } catch (error) {
+    throw error === NEEDS_DATABASE ? failure : error;
   }
 }
 
@@ -262,27 +292,86 @@ async function storedState(sql) {
   return { busy, rows: await alertRows(sql), migrated: await migrationApplied(sql) };
 }
 
+const CLAIM_LOCK_KEY = 11161060;
+const CLAIM_WAIT_MS = 60_000;
+
+/** Takes the lock that lets one command at a time decide on a switch, until `tx` ends. */
+export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
+  const giveUp = Date.now() + waitMs;
+  while (true) {
+    const [lock] = await tx`SELECT pg_try_advisory_xact_lock(${CLAIM_LOCK_KEY}) AS held`;
+    if (lock.held) return;
+    if (Date.now() > giveUp)
+      throw new Refusal("Another release or rollback is switching now. Run this again.");
+    await sleep(500);
+  }
+}
+
 /**
- * Refuses, before anything changes, a version that may not take over. With
- * `fallback`, also refuses when the version a failed release returns to could
- * not take over from `id`.
+ * Records, under the lock, the versions a command is about to switch to. The
+ * claim outlives its command: until Cloudflare confirms the switch, or
+ * DRAIN_MS has passed, every other command counts these versions as serving.
  */
-export async function check(environment, worker, id, fallbackId) {
-  const config = databaseConfig(environment);
+export async function claimSwitch(tx, worker, ids) {
+  await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
+    claim uuid NOT NULL, worker text NOT NULL, version uuid NOT NULL,
+    claimed_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
+  await tx`DELETE FROM drizzle.worker_switches
+    WHERE claimed_at < clock_timestamp() - ${DRAIN_MS} * interval '1 millisecond'`;
+  const claim = randomUUID();
+  const claimedAt = Date.now();
+  await tx`INSERT INTO drizzle.worker_switches (claim, worker, version)
+    SELECT ${claim}, ${worker}, unnest(${ids}::uuid[])`;
+  return { claim, claimedAt };
+}
+
+export async function releaseSwitch(sql, claim) {
+  await sql`DELETE FROM drizzle.worker_switches WHERE claim = ${claim}`;
+}
+
+async function openClaims(sql) {
+  const [{ exists }] =
+    await sql`SELECT to_regclass('drizzle.worker_switches') IS NOT NULL AS exists`;
+  if (!exists) return [];
+  return sql`SELECT DISTINCT worker, version FROM drizzle.worker_switches
+    WHERE claimed_at >= clock_timestamp() - ${DRAIN_MS} * interval '1 millisecond'`;
+}
+
+/**
+ * Refuses a version that may not take over. With `fallbackId`, also refuses
+ * when the version a failed release returns to could not take over from `id`.
+ * The answer holds for a switch only while the caller holds the lock.
+ */
+export async function judge(environment, worker, id, fallbackId, sql) {
   const cloudflare = reader(environment);
-  const [target, fallback, now] = await Promise.all([
+  // Claims first: one that is gone by now has landed, so the deployments show it.
+  const claims = sql ? await openClaims(sql) : [];
+  const [target, fallback, serving, pending] = await Promise.all([
     cloudflare.view(worker, id),
     fallbackId ? cloudflare.view(worker, fallbackId) : null,
     cloudflare.serving(),
+    Promise.all(
+      claims.map(async (claim) => ({
+        ...(await cloudflare.view(claim.worker, claim.version)),
+        worker: claim.worker,
+        until: null,
+        pending: true,
+      })),
+    ),
   ]);
-  // Between compatible versions the database has nothing to add, and a rollback
-  // must still work while it is down.
-  const settled = [target, fallback].every((v) => !v || (v.compatible && v.cancel));
-  const proven = [...now.web, ...now.jobs].some((v) => v.until === null && v.compatible);
-  const stored =
-    settled && proven
-      ? { busy: 0, rows: 0, migrated: true }
-      : await withDatabase(config, storedState);
+  const now = { ...serving, pending };
+  const live = (versions) => versions.filter((version) => version.until === null);
+  if (!sql) {
+    // Safe without a claim: an older version is refused for 15 minutes after
+    // alerts were on, and the gate sends this switch within SEND_WITHIN_MS.
+    const targets = [target, fallback].filter(Boolean);
+    const steady =
+      targets.every((v) => v.compatible && (worker === "jobs" || v.cancel)) &&
+      (worker === "jobs" || live(now.web).some((v) => v.alerts)) &&
+      live([...now.web, ...now.jobs]).some((v) => v.compatible);
+    if (!steady) throw NEEDS_DATABASE;
+  }
+  const stored = sql ? await storedState(sql) : { busy: 0, rows: 0, migrated: true };
   const refuse = async (version, reasons, heading) => {
     if (reasons.length === 0) return;
     const hints = [];
@@ -316,11 +405,18 @@ export async function check(environment, worker, id, fallbackId) {
   );
   if (!fallback) return;
   const others = now[worker].filter((version) => version.id !== target.id);
-  const serving = { ...now, [worker]: [...others, { ...target, until: null }] };
+  const after = { ...now, [worker]: [...others, { ...target, until: null }] };
   await refuse(
     fallback,
-    refusals({ worker, target: fallback, ...serving, ...stored, saving: target.alerts }),
+    refusals({ worker, target: fallback, ...after, ...stored, saving: target.alerts }),
     "Refusing the release. If it fails, web cannot go back to",
+  );
+}
+
+/** Answers early, before a command starts. Only ci/traffic-gate.mjs decides on the switch itself. */
+export function check(environment, worker, id, fallbackId) {
+  return withStoredState(databaseConfig(environment), (sql) =>
+    judge(environment, worker, id, fallbackId, sql),
   );
 }
 
@@ -370,6 +466,12 @@ export async function settle(environment, worker, id, log = console.log) {
   });
 }
 
+/** Driver errors can hold connection details, so only our own text is printed. */
+export const explain = (error) =>
+  error instanceof Refusal
+    ? error.message
+    : `The price alert check could not finish. ${safeMigrationError(error)}`;
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, environment, worker, id, flag, fallback] = process.argv.slice(2);
   try {
@@ -390,12 +492,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await settle(environment, worker, id);
     else throw new Refusal("Unknown alert-writers.mjs arguments.");
   } catch (error) {
-    // Driver errors can hold connection details, so only our own text is printed.
-    console.error(
-      error instanceof Refusal
-        ? error.message
-        : `The price alert check could not finish. ${safeMigrationError(error)}`,
-    );
+    console.error(explain(error));
     process.exitCode = 1;
   }
 }
