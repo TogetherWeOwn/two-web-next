@@ -58,6 +58,14 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     background: var(--color-lobby-raised);
     padding: 1rem;
     overflow-wrap: anywhere;
+    container-type: inline-size;
+  }
+
+  /* Zoomed cards narrower than this keep the full title size. */
+  @container (inline-size >= 13.75rem) {
+    .deal-card h2 {
+      font-size: min(clamp(1.6rem, 3vw, 2.7rem), 10cqi);
+    }
   }
 
   img {
