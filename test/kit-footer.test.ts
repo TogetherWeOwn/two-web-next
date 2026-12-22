@@ -30,10 +30,10 @@ describe("Ember footer", () => {
     }
   });
 
-  it("identifies the operator in the footer without publishing an address", () => {
+  it("identifies the operator in the footer with nothing else", () => {
     const footer = html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
     expect(footer).toContain("© TWO Gaming LLC");
-    expect(footer).not.toContain("76541");
+    expect(footer).not.toMatch(/\b\d{5}\b/);
   });
 });
 

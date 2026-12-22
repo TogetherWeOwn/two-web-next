@@ -186,7 +186,7 @@ describe("price alert pass in the scheduled handler", () => {
         "Game (VR): $9.99 on Steam\nhttps://store.steampowered.com/app/440/",
       ),
     });
-    expect(message.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(message.text).toContain("TWO Gaming LLC");
     expect(message.text).not.toContain("Cleared Game");
     expect(message.text).not.toContain(member);
     const unsubscribe = new URL(
