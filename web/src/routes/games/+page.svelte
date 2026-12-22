@@ -19,6 +19,7 @@ const usd = new Intl.NumberFormat("en", {
 type Discovery = NonNullable<PageProps["data"]["discovery"]>;
 type PreviewCard = Discovery["upcoming"][number] | Discovery["best"][number];
 const popular = $derived(data.games.filter((game) => game.community?.owned).slice(0, 4));
+const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 </script>
 
 {#snippet shelf(title: string, cards: PreviewCard[], href?: string, featured = false)}
@@ -58,6 +59,25 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
   {/if}
 {/snippet}
 
+{#snippet catalogControls()}
+  <nav class="sorts" aria-label="Sort games">
+    {#if data.filters}<span class="label">Sort by</span>{/if}
+    {#each data.sorts as item (item.value)}
+      <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
+    {/each}
+  </nav>
+  {#if data.filters}
+    {@const f = data.filters}
+    <nav class="sorts" aria-label="Game collections">
+      <span class="label">Collections</span>
+      {#each f.presets as item (item.value)}
+        <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
+      {/each}
+    </nav>
+    <search><GamesFilterForm form={f} /></search>
+  {/if}
+{/snippet}
+
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
 <Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
   theme="schedule" scheduleStyles={false} mainClass="games-page"
@@ -93,22 +113,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     {@render shelf("Free offers", d.free, "/games?preset=free")}
     {#if shelves}<h2 id="browse-games">Browse all games</h2>{/if}
   {/if}
-  <nav class="sorts" aria-label="Sort games">
-    {#if data.filters}<span class="label">Sort by</span>{/if}
-    {#each data.sorts as item (item.value)}
-      <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
-    {/each}
-  </nav>
-  {#if data.filters}
-    {@const f = data.filters}
-    <nav class="sorts" aria-label="Game collections">
-      <span class="label">Collections</span>
-      {#each f.presets as item (item.value)}
-        <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
-      {/each}
-    </nav>
-    <search><GamesFilterForm form={f} /></search>
-  {/if}
+  {#if !resultsFirst}{@render catalogControls()}{/if}
   {#if data.games.length}
     <ul class="games" role="list">
       {#each data.games as game (game.slug)}
@@ -157,6 +162,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
       {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
     </nav>
   {/if}
+  {#if resultsFirst}{@render catalogControls()}{/if}
   <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
   {#if data.rank}
     {#if data.rank.scope === "global"}
