@@ -99,7 +99,7 @@ export function landedClaims(claims, deployments) {
 
 export const servedBy = (versions) =>
   versions.filter(({ percentage }) => percentage > 0).map((version) => version.version_id);
-const sameIds = (a, b) => [...a].sort().join() === [...b].sort().join();
+export const sameIds = (a, b) => [...a].sort().join() === [...b].sort().join();
 
 /** Newest first: what served, from when, and until when. The newest has no end. */
 function timeline(deployments) {
@@ -405,7 +405,8 @@ export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
  * proof of what became of the request: Cloudflare rejected it, or lists the
  * deployment. A claim never expires, because an accepted request can be carried
  * out at any later time. `release` ties the steps of one release to its way back,
- * which is the claim with the same id (ci/web-release.mjs).
+ * which is the claim with the same id (ci/web-release.mjs). A way back that repairs
+ * something else has no steps.
  */
 export async function claimSwitch(tx, worker, versions, release = null, claim = randomUUID()) {
   await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
@@ -554,9 +555,9 @@ async function listDeployments(name, query = {}) {
   return list;
 }
 
-/** The last deployments of web. The first one serves now. */
+/** The last 100 deployments of web. The first one serves now. */
 export async function webDeployments(environment) {
-  const list = await listDeployments(WORKERS[environment].web);
+  const list = await listDeployments(WORKERS[environment].web, { per_page: "100" });
   if (list.length === 0) throw new Refusal("Cloudflare returned no deployments.");
   return list;
 }

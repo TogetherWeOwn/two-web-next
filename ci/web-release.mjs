@@ -10,6 +10,7 @@ import {
   dropSwitch,
   endProven,
   explain,
+  sameIds,
   servedBy,
   taggedCommit,
   webDeployments,
@@ -25,14 +26,17 @@ import { admit, reject, requestedSwitch, runGated } from "./traffic-gate.mjs";
 // one that may return at any time, and allows nothing that this would break. The
 // release may use that claim once, without the database. Everything after that
 // needs the database again: `recover` then finds the release in the claims and
-// takes web back, from another process or machine. docs/jobs-handoff.md, "When a
-// release fails".
+// takes web back, from another process or machine. It runs after a failed deploy
+// and on a schedule, because a switch without an answer can land at any time.
+// docs/jobs-handoff.md, "When a release fails".
 
 const PAUSE_MS = 10_000;
 /** How often `back` tries before it leaves the rest to `recover`. */
 const BACK_TRIES = 6;
 /** The deploy job may take 15 minutes. A release that made no step for that long has ended. */
 const RELEASE_MINUTES = 15;
+/** How far the clocks of Cloudflare and the database may be apart. */
+const CLOCKS_MS = 60_000;
 
 /**
  * What a release knows about itself, in a file, because each step is a process
@@ -94,13 +98,17 @@ const byClaim = (environment, file, release) => ({
   rejected: () => writeRelease(file, release),
 });
 
-/** The way back as a new decision, for when the claim of the first step cannot be used. */
-const byDatabase = (environment, release) => ({
+/**
+ * The way back with a claim of its own, for when the one of the first step cannot be
+ * used. `replaces` asks again, under the lock, for the deployment that it replaces.
+ */
+const byDatabase = (environment, replaces) => ({
   admit: (worker, body) =>
     admit(environment, worker, body, undefined, async (tx, _, versions) => {
-      const [current] = await webDeployments(environment);
-      if (worker !== "web" || !isStep(release, current)) throw new Refusal(MOVED);
-      return { claim: await claimSwitch(tx, worker, versions), after: current.id };
+      const current = await replaces(tx);
+      if (worker !== "web" || !current) throw new Refusal(MOVED);
+      const id = randomUUID();
+      return { claim: await claimSwitch(tx, worker, versions, id, id), after: current.id };
     }),
   rejected: (claim) => reject(environment, claim),
 });
@@ -123,12 +131,16 @@ async function finish(environment, file) {
 const forget = (environment, release) =>
   withDatabase(databaseConfig(environment), (sql) => dropSwitch(sql, release.id));
 
-/** Forgets a way back that will not be needed, unless a step without an answer may still land. */
+/**
+ * Closes a way back that will not be needed, unless a step without an answer may
+ * still land. The record stays, because it says that the release never finished.
+ */
 const withdraw = (environment, { id }) =>
   withDatabase(
     databaseConfig(environment),
-    (sql) => sql`DELETE FROM drizzle.worker_switches WHERE claim = ${id} AND NOT EXISTS (
-      SELECT 1 FROM drizzle.worker_switches WHERE release = ${id} AND claim <> ${id} AND deployment IS NULL)`,
+    (sql) => sql`UPDATE drizzle.worker_switches SET deployment = 'never sent'
+      WHERE claim = ${id} AND NOT EXISTS (
+        SELECT 1 FROM drizzle.worker_switches WHERE release = ${id} AND claim <> ${id} AND deployment IS NULL)`,
   );
 
 /** Takes a failed release back. Safe to run again. */
@@ -147,7 +159,12 @@ async function back(environment, file) {
       }
       // An open way back is used even if web already serves the old version: a step may not be listed yet.
       if (!mine && !open) return console.log(`web serves ${release.to}.`);
-      const move = open ? byClaim(environment, file, release) : byDatabase(environment, release);
+      const move = open
+        ? byClaim(environment, file, release)
+        : byDatabase(environment, async () => {
+            const [current] = await webDeployments(environment);
+            return isStep(release, current) && current;
+          });
       if ((await goTo(environment, release.to, move)) === 0) {
         if (release.way === "given up") await forget(environment, release);
         continue;
@@ -163,75 +180,118 @@ async function back(environment, file) {
 }
 
 /**
- * Where a dead release goes back to: the version that its last step replaced. That
- * is the one before the release, or a newer one if the step landed late.
+ * The version that web should serve: what it would serve if every switch had
+ * landed in the order in which it was decided, and if no release that did not
+ * finish had been made. Cloudflare lists switches in the order in which they
+ * landed, newest first, and one without an answer can land over a newer decision.
+ *
+ * Each deployment has the `claim` that explains it, and `claims` holds the open
+ * ones too. A claim with `back` decided nothing: it is a way back, or a step of a
+ * release that did not finish. `back` is the version to go back to.
  */
-function replacedBy(release, earlier) {
-  const replaced = earlier.find(
-    (deployment) =>
-      releaseOf(deployment) !== release.id && !messageOf(deployment)?.startsWith(release.id),
-  );
-  const ids = replaced ? servedBy(replaced.versions) : [];
-  return ids.length === 1 ? ids[0] : release.to;
-}
-
-/**
- * The release that web serves, unless it finished or may still be running.
- * `late`: a step of `commit` got no answer less than 15 minutes ago, is not
- * listed, and may still land.
- */
-async function unfinished(environment, commit) {
-  return withDatabase(databaseConfig(environment), async (sql) => {
-    if (!(await anySwitches(sql))) return {};
-    // Before asking what serves: a step that lands in between is seen by one of the two.
-    const open = await endProven(environment, sql);
-    const [current, ...earlier] = await webDeployments(environment);
-    const since = new Date(Date.now() - RELEASE_MINUTES * 60_000);
-    const [release] = await sql`
-      SELECT back.claim AS id, back.version AS to, step.version AS from, step.commit = ${commit}
-        OR NOT EXISTS (SELECT 1 FROM drizzle.worker_switches
-          WHERE release = back.claim AND claimed_at > ${since.toISOString()}) AS ended
-      FROM drizzle.worker_switches step
-      JOIN drizzle.worker_switches back ON back.claim = step.release
-      WHERE step.version <> back.version
-        AND (step.release::text = ${releaseOf(current) ?? null} OR step.answer = ${current.id})`;
-    if (release && !release.ended)
-      console.log(`Release ${release.id} may still be running. It stays as it is.`);
-    const late = open.some(
-      (step) =>
-        step.release !== null &&
-        step.release !== step.claim &&
-        step.commit === commit &&
-        step.claimed_at > since,
+function rightful([deployment, ...older], claims, back) {
+  if (!deployment) return back;
+  const { claim, id } = deployment;
+  if (claim?.back) return rightful(older, claims, claim.back);
+  const ids = servedBy(deployment.versions);
+  const unclear = (why) =>
+    new Refusal(
+      `Nobody can tell which version web should serve. Deployment ${id} brought in ${ids.join(" and ")}. ${why} Web stays as it is. Move it to the right version with scripts/rollback.sh.`,
     );
-    if (!release?.ended) return { late };
-    return { release: { ...release, to: replacedBy(release, earlier) }, late };
-  });
+  if (claim && claim.answer !== id) {
+    const newer = ({ claim: other }) => other?.claimed_at > claim.claimed_at && !other.back;
+    if (older.some(newer)) return rightful(older, claims, back);
+    const since = claim.claimed_at.getTime() - CLOCKS_MS;
+    if (older.some((other) => !other.claim && Date.parse(other.created_on) > since))
+      throw unclear("It landed late, over a move that was made without these scripts.");
+  }
+  if (ids.length > 1) throw unclear("No release is known that did this.");
+  if (!claim && messageOf(deployment) === undefined)
+    for (const open of claims.filter((open) => !open.deployment && sameIds(open.versions, ids)))
+      if (rightful([{ ...deployment, claim: open }, ...older], claims, back) !== ids[0])
+        throw unclear("It has no message, so it may be a new move or an old one that landed late.");
+  return ids[0];
 }
 
 /**
- * Takes web back if it serves a release that never finished: its process died,
- * or could not reach the database. `commit` is the one being released: a release
- * of it from before is over, because the deploy workflow runs one at a time. With
- * `wait`, goes on until it is done and no step can come late.
+ * What web serves and what it should serve. `running`: a release that may still go
+ * on, so nothing is decided. One of `commit` is over. `late`: a step of `commit`
+ * got no answer less than 15 minutes ago and may still land.
+ */
+async function survey(environment, sql, commit) {
+  if (!(await anySwitches(sql))) return {};
+  // First: a step that lands during this look still counts as late, and is seen by the next one.
+  const since = new Date(Date.now() - RELEASE_MINUTES * 60_000);
+  const steps = await sql`
+    SELECT step.release, step.commit, step.deployment IS NULL AS open
+    FROM drizzle.worker_switches step
+    JOIN drizzle.worker_switches back ON back.claim = step.release
+    WHERE step.version <> back.version AND step.claimed_at > ${since.toISOString()}`;
+  const late = steps.some((step) => step.open && step.commit === commit);
+  const running = steps.find((step) => step.commit !== commit)?.release;
+  if (running) return { running, late };
+  const deployments = await webDeployments(environment);
+  // After reading the list, so that every claim behind it is proven.
+  await endProven(environment, sql);
+  const claims = await sql`
+    SELECT made.claim, made.release, made.answer, made.deployment, back.version AS back,
+      min(made.claimed_at) AS claimed_at, array_agg(made.version::text) AS versions
+    FROM drizzle.worker_switches made
+    LEFT JOIN drizzle.worker_switches back ON back.claim = made.release
+    WHERE made.worker = 'web' AND (made.deployment IS NULL
+      OR made.deployment IN ${sql(deployments.map(({ id }) => id))})
+    GROUP BY made.claim, made.release, made.answer, made.deployment, back.version`;
+  const explained = deployments.map((deployment) => ({
+    ...deployment,
+    claim: claims.find((claim) => claim.deployment === deployment.id),
+  }));
+  const [current] = explained;
+  const wanted = rightful(explained, claims);
+  const open = claims.filter((claim) => !claim.deployment).length;
+  return { late, current, wanted, open, moved: !serves(current, wanted) };
+}
+
+/**
+ * Takes web back if it serves a release that never finished, because its process
+ * died or could not reach the database, or a switch that landed over a newer one.
+ * `commit` is the one being released: a release of it from before is over, because
+ * the deploy workflow runs one at a time. With `wait`, goes on until it is done and
+ * no step of `commit` can be expected. One that lands even later is for a new run.
  */
 async function recover(environment, commit, wait) {
-  databaseConfig(environment); // Missing settings do not come back by waiting.
+  const config = databaseConfig(environment); // Missing settings do not come back by waiting.
   let said;
   const again = async (problem) => {
     if (problem !== said) console.error(`${problem} Looking again every ${PAUSE_MS / 1000}s.`);
     said = problem;
     await sleep(PAUSE_MS);
   };
+  const look = (sql) => survey(environment, sql, commit);
   while (true) {
     try {
-      const { release, late } = await unfinished(environment, commit);
-      if (release) {
-        console.log(`Release ${release.id} did not finish. Taking web back to ${release.to}.`);
-        const code = await goTo(environment, release.to, byDatabase(environment, release));
-        if (code !== 0) throw new Refusal("The way back did not go through.");
+      const { running, late, current, wanted, open, moved } = await withDatabase(config, look);
+      if (moved) {
+        const { claim, release } = current.claim;
+        console.log(
+          `${(release ?? claim) === claim ? `Switch ${claim} landed over a newer one.` : `Release ${release} did not finish.`} Taking web back to ${wanted}.`,
+        );
+        const move = byDatabase(environment, async (tx) => {
+          const now = await look(tx);
+          return now.moved && now.wanted === wanted && now.current;
+        });
+        // It also fails when another run of this did the same first. Then all is well.
+        if (
+          (await goTo(environment, wanted, move)) !== 0 &&
+          (await withDatabase(config, look)).moved
+        )
+          throw new Refusal("The way back did not go through.");
       } else if (wait && late) await again("A step without an answer may still land.");
-      else return console.log("Nothing to take back.");
+      else if (running)
+        return console.log(`Release ${running} may still be running. It stays as it is.`);
+      else
+        return console.log(
+          `Nothing to take back.${open ? ` Switches of web without an answer: ${open}. They may still land, so look again later.` : ""}`,
+        );
     } catch (error) {
       if (!wait) throw error;
       await again(explain(error));
@@ -242,14 +302,15 @@ async function recover(environment, commit, wait) {
 if (import.meta.main) {
   const [command, environment, subject, option, separator, ...rest] = process.argv.slice(2);
   try {
-    if (!Object.hasOwn(WORKERS, environment ?? "") || !subject)
+    if (!Object.hasOwn(WORKERS, environment ?? "") || !(subject || command === "recover"))
       throw new Refusal(
-        "Usage: web-release.mjs step <production|staging> <release-file> <version-before> -- <wrangler command>\n       web-release.mjs <finish|back> <production|staging> <release-file>\n       web-release.mjs recover <production|staging> <commit> [--wait]",
+        "Usage: web-release.mjs step <production|staging> <release-file> <version-before> -- <wrangler command>\n       web-release.mjs <finish|back> <production|staging> <release-file>\n       web-release.mjs recover <production|staging> [<commit> [--wait]]",
       );
     if (command === "step" && option && separator === "--" && rest.length)
       process.exitCode = await runGated(environment, step(environment, subject, option), rest);
     else if (command === "finish" && !option) await finish(environment, subject);
     else if (command === "back" && !option) await back(environment, subject);
+    else if (command === "recover" && !subject) await recover(environment);
     else if (command === "recover" && taggedCommit(subject) && (!option || option === "--wait"))
       await recover(environment, subject, option === "--wait");
     else throw new Refusal("Unknown web-release.mjs arguments.");
