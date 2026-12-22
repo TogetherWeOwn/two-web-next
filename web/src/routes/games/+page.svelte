@@ -60,7 +60,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 {/snippet}
 
 {#snippet catalogControls()}
-  <nav class="sorts" aria-label="Sort games">
+  <nav class="sorts" id="sort-and-filter" tabindex="-1" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
       <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
@@ -95,7 +95,12 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
           <button type="submit" class="btn">Search</button>
         </div>
         {#if search.value && !data.games.length && !data.clearSubscriptionHref}<p>No games match your search.</p>{/if}
-        {#if search.clearHref}<a href={search.clearHref}>Clear search</a>{/if}
+        {#if search.clearHref}
+          <div class="search-links">
+            <a href={search.clearHref}>Clear search</a>
+            {#if data.games.length}<a href="#sort-and-filter">Skip to {data.filters ? "sort and filters" : "sort"}</a>{/if}
+          </div>
+        {/if}
       </form>
     </search>
   {/if}
@@ -115,7 +120,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
   {/if}
   {#if !resultsFirst}{@render catalogControls()}{/if}
   {#if data.games.length}
-    <ul class="games" role="list">
+    <ul class="games" id="results" tabindex="-1" role="list">
       {#each data.games as game (game.slug)}
         <li>
           <article class="game-card">
@@ -162,7 +167,10 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
       {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
     </nav>
   {/if}
-  {#if resultsFirst}{@render catalogControls()}{/if}
+  {#if resultsFirst}
+    {#if data.games.length}<p><a href="#results">Back to results</a></p>{/if}
+    {@render catalogControls()}
+  {/if}
   <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
   {#if data.rank}
     {#if data.rank.scope === "global"}
@@ -187,7 +195,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
   .title-search { margin-block: 1rem; }
   .title-search form { display: grid; gap: 0.375rem; max-inline-size: 26rem; }
   .title-search label { font-weight: 700; }
-  .title-search a { justify-self: start; }
+  .search-links { display: flex; flex-wrap: wrap; column-gap: 1rem; }
   .search-controls { display: flex; gap: 0.5rem; }
   .search-controls input {
     flex: 1;
@@ -201,6 +209,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
     font: inherit;
   }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
+  #results, #sort-and-filter { scroll-margin-block-start: 4.5rem; }
   .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
   .sorts a:active { text-decoration-style: double; }
   .label { color: var(--t2); font-size: 0.875rem; }
