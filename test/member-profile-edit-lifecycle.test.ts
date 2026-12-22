@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { jsx } from "hono/jsx";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE_COPY,
   PROFILE_EMPTY_COPY,
@@ -414,6 +414,116 @@ describe("shipped member-profile edit lifecycle", () => {
       expect(f.form.elements.bio!.value).toBe("Unsaved");
     });
   });
+
+  describe.each(["broadcast", "storage"])(
+    "a second visible window when the first signs out late (%s)",
+    (path) => {
+      const matching = () =>
+        new Response(null, { headers: { "x-two-profile-version": "current" } });
+      const windows: EventTarget[] = [];
+      afterEach(() => {
+        for (const window of windows.splice(0)) window.dispatchEvent(new Event("pagehide"));
+      });
+
+      async function open() {
+        const profile = { hidden: true, dataset: { profileVersion: "current" } };
+        const f = fixture("", profile);
+        const logout = f.document.createElement("form");
+        const replies: ReturnType<typeof deferred<Response>>[] = [];
+        const sent: string[] = [];
+        const deadlines: (() => void)[] = [];
+        const navigate = vi.fn();
+        const stored: string[] = [];
+        runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+          window: f.window,
+          document: { ...f.document, querySelector: () => logout },
+          location: { assign: navigate, reload: navigate, pathname: "/profile", search: "" },
+          BroadcastChannel: path === "broadcast" ? BroadcastChannel : undefined,
+          localStorage: {
+            setItem(key: string, newValue: string) {
+              stored.push(key);
+              for (const other of windows)
+                if (other !== f.window)
+                  other.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
+            },
+          },
+          fetch: (url: string) => {
+            sent.push(url);
+            const reply = deferred<Response>();
+            replies.push(reply);
+            return reply.promise;
+          },
+          setTimeout: (callback: () => void, ms: number) => {
+            if (ms === 10_000) deadlines.push(callback);
+            else setTimeout(callback, 0);
+            return 1;
+          },
+          clearTimeout: vi.fn(),
+          AbortController,
+          CustomEvent,
+        });
+        windows.push(f.window);
+        f.window.dispatchEvent(new Event("pageshow"));
+        f.requests[0]!.resolve(matching());
+        await flush();
+        f.enter({ bio: "Unsaved" });
+        expect(profile.hidden).toBe(false);
+        return { ...f, profile, logout, replies, sent, deadlines, navigate, stored };
+      }
+      async function timedOut() {
+        const [first, second] = [await open(), await open()];
+        first.logout.dispatch("submit");
+        first.deadlines[0]!();
+        return { first, second };
+      }
+      // Real channels deliver after a few turns, so give an unwanted message time to arrive.
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+      it("hides the profile there without focus, a session check or navigation", async () => {
+        const { first, second } = await timedOut();
+        first.replies[0]!.resolve(new Response(null, { status: 303 }));
+        await settle();
+        expect([first.profile.hidden, second.profile.hidden]).toEqual([true, true]);
+        second.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+        await settle();
+        expect(second.profile.hidden).toBe(true);
+        expect(second.form.elements.bio!.value).toBe("Unsaved");
+        expect(second.sent).toEqual([]);
+        expect(first.stored).not.toContain("two:auth-recheck");
+        for (const window of [first, second]) expect(window.navigate).not.toHaveBeenCalled();
+      });
+
+      it("shows the profile and draft again there after a newer sign-in", async () => {
+        const { first, second } = await timedOut();
+        first.replies[0]!.resolve(new Response(null, { status: 303 }));
+        await settle();
+        expect(second.profile.hidden).toBe(true);
+        second.requests.at(-1)!.resolve(matching());
+        await settle();
+        expect(second.profile.hidden).toBe(false);
+        expect(second.form.elements.bio!.value).toBe("Unsaved");
+      });
+
+      it.each(["refused", "failed"])(
+        "leaves the profile there alone when it %s",
+        async (outcome) => {
+          const { first, second } = await timedOut();
+          if (outcome === "refused") first.replies[0]!.resolve(new Response(null, { status: 503 }));
+          else first.replies[0]!.reject(new Error("offline"));
+          await settle();
+          expect([first.profile.hidden, second.profile.hidden]).toEqual([false, false]);
+          expect(second.requests).toHaveLength(1);
+
+          first.logout.dispatch("submit");
+          first.replies[1]!.resolve(new Response(null, { status: 303 }));
+          await settle();
+          expect(first.navigate).toHaveBeenCalledWith("/");
+          expect(second.profile.hidden).toBe(true);
+          expect(second.sent).toEqual(["/auth/status"]);
+        },
+      );
+    },
+  );
 
   it("only reveals the owner and games for the latest matching profile check", async () => {
     const profile = { hidden: true, dataset: { profileVersion: "original" } };
