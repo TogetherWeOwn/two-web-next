@@ -13,7 +13,8 @@ import { startDiscordLogin } from "../src/auth/discord-login";
 import { completeDiscordLogin } from "../src/auth/routes";
 import { signOut } from "../src/auth/sign-out";
 import type { Env } from "../src/env";
-import type { AccountGameLists, GameListKind } from "../src/games/account-lists";
+import { handleAccountGameList } from "../src/games/account-list-route";
+import type { AccountGameLists, GameListKind, SavedEdition } from "../src/games/account-lists";
 import type { GuestCopyAccount, GuestGame } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
@@ -95,6 +96,7 @@ const db = drizzle(async (sql: string, params: unknown[]) => {
 function simulatedAccount(members: string[]) {
   const users = new Set(members);
   const rows = new Map<string, { memberId: string; igdbId: number; list: GameListKind }>();
+  const editions = new Map<string, SavedEdition>();
   const calls: unknown[][] = [];
   const byId = (id: number) => games.find((g) => g.igdbId === id);
   const lists = (memberId: string): Pick<AccountGameLists, GameListKind | "hidden"> => {
@@ -128,13 +130,18 @@ function simulatedAccount(members: string[]) {
     rows: [...rows.values()].sort((a, b) => a.igdbId - b.igdbId),
   });
   const ownerGames = (memberId: string) => ({
+    // Any change to the account's lists or editions changes this, as in the real `ownerGamesFor`.
+    version: createHash("sha256")
+      .update(JSON.stringify([memberId, lists(memberId), [...editions]]))
+      .digest("hex"),
     lists: { ...lists(memberId), owned: [], alerts: {}, unpriced: [] },
+    editions: [...editions.values()],
     notSaved: false,
     alertsEnabled: false,
     emailEnabled: false,
     emailStatus: "off",
   });
-  return { account, calls, add, state, ownerGames };
+  return { account, calls, add, state, ownerGames, editions };
 }
 
 type Sim = ReturnType<typeof simulatedAccount>;
@@ -365,23 +372,31 @@ async function profilePage(browser: Browser, path = "/profile") {
   }
 }
 
-/** /profile as the Kit hook resolves it from the browser's real session cookie. */
-async function signedInProfile(browser: Browser, path: string) {
-  const url = new URL(path, WEB);
-  const request = new Request(url, { headers: browser.headers() });
-  const auth = await resolveRequestSession(request, {
+const sessionOf = (request: Request) =>
+  resolveRequestSession(request, {
     sessionSecret: String(seams.env.SESSION_SECRET),
     store: sessions(),
     roleRecheck: null,
   });
+
+/** /profile as the Kit hook resolves it from the browser's real session cookie. */
+async function signedInProfile(browser: Browser, path: string) {
+  const url = new URL(path, WEB);
+  const request = new Request(url, { headers: browser.headers() });
+  const headers = new Headers();
   const data = await loadProfile({
-    locals: { ...auth, joinResult: null },
+    locals: { ...(await sessionOf(request)), joinResult: null },
     url,
     cookies: { set: () => undefined },
     request,
-    setHeaders: () => undefined,
+    setHeaders: (values: Record<string, string>) => {
+      for (const [name, value] of Object.entries(values)) headers.set(name, value);
+    },
   });
-  return renderProfile(data);
+  const html = renderProfile(data);
+  // The page stays hidden in the browser unless the response names the version it carries.
+  expect(html).toContain(`data-profile-version="${headers.get("x-two-profile-version")}"`);
+  return html;
 }
 
 const sessions = () => {
@@ -433,6 +448,15 @@ async function signInThrough(browser: Browser, href: string) {
   } finally {
     vi.stubGlobal("fetch", gameDataApi);
   }
+}
+
+async function signOutThrough(browser: Browser) {
+  const request = new Request(`${WEB}/logout`, {
+    method: "POST",
+    headers: browser.headers({ origin: WEB }),
+  });
+  const context = new Context(request, { env: seams.env as unknown as Env });
+  browser.take(await signOut(context, async () => sessions()));
 }
 
 const signInLink = (html: string) =>
@@ -988,15 +1012,7 @@ describe("signing in from a game page with games saved in this browser", () => {
     save("sign-in/sign-out-3-signed-in.html", signedIn);
     expect(text(signedIn)).toContain("Kestrel Run");
 
-    const request = new Request(`${WEB}/logout`, {
-      method: "POST",
-      headers: browser.headers({ origin: WEB }),
-    });
-    browser.take(
-      await signOut(new Context(request, { env: seams.env as unknown as Env }), async () =>
-        sessions(),
-      ),
-    );
+    await signOutThrough(browser);
     expect(browser.jar.has(SESSION)).toBe(false);
     expect((await profilePage(browser)).redirect).toMatch(/^\/auth\//);
     const page = await gamePage(browser, B.path);
@@ -1022,6 +1038,123 @@ describe("signing in from a game page with games saved in this browser", () => {
     expect(text(off.html)).not.toContain("Saved in this browser");
     expect(await signInThrough(browser, signInLink(off.html))).toBe("/?n=already_member");
     expect(sim().calls).toEqual([]);
+  });
+});
+
+// A new sign-in ends the member's other session, so the two browsers take turns. Both run in this
+// process over a simulated account: this does not show two real devices.
+describe("one member on two browsers that share no storage", () => {
+  const SIGN_IN = "/auth/discord?next=/profile";
+  const account = () => {
+    if (!seams.sim) throw new Error("no simulated account");
+    return seams.sim;
+  };
+  const section = (html: string, id: string) =>
+    new RegExp(`<section id="${id}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? "";
+  const accountSection = (html: string) => text(section(html, "account-games"));
+  const signedOut = (browser: Browser) =>
+    expect(signedInProfile(browser, "/profile")).rejects.toMatchObject({ status: 302 });
+
+  /** Save or remove one account edition through the real handler, as this browser's session. */
+  async function changeAccount(browser: Browser, edition: typeof A, list: "wishlist" | "none") {
+    const request = new Request(`${WEB}/account/games`, {
+      method: "POST",
+      body: new URLSearchParams({ game: edition.path, list }),
+      headers: browser.headers({
+        origin: WEB,
+        "content-type": "application/x-www-form-urlencoded",
+      }),
+    });
+    const { editions, account: lists } = account();
+    const unused = async () => {
+      throw new Error("not an edition change");
+    };
+    const response = await handleAccountGameList(request, seams.env as unknown as Env, {
+      principal: async () => (await sessionOf(request)).session?.userId ?? 401,
+      find: lists.find,
+      saveEdition: async (_member, igdbId, offer) => {
+        const { slug } = edition;
+        // No edition name, so the profile names each saved edition by its product.
+        const unnamed = { edition: null, platform: null, published: true };
+        editions.set(offerKey(offer), { ...offer, ...unnamed, igdbId, slug, name: "Drift Vale" });
+        return true;
+      },
+      removeEdition: async (_member, _slug, offer) => {
+        editions.delete(offerKey(offer));
+      },
+      set: unused,
+      remove: unused,
+      setAlert: unused,
+    });
+    return response.status;
+  }
+
+  it("shows both the account's editions, and each only its own saved list", async () => {
+    const [one, two] = [new Browser(), new Browser()];
+    for (const edition of [A, B]) await saveFrom(one, edition);
+    await signInThrough(one, SIGN_IN);
+    expect(await changeAccount(one, A, "wishlist")).toBe(303);
+    expect(accountSection(await signedInProfile(one, "/profile"))).toContain(A.productId);
+
+    await signInThrough(two, SIGN_IN);
+    const second = await signedInProfile(two, "/profile");
+    expect(accountSection(second)).toContain(A.productId);
+    expect(savedSection(second)).toBe("");
+
+    // The second sign-in ended the first browser's session: no profile and no account change.
+    await signedOut(one);
+    expect(await changeAccount(one, B, "wishlist")).toBe(401);
+    expect([...account().editions.keys()]).toEqual([offerKey(A)]);
+
+    expect(await changeAccount(two, A, "none")).toBe(303);
+    expect(await changeAccount(two, B, "wishlist")).toBe(303);
+    await signInThrough(one, SIGN_IN);
+    const back = await signedInProfile(one, "/profile");
+    expect(accountSection(back)).toContain(B.productId);
+    expect(accountSection(back)).not.toContain(A.productId);
+    expect(savedSection(back)).toContain("Drift Vale Standard · PC");
+    expect(savedSection(back)).toContain("Drift Vale Deluxe · PC");
+  });
+
+  it("keeps Not now and Remove to one browser, shares a copy, and signs out only the browser that asked", async () => {
+    const [one, two] = [new Browser(), new Browser()];
+    for (const edition of [B, A]) await saveFrom(one, edition);
+    await signInThrough(one, SIGN_IN);
+    expect(await changeAccount(one, B, "wishlist")).toBe(303);
+    const offered = await signedInProfile(one, "/profile");
+    expect(savedSection(offered)).toContain("Copy to your account?");
+
+    const notNow = /<a[^>]*href="([^"]+)"[^>]*>Not now<\/a>/.exec(offered)?.[1] ?? "";
+    const declined = await signedInProfile(one, notNow);
+    expect(savedSection(declined)).not.toContain("Copy to your account?");
+    expect(accountSection(declined)).toBe(accountSection(offered));
+
+    // The browser and the account both hold edition B. Remove takes it from the browser only.
+    const removed = await submit(one, section(declined, "saved-games"), "Remove");
+    const after = await signedInProfile(one, removed.headers.get("location") ?? "");
+    expect(savedSection(after)).not.toContain("Drift Vale Deluxe · PC");
+    expect(savedSection(after)).toContain("Drift Vale Standard · PC");
+    expect(accountSection(after)).toContain(B.productId);
+
+    const wishlisted = 'href="/games/drift-vale"';
+    expect(section(after, "account-games")).not.toContain(wishlisted);
+    await submit(one, after, "Copy chosen games", [offerKey(A)]);
+    await signInThrough(two, SIGN_IN);
+    const second = await signedInProfile(two, "/profile");
+    expect(section(second, "account-games")).toContain(wishlisted);
+    expect(accountSection(second)).toContain(B.productId);
+    expect(savedSection(second)).toBe("");
+
+    // A late sign-out in the first browser leaves the second browser's newer session alone.
+    await signOutThrough(one);
+    expect(one.jar.has(SESSION)).toBe(false);
+    expect(accountSection(await signedInProfile(two, "/profile"))).toContain(B.productId);
+    const replayed = two.restart();
+    await signOutThrough(two);
+    await signedOut(two);
+    await signedOut(replayed);
+    expect(savedSection((await gamePage(one, A.path)).html)).toContain("Drift Vale Standard · PC");
+    expect([...account().editions.keys()]).toEqual([offerKey(B)]);
   });
 });
 
