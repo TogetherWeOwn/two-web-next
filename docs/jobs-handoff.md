@@ -195,22 +195,56 @@ Run it again when the first has finished. If another command is checking at that
 moment, it waits up to a minute and then stops by itself.
 
 **When a command is killed or Cloudflare does not answer**, its switch may still
-happen, however much later. The version counts as serving until Cloudflare lists
-that deployment. The gate recognizes it by the claim at the start of the
-deployment message, and the next command then removes the claim. Until then:
+happen, however much later. The version counts as serving until a deployment
+proves the switch: one of the same Worker, with the same versions, that starts
+its message with the claim or has the ID that Cloudflare answered. The claim
+also records the commit and the flags of the version. Cloudflare deletes a
+version after 30 days unless it is deployed or among the 100 newest, and the
+check does not need to read it again. Until there is proof:
 
 - Alerts that are off stay off if the open request is for an older version or
   for web without alerts. Moves between compatible versions with alerts off, and
   whole releases of them, still work. If the older version lands meanwhile,
-  nothing is stored that it could mishandle. Move forward again with the script.
+  nothing is stored that it could mishandle.
 - If the open request turns alerts on, older versions and web without alerts are
   refused. Moves between compatible versions with alerts on still work.
 
-Running the same command again makes the switch, but does not prove what became
-of the first request. Waiting proves nothing either. If the deployment never
-appears, or left Cloudflare's list of 10 before a command saw it, alerts cannot
-be turned on until Cloudflare confirms that the request can no longer be carried
-out. Do not delete rows from `drizzle.worker_switches` to get past a refusal.
+To recover:
+
+1. If the wrong version serves, move to a compatible one with the script. An
+   open request does not block that.
+2. Look for the proof. This needs the same secrets as the script and moves no
+   traffic:
+
+   ```bash
+   node ci/alert-writers.mjs resolve <production|staging>
+   ```
+
+   It reads every deployment since the oldest open request, not only the 10 that
+   wrangler lists. It ends each claim that a deployment proves and prints that
+   deployment. It fails while another claim is open, and names it.
+3. If an older version had landed, move forward and wait 15 minutes. Then turn
+   alerts on.
+
+#### When nothing proves a switch
+
+Keep alerts off. Releases and rollbacks between compatible versions go on.
+`resolve` prints the claim, the version, the time and Cloudflare's answer with
+its Ray ID, if there was an answer. None of these is proof that the request is
+gone:
+
+- time that has passed
+- no deployment in the list, because one can be deleted, listed without its
+  message, or still come
+- the same command run again, which proves only itself
+- a deployment of the same version without the claim
+- a version that Cloudflare no longer shows
+
+What would settle it is the deployment with the claim, or Cloudflare's written
+confirmation that this one request, by Ray ID and time, was discarded and can no
+longer be carried out. No command accepts such a statement. Bring it to
+Engineering as a decision of its own. Do not delete or edit rows in
+`drizzle.worker_switches` to get past a refusal.
 
 **When the database is down**, no switch can be recorded, so none is made, not
 even the automatic rollback of a release. Run the script when it is back.
