@@ -40,22 +40,30 @@ const LIST_FLAGS = [
 export class Refusal extends Error {}
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
+/** The commit a version tag names, or null. */
+export const taggedCommit = (tag) => /^([0-9a-f]{40})(?:-|$)/.exec(tag ?? "")?.[1] ?? null;
+
 /**
  * Reads one Cloudflare version. A version carries its own recorded variables, so
  * a rollback brings its old flags back. `alerts`: it may save or send alerts
- * (anything but a readable non-"true" flag counts). `cancel`: a member can turn
- * an alert off in the profile.
+ * (anything but a readable non-"true" flag counts). `kit`: it is the Kit app.
+ * The Hono app has the same Worker names and can have the same variables, but no
+ * page to turn an alert off. Cloudflare lists what the code itself handles, and
+ * only Hono also handles queues and crons. `cancel`: a member can turn an alert
+ * off in the profile.
  */
 export function describeVersion(version, contractAt, contract) {
-  const tag = version.annotations?.["workers/tag"] ?? "";
   const bindings = version.resources?.bindings;
+  const handlers = version.resources?.script?.handlers;
+  const kit = handlers?.join() === "fetch";
   const flag = (name) => bindings?.find((binding) => binding.name === name);
   const on = flag("ACCOUNT_PRICE_ALERTS_ENABLED");
   const facts = {
     id: version.id,
-    commit: /^([0-9a-f]{40})(?:-|$)/.exec(tag)?.[1] ?? null,
+    commit: taggedCommit(version.annotations?.["workers/tag"]),
     alerts: !Array.isArray(bindings) || (!!on && !(on.type === "plain_text" && on.text !== "true")),
-    cancel: LIST_FLAGS.every((name) => flag(name)?.text === "true"),
+    kit,
+    cancel: (kit || !handlers) && LIST_FLAGS.every((name) => flag(name)?.text === "true"),
   };
   return withRules(facts, contractAt, contract);
 }
@@ -170,6 +178,11 @@ export function refusals({
   }
   if (!migrated) return ["migration 1060 is not applied, so list saves would fail"];
   if (worker !== "web") return [];
+  // A recorded version has no `kit`: a compatible one passed this before it was recorded.
+  if (target.kit === false)
+    return [
+      "Cloudflare does not show it as the Kit app, whose only handler is fetch. In another app members cannot cancel alerts or use their stop links",
+    ];
   // Members can save an alert until this version serves, and it may land late.
   if (!target.cancel && [...live, ...nextWeb].some((version) => version.cancel))
     return ["members can store alerts, and could not turn them off in this version"];

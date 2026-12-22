@@ -20,10 +20,13 @@ import {
   openTransactions,
   recordLanded,
   refusals,
+  reviveAlerts,
+  savesProvenSince,
   servingSince,
+  silentAlerts,
 } from "../ci/alert-writers.mjs";
 import { PLANETSCALE_STAGING_BRANCH_ID, PLANETSCALE_STAGING_HOST } from "../ci/db-migrate.mjs";
-import { requestedSwitch, scriptWrite, withClaim } from "../ci/traffic-gate.mjs";
+import { allowedWrite, requestedSwitch, withClaim } from "../ci/traffic-gate.mjs";
 import { useEventReadFixture } from "./helpers/event-read-fixture";
 import type { MemberDataFixture } from "./helpers/member-data-db";
 
@@ -32,14 +35,17 @@ const JOBS = "two-web-jobs-production";
 const NEW = "a".repeat(40);
 const OLD = "b".repeat(40);
 const NEXT = "c".repeat(40);
+/** Code with price alerts from before the rules. OLD is from before price alerts. */
+const MAIN = "d".repeat(40);
 const NOW = Date.now();
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 type Version = {
   id: string;
+  metadata: { created_on: string };
   annotations: Record<string, string>;
-  resources: { bindings: object[] };
+  resources: { bindings: object[]; script?: { handlers: string[] }; script_runtime?: object };
 };
 type World = {
   versions: Record<string, Version[]>;
@@ -57,9 +63,11 @@ const flags = (alerts: string) =>
   }).map(([name, text]) => ({ name, text, type: "plain_text" }));
 const version = (n: number, tag: string, alerts = "true"): Version => ({
   id: uuid(n),
+  metadata: { created_on: minutesAgo(90) },
   annotations: tag ? { "workers/tag": tag } : {},
-  resources: { bindings: flags(alerts) },
+  resources: { bindings: flags(alerts), script: { handlers: ["fetch"] }, script_runtime: {} },
 });
+const HONO = { handlers: ["fetch", "queue", "scheduled"] };
 const serves = (n: number, minutes: number) => ({
   id: `${n} ${minutes}`,
   created_on: minutesAgo(minutes),
@@ -87,17 +95,23 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const [, , ...argv] = process.argv;
 const log = (line) => appendFileSync(process.env.STUB_LOG, line + "\\n");
 const tool = import.meta.filename.split("/").at(-1);
-if (tool === "npm") process.exit(0);
+if (tool === "npm") { if (argv[0] === "run") log("npm " + argv.join(" ")); process.exit(0); }
 if (tool === "git") {
   if (argv[0] === "rev-parse") console.log(argv[1] === "HEAD" ? "${NEW}" : "true");
-  if (argv[0] === "show") { if (argv[1].startsWith("${NEW}:")) console.log(process.env.STUB_CONTRACT); else process.exit(128); }
+  // STUB_DIRTY: from which step on the checkout holds a local edit.
+  if (argv[0] === "status" && readFileSync(process.env.STUB_LOG, "utf8").includes(process.env.STUB_DIRTY ?? "never")) console.log(" M src/index.tsx");
+  if (argv[0] === "show") {
+    if (argv[1] === "${MAIN}:src/games/account-lists.ts") console.log("alert_set_at");
+    else if (argv[1].startsWith("${NEW}:")) console.log(process.env.STUB_CONTRACT);
+    else process.exit(128);
+  }
   process.exit(0);
 }
 const file = process.env.STUB_WORLD;
 const world = JSON.parse(readFileSync(file, "utf8"));
 const args = argv.filter((arg) => arg !== "--no-install" && arg !== "wrangler");
 const option = (name) => args[args.indexOf(name) + 1];
-const name = option("--name");
+const name = args.includes("--name") ? option("--name") : "${WORKERS.staging.web}";
 // Like wrangler: asks the API it was given, with the token it was given.
 const deploy = async (worker, versions) => {
   const response = await fetch(process.env.CLOUDFLARE_API_BASE_URL + "/accounts/a/workers/scripts/" + worker + "/deployments", {
@@ -114,11 +128,21 @@ if (command === "deployments list") console.log(JSON.stringify((world.deployment
 else if (command === "versions list") console.log(JSON.stringify(world.versions[name]));
 else if (command === "versions view") console.log(JSON.stringify(world.versions[name].find((v) => v.id === args[2])));
 else if (command === "versions upload") {
-  world.versions["${WEB}"].push({ ...JSON.parse(process.env.STUB_UPLOAD), annotations: { "workers/tag": option("--tag") } });
+  const worker = option("--config").includes("staging") ? name : "${WEB}";
+  log("versions upload " + args.slice(2).filter((arg) => arg !== option("--tag")).join(" "));
+  world.versions[worker].push({ ...JSON.parse(process.env.STUB_UPLOAD), annotations: { "workers/tag": option("--tag") } });
   writeFileSync(file, JSON.stringify(world));
-} else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
+} else if (command === "versions deploy" && !args.includes("production")) { log(past + args.slice(2).join(" ")); await deploy(name, [{ version_id: args.at(-2).split("@")[0], percentage: 100 }]); } else if (args[0] === "rollback") { log(past + "rollback " + name + " " + args[1]); await deploy(name, [{ version_id: args[1], percentage: 100 }]); }
 else { log(past + command); process.exit(1); }
 `;
+
+/** What wrangler asks besides versions and deployments. */
+const cloudflareAnswers: Record<string, unknown> = {
+  "GET ": { default_environment: { script: { tag: "t", last_deployed_from: "wrangler" } } },
+  "GET settings": { bindings: [], tags: [] },
+  "GET secrets": [],
+  "POST versions": { id: uuid(7), startup_time_ms: 1, metadata: { has_preview: false } },
+};
 
 describe("the scripts that move a Worker version", () => {
   let database: URL;
@@ -126,6 +150,8 @@ describe("the scripts that move a Worker version", () => {
   let temp = "";
   let cloudflare: Server;
   let posts: string[] = [];
+  /** Every write that reached Cloudflare. */
+  let writes: string[] = [];
   let status = 200;
   /** Cloudflare accepts a switch, but does not make it yet. */
   let held: (() => World) | null = null;
@@ -140,6 +166,7 @@ describe("the scripts that move a Worker version", () => {
   beforeEach(async () => {
     await fixture.client`DROP TABLE IF EXISTS drizzle.worker_switches`;
     posts = [];
+    writes = [];
     status = 200;
     held = null;
     holding = false;
@@ -150,7 +177,16 @@ describe("the scripts that move a Worker version", () => {
       const file = join(temp, "world.json");
       const state: World = JSON.parse(readFileSync(file, "utf8"));
       const url = new URL(request.url!, "http://cloudflare");
-      const list = state.deployments[url.pathname.split("/").at(-2)!]!;
+      const [, name = "", part = "", id] =
+        /\/workers\/\w+\/([\w-]+)(?:\/([\w-]+))?(?:\/([\w-]+))?/.exec(url.pathname) ?? [];
+      if (request.method !== "GET") writes.push(`${request.method} ${name}/${part}`);
+      if (part !== "deployments") {
+        const result = id
+          ? state.versions[name]!.find((version) => version.id === id)
+          : (cloudflareAnswers[`${request.method} ${part}`] ?? {});
+        return response.end(JSON.stringify({ success: true, errors: [], messages: [], result }));
+      }
+      const list = state.deployments[name]!;
       if (request.method === "POST") {
         const { versions, annotations } = JSON.parse(Buffer.concat(chunks).toString());
         posts.push(`${request.headers.authorization} ${versions[0].version_id}`);
@@ -196,7 +232,7 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     // Everything node runs is real except the steps that would reach a network.
     writeFileSync(
       join(temp, "bin/node"),
-      `#!/bin/sh\ncase "$1" in\n  ci/alert-writers.mjs|ci/traffic-gate.mjs|ci/gradual-promote/gradual-promote.mjs)\n    [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;\nesac\necho "node $1 $2" >> "$STUB_LOG"\n`,
+      `#!/bin/sh\ncase "$1" in\n  ci/alert-writers.mjs|ci/clean-checkout.mjs|ci/traffic-gate.mjs|ci/gradual-promote/gradual-promote.mjs)\n    [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;\nesac\necho "node $1 $2" >> "$STUB_LOG"\n`,
       { mode: 0o755 },
     );
   });
@@ -234,6 +270,10 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
   };
   const rollback = (worker: string, n: number, ...rest: [World?, object?]) =>
     run(["bash", "scripts/rollback.sh", "production", worker, uuid(n)], ...rest);
+  const stagingDatabase = () => ({
+    PRODUCTION_DATABASE_URL: "",
+    PLANETSCALE_STAGING_DATABASE_URL: `postgres://r.${PLANETSCALE_STAGING_BRANCH_ID}:x@${PLANETSCALE_STAGING_HOST}${database.pathname}?sslmode=require`,
+  });
   const gate = (...command: string[]) =>
     run([join(temp, "bin/node"), "ci/traffic-gate.mjs", "production", "--", "npx", ...command]);
 
@@ -437,10 +477,7 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
       run(
         [join(temp, "bin/node"), "ci/alert-writers.mjs", "resolve", "staging"],
         { versions: {}, deployments: { [WORKERS.staging.web]: [], [jobs]: [], ...deployments } },
-        {
-          PRODUCTION_DATABASE_URL: "",
-          PLANETSCALE_STAGING_DATABASE_URL: `postgres://r.${PLANETSCALE_STAGING_BRANCH_ID}:x@${PLANETSCALE_STAGING_HOST}${database.pathname}?sslmode=require`,
-        },
+        stagingDatabase(),
       );
 
     const wrong = { version_id: uuid(9), percentage: 100 };
@@ -481,6 +518,157 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
     expect(posts).toEqual([]);
   });
 
+  const { web: STAGING_WEB, jobs: STAGING_JOBS } = WORKERS.staging;
+  /** Staging serves the new code with alerts on. */
+  const stagingWorld = (): World => ({
+    versions: {
+      [STAGING_WEB]: [version(3, `${NEW}-3-1`), version(7, `${NEW}-7-1`)],
+      [STAGING_JOBS]: [version(13, NEW)],
+    },
+    deployments: { [STAGING_WEB]: [serves(3, 60)], [STAGING_JOBS]: [serves(13, 60)] },
+  });
+  /** The package command, with what Cloudflare makes of its upload. */
+  const deployStaging = (uploaded: Version, extra = {}, ...args: string[]) => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+    const state = stagingWorld();
+    state.versions[STAGING_WEB]!.pop();
+    return run(["bash", "-c", `${scripts.deploy} "$@"`, "npm", ...args], state, {
+      ...stagingDatabase(),
+      STUB_UPLOAD: JSON.stringify(uploaded),
+      ...extra,
+    });
+  };
+  const hono = (v: Version) => ({ ...v, resources: { ...v.resources, script: HONO } });
+
+  it("releases the Kit app of the checked-out commit to staging", async () => {
+    const r = await deployStaging(version(7, ""), {}, "--var", "KIT_ROUTE_HOME:false");
+    expect(r.status, r.output).toBe(0);
+    expect(r.log.trim().split("\n")).toEqual([
+      "npm run build --prefix web",
+      "versions upload --config web/wrangler.staging.jsonc --tag --var KIT_ROUTE_HOME:false",
+      `--config web/wrangler.staging.jsonc ${uuid(7)}@100 --yes`,
+      "node ci/alert-writers.mjs settle",
+    ]);
+    expect(posts).toEqual([`Bearer synthetic ${uuid(7)}`]);
+  });
+
+  it.each([
+    ["local edits", version(7, ""), { STUB_DIRTY: "" }, "holds changes"],
+    ["edits made during the build", version(7, ""), { STUB_DIRTY: "npm run" }, "holds changes"],
+    ["the Hono app", hono(version(7, "")), {}, "not show it as the Kit app"],
+    ["alerts that cannot be canceled", version(7, "", "false"), {}, "could not turn them off"],
+  ])("does not release %s to staging", async (_, uploaded, extra, reason) => {
+    const r = await deployStaging(uploaded, extra);
+    expect(r.status).toBe(1);
+    expect(r.output).toContain(reason);
+    expect(posts).toEqual([]);
+  });
+
+  it("takes only variables as options of a staging release", async () => {
+    const r = await deployStaging(version(7, ""), {}, "--name", STAGING_JOBS);
+    expect(r.status).toBe(2);
+    expect(r.log).toBe("");
+  });
+
+  it("does not move web to the Hono app by hand either", async () => {
+    const state = world();
+    state.versions[WEB]!.push(hono(version(7, `${NEW}-7-1`)));
+    const r = await rollback("web", 7, state);
+    expect(r.output).toContain("not show it as the Kit app");
+    expect(posts).toEqual([]);
+  });
+
+  it.each([
+    ["code that empties the save time", MAIN, true],
+    ["code from before price alerts", OLD, false],
+    ["an unknown version", "", false],
+  ])("decides on alerts saved while web served %s", async (_, tag, wanted) => {
+    await fixture.client`INSERT INTO users (id, username, member) VALUES ('1', 'a', true)`;
+    await fixture.client`INSERT INTO games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+      VALUES (1, 'g', 'G', true, now(), now() + interval '1 day')`;
+    await fixture.client`INSERT INTO member_game_lists
+        (member_id, igdb_id, list, added_at, alert_below_cents, alert_discord, alert_set_at)
+      VALUES ('1', 1, 'wishlist', now() - interval '3 hours', 500, true, now() - interval '2 hours')`;
+    const state = world();
+    state.versions[WEB]!.push(version(8, tag));
+    state.deployments[WEB]!.unshift(serves(8, 180));
+    const command = [
+      ...[process.execPath, "--import", join(temp, "offline.mjs")],
+      ...["ci/alert-writers.mjs", "settle", "production"],
+    ];
+    const r = await run(command, state);
+    const [row] = await fixture.client`SELECT alert_below_cents AS cents,
+      alert_added_at IS NOT DISTINCT FROM added_at AS active FROM member_game_lists`;
+    await fixture.reset();
+    await fixture.client`DELETE FROM games`;
+    expect(r.status, r.output).toBe(0);
+    expect(row).toEqual({ cents: 500, active: wanted });
+    expect(r.output).toContain(wanted ? "active again: 1" : "1 stored alerts stay silent");
+  });
+
+  /** The real wrangler behind the gate, with a small Worker under the name and domain of staging. */
+  const realWrangler = async (name: string, command: string[], extra = {}) => {
+    const project = join(temp, "project");
+    mkdirSync(join(project, "assets"), { recursive: true });
+    writeFileSync(join(project, "assets/a.txt"), "a");
+    writeFileSync(join(project, "worker.js"), "export default { fetch: () => new Response() };");
+    const config = {
+      name,
+      main: "worker.js",
+      compatibility_date: "2026-09-29",
+      ...(name === STAGING_WEB
+        ? {
+            assets: { directory: "assets", binding: "ASSETS" },
+            routes: [{ pattern: "next.togetherweown.com", custom_domain: true }],
+            tail_consumers: [{ service: "two-web-next-alerts" }],
+          }
+        : { triggers: { crons: ["*/10 * * * *"] } }),
+    };
+    writeFileSync(join(project, "wrangler.jsonc"), JSON.stringify(config));
+    return run(
+      [join(temp, "bin/node"), "ci/traffic-gate.mjs", "staging", "--", process.execPath].concat(
+        "node_modules/wrangler/bin/wrangler.js",
+        command,
+        "--config",
+        join(project, "wrangler.jsonc"),
+      ),
+      stagingWorld(),
+      { ...stagingDatabase(), WRANGLER_SEND_METRICS: "false", ...extra },
+    );
+  };
+
+  it("stops a full wrangler deploy of web at its first write", async () => {
+    const r = await realWrangler(STAGING_WEB, ["deploy", "--tag", NEW]);
+    expect(r.status, r.output).toBe(1);
+    expect(r.output).toContain("Release web with npm run deploy, not with wrangler deploy");
+    expect(writes).toEqual([]);
+  }, 30_000);
+
+  it("moves web with the real wrangler and never touches its domain", async () => {
+    const r = await realWrangler(STAGING_WEB, ["versions", "deploy", `${uuid(7)}@100`, "--yes"]);
+    expect(r.status, r.output).toBe(0);
+    expect(posts).toEqual([`Bearer synthetic ${uuid(7)}`]);
+    expect(writes).toEqual([
+      `POST ${STAGING_WEB}/deployments`,
+      `PATCH ${STAGING_WEB}/script-settings`,
+    ]);
+  }, 30_000);
+
+  it.each([
+    ["another commit", ["--tag", OLD], {}, `not at ${OLD}`],
+    ["no commit", [], {}, "Name the commit"],
+    ["local edits", ["--tag", NEW], { STUB_DIRTY: "" }, "holds changes"],
+  ])(
+    "refuses a Jobs upload tagged with %s",
+    async (_, tag, extra, reason) => {
+      const r = await realWrangler(STAGING_JOBS, ["deploy", ...tag], extra);
+      expect(r.status).toBe(1);
+      expect(r.output).toContain(reason);
+      expect(writes).toEqual([]);
+    },
+    30_000,
+  );
+
   it("stops a release before the migration when the live version is no safe fallback", async () => {
     const upload = { STUB_UPLOAD: JSON.stringify(version(7, "")) };
     const safe = await run(["bash", "scripts/deploy.sh", NEW], world(), upload);
@@ -507,16 +695,48 @@ registerHooks({ resolve: (id, context, next) => id === "postgres"
 });
 
 describe("what the gate looks at", () => {
-  const base = "/accounts/a/workers/scripts/w";
-  it("finds every write to a Worker script", () => {
-    expect(scriptWrite("GET", `${base}/deployments`)).toBeNull();
-    expect(scriptWrite("POST", "/accounts/a/queues/q/consumers")).toBeNull();
-    expect(scriptWrite("POST", `${base}/deployments?force=true`)).toEqual({
-      name: "w",
-      part: "deployments",
-    });
-    expect(scriptWrite("PUT", `${base}?excludeScript=true`)).toEqual({ name: "w", part: "" });
-    expect(scriptWrite("PUT", "/accounts/a/workers/services/w/environments/x")?.name).not.toBe("w");
+  const web = "/accounts/a/workers/scripts/two-web-next";
+  const jobs = "/accounts/a/workers/scripts/two-web-jobs";
+  it.each([
+    ["GET", `${web}/domains/records`, null],
+    ["POST", `${web}/deployments?force=true`, { worker: "web", part: "deployments" }],
+    ["PATCH", `${web}/script-settings`, { worker: "web", part: "script-settings" }],
+    ["POST", `${jobs}/versions?bindings_inherit=strict`, { worker: "jobs", part: "versions" }],
+    ["PUT", `${jobs}/schedules`, { worker: "jobs", part: "schedules" }],
+    ["POST", `${jobs}/subdomain`, { worker: "jobs", part: "subdomain" }],
+    ["PUT", "/accounts/a/queues/q-1/consumers/c-1", null],
+  ])("passes %s %s", (method, url, write) => {
+    expect(allowedWrite("staging", method, url)).toEqual(write);
+  });
+
+  it.each([
+    // Web: only its traffic, so never an upload, the domain, crons or the whole script.
+    ["POST", `${web}/versions`],
+    ["POST", `${web}/assets-upload-session`],
+    ["POST", `${web}/domains/changeset?replace_state=true`],
+    ["PUT", `${web}/domains/records`],
+    ["PUT", `${web}/schedules`],
+    ["PUT", web],
+    ["DELETE", web],
+    ["DELETE", `${web}/deployments/d`],
+    ["PUT", `${web}/deployments`],
+    // Jobs: its deploy, and nothing else of it.
+    ["PUT", `${jobs}/domains/records`],
+    ["PUT", `${jobs}/secrets`],
+    ["POST", `${jobs}/versions/../deployments`],
+    ["DELETE", "/accounts/a/queues/q-1/consumers/c-1"],
+    ["POST", "/accounts/a/queues/q-1/purge"],
+    ["DELETE", "/accounts/a/queues/q-1"],
+    // Other Workers and other parts of the account.
+    ["POST", "/accounts/a/workers/scripts/two-web-next-production/deployments"],
+    ["POST", "/accounts/a/workers/scripts/toString/deployments"],
+    ["PUT", "/accounts/a/workers/services/two-web-next/environments/x"],
+    ["PUT", "/accounts/a/workers/domains/records/r"],
+    ["POST", "/zones/z/workers/routes"],
+    ["POST", "/zones/z/dns_records"],
+    ["PATCH", "/accounts/a/hyperdrive/configs/h"],
+  ])("never passes %s %s", (method, url) => {
+    expect(() => allowedWrite("staging", method, url)).toThrow("was not sent");
   });
 
   it("reads the version a request brings in", () => {
@@ -590,6 +810,9 @@ describe("the takeover rules", () => {
     expect(NEW_ON).toMatchObject({ commit: NEW, compatible: true, alerts: true, cancel: true });
     expect(OLD_OFF).toMatchObject({ compatible: false, alerts: false, cancel: false });
     expect(read(version(4, "release-2026"))).toMatchObject({ commit: null, compatible: false });
+    const hono = version(8, `${NEW}-8-1`);
+    hono.resources.script = HONO;
+    expect(read(hono)).toMatchObject({ kit: false, compatible: true, alerts: true, cancel: false });
     const hidden = version(8, `${NEW}-8-1`);
     hidden.resources.bindings = [{ name: "ACCOUNT_PRICE_ALERTS_ENABLED", type: "secret_text" }];
     expect(read(hidden)).toMatchObject({ alerts: true, cancel: false });
@@ -646,6 +869,11 @@ describe("the takeover rules", () => {
       false,
     ],
     ["alerts turned on", { worker: "web", target: NEW_ON, ...quiet }, true],
+    [
+      "the Hono app, alerts never used",
+      { worker: "web", target: { ...NEW_OFF, kit: false }, ...quiet },
+      false,
+    ],
     [
       "alerts turned on, older Jobs still finishing",
       {
@@ -725,13 +953,29 @@ describe("the takeover rules", () => {
     expect(servingSince(busy, since).complete).toBe(false);
     expect(() => servingSince([], since)).toThrow("no deployments");
   });
+
+  it("trusts a save time only after code that leaves it behind has finished", async () => {
+    const proven = (list: object[], ...blind: number[]) =>
+      savesProvenSince(list, async (id: string) => !blind.map(uuid).includes(id));
+    const list = [serves(1, 90), serves(2, 40), serves(3, 10)];
+    const at = (minutes: number) => new Date(NOW - minutes * 60_000);
+    expect(await proven(list)).toEqual(new Date(15 * 60_000));
+    expect(await proven(list, 1)).toEqual(at(40 - 15));
+    expect(await proven(list, 2)).toEqual(at(10 - 15));
+    expect(await proven(list, 3)).toBeNull();
+    // Of ten deployments nobody knows what came before the oldest.
+    const busy = Array.from({ length: 10 }, (_, i) => serves(i + 1, i + 1));
+    expect(await proven(busy)).toEqual(at(10 - 15));
+  });
 });
 
 describe("stored rows", () => {
   let fixture: MemberDataFixture;
-  const seed = async (created: MemberDataFixture) => {
-    fixture = created;
+  useEventReadFixture((created) => void (fixture = created), "Stored alert tests", { max: 3 });
+  beforeEach(async () => {
     await fixture.reset();
+    await fixture.client`DELETE FROM games`;
+    await fixture.client`DROP TABLE IF EXISTS drizzle.worker_switches`;
     await fixture.db.execute(`
       INSERT INTO users (id, username, member) VALUES ('1', 'a', true), ('2', 'b', true), ('3', 'c', true), ('4', 'd', true);
       INSERT INTO games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) VALUES (1, 'g', 'G', true, now(), now() + interval '1 day');
@@ -740,8 +984,7 @@ describe("stored rows", () => {
         ('2', 1, 'wishlist', NULL, false, false, NULL, now()),
         ('3', 1, 'wishlist', 500, true, false, now(), now() - interval '1 day'),
         ('4', 1, 'wishlist', NULL, false, false, NULL, NULL);`);
-  };
-  useEventReadFixture(seed, "Stored alert tests", { max: 3 });
+  });
 
   it("clears ended alerts and keeps active ones", async () => {
     expect(await alertRows(fixture.client)).toBe(3);
@@ -752,6 +995,39 @@ describe("stored rows", () => {
         OR alert_set_at IS NOT NULL OR alert_added_at IS NOT NULL`;
     expect(rows.map((row) => row.member_id)).toEqual(["1"]);
     expect(await alertRows(fixture.client)).toBe(1);
+  });
+
+  /** Member 3 saved again after a list move, member 4 for the first time. Older code took both. */
+  const savedByOlderCode = () => fixture.client`UPDATE member_game_lists
+    SET alert_below_cents = 500, alert_discord = true, alert_set_at = added_at + interval '1 minute'
+    WHERE member_id IN ('3', '4')`;
+  const active = async () =>
+    (
+      await fixture.client`SELECT member_id FROM member_game_lists
+        WHERE alert_set_at IS NOT NULL AND alert_added_at = added_at ORDER BY 1`
+    ).map((row) => row.member_id);
+
+  it("never deletes an alert that a member saved after the list date", async () => {
+    await savedByOlderCode();
+    expect(await clearEndedAlerts(fixture.client)).toBe(1);
+    expect(await silentAlerts(fixture.client)).toBe(2);
+    expect(await active()).toEqual(["1"]);
+  });
+
+  it("makes only alerts active that were saved after the given time", async () => {
+    await savedByOlderCode();
+    await fixture.client`UPDATE member_game_lists SET alert_set_at = alert_set_at + interval '1 hour'
+      WHERE member_id = '4'`;
+    expect(await reviveAlerts(fixture.client, new Date(Date.now() + 30 * 60_000))).toBe(1);
+    expect(await active()).toEqual(["1", "4"]);
+    expect(await silentAlerts(fixture.client)).toBe(1);
+  });
+
+  it("does not take a game off the wishlist for a wanted alert", async () => {
+    await savedByOlderCode();
+    await fixture.client`UPDATE member_game_lists SET list = 'ignored' WHERE member_id = '3'`;
+    expect(await clearEndedAlerts(fixture.client)).toBe(2);
+    expect(await silentAlerts(fixture.client)).toBe(1);
   });
 
   it("lets one command decide at a time, and never waits forever", async () => {
@@ -795,7 +1071,7 @@ it("documents no command that moves a Worker version past the gate", () => {
   const raw = readdirSync("docs", { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".md"))
     .filter((file) =>
-      /^npx (?:--no-install )?wrangler (?:rollback|deploy --config (?:web\/wrangler\.staging|wrangler\.jobs))/m.test(
+      /^npx (?:--no-install )?wrangler (?:rollback|deploy --config wrangler\.jobs)|wrangler deploy --config web\/wrangler\.staging/m.test(
         readFileSync(`docs/${file}`, "utf8").replaceAll(/`(?=npx)/g, "\n"),
       ),
     );

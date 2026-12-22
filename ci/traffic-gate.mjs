@@ -14,8 +14,10 @@ import {
   recordAnswer,
   recordLanded,
   silentAlerts,
+  taggedCommit,
   withDatabase,
 } from "./alert-writers.mjs";
+import { checkoutProblem } from "./clean-checkout.mjs";
 
 // Runs one wrangler command and stands between it and Cloudflare. Only this
 // process holds the API token, so a switch cannot reach Cloudflare without it.
@@ -28,17 +30,45 @@ import {
 // Only how long the gate waits for an answer. Without one the claim stays.
 const ANSWER_MS = 30_000;
 const CONFIRM_TRIES = 10;
-// Writes that never change which version serves.
-const HARMLESS = ["assets-upload-session", "schedules", "script-settings", "subdomain", "versions"];
+// What a command may write besides traffic. Web gets next to nothing: a full
+// `wrangler deploy` moves traffic before it touches the custom domain, and takes
+// that domain from another Worker without asking. It stops at its first write.
+const WRITES = {
+  web: ["PATCH script-settings"],
+  jobs: ["PATCH script-settings", "POST subdomain", "POST versions", "PUT schedules"],
+};
+const QUEUE_WRITE = /^(?:POST|PUT) \/accounts\/\w+\/queues(?:\/[\w-]+\/consumers(?:\/[\w-]+)?)?$/;
 
 const usage =
   "Usage: traffic-gate.mjs <production|staging> [--fallback <version-id>] -- <wrangler command>";
 
-/** The Worker script a request writes to, and the part of it. Null for reads and everything else. */
-export function scriptWrite(method, path) {
+/**
+ * The Worker of this environment that a request writes to, and the part of it.
+ * Null for reads and for the queues of the Jobs deploy. Refuses every other write.
+ */
+export function allowedWrite(environment, method, url) {
   if (method === "GET" || method === "HEAD") return null;
-  const match = /\/workers\/(scripts|services|workers|dispatch)\/([^/?]+)(?:\/([^?]*))?/.exec(path);
-  return match && { name: match[1] === "scripts" ? match[2] : match[0], part: match[3] ?? "" };
+  const path = url.split("?")[0];
+  if (QUEUE_WRITE.test(`${method} ${path}`)) return null;
+  const [, name, part] = /^\/accounts\/\w+\/workers\/scripts\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
+  const names = WORKERS[environment];
+  const worker = Object.keys(names).find((key) => names[key] === name);
+  const write = `${method} ${part}`;
+  if (worker && (write === "POST deployments" || WRITES[worker].includes(write)))
+    return { worker, part };
+  throw new Refusal(
+    `${method} ${path} is not part of moving ${environment} web or Jobs, so it was not sent. Release web with ${environment === "staging" ? "npm run deploy" : "scripts/deploy.sh"}, not with wrangler deploy.`,
+  );
+}
+
+/** Refuses an upload whose tag does not name exactly the code it was built from. */
+async function assertUpload(contentType, body) {
+  const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+  const metadata = JSON.parse(await new Response(form.get("metadata")).text());
+  const commit = taggedCommit(metadata.annotations?.["workers/tag"]);
+  if (!commit) throw new Refusal('Name the commit: --tag "$(git rev-parse HEAD)"');
+  const problem = checkoutProblem(commit);
+  if (problem) throw new Refusal(problem);
 }
 
 /** The one version a deployment request brings in, next to the fallback in a split. */
@@ -102,11 +132,7 @@ export async function runGated(environment, fallback, command) {
       method: request.method,
       headers: {
         ...(request.headers["content-type"] && { "content-type": request.headers["content-type"] }),
-        // Asset uploads carry a short-lived token of their own.
-        authorization:
-          request.headers.authorization === local
-            ? `Bearer ${token}`
-            : (request.headers.authorization ?? ""),
+        authorization: `Bearer ${token}`,
       },
       ...(body.length && { body }),
       signal,
@@ -157,22 +183,10 @@ export async function runGated(environment, fallback, command) {
   };
 
   const handle = async (request, body) => {
-    const write = scriptWrite(request.method, request.url);
-    if (!write) {
-      const response = await forward(request, body);
-      return { status: response.status, text: await response.text() };
-    }
     if (request.headers.authorization !== local) throw new Refusal("Not the command of this gate.");
-    const worker = Object.keys(WORKERS[environment]).find(
-      (key) => WORKERS[environment][key] === write.name,
-    );
-    if (!worker) throw new Refusal(`${write.name} is not the ${environment} web or Jobs Worker.`);
-    if (request.method === "POST" && write.part === "deployments")
-      return passSwitch(request, body, worker);
-    if (!HARMLESS.includes(write.part))
-      throw new Refusal(
-        `${request.method} ${write.name}/${write.part} could switch versions without a check.`,
-      );
+    const write = allowedWrite(environment, request.method, request.url);
+    if (write?.part === "deployments") return passSwitch(request, body, write.worker);
+    if (write?.part === "versions") await assertUpload(request.headers["content-type"], body);
     const response = await forward(request, body);
     return { status: response.status, text: await response.text() };
   };

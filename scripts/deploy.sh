@@ -9,10 +9,7 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd "$(dirname "$0")/.."
-if [ "$(git rev-parse HEAD)" != "$commit" ]; then
-  echo "Checked-out commit $(git rev-parse HEAD) is not $commit; refusing to deploy." >&2
-  exit 1
-fi
+node ci/clean-checkout.mjs "$commit"
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required}"
 export WRANGLER_SEND_METRICS=false
@@ -39,7 +36,8 @@ rollback() {
   trap - EXIT INT TERM
   if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
     echo "Promotion failed; rolling back $worker to $prev." >&2
-    timeout 120 scripts/rollback.sh production web "$prev" ||
+    # Again for about a minute, for example until the database is back.
+    retry timeout 120 scripts/rollback.sh production web "$prev" ||
       echo "The rollback did not finish. Check what $worker serves, then run scripts/rollback.sh again." >&2
   fi
   exit "$status"
@@ -69,6 +67,8 @@ deploy_production() {
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
   npx wrangler versions upload --config "$kit_config" --tag "$tag"
   rm -f "$kit_config"
+  # The build and the upload took a while, and the Jobs deploy checks this again.
+  node ci/clean-checkout.mjs "$commit"
 
   prev="$(npx wrangler deployments list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
