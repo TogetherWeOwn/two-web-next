@@ -704,6 +704,67 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueGames(40)).toEqual([]);
       });
 
+      it("keeps an alert off after list moves an older Worker queued behind its save", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const older = postgres(url.href, {
+          max: 3,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        // The list move as Workers before migration 1050 write it, without the alert columns.
+        const move = (list: string) =>
+          older.begin(async (tx) => {
+            await tx`select 1 from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, ${list})
+              on conflict (member_id, igdb_id) do update set list = excluded.list, added_at = case
+                when member_game_lists.list = excluded.list then member_game_lists.added_at
+                else now() end`;
+          });
+        const send = vi.fn(async (fired: Fired[]) => fired);
+        const deliver = () =>
+          alertDeliveryStore(fixture.db).deliver(
+            me,
+            [{ igdbId: 1, steamAppId: "440", cents: 900 }],
+            send,
+          );
+        await lists.set(me, 1, "wishlist");
+        try {
+          const queued: Promise<unknown>[] = [];
+          await older.begin(async (tx) => {
+            const writes = [
+              () => lists.setAlert(me, "alpha", alert),
+              () => move("ignored"),
+              () => move("wishlist"),
+            ];
+            await tx`select 1 from users where id = ${me} for no key update`;
+            for (const [index, write] of writes.entries()) {
+              queued.push(write());
+              await vi.waitFor(async () => {
+                const waiting = await tx`select 1 from pg_locks where not granted
+                  and (relation = 'users'::regclass or pg_backend_pid() = any(pg_blocking_pids(pid)))`;
+                expect(waiting.length).toBe(index + 1);
+              });
+            }
+          });
+          await Promise.all(queued);
+        } finally {
+          await older.end();
+        }
+        expect((await lists.read(me)).wishlist).toHaveLength(1);
+        expect((await lists.read(me)).alerts).toEqual({});
+        expect(await deliver()).toBe(0);
+        expect(send).not.toHaveBeenCalled();
+        expect(await lists.setAlert(me, "alpha", alert)).toBe(true);
+        expect(await deliver()).toBe(1);
+        expect(send).toHaveBeenCalledOnce();
+      });
+
       it("confirms a live address once, scopes withdrawal and cascades erasure", async () => {
         const db = fixture.db;
         const email = alertEmailStore(db);
