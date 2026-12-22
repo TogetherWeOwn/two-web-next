@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -162,6 +162,12 @@ const cloudflareAnswers: Record<string, unknown> = {
   "POST versions": { id: uuid(7), startup_time_ms: 1, metadata: { has_preview: false } },
 };
 
+/** As Cloudflare documents its list: `until` includes that moment, and a read without `per_page` returns 10. */
+const asAsked = (all: Deployment[], query: URLSearchParams) =>
+  all
+    .filter(({ created_on }) => !(Date.parse(created_on) > Date.parse(query.get("until") ?? "")))
+    .slice(0, Number(query.get("per_page") ?? 10));
+
 describe("the scripts that move a Worker version", () => {
   let database: URL;
   let fixture: MemberDataFixture;
@@ -176,6 +182,8 @@ describe("the scripts that move a Worker version", () => {
   let holding = false;
   /** Cloudflare answers, but does not list the deployment or its message. */
   let listed = true;
+  /** What Cloudflare makes of a read of the deployment list, newest first. */
+  let lists: (all: Deployment[], query: URLSearchParams) => Deployment[];
   /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
   let onSwitch: (versions: string) => number | void = () => {};
   /** The last switch that got such an answer. Cloudflare may still make it: `lands`. */
@@ -195,6 +203,7 @@ describe("the scripts that move a Worker version", () => {
     held = null;
     holding = false;
     listed = true;
+    lists = asAsked;
     onSwitch = () => {};
     healthy = () => true;
     cloudflare = createServer(async (request, response) => {
@@ -229,13 +238,11 @@ describe("the scripts that move a Worker version", () => {
         if (holding) held = () => state;
         else writeFileSync(file, JSON.stringify(state));
       }
-      const size = Number(url.searchParams.get("per_page") ?? 10);
-      const start = (Number(url.searchParams.get("page") ?? 1) - 1) * size;
-      const page = [...list].reverse().slice(start, start + size);
+      const shownNow = [...list].reverse().filter(({ id }) => listed || !id.startsWith("new"));
       const result =
         request.method === "POST"
           ? { id: list.at(-1)!.id }
-          : { deployments: page.filter(({ id }) => listed || !id.startsWith("new")) };
+          : { deployments: lists(shownNow, url.searchParams) };
       response.writeHead(request.method === "POST" ? status : 200, { "cf-ray": "a-ray-id" });
       response.end(JSON.stringify({ success: true, result }));
     });
@@ -1050,8 +1057,13 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(commands).toHaveLength(1);
     return run([join(temp, "bin/node"), ...commands[0]![1]!.split(" ")], current());
   };
-  const minutesPass = (minutes: number) =>
-    fixture.client`UPDATE drizzle.worker_switches SET claimed_at = claimed_at - ${minutes} * interval '1 minute'`;
+  const minutesPass = (minutes: number) => {
+    const state = current();
+    for (const made of state.deployments[WEB]!)
+      made.created_on = new Date(Date.parse(made.created_on) - minutes * 60_000).toISOString();
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    return fixture.client`UPDATE drizzle.worker_switches SET claimed_at = claimed_at - ${minutes} * interval '1 minute'`;
+  };
   /** A later release, of version 8. */
   const nextRelease = async () => {
     const r = await release(
@@ -1216,11 +1228,202 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(young.output).toContain("may still be running");
     expect(served()).toBe(STEPS[0]);
     await minutesPass(16);
-    // Cloudflare lists only the last deployments. The one before both releases is not among them.
-    const state = current();
-    state.deployments[WEB]!.shift();
-    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
     await looksEndAt(3);
+  }, 60_000);
+
+  it.each([
+    ["no message", {}],
+    ["an empty message", { "workers/message": "" }],
+  ])(
+    "takes the first release back that died, over a version listed with %s",
+    async (_, made) => {
+      // No claim records what served before these scripts.
+      const state = world();
+      state.deployments[WEB] = [2, 3].map((n) => ({ ...serves(n, 90 - n), annotations: made }));
+      watch();
+      healthy = (versions) => (versions === STEPS[1] ? "killed" : true);
+      await release({}, state);
+      expect(served()).toBe(STEPS[1]);
+      await minutesPass(16);
+      await looksEndAt(3);
+    },
+    60_000,
+  );
+
+  it.each([
+    ["did not reach the database", false],
+    ["was made, but its answer was lost", true],
+  ])(
+    "never returns to a release whose end %s",
+    async (_, made) => {
+      watch();
+      healthy = (versions) => {
+        if (versions === "7@100") link.leaves();
+        return true;
+      };
+      expect((await release({ RUNNER_TEMP: temp })).status).toBe(1);
+      expect(served()).toBe("7@100");
+      if (made) await fixture.client`DELETE FROM drizzle.worker_switches WHERE claim = release`;
+      link.returns();
+      // The next step of the deploy job.
+      const back = await afterScript();
+      expect(back.status, back.output).toBe(0);
+      expect(switches).toEqual([...STEPS, "3@100"]);
+      await minutesPass(16);
+      await looksEndAt(3, []);
+      expect(await openSwitches(fixture.client)).toEqual([]);
+    },
+    60_000,
+  );
+
+  /** Releases of version 7 that failed at 5 percent and went back, as scripts/deploy.sh leaves them. */
+  const failedReleases = async (count: number) => {
+    await minutesPass(60);
+    const state = current();
+    const web = state.deployments[WEB]!;
+    const [{ version_id: before }] = web.at(-1)!.versions as [{ version_id: string }];
+    const next = () => new Date(Date.parse(web.at(-1)!.created_on) + 1000).toISOString();
+    const rows = Array.from({ length: count }, () => {
+      const [step, back, at] = [randomUUID(), randomUUID(), next()];
+      for (const [claim, message, share] of [
+        [step, `${step} release ${back}`, 95],
+        [back, back, 100],
+      ] as const)
+        web.push({
+          id: `done ${claim}`,
+          created_on: next(),
+          annotations: { "workers/message": message },
+          versions: [
+            { version_id: before, percentage: share },
+            { version_id: uuid(7), percentage: 100 - share },
+          ].filter(({ percentage }) => percentage > 0),
+        });
+      return { step, back, at };
+    });
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    await fixture.client`INSERT INTO drizzle.worker_switches
+      (claim, worker, version, claimed_at, commit, alerts, cancel, release, answer, deployment)
+      SELECT claim, 'web', version, at, ${NEW}, true, true, back, 'done ' || claim, 'done ' || claim
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS made (step uuid, back uuid, at timestamptz),
+        LATERAL (VALUES (step, ${before}::uuid), (step, ${uuid(7)}::uuid), (back, ${before}::uuid))
+          AS switch (claim, version)`;
+  };
+  /** A rollback to version 2 without an answer, and what makes it land. */
+  const lostRollback = async () => {
+    watch((versions) => (versions === "2@100" ? 502 : undefined));
+    expect((await rollback("web", 2)).status).not.toBe(0);
+    const old = lost;
+    watch();
+    return () => lands(old);
+  };
+  const refuses = async (why: string) => {
+    watch();
+    const before = served();
+    const r = await scheduledLook();
+    expect(r.status, r.output).toBe(1);
+    expect(r.output).toContain(why);
+    expect([served(), switches]).toEqual([before, []]);
+  };
+
+  it.each([50, 120])(
+    "finds a newer release behind %i later releases that failed",
+    async (count) => {
+      const landsLate = await lostRollback();
+      await nextRelease();
+      await failedReleases(count);
+      landsLate();
+      await looksEndAt(8);
+    },
+    60_000,
+  );
+
+  it("moves nothing when a late switch, already taken back, is the last deployment that one read returns", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    landsLate();
+    await looksEndAt(8);
+    for (const more of [48, 1, 1]) {
+      await failedReleases(more);
+      await looksEndAt(8, []);
+    }
+  }, 60_000);
+
+  it("leaves a move by hand alone that stands behind more than 100 deployments", async () => {
+    const landsLate = await lostRollback();
+    await minutesPass(16);
+    lands(serves(6, 0));
+    await failedReleases(60);
+    // After releases that failed it is what counts.
+    await looksEndAt(6, []);
+    landsLate();
+    await refuses("over a move that was made without these scripts");
+    await operatorMovesTo(3);
+    await looksEndAt(3, []);
+  }, 60_000);
+
+  it("reads on where it was when another command moves web meanwhile", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    await failedReleases(60);
+    landsLate();
+    let raced = false;
+    lists = (all, query) => {
+      if (query.has("until") && !raced) lands(serves(3, 0));
+      raced ||= query.has("until");
+      return asAsked(all, query);
+    };
+    watch();
+    const r = await scheduledLook();
+    expect(r.output).toContain("Another command has moved web since");
+    expect([served(), switches]).toEqual(["3@100", []]);
+  }, 60_000);
+
+  it("moves nothing when the list of deployments cannot be trusted", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    await failedReleases(60);
+    landsLate();
+    const unreliable: [typeof lists, string][] = [
+      // It repeats, because Cloudflare ignores what was asked for.
+      [(all) => all.slice(0, 100), "does not reach back far enough"],
+      // It ends, although there is more.
+      [(all, query) => asAsked(all.slice(0, 100), query), "does not reach back far enough"],
+      // It skips what comes after the first read, or has another order.
+      [
+        (all, query) => asAsked(query.has("until") ? all.slice(110) : all, query),
+        "contradicts itself",
+      ],
+      [(all, query) => [all[0]!, ...asAsked(all, query).slice(1).reverse()], "contradicts itself"],
+      // It leaves the newer release out.
+      [
+        (all, query) => asAsked(all, query).filter(({ id }) => !id.startsWith("new")),
+        "does not list deployment",
+      ],
+    ];
+    for (const [unreliably, why] of unreliable) {
+      lists = unreliably;
+      await refuses(why);
+    }
+    lists = asAsked;
+    await looksEndAt(8);
+    // After a new decision the rest of the list does not matter.
+    await operatorMovesTo(8);
+    lists = unreliable[3]![0];
+    await looksEndAt(8, []);
+  }, 120_000);
+
+  it("stops after 10 reads of the list", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    await failedReleases(510);
+    landsLate();
+    let reads = 0;
+    lists = (all, query) => {
+      reads++;
+      return asAsked(all, query);
+    };
+    await refuses("does not reach back far enough");
+    expect(reads).toBe(2 * 10);
   }, 60_000);
 
   it("looks at any moment of a release without disturbing it", async () => {
@@ -1265,6 +1468,8 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect((await rollback("web", 2, current())).status).not.toBe(0);
     await operatorMovesTo(3);
     lands(serves(2, 0));
+    await unclear();
+    lands({ ...serves(2, 0), id: "empty", annotations: { "workers/message": "" } });
     await unclear();
   }, 60_000);
 

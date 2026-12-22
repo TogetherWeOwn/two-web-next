@@ -24,6 +24,8 @@ const LIST_CODE = "src/games/account-lists.ts";
 // The longest a scheduled or queue run of a replaced version may still write.
 export const DRAIN_MS = 15 * 60_000;
 const HISTORY_LIMIT = 10;
+/** How often one look asks Cloudflare for older deployments, 100 at a time. */
+const HISTORY_READS = 10;
 const IDLE_WAIT_MS = 60_000;
 
 export const WORKERS = {
@@ -538,7 +540,7 @@ export function check(environment, worker, id, fallbackId) {
   );
 }
 
-/** One page of the deployments of a Worker, newest first. */
+/** Up to 100 deployments of a Worker. Cloudflare promises only that the first one serves now. */
 async function listDeployments(name, query = {}) {
   const { CLOUDFLARE_API_BASE_URL, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
   const base = CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
@@ -555,23 +557,54 @@ async function listDeployments(name, query = {}) {
   return list;
 }
 
-/** The last 100 deployments of web. The first one serves now. */
+/** The newest deployments of web. The first one serves now. */
 export async function webDeployments(environment) {
   const list = await listDeployments(WORKERS[environment].web, { per_page: "100" });
   if (list.length === 0) throw new Refusal("Cloudflare returned no deployments.");
   return list;
 }
 
-/** Every deployment of a Worker since `since`, not only the 10 that wrangler lists. */
-async function deploymentsSince(name, since) {
-  const found = new Map();
-  for (let page = 1; ; page++) {
-    const query = { since: since.toISOString(), per_page: "100", page: `${page}` };
-    const list = await listDeployments(name, query);
-    const before = found.size;
-    for (const deployment of list) found.set(deployment.id, deployment);
-    if (found.size === before) return [...found.values()];
+/**
+ * The deployments of a Worker, newest first: the one that serves by itself, then the
+ * older ones in parts. Each read asks for what is not newer than the last known one and
+ * has to start there. That shows that nothing is missing in between, also when the list
+ * changes meanwhile. A list that repeats, skips or mixes deployments is refused.
+ *
+ * It ends when Cloudflare lists nothing older, or after `HISTORY_READS`. Neither proves
+ * that there is nothing older, so a caller has to know what it still needs.
+ */
+export async function* deploymentHistory(name) {
+  let list = await listDeployments(name, { per_page: "100" });
+  let last = list[0];
+  if (!last) return;
+  yield [last];
+  const seen = new Set([last.id]);
+  for (let reads = 1; ; reads++) {
+    const at = list.findIndex(({ id }) => id === last.id);
+    const older = list.slice(at + 1);
+    const known = seen.size;
+    for (const { id } of list) seen.add(id);
+    const times = [last, ...older].map(({ created_on }) => Date.parse(created_on));
+    const sorted = times.every((time, i) => time <= (times[i - 1] ?? time));
+    if (at < 0 || seen.size !== known + older.length || !sorted)
+      throw new Refusal(
+        `Cloudflare's list of the deployments of ${name} contradicts itself, so it decides nothing. Run this again.`,
+      );
+    if (older.length) yield older;
+    if (!older.length || reads === HISTORY_READS) return;
+    last = older.at(-1);
+    list = await listDeployments(name, { per_page: "100", until: last.created_on });
   }
+}
+
+/** The deployments of a Worker since `since`, as far as Cloudflare lists them. */
+async function deploymentsSince(name, since) {
+  const found = [];
+  for await (const part of deploymentHistory(name)) {
+    found.push(...part);
+    if (Date.parse(part.at(-1).created_on) < since.getTime()) break;
+  }
+  return found;
 }
 
 /**

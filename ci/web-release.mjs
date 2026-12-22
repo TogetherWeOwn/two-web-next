@@ -7,9 +7,12 @@ import {
   anySwitches,
   claimSwitch,
   databaseConfig,
+  deploymentHistory,
   dropSwitch,
   endProven,
   explain,
+  judge,
+  lockSwitches,
   sameIds,
   servedBy,
   taggedCommit,
@@ -123,17 +126,29 @@ function goTo(environment, version, move) {
   ]);
 }
 
-/** Gives up the way back. Without this record nobody can tell a finished release from a dead one. */
+/** Gives up the way back. The missing record is what tells a finished release from a failed one. */
 async function finish(environment, file) {
   const release = readRelease(file);
   // First: if the answer gets lost, nobody knows whether the claim is still recorded.
   writeRelease(file, { ...release, way: "given up" });
-  await forget(environment, release);
+  await withDatabase(databaseConfig(environment), (sql) => dropSwitch(sql, release.id));
   rmSync(file);
 }
 
-const forget = (environment, release) =>
-  withDatabase(databaseConfig(environment), (sql) => dropSwitch(sql, release.id));
+/**
+ * Records the way back again when `finish` failed, whether or not it is still recorded.
+ * Without the record the release would count as finished. Another command may have decided
+ * something meanwhile, so this checks again that the version before may return.
+ */
+const reopen = (environment, { id, to }) =>
+  withDatabase(databaseConfig(environment), (sql) =>
+    sql.begin(async (tx) => {
+      await lockSwitches(tx);
+      const versions = await judge(environment, "web", to, undefined, tx);
+      await dropSwitch(tx, id);
+      await claimSwitch(tx, "web", versions, id, id);
+    }),
+  );
 
 /**
  * Closes a way back that will not be needed, unless a step without an answer may
@@ -154,6 +169,11 @@ async function back(environment, file) {
     if (!release) return console.log("Nothing to take back.");
     let problem;
     try {
+      if (release.way === "given up") {
+        await reopen(environment, release);
+        writeRelease(file, { ...release, way: "open" });
+        continue;
+      }
       const [current] = await webDeployments(environment);
       const mine = isStep(release, current);
       const open = release.way === "open";
@@ -169,10 +189,7 @@ async function back(environment, file) {
             const [current] = await webDeployments(environment);
             return isStep(release, current) && current;
           });
-      if ((await goTo(environment, release.to, move)) === 0) {
-        if (release.way === "given up") await forget(environment, release);
-        continue;
-      }
+      if ((await goTo(environment, release.to, move)) === 0) continue;
       problem = "The way back did not go through.";
     } catch (error) {
       problem = explain(error);
@@ -183,38 +200,53 @@ async function back(environment, file) {
   }
 }
 
+const unclear = (why) =>
+  new Refusal(
+    `Nobody can tell which version web should serve. ${why} Web stays as it is. Move it to the right version with scripts/rollback.sh.`,
+  );
+
 /**
- * The version that web should serve: what it would serve if every switch had
+ * The deployment that web should serve: what it would serve if every switch had
  * landed in the order in which it was decided, and if no release that did not
  * finish had been made. Cloudflare lists switches in the order in which they
  * landed, newest first, and one without an answer can land over a newer decision.
  *
  * Each deployment has the `claim` that explains it, and `claims` holds the open
  * ones too. A claim with `back` decided nothing: it is a way back, or a step of a
- * release that did not finish. `back` is the version to go back to.
+ * release that did not finish.
+ *
+ * Undefined if the list is too short to tell. That it ends proves nothing.
  */
-function rightful([deployment, ...older], claims, back) {
-  if (!deployment) return back;
+function rightful([deployment, ...older], claims) {
+  if (!deployment) return undefined;
   const { claim, id } = deployment;
-  if (claim?.back) return rightful(older, claims, claim.back);
+  if (claim?.back) return rightful(older, claims);
   const ids = servedBy(deployment.versions);
-  const unclear = (why) =>
-    new Refusal(
-      `Nobody can tell which version web should serve. Deployment ${id} brought in ${ids.join(" and ")}. ${why} Web stays as it is. Move it to the right version with scripts/rollback.sh.`,
-    );
+  const about = `Deployment ${id} brought in ${ids.join(" and ")}.`;
   if (claim && claim.answer !== id) {
     const newer = ({ claim: other }) => other?.claimed_at > claim.claimed_at && !other.back;
-    if (older.some(newer)) return rightful(older, claims, back);
+    if (older.some(newer)) return rightful(older, claims);
     const since = claim.claimed_at.getTime() - CLOCKS_MS;
-    if (older.some((other) => !other.claim && Date.parse(other.created_on) > since))
-      throw unclear("It landed late, over a move that was made without these scripts.");
+    const later = older.filter((other) => Date.parse(other.created_on) > since);
+    // A newer decision can stand anywhere after this one, so the list has to reach back that far.
+    if (later.length === older.length) return undefined;
+    if (later.some((other) => !other.claim))
+      throw unclear(`${about} It landed late, over a move that was made without these scripts.`);
   }
-  if (ids.length > 1) throw unclear("No release is known that did this.");
-  if (!claim && messageOf(deployment) === undefined)
-    for (const open of claims.filter((open) => !open.deployment && sameIds(open.versions, ids)))
-      if (rightful([{ ...deployment, claim: open }, ...older], claims, back) !== ids[0])
-        throw unclear("It has no message, so it may be a new move or an old one that landed late.");
-  return ids[0];
+  if (ids.length > 1) throw unclear(`${about} No release is known that did this.`);
+  // Cloudflare may leave the message out or list it empty.
+  if (!claim && !messageOf(deployment))
+    for (const open of claims) {
+      const made = open.claimed_at.getTime() - CLOCKS_MS < Date.parse(deployment.created_on);
+      if (open.deployment || !made || !sameIds(open.versions, ids)) continue;
+      const other = rightful([{ ...deployment, claim: open }, ...older], claims);
+      if (!other) return undefined;
+      if (!serves(other, ...ids))
+        throw unclear(
+          `${about} It has no message, so it may be a new move or an old one that landed late.`,
+        );
+    }
+  return deployment;
 }
 
 /**
@@ -234,25 +266,42 @@ async function survey(environment, sql, commit) {
   const late = steps.some((step) => step.open && step.commit === commit);
   const running = steps.find((step) => step.commit !== commit)?.release;
   if (running) return { running, late };
-  const deployments = await webDeployments(environment);
-  // After reading the list, so that every claim behind it is proven.
-  await endProven(environment, sql);
-  const claims = await sql`
-    SELECT made.claim, made.release, made.answer, made.deployment, back.version AS back,
-      min(made.claimed_at) AS claimed_at, array_agg(made.version::text) AS versions
-    FROM drizzle.worker_switches made
-    LEFT JOIN drizzle.worker_switches back ON back.claim = made.release
-    WHERE made.worker = 'web' AND (made.deployment IS NULL
-      OR made.deployment IN ${sql(deployments.map(({ id }) => id))})
-    GROUP BY made.claim, made.release, made.answer, made.deployment, back.version`;
-  const explained = deployments.map((deployment) => ({
-    ...deployment,
-    claim: claims.find((claim) => claim.deployment === deployment.id),
-  }));
-  const [current] = explained;
-  const wanted = rightful(explained, claims);
-  const open = claims.filter((claim) => !claim.deployment).length;
-  return { late, current, wanted, open, moved: !serves(current, wanted) };
+  const deployments = [];
+  for await (const part of deploymentHistory(WORKERS[environment].web)) {
+    // Once, after the first read. What a later read lists landed before that.
+    if (!deployments.length) await endProven(environment, sql);
+    deployments.push(...part);
+    const ids = deployments.map(({ id }) => id);
+    const claims = await sql`
+      SELECT made.claim, made.release, made.answer, made.deployment, back.version AS back,
+        min(made.claimed_at) AS claimed_at, array_agg(made.version::text) AS versions
+      FROM drizzle.worker_switches made
+      LEFT JOIN drizzle.worker_switches back ON back.claim = made.release
+      WHERE made.worker = 'web' AND (made.deployment IS NULL OR made.deployment IN ${sql(ids)}
+        OR made.claimed_at > ${part.at(-1).created_on})
+      GROUP BY made.claim, made.release, made.answer, made.deployment, back.version`;
+    const explained = deployments.map((deployment) => ({
+      ...deployment,
+      claim: claims.find((claim) => claim.deployment === deployment.id),
+    }));
+    const [current] = explained;
+    const right = rightful(explained, claims);
+    if (!right) continue;
+    const since = Date.parse(part.at(-1).created_on) + CLOCKS_MS;
+    const hidden = claims.find(
+      ({ deployment, back, claimed_at }) =>
+        deployment && !back && claimed_at.getTime() > since && !ids.includes(deployment),
+    );
+    // If what serves decides it alone, the rest of the list does not matter.
+    if (hidden && deployments.length > 1)
+      throw unclear(`Cloudflare does not list deployment ${hidden.deployment}, a later decision.`);
+    const [wanted] = servedBy(right.versions);
+    const open = claims.filter((claim) => !claim.deployment).length;
+    return { late, current, wanted, open, moved: !serves(current, wanted) };
+  }
+  throw unclear(
+    `Cloudflare's list does not reach back far enough: ${deployments.length} deployments were read.`,
+  );
 }
 
 /**
