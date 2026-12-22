@@ -47,12 +47,15 @@ type Version = {
   annotations: Record<string, string>;
   resources: { bindings: object[]; script?: { handlers: string[] }; script_runtime?: object };
 };
+type Deployment = {
+  id: string;
+  created_on: string;
+  versions: object[];
+  annotations?: Record<string, string>;
+};
 type World = {
   versions: Record<string, Version[]>;
-  deployments: Record<
-    string,
-    { id: string; created_on: string; versions: object[]; annotations?: Record<string, string> }[]
-  >;
+  deployments: Record<string, Deployment[]>;
 };
 const flags = (alerts: string) =>
   Object.entries({
@@ -175,8 +178,10 @@ describe("the scripts that move a Worker version", () => {
   let listed = true;
   /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
   let onSwitch: (versions: string) => number | void = () => {};
+  /** The last switch that got such an answer. Cloudflare may still make it: `lands`. */
+  let lost: Deployment;
   /** The smoke checks of a release: whether they pass while this deployment serves, or kill it. */
-  let healthy: (versions: string) => boolean | "killed" = () => true;
+  let healthy: (versions: string) => boolean | "killed" | Promise<boolean> = () => true;
   useEventReadFixture(async (created) => {
     fixture = created;
     database = new URL(process.env.DATABASE_URL!);
@@ -196,10 +201,13 @@ describe("the scripts that move a Worker version", () => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const file = join(temp, "world.json");
-      if (request.url === "/smoke") return response.end(String(healthy(served())));
+      if (request.url === "/smoke") return response.end(String(await healthy(served())));
       const sent = request.method === "POST" && JSON.parse(Buffer.concat(chunks).toString());
       const instead = sent.versions && onSwitch(shown(sent.versions));
-      if (instead) return response.writeHead(instead).end("{}");
+      if (instead) {
+        lost = { ...sent, id: `late ${sent.annotations["workers/message"]}` };
+        return response.writeHead(instead).end("{}");
+      }
       const state: World = JSON.parse(readFileSync(file, "utf8"));
       const url = new URL(request.url!, "http://cloudflare");
       const [, name = "", part = "", id] =
@@ -761,6 +769,13 @@ echo "node $1 $2" >> "$STUB_LOG"
   };
   const STEPS = ["3@95 7@5", "3@50 7@50", "7@100"];
 
+  /** Cloudflare makes a switch now that it had left without an answer. */
+  const lands = (deployment: Omit<Deployment, "created_on">) => {
+    const state = current();
+    state.deployments[WEB]!.push({ ...deployment, created_on: new Date().toISOString() });
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+  };
+
   /** What the deploy job does after its script has ended, however it ended. */
   const afterScript = () =>
     run(
@@ -871,8 +886,9 @@ echo "node $1 $2" >> "$STUB_LOG"
     const late = await run([join(temp, "bin/node"), ...command], current(), {
       STUB_MOVED: moved(),
     });
-    expect(late.status).toBe(1);
     expect(late.output).toContain("Another command has moved web since");
+    // That is no failure: the next release runs this first, maybe beside another run of it.
+    expect(late.status, late.output).toBe(0);
     expect(switches).toEqual([]);
     expect(served()).toBe("2@100");
   }, 60_000);
@@ -1001,29 +1017,254 @@ echo "node $1 $2" >> "$STUB_LOG"
       watch((versions) => (versions === STEPS[0] ? 502 : undefined));
       expect((await release()).status).toBe(1);
       expect(served()).toBe("3@100");
+      const step = lost;
       if (last !== 3) expect((await rollback("web", last, current())).status).toBe(0);
-      const [step] = await fixture.client`SELECT claim || ' release ' || release AS message
-      FROM drizzle.worker_switches WHERE release <> claim LIMIT 1`;
       watch();
       const waiting = recover(NEW, "--wait");
       await new Promise((done) => setTimeout(done, 1500));
-      const state = current();
-      state.deployments[WEB]!.push({
-        id: "late",
-        created_on: new Date().toISOString(),
-        versions: [
-          { version_id: uuid(3), percentage: 95 },
-          { version_id: uuid(7), percentage: 5 },
-        ],
-        annotations: { "workers/message": step!.message },
-      });
-      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+      lands(step);
       const r = await waiting;
       expect(r.status, r.output).toBe(0);
       expect(switches).toEqual([`${last}@100`]);
     },
     60_000,
   );
+
+  /** Runs what the repository runs by itself later, when the jobs of a release are long over. */
+  const scheduledLook = async () => {
+    const commands = readdirSync(".github/workflows")
+      .map((file) => readFileSync(join(".github/workflows", file), "utf8"))
+      .filter((text) => /^ {2}schedule:$/m.test(text))
+      .flatMap((text) => [...text.matchAll(/^ +run: node (ci\/web-release\.mjs recover .+)$/gm)]);
+    expect(commands).toHaveLength(1);
+    return run([join(temp, "bin/node"), ...commands[0]![1]!.split(" ")], current());
+  };
+  const minutesPass = (minutes: number) =>
+    fixture.client`UPDATE drizzle.worker_switches SET claimed_at = claimed_at - ${minutes} * interval '1 minute'`;
+  /** A later release, of version 8. */
+  const nextRelease = async () => {
+    const r = await release(
+      { STUB_UPLOAD: JSON.stringify(version(8, "")), GITHUB_RUN_ID: "next" },
+      current(),
+    );
+    expect(r.status, r.output).toBe(0);
+  };
+  const operatorMovesTo = async (n: number) =>
+    expect((await rollback("web", n, current())).status).toBe(0);
+  /** Two looks. The first may move web to version `n`, the second finds nothing to do. */
+  const looksEndAt = async (n: number, moves = [`${n}@100`]) => {
+    watch();
+    const first = await scheduledLook();
+    expect(first.status, first.output).toBe(0);
+    expect(served()).toBe(`${n}@100`);
+    expect((await scheduledLook()).status).toBe(0);
+    expect(switches).toEqual(moves);
+  };
+
+  it.each([
+    [5, "nothing newer", 3, async () => {}],
+    [50, "nothing newer", 3, async () => {}],
+    [5, "a newer release", 8, nextRelease],
+    [50, "an operator's move", 2, () => operatorMovesTo(2)],
+  ])(
+    "takes back a %i percent step that lands after the recovery ended, over %s",
+    async (share, _, last, move) => {
+      watch((versions) => (versions === STEPS[share === 5 ? 0 : 1] ? 502 : undefined));
+      expect((await release()).status).toBe(1);
+      const step = lost;
+      await minutesPass(16);
+      const ended = await recover(NEW, "--wait");
+      expect(ended.status, ended.output).toBe(0);
+      expect(ended.output).toContain("may still land");
+      await move();
+      await minutesPass(16);
+      lands(step);
+      await looksEndAt(last);
+    },
+    60_000,
+  );
+
+  it.each([STEPS[0]!, STEPS[1]!])(
+    "takes a release back that died at %s when the database returns after the recovery ended",
+    async (step) => {
+      watch();
+      healthy = (versions) => {
+        if (versions !== step) return true;
+        link.leaves();
+        return "killed";
+      };
+      await release();
+      // GitHub ends the recovery job after 6 hours.
+      await minutesPass(360);
+      expect((await scheduledLook()).status).toBe(1);
+      expect(served()).toBe(step);
+      link.returns();
+      await looksEndAt(3);
+    },
+    60_000,
+  );
+
+  it("takes back a way back that lands over a newer release", async () => {
+    watch((versions) => (versions === "3@100" ? 502 : undefined));
+    failsAt(5, false);
+    await release();
+    const wayBack = lost;
+    healthy = () => true;
+    watch();
+    expect((await recover(NEW, "--wait")).status).toBe(0);
+    await minutesPass(16);
+    await nextRelease();
+    await minutesPass(16);
+    lands(wayBack);
+    await looksEndAt(8);
+  }, 60_000);
+
+  it.each([
+    ["a newer release", 8, nextRelease],
+    ["a newer move by hand", 3, () => operatorMovesTo(3)],
+  ])(
+    "takes back a rollback that lands over %s",
+    async (_, last, move) => {
+      watch((versions) => (versions === "2@100" ? 502 : undefined));
+      expect((await rollback("web", 2)).status).not.toBe(0);
+      const old = lost;
+      watch();
+      await move();
+      await minutesPass(16);
+      lands(old);
+      await looksEndAt(last);
+      // A new decision for the same version stays, also if it was made beside another
+      // command and decided first: Cloudflare confirmed it at once, so it was not late.
+      await operatorMovesTo(2);
+      await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = now() - interval '1 day'
+        WHERE version = ${uuid(2)} AND answer = deployment`;
+      await looksEndAt(2, []);
+    },
+    60_000,
+  );
+
+  it("keeps a rollback that lands late when only a failed release came after it", async () => {
+    watch((versions) => (versions === "2@100" ? 502 : undefined));
+    expect((await rollback("web", 2)).status).not.toBe(0);
+    const wanted = lost;
+    await died(current());
+    healthy = () => true;
+    expect((await recover()).status).toBe(0);
+    expect(served()).toBe("3@100");
+    await minutesPass(16);
+    lands(wanted);
+    await looksEndAt(2, []);
+  }, 60_000);
+
+  it("never goes to a release that failed after it had all traffic", async () => {
+    watch((versions) => (versions === "2@100" ? 502 : undefined));
+    expect((await rollback("web", 2)).status).not.toBe(0);
+    const wanted = lost;
+    watch();
+    let bad = false;
+    healthy = (versions) => {
+      if (versions !== "7@100") return !bad;
+      bad = true;
+      lands(wanted);
+      return false;
+    };
+    const r = await release({}, current());
+    expect(r.output).toContain("Another command has moved web since");
+    await minutesPass(16);
+    await looksEndAt(2, []);
+    expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 60_000);
+
+  it("gives way to a move that it replaced at the same moment", async () => {
+    await died();
+    await minutesPass(16);
+    let raced = false;
+    watch((versions) => {
+      if (versions === "3@100" && !raced) lands(serves(2, 0));
+      raced = true;
+    });
+    const r = await scheduledLook();
+    expect(r.status).toBe(1);
+    expect(r.output).toContain(`this switch replaced its deployment 2 0 (${uuid(2)})`);
+    expect(served()).toBe("3@100");
+    await looksEndAt(2);
+  }, 60_000);
+
+  it("goes back past several failed releases", async () => {
+    watch((versions) => (versions === STEPS[0] ? 502 : undefined));
+    await release();
+    const step = lost;
+    await minutesPass(16);
+    watch();
+    healthy = (versions) => (versions === "3@95 8@5" ? "killed" : true);
+    const next = { STUB_UPLOAD: JSON.stringify(version(8, "")), GITHUB_RUN_ID: "next" };
+    await release(next, current());
+    expect(served()).toBe("3@95 8@5");
+    lands(step);
+    const young = await scheduledLook();
+    expect(young.output).toContain("may still be running");
+    expect(served()).toBe(STEPS[0]);
+    await minutesPass(16);
+    // Cloudflare lists only the last deployments. The one before both releases is not among them.
+    const state = current();
+    state.deployments[WEB]!.shift();
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    await looksEndAt(3);
+  }, 60_000);
+
+  it("looks at any moment of a release without disturbing it", async () => {
+    watch();
+    const seen: string[] = [];
+    healthy = async (versions) => {
+      const look = await scheduledLook();
+      if (look.output.includes("may still be running")) seen.push(versions);
+      return look.status === 0;
+    };
+    const r = await release();
+    expect(r.status, r.output).toBe(0);
+    expect(switches).toEqual(STEPS);
+    expect([...new Set(seen)]).toEqual(STEPS);
+    await looksEndAt(7, []);
+  }, 60_000);
+
+  it("fails and moves nothing when nobody can tell which version should serve", async () => {
+    const unclear = async () => {
+      watch();
+      const before = served();
+      const r = await scheduledLook();
+      expect(r.status).toBe(1);
+      expect(r.output).toContain("scripts/rollback.sh");
+      expect([served(), switches]).toEqual([before, []]);
+      await operatorMovesTo(3);
+      await looksEndAt(3, []);
+    };
+    // A late rollback over a move that no script recorded.
+    watch((versions) => (versions === "2@100" ? 502 : undefined));
+    expect((await rollback("web", 2)).status).not.toBe(0);
+    const old = lost;
+    lands(serves(6, 0));
+    lands(old);
+    await unclear();
+    // Two versions, and no release that put them there.
+    const [a, b] = [serves(3, 0), serves(2, 0)].map(({ versions }) => versions[0]!);
+    lands({ id: "split", versions: [a, b].map((v) => ({ ...v!, percentage: 50 })) });
+    await unclear();
+    // A deployment that may be the late rollback or a new move: it has no message.
+    watch((versions) => (versions === "2@100" ? 502 : undefined));
+    expect((await rollback("web", 2, current())).status).not.toBe(0);
+    await operatorMovesTo(3);
+    lands(serves(2, 0));
+    await unclear();
+  }, 60_000);
+
+  it("does not cancel a deploy that waits for its turn", () => {
+    const groups = readdirSync(".github/workflows")
+      .map((file) => readFileSync(join(".github/workflows", file), "utf8"))
+      .filter((text) => text.includes("ci/web-release.mjs recover"))
+      .map((text) => /^concurrency:\n {2}group: (.+)$/m.exec(text)?.[1]);
+    expect(groups).toHaveLength(2);
+    expect(new Set(groups).size).toBe(2);
+  });
 
   it("allows nothing that an older version coming back would break", async () => {
     // Alerts are off, so a version from before the rules may be the way back.
