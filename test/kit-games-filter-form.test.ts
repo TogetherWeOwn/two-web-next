@@ -511,10 +511,18 @@ describe("Games page focus order", () => {
     });
   }
 
-  function focusOrder(html: string) {
+  function mainElements(html: string) {
     const main = elements(parse(html)).find((element) => element.tagName === "main");
     if (!main) throw new Error("no main landmark rendered");
-    const stops = elements(main).flatMap((element) => {
+    return elements(main);
+  }
+
+  function focusOrder(html: string, start?: string) {
+    const all = mainElements(html);
+    const from = start ? all.findIndex((element) => attr(element, "id") === start) : 0;
+    if (from < 0 || (start && attr(all[from]!, "tabindex") !== "-1"))
+      throw new Error(`nothing focusable at #${start}`);
+    const stops = all.slice(from).flatMap((element) => {
       const href = element.tagName === "a" ? attr(element, "href") : undefined;
       const field =
         ["button", "select"].includes(element.tagName) ||
@@ -528,7 +536,11 @@ describe("Games page focus order", () => {
   }
 
   it.each([
-    ["puts title matches before the controls", "Drift", ["Game titles", ...results, ...controls]],
+    [
+      "puts title matches before the controls",
+      "Drift",
+      ["Game titles", ...results, "#results", ...controls],
+    ],
     ["keeps the controls first without a title", "", ["Game titles", ...controls, ...results]],
   ])("%s", (_, q, order) => {
     const html = render(q, { games: [card], nextHref: "/games?page=2" });
@@ -547,6 +559,38 @@ describe("Games page focus order", () => {
     expect(html.split(message)).toHaveLength(2);
     expect(html.indexOf(message)).toBeLessThan(html.indexOf("Sort games"));
     expect(focusOrder(html)).toEqual(expect.arrayContaining(controls));
+  });
+
+  const jumps = (html: string) =>
+    mainElements(html)
+      .filter((element) => element.tagName === "a" && attr(element, "href")?.startsWith("#"))
+      .map((element) => ({ text: textOf(element), id: attr(element, "href")!.slice(1) }));
+
+  it("jumps from a title search past the results to sort and filters, and back", () => {
+    const html = render("Drift", { games: [card], nextHref: "/games?page=2" });
+    const [skip, back] = jumps(html);
+    expect([skip?.text, back?.text]).toEqual(["Skip to sort and filters", "Back to results"]);
+    expect(html.indexOf(skip!.text)).toBeLessThan(html.indexOf(card.name));
+    expect(focusOrder(html, skip!.id)).toEqual([...controls, attribution]);
+    expect(focusOrder(html, back!.id)).toEqual([
+      ...results,
+      `#${back!.id}`,
+      ...controls,
+      attribution,
+    ]);
+  });
+
+  it("names only sorting in the jump when filters are off", () => {
+    const html = render("Drift", { games: [card], filters: null });
+    expect(jumps(html).map(({ text }) => text)).toEqual(["Skip to sort", "Back to results"]);
+  });
+
+  it.each([
+    ["without a title", "", { games: [card] }],
+    ["without a match", "Drift", {}],
+    ["when subscriptions are unavailable", "Drift", { clearSubscriptionHref: "/games?q=Drift" }],
+  ])("adds no jump %s, where no results come before the controls", (_, q, data) => {
+    expect(jumps(render(q, data))).toEqual([]);
   });
 });
 
