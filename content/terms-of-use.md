@@ -27,7 +27,7 @@ Anything you buy or subscribe to through Discord is sold through Discord, and Di
 Some game, deal and community pages contain affiliate links: we may earn a commission if you buy through them, at no extra cost to you, and we label them. Prices and offers come from the stores and may change. Discord, Steam, game stores and other third-party services have their own terms and privacy policies; we are not responsible for them.
 
 ### 8. Our content and copyright notices
-The TWO name, logos, site design and our own content belong to TWO Gaming LLC or its licensors. Game names, art and trademarks belong to their owners. If you think something on the Service infringes your rights, open a private support ticket or email our copyright agent at legal@two.gg, describing the work, where it appears on the Service, and your contact details. We remove infringing content and ban repeat infringers.
+The TWO name, logos, site design and our own content belong to TWO Gaming LLC or its licensors. Game names, art and trademarks belong to their owners. To report suspected copyright infringement, email legal@two.gg. Identify the copyrighted work and the material you want removed, explain where we can find it, and include your contact information. We remove infringing content and ban repeat infringers.
 
 ### 9. No warranties
 The Service is free community software provided "as is" and "as available". To the extent the law allows, we give no warranties, including that the Service will be uninterrupted, error-free, or that events or features will continue.
