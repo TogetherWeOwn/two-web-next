@@ -154,18 +154,35 @@ of that environment: `PRODUCTION_DATABASE_URL` with
 `scripts/deploy.sh` checks before the migration, and again in each traffic step,
 in its automatic rollback and in the Jobs deploy.
 
+Production releases with `scripts/deploy.sh`. Staging releases by hand, web first
+and then Jobs of the same commit:
+
+```bash
+npm run deploy
+node ci/traffic-gate.mjs staging -- \
+  npx wrangler deploy --config wrangler.jobs.jsonc --tag "$(git rev-parse HEAD)"
+```
+
+`npm run deploy` builds the Kit app, uploads it, checks it and only then moves
+traffic. It leaves the domain and the crons alone. It takes `--var NAME:value`
+after `--`, and needs the same secrets as the rollback script.
+
 Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
 token and passes its requests on. When wrangler asks to move traffic, the gate
 locks out other commands, checks, records the version in
-`drizzle.worker_switches`, and only then sends the request. To run any other
-wrangler command that moves traffic, put the gate in front of it:
-
-```bash
-node ci/traffic-gate.mjs <production|staging> -- npx wrangler deploy ...
-```
+`drizzle.worker_switches`, and only then sends the request. Besides reads, it
+sends only what this needs: the traffic and log settings of web and Jobs, and
+for Jobs also the upload, the crons and the queue consumers. It refuses every
+other write, such as a domain, a DNS record, another Worker or a web upload. So
+a full `wrangler deploy` of web stops at its first write.
 
 A raw `wrangler rollback`, `wrangler deploy`, `wrangler versions deploy` or
 dashboard rollback skips the check. Do not use them for these Workers.
+
+The release scripts and the gate also refuse to upload unless the checkout is
+exactly the commit in the tag, with no local edits or new files. Both scripts
+look again after the build. They do not compare installed packages, so run
+`npm ci` and `npm ci --prefix web --include=dev` first.
 
 What the check allows:
 
@@ -175,6 +192,10 @@ What the check allows:
   profile without it. The script refuses a web version without it, also while no
   alert is stored. To stop messages, turn it off on
   [Jobs only](#turn-delivery-off).
+- **Only the Kit app for web.** A build of the root `wrangler.jsonc` has the same
+  commit and flags, but not the routes that cancel an alert or stop messages.
+  The check knows Kit by the handlers Cloudflare lists for the version. Kit
+  exports only `fetch`.
 - **An older or unknown version.** Only when nothing can go wrong with it: the
   flag is off in that version, in every web and Jobs version that served in the
   last 15 minutes and in every version an unanswered request can bring in, no
@@ -246,18 +267,32 @@ longer be carried out. No command accepts such a statement. Bring it to
 Engineering as a decision of its own. Do not delete or edit rows in
 `drizzle.worker_switches` to get past a refusal.
 
-**When the database is down**, no switch can be recorded, so none is made, not
-even the automatic rollback of a release. Run the script when it is back.
+**When the database is down**, no switch can be recorded, so none is made. The
+automatic rollback of a release tries for about a minute. If the database stays
+away longer, traffic stays split between the two versions. Run the script when
+it is back.
 
 Otherwise the script stops before it changes anything and names what is
 missing. If no compatible version exists, there is no safe rollback. Fix
 forward, or upload a compatible build with `--tag <commit>` and move to it.
 
-After the move the script clears whatever older code left of an ended alert. If
-an incompatible version served in the last 15 minutes while alerts were in use,
-it waits until that time has passed and open transactions have finished, then
-clears again. It keeps active alerts, second channels and alerts saved again
-meanwhile. If it is interrupted, run the same command again.
+After the move the script settles the stored alerts. If an incompatible version
+served in the last 15 minutes while alerts were in use, it waits until that time
+has passed and open transactions have finished, then looks again. If it is
+interrupted, run the same command again.
+
+- **Ended alerts are cleared.** The member canceled, or the game changed lists
+  after the save.
+- **Alerts saved through older code send nothing at first**, because that code
+  does not copy the list date. The gate prints how many there are before it
+  moves traffic. After the wait, the script makes each one active again if every
+  web version that served since the save removes the save time when an alert
+  ends. It reads that from the deployment list and the code of each version.
+- **The rest stay stored and silent.** Code from before price alerts, or an
+  unknown version, may have ended them without a trace. The script prints how
+  many. A member who still wants one has to save it again.
+- Active alerts, second channels and alerts saved again meanwhile stay as they
+  are.
 
 A revert merged to `main` is a deploy and passes the same check. A revert that
 drops migration 1060 is also refused by `ci/db-migrate.mjs`. Never revert the
@@ -432,11 +467,12 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # next step collides with the still-attached worker:two-web-next consumer.
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
-npm run build --prefix web
-node ci/traffic-gate.mjs staging -- \
-  npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
+npm run deploy -- \
   --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
   --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
+# The release leaves crons alone. This removes them. It also confirms the domain:
+# run it in a terminal and answer no if it offers to take the domain from another Worker.
+npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the

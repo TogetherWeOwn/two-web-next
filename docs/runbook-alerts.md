@@ -368,9 +368,11 @@ configuration silently drops outbound work; it is not a successful probe.
    `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app to staging by hand with
-   `node ci/traffic-gate.mjs staging -- npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$(git rev-parse HEAD)"`
-   after deploying the Tail Worker (staging no longer deploys on its own). That
+3. Deploy the app to staging by hand with `npm run deploy` after deploying the
+   Tail Worker (staging no longer deploys on its own). Run `npm ci` and
+   `npm ci --prefix web --include=dev` first, on a clean checkout. The command
+   uses `web/wrangler.staging.jsonc` and
+   [checks before traffic moves](jobs-handoff.md#rolling-back-with-stored-alerts). That
    Kit staging config attaches `tail_consumers: [{ service:
    "two-web-next-alerts" }]`. Do not deploy the Kit preview config as
    staging. CI dry-run builds both the staging Kit config and the preview config.
