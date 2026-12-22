@@ -124,6 +124,35 @@ the current production cron owner. The [production handoff](production-jobs-hand
 records how to verify ownership. Disable the retention flag to stop future
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
+### Rolling back with stored alerts
+
+An alert is active only while `alert_added_at` equals `added_at`. Workers from
+before migration 1060 do not know `alert_added_at`.
+
+Release in this order: migration 1060, Jobs, then web. List saves and alert
+delivery fail if the new code runs before the migration.
+
+Roll back in this order:
+
+1. If Jobs must go back too, first set `ACCOUNT_PRICE_ALERTS_ENABLED` to
+   `false` on it and confirm no `price_alerts` run is logged. Older delivery
+   code can send an alert that a list move already ended. A web rollback alone
+   needs no pause.
+2. Roll back web, then Jobs if needed. Keep the column.
+3. After the older version has drained, run the statement below as
+   `two_web_app`. An alert the older version ends keeps its copied list date
+   until then, so run it again after rolling forward and draining.
+
+```sql
+UPDATE member_game_lists SET alert_added_at = NULL
+WHERE alert_added_at IS NOT NULL
+  AND (alert_set_at IS NULL OR alert_added_at <> added_at);
+```
+
+It changes no list, target or channel, and leaves active alerts on. Alerts
+saved by the older version stay off until the member saves them again. Turn
+delivery back on only after Jobs is rolled forward.
+
 ### The shared bot token
 
 Staging and production web use one Discord application (the same
