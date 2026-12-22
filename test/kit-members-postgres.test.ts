@@ -1384,53 +1384,89 @@ describe.skipIf(!process.env.DATABASE_URL)(
         confirmedAt: confirmed ? sql`clock_timestamp()` : null,
       });
 
-      it.each<[string, AddressExpiryDecisions | undefined, boolean]>([
-        ["with account retention alone", undefined, false],
-        ["before the first grant", { ...granted, firstRun: "not-granted" }, false],
-        ["under the first grant", granted, true],
-        ["under a stopped first grant", { ...granted, stopped: true }, false],
-        ["after the verified first run", { ...granted, firstRun: "verified" }, false],
-        [
-          "under the recurring grant",
-          { stopped: false, firstRun: "verified", recurringGranted: true },
-          true,
-        ],
-        [
-          "under a stopped recurring grant",
-          { stopped: true, firstRun: "verified", recurringGranted: true },
-          false,
-        ],
-        [
-          "under a recurring grant without a first run",
-          { stopped: false, firstRun: "not-granted", recurringGranted: true },
-          false,
-        ],
-      ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
-        await pool.db
-          .insert(memberAlertEmails)
-          .values([
-            addressAged(MEMBER.userId, 167),
-            addressAged(MODERATOR.userId, 168),
-            addressAged(SUBJECT.userId, 169),
-            addressAged(OUTSIDER.userId, 720, true),
-          ]);
-        const stores = pgPruneStores(pruneClient, {
-          accountRetention: true,
-          addressExpiry: decisions && (async () => decisions),
-        });
-        await expect(pruneModelTables(stores, new Date("2100-01-01"))).resolves.toMatchObject({
-          memberAlertEmails: deletes ? 2 : 0,
-        });
-        const kept = await pool.db
-          .select({ memberId: memberAlertEmails.memberId })
-          .from(memberAlertEmails);
-        expect(kept.map(({ memberId }) => memberId).sort()).toEqual(
+      describe.each([true, false])("with account retention %s", (accountRetention) => {
+        it.each<[string, unknown, boolean]>([
+          ["without a decision reader", undefined, false],
+          ["before the first grant", { ...granted, firstRun: "not-granted" }, false],
+          ["under the first grant", granted, true],
           [
-            MEMBER.userId,
-            OUTSIDER.userId,
-            ...(deletes ? [] : [MODERATOR.userId, SUBJECT.userId]),
-          ].sort(),
-        );
+            "under a first grant with no recurring decision",
+            { stopped: false, firstRun: "granted" },
+            false,
+          ],
+          [
+            "under a first grant with a null recurring decision",
+            { ...granted, recurringGranted: null },
+            false,
+          ],
+          [
+            "under a first grant with a text recurring decision",
+            { ...granted, recurringGranted: "false" },
+            false,
+          ],
+          [
+            "under a first grant with a numeric recurring decision",
+            { ...granted, recurringGranted: 0 },
+            false,
+          ],
+          [
+            "under a first grant that also claims the recurring grant",
+            { ...granted, recurringGranted: true },
+            false,
+          ],
+          ["under a stopped first grant", { ...granted, stopped: true }, false],
+          ["after the verified first run", { ...granted, firstRun: "verified" }, false],
+          [
+            "under the recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: true },
+            true,
+          ],
+          [
+            "under a text recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: "true" },
+            false,
+          ],
+          [
+            "under a stopped recurring grant",
+            { stopped: true, firstRun: "verified", recurringGranted: true },
+            false,
+          ],
+          [
+            "under a recurring grant without a first run",
+            { stopped: false, firstRun: "not-granted", recurringGranted: true },
+            false,
+          ],
+        ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
+          await pool.db
+            .insert(memberAlertEmails)
+            .values([
+              addressAged(MEMBER.userId, 167),
+              addressAged(MODERATOR.userId, 168),
+              addressAged(SUBJECT.userId, 169),
+              addressAged(OUTSIDER.userId, 720, true),
+            ]);
+          const stores = pgPruneStores(pruneClient, {
+            accountRetention,
+            ...(decisions !== undefined && {
+              addressExpiry: async () => decisions as AddressExpiryDecisions,
+            }),
+          });
+          const { memberAlertEmails: deleted = 0 } = await pruneModelTables(
+            stores,
+            new Date("2100-01-01"),
+          );
+          expect(deleted).toBe(deletes ? 2 : 0);
+          const kept = await pool.db
+            .select({ memberId: memberAlertEmails.memberId })
+            .from(memberAlertEmails);
+          expect(kept.map(({ memberId }) => memberId).sort()).toEqual(
+            [
+              MEMBER.userId,
+              OUTSIDER.userId,
+              ...(deletes ? [] : [MODERATOR.userId, SUBJECT.userId]),
+            ].sort(),
+          );
+        });
       });
 
       it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
