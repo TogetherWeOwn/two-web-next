@@ -33,7 +33,10 @@ release="" # what ci/web-release.mjs keeps about this release
 # shellcheck disable=SC2317 # Runs from the EXIT trap set in deploy_production.
 rollback() {
   local status=$?
-  trap - EXIT INT TERM
+  trap - EXIT
+  # A canceled job is killed with all its processes seconds later, unless this script
+  # ended first. Then the way back below would live on beside the next step's.
+  trap '' INT TERM
   if [ "$status" -ne 0 ]; then
     echo "Promotion failed; rolling back $worker." >&2
     # Needs no database. What it cannot do, the "Recover production" job goes on with.
