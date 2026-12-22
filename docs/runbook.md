@@ -6,7 +6,7 @@
 > `scripts/deploy.sh` on every merge to `main` and rolls back on its own when promotion
 > fails; production migrations run inside that deploy; `deploy` / `deploy-staging` is
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
-> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+> `rollback-production` is `scripts/rollback.sh production web <version-id>`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
 > backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
 > `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
@@ -25,7 +25,7 @@ production binding, to production. Production is live: the apex serves the
 production Worker (`two-web-next-production`) since 2026-10-10, and the
 cutover closed on 2026-10-12 ([archived freeze note](cutover-freeze.md)).
 For a production Worker-version rollback use
-`npx wrangler rollback <version-id> --name two-web-next-production --yes`
+`scripts/rollback.sh production web <version-id>`
 and the production bindings; it does not restore DNS. Production DNS recovery
 to legacy requires the [recovery map](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits),
 a validated incident procedure and the [standing legacy-origin precondition](#before-the-production-flip).
@@ -48,7 +48,7 @@ Scope: staging (pre-cutover) targets — the staging-first triage scope is retai
 in this index is the staging binding unless a row names production
 (`two-web-next-production`, `two-web-next-alerts-production`, the apex); never
 triage a production incident with the staging targets. For production use
-`npx wrangler rollback <version-id> --name two-web-next-production --yes` and the
+`scripts/rollback.sh production web <version-id>` and the
 production bindings for Worker-version recovery. For DNS recovery to legacy,
 [cutover-rollback.md](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits)
 is the staging rehearsal record plus a non-executable production recovery map;
@@ -354,9 +354,11 @@ and probe it with `node bin/smoke.mjs https://togetherweown.com --allow-indexabl
 (the deploy runs both).
 
 **Bad deploy.** Fix forward by merging a fix or a revert; each merge deploys. To
-stop traffic on a bad version at once, run `wrangler rollback <version_id> --name
-two-web-next-production` with the pointer above. Migrations are expand-only, so the
-older version keeps working against the newer schema.
+stop traffic on a bad version at once, run
+`scripts/rollback.sh production web <version_id>` with the pointer above. Migrations are
+expand-only, so the older version keeps working against the newer schema. The script
+refuses a version that would mishandle
+[stored price alerts](jobs-handoff.md#rolling-back-with-stored-alerts).
 
 ### Events HTML edge cache
 
@@ -708,7 +710,7 @@ Keep required resources/bindings in place; never delete a queue to roll back.
 
 #### Production
 
-Run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded
+Run `scripts/rollback.sh production web <version-id>` with the recorded
 known-good Worker Version ID. A failed stable promotion in `scripts/deploy.sh production`
 rolls back on its own. The one-click `rollback-production.yml` workflow was
 [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); the rest of this section records how it ran: Actions → `rollback-production` → Run
@@ -1085,13 +1087,13 @@ incident (see [Queue containment](#queue-containment-drain-and-failed-job-replay
   # REMOTE MUTATION: run only after the incident's rollback decision.
   read -r -p 'Recorded known-good Worker version ID: ' GOOD_VERSION
   : "${GOOD_VERSION:?A recorded Worker version ID is required}"
-  npx --no-install wrangler rollback "$GOOD_VERSION" --name two-web-next
+  ./scripts/rollback.sh staging web "$GOOD_VERSION"
   npx --no-install wrangler deployments status --name two-web-next --json
 )
 ```
 
-Wrangler prompts for confirmation; the rollback becomes active on all this
-Worker's routes/domains. Then prove the target is live: `curl -fsS
+The script asks nothing: it refuses before any change, or the rollback becomes
+active on all this Worker's routes/domains. Then prove the target is live: `curl -fsS
 https://next.togetherweown.com/up` must show `revision.version_id` equal to
 `$GOOD_VERSION` (a Version uploaded before the marker existed reports no
 `revision`; use the `deployments status` output for it). It does **not** undo Postgres migrations, data writes,
@@ -1240,8 +1242,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
      : "${N_VERSION:?}"
      # REMOTE MUTATION: staging Worker only.
      echo "T0 $(date +%s%3N)" | tee -a "$RUN_DIR/times"
-     npx --no-install wrangler rollback "$N_VERSION" --name two-web-next \
-       -m "staging rollback rehearsal" -y
+     ./scripts/rollback.sh staging web "$N_VERSION"
      echo "T1 $(date +%s%3N)" | tee -a "$RUN_DIR/times"
    )
    ```
@@ -1265,7 +1266,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
 
    Run `served_versions` over the smoke window. Every event must show N.
 7. Re-confirm the hold and unchanged live schema/bindings before rolling
-   forward with `wrangler rollback "$N1_VERSION"` (the same block as step 5).
+   forward with `scripts/rollback.sh staging web "$N1_VERSION"` (the same block as step 5).
    If any intervening release/schema change is detected, stop and follow the
    collision response instead. Otherwise prove N+1 the same way and repeat
    the step 3 smoke; the result must match the baseline. After each mutation,

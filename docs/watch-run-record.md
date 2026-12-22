@@ -29,7 +29,7 @@ migrations, credential changes or queue purges.
   of Engineering → CEO go/no-go. Host or secret steps go on an
   `Operator:` card to the CEO. On a Sev-1, contain per the runbook queue
   and outage sections, then roll back with the
-  `npx wrangler rollback <version-id> --name two-web-next-production --yes`
+  `scripts/rollback.sh production web <version-id>`
   to the version ID recorded in §1 (the one-click rollback workflow was
   [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)). A Worker rollback undoes no schema,
   data or Discord side effects, and the 48h clock restarts after the

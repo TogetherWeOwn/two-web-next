@@ -357,7 +357,7 @@ exits 0 and delivery is resumed.
 ## Rollback (restores ownership once)
 
 Rolling back a Worker version never restores queue-side consumers or trigger
-schedules: `wrangler rollback` only changes which version is active. Move
+schedules: `scripts/rollback.sh` only changes which version is active. Move
 both back explicitly. The jobs production Worker has no prior application
 version on its first transfer, so there is no jobs version to roll back to —
 detach it instead.
@@ -417,6 +417,8 @@ uploaded version. Check the sponsored redirect before enabling IndieGala and
 record the offer and Worker allocation in the release task.
 
 Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
-For rollback, verify schema and retention compatibility. Pass the previous UUID as
-`rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.
+For rollback, verify schema and retention compatibility and run
+`scripts/rollback.sh production jobs <version-id>`, which checks stored price alerts.
+The removed workflow took the previous UUID as `rollback_version`, its commit as
+`sha`, and the serving UUID as `expected_version`.
 Confirm the restored observability and tail settings and repeat the health watch.

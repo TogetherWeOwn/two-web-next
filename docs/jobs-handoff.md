@@ -126,32 +126,66 @@ prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
 ### Rolling back with stored alerts
 
-An alert is active only while `alert_added_at` equals `added_at`. Workers from
-before migration 1060 do not know `alert_added_at`.
+An alert is active only while `alert_added_at` equals `added_at`. When it ends,
+that copied date must be removed at once. Code from before migration 1060 does
+not know the column. It leaves the date behind when a member cancels, and its
+Jobs can send an alert the member already ended. Cleaning up later does not
+repair that, so older code may not serve while anyone can store an alert.
 
-Release in this order: migration 1060, Jobs, then web. List saves and alert
-delivery fail if the new code runs before the migration.
+`src/games/alert-contract.txt` holds the number of the alert storage rules a
+commit follows. A Worker version is compatible when its tag names a commit with
+the same number as the checkout you run the script from. A version without a
+commit tag is unknown and treated as incompatible. A dashboard change or
+`wrangler secret put` can create one. Deploy again to replace it with a tagged
+version. Raise the number when older code would mishandle rows that new code
+writes.
 
-Roll back in this order:
+Apply migration 1060 before the new code runs. List saves and alert delivery fail
+without it. Move a version, back or forward, only with this script:
 
-1. If Jobs must go back too, first set `ACCOUNT_PRICE_ALERTS_ENABLED` to
-   `false` on it and confirm no `price_alerts` run is logged. Older delivery
-   code can send an alert that a list move already ended. A web rollback alone
-   needs no pause.
-2. Roll back web, then Jobs if needed. Keep the column.
-3. After the older version has drained, run the statement below as
-   `two_web_app`. An alert the older version ends keeps its copied list date
-   until then, so run it again after rolling forward and draining.
-
-```sql
-UPDATE member_game_lists SET alert_added_at = NULL
-WHERE alert_added_at IS NOT NULL
-  AND (alert_set_at IS NULL OR alert_added_at <> added_at);
+```bash
+scripts/rollback.sh <production|staging> <web|jobs> <version-id>
 ```
 
-It changes no list, target or channel, and leaves active alerts on. Alerts
-saved by the older version stay off until the member saves them again. Turn
-delivery back on only after Jobs is rolled forward.
+It needs the Cloudflare token and account ID and the migration database secret
+of that environment: `PRODUCTION_DATABASE_URL` with
+`PRODUCTION_MIGRATION_IDENTITY_SHA256`, or `PLANETSCALE_STAGING_DATABASE_URL`.
+`scripts/deploy.sh` runs the same check before the migration, before each
+traffic step and before its automatic rollback.
+
+A raw `wrangler rollback`, `wrangler versions deploy` or dashboard rollback
+skips the check. Do not use them for these Workers.
+
+What the check allows:
+
+- **A compatible version.** Web and Jobs can move separately and in either
+  order. Delivery does not need a pause. Web must keep
+  `ACCOUNT_PRICE_ALERTS_ENABLED` on while alerts are stored, because members
+  cannot cancel in the profile without it. To stop messages, turn it off on
+  [Jobs only](#turn-delivery-off).
+- **An older or unknown version.** Only when nothing can go wrong with it: the
+  flag is off in that version and in every web and Jobs version that served in
+  the last 15 minutes, no row holds an alert or a copied date, and no
+  transaction on the game lists is open. Versions carry their own recorded
+  variables, so turning the flag off first does not help if the older version
+  recorded it on. A 15-minute wait covers Jobs runs that were still going.
+- **Turning alerts on.** Only when no incompatible web or Jobs version served in
+  the last 15 minutes. Release the code with alerts off first. Then turn them on
+  by moving web to the uploaded version with the script, and deploy again.
+
+Otherwise the script stops before it changes anything and names what is
+missing. If no compatible version exists, there is no safe rollback. Fix
+forward, or upload a compatible build with `--tag <commit>` and move to it.
+
+After the move the script clears whatever older code left of an ended alert. If
+an incompatible version served in the last 15 minutes while alerts were in use,
+it waits until that time has passed and open transactions have finished, then
+clears again. It keeps active alerts, second channels and alerts saved again
+meanwhile. If it is interrupted, run the same command again.
+
+A revert merged to `main` is a deploy and passes the same check. A revert that
+drops migration 1060 is also refused by `ci/db-migrate.mjs`. Never revert the
+check, the rules number and the alert code together while alerts are stored.
 
 ### The shared bot token
 
@@ -222,6 +256,7 @@ the jobs copy of the token. The new version serves later invocations; a pass
 already running keeps the token it read and may send DMs for up to its
 10-minute budget:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
+Keep the flag on for web while alerts are stored, so members can still cancel.
 
 ## Readiness (jobs has no fetch handler)
 
@@ -361,7 +396,7 @@ as a shortcut. Never `wrangler queues purge` here.
 
 ## Rollback (restores ownership once)
 
-`wrangler rollback` only changes which Worker version is active. Queue
+`scripts/rollback.sh` only changes which Worker version is active. Queue
 consumers are queue-side attachments and cron schedules are trigger settings
 applied outside versions, so rolling back both Workers alone leaves
 `two-web-jobs` still owning both consumers and both crons. Move them back
@@ -471,6 +506,16 @@ the rollback.
   : "${CF_ACCOUNT_ID:?staging account id}"
   : "${CLOUDFLARE_API_TOKEN:?injected, never on argv}"
 
+  # --- Preflight: stored price alerts (reads, no mutations) ---
+  # Pre-handoff versions do not remove an ended alert completely. This stops
+  # here, before delivery is paused, unless alerts are off and none is stored.
+  : "${PLANETSCALE_STAGING_DATABASE_URL:?staging migration database URL}"
+  export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
+  if [ "${FIRST_INSTALL:-0}" != "1" ]; then
+    node ci/alert-writers.mjs check staging jobs "$GOOD_JOBS_VERSION"
+  fi
+  node ci/alert-writers.mjs check staging web "$GOOD_WEB_VERSION"
+
   # --- Preflight: rollback configs (local writes, no Cloudflare mutations) ---
   # $PRE_HANDOFF_SHA is the pre-handoff main commit: the commit SHA the
   # pre-handoff Versions are tagged with (step-0 record, bin/revision-check.mjs).
@@ -555,11 +600,11 @@ the rollback.
 
   # --- Mutations in safe order ---
   if [ "${FIRST_INSTALL:-0}" != "1" ]; then
-    npx --no-install wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs -y
+    ./scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION"
   else
     echo "FIRST_INSTALL=1: skipping jobs version rollback (no prior jobs version)"
   fi
-  npx --no-install wrangler rollback "$GOOD_WEB_VERSION" --name two-web-next -y
+  ./scripts/rollback.sh staging web "$GOOD_WEB_VERSION"
 
   # Move consumers back state-aware: read live metadata first, fail on failed
   # reads or unexpected consumers, skip already-completed web-only queues, and
@@ -723,7 +768,7 @@ is not the rollback. If the handoff fails before the first jobs attach:
   record over these copies. A Worker version rollback alone never restores the
   queue-side consumers or the trigger schedules; move both back explicitly with
   the same block as the standard rollback above (same `max_retries` 10,
-  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs` line by setting `FIRST_INSTALL=1` and run only the pause, consumer, trigger and verify steps: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
+  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION"` line by setting `FIRST_INSTALL=1` and run only the pause, consumer, trigger and verify steps: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
 - Partial detach/attach re-entry is state-aware: re-run the main rollback
   block, which reads live consumer metadata first (`consumer list --json`),
   fails on a failed list or an unexpected consumer, skips queues already back
