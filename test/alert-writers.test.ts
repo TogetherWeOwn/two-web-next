@@ -801,3 +801,15 @@ it("documents no command that moves a Worker version past the gate", () => {
     );
   expect(raw).toEqual([]);
 });
+
+it("offers no package script that moves a Worker version past the gate", () => {
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  const raw = Object.entries(scripts).filter(
+    ([, command]) =>
+      /wrangler (?:rollback|deploy|versions deploy)\b/.test(command) &&
+      !command.startsWith("node ci/traffic-gate.mjs "),
+  );
+  expect(raw).toEqual([]);
+});
