@@ -286,17 +286,23 @@ on every other command counts that version as one that may return, and is refuse
 with "a release may still go back to it" if the two do not fit together.
 
 The release uses that record once and never after another command has moved web.
-If Cloudflare does not answer, or the release was killed, the next try needs the
-database. The `Recover production` job makes it. It runs after a failed or
-canceled deploy, waits up to 6 hours for the database, and stops when web no
-longer serves the failed release. Later releases queue behind it. It keeps the
-secrets it started with, so cancel it if one of them was wrong. The next release
-does the same before it starts. If neither runs, use this. It needs the same
-secrets as the script:
+What follows depends on what went wrong:
+
+- **The deploy job was canceled or ran out of time.** GitHub kills the script.
+  The next step of the job goes back with the same record.
+- **Cloudflare did not answer, or the machine died.** A new try needs the
+  database. The `Recover production` job makes it. It runs after a failed or
+  canceled deploy, waits up to 6 hours for the database, and stops when web no
+  longer serves the failed release. Later releases queue behind it. It keeps the
+  secrets it started with, so cancel it if one of them was wrong.
+- **Neither ran.** The next release does the same before it starts. To do it
+  now, use this with the same secrets as the script:
 
 ```bash
 node ci/web-release.mjs recover production <commit-of-the-release> --wait
 ```
+
+What to know about it:
 
 - It leaves a finished release alone, and one of another commit that made a step
   in the last 15 minutes, because that may still be running.
@@ -307,7 +313,7 @@ node ci/web-release.mjs recover production <commit-of-the-release> --wait
 - Cloudflare cannot make a switch depend on what serves. If someone moves web at
   the same moment, the later request wins. The release then fails and names the
   deployment that it replaced.
-- The way back of a killed release stays open, because nobody can know whether it
+- If the machine died, the way back stays open, because nobody can know whether it
   was sent. That changes nothing between compatible versions. If the version
   before was an older one, alerts stay off
   ([When nothing proves a switch](#when-nothing-proves-a-switch)).

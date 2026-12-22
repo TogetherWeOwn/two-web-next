@@ -170,8 +170,8 @@ describe("the scripts that move a Worker version", () => {
   let listed = true;
   /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
   let onSwitch: (versions: string) => number | void = () => {};
-  /** The smoke checks of a release: whether they pass while this deployment serves. */
-  let healthy: (versions: string) => boolean = () => true;
+  /** The smoke checks of a release: whether they pass while this deployment serves, or kill it. */
+  let healthy: (versions: string) => boolean | "killed" = () => true;
   useEventReadFixture(async (created) => {
     fixture = created;
     database = new URL(process.env.DATABASE_URL!);
@@ -191,7 +191,7 @@ describe("the scripts that move a Worker version", () => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const file = join(temp, "world.json");
-      if (request.url === "/smoke") return response.writeHead(healthy(served()) ? 200 : 500).end();
+      if (request.url === "/smoke") return response.end(String(healthy(served())));
       const sent = request.method === "POST" && JSON.parse(Buffer.concat(chunks).toString());
       const instead = sent.versions && onSwitch(shown(sent.versions));
       if (instead) return response.writeHead(instead).end("{}");
@@ -262,7 +262,11 @@ case "$1" in
   ci/alert-writers.mjs|ci/clean-checkout.mjs|ci/traffic-gate.mjs|ci/web-release.mjs|ci/gradual-promote/gradual-promote.mjs)
     [ "$2" = settle ] || exec ${process.execPath} --import ${temp}/offline.mjs "$@";;
   bin/smoke.mjs)
-    exec ${process.execPath} -e 'fetch(process.env.CLOUDFLARE_API_BASE_URL + "/smoke").then((r) => process.exit(r.ok ? 0 : 1))';;
+    case "$(curl -s "$CLOUDFLARE_API_BASE_URL/smoke")" in
+      true) exit 0;;
+      killed) kill -9 $PPID;;
+    esac
+    exit 1;;
 esac
 echo "node $1 $2" >> "$STUB_LOG"
 `,
@@ -752,12 +756,23 @@ echo "node $1 $2" >> "$STUB_LOG"
   };
   const STEPS = ["3@95 7@5", "3@50 7@50", "7@100"];
 
+  /** What the deploy job does after its script has ended, however it ended. */
+  const afterScript = () =>
+    run(
+      [
+        join(temp, "bin/node"),
+        ...["ci/web-release.mjs", "back", "production", join(temp, "web-release.json")],
+      ],
+      current(),
+    );
+
   it("finishes a release and keeps no way back", async () => {
     watch();
-    const r = await release();
+    const r = await release({ RUNNER_TEMP: temp });
     expect(r.status, r.output).toBe(0);
     expect(switches).toEqual(STEPS);
     expect(await openSwitches(fixture.client)).toEqual([]);
+    expect((await afterScript()).output).toContain("Nothing to take back");
     expect((await recover()).output).toContain("Nothing to take back");
     expect(served()).toBe("7@100");
   }, 60_000);
@@ -785,6 +800,24 @@ echo "node $1 $2" >> "$STUB_LOG"
     },
     60_000,
   );
+
+  it("takes a killed release back with what it left behind, without the database", async () => {
+    watch();
+    healthy = (versions) => {
+      if (versions !== STEPS[1]) return true;
+      link.leaves();
+      return "killed";
+    };
+    await release({ RUNNER_TEMP: temp });
+    expect(served()).toBe(STEPS[1]);
+    const back = await afterScript();
+    expect(back.status, back.output).toBe(0);
+    expect(served()).toBe("3@100");
+    link.returns();
+    // Nothing stays open, so nothing keeps alerts off later.
+    expect((await resolve(current())).status).toBe(0);
+    expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 60_000);
 
   it("takes a failed release back when Cloudflare lists no messages", async () => {
     watch(() => {

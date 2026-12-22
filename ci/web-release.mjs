@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   Refusal,
@@ -39,7 +39,7 @@ const RELEASE_MINUTES = 15;
  * of its own. `id` names the release and is the claim of its way back, `from`
  * the new version, `to` the one before. `way` says what became of that claim:
  * "open" (recorded, never sent), "sent" or "given up". Without the file no step
- * was sent.
+ * was sent, or the release has finished.
  */
 const readRelease = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
 const writeRelease = (file, release) => writeFileSync(file, JSON.stringify(release));
@@ -117,6 +117,7 @@ async function finish(environment, file) {
   // First: if the answer gets lost, nobody knows whether the claim is still recorded.
   writeRelease(file, { ...release, way: "given up" });
   await forget(environment, release);
+  rmSync(file);
 }
 
 const forget = (environment, release) =>
@@ -134,7 +135,7 @@ const withdraw = (environment, { id }) =>
 async function back(environment, file) {
   for (let tries = 1; ; tries++) {
     const release = readRelease(file);
-    if (!release) return console.log("This release has not moved web.");
+    if (!release) return console.log("Nothing to take back.");
     let problem;
     try {
       const [current] = await webDeployments(environment);

@@ -55,12 +55,21 @@ jobs:
 
       - name: Deploy production
         if: github.event_name == 'push' || inputs.operation == 'deploy'
-        run: ./scripts/deploy.sh "$GITHUB_SHA"
-        env:
+        # exec: a canceled job signals the script itself, and kills it before the next step.
+        run: exec ./scripts/deploy.sh "$GITHUB_SHA"
+        env: &release_credentials
+          WRANGLER_SEND_METRICS: "false"
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+
+      # The script goes back by itself when it fails. A canceled job, or one that runs
+      # out of time, kills it first. Only here is it still known what it had sent.
+      - name: Take a killed release back
+        if: (failure() || cancelled()) && (github.event_name == 'push' || inputs.operation == 'deploy')
+        run: node ci/web-release.mjs back production "$RUNNER_TEMP/web-release.json"
+        env: *release_credentials
 
       - name: Smoke test production
         if: github.event_name == 'push' || inputs.operation == 'deploy'
@@ -124,7 +133,7 @@ jobs:
         env: *privacy_credentials
 
   # The deploy job takes a failed release back itself, also without the database.
-  # This job does it if that job died, or if Cloudflare did not answer and a new
+  # This job does it if the machine died, or if Cloudflare did not answer and a new
   # try needs the database. It waits for that as long as a job may run.
   recover_production:
     name: Recover production
@@ -153,9 +162,4 @@ jobs:
 
       - name: Take web back if the release did not finish
         run: node ci/web-release.mjs recover production "$GITHUB_SHA" --wait
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
-          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-          PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
-          WRANGLER_SEND_METRICS: "false"
+        env: *release_credentials

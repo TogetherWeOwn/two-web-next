@@ -86,7 +86,8 @@ deploy_production() {
   node ci/db-migrate.mjs verify
 
   echo "promoting $new over $prev"
-  release="$(mktemp -d)/release.json"
+  # Where the deploy workflow finds it if this script is killed.
+  release="${RUNNER_TEMP:-$(mktemp -d)}/web-release.json"
 
   trap rollback EXIT
   trap 'exit 130' INT TERM
