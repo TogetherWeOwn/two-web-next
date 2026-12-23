@@ -876,7 +876,7 @@ async function dispatchOwnedRequest(
         ? catalog?.deals === "true"
         : catalog?.games === "true" &&
           (path === "/games"
-            ? catalog.index === "true" && method === "GET"
+            ? catalog.index === "true"
             : (gameDetailOrShareSlugFromPath(path) ?? gameMarkdownSlugFromPath(path)));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
