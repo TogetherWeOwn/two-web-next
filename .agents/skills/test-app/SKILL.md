@@ -16,4 +16,4 @@ For a change under `web/`, also run `npm --prefix web run build` and `npm --pref
 
 Walk the changed flow as a member would, at desktop (1280×800) and phone (390×844) widths, and open every screenshot you take. Stop any process you started.
 
-Report what you opened, what you did, and what you saw. Never point the app at staging or production data.
+Never point the app at staging or production data.

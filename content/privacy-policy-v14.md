@@ -8,7 +8,7 @@ game stores operate under their own privacy policies and terms. Our primary
 databases and application services store data in the United States, with
 requests routed globally through Cloudflare.
 
-Together We Own ("TWO", "we", "us") is operated by TWO Gaming LLC, a Texas limited liability company, 709 Stewart St, Killeen, TX 76541, USA. TWO Gaming LLC decides how the personal data described in this policy is used and is responsible for it (the "controller"). For any privacy question or request, open a private support ticket in our Discord server or message a moderator. You can also write to us at the address above.
+Together We Own ("TWO", "we", "us") is operated by TWO Gaming LLC, a Texas limited liability company. TWO Gaming LLC decides how the personal data described in this policy is used and is responsible for it (the "controller"). For any privacy question or request, open a private support ticket in our Discord server or message a moderator. You can also email legal@two.gg.
 
 ## What we store
 
@@ -341,3 +341,5 @@ Version 12 extends Cloudflare's cookieless measurement script to every page, inc
 Version 13 adds optional price alerts: what each alert stores, delivery by Discord DM or email, and when alerts are deleted. It adds an optional alert email address that you type in and confirm, used only for price alerts, with its own deletion rules, and adds price alerts and that address to the Deletion list. We still never ask Discord for your email address, and Discord sign-in remains the only way in.
 
 Version 14 extends Cloudflare's cookieless measurement script to our network status page and to the sign-in page of our webmail at webmail.two.gg (never to pages after webmail sign-in), and adds both to the services this policy covers. It adds no cookies, no advertising trackers and no third-party tags.
+
+_The contact details in this copy were updated on December 22, 2026. Nothing else has changed since it was published._

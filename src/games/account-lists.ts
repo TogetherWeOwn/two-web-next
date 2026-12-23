@@ -231,13 +231,23 @@ export function accountGameLists(db: Db) {
       };
     },
 
-    /** Each published game's Steam app ID, by slug, for the slugs that have one. */
-    async steamApps(slugs: string[]): Promise<Map<string, string>> {
+    /** Each published listed game's Steam app ID, by slug, for the slugs that have one. */
+    async steamApps(memberId: string, slugs: string[]): Promise<Map<string, string>> {
       if (slugs.length === 0) return new Map();
-      const rows = await db
-        .select({ slug: games.slug, appId: games.steamAppId })
-        .from(games)
-        .where(and(inArray(games.slug, slugs), published, isNotNull(games.steamAppId)));
+      const rows = await keyedMemberRead(() =>
+        db
+          .select({ memberId: lists.memberId, slug: games.slug, appId: games.steamAppId })
+          .from(lists)
+          .innerJoin(games, eq(games.igdbId, lists.igdbId))
+          .where(
+            and(
+              eq(lists.memberId, memberId),
+              inArray(games.slug, slugs),
+              published,
+              isNotNull(games.steamAppId),
+            ),
+          ),
+      );
       return new Map(rows.flatMap(({ slug, appId }) => (appId ? [[slug, String(appId)]] : [])));
     },
 

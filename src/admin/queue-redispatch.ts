@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import {
   loadRedispatchCandidate,
@@ -65,7 +65,7 @@ async function dispatchRedispatch(
       idempotencyKey,
     );
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 
@@ -95,7 +95,7 @@ export async function recordQueueRedispatchAccess(
           outcome: { before: null, after: outcome },
         })})`;
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 

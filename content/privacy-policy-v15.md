@@ -8,7 +8,7 @@ game stores operate under their own privacy policies and terms. Our primary
 databases and application services store data in the United States, with
 requests routed globally through Cloudflare.
 
-Together We Own ("TWO", "we", "us") is operated by TWO Gaming LLC, a Texas limited liability company, 709 Stewart St, Killeen, TX 76541, USA. TWO Gaming LLC decides how the personal data described in this policy is used and is responsible for it (the "controller"). For any privacy question or request, open a private support ticket in our Discord server or message a moderator. You can also write to us at the address above.
+Together We Own ("TWO", "we", "us") is operated by TWO Gaming LLC, a Texas limited liability company. TWO Gaming LLC decides how the personal data described in this policy is used and is responsible for it (the "controller"). For any privacy question or request, open a private support ticket in our Discord server or message a moderator. You can also email legal@two.gg.
 
 ## What we store
 
