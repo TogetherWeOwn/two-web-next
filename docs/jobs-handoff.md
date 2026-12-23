@@ -328,6 +328,8 @@ What to know about a look:
   - a switch without an answer landed over a move that was made without these
     scripts
   - web serves two versions and no release is known that did it
+  - web has to go back to one of two moves that Cloudflare lists with the same time,
+    and one of them was made without these scripts
   - a deployment is listed without a message, or with an empty one, and may be a new
     move or an old one
   - Cloudflare's list of deployments contradicts itself or cannot be read as far as

@@ -575,7 +575,8 @@ export async function webDeployments(environment) {
  * The deployments of a Worker, newest first: the one that serves by itself, then the
  * older ones in parts. Each read asks for what is not newer than the last known one and
  * has to start there. That shows that nothing is missing in between, also when the list
- * changes meanwhile. A list that repeats, skips or mixes deployments is refused.
+ * changes meanwhile. A list that repeats, skips or mixes deployments is refused. No
+ * part ends within a moment, because deployments of one moment can be in any order.
  *
  * It ends when Cloudflare lists nothing older, or after `HISTORY_READS`. Neither proves
  * that there is nothing older, so a caller has to know what it still needs.
@@ -586,6 +587,7 @@ export async function* deploymentHistory(name) {
   if (!last) return;
   yield [last];
   const seen = new Set([last.id]);
+  let held = [];
   for (let reads = 1; ; reads++) {
     const at = list.findIndex(({ id }) => id === last.id);
     const older = list.slice(at + 1);
@@ -598,7 +600,11 @@ export async function* deploymentHistory(name) {
       throw new Refusal(
         `Cloudflare's list of the deployments of ${name} contradicts itself, so it decides nothing. Run this again.`,
       );
-    if (older.length) yield older;
+    // The next read can show more of the last moment, so that waits for it.
+    const part = [...held, ...older];
+    const moment = older.at(-1)?.created_on;
+    held = part.filter(({ created_on }) => created_on === moment);
+    if (part.length > held.length) yield part.slice(0, part.length - held.length);
     if (!older.length || reads === HISTORY_READS) return;
     last = older.at(-1);
     // A second more: Cloudflare may cut the time short or leave that moment out.

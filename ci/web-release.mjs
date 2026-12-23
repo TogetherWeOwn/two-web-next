@@ -219,6 +219,8 @@ const unclear = (why) =>
  * landed in the order in which it was decided, and if no release that did not
  * finish had been made. Cloudflare lists switches in the order in which they
  * landed, newest first, and one without an answer can land over a newer decision.
+ * Of those with the same time only the first of the whole list is known to be the
+ * latest, the one that is `serving`.
  *
  * Each deployment has the `claim` that explains it, and `claims` holds the open
  * ones too. A claim with `back` decided nothing: it is a way back, or a step of a
@@ -228,15 +230,18 @@ const unclear = (why) =>
  * says when this was decided at the earliest, so that a caller can look for a later
  * decision that Cloudflare does not list.
  */
-function rightful([deployment, ...older], claims) {
+function rightful([deployment, ...older], claims, serving = true) {
   if (!deployment) return undefined;
-  const { claim, id } = deployment;
-  if (claim?.back) return rightful(older, claims);
+  const { claim, id, created_on } = deployment;
+  if (claim?.back) return rightful(older, claims, false);
   const ids = servedBy(deployment.versions);
   const about = `Deployment ${id} brought in ${ids.join(" and ")}.`;
-  if (claim && claim.answer !== id) {
-    const newer = ({ claim: other }) => other?.claimed_at > claim.claimed_at && !other.back;
-    if (older.some(newer)) return rightful(older, claims);
+  const late = claim && claim.answer !== id;
+  // Only the first of the list is promised to be the latest one.
+  const tied = serving ? [] : older.filter((other) => other.created_on === created_on);
+  const newer = ({ claim: other }) => other?.claimed_at > claim?.claimed_at && !other.back;
+  if ((late ? older : tied).some(newer)) return rightful(older, claims, false);
+  if (late) {
     const since = claim.claimed_at.getTime() - CLOCKS_MS;
     const later = older.filter((other) => Date.parse(other.created_on) > since);
     // A newer decision can stand anywhere after this one, so the list has to reach back that far.
@@ -245,13 +250,17 @@ function rightful([deployment, ...older], claims) {
       throw unclear(`${about} It landed late, over a move that was made without these scripts.`);
   }
   if (ids.length > 1) throw unclear(`${about} No release is known that did this.`);
+  if (tied.some((other) => !(claim && other.claim) && !other.claim?.back && !serves(other, ...ids)))
+    throw unclear(
+      `${about} Another move was made at the same moment, and one of them without these scripts.`,
+    );
   let decided = claim?.claimed_at ?? new Date(Date.parse(deployment.created_on) - CLOCKS_MS);
   // Cloudflare may leave the message out or list it empty.
   if (!claim && !messageOf(deployment))
     for (const open of claims) {
       const made = open.claimed_at.getTime() - CLOCKS_MS < Date.parse(deployment.created_on);
       if (open.deployment || !made || !sameIds(open.versions, ids)) continue;
-      const other = rightful([{ ...deployment, claim: open }, ...older], claims);
+      const other = rightful([{ ...deployment, claim: open }, ...older], claims, serving);
       if (!other) return undefined;
       if (!serves(other, ...ids))
         throw unclear(

@@ -1412,9 +1412,9 @@ echo "node $1 $2" >> "$STUB_LOG"
           AS switch (claim, version)`;
   };
   /** A rollback to version 2 without an answer, and what makes it land. */
-  const lostRollback = async () => {
+  const lostRollback = async (state = world()) => {
     watch((versions) => (versions === "2@100" ? 502 : undefined));
-    expect((await rollback("web", 2)).status).not.toBe(0);
+    expect((await rollback("web", 2, state)).status).not.toBe(0);
     const old = lost;
     watch();
     return () => lands(old);
@@ -1647,7 +1647,10 @@ echo "node $1 $2" >> "$STUB_LOG"
   );
 
   it("refuses when Cloudflare does not list a later decision that it answered", async () => {
-    const landsLate = await lostRollback();
+    const state = world();
+    // The oldest one of a read counts only after the next read, and that fails here.
+    state.deployments[WEB]!.unshift(serves(2, 90));
+    const landsLate = await lostRollback(state);
     const listed = (all: Deployment[]) => all.filter(({ id }) => id !== "new");
     lists = (all, query) => unreadable(listed(all), query);
     await operatorMovesTo(3);
